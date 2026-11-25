@@ -1,4 +1,4 @@
-import { allows, neededFor, PAGE_SIZE, UNSHARED } from "@loopbacktools/contract";
+import { allows, neededFor, PAGE_SIZE, readerPrincipals, UNSHARED } from "@loopbacktools/contract";
 import type {
 	ActionInput,
 	Actor,
@@ -7,12 +7,13 @@ import type {
 	HumanEntry,
 	List,
 	Position,
-	UploadType,
 	QuestionInput,
 	Reply,
 	ReviewInput,
+	ServerEvent,
 	UpdateInput,
 	UploadReceipt,
+	UploadType,
 } from "@loopbacktools/contract";
 import { Clock, Effect, Option } from "effect";
 import { EVENTS } from "../../log/events.ts";
@@ -48,7 +49,7 @@ import {
 import { FOLLOW_SLACK_MS, POLL_INTERVALS, pollEvery } from "../domain/polling.ts";
 import type { OpenMode, PollIntervals } from "../../rpc.ts";
 import { boundedSnapshot } from "../domain/pages.ts";
-import type { Pause } from "../domain/pause.ts";
+import type { Pause, PauseWord } from "../domain/pause.ts";
 import type { Paged } from "../domain/pages.ts";
 import { marksFor, permissionsFor, Reader, StoreOwner } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
@@ -76,9 +77,10 @@ import {
 import { outboxDue, recordChanges } from "./events.ts";
 import { PeopleStore } from "./groups-store.ts";
 import type { RelayStore } from "./outbox-store.ts";
-import { movable, PauseStore } from "./pauses.ts";
+import { movable, PauseStore, PauseWords } from "./pauses.ts";
 import { relayChange, relayDue } from "./relay.ts";
 import { Host, Waiting } from "./services.ts";
+import { SharedStore } from "./shared-store.ts";
 import { transaction } from "./storage.ts";
 import type { Transactions } from "./storage.ts";
 import { AskStore, MarkStore, TicketStore, UploadStore } from "./store.ts";
@@ -745,14 +747,29 @@ export const pausedNow = Effect.fn("Space.pausedNow")(function* () {
 });
 
 /**
- * The host's word on the store's asks (`Pause`): paused, or, with none, carrying on. One read before
- * the last taken changes nothing. A pause tells every agent waiting in a call, whose call then ends
- * refused, and either sets the jobs that close asks to when they next run by the store's clock
- * (`askClock`).
+ * What an inbox's own feed hears of the store's pause: that its person's asks are paused, and until
+ * when, or that they carry on.
  */
-export const setPause = Effect.fn("Space.setPause")(function* (pause: Pause | null, asOf: number) {
+const pausedEvent = (owner: string, pause: Pick<Pause, "until"> | null): ServerEvent =>
+	pause === null
+		? { type: "paused", owner }
+		: { type: "paused", owner, until: new Date(pause.until).toISOString() };
+
+/**
+ * The host's word on the store's asks (`Pause`): paused, or, with none, carrying on. One earlier than
+ * the last taken changes nothing. A pause tells every agent waiting in a call, whose call then ends
+ * refused; either sets the jobs that close asks to when they next run by the store's clock
+ * (`askClock`), and tells the person's inboxes.
+ */
+export const setPause = Effect.fn("Space.setPause")(function* (
+	pause: Pause | null,
+	revision: number,
+) {
 	const pauses = yield* PauseStore;
-	const taken = yield* transaction(pauses.set(pause, asOf)).pipe(Effect.ensuring(pauses.forget));
+
+	const taken = yield* transaction(pauses.set(pause, revision)).pipe(
+		Effect.ensuring(pauses.forget),
+	);
 
 	if (taken) {
 		yield* dueGone;
@@ -761,9 +778,91 @@ export const setPause = Effect.fn("Space.setPause")(function* (pause: Pause | nu
 		if (pause !== null) {
 			yield* (yield* Waiting).wakeEvery;
 		}
+
+		const { person } = yield* StoreOwner;
+
+		if (person !== null) {
+			yield* (yield* Host).tell(person, pausedEvent(person, yield* pauses.current));
+		}
 	}
 
 	return null;
+});
+
+/** What an inbox of the store's own person starts with beside its asks: that they are paused, if so. */
+export const pausedOwn = Effect.gen(function* () {
+	const { person } = yield* StoreOwner;
+	const pause = yield* (yield* PauseStore).current;
+
+	return person === null || pause === null ? [] : [pausedEvent(person, pause)];
+});
+
+/**
+ * The host's words on the workspace's people, said at one `revision`, which the workspace's store keeps:
+ * each the last on its person, unless a later one is. It answers whose store there is to tell of the
+ * word it kept, whom the core then tells, and whose last word is later than this. Someone whose store
+ * hasn't been made is told as it registers (`register`). The inboxes their asks are shared with hear
+ * that they are paused, and until when, or that they carry on. Nothing is kept of someone being removed,
+ * nor once the workspace's erasure has begun. Safe to run again.
+ */
+export const setPauses = Effect.fn("Space.setPauses")(function* (
+	said: ReadonlyArray<PauseWord>,
+	revision: number,
+) {
+	const people = yield* PeopleStore;
+	const words = yield* PauseWords;
+
+	const kept = yield* transaction(
+		Effect.gen(function* () {
+			const tell: Array<string> = [];
+			const older: Array<string> = [];
+
+			if (yield* people.erasing) {
+				return { tell, older };
+			}
+
+			for (const word of said) {
+				if (yield* people.removing(word.person)) {
+					continue;
+				}
+
+				if (!(yield* words.keep(word, revision))) {
+					older.push(word.person);
+				} else if (yield* people.has(word.person)) {
+					tell.push(word.person);
+				}
+			}
+
+			return { tell, older };
+		}),
+	);
+
+	const pointers = yield* SharedStore;
+	const host = yield* Host;
+	const later = new Set(kept.older);
+	const at = yield* Clock.currentTimeMillis;
+
+	for (const { person, pause } of said) {
+		const principals = later.has(person) ? [] : yield* pointers.principalsOf(person);
+
+		if (principals.length > 0) {
+			const event = pausedEvent(person, pause !== null && pause.until > at ? pause : null);
+			yield* host.broadcast(principals, (reader) => (reader.id === person ? undefined : event));
+		}
+	}
+
+	return kept;
+});
+
+/** What an inbox of the workspace's feed starts with beside its asks: whose, shared with it, are paused. */
+export const pausedShared = Effect.gen(function* () {
+	const reader = yield* Reader;
+	const at = yield* Clock.currentTimeMillis;
+	const paused = yield* (yield* PauseWords).sharedWith(readerPrincipals(reader), at);
+
+	return paused
+		.filter(({ owner }) => owner !== reader.id)
+		.map((one) => pausedEvent(one.owner, one));
 });
 
 /**
@@ -1208,8 +1307,8 @@ export const redeemTicket = Effect.fn("Space.redeemTicket")(function* (ticketSec
 });
 
 /**
- * Adds a person to the workspace's registry of its people's stores, and answers null, as JSON can;
- * or, once the workspace's erasure has begun, or while the person's removal is under way, refuses
+ * Adds a person to the workspace's registry of its people's stores, and answers the last word on
+ * them (`setPauses`), which their store then takes, or null for none; or, once the workspace's erasure has begun, or while the person's removal is under way, refuses
  * them as `SpaceErasing`, so their store learns nothing it would keep past the erasure or the
  * removal.
  */
@@ -1220,7 +1319,7 @@ export const register = Effect.fn("Space.register")(function* (person: string) {
 		return yield* new SpaceErasing();
 	}
 
-	return null;
+	return yield* (yield* PauseWords).of(person);
 });
 
 /** Everyone the workspace's registry names: each person whose store has taken a call. */

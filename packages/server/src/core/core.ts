@@ -70,7 +70,7 @@ import type {
 	CoreRpc,
 	InboxOperations,
 	OpenMode,
-	Pause,
+	PauseWord,
 	PollIntervals,
 	Wait,
 } from "../rpc.ts";
@@ -501,8 +501,8 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		return this.#run("removePerson", space, removePerson(space, person));
 	}
 
-	pause(space: string, person: string, said: Pause | null, asOf: number) {
-		return this.#run("pause", space, pause(space, person, said, asOf));
+	pause(space: string, said: ReadonlyArray<PauseWord>, revision: number) {
+		return this.#run("pause", space, pause(space, said, revision));
 	}
 
 	async revision() {

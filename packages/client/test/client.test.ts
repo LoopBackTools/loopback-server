@@ -153,8 +153,9 @@ describe("the client", () => {
 		own?.receive({ type: "snapshot", snapshot: { open: [], recent: [] } });
 		workspace?.receive({ type: "snapshot", snapshot: { open: [], recent: [] } });
 		own?.receive({ type: "ask.opened", ask });
+		// Live once both feeds are, and each is heard in its own time.
+		await until(() => client.inbox.getSnapshot().status === "live");
 		await until(() => client.inbox.getSnapshot().open.length === 1);
-		expect(client.inbox.getSnapshot().status).toBe("live");
 
 		own?.drop();
 		await until(() => client.inbox.getSnapshot().status === "reconnecting");

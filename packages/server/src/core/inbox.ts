@@ -29,7 +29,15 @@ import { AskNotFound, ERASING_MESSAGE } from "./domain/errors.ts";
 import type { AskClosed, AskDenied, AskOpen, SnoozeInvalid, SpacePaused } from "./domain/errors.ts";
 import { fileKey, Files } from "./files.ts";
 import { CORE_EVENTS_PATH } from "../rpc.ts";
-import type { Answer, AskSearch, Caller, FileAnswer, Pause, Refusal } from "../rpc.ts";
+import type {
+	Answer,
+	AskSearch,
+	Caller,
+	FileAnswer,
+	PausesTaken,
+	PauseWord,
+	Refusal,
+} from "../rpc.ts";
 import { mergeNewest } from "./domain/pages.ts";
 import { routeOf } from "./domain/route.ts";
 import { ftsQuery } from "./domain/search.ts";
@@ -38,7 +46,7 @@ import { IMAGE_MAX_BYTES, uploadMaxBytes, VIDEO_MAX_BYTES } from "./space/operat
 import type { AskClient, SpaceClient } from "./space/rpc.ts";
 import { SpaceUnreachable } from "./space/services.ts";
 import type { Mark } from "./space/services.ts";
-import { Spaces } from "./spaces.ts";
+import { NO_READER, Spaces } from "./spaces.ts";
 
 /**
  * The inbox's operations, each answering with a response the contract declares: every error a space
@@ -76,12 +84,16 @@ const noUpload = () => Effect.succeed(answer(404, UPLOAD_NOT_FOUND));
  */
 const unauthorized = () => Effect.succeed(refusal(401, "auth.unauthorized", ERASING_MESSAGE));
 
+/** What anyone but its own person hears of a move on a paused ask: that it is, and never why. */
+const OTHERS_PAUSED = "This ask is paused for now.";
+
 /**
  * A move on an ask whose asks are paused by their host (`SpacePaused`), the caller's own or the person's
- * it is shared from: 403 `ask.paused`, in the host's words, whatever status an agent's is answered.
+ * it is shared from: 403 `ask.paused`, in the host's words to the caller whose asks they are, and to
+ * anyone else in words that say nothing of why, whatever status an agent's is answered.
  */
-const paused = ({ pause }: SpacePaused) =>
-	Effect.succeed(refusal(403, "ask.paused", pause.message));
+const paused = ({ pause: word }: SpacePaused) =>
+	Effect.succeed(refusal(403, "ask.paused", word === null ? OTHERS_PAUSED : word.message));
 
 /**
  * Whether the caller's sign-in is recent enough for an operation that deletes, or changes who holds
@@ -873,16 +885,42 @@ export const removePerson = Effect.fn("Inbox.removePerson")(function* (
 	yield* spaces.removePerson(space, person, (ref) => files.erase(ref));
 });
 
-/**
- * The host's word on a person's asks in a space (`Pause`): paused, or, with none, carrying on where
- * they left off. Their store is made for a pause, when they haven't got one, so it holds from their
- * first call. One being erased, with its person or its workspace, has no asks to pause.
- */
-export const pause = Effect.fn("Inbox.pause")(
-	function* (space: string, person: string, said: Pause | null, asOf: number) {
-		const spaces = yield* Spaces;
+/** How many of a workspace's people's stores a host's words are said to at once. */
+const TELLING = 16;
 
-		yield* spaces.person(space, person, { id: person, groups: [] }).setPause(said, asOf);
-	},
-	Effect.catchTag("SpaceErasing", () => Effect.void),
-);
+/**
+ * The host's words on a space's people, at one `revision` (`CoreRpc.pause`): the workspace's store
+ * keeps them, and then each person's store that there is takes its own. Every one is tried, so one that
+ * can't be reached holds back no other, and then the call fails as it did. One being erased, with its
+ * person or its workspace, has no asks to pause.
+ */
+export const pause = Effect.fn("Inbox.pause")(function* (
+	space: string,
+	said: ReadonlyArray<PauseWord>,
+	revision: number,
+) {
+	const spaces = yield* Spaces;
+	const { tell, older } = yield* spaces.workspace(space, NO_READER).setPauses(said, revision);
+	const words = new Map(said.map(({ person, pause: word }) => [person, word]));
+
+	const told = yield* Effect.forEach(
+		tell,
+		(person) =>
+			spaces
+				.person(space, person, { id: person, groups: [] })
+				.setPause(words.get(person) ?? null, revision)
+				.pipe(
+					Effect.catchTag("SpaceErasing", () => Effect.void),
+					Effect.exit,
+				),
+		{ concurrency: TELLING },
+	);
+
+	for (const exit of told) {
+		yield* exit;
+	}
+
+	const taken: PausesTaken = { older };
+
+	return taken;
+});

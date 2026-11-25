@@ -171,7 +171,7 @@ const inAnHour = (space: string) => new Date(heldAt(space) + 60 * 60_000).toISOS
 
 /** A pause of five days from the moment the workspace's stores are held at. */
 const pauseOf = (space: string) => ({
-	until: new Date(heldAt(space) + 5 * 24 * 60 * 60_000).toISOString(),
+	until: heldAt(space) + 5 * 24 * 60 * 60_000,
 	status: 402,
 	code: "plan.subscribe",
 	message: "Out of asks until Monday.",
@@ -478,7 +478,7 @@ const CASES: Cases = {
 		{
 			of: "of someone paused",
 			given: async (space) => {
-				await core().pause(space, "ada", pauseOf(space), 1);
+				await core().pause(space, [{ person: "ada", pause: pauseOf(space) }], 1);
 
 				return () => core().pausedNow(adaIn(space));
 			},
@@ -491,16 +491,16 @@ const CASES: Cases = {
 				await asked(adaIn(space));
 				const said = pauseOf(space);
 
-				return () => core().pause(space, "ada", said, 1);
+				return () => core().pause(space, [{ person: "ada", pause: said }], 1);
 			},
 		},
 		{
 			of: "carrying on",
 			given: async (space) => {
 				await asked(adaIn(space));
-				await core().pause(space, "ada", pauseOf(space), 1);
+				await core().pause(space, [{ person: "ada", pause: pauseOf(space) }], 1);
 
-				return () => core().pause(space, "ada", null, 2);
+				return () => core().pause(space, [{ person: "ada", pause: null }], 2);
 			},
 		},
 	],

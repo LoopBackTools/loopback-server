@@ -422,8 +422,8 @@ export interface AgentUnauthorized {
  * stand still, until `until`, or the host says they carry on (`CoreRpc.pause`).
  */
 export interface Pause {
-	/** When the pause ends by itself, ISO 8601. */
-	readonly until: string;
+	/** When the pause ends by itself, in ms since the epoch. */
+	readonly until: number;
 	/** The status a route answers an agent's call with, such as 402 or 429. */
 	readonly status: number;
 	readonly code: string;
@@ -431,26 +431,25 @@ export interface Pause {
 	readonly message: string;
 }
 
-/**
- * An agent's call refused because its person's asks are paused: it did nothing, and opened nothing.
- * Told from a refusal of the call's own by its `pause` (`isPaused`), which an edge answers with. It is
- * shaped as the refusal every edge before it already answers on every call, one whose store can't be
- * reached, with the pause's own code and words, as a core is deployed before its edge: such an edge
- * hands the agent the words, and a hook nothing.
- */
-export interface AgentPaused {
-	readonly outcome: "refused";
-	readonly status: 401;
-	readonly code: string;
-	readonly message: string;
-	readonly pause: Pause;
+/** A host's word on one person's asks: paused, or, with no pause, carrying on. */
+export interface PauseWord {
+	readonly person: string;
+	readonly pause: Pause | null;
 }
 
-/** Whether an agent's call was refused because its person's asks are paused, told by its `pause`. */
-export const isPaused = <Outcome extends { readonly outcome: string }>(
-	outcome: Outcome,
-): outcome is Extract<Outcome, AgentPaused> =>
-	outcome.outcome === "refused" && "pause" in outcome && outcome.pause !== undefined;
+/** What a host's words came to (`CoreRpc.pause`): the people whose last word is later than them. */
+export interface PausesTaken {
+	readonly older: ReadonlyArray<string>;
+}
+
+/**
+ * An agent's call while its person's asks are paused: it did nothing, and opened nothing. The edge
+ * answers it with the pause's own status, code and words.
+ */
+export interface AgentPaused {
+	readonly outcome: "paused";
+	readonly pause: Pause;
+}
 
 /** What an agent's search found: the asks, as `AskSearch` orders them, and one line for each. */
 export interface Found {
@@ -785,18 +784,23 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 */
 	removePerson(space: string, person: string): Promise<void>;
 	/**
-	 * Pauses a person's asks in a space (`Pause`), or, with `null`, has them carry on where they left
-	 * off. `asOf` is when the host read what it says, in ms since the epoch: a word read before the
-	 * last one taken changes nothing, so a host may send its words late, twice or out of order. A
-	 * pause ends by itself at its `until`. While it holds, the person's replies, snoozes, archives and
+	 * A host's words on a space's people, each a person whose asks are paused (`Pause`) or, with
+	 * `null`, carry on where they left off, all read together at `revision`, a whole number its host
+	 * raises with each reading. The space keeps each as the last on its person, unless it has kept one
+	 * of a later revision, so a host may send its words late, twice or out of order; it answers whose
+	 * were older. Someone whose store hasn't been made is told as it is. It throws when a store can't be
+	 * told, once every other has been: send the same words again.
+	 *
+	 * A pause ends by itself at its `until`. While it holds, the person's replies, snoozes, archives and
 	 * shares are refused with 403 `ask.paused`, and so are those of whoever their asks are shared with,
 	 * in words that say nothing of why; their agents' calls are refused (`AgentPaused`), the searches and
-	 * reads among them; a wait open in a call ends so; a task works on, saying why; and the hooks are
-	 * answered no decision. A plan that went ahead in the terminal is still taken (`terminalAnswered`),
-	 * as it happened there, and so are an agent's cancels; a turn's end closes nothing, and voids only a
-	 * decision on a permission prompt that no call of the turn took.
+	 * reads among them; a wait open in a call ends so; a task works on, saying why; the hooks are
+	 * answered no decision; and the inboxes that follow the asks are told they are paused, and until
+	 * when. A plan that went ahead in the terminal is still taken (`terminalAnswered`), as it happened
+	 * there, and so are an agent's cancels; a turn's end closes nothing, and voids only a decision on a
+	 * permission prompt that no call of the turn took.
 	 */
-	pause(space: string, person: string, pause: Pause | null, asOf: number): Promise<void>;
+	pause(space: string, said: ReadonlyArray<PauseWord>, revision: number): Promise<PausesTaken>;
 	/** The revision of the contract this core speaks. An edge newer than its core is deployed first. */
 	revision(): Promise<number>;
 	/**
@@ -859,8 +863,8 @@ void everyCallListed;
  * (`StoreUnreachable`), may make it again. They are the reads; a person's own snooze and archive and
  * their undoing, which their store keeps as the first run left them; renaming a group and setting
  * its members; an agent's close of its ask, which a second close finds closed as it said; the host's
- * erasure and removal of a person, which a second run finds done, and its pause of one, which a
- * second run sets as the first did; and the revision and readiness.
+ * erasure and removal of a person, which a second run finds done, and its words on their pauses,
+ * which a second run leaves as the first did; and the revision and readiness.
  *
  * Every other call may change something the second time, or answer otherwise: a reply, which the
  * second finds answered; issuing an event ticket or an upload's, which the second issues again;

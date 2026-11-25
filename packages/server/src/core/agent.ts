@@ -28,7 +28,7 @@ import type {
 } from "./domain/errors.ts";
 import { answerSent, handOff, permissionAnswer, planAnswer } from "./hooks.ts";
 import { POLL_INTERVALS, pollEvery } from "./domain/polling.ts";
-import { DEPARTURES, isPaused } from "../rpc.ts";
+import { DEPARTURES } from "../rpc.ts";
 import type {
 	AgentPaused,
 	AgentUnauthorized,
@@ -105,15 +105,13 @@ const UNAUTHORIZED: AgentUnauthorized = {
 const unauthorized = () => Effect.succeed(UNAUTHORIZED);
 
 /** What an agent's call is answered while its person's asks are paused: it did nothing. */
-const heldBy = (pause: Pause): AgentPaused => ({
-	outcome: "refused",
-	status: 401,
-	code: pause.code,
-	message: pause.message,
-	pause,
-});
+const heldBy = (pause: Pause): AgentPaused => ({ outcome: "paused", pause });
 
-const paused = ({ pause }: SpacePaused) => Effect.succeed(heldBy(pause));
+/** An agent acts in its own person's store alone, which says why. */
+const paused = ({ pause }: SpacePaused) =>
+	pause === null
+		? Effect.die(new Error("A store told its own person's agent nothing of why it is paused."))
+		: Effect.succeed(heldBy(pause));
 
 const invalid = (error: ContentInvalid) =>
 	Effect.succeed(refused(422, "content.invalid", error.reason));
@@ -997,9 +995,14 @@ export const readAsk = Effect.fn("Agent.readAsk")(
 
 			const watched = yield* replyTo(caller, found, turn, WATCHING, wait, false);
 
-			// Paused, or the store erased, while the read waited.
+			// Paused while the read waited.
+			if (watched.outcome === "paused") {
+				return watched;
+			}
+
+			// The store erased while the read waited.
 			if (watched.outcome === "refused") {
-				return isPaused(watched) ? watched : UNAUTHORIZED;
+				return UNAUTHORIZED;
 			}
 
 			const since = yield* space.pausedNow();

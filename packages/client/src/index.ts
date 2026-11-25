@@ -97,6 +97,7 @@ export {
 	isSnoozed,
 	mergeInboxes,
 	needsYou,
+	pausedUntil,
 	type PagedAsks,
 } from "./inbox.ts";
 

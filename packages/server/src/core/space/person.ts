@@ -9,7 +9,7 @@ import { hooksJob } from "./hooks.ts";
 import type { StoreName } from "./names.ts";
 import { Store } from "./object.ts";
 import type { Runs, Space } from "./object.ts";
-import { followsJob, page } from "./operations.ts";
+import { followsJob, page, pausedOwn } from "./operations.ts";
 import { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
 import { PauseStore } from "./pauses.ts";
 import { relayJob } from "./relay.ts";
@@ -60,8 +60,7 @@ const workspaceOf = (ctx: DurableObjectState, env: unknown, known: Known) => {
 	return Layer.succeed(
 		Workspace,
 		Workspace.of({
-			register: (person) =>
-				Effect.flatMap(workspace, (space) => space.register(person)).pipe(Effect.asVoid),
+			register: (person) => Effect.flatMap(workspace, (space) => space.register(person)),
 			applyShares: (person, asks) =>
 				Effect.flatMap(workspace, (space) => space.applyShares(person, asks)).pipe(Effect.asVoid),
 		}),
@@ -124,6 +123,7 @@ export class Person extends Store<PersonServices> {
 			owner: () => known.name?.person,
 			searched: true,
 			page,
+			beside: pausedOwn,
 			waits,
 		});
 		this.#known = known;
@@ -187,7 +187,8 @@ export class Person extends Store<PersonServices> {
 	}
 
 	/**
-	 * Learns whose store this is: registers it with the workspace's store, then records its name, so
+	 * Learns whose store this is: registers it with the workspace's store, takes the last word on
+	 * whether its asks are paused, which that answers, and then records its name, so
 	 * a store that stopped between the two registers again. Nothing else runs meanwhile, and a call
 	 * that was waiting finds it learned. While the workspace is being erased, its store refuses the
 	 * registration, and this store learns nothing: the call fails, and the next one tries again.
@@ -205,7 +206,13 @@ export class Person extends Store<PersonServices> {
 			try {
 				await this.run(
 					Effect.gen(function* () {
-						yield* (yield* Workspace).register(name.person);
+						const word = yield* (yield* Workspace).register(name.person);
+
+						// Before its first call is served, so none lands on a store paused before it was made.
+						if (word !== null) {
+							yield* (yield* PauseStore).set(word.pause, word.revision);
+						}
+
 						yield* (yield* IdentityStore).record(name);
 					}),
 				);

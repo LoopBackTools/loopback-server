@@ -1,6 +1,6 @@
 import { SqliteClient } from "@effect/sql-sqlite-do";
 import { BUILD_HEADER, problem, readRevision, REVISION_HEADER } from "@loopbacktools/contract";
-import type { Ask, List, Me, Position } from "@loopbacktools/contract";
+import type { Ask, List, Me, Position, ServerEvent } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { DurableObject } from "cloudflare:workers";
 import { Cause, Clock, Effect, Exit, Layer, ManagedRuntime, Option } from "effect";
@@ -17,8 +17,9 @@ import { migrations } from "./migrations.ts";
 import { Alarm } from "./alarm.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { GroupStore, PeopleStore } from "./groups-store.ts";
-import { snapshot } from "./operations.ts";
+import { pausedShared, snapshot } from "./operations.ts";
 import { IdentityStore } from "./outbox-store.ts";
+import { PauseWords } from "./pauses.ts";
 import {
 	buildOf,
 	encodeExit,
@@ -204,6 +205,15 @@ export interface StoreKind<R> {
 		limit: number,
 		reader?: string,
 	) => Effect.Effect<Paged<Ask>, never, StoreServices | R | Reader | StoreOwner>;
+	/**
+	 * What an inbox socket hears beside its first frame, as its reader: whose of the asks it follows are
+	 * paused. A person's store's own person; the workspace's, whoever shares asks with the reader.
+	 */
+	readonly beside: Effect.Effect<
+		ReadonlyArray<ServerEvent>,
+		never,
+		StoreServices | R | Reader | StoreOwner
+	>;
 	/**
 	 * How it takes an agent's wait on one of its asks, and hears that wait close, each run as the
 	 * store's own person: a person's store does (`Waits`). The workspace's store, which holds no
@@ -623,6 +633,7 @@ export abstract class Store<R = never> extends DurableObject {
 					groupsOf: (person) => this.groupsOf(person),
 					// Read as the socket's reader, in the groups the store found them in.
 					firstFrame: (reader) => this.#readAs(snapshot(this.#kind.page), reader),
+					beside: (reader) => this.#readAs(this.#kind.beside, reader),
 				});
 			}
 
@@ -832,7 +843,7 @@ const ownersOf = (ctx: DurableObjectState, env: unknown, known: KnownSpace) =>
  * runs nothing. It finds each call's reader's groups itself (RV-28).
  */
 export class Space extends Store<
-	PeopleStore | GroupStore | SharedStore | SharedMarkStore | Owners
+	PeopleStore | PauseWords | GroupStore | SharedStore | SharedMarkStore | Owners
 > {
 	readonly #known: KnownSpace;
 
@@ -843,6 +854,7 @@ export class Space extends Store<
 			operations: spaceOperations,
 			layer: Layer.mergeAll(
 				PeopleStore.layer,
+				PauseWords.layer,
 				GroupStore.layer,
 				SharedStore.layer,
 				SharedMarkStore.layer,
@@ -852,6 +864,7 @@ export class Space extends Store<
 			owner: () => undefined,
 			searched: false,
 			page: sharedPage,
+			beside: pausedShared,
 		});
 		this.#known = known;
 	}

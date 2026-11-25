@@ -1,5 +1,5 @@
 import type { PermissionInput, QuestionInput, Reply } from "@loopbacktools/contract";
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { listDurableObjectIds, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { AskNotFound } from "../../src/core/domain/errors.ts";
@@ -9,7 +9,7 @@ import { ok } from "./answered.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { holdWorkspace } from "./clock.ts";
-import { drain, personClientFor, personStub } from "./stores.ts";
+import { drain, personClientFor, personStores, personStub } from "./stores.ts";
 
 /**
  * A person's asks paused by their host, as hosted pauses one past its plan's limit: nothing is
@@ -53,7 +53,7 @@ const iso = (ms: number) => new Date(ms).toISOString();
 
 /** The host's word that the asks are paused until `until` (ms). */
 const pausedUntil = (until: number): Pause => ({
-	until: iso(until),
+	until,
 	status: 402,
 	code: "plan.subscribe",
 	message: SAID,
@@ -77,9 +77,10 @@ const fresh = () => {
 		start,
 		stub: personStub(caller.space, "owner"),
 		at: (moment: number) => holdWorkspace(caller.space, moment),
-		pause: (until: number, asOf = 1, person = "owner") =>
-			core().pause(caller.space, person, pausedUntil(until), asOf),
-		resume: (asOf = 2) => core().pause(caller.space, "owner", null, asOf),
+		pause: (until: number, revision = 1, person = "owner") =>
+			core().pause(caller.space, [{ person, pause: pausedUntil(until) }], revision),
+		resume: (revision = 2) =>
+			core().pause(caller.space, [{ person: "owner", pause: null }], revision),
 	};
 };
 
@@ -197,12 +198,8 @@ describe("a paused person's asks", () => {
 		};
 
 		for (const [call, outcome] of Object.entries(calls)) {
-			// An edge older than the pause answers every call by this shape, with these words.
 			expect(outcome, call).toMatchObject({
-				outcome: "refused",
-				status: 401,
-				code: "plan.subscribe",
-				message: SAID,
+				outcome: "paused",
 				pause: { status: 402, code: "plan.subscribe", message: SAID },
 			});
 		}
@@ -222,7 +219,7 @@ describe("a paused person's asks", () => {
 			.poll(async () => ok(await core().Snapshots_read(caller, {})).body.open[0]?.waiting)
 			.toBe(true);
 		await space.pause(space.start + 5 * DAY);
-		expect(await held).toMatchObject({ outcome: "refused", pause: { code: "plan.subscribe" } });
+		expect(await held).toMatchObject({ outcome: "paused", pause: { code: "plan.subscribe" } });
 
 		space.at(space.start + 5 * DAY + MINUTE);
 		const [open] = ok(await core().Snapshots_read(caller, {})).body.open;
@@ -349,9 +346,8 @@ describe("a paused person's asks", () => {
 		await space.pause(start + 5 * DAY, 3);
 		expect(await core().updateAsk(caller, { askId, message: "Crimson." }, undefined)).toMatchObject(
 			{
-				outcome: "refused",
-				status: 401,
-				code: "plan.subscribe",
+				outcome: "paused",
+				pause: { code: "plan.subscribe" },
 			},
 		);
 		space.at(start + 5 * DAY);
@@ -361,23 +357,6 @@ describe("a paused person's asks", () => {
 				outcome: "started",
 			},
 		);
-	});
-
-	it("take no word read before the last one taken", async () => {
-		const space = fresh();
-		const { caller, start } = space;
-		await opens(caller);
-		await space.resume(10);
-		await space.pause(start + 5 * DAY, 9);
-		expect(await core().pausedNow(caller)).toBeNull();
-		await space.pause(start + 5 * DAY, 11);
-		await space.resume(10);
-		expect(await core().pausedNow(caller)).not.toBeNull();
-		// The same word again changes nothing.
-		await space.pause(start + 5 * DAY, 11);
-		expect(await core().pausedNow(caller)).not.toBeNull();
-		await space.resume(12);
-		expect(await core().pausedNow(caller)).toBeNull();
 	});
 
 	it("pause no one else: a colleague's ask is acted on, and theirs by no one", async () => {
@@ -583,6 +562,173 @@ describe("a paused person's asks", () => {
 		await runDurableObjectAlarm(stub);
 		await space.resume();
 		expect(await rows()).toEqual(before);
+	});
+});
+
+/** One word on both of the people a test asks with. */
+const everyone = (pause: Pause | null) => ["owner", "priya"].map((person) => ({ person, pause }));
+
+/** The ids of the people's stores there are, whoever made them. */
+const storesMade = async () =>
+	new Set((await listDurableObjectIds(personStores())).map((id) => id.toString()));
+
+describe("a resume is not lost", () => {
+	it("when a pause said before it comes late, or again", async () => {
+		const space = fresh();
+		const { caller, start } = space;
+		await opens(caller);
+		expect(await space.pause(start + 5 * DAY, 1)).toEqual({ older: [] });
+		expect(await space.resume(2)).toEqual({ older: [] });
+		expect(await core().pausedNow(caller)).toBeNull();
+
+		expect(await space.pause(start + 5 * DAY, 1)).toEqual({ older: ["owner"] });
+		expect(await core().pausedNow(caller)).toBeNull();
+		// Nor when the store itself hears them the wrong way round, as two calls of the core's may be.
+		await Effect.runPromise(
+			personClientFor(caller.space, "owner").setPause(pausedUntil(start + 5 * DAY), 1),
+		);
+		expect(await core().pausedNow(caller)).toBeNull();
+	});
+
+	it("when it comes twice, or before the pause it ends, or after one that ended by itself", async () => {
+		const space = fresh();
+		const { caller, start } = space;
+		await opens(caller);
+		await space.resume(10);
+		await space.resume(10);
+		expect(await space.pause(start + 5 * DAY, 9)).toEqual({ older: ["owner"] });
+		expect(await core().pausedNow(caller)).toBeNull();
+
+		await space.pause(start + DAY, 11);
+		expect(await core().pausedNow(caller)).not.toBeNull();
+		await space.resume(12);
+		await space.resume(12);
+		expect(await core().pausedNow(caller)).toBeNull();
+
+		await space.pause(start + DAY, 13);
+		space.at(start + 2 * DAY);
+		expect(await core().pausedNow(caller)).toBeNull();
+		// The pause that ended, said again, and the resume after it.
+		await space.pause(start + DAY, 13);
+		expect(await core().pausedNow(caller)).toBeNull();
+		await space.resume(14);
+		expect(await core().pausedNow(caller)).toBeNull();
+	});
+
+	it("when the store is made between the two, or after both, and no store is made to be told", async () => {
+		const space = fresh();
+		const { caller, start } = space;
+		const before = await storesMade();
+		await space.pause(start + 5 * DAY, 1);
+		await space.resume(2);
+		await space.pause(start + 5 * DAY, 3);
+		expect(await storesMade()).toEqual(before);
+
+		// Its first call makes it, paused already.
+		expect(await core().askQuestion(caller, colour, "test", waiting(100), undefined)).toMatchObject(
+			{
+				outcome: "paused",
+				pause: { code: "plan.subscribe", message: SAID },
+			},
+		);
+		expect(ok(await core().Snapshots_read(caller, {})).body.open).toEqual([]);
+		await space.resume(4);
+		await opens(caller);
+
+		// Made after both, it takes the last, and the pause before that, come late, lands on nothing.
+		const late = fresh();
+		await late.pause(late.start + 5 * DAY, 1);
+		await late.resume(2);
+		await opens(late.caller);
+		expect(await late.pause(late.start + 5 * DAY, 1)).toEqual({ older: ["owner"] });
+		await opens(late.caller, { ...colour, project: "late" });
+	});
+
+	it("when the two come together as the store is made", async () => {
+		for (let run = 0; run < 5; run += 1) {
+			const space = fresh();
+			const { caller, start } = space;
+
+			// oxlint-disable-next-line no-await-in-loop -- one workspace after another
+			const [opened] = await Promise.all([
+				core().askQuestion(caller, colour, "test", undefined, undefined),
+				space.pause(start + 5 * DAY, 1),
+				space.resume(2),
+			]);
+
+			expect(["started", "paused"]).toContain(opened.outcome);
+			// oxlint-disable-next-line no-await-in-loop -- one workspace after another
+			expect(await core().pausedNow(caller)).toBeNull();
+			// oxlint-disable-next-line no-await-in-loop -- one workspace after another
+			await opens(caller);
+		}
+	});
+
+	it("when its store can't be told: the call fails, everyone else is told, and said again it resumes", async () => {
+		const space = fresh();
+		const { caller, start } = space;
+		const priya = callerFor("priya", caller.space);
+		await opens(caller);
+		await opens(priya);
+
+		await core().pause(caller.space, everyone(pausedUntil(start + 5 * DAY)), 1);
+		expect(await core().pausedNow(priya)).not.toBeNull();
+
+		// Its storage fails as it takes the word.
+		const broken = (sql: string) =>
+			runInDurableObject(space.stub, (_, state) => {
+				state.storage.sql.exec(sql);
+			});
+
+		await broken(
+			"CREATE TRIGGER unwritable BEFORE UPDATE ON pause_revision BEGIN SELECT RAISE(ABORT, 'no'); END",
+		);
+
+		const said = await core()
+			.pause(caller.space, everyone(null), 2)
+			.then(
+				() => "said",
+				() => "failed",
+			);
+
+		expect(said).toBe("failed");
+		expect(await core().pausedNow(priya)).toBeNull();
+		expect(await core().pausedNow(caller)).not.toBeNull();
+
+		await broken("DROP TRIGGER unwritable");
+		expect(await core().pause(caller.space, everyone(null), 2)).toEqual({ older: [] });
+		expect(await core().pausedNow(caller)).toBeNull();
+	});
+
+	it("when its person is removed and joins again: nothing said of them before holds", async () => {
+		const space = fresh();
+		const { caller, start } = space;
+		await opens(caller);
+		await space.pause(start + 5 * DAY, 7);
+		await core().removePerson(caller.space, "owner");
+		await opens(caller);
+		expect(await core().pausedNow(caller)).toBeNull();
+		// And what is said after does, from the first revision on.
+		await space.pause(start + 5 * DAY, 1);
+		expect(await core().pausedNow(caller)).not.toBeNull();
+	});
+
+	it("to a pause whose end isn't a whole number of milliseconds, which is refused", async () => {
+		const space = fresh();
+		const { caller, start } = space;
+		await opens(caller);
+
+		for (const until of [Number.NaN, Number.POSITIVE_INFINITY, start + 0.5]) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			const said = await space.pause(until).then(
+				() => "said",
+				() => "refused",
+			);
+
+			expect(said, String(until)).toBe("refused");
+		}
+
+		expect(await core().pausedNow(caller)).toBeNull();
 	});
 });
 

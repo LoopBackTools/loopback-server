@@ -437,16 +437,33 @@ const schema = SqliteMigrator.layer({
 		}),
 		"0025_pauses": Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
-			// The pauses a person's store has been in (`PauseStore`): only theirs holds any. Safe to run
-			// again.
+			// The pauses a person's store has been in, and the revision of the last word it took
+			// (`PauseStore`): only theirs holds any. Safe to run again.
 			yield* sql`
 				CREATE TABLE IF NOT EXISTS pauses (
-					since TEXT PRIMARY KEY,
-					until TEXT NOT NULL,
+					since INTEGER PRIMARY KEY,
+					until INTEGER NOT NULL,
 					status INTEGER NOT NULL,
 					code TEXT NOT NULL,
-					message TEXT NOT NULL,
-					as_of INTEGER NOT NULL
+					message TEXT NOT NULL
+				)
+			`;
+			yield* sql`
+				CREATE TABLE IF NOT EXISTS pause_revision (
+					id INTEGER PRIMARY KEY CHECK (id = 1),
+					revision INTEGER NOT NULL
+				)
+			`;
+			// The last word on each of the workspace's people (`PauseWords`): only its own store holds
+			// any. One that carries on has no pause.
+			yield* sql`
+				CREATE TABLE IF NOT EXISTS pause_words (
+					person TEXT PRIMARY KEY,
+					revision INTEGER NOT NULL,
+					until INTEGER,
+					status INTEGER,
+					code TEXT,
+					message TEXT
 				) WITHOUT ROWID
 			`;
 		}),

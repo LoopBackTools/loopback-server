@@ -133,6 +133,19 @@ people's asks can share one: outside its store an ask is named by its owner and 
   credentials change with a deploy, as the token gate's do, calls `removePerson` for whoever it took
   out: removing a token alone disconnects every socket and stops the token being let in, and leaves
   everything its agents raised, its shared asks still listed for the people they reach.
+- **Pausing a person's asks.** A host that holds people to a limit calls `pause(space, people, revision)`
+  with everyone it has read of a space at once: each paused until a time, in its own words, or carrying
+  on. The workspace's store keeps the last word on each person (`pause_words`), by the revision its host
+  raises with each reading, so a word that comes late, twice or out of order changes nothing a later one
+  said; it answers whose were older. Then the core tells each person's store that there is, which keeps
+  its own revision besides, as two calls may reach it the wrong way round. A store made later takes the
+  last word as it registers, before its first call is served. Every store is tried, and a call that
+  couldn't reach one fails, for its host to say the same words again. A person's store refuses every
+  move on its asks while it is paused (`unpaused`, `movable`), by its own clock until the pause's end,
+  and the clocks that close an ask count no paused time (`pauses`, `askClock`). The feeds say whose are
+  paused and until when (`paused` frames), the person's own and, for whoever their asks are shared with,
+  the workspace's, which never says why; a page lets its wall go by its own clock. Nothing is deleted.
+  A core whose host makes no such call keeps no word, and pauses no one.
 
 Which store each call reaches, routed in the core Worker's entrypoint (`core/inbox.ts`,
 `core/agent.ts`); the edge passes `owner` on:

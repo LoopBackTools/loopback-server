@@ -10,15 +10,21 @@ The three packages share one version.
 - `@loopbacktools/core` is now `@loopbacktools/server`: the core at `@loopbacktools/server/core`
   and its RPC at `@loopbacktools/server/rpc`.
 - `@loopbacktools/sdk` is now `@loopbacktools/client`.
-- The core gains `pause(space, person, pause, asOf)`, a host's call, as `erase` and `removePerson` are:
-  a person's asks paused until a time, or carrying on. While they are, nothing of them is closed,
-  voided or deleted: every move on one, theirs, a sharee's or an agent's, is refused, the clocks that
-  close one stand still, and a reply no agent took is kept. An agent's calls are answered with the
-  pause's status, code and words, its task works on, saying why, and the hooks are answered nothing,
-  but for an outward command, which the terminal asks about, saying why. A turn that ends closes
-  nothing, and voids only a permission decision no call of it took. The person's are refused with 403 `ask.paused`, and so are a sharee's, told nothing of
-  why. An edge older than the call answers an agent the same words. Everything carries on where it left off. `open_inbox`
-  asks the core whether they are, with `pausedNow`.
+- The core gains `pause(space, people, revision)`, a host's call, as `erase` and `removePerson` are: a
+  person's asks paused until a time, or carrying on, everyone in a space said in one call at a revision
+  the host raises with each reading. The space keeps the last word on each person, so words may come
+  late, twice or out of order, and answers whose were older; someone whose store hasn't been made is told
+  as it is. While asks are paused, nothing of them is closed, voided or deleted: every move on one, the
+  person's, a sharee's or an agent's, is refused, the clocks that close one stand still, and a reply no
+  agent took is kept. An agent's call is answered `paused`, with the pause's status, code and words, and
+  when to try again at a 429; its task works on, saying why; and the hooks are answered nothing, but for
+  an outward command, which the terminal asks about, saying why. A turn that ends closes nothing, and
+  voids only a permission decision no call of it took. The person's moves are refused with 403
+  `ask.paused`, and so are a sharee's, told nothing of why. Everything carries on where it left off.
+  `open_inbox` asks the core whether they are, with `pausedNow`.
+- The event socket gains a `paused` frame, of whose asks are paused and until when, the person's own on
+  their feed, and those of whoever shares asks with them on the workspace's; the client's inbox keeps
+  them (`InboxState.paused`, `pausedUntil`).
 - A task-capable client refused only new asks is answered with a task by a call that continues what is
   started, as any caller is: one that rejoins its ask, or a move that hands an ask back, which held the
   agent's turn for its reply.

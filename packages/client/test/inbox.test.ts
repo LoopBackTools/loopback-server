@@ -10,6 +10,7 @@ import {
 	mergeInboxes,
 	needsYou,
 	PAGE_SIZE,
+	pausedUntil,
 } from "../src/index.ts";
 import type { InboxState } from "../src/index.ts";
 import { FakeSocket, fakeSockets, feedSocket, recording, ticketing, until } from "./fakes.ts";
@@ -739,5 +740,34 @@ describe("an inbox's pages, through the client", () => {
 		await client.more("recent");
 		expect(calls.filter((call) => call.url.includes("/asks"))).toEqual([]);
 		stop();
+	});
+});
+
+describe("whose asks are paused", () => {
+	const ends = "2026-12-07T00:00:00.000Z";
+	const before = Date.parse(ends) - 1;
+	const snapshot = { type: "snapshot", snapshot: { open: [], recent: [] } } as const;
+
+	it("is as the feed last said, until the pause ends by itself, and no one's after a snapshot", () => {
+		const started = applyEvent(initialInbox, snapshot);
+		expect(pausedUntil(started, "ada", before)).toBeUndefined();
+		const paused = applyEvent(started, { type: "paused", owner: "ada", until: ends });
+		expect(pausedUntil(paused, "ada", before)).toBe(ends);
+		expect(pausedUntil(paused, "bo", before)).toBeUndefined();
+		expect(pausedUntil(paused, "ada", Date.parse(ends))).toBeUndefined();
+		// Said while the socket was down, and gone: the next snapshot starts afresh.
+		expect(pausedUntil(applyEvent(paused, { type: "disconnected" }), "ada", before)).toBe(ends);
+		expect(pausedUntil(applyEvent(paused, snapshot), "ada", before)).toBeUndefined();
+		const resumed = applyEvent(paused, { type: "paused", owner: "ada" });
+		expect(pausedUntil(resumed, "ada", before)).toBeUndefined();
+	});
+
+	it("is the person's own from their feed, and everyone else's from the workspace's", () => {
+		const own = applyEvent(initialInbox, { type: "paused", owner: "ada", until: ends });
+		const workspace = applyEvent(initialInbox, { type: "paused", owner: "bo", until: ends });
+		const merged = mergeInboxes(own, workspace, {});
+		expect(pausedUntil(merged, "ada", before)).toBe(ends);
+		expect(pausedUntil(merged, "bo", before)).toBe(ends);
+		expect(pausedUntil(merged, "cy", before)).toBeUndefined();
 	});
 });

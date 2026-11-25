@@ -17,7 +17,7 @@ import {
 	UploadType,
 } from "@loopbacktools/contract/schema";
 import { Effect, Result, Schema } from "effect";
-import { Pause } from "../domain/pause.ts";
+import { Pause, PauseWord } from "../domain/pause.ts";
 import { read } from "./read.ts";
 import type { Operations } from "./tables.ts";
 
@@ -138,6 +138,7 @@ const taking = {
 	findUpload: Schema.Tuple([Id]),
 	issueTicket: Schema.Tuple([Id]),
 	register: Schema.Tuple([Id]),
+	setPauses: Schema.Tuple([Schema.Array(PauseWord), Count]),
 	people: Schema.Tuple([]),
 	ready: Schema.Tuple([]),
 	beginErase: Schema.Tuple([]),

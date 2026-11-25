@@ -1257,11 +1257,28 @@ model AskRemovedEvent {
 	owner: string;
 }
 
+/**
+ * A person's asks are paused, as at a limit their host sets: until then nothing on one can be moved
+ * on, by anyone, and each carries on where it was after. Heard of the person's own on their own feed,
+ * and of whoever shares asks with them on the workspace's. After a snapshot come one for each person
+ * whose asks are paused, so a snapshot says no one's are.
+ */
+model PausedEvent {
+	type: "paused";
+
+	/** The person whose store holds the asks. */
+	owner: string;
+
+	/** When the pause ends by itself. Absent when their asks carry on. */
+	until?: utcDateTime;
+}
+
 /** A frame on the event socket. */
 union ServerEvent {
 	snapshot: SnapshotEvent,
 	ask: AskEvent,
 	removed: AskRemovedEvent,
+	paused: PausedEvent,
 }
 
 // --- changes to an ask ----------------------------------------------------------------------------

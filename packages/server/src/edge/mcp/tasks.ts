@@ -270,6 +270,7 @@ export const TASK_POLICY: ToolTasks<TaskCaller, ToolCall> = {
 
 			switch (outcome.outcome) {
 				case "refused":
+				case "paused":
 				case "not_opened":
 				case "done":
 				case "read":

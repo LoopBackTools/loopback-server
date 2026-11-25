@@ -1,22 +1,27 @@
 import { Clock, Context, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { SpacePaused } from "../domain/errors.ts";
-import type { Pause, Span } from "../domain/pause.ts";
+import type { KeptWord, Pause, PauseWord, Span } from "../domain/pause.ts";
 import { Reader, StoreOwner } from "../domain/reader.ts";
 import { stored } from "./storage.ts";
 
-/** A pause as a person's store keeps it. */
+/** A pause as a person's store keeps it: when it began, and when it ends or ended. */
 interface PauseRow extends Pause {
-	readonly since: string;
-	readonly asOf: number;
+	readonly since: number;
 }
 
+const pauseOf = ({ until, status, code, message }: Pause): Pause => ({
+	until,
+	status,
+	code,
+	message,
+});
+
 /**
- * The pauses of a person's store (`Pause`), one row each: when it began, when it ends or ended, what
- * its host said, and when the host read what it said (`as_of`), so an older word never lands over a
- * newer. A host's word that the store carries on ends the pause it is in, or, in none, is kept as one
- * of no length. The rows are read once a wake and kept in memory, as every move on an ask asks whether
- * the store is paused, and no word comes but through `set`. Storage failing is a defect.
+ * The pauses of a person's store (`Pause`), one row each, and the revision of the last word it took,
+ * so an earlier one never lands over a later. The pauses are read once a wake and kept in memory, as
+ * every move on an ask asks whether the store is paused, and no word comes but through `set`. Storage
+ * failing is a defect.
  */
 export class PauseStore extends Context.Service<
 	PauseStore,
@@ -26,11 +31,11 @@ export class PauseStore extends Context.Service<
 		/** Every pause the store has been in, in order, the one it is in included. */
 		readonly spans: Effect.Effect<ReadonlyArray<Span>>;
 		/**
-		 * Pauses the store, or, with none, has it carry on: true when its host's word was taken, and
-		 * false for one read before the last.
+		 * Pauses the store, or, with none, has it carry on: true when the word was taken, and false for
+		 * one earlier than the last. One of the last one's revision is it, said again.
 		 */
-		readonly set: (pause: Pause | null, asOf: number) => Effect.Effect<boolean>;
-		/** Forgets the rows kept in memory, once a transaction that set one has committed or failed. */
+		readonly set: (pause: Pause | null, revision: number) => Effect.Effect<boolean>;
+		/** Forgets what is kept in memory, once a transaction that set a pause has committed or failed. */
 		readonly forget: Effect.Effect<void>;
 	}
 >()("loopback/PauseStore") {
@@ -38,7 +43,6 @@ export class PauseStore extends Context.Service<
 		PauseStore,
 		Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
-			const iso = Effect.map(Clock.currentTimeMillis, (ms) => new Date(ms).toISOString());
 
 			let kept: ReadonlyArray<PauseRow> | undefined;
 
@@ -46,7 +50,7 @@ export class PauseStore extends Context.Service<
 			const rows = Effect.suspend(() =>
 				kept === undefined
 					? sql<PauseRow>`
-							SELECT since, until, status, code, message, as_of AS asOf FROM pauses ORDER BY since
+							SELECT since, until, status, code, message FROM pauses ORDER BY since
 						`.pipe(
 							Effect.tap((read) =>
 								Effect.sync(() => {
@@ -57,8 +61,13 @@ export class PauseStore extends Context.Service<
 					: Effect.succeed(kept),
 			);
 
+			/** The revision of the last word taken, read only as another comes. */
+			const lastRevision = sql<{ readonly revision: number }>`
+				SELECT revision FROM pause_revision
+			`.pipe(Effect.map(([last]) => last?.revision));
+
 			const current = Effect.gen(function* () {
-				const at = yield* iso;
+				const at = yield* Clock.currentTimeMillis;
 
 				return (yield* rows).findLast((row) => row.until > at);
 			});
@@ -69,64 +78,44 @@ export class PauseStore extends Context.Service<
 
 			return PauseStore.of({
 				current: current.pipe(
-					Effect.map((row) =>
-						row === undefined
-							? null
-							: { until: row.until, status: row.status, code: row.code, message: row.message },
-					),
+					Effect.map((row) => (row === undefined ? null : pauseOf(row))),
 					stored,
 				),
 				spans: rows.pipe(
 					Effect.map((read) =>
 						read
 							.filter(({ since, until }) => until > since)
-							.map(({ since, until }) => ({ from: Date.parse(since), to: Date.parse(until) })),
+							.map(({ since, until }) => ({ from: since, to: until })),
 					),
 					stored,
 				),
 				forget,
-				set: (pause, asOf) =>
+				set: (pause, revision) =>
 					Effect.gen(function* () {
-						if ((yield* rows).some((row) => row.asOf > asOf)) {
+						const last = yield* lastRevision;
+
+						if (last !== undefined && last > revision) {
 							return false;
 						}
 
-						const at = yield* iso;
+						const at = yield* Clock.currentTimeMillis;
 						const row = yield* current;
+
+						yield* sql`
+							INSERT INTO pause_revision (id, revision) VALUES (1, ${revision})
+							ON CONFLICT (id) DO UPDATE SET revision = excluded.revision
+						`;
 
 						// One whose end has passed already pauses nothing.
 						if (pause !== null && pause.until > at) {
-							if (row === undefined) {
-								yield* sql`
-									INSERT INTO pauses (since, until, status, code, message, as_of)
-									VALUES (${at}, ${pause.until}, ${pause.status}, ${pause.code}, ${pause.message}, ${asOf})
-									ON CONFLICT (since) DO UPDATE SET until = excluded.until, status = excluded.status,
-										code = excluded.code, message = excluded.message, as_of = excluded.as_of
-								`;
-							} else {
-								yield* sql`
-									UPDATE pauses SET until = ${pause.until}, status = ${pause.status},
-										code = ${pause.code}, message = ${pause.message}, as_of = ${asOf}
-									WHERE since = ${row.since}
-								`;
-							}
-
-							return true;
-						}
-
-						const last = (yield* rows).at(-1);
-
-						if (row !== undefined) {
 							yield* sql`
-								UPDATE pauses SET until = ${at}, as_of = ${asOf} WHERE since = ${row.since}
+								INSERT INTO pauses (since, until, status, code, message)
+								VALUES (${row?.since ?? at}, ${pause.until}, ${pause.status}, ${pause.code}, ${pause.message})
+								ON CONFLICT (since) DO UPDATE SET until = excluded.until, status = excluded.status,
+									code = excluded.code, message = excluded.message
 							`;
-						} else if (last !== undefined) {
-							yield* sql`UPDATE pauses SET as_of = ${asOf} WHERE since = ${last.since}`;
-						} else {
-							yield* sql`
-								INSERT INTO pauses (since, until, status, code, message, as_of)
-								VALUES (${at}, ${at}, 0, '', '', ${asOf})
-							`;
+						} else if (row !== undefined) {
+							yield* sql`UPDATE pauses SET until = ${at} WHERE since = ${row.since}`;
 						}
 
 						return true;
@@ -136,17 +125,106 @@ export class PauseStore extends Context.Service<
 	);
 }
 
-/** What anyone but its owner hears of an ask that is paused: that it is, and never why or until when. */
-export const OTHERS_PAUSE: Pause = {
-	until: "",
-	status: 403,
-	code: "ask.paused",
-	message: "This ask is paused for now.",
-};
+/** A word as the workspace's store keeps it: its pause in columns, all null for one that carries on. */
+interface WordRow {
+	readonly revision: number;
+	readonly until: number | null;
+	readonly status: number | null;
+	readonly code: string | null;
+	readonly message: string | null;
+}
+
+/** Someone's asks, paused until a time, in ms since the epoch. */
+export interface PausedOwner {
+	readonly owner: string;
+	readonly until: number;
+}
+
+/**
+ * The last word on each of the workspace's people, which its own store keeps, whether or not their
+ * store has been made: one is told as it registers, so a word needs no store to be told it. An
+ * earlier one never lands over a later. Storage failing is a defect.
+ */
+export class PauseWords extends Context.Service<
+	PauseWords,
+	{
+		/**
+		 * Keeps a word: true when it was taken, and false for one earlier than the last. One of the last
+		 * one's revision is it, said again.
+		 */
+		readonly keep: (word: PauseWord, revision: number) => Effect.Effect<boolean>;
+		/** The last word on a person, if there has been one. */
+		readonly of: (person: string) => Effect.Effect<KeptWord | null>;
+		/** Forgets the word on a person, as they are removed. */
+		readonly forget: (person: string) => Effect.Effect<void>;
+		/** Whose asks shared with any of these principals are paused at `at`, and until when. */
+		readonly sharedWith: (
+			principals: ReadonlyArray<string>,
+			at: number,
+		) => Effect.Effect<ReadonlyArray<PausedOwner>>;
+	}
+>()("loopback/PauseWords") {
+	static readonly layer = Layer.effect(
+		PauseWords,
+		Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+
+			return PauseWords.of({
+				keep: ({ person, pause }, revision) =>
+					sql`
+						INSERT INTO pause_words (person, revision, until, status, code, message)
+						VALUES (
+							${person}, ${revision}, ${pause?.until ?? null}, ${pause?.status ?? null},
+							${pause?.code ?? null}, ${pause?.message ?? null}
+						)
+						ON CONFLICT (person) DO UPDATE SET revision = excluded.revision, until = excluded.until,
+							status = excluded.status, code = excluded.code, message = excluded.message
+						WHERE excluded.revision >= pause_words.revision
+						RETURNING person
+					`.pipe(
+						Effect.map((rows) => rows.length > 0),
+						stored,
+					),
+				of: (person) =>
+					sql<WordRow>`
+						SELECT revision, until, status, code, message FROM pause_words WHERE person = ${person}
+					`.pipe(
+						Effect.map(([row]) => {
+							if (row === undefined) {
+								return null;
+							}
+
+							const { revision, until, status, code, message } = row;
+
+							return {
+								revision,
+								pause:
+									until === null || status === null || code === null || message === null
+										? null
+										: { until, status, code, message },
+							};
+						}),
+						stored,
+					),
+				forget: (person) =>
+					sql`DELETE FROM pause_words WHERE person = ${person}`.pipe(Effect.asVoid, stored),
+				sharedWith: (principals, at) =>
+					sql<PausedOwner>`
+						SELECT person AS owner, until FROM pause_words
+						WHERE until > ${at} AND person IN (
+							SELECT owner FROM shared
+							WHERE principal IN (SELECT value FROM json_each(${JSON.stringify(principals)}))
+						)
+						ORDER BY person
+					`.pipe(stored),
+			});
+		}),
+	);
+}
 
 /**
  * That the store's asks can be moved on: while it is paused it fails `SpacePaused`, which tells the
- * store's own person why, and anyone else that it is.
+ * store's own person why, and anyone else only that it is.
  */
 export const movable = Effect.gen(function* () {
 	const pause = yield* (yield* PauseStore).current;
@@ -155,9 +233,7 @@ export const movable = Effect.gen(function* () {
 		const reader = yield* Reader;
 		const { person } = yield* StoreOwner;
 
-		return yield* new SpacePaused({
-			pause: reader.id === person ? pause : OTHERS_PAUSE,
-		});
+		return yield* new SpacePaused({ pause: reader.id === person ? pause : null });
 	}
 });
 

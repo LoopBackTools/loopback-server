@@ -22,6 +22,7 @@ import type {
 	SpacePaused,
 	UploadNotFound,
 } from "../domain/errors.ts";
+import type { KeptWord } from "../domain/pause.ts";
 
 /** What every store's operations need from the object that hosts them. */
 export class Host extends Context.Service<
@@ -197,10 +198,11 @@ export class Workspace extends Context.Service<
 	Workspace,
 	{
 		/**
-		 * Adds the person to the workspace's registry of its people's stores. Safe to send again.
-		 * Refused once the workspace's erasure has begun.
+		 * Adds the person to the workspace's registry of its people's stores, and answers the last word
+		 * on them, if there has been one. Safe to send again. Refused once the workspace's erasure has
+		 * begun.
 		 */
-		readonly register: (person: string) => Effect.Effect<void, SpaceErasing>;
+		readonly register: (person: string) => Effect.Effect<KeptWord | null, SpaceErasing>;
 		/**
 		 * Moves the pointers of the person's asks named to where each now stands. Safe to send again.
 		 * Refused once the workspace's erasure has begun.

@@ -254,7 +254,7 @@ const relayedBy = (space: string, person: string) =>
 			state,
 			person,
 			Workspace.of({
-				register: () => Effect.void,
+				register: () => Effect.succeed(null),
 				applyShares: (_person, asks) =>
 					Effect.andThen(
 						Effect.sync(() => batches.push(asks)),
@@ -515,7 +515,7 @@ const throughOutage = async (outage: number, tryAt: (run: number) => Promise<Exi
 			state,
 			"ada",
 			Workspace.of({
-				register: (person) => Effect.asVoid(client.register(person)),
+				register: (person) => client.register(person),
 				applyShares: (person, asks) =>
 					Effect.andThen(
 						Effect.sync(() => batches.push(asks.map((relayedAsk) => relayedAsk.head.id))),
@@ -1669,7 +1669,7 @@ describe("an ask's audience", () => {
 				state,
 				"ada",
 				Workspace.of({
-					register: () => Effect.void,
+					register: () => Effect.succeed(null),
 					applyShares: (_person, asks) => {
 						const named = asks.map((relayedAsk) => relayedAsk.head.id);
 						batches.push(named);

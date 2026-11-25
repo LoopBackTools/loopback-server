@@ -31,15 +31,19 @@ const person = async () => {
 	const { edge, token } = await jwtDeployment();
 	const inbox = await token({ workspace, kind: "person" });
 	const agent = await token({ workspace, kind: "agent" });
-	const until = new Date(Date.now() + 5 * DAY).toISOString();
+	const until = Date.now() + 5 * DAY;
 	const said: Pause = { until, status: 402, code: "plan.subscribe", message: MESSAGE };
-	let asOf = 0;
+	let revision = 0;
+
+	const say = (pause: Pause | null) =>
+		core().pause(workspace, [{ person: "person-1", pause }], (revision += 1));
 
 	return {
 		agent: { edge, token: agent },
 		inbox: { edge, token: inbox },
-		pause: () => core().pause(workspace, "person-1", said, (asOf += 1)),
-		resume: () => core().pause(workspace, "person-1", null, (asOf += 1)),
+		pause: () => say(said),
+		limited: () => say({ ...said, status: 429, code: "plan.limit" }),
+		resume: () => say(null),
 	};
 };
 
@@ -129,7 +133,8 @@ describe("an agent of a person whose asks are paused", () => {
 				const answer = await callTool(name, input, { ...someone.agent, declare });
 				const refused = refusedIn(answer.result);
 				expect(refused, name).toMatchObject({ v: 1, code: "plan.subscribe", message: MESSAGE });
-				expect(refused["retryAfter"], name).toBeGreaterThan(4 * 24 * 60 * 60);
+				// Paying lifts it any moment, so no time to wait out is said.
+				expect(refused["retryAfter"], name).toBeNull();
 			}
 
 			await someone.resume();
@@ -183,7 +188,7 @@ describe("an agent of a person whose asks are paused", () => {
 		},
 	);
 
-	it("is refused every route at the pause's status, with when to try again", async () => {
+	it("is refused every route at the pause's status", async () => {
 		const someone = await person();
 		const { askId } = await asks(someone);
 		await someone.pause();
@@ -200,10 +205,23 @@ describe("an agent of a person whose asks are paused", () => {
 			// oxlint-disable-next-line no-await-in-loop -- one call after another
 			const refused = await api(path, { ...init, ...someone.agent });
 			expect(refused.status, path).toBe(402);
-			expect(Number(refused.headers.get("Retry-After")), path).toBeGreaterThan(4 * 24 * 60 * 60);
+			expect(refused.headers.get("Retry-After"), path).toBeNull();
 			// oxlint-disable-next-line no-await-in-loop -- one call after another
 			expect(await refused.json(), path).toEqual({ code: "plan.subscribe", message: MESSAGE });
 		}
+	});
+
+	it("is told when to try again at a limit that waiting alone ends (429)", async () => {
+		const someone = await person();
+		await someone.limited();
+		const { agent } = someone;
+		const refused = refusedIn((await callTool("search_asks", { query: "x" }, agent)).result);
+		expect(refused).toMatchObject({ code: "plan.limit" });
+		expect(refused["retryAfter"]).toBeGreaterThan(4 * 24 * 60 * 60);
+		const route = await api("/agent/asks?query=x", agent);
+		expect(route.status).toBe(429);
+		expect(Number(route.headers.get("Retry-After"))).toBeGreaterThan(4 * 24 * 60 * 60);
+		await route.text();
 	});
 
 	it("has its hooks answered nothing, never an error, on either surface", async () => {

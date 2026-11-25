@@ -212,7 +212,7 @@ export const askClock: Effect.Effect<AskClock, never, PauseStore> = Effect.gen(f
 	const pauses = yield* PauseStore;
 	const pause = yield* pauses.current;
 
-	return { spans: yield* pauses.spans, held: pause === null ? 0 : Date.parse(pause.until) };
+	return { spans: yield* pauses.spans, held: pause === null ? 0 : pause.until };
 });
 
 /**

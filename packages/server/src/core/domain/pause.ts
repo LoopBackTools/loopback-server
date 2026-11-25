@@ -8,8 +8,8 @@ import { Schema } from "effect";
 
 /** Why a person's asks are paused, in the host's words, and until when at the latest. */
 export const Pause = Schema.Struct({
-	/** When the pause ends by itself, ISO 8601. */
-	until: Schema.String,
+	/** When the pause ends by itself, in ms since the epoch. */
+	until: Schema.Int,
 	/** What a route answers an agent's call with. */
 	status: Schema.Int,
 	code: Schema.String,
@@ -18,6 +18,20 @@ export const Pause = Schema.Struct({
 });
 
 export type Pause = typeof Pause.Type;
+
+/** A host's word on one person's asks: paused, or, with no pause, carrying on. */
+export const PauseWord = Schema.Struct({
+	person: Schema.String,
+	pause: Schema.NullOr(Pause),
+});
+
+export type PauseWord = typeof PauseWord.Type;
+
+/** The last word on one person, with the revision it was said at, as their store takes it. */
+export interface KeptWord {
+	readonly revision: number;
+	readonly pause: Pause | null;
+}
 
 /** A stretch of time a store's asks were paused for, in ms since the epoch: from, up to but not at, to. */
 export interface Span {

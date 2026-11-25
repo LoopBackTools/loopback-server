@@ -528,6 +528,7 @@ export const spaceClient = storeClient(
 	new Set<keyof typeof spaceOperations>([
 		"page",
 		"register",
+		"setPauses",
 		"people",
 		"ready",
 		"beginErase",

@@ -79,7 +79,7 @@ const bound = <T extends Rpc.DurableObjectBranded | undefined>(
 };
 
 /** Who reads through a store reached by its ref: no one, as the ref is all the caller has. */
-const NO_READER: Me = { id: "", groups: [] };
+export const NO_READER: Me = { id: "", groups: [] };
 
 /** A workspace store's ref: its object id, 64 hex characters. */
 const SPACE_REF = /^[0-9a-f]{64}$/;

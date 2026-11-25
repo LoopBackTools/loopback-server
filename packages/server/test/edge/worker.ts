@@ -360,6 +360,7 @@ export class UnencodablePerson extends Store {
 			owner: () => undefined,
 			searched: false,
 			page: () => Effect.die(new Error("The unencodable store lists nothing.")),
+			beside: Effect.succeed([]),
 		});
 	}
 }

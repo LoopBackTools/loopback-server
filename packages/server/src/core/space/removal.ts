@@ -2,6 +2,7 @@ import type { ServerEvent } from "@loopbacktools/contract";
 import { Effect } from "effect";
 import { now } from "./asks.ts";
 import { GroupStore, PeopleStore } from "./groups-store.ts";
+import { PauseWords } from "./pauses.ts";
 import { Host } from "./services.ts";
 import { SharedMarkStore, SharedStore } from "./shared-store.ts";
 import { transaction } from "./storage.ts";
@@ -20,7 +21,7 @@ import { TicketStore } from "./store.ts";
  * (`PeopleStore.beginRemoval`), so from then on nothing is shared from them or marked by them, no
  * one reaches their store and their store can't join the registry; then, in one transaction, drops
  * every pointer to their asks, every mark they made or that sits on their asks, and their place in
- * every group, and voids every pass onto its event socket issued them and not yet spent, which no
+ * every group, forgets the word on whether their asks are paused, and voids every pass onto its event socket issued them and not yet spent, which no
  * gate would check again. Each person a dropped pointer reached hears `ask.removed` for it on their
  * workspace sockets, and the person's own workspace sockets are closed (`Host.regrouped`), their
  * reconnect refused here and at the gate.
@@ -35,6 +36,7 @@ export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (person: s
 			yield* (yield* SharedMarkStore).forget(person);
 			yield* (yield* GroupStore).leaveAll(person);
 			yield* (yield* TicketStore).forget(person);
+			yield* (yield* PauseWords).forget(person);
 
 			return pointers;
 		}),

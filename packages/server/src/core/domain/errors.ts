@@ -141,7 +141,8 @@ export const ERASING_MESSAGE = "You are being removed from this workspace, or it
  * and wrote nothing.
  */
 export class SpacePaused extends Schema.TaggedError<SpacePaused>()("SpacePaused", {
-	pause: Pause,
+	/** Why, and until when: `null` for anyone but the asks' own person, who hears only that they are. */
+	pause: Schema.NullOr(Pause),
 }) {}
 
 /** No event ticket matches: it was never issued, has been used, or has expired. */

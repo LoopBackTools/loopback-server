@@ -36,7 +36,6 @@ import { marksFor, Reader } from "../domain/reader.ts";
 import { announce, askOwner, findAsk, markedFor, now, view } from "./asks.ts";
 import { outboxDue, recordChanges } from "./events.ts";
 import { GroupStore, PeopleStore } from "./groups-store.ts";
-import { OTHERS_PAUSE } from "./pauses.ts";
 import { relayChange, relayDue } from "./relay.ts";
 import { Host, Owners, SpaceUnreachable } from "./services.ts";
 import type { Mark, RelayedAsk } from "./services.ts";
@@ -434,7 +433,7 @@ export const markShared = Effect.fn("Space.markShared")(function* (
 
 	// Nothing moves on a paused ask, a sharee's own snooze or archive of it among it.
 	if (yield* theirs.pausedOn(askId)) {
-		return yield* new SpacePaused({ pause: OTHERS_PAUSE });
+		return yield* new SpacePaused({ pause: null });
 	}
 
 	const ref = { id: ask.id, owner: ask.owner };

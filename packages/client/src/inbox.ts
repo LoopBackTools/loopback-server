@@ -30,6 +30,11 @@ export interface InboxState {
 	 * feed's own (`applyEvent`) lists all it heard, and holds none.
 	 */
 	readonly heard: ReadonlyMap<string, Ask>;
+	/**
+	 * The people whose asks are paused, and until when, as a feed last said: the person's own, and
+	 * anyone's who shares asks with them. One whose time has come carries on (`pausedUntil`).
+	 */
+	readonly paused: ReadonlyMap<string, string>;
 }
 
 /**
@@ -50,11 +55,15 @@ export interface PagedAsks {
 /** What a feed's own inbox heard past a stop: nothing, as it lists all it heard. */
 const NOTHING_HEARD: ReadonlyMap<string, Ask> = new Map();
 
+/** Nobody's asks paused, as a snapshot says until it is told otherwise. */
+const NO_ONE_PAUSED: ReadonlyMap<string, string> = new Map();
+
 export const initialInbox: InboxState = {
 	status: "connecting",
 	open: [],
 	recent: [],
 	heard: NOTHING_HEARD,
+	paused: NO_ONE_PAUSED,
 };
 
 /** Where each list carries on, naming only the lists that do. */
@@ -91,7 +100,20 @@ export const applyEvent = (state: InboxState, event: InboxEvent): InboxState => 
 				recent: event.snapshot.recent,
 				more: carriesOn(event.snapshot.nextOpen, event.snapshot.nextRecent),
 				heard: NOTHING_HEARD,
+				paused: NO_ONE_PAUSED,
 			};
+		case "paused": {
+			const paused = new Map(state.paused);
+
+			if (event.until === undefined) {
+				paused.delete(event.owner);
+			} else {
+				paused.set(event.owner, event.until);
+			}
+
+			return { ...state, paused };
+		}
+
 		case "disconnected":
 			return state.status === "connecting" ? state : { ...state, status: "reconnecting" };
 		case "ask.opened":
@@ -218,7 +240,23 @@ export const mergeInboxes = (
 		),
 		more: carriesOn(open, recent),
 		heard: new Map(asks.flatMap((ask) => (inList(ask) ? [] : [[askKey(ask), ask] as const]))),
+		// The own feed says of the person alone, and the workspace's of everyone else.
+		paused: new Map([...workspace.paused, ...own.paused]),
 	};
+};
+
+/**
+ * When the pause someone's asks are in at `now`, in ms, ends by itself, or nothing when they are in
+ * none: nothing on one can be moved on until then.
+ */
+export const pausedUntil = (
+	state: Pick<InboxState, "paused">,
+	owner: string,
+	now: number,
+): string | undefined => {
+	const until = state.paused.get(owner);
+
+	return until !== undefined && Date.parse(until) > now ? until : undefined;
 };
 
 /**
