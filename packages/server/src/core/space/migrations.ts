@@ -455,7 +455,8 @@ const schema = SqliteMigrator.layer({
 				)
 			`;
 			// The last word on each of the workspace's people (`PauseWords`): only its own store holds
-			// any. One that carries on has no pause.
+			// any. One that carries on has no pause. `heard` is the end its inboxes were last told of, 0
+			// for none.
 			yield* sql`
 				CREATE TABLE IF NOT EXISTS pause_words (
 					person TEXT PRIMARY KEY,
@@ -463,7 +464,8 @@ const schema = SqliteMigrator.layer({
 					until INTEGER,
 					status INTEGER,
 					code TEXT,
-					message TEXT
+					message TEXT,
+					heard INTEGER NOT NULL DEFAULT 0
 				) WITHOUT ROWID
 			`;
 		}),

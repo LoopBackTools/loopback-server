@@ -22,6 +22,7 @@ import {
 	personStub,
 	renameAsk,
 	spaceClientFor,
+	workspaceStub,
 } from "./stores.ts";
 
 /**
@@ -1373,7 +1374,7 @@ describe("a pause", () => {
 		releaseWorkspace(space);
 	});
 
-	it("reaches a group the asks are shared with, and whoever joins it, and no one outside it", async () => {
+	it("reaches a group the asks are shared with, and no one outside it", async () => {
 		const space = crypto.randomUUID();
 		const ada = callerFor("ada", space);
 		const bo = callerFor("bo", space);
@@ -1397,13 +1398,15 @@ describe("a pause", () => {
 		const space = crypto.randomUUID();
 		const ada = callerFor("ada", space);
 		const bo = callerFor("bo", space);
+		const start = Date.now() + DAY;
+		holdWorkspace(space, start);
 		const id = await ask(ada);
 		const bos = await follow(bo, "workspace");
 		await bos.until(1);
 
 		// Shared, and paused before that is relayed.
 		await share(ada, id, withGroups([], true));
-		await paused(space, Date.now() + DAY, 1);
+		await paused(space, start + DAY, 1);
 		await drain(personStub(space, "ada"), "relay");
 		expect(await bos.heard((frame) => frame.type === "paused")).toMatchObject({
 			owner: "ada",
@@ -1414,13 +1417,14 @@ describe("a pause", () => {
 		await paused(space, null, 2);
 		await share(ada, id, withGroups([]));
 		const told = bos.frames.length;
-		await paused(space, Date.now() + DAY, 3);
+		await paused(space, start + DAY, 3);
 		await drain(personStub(space, "ada"), "relay");
 		await bos.heard((frame) => frame.type === "ask.removed");
 		await caughtUp(bos);
 		const heard = bos.frames.slice(told).filter((frame) => frame.type === "paused");
 		expect(heard.at(-1)).toEqual({ type: "paused", owner: "ada" });
 		bos.socket.close();
+		releaseWorkspace(space);
 	});
 
 	it("ends on the page of whoever the asks were shared with, once its person is removed", async () => {
@@ -1456,6 +1460,98 @@ describe("a pause", () => {
 		await bos.heard((frame) => frame.type === "paused");
 		await caughtUp(bos);
 		expect(bos.frames.filter((frame) => frame.type === "paused")).toHaveLength(1);
+		bos.socket.close();
+	});
+
+	it("stays over what is still shared with a reader, by a group or with everyone, as one ask or one way goes", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const bo = callerFor("bo", space);
+		const start = Date.now() + DAY;
+		holdWorkspace(space, start);
+		let revision = 0;
+		const say = (until: number | null) => paused(space, until, (revision += 1));
+		const group = await made(ada, "Design", ["bo"]);
+		const [one, other] = [await ask(ada), await ask(ada)];
+		await share(ada, one, withGroups([group], true));
+		await share(ada, other, withGroups([group]));
+		await drain(personStub(space, "ada"), "relay");
+		await say(start + DAY);
+		const bos = await follow(bo, "workspace");
+		expect((await bos.until(1))[0]).toMatchObject({ paused: [{ owner: "ada" }] });
+
+		// Each goes while the pause holds, as a relay late from before it does.
+		for (const [id, audience] of [
+			[one, withGroups([group])],
+			[one, withGroups([])],
+		] as const) {
+			// oxlint-disable-next-line no-await-in-loop -- one share after another
+			await say(null);
+			// oxlint-disable-next-line no-await-in-loop -- one share after another
+			await share(ada, id, audience);
+			// oxlint-disable-next-line no-await-in-loop -- one share after another
+			await say(start + DAY);
+			// oxlint-disable-next-line no-await-in-loop -- one share after another
+			await drain(personStub(space, "ada"), "relay");
+			// oxlint-disable-next-line no-await-in-loop -- one share after another
+			await caughtUp(bos);
+			expect(bos.frames.findLast((frame) => frame.type === "paused")).toHaveProperty("until");
+		}
+
+		bos.socket.close();
+		releaseWorkspace(space);
+	});
+
+	it("tells no one of a share undone before it was relayed", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const bo = callerFor("bo", space);
+		// Its clock held, so the relay runs only as the test runs it.
+		const start = Date.now() + DAY;
+		holdWorkspace(space, start);
+		const id = await ask(ada);
+		const bos = await follow(bo, "workspace");
+		await bos.until(1);
+		await share(ada, id, withGroups([], true));
+		await share(ada, id, withGroups([]));
+		await paused(space, start + DAY, 1);
+		await drain(personStub(space, "ada"), "relay");
+		await caughtUp(bos);
+		expect(bos.frames.filter((frame) => frame.type === "paused")).toEqual([]);
+		bos.socket.close();
+		releaseWorkspace(space);
+	});
+
+	it("is told once the word that failed to be told is followed by another, changed or not", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const bo = callerFor("bo", space);
+		const id = await ask(ada);
+		await share(ada, id, withGroups([], true));
+		await drain(personStub(space, "ada"), "relay");
+		await paused(space, Date.now() + DAY, 1);
+		const bos = await follow(bo, "workspace");
+		await bos.until(1);
+
+		// The workspace's store keeps the word, and stops before it tells the inboxes.
+		const run = (sql: string) =>
+			runInDurableObject(workspaceStub(space), (_, state) => {
+				state.storage.sql.exec(sql);
+			});
+
+		await run("ALTER TABLE shared RENAME TO hidden");
+
+		const said = await paused(space, null, 2).then(
+			() => "said",
+			() => "failed",
+		);
+
+		expect(said).toBe("failed");
+		await run("ALTER TABLE hidden RENAME TO shared");
+		await paused(space, null, 3);
+		expect(
+			await bos.heard((frame) => frame.type === "paused" && frame.until === undefined),
+		).toEqual({ type: "paused", owner: "ada" });
 		bos.socket.close();
 	});
 });

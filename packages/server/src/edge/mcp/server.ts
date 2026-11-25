@@ -24,7 +24,7 @@ import { INSTRUCTIONS } from "../instructions.ts";
 import type { Access, Refusal } from "../ports.ts";
 import { HIDDEN, HIDDEN_OPERATIONS, isHookOperation, versionRefused } from "../plugin.ts";
 import { RETRY_AFTER_SECONDS } from "../problems.ts";
-import { incident, logUnhandled, notConfigured, retryLater } from "../run.ts";
+import { incident, logUnhandled, logUnsaid, notConfigured, retryLater } from "../run.ts";
 import { waitOn } from "../wait.ts";
 import type { Departure } from "../wait.ts";
 import { VERSION } from "../../log/generated/version.gen.ts";
@@ -384,7 +384,7 @@ const agentOf = (request: McpRequest, context: ServerContext, budgets: Budgets):
 			session === undefined ? undefined : callName(session, context.mcpReq.id),
 		),
 		failed: failedFor(call.requestId),
-		unsaid: (cause) => logUnhandled(cause, call.requestId),
+		unsaid: (cause) => logUnsaid(cause, call.requestId),
 		refuse: (said) => refusingWith(said)(),
 	};
 };

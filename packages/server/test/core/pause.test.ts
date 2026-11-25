@@ -785,7 +785,9 @@ describe("a resume is not lost", () => {
 		for (const stub of [space.stub, workspaceStub(caller.space)]) {
 			// oxlint-disable-next-line no-await-in-loop -- one store after another
 			await runInDurableObject(stub, (_, state) => {
-				state.storage.sql.exec("DELETE FROM effect_sql_migrations WHERE name = 'pauses'");
+				state.storage.sql.exec(
+					"DELETE FROM effect_sql_migrations WHERE migration_id >= (SELECT migration_id FROM effect_sql_migrations WHERE name = 'pauses')",
+				);
 			});
 			// oxlint-disable-next-line no-await-in-loop -- one store after another
 			await evictDurableObject(stub);
@@ -809,13 +811,22 @@ describe("a resume is not lost", () => {
 			{ ...word, until: Number.POSITIVE_INFINITY },
 			{ ...word, until: start + 0.5 },
 			{ ...word, until: Number.MAX_SAFE_INTEGER },
+			// A date, but past what a Durable Object's alarm takes.
+			{ ...word, until: Date.UTC(2190, 0, 1) },
 			{ ...word, until: -1 },
 			{ ...word, status: 200 },
 			{ ...word, status: 1000 },
 		]) {
 			// oxlint-disable-next-line no-await-in-loop -- one after another
 			const said = await core()
-				.pause(caller.space, [{ person: "owner", pause }], 1)
+				.pause(
+					caller.space,
+					[
+						{ person: "priya", pause: word },
+						{ person: "owner", pause },
+					],
+					1,
+				)
 				.then(
 					() => "said",
 					() => "refused",
@@ -823,6 +834,14 @@ describe("a resume is not lost", () => {
 
 			expect(said, JSON.stringify(pause)).toBe("refused");
 		}
+
+		// Nothing of the call was kept, the word it could have been among it.
+		expect(await core().pausedNow(callerFor("priya", caller.space))).toBeNull();
+		// The last moment one may end at sets the alarm it needs, with an ask on its agent's move.
+		ok(await replies(caller, (await opens(caller)).askId, askedBack));
+		expect(await space.pause(Date.UTC(2100, 0, 1), 1)).toEqual({ older: [] });
+		await evictDurableObject(space.stub);
+		expect(await space.resume(2)).toEqual({ older: [] });
 
 		expect(await core().pausedNow(caller)).toBeNull();
 	});

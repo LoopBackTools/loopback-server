@@ -791,49 +791,43 @@ export const setPauses = Effect.fn("Space.setPauses")(function* (
 	const people = yield* PeopleStore;
 	const words = yield* PauseWords;
 
-	const { moved, ...kept } = yield* transaction(
+	const kept = yield* transaction(
 		Effect.gen(function* () {
 			const tell: Array<string> = [];
 			const older: Array<string> = [];
-			const differs: Array<string> = [];
 
 			if (yield* people.erasing) {
-				return { tell, older, moved: differs };
+				return { tell, older };
 			}
 
 			for (const word of said) {
-				const { person, pause } = word;
+				const { person } = word;
 
 				if (yield* people.removing(person)) {
 					continue;
 				}
 
-				const before = yield* words.of(person);
-
 				if (!(yield* words.keep(word, revision))) {
 					older.push(person);
-
-					continue;
-				}
-
-				if (before?.pause?.until !== pause?.until) {
-					differs.push(person);
-				}
-
-				if (yield* people.has(person)) {
+				} else if (yield* people.has(person)) {
 					tell.push(person);
 				}
 			}
 
-			return { tell, older, moved: differs };
+			return { tell, older };
 		}),
 	);
 
-	if (moved.length > 0) {
-		const reached = yield* (yield* SharedStore).reaching(moved);
+	// Whoever's inboxes haven't heard their last word, as one said before this that failed left them.
+	const untold = yield* words.untold;
 
-		for (const [person, principals] of reached) {
+	if (untold.length > 0) {
+		const reached = yield* (yield* SharedStore).reaching(untold);
+
+		for (const person of untold) {
+			const principals = reached.get(person) ?? [];
 			yield* tellShared(person, principals, principals);
+			yield* words.told(person);
 		}
 	}
 

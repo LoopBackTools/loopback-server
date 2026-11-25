@@ -208,7 +208,13 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 				])).map(groupPrincipal),
 			);
 
-			const told: Array<{ relayed: RelayedAsk; reached: Array<string>; lost: Array<string> }> = [];
+			const told: Array<{
+				relayed: RelayedAsk;
+				reached: Array<string>;
+				lost: Array<string>;
+				/** Those lost that held a pointer: a share undone before it was relayed reached no one. */
+				left: Array<string>;
+			}> = [];
 
 			for (const relayed of asks) {
 				const { head, dropped } = relayed;
@@ -244,11 +250,15 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 					(principal) => principal !== own && !reached.includes(principal),
 				);
 
+				const left: Array<string> = [];
+
 				for (const principal of lost) {
-					yield* shared.drop(principal, head.id, head.owner, createdAt, closedAt);
+					if (yield* shared.drop(principal, head.id, head.owner, createdAt, closedAt)) {
+						left.push(principal);
+					}
 				}
 
-				told.push({ relayed, reached, lost });
+				told.push({ relayed, reached, lost, left });
 			}
 
 			return told;
@@ -263,7 +273,7 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 	// the pause, and whom it no longer does that there is none.
 	if ((yield* pauseInForce(person)) !== null) {
 		const reached = yield* (yield* SharedStore).reaching([person]);
-		const touched = moved.flatMap((one) => [...one.reached, ...one.lost]);
+		const touched = moved.flatMap((one) => [...one.reached, ...one.left]);
 		yield* tellShared(person, [...new Set(touched)], reached.get(person) ?? []);
 	}
 

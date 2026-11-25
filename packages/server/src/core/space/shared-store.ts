@@ -49,7 +49,7 @@ export class SharedStore extends Context.Service<
 		}) => Effect.Effect<void>;
 		/**
 		 * Drops the principal's pointer to the ask, wherever it is: where it was while the ask was
-		 * open, and where it closed, if it has.
+		 * open, and where it closed, if it has. Whether there was one.
 		 */
 		readonly drop: (
 			principal: string,
@@ -57,7 +57,7 @@ export class SharedStore extends Context.Service<
 			owner: string,
 			createdAt: number,
 			closedAt: number | null,
-		) => Effect.Effect<void>;
+		) => Effect.Effect<boolean>;
 		/**
 		 * One principal's pointers on a list, newest first, before `before`: leaving out those `reader`
 		 * owns, whose own feed has them, and, on the closed list, those they archived (`shared_marks`).
@@ -127,21 +127,25 @@ export class SharedStore extends Context.Service<
 					}).pipe(stored),
 				drop: (principal, askId, owner, createdAt, closedAt) =>
 					Effect.gen(function* () {
-						yield* sql`
+						const open = yield* sql`
 							DELETE FROM shared
 							WHERE principal = ${principal} AND state = 0 AND at = ${createdAt}
 								AND ask_id = ${askId} AND owner = ${owner}
+							RETURNING 1
 						`;
 
 						if (closedAt === null) {
-							return;
+							return open.length > 0;
 						}
 
-						yield* sql`
+						const closed = yield* sql`
 							DELETE FROM shared
 							WHERE principal = ${principal} AND state = 1 AND at = ${closedAt}
 								AND ask_id = ${askId} AND owner = ${owner}
+							RETURNING 1
 						`;
+
+						return open.length + closed.length > 0;
 					}).pipe(stored),
 				// A page reads a page's pointers and one more, newest first, and keeps those it may show:
 				// not one to an ask the reader owns, nor, on the closed list, one they archived, which a

@@ -164,6 +164,10 @@ export class PauseWords extends Context.Service<
 		readonly keep: (word: PauseWord, revision: number) => Effect.Effect<boolean>;
 		/** The last word on a person, if there has been one. */
 		readonly of: (person: string) => Effect.Effect<KeptWord | null>;
+		/** The people the inboxes haven't been told the last word on, as one that failed left them. */
+		readonly untold: Effect.Effect<ReadonlyArray<string>>;
+		/** Records that the inboxes were told the last word on a person. */
+		readonly told: (person: string) => Effect.Effect<void>;
 		/** Forgets the word on a person, as they are removed. */
 		readonly forget: (person: string) => Effect.Effect<void>;
 		/** Whose asks shared with any of these principals are paused at `at`, and until when. */
@@ -215,6 +219,16 @@ export class PauseWords extends Context.Service<
 						}),
 						stored,
 					),
+				untold: sql<{ readonly person: string }>`
+					SELECT person FROM pause_words WHERE heard <> COALESCE(until, 0)
+				`.pipe(
+					Effect.map((rows) => rows.map((row) => row.person)),
+					stored,
+				),
+				told: (person) =>
+					sql`
+						UPDATE pause_words SET heard = COALESCE(until, 0) WHERE person = ${person}
+					`.pipe(Effect.asVoid, stored),
 				forget: (person) =>
 					sql`DELETE FROM pause_words WHERE person = ${person}`.pipe(Effect.asVoid, stored),
 				sharedWith: (principals, at) =>

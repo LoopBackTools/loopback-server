@@ -93,6 +93,11 @@ export const EVENTS = {
 	 * reached logged.
 	 */
 	remoteFailed: "edge.remote_failed",
+	/**
+	 * A core didn't say whether a caller's asks are paused, in time or at all, and their inbox's address
+	 * was answered without: a warning.
+	 */
+	pauseUnsaid: "edge.pause_unsaid",
 
 	// Any Worker's boundary, as a deployment answers a call at it (`answeredAt`).
 	/**

@@ -80,6 +80,7 @@ describe("an agent's link to its inbox", () => {
 		"is given within about a second where its core %s, and that is logged",
 		async (_, pausedNow) => {
 			const unsaid: Array<unknown> = [];
+			const from = performance.now();
 			const silent: Pick<CoreRpc, "pausedNow"> = { pausedNow };
 
 			const linked = await AGENT_OPERATIONS.open_inbox(
@@ -95,6 +96,8 @@ describe("an agent's link to its inbox", () => {
 
 			expect(linked.status).toBe(200);
 			expect(unsaid).toHaveLength(1);
+			// The plugin waits three.
+			expect(performance.now() - from).toBeLessThan(3000);
 		},
 	);
 

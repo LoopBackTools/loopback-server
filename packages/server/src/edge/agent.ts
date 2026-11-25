@@ -14,7 +14,7 @@ import { uploadPath } from "./addresses.ts";
 import { outwardCall } from "./outward.ts";
 import type { Tools } from "./generated/mcp.gen.ts";
 import { versionRefused } from "./plugin.ts";
-import { Refused, RetryLater } from "./problems.ts";
+import { Refused } from "./problems.ts";
 import type { Access, Inbox, Refusal } from "./ports.ts";
 
 /**
@@ -49,7 +49,7 @@ export interface AgentCaller {
 	readonly wait: Wait;
 	/** What the surface makes of a call that failed: thrown on, or turned into what the agent is told. */
 	readonly failed: (cause: unknown) => never;
-	/** Logs, as a call that failed is, something the call asked and goes on without. */
+	/** Logs that the core didn't say something the call asked it, and goes on without. */
 	readonly unsaid: (cause: unknown) => void;
 	/**
 	 * Answers a call with a refusal the core only learns as it runs it, as that its person's asks are
@@ -458,7 +458,7 @@ const pausedOf = async (agent: AgentCaller): Promise<Pause | null> => {
 			asked,
 			new Promise<never>((_, reject) => {
 				timer = setTimeout(
-					() => reject(new RetryLater("The core said nothing in time.")),
+					() => reject(new Error("The core said nothing in time.")),
 					PAUSED_WITHIN_MS,
 				);
 			}),

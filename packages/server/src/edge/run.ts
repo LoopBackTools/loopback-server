@@ -196,6 +196,16 @@ export const logUnhandled = (cause: unknown, requestId: string): void => {
 	}
 };
 
+/** Logs that a core didn't say whether a caller's asks are paused, which the call went on without. */
+export const logUnsaid = (cause: unknown, requestId: string): void => {
+	write.warn(
+		EVENTS.pauseUnsaid,
+		"A core didn't say whether its caller's asks are paused, so their inbox was answered without",
+		{ "loopback.request.id": requestId },
+		cause,
+	);
+};
+
 /** What the caller of a request that died is told: only its id. */
 export const incident = (requestId: string): string =>
 	`Something went wrong in Loopback. Incident ${requestId}.`;
