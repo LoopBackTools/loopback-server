@@ -151,6 +151,7 @@ const approvedPlan = (review: ReviewAsk, verdict: Approved, call: PlanReviewInpu
 	const notes = (verdict.notes ?? []).map(
 		(note) => `- ${onWhat(review.thread, note.on)}${note.text}`,
 	);
+
 	const tree = foldNotes(review.thread);
 
 	const replies = (verdict.replies ?? []).flatMap((item) => {

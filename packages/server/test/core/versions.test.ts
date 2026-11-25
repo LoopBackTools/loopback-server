@@ -509,80 +509,83 @@ describe("a space's stored asks", () => {
 		COLD_START,
 	);
 
-	it.live.each([
+	for (const [place, on, known, unknown] of [
 		["a part of a review", { block: "title" }, '"block":"title"', '"block":"masthead"'],
 		["a kind of place", { turn: 2 }, '"turn":2', '"stanza":2'],
-	] as const)(
-		"holding a note on %s this code doesn't know, as after a rollback in the open revision, are left out alone and left as they are",
-		([, on, known, unknown]) =>
-			Effect.gen(function* () {
-				const stub = freshSpace();
-				const space = clientOf(stub);
-				const newer = yield* space.open(review("Noted by newer code"));
-				const ours = yield* space.open(review("Noted by this code"));
+	] as const) {
+		it.live(
+			`holding a note on ${place} this code doesn't know, as after a rollback in the open revision, are left out alone and left as they are`,
+			() =>
+				Effect.gen(function* () {
+					const stub = freshSpace();
+					const space = clientOf(stub);
+					const newer = yield* space.open(review("Noted by newer code"));
+					const ours = yield* space.open(review("Noted by this code"));
 
-				for (const { id } of [newer, ours]) {
-					yield* space.reply(id, { outcome: "follow_up", question: "Why?" }, OWNER);
-					yield* space.update({ askId: id, message: "As it reads." });
-				}
+					for (const { id } of [newer, ours]) {
+						yield* space.reply(id, { outcome: "follow_up", question: "Why?" }, OWNER);
+						yield* space.update({ askId: id, message: "As it reads." });
+					}
 
-				const noted: Reply = {
-					outcome: "changes_requested",
-					version: 1,
-					notes: [{ on, text: "Shorter?" }],
-				};
+					const noted: Reply = {
+						outcome: "changes_requested",
+						version: 1,
+						notes: [{ on, text: "Shorter?" }],
+					};
 
-				yield* space.reply(newer.id, noted, OWNER);
-				yield* space.reply(ours.id, noted, OWNER);
+					yield* space.reply(newer.id, noted, OWNER);
+					yield* space.reply(ours.id, noted, OWNER);
 
-				const listed = Effect.map(space.page("open", null, 50), (page) =>
-					page.items.map((ask) => ask.id).toSorted(),
-				);
+					const listed = Effect.map(space.page("open", null, 50), (page) =>
+						page.items.map((ask) => ask.id).toSorted(),
+					);
 
-				expect(yield* listed).toEqual([newer.id, ours.id].toSorted());
+					expect(yield* listed).toEqual([newer.id, ours.id].toSorted());
 
-				const entry = exec(
-					stub(),
-					"SELECT body, revision FROM entries WHERE ask_id = ? AND seq = 3",
-					newer.id,
-				);
-				const [before] = yield* entry;
+					const entry = exec(
+						stub(),
+						"SELECT body, revision FROM entries WHERE ask_id = ? AND seq = 3",
+						newer.id,
+					);
 
-				// The same revision, so nothing but the note says newer code wrote it.
-				yield* exec(
-					stub(),
-					"UPDATE entries SET body = replace(body, ?, ?) WHERE ask_id = ?",
-					known,
-					unknown,
-					newer.id,
-				);
+					const [before] = yield* entry;
 
-				const [after] = yield* entry;
-				expect(after).not.toEqual(before);
-				expect(yield* listed).toEqual([ours.id]);
+					// The same revision, so nothing but the note says newer code wrote it.
+					yield* exec(
+						stub(),
+						"UPDATE entries SET body = replace(body, ?, ?) WHERE ask_id = ?",
+						known,
+						unknown,
+						newer.id,
+					);
 
-				// Named alone it can't be read, and a move on it writes nothing.
-				expect(Exit.isFailure(yield* Effect.exit(space.get(newer.id)))).toBe(true);
-				expect(
-					Exit.isFailure(
-						yield* Effect.exit(space.reply(newer.id, { outcome: "dismissed" }, OWNER)),
-					),
-				).toBe(true);
-				expect(yield* entry).toEqual([after]);
+					const [after] = yield* entry;
+					expect(after).not.toEqual(before);
+					expect(yield* listed).toEqual([ours.id]);
 
-				// Code that knows it, rolled forward, reads it as it was.
-				yield* exec(
-					stub(),
-					"UPDATE entries SET body = replace(body, ?, ?) WHERE ask_id = ?",
-					unknown,
-					known,
-					newer.id,
-				);
+					// Named alone it can't be read, and a move on it writes nothing.
+					expect(Exit.isFailure(yield* Effect.exit(space.get(newer.id)))).toBe(true);
+					expect(
+						Exit.isFailure(
+							yield* Effect.exit(space.reply(newer.id, { outcome: "dismissed" }, OWNER)),
+						),
+					).toBe(true);
+					expect(yield* entry).toEqual([after]);
 
-				expect(yield* listed).toEqual([newer.id, ours.id].toSorted());
-			}),
-		COLD_START,
-	);
+					// Code that knows it, rolled forward, reads it as it was.
+					yield* exec(
+						stub(),
+						"UPDATE entries SET body = replace(body, ?, ?) WHERE ask_id = ?",
+						unknown,
+						known,
+						newer.id,
+					);
+
+					expect(yield* listed).toEqual([newer.id, ours.id].toSorted());
+				}),
+			COLD_START,
+		);
+	}
 });
 
 describe("the client, refused as Outdated", () => {

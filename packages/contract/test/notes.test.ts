@@ -318,8 +318,8 @@ describe("verdictProblem", () => {
 		expect(on({ turn: 2 })).toBeNull();
 		expect(on({ turn: 2, quote: "Kept it flat, as tiers confuse" })).toBeNull();
 		expect(on({ turn: 2, quote: "a flat price" })).toBe("The quote isn't in that message.");
-		// The person's own turn, the agent's without a message, and no turn at all.
 
+		// The person's own turn, the agent's without a message, and no turn at all.
 		for (const turn of [1, 4, 5]) {
 			expect(on({ turn })).toBe(`Turn ${turn} of this thread is no message of the agent's.`);
 		}
