@@ -1298,9 +1298,27 @@ export const anchorProblem = (block: Block, anchor: Anchor): string | null => {
 	return null;
 };
 
-/** Whether a quote appears in words shown as markdown, a message's or a summary's. */
-const quotesWords = (words: string, quote: string): boolean =>
-	collapse(words).includes(collapse(quote)) || quotes({ type: "markdown", text: words }, quote);
+/**
+ * Words shown outside a block, as the blocks a quote of them is matched against: as markdown, and as they
+ * are written, as a title is. Made once for what holds them (a prompt, an entry), so many notes on the
+ * same words read them once (`shownForms`).
+ */
+const heldBlocks = new WeakMap<Head | Entry, Map<string, ReadonlyArray<Block>>>();
+
+/** Whether a quote appears in `words`, which `holder` holds: a title, a summary or a message. */
+const quotesWords = (holder: Head | Entry, words: string, quote: string): boolean => {
+	const held = heldBlocks.get(holder) ?? new Map<string, ReadonlyArray<Block>>();
+	heldBlocks.set(holder, held);
+
+	const blocks = held.get(words) ?? [
+		{ type: "markdown", text: words },
+		{ type: "code", code: words },
+	];
+
+	held.set(words, blocks);
+
+	return blocks.some((block) => quotes(block, quote));
+};
 
 /**
  * Why a note on what the agent said in a thread doesn't fit it, or null when it does: the turn is one
@@ -1308,12 +1326,13 @@ const quotesWords = (words: string, quote: string): boolean =>
  */
 export const turnProblem = (thread: ReadonlyArray<Entry>, anchor: TurnAnchor): string | null => {
 	const said = saidAt(thread, anchor.turn);
+	const entry = thread[anchor.turn - 1];
 
-	if (said === undefined) {
+	if (said === undefined || entry === undefined) {
 		return `Turn ${anchor.turn} of this thread is no message of the agent's.`;
 	}
 
-	return anchor.quote === undefined || quotesWords(said, anchor.quote)
+	return anchor.quote === undefined || quotesWords(entry, said, anchor.quote)
 		? null
 		: "The quote isn't in that message.";
 };
@@ -1351,7 +1370,7 @@ export const headProblem = (
 		return `The ${block} takes a quote or nothing.`;
 	}
 
-	return quote === undefined || quotesWords(words, quote)
+	return quote === undefined || quotesWords(head, words, quote)
 		? null
 		: `The quote isn't in the ${block}.`;
 };

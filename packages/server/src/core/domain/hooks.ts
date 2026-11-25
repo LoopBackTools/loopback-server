@@ -17,8 +17,9 @@ import { bytesOf } from "./batches.ts";
 /**
  * What the Loopback plugin's hooks open: plan mode's plan as a review, a permission prompt as a
  * question offering Allow and Deny, and a call auto mode blocked as an update. The hook passes on
- * what Claude Code gave it, and the server says what the person is shown, so an agent can't word a
- * gate it wants opened. See docs/agent-tools.md, "Plan mode and permission prompts".
+ * what Claude Code gave it, and the server says what the person is shown: the agent words nothing of
+ * it but a Bash command's description, which titles its prompt, over the command itself, whole. See
+ * docs/agent-tools.md, "Plan mode and permission prompts".
  */
 
 /**

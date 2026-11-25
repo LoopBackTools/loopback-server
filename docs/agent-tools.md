@@ -779,9 +779,11 @@ server.
   - approved: allow, with `updatedInput` set to the plan they approved, and `planFilePath` the
     file the waiting call names (`planFile`), the one its own plan mode wrote. Never a round's: any
     call of `review_plan` in the session may send one, naming any file, and the file is where
-    Claude Code writes the plan back. An allow can't carry a message, so their comment and notes
-    are appended to the plan in `updatedInput` under "## Notes from review": the comment as a
-    paragraph, then each note as `- On "…": text`, or its text alone when it is on the whole plan.
+    Claude Code writes the plan back. An allow can't carry a message, so their comment, their notes
+    and their replies on notes are appended to the plan in `updatedInput` under "## Notes from
+    review": the comment as a paragraph, then each note, and each reply with words, as
+    `- On "…": text`, `- On the title: text`, `- On the summary: text` or
+    `- On your message "…": text`, or its text alone when it is on the whole plan.
     If they chose a mode for what follows, `updatedPermissions` sets it for the session
     (`{type: "setMode", mode, destination: "session"}`);
   - changes requested: deny, with the request rendered as above as the message, its `Next:` line
@@ -847,11 +849,12 @@ plugin puts to the person before Claude Code's own check:
   one is handed it, and the other is put to the person afresh. A later run of the same command comes
   through PreToolUse first, opens a prompt of its own, and is never handed an earlier decision. The Bash tool's working directory carries over from call to call,
   so the same command run from another directory, which may act on other files, is another call, and
-  is asked afresh. The server words it from the input: its question names the tool and what it acts
-  on (`Run "pnpm test"?` for a Bash command, `Edit src/x.ts?` or `Write …?` for a file, from `cwd`
-  when it is inside it, `Fetch <url>?` for WebFetch, and `Use <tool> with <compact JSON>?` for
-  anything else). A subject too long for the question keeps its end, where a path or a command
-  decides where it acts, and says how much was cut.
+  is asked afresh. Its question is a Bash command's own `description` where it has one, the agent's
+  words, on one line of at most 200 characters; otherwise the server words it from the input, naming
+  the tool and what it acts on (`Run "pnpm test"?` for a Bash command, `Edit src/x.ts?` or `Write …?`
+  for a file, from `cwd` when it is inside it, `Fetch <url>?` for WebFetch, and
+  `Use <tool> with <compact JSON>?` for anything else). A subject too long for the question keeps its
+  end, where a path or a command decides where it acts, and says how much was cut.
   The Allow covers the whole input, so its context shows all of it, uncut and fenced: a command and its
   description, an Edit's or a Write's full path and its change or content, a WebFetch's full URL, then
   every other field as compact JSON ("Other input", such as Bash's `dangerouslyDisableSandbox` or an

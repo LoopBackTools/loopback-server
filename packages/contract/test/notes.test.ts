@@ -286,6 +286,8 @@ describe("verdictProblem", () => {
 		expect(on({ block: "summary", quote: "failed webhooks" })).toBe(
 			"The quote isn't in the summary.",
 		);
+		expect(on({ block: "title", quote: " \n " })).toBe("The quote isn't in the title.");
+		expect(on({ block: "summary", quote: " " })).toBe("The quote isn't in the summary.");
 		expect(on({ block: "title", region: "AMN-0" })).toBe("The title takes a quote or nothing.");
 		expect(on({ block: "summary" }, { title: "Retry", content: shown.content })).toBe(
 			"This review has no summary.",
@@ -318,6 +320,7 @@ describe("verdictProblem", () => {
 		expect(on({ turn: 2 })).toBeNull();
 		expect(on({ turn: 2, quote: "Kept it flat, as tiers confuse" })).toBeNull();
 		expect(on({ turn: 2, quote: "a flat price" })).toBe("The quote isn't in that message.");
+		expect(on({ turn: 2, quote: " " })).toBe("The quote isn't in that message.");
 
 		// The person's own turn, the agent's without a message, and no turn at all.
 		for (const turn of [1, 4, 5]) {
@@ -351,25 +354,33 @@ describe("verdictProblem", () => {
 		);
 	});
 
-	it("checks a verdict of many quoted notes on a block as large as an ask under a second", () => {
-		// 256 KiB of unclosed emphasis, read once for every note on it, not once per note. Read once,
-		// the verdict takes about 80 ms, and well under a second on a machine loaded past its cores;
-		// read once per note, it took 2.7 s.
-		const block = { type: "markdown", text: `${"**a ".repeat(65_000)}the end` } as const;
+	// 256 KiB of unclosed emphasis, read once for every note on it, not once per note. Read once,
+	// the verdict takes about 80 ms, and well under a second on a machine loaded past its cores;
+	// read once per note, it took 2.7 s.
+	const large = `${"**a ".repeat(65_000)}the end`;
 
-		const notes: Array<NewNote> = Array.from({ length: 200 }, (_, index) => ({
-			on: { block: 1, quote: index % 2 === 0 ? "a a a" : "a the end" },
-			text: "this",
-		}));
+	it.each([
+		["a block", { block: 1 }, { content: [{ type: "markdown", text: large }] }, []],
+		["a summary", { block: "summary" }, { summary: large, content: [] }, []],
+		["an answer", { turn: 1 }, { content: [] }, [{ author: "agent", message: large, at: AT }]],
+	] as const)(
+		"checks a verdict of many quoted notes on %s as large as an ask under a second",
+		(_, on, shown, thread) => {
+			const notes: Array<NewNote> = Array.from({ length: 200 }, (__, index) => ({
+				on: { ...on, quote: index % 2 === 0 ? "a a a" : "a the end" },
+				text: "this",
+			}));
 
-		const start = performance.now();
-		expect(
-			verdictProblem({ title: "Pricing", content: [block] }, [], {
-				outcome: "changes_requested",
-				version: 1,
-				notes,
-			}),
-		).toBeNull();
-		expect(performance.now() - start).toBeLessThan(1000);
-	}, 60_000);
+			const start = performance.now();
+			expect(
+				verdictProblem({ title: "Pricing", ...shown }, thread, {
+					outcome: "changes_requested",
+					version: 1,
+					notes,
+				}),
+			).toBeNull();
+			expect(performance.now() - start).toBeLessThan(1000);
+		},
+		60_000,
+	);
 });
