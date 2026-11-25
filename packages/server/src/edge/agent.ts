@@ -1,6 +1,16 @@
 import { agentRefusal, problem, refusalOf } from "@loopbacktools/contract";
 import type { ProblemCode, UploadTicket } from "@loopbacktools/contract";
-import type { AskOutcome, Caller, CoreRpc, IssuedUpload, OpenMode, Pause, Wait } from "../rpc.ts";
+import { isPaused } from "../rpc.ts";
+import type {
+	AgentPaused,
+	AskOutcome,
+	Caller,
+	CoreRpc,
+	IssuedUpload,
+	OpenMode,
+	Pause,
+	Wait,
+} from "../rpc.ts";
 import { uploadPath } from "./addresses.ts";
 import { outwardCall } from "./outward.ts";
 import type { Tools } from "./generated/mcp.gen.ts";
@@ -124,8 +134,8 @@ const refusalOfPause = ({ until, status, code, message }: Pause): Refusal => ({
 	retryAfterSeconds: Math.max(1, Math.ceil((Date.parse(until) - Date.now()) / 1000)),
 });
 
-/** What a call of a person whose asks are paused came to, past `attempt`, which answers it. */
-const pausedCall = (pause: Pause): never => {
+/** Ends a call whose person's asks are paused, past `attempt`, which answers it. */
+const pausedCall = ({ pause }: AgentPaused): never => {
 	throw new Refused(refusalOfPause(pause));
 };
 
@@ -134,6 +144,10 @@ const pausedCall = (pause: Pause): never => {
  * for a store that can no longer be reached.
  */
 const opened = (agent: AgentCaller, outcome: AskOutcome) => {
+	if (isPaused(outcome)) {
+		return pausedCall(outcome);
+	}
+
 	switch (outcome.outcome) {
 		case "replied":
 		case "waiting":
@@ -144,8 +158,6 @@ const opened = (agent: AgentCaller, outcome: AskOutcome) => {
 			}
 
 			return refusal(agent, outcome.status, outcome);
-		case "paused":
-			return pausedCall(outcome.pause);
 		case "started":
 		case "done":
 		case "not_opened":
@@ -159,6 +171,10 @@ const opened = (agent: AgentCaller, outcome: AskOutcome) => {
  * that can no longer be reached.
  */
 const sent = (agent: AgentCaller, outcome: AskOutcome) => {
+	if (isPaused(outcome)) {
+		return pausedCall(outcome);
+	}
+
 	switch (outcome.outcome) {
 		case "done":
 			return waited(agent, outcome);
@@ -168,8 +184,6 @@ const sent = (agent: AgentCaller, outcome: AskOutcome) => {
 			}
 
 			return refusal(agent, outcome.status, outcome);
-		case "paused":
-			return pausedCall(outcome.pause);
 		case "started":
 		case "replied":
 		case "waiting":
@@ -180,6 +194,10 @@ const sent = (agent: AgentCaller, outcome: AskOutcome) => {
 
 /** A move on an ask that exists, answered as the contract declares. */
 const moved = (agent: AgentCaller, outcome: AskOutcome) => {
+	if (isPaused(outcome)) {
+		return pausedCall(outcome);
+	}
+
 	switch (outcome.outcome) {
 		case "replied":
 		case "waiting":
@@ -187,8 +205,6 @@ const moved = (agent: AgentCaller, outcome: AskOutcome) => {
 			return waited(agent, outcome);
 		case "refused":
 			return refusal(agent, outcome.status, outcome);
-		case "paused":
-			return pausedCall(outcome.pause);
 		case "started":
 		case "not_opened":
 			return unexpected(outcome);
@@ -200,6 +216,10 @@ const moved = (agent: AgentCaller, outcome: AskOutcome) => {
  * store that can no longer be reached.
  */
 const closing = (agent: AgentCaller, outcome: AskOutcome) => {
+	if (isPaused(outcome)) {
+		return pausedCall(outcome);
+	}
+
 	switch (outcome.outcome) {
 		case "done":
 			return waited(agent, outcome);
@@ -209,8 +229,6 @@ const closing = (agent: AgentCaller, outcome: AskOutcome) => {
 			}
 
 			return refusal(agent, outcome.status, outcome);
-		case "paused":
-			return pausedCall(outcome.pause);
 		case "started":
 		case "replied":
 		case "waiting":
@@ -289,12 +307,16 @@ export const hookText = (text: string) =>
  * space can refuse, but for a store that can no longer be reached.
  */
 const decision = (agent: AgentCaller, outcome: AskOutcome) => {
+	// Paused: Claude Code's own prompt decides, and nothing is told, on either surface.
+	if (isPaused(outcome)) {
+		return hookText(NO_DECISION);
+	}
+
 	switch (outcome.outcome) {
 		case "replied":
 		case "waiting":
 			return hookText(outcome.message);
 		case "not_opened":
-		case "paused":
 			return hookText(NO_DECISION);
 		case "refused":
 			if (outcome.status === 404 || outcome.status === 409) {
@@ -314,11 +336,15 @@ const decision = (agent: AgentCaller, outcome: AskOutcome) => {
  * content is all the space can refuse, but for a store that can no longer be reached.
  */
 const told = (agent: AgentCaller, outcome: AskOutcome) => {
+	// Paused: Claude Code's own prompt decides, and nothing is told, on either surface.
+	if (isPaused(outcome)) {
+		return hookText("");
+	}
+
 	switch (outcome.outcome) {
 		case "done":
 			return hookText(outcome.message);
 		case "not_opened":
-		case "paused":
 			return hookText("");
 		case "refused":
 			if (outcome.status === 404 || outcome.status === 409) {
@@ -481,8 +507,8 @@ export const AGENT_OPERATIONS = {
 		attempt(agent, async (core) => {
 			const found = await core.searchAsks(agent.caller, input);
 
-			if (found.outcome === "paused") {
-				return pausedCall(found.pause);
+			if (isPaused(found)) {
+				return pausedCall(found);
 			}
 
 			if (found.outcome === "refused") {
@@ -504,8 +530,8 @@ export const AGENT_OPERATIONS = {
 		attempt(agent, async (core) => {
 			const read = await core.readAsk(agent.caller, input, agent.wait);
 
-			if (read.outcome === "paused") {
-				return pausedCall(read.pause);
+			if (isPaused(read)) {
+				return pausedCall(read);
 			}
 
 			if (read.outcome === "started") {
@@ -583,9 +609,15 @@ export const AGENT_OPERATIONS = {
 		return hooked(agent, input.v, async (core) => {
 			const outcome = await asking(core, agent.refuseNewAsk === undefined ? undefined : "continue");
 
-			return outcome.outcome === "not_opened" && walled !== undefined
-				? hookText(askedInTerminal(walled.message))
-				: decision(agent, outcome);
+			// Refused new asks, or paused by its core: nothing here would leave the command to Claude Code's
+			// own check, and in auto mode to its classifier, so the terminal asks, saying why.
+			const reason = isPaused(outcome)
+				? outcome.message
+				: outcome.outcome === "not_opened"
+					? walled?.message
+					: undefined;
+
+			return reason === undefined ? decision(agent, outcome) : hookText(askedInTerminal(reason));
 		});
 	},
 	// The auto-mode hook: a call auto mode blocked, told to the person, answered at once, never a task.
@@ -649,8 +681,8 @@ export const AGENT_OPERATIONS = {
 		attempt(agent, async (core) => {
 			const issued = await core.createUpload(agent.caller, input.contentType);
 
-			if (issued.outcome === "paused") {
-				return pausedCall(issued.pause);
+			if (isPaused(issued)) {
+				return pausedCall(issued);
 			}
 
 			if (issued.outcome === "refused") {

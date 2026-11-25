@@ -76,7 +76,7 @@ import {
 import { outboxDue, recordChanges } from "./events.ts";
 import { PeopleStore } from "./groups-store.ts";
 import type { RelayStore } from "./outbox-store.ts";
-import { PauseStore } from "./pauses.ts";
+import { movable, PauseStore } from "./pauses.ts";
 import { relayChange, relayDue } from "./relay.ts";
 import { Host, Waiting } from "./services.ts";
 import { transaction } from "./storage.ts";
@@ -479,7 +479,7 @@ export const takeReply = Effect.fn("Space.takeReply")(function* (askId: string, 
 /**
  * An agent has started waiting on the ask: its wait socket is open, and counted. It is written down
  * for the reattach window, and inboxes hear it when that starts the ask being followed. True when a
- * reply is already there for it to take.
+ * reply is already there for it to take, or the store is paused, which its call then learns.
  */
 export const startWaiting = Effect.fn("Space.startWaiting")(function* (
 	askId: string,
@@ -494,7 +494,10 @@ export const startWaiting = Effect.fn("Space.startWaiting")(function* (
 		yield* announceFollowing(askId);
 	}
 
-	return (yield* takeReply(askId, afterSeq)) !== null;
+	// A pause that began before the wait opened ends it as it opens, as one that begins under it does.
+	return (
+		(yield* (yield* PauseStore).current) !== null || (yield* takeReply(askId, afterSeq)) !== null
+	);
 });
 
 /**
@@ -729,6 +732,13 @@ export const followTask = Effect.fn("Space.followTask")(function* (
 	return pause === null ? state : { ...state, paused: pause.message };
 });
 
+/** Whether an ask the reader may see can't be moved on, as its store is paused: never why. */
+export const pausedOn = Effect.fn("Space.pausedOn")(function* (askId: string) {
+	yield* findAsk(askId);
+
+	return (yield* (yield* PauseStore).current) !== null;
+});
+
 /** The pause the store is in, if it is in one, as an agent's reads and the inbox's address are refused. */
 export const pausedNow = Effect.fn("Space.pausedNow")(function* () {
 	return yield* (yield* PauseStore).current;
@@ -828,6 +838,8 @@ export const reply = Effect.fn("Space.reply")(function* (askId: string, answer: 
 	const { record, status } = yield* transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(askId);
+			// Once they may see it, so its pause says nothing to anyone else.
+			yield* movable;
 			yield* checkHeard(found, answer);
 
 			if (!allows(yield* permissionsFor(found), answer)) {

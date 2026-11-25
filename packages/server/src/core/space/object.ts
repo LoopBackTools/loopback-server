@@ -796,6 +796,10 @@ const ownersOf = (ctx: DurableObjectState, env: unknown, known: KnownSpace) =>
 				);
 
 				return {
+					pausedOn: (askId) =>
+						owner
+							.pausedOn(askId)
+							.pipe(Effect.catchTag("SpaceErasing", () => Effect.fail(new AskNotFound({ askId })))),
 					findMany: (ids) =>
 						owner.findMany(ids).pipe(Effect.catchTag("SpaceErasing", () => Effect.succeed([]))),
 					get: (askId) =>

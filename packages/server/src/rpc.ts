@@ -431,11 +431,26 @@ export interface Pause {
 	readonly message: string;
 }
 
-/** An agent's call refused because its person's asks are paused: it did nothing, and opened nothing. */
+/**
+ * An agent's call refused because its person's asks are paused: it did nothing, and opened nothing.
+ * Told from a refusal of the call's own by its `pause` (`isPaused`), which an edge answers with. It is
+ * shaped as the refusal every edge before it already answers on every call, one whose store can't be
+ * reached, with the pause's own code and words, as a core is deployed before its edge: such an edge
+ * hands the agent the words, and a hook nothing.
+ */
 export interface AgentPaused {
-	readonly outcome: "paused";
+	readonly outcome: "refused";
+	readonly status: 401;
+	readonly code: string;
+	readonly message: string;
 	readonly pause: Pause;
 }
+
+/** Whether an agent's call was refused because its person's asks are paused, told by its `pause`. */
+export const isPaused = <Outcome extends { readonly outcome: string }>(
+	outcome: Outcome,
+): outcome is Extract<Outcome, AgentPaused> =>
+	outcome.outcome === "refused" && "pause" in outcome && outcome.pause !== undefined;
 
 /** What an agent's search found: the asks, as `AskSearch` orders them, and one line for each. */
 export interface Found {
@@ -774,10 +789,11 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 * off. `asOf` is when the host read what it says, in ms since the epoch: a word read before the
 	 * last one taken changes nothing, so a host may send its words late, twice or out of order. A
 	 * pause ends by itself at its `until`. While it holds, the person's replies, snoozes, archives and
-	 * shares are refused with 403 `ask.paused`, and so are those of whoever their asks are shared with;
-	 * their agents' calls answer `paused`, the searches and reads among them; a wait open in a call
-	 * ends so; a task works on, saying why; and the hooks are answered no decision. What the terminal
-	 * answered is still taken (`terminalAnswered`), as it happened there, and so are an agent's cancels.
+	 * shares are refused with 403 `ask.paused`, and so are those of whoever their asks are shared with,
+	 * in words that say nothing of why; their agents' calls are refused (`AgentPaused`), the searches and
+	 * reads among them; a wait open in a call ends so; a task works on, saying why; and the hooks are
+	 * answered no decision. A plan that went ahead in the terminal is still taken (`terminalAnswered`),
+	 * as it happened there, and so are an agent's cancels; a turn's end closes and voids nothing.
 	 */
 	pause(space: string, person: string, pause: Pause | null, asOf: number): Promise<void>;
 	/** The revision of the contract this core speaks. An edge newer than its core is deployed first. */

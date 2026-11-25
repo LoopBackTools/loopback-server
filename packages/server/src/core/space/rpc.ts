@@ -458,6 +458,7 @@ const PERSON_SAFE_TWICE = new Set<keyof typeof personOperations>([
 	"permission",
 	"decision",
 	"hookOf",
+	"pausedOn",
 	"pausedNow",
 	"setPause",
 	"denied",

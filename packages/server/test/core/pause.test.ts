@@ -1,13 +1,15 @@
 import type { PermissionInput, QuestionInput, Reply } from "@loopbacktools/contract";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+import { AskNotFound } from "../../src/core/domain/errors.ts";
 import { unpausedAfter, unpausedBefore } from "../../src/core/domain/pause.ts";
 import type { AskOutcome, Caller, Pause, Wait } from "../../src/rpc.ts";
 import { ok } from "./answered.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { holdWorkspace } from "./clock.ts";
-import { drain, personStub } from "./stores.ts";
+import { drain, personClientFor, personStub } from "./stores.ts";
 
 /**
  * A person's asks paused by their host, as hosted pauses one past its plan's limit: nothing is
@@ -195,8 +197,12 @@ describe("a paused person's asks", () => {
 		};
 
 		for (const [call, outcome] of Object.entries(calls)) {
+			// An edge older than the pause answers every call by this shape, with these words.
 			expect(outcome, call).toMatchObject({
-				outcome: "paused",
+				outcome: "refused",
+				status: 401,
+				code: "plan.subscribe",
+				message: SAID,
 				pause: { status: 402, code: "plan.subscribe", message: SAID },
 			});
 		}
@@ -216,7 +222,7 @@ describe("a paused person's asks", () => {
 			.poll(async () => ok(await core().Snapshots_read(caller, {})).body.open[0]?.waiting)
 			.toBe(true);
 		await space.pause(space.start + 5 * DAY);
-		expect(await held).toMatchObject({ outcome: "paused" });
+		expect(await held).toMatchObject({ outcome: "refused", pause: { code: "plan.subscribe" } });
 
 		space.at(space.start + 5 * DAY + MINUTE);
 		const [open] = ok(await core().Snapshots_read(caller, {})).body.open;
@@ -366,7 +372,9 @@ describe("a paused person's asks", () => {
 		await space.pause(start + 5 * DAY, 3);
 		expect(await core().updateAsk(caller, { askId, message: "Crimson." }, undefined)).toMatchObject(
 			{
-				outcome: "paused",
+				outcome: "refused",
+				status: 401,
+				code: "plan.subscribe",
 			},
 		);
 		space.at(start + 5 * DAY);
@@ -424,26 +432,124 @@ describe("a paused person's asks", () => {
 		await space.pause(start + 5 * DAY, 1, "priya");
 		// Priya, paused, answers the owner's ask, whose asks aren't.
 		ok(await core().Asks_reply(priya, { id: askId, owner: "owner", reply: red }));
-		// And no one answers Priya's.
-		expect(
-			await core().Asks_reply(owner, { id: theirs.askId, owner: "priya", reply: red }),
-		).toEqual(REFUSED);
+		// And no one moves on Priya's: told that it's paused, and nothing of why.
+		const on = { id: theirs.askId, owner: "priya" };
+
+		const quiet = {
+			status: 403,
+			body: { code: "ask.paused", message: "This ask is paused for now." },
+		};
+
+		expect(await core().Asks_reply(owner, { ...on, reply: red })).toEqual(quiet);
+		expect(await core().Asks_snooze(owner, { ...on, until: iso(start + HOUR) })).toEqual(quiet);
+		expect(await core().Asks_wake(owner, on)).toEqual(quiet);
+		expect(await core().Asks_archive(owner, on)).toEqual(quiet);
+		expect(await core().Asks_unarchive(owner, on)).toEqual(quiet);
 	});
 
-	it("have what the terminal answered taken, as it happened there, and say why asks aren't", async () => {
+	it("say nothing of the pause to someone an ask isn't shared with, who finds no ask, as before", async () => {
 		const space = fresh();
-		const { caller } = space;
-		const held = core().askPermission(caller, push, "test", waiting(20_000), undefined);
+		const owner = space.caller;
+		const priya = callerFor("priya", owner.space);
+		const stranger = callerFor("stranger", owner.space);
+		const { askId } = await opens(priya);
+		const on = { id: askId, owner: "priya" };
+		const before = await core().Asks_reply(stranger, { ...on, reply: red });
+		expect(before).toMatchObject({ status: 404 });
+		await space.pause(space.start + 5 * DAY, 1, "priya");
+		expect(await core().Asks_reply(stranger, { ...on, reply: red })).toEqual(before);
+		expect(await core().Asks_reply(stranger, { ...on, id: "none", reply: red })).toMatchObject({
+			status: 404,
+		});
+		expect(await core().Asks_wake(stranger, on)).toMatchObject({ status: 404 });
 
-		await expect
-			.poll(async () => ok(await core().Snapshots_read(caller, {})).body.open.length)
-			.toBe(1);
-		await space.pause(space.start + 5 * DAY);
-		expect(await held).toMatchObject({ outcome: "paused" });
+		// Nor from the store itself, asked as them.
+		const asked = personClientFor(owner.space, "priya", { id: "stranger", groups: [] });
+		expect(await Effect.runPromise(Effect.flip(asked.pausedOn(askId)))).toBeInstanceOf(AskNotFound);
+	});
 
+	it("lose nothing as a turn the pause ended ends: the prompt stays, and so does an Allow no call took", async () => {
+		const space = fresh();
+		const { caller, start } = space;
+		await core().askPermission(caller, push, "test", waiting(100), undefined);
+
+		const other: PermissionInput = { ...push, input: JSON.stringify({ command: "pnpm build" }) };
+		await core().askPermission(caller, other, "test", waiting(100), undefined);
+		const open = ok(await core().Snapshots_read(caller, {})).body.open;
+		expect(open).toHaveLength(2);
+		// Opened at one held moment, so told apart by what each would run, not by their order.
+		const allowed = open.find((ask) => JSON.stringify(ask).includes("pnpm build"))?.id ?? "";
+
+		ok(
+			await replies(caller, allowed, {
+				outcome: "answered",
+				version: 1,
+				answers: [{ question: "1", selected: ["Allow"] }],
+			}),
+		);
+		await space.pause(start + 5 * DAY);
+
+		for (const ended of [
+			{ event: "turn", session: "session-1" },
+			{ event: "subagent_turn", session: "session-1", agent: "sub" },
+		] as const) {
+			// oxlint-disable-next-line no-await-in-loop -- one end after another
+			expect(await core().terminalAnswered(caller, ended)).toMatchObject({
+				outcome: "closed",
+				closed: 0,
+				pause: { code: "plan.subscribe" },
+			});
+		}
+
+		await space.resume();
+		expect(ok(await core().Snapshots_read(caller, {})).body.open).toHaveLength(1);
+		const taken = await core().askPermission(caller, other, "test", waiting(500), undefined);
+		expect(taken).toMatchObject({ outcome: "replied", askId: allowed });
+		expect(JSON.stringify(taken)).toContain("allow");
+		// The next turn's end, unpaused, closes what is left, as ever.
 		expect(
 			await core().terminalAnswered(caller, { event: "turn", session: "session-1" }),
-		).toMatchObject({ outcome: "closed", closed: 1, pause: { code: "plan.subscribe" } });
+		).toMatchObject({ closed: 1 });
+	});
+
+	it("have a plan that went ahead in the terminal taken, as it happened there", async () => {
+		const space = fresh();
+		const { caller } = space;
+		const plan = { plan: "# Plan", planFile: "/p.md", session: "session-1", cwd: push.cwd };
+		await core().reviewPlan(caller, plan, "test", waiting(100), undefined);
+		await space.pause(space.start + 5 * DAY);
+
+		expect(
+			await core().terminalAnswered(caller, {
+				event: "plan",
+				session: "session-1",
+				plan: "# Plan",
+			}),
+		).toMatchObject({ outcome: "closed", closed: 1 });
+	});
+
+	it("end a wait that opens just after the pause, as one open under it", async () => {
+		const space = fresh();
+		const { caller, stub } = space;
+		const { askId } = await opens(caller);
+		await space.pause(space.start + 5 * DAY);
+
+		const waited = await stub.fetch(`http://space/wait/${askId}/0`, {
+			headers: {
+				Upgrade: "websocket",
+				"Loopback-Store": JSON.stringify({ space: caller.space, person: "owner" }),
+			},
+		});
+
+		const socket = waited.webSocket;
+
+		const said = new Promise((resolve) => {
+			socket?.addEventListener("message", (event) => resolve(event.data));
+		});
+
+		socket?.accept();
+		expect(await said).toBe("reply");
+		socket?.close();
 	});
 
 	it("keep every row: a pause and its end write nothing of any ask", async () => {

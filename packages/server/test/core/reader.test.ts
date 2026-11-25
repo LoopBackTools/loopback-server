@@ -471,7 +471,14 @@ describe("an upload", () => {
 });
 
 /** The operations of a person's store that serve someone other than its person. */
-type Open = "get" | "reply" | "findUpload" | "findMany" | "claimUpload" | "completeUpload";
+type Open =
+	| "get"
+	| "reply"
+	| "pausedOn"
+	| "findUpload"
+	| "findMany"
+	| "claimUpload"
+	| "completeUpload";
 
 /** Every other operation of a person's store, called on `askId` as the person `reader` would. */
 const guarded = (askId: string, reader: string) =>
@@ -535,6 +542,7 @@ describe("a person's store", () => {
 		const exempt: ReadonlySet<string> = new Set<Open>([
 			"get",
 			"reply",
+			"pausedOn",
 			"findUpload",
 			"findMany",
 			"claimUpload",

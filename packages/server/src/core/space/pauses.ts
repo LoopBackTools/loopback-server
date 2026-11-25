@@ -2,6 +2,7 @@ import { Clock, Context, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { SpacePaused } from "../domain/errors.ts";
 import type { Pause, Span } from "../domain/pause.ts";
+import { Reader, StoreOwner } from "../domain/reader.ts";
 import { stored } from "./storage.ts";
 
 /** A pause as a person's store keeps it. */
@@ -135,19 +136,36 @@ export class PauseStore extends Context.Service<
 	);
 }
 
+/** What anyone but its owner hears of an ask that is paused: that it is, and never why or until when. */
+export const OTHERS_PAUSE: Pause = {
+	until: "",
+	status: 403,
+	code: "ask.paused",
+	message: "This ask is paused for now.",
+};
+
 /**
- * An operation that moves on an ask, the person's or an agent's: while its store is paused it is
- * refused as `SpacePaused`, running nothing.
+ * That the store's asks can be moved on: while it is paused it fails `SpacePaused`, which tells the
+ * store's own person why, and anyone else that it is.
+ */
+export const movable = Effect.gen(function* () {
+	const pause = yield* (yield* PauseStore).current;
+
+	if (pause !== null) {
+		const reader = yield* Reader;
+		const { person } = yield* StoreOwner;
+
+		return yield* new SpacePaused({
+			pause: reader.id === person ? pause : OTHERS_PAUSE,
+		});
+	}
+});
+
+/**
+ * An operation that moves on an ask, served to the store's own person alone: while its store is paused
+ * it is refused as `SpacePaused`, running nothing.
  */
 export const unpaused =
 	<A extends ReadonlyArray<unknown>, X, E, R>(operation: (...args: A) => Effect.Effect<X, E, R>) =>
-	(...args: A): Effect.Effect<X, E | SpacePaused, R | PauseStore> =>
-		Effect.gen(function* () {
-			const pause = yield* (yield* PauseStore).current;
-
-			if (pause !== null) {
-				return yield* new SpacePaused({ pause });
-			}
-
-			return yield* operation(...args);
-		});
+	(...args: A): Effect.Effect<X, E | SpacePaused, R | PauseStore | Reader | StoreOwner> =>
+		Effect.andThen(movable, operation(...args));

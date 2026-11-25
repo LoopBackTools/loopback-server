@@ -102,6 +102,7 @@ const taking = {
 	// A call its edge named, as an MCP call is, takes the decision as it, as `markDelivered` does.
 	decision: Schema.Tuple([Id, Count, Schema.optional(Id)]),
 	hookOf: Schema.Tuple([Id]),
+	pausedOn: Schema.Tuple([Id]),
 	pausedNow: Schema.Tuple([]),
 	setPause: Schema.Tuple([Schema.NullOr(Pause), Count]),
 	denied: Schema.Tuple([hooking(PermissionDeniedInput)]),

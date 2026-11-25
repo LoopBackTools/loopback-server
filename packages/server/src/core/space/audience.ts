@@ -27,6 +27,7 @@ import {
 	SignInStale,
 	SnoozeInvalid,
 	SpaceErasing,
+	SpacePaused,
 	UploadNotFound,
 } from "../domain/errors.ts";
 import { mergeNewest } from "../domain/pages.ts";
@@ -35,6 +36,7 @@ import { marksFor, Reader } from "../domain/reader.ts";
 import { announce, askOwner, findAsk, markedFor, now, view } from "./asks.ts";
 import { outboxDue, recordChanges } from "./events.ts";
 import { GroupStore, PeopleStore } from "./groups-store.ts";
+import { OTHERS_PAUSE } from "./pauses.ts";
 import { relayChange, relayDue } from "./relay.ts";
 import { Host, Owners, SpaceUnreachable } from "./services.ts";
 import type { Mark, RelayedAsk } from "./services.ts";
@@ -402,8 +404,8 @@ export const fileTheirs = Effect.fn("Space.fileTheirs")(function* (
  * scan, so a page leaves out what they archived without asking the owner. The ask is read from its
  * owner as the reader first: one they may not see is no ask, a snooze needs it open and an archive
  * closed. Their workspace sockets hear it once their marks changed. It answers the ask as they read
- * it. Refused as `SpaceErasing` once the workspace's erasure has begun, or the reader's removal,
- * writing nothing. The owner's store is read with this store open to other calls, so a removal,
+ * it. One whose owner's asks are paused is refused as `SpacePaused`. Refused as `SpaceErasing` once
+ * the workspace's erasure has begun, or the reader's removal, writing nothing. The owner's store is read with this store open to other calls, so a removal,
  * the owner's or the reader's, may begin meanwhile: both checks are made again in the transaction
  * that writes the mark, and a removed owner's ask is no ask. Safe to run twice, as a person's own
  * marks are.
@@ -427,7 +429,14 @@ export const markShared = Effect.fn("Space.markShared")(function* (
 
 	yield* allowed;
 	const marks = yield* SharedMarkStore;
-	const ask = yield* (yield* Owners).of(owner, reader).get(askId);
+	const theirs = (yield* Owners).of(owner, reader);
+	const ask = yield* theirs.get(askId);
+
+	// Nothing moves on a paused ask, a sharee's own snooze or archive of it among it.
+	if (yield* theirs.pausedOn(askId)) {
+		return yield* new SpacePaused({ pause: OTHERS_PAUSE });
+	}
+
 	const ref = { id: ask.id, owner: ask.owner };
 	const at = yield* now;
 

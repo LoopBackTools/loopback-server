@@ -237,6 +237,8 @@ export interface OwnerStore {
 		| AskDenied
 		| SpacePaused
 	>;
+	/** Whether an ask the reader may see can't be moved on, as its owner's asks are paused. */
+	readonly pausedOn: (askId: string) => Effect.Effect<boolean, AskNotFound>;
 	/** An upload's type and size, if the reader may see an ask that shows it. */
 	readonly findUpload: (uploadId: string) => Effect.Effect<UploadReceipt, UploadNotFound>;
 }

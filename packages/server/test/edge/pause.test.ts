@@ -10,6 +10,7 @@ import {
 	NOTHING,
 	refusedIn,
 	rpc,
+	textOf,
 	withoutMeta,
 } from "./helpers.ts";
 import type { JsonObject } from "../json.ts";
@@ -85,6 +86,15 @@ const hooks = (): ReadonlyArray<readonly [string, string, JsonObject]> => {
 	];
 };
 
+/** The hook before Claude Code's own check, on a Bash command. */
+const before = (command: string) => ({
+	tool: "Bash",
+	input: JSON.stringify({ command }),
+	event: "PreToolUse",
+	session: "s",
+	cwd,
+});
+
 describe("an agent of a person whose asks are paused", () => {
 	it.each([true, false])(
 		"is refused every tool with the pause's words, declaring tasks: %s",
@@ -146,7 +156,35 @@ describe("an agent of a person whose asks are paused", () => {
 		}
 	});
 
-	it("is told why at the end of its turn, whose close is taken", async () => {
+	it("has a command that reaches outside the machine asked about in the terminal, saying why, and an ordinary one left alone", async () => {
+		const someone = await person();
+		await someone.pause();
+
+		const asked = JSON.stringify({
+			hookSpecificOutput: {
+				hookEventName: "PreToolUse",
+				permissionDecision: "ask",
+				permissionDecisionReason: MESSAGE,
+			},
+		});
+
+		for (const [command, answer] of [
+			["git push", asked],
+			["git status", ""],
+		] as const) {
+			const called = { v: 1, ...before(command) };
+			// oxlint-disable-next-line no-await-in-loop -- one call after another
+			const tool = await callTool("ask_permission", called, { ...someone.agent, declare: false });
+			expect(textOf(tool.result ?? {}), command).toBe(answer);
+			// oxlint-disable-next-line no-await-in-loop -- one call after another
+			const routed = await api("/agent/permissions", { ...json(called, "PUT"), ...someone.agent });
+			expect(routed.status, command).toBe(200);
+			// oxlint-disable-next-line no-await-in-loop -- one call after another
+			expect(await routed.text(), command).toBe(answer);
+		}
+	});
+
+	it("is told why at the end of its turn", async () => {
 		const someone = await person();
 		await someone.pause();
 		const ended = { v: 1, event: "turn", session: "s" };

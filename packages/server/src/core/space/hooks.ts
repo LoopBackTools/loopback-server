@@ -45,7 +45,7 @@ import { closeUnlessOwed, closeVoiding, hookRound } from "./moves.ts";
 import { transaction } from "./storage.ts";
 import { TAKE_BACK_WINDOW_MS, takeReply } from "./operations.ts";
 import type { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
-import type { PauseStore } from "./pauses.ts";
+import { PauseStore } from "./pauses.ts";
 import type { Host } from "./services.ts";
 import { Waiting } from "./services.ts";
 import type { Transactions } from "./storage.ts";
@@ -508,7 +508,8 @@ export interface TerminalRequest {
  * (`closeVoiding`, origin `terminal`, a reply no call took voided with it), as an expiry is the
  * hooks job's, never an allow: a hook's call still waiting on one is handed the close, which decides
  * nothing, and nothing after reaches it, so the same call again opens a new ask, as after `EXPIRED`.
- * An ask the person or the agent has closed already is left as it is.
+ * An ask the person or the agent has closed already is left as it is. While the store is paused
+ * (`PauseStore`) a turn's end closes and voids nothing.
  *
  * - **A plan** went ahead: the open plan review of that agent and session, if it shows that plan,
  *   closes `APPROVED_IN_TERMINAL`. One showing another is a round the terminal never saw, which the
@@ -540,6 +541,12 @@ export interface TerminalRequest {
 export const terminal = Effect.fn("Space.terminal")(function* (request: TerminalRequest) {
 	const store = yield* AskStore;
 	const { event, session, agent, plan: ranPlan } = request.input;
+
+	// A turn that ends while the store is paused answered nothing in the terminal: the pause ended it.
+	// Nothing of it closes or is voided. A plan that went ahead there did.
+	if (event !== "plan" && (yield* (yield* PauseStore).current) !== null) {
+		return 0;
+	}
 
 	if (event === "subagent_turn" && (agent === undefined || agent === "")) {
 		return 0;
