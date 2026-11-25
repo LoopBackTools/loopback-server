@@ -113,15 +113,14 @@ the person. An update needs no answer, so `send_update`'s task completes with th
 reply on it, whatever it is: read, a question back, or dismissed, or the agent's own close. A client
 without Tasks is answered `send_update` at once (`Sent: update "…" (…).`), and waits for nothing.
 Every other tool answers at once. A caller its deployment refuses new asks (a `"new asks"` refusal)
-is answered inline by every tool, `update_ask` included, and never with a task, whatever its client
-declares: a task would open its ask before the call could learn it may only continue what is
-started. A call that would open a new ask is answered with the refusal (a hook's call, with no
-decision; `ask_permission` from PreToolUse, for an outward command, with `ask` and the refusal's
-words as its reason), and so is `open_inbox`, by which the plugin learns whether asks are taken; one
-that rejoins its ask, and every other move, is served as for any caller, a blocking call bringing the
-reply as it would have. `ask_permission` from PreToolUse for any other
-command reaches no core, refused or not, and is answered no opinion. A caller refused all (an
-`"all"` refusal) is answered every tool call with the refusal, inline, but for the hooks':
+is answered with a task where any caller is, by a call that only continues what is started: one that
+rejoins its ask, or a move that hands an ask back. A call that would open a new ask is answered with
+the refusal (a hook's call, with no decision; `ask_permission` from PreToolUse, for an outward
+command, with `ask` and the refusal's words as its reason), and so is `open_inbox`, by which the
+plugin learns whether asks are taken; one that rejoins its ask, and every other move, is served as
+for any caller, a blocking call bringing the reply as it would have. `ask_permission` from PreToolUse
+for any other command reaches no core, refused or not, and is answered no opinion. A caller refused all (an
+`"all"` refusal) is answered every tool call with the refusal, at once, but for the hooks':
 `review_plan` and `ask_permission` are answered as for a caller refused new asks, and
 `permission_denied` and `terminal_answered` with nothing, so a hook never shows the refusal in the
 terminal as its error.

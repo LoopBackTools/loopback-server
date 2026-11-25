@@ -224,19 +224,20 @@ const STARTED = new WeakMap<ToolCall, Started>();
 
 /**
  * Opens the call's ask, or makes its move, without a wait, which the core answers with the task that
- * follows it. With no mode, so it may open one: a caller refused new asks never comes here, since its
- * calls are all answered inline.
+ * follows it. For a caller refused new asks, the core is asked only to continue one already open.
  */
 const open = (core: CoreRpc, agent: AgentCaller, call: ToolCall): Promise<AskOutcome | AskRead> => {
+	const mode = agent.refuseNewAsk === undefined ? undefined : "continue";
+
 	switch (call.operationId) {
 		case "ask_question":
-			return core.askQuestion(agent.caller, call.input, agent.client, undefined, undefined);
+			return core.askQuestion(agent.caller, call.input, agent.client, undefined, mode);
 		case "request_review":
-			return core.requestReview(agent.caller, call.input, agent.client, undefined, undefined);
+			return core.requestReview(agent.caller, call.input, agent.client, undefined, mode);
 		case "request_action":
-			return core.requestAction(agent.caller, call.input, agent.client, undefined, undefined);
+			return core.requestAction(agent.caller, call.input, agent.client, undefined, mode);
 		case "send_update":
-			return core.sendUpdate(agent.caller, call.input, agent.client, undefined, undefined);
+			return core.sendUpdate(agent.caller, call.input, agent.client, undefined, mode);
 		case "update_ask":
 			return core.updateAsk(agent.caller, call.input, undefined);
 		case "read_ask":
@@ -252,17 +253,24 @@ const open = (core: CoreRpc, agent: AgentCaller, call: ToolCall): Promise<AskOut
  * `decide` opens the ask, or makes the move. An ask the space refuses runs inline, where the blocking
  * handler is refused the same way and answers the declared 422, as a client without tasks is
  * answered. So does a move that hands nothing back, which the blocking handler makes again: a retry
- * of a move rejoins it, so it answers what the move did, and changes nothing. A failure is answered
- * through the call's `failed`, as the blocking call answers it.
+ * of a move rejoins it, so it answers what the move did, and changes nothing. A call that would open
+ * a new ask for a caller refused them opens nothing and runs inline too, where its handler answers
+ * the refusal, and so does every call of a caller refused all, which reaches no core. A failure is
+ * answered through the call's `failed`, as the blocking call answers it.
  */
 export const TASK_POLICY: ToolTasks<TaskCaller, ToolCall> = {
 	operations: TASK_OPERATIONS,
 	async decide(call, agent) {
+		if (agent.refusedAll === true) {
+			return "inline";
+		}
+
 		try {
 			const outcome = await open(await agent.core(), agent, call);
 
 			switch (outcome.outcome) {
 				case "refused":
+				case "not_opened":
 				case "done":
 				case "read":
 					return "inline";

@@ -19,6 +19,9 @@ The three packages share one version.
   nothing, and voids only a permission decision no call of it took. The person's are refused with 403 `ask.paused`, and so are a sharee's, told nothing of
   why. An edge older than the call answers an agent the same words. Everything carries on where it left off. `open_inbox`
   asks the core whether they are, with `pausedNow`.
+- A task-capable client refused only new asks is answered with a task by a call that continues what is
+  started, as any caller is: one that rejoins its ask, or a move that hands an ask back, which held the
+  agent's turn for its reply.
 - `@loopbacktools/server` gains `/edge`, the shared edge, `/release`, the release check, and `/log`,
   the one log line the core, the edge and a deployment write, with Effect's logger and a plain writer.
 - `@loopbacktools/server` gains `/names`, the rule the JWT gate holds a display name to, and

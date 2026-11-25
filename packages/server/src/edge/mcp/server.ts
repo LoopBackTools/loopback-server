@@ -419,14 +419,6 @@ const refusingWith = (refused: Refusal) => (): never => {
 };
 
 /**
- * The task policy for a caller the deployment refused, all or new asks: the same tools answer with
- * tasks, so they are listed as they are to any caller, but every call is answered inline, by its
- * handler, which asks the core only to continue, or answers the refusal. A task would open the ask
- * before any handler ran, and a blocking call that rejoins its ask brings the reply all the same.
- */
-const INLINE: typeof TASK_POLICY = { ...TASK_POLICY, decide: () => "inline" };
-
-/**
  * The tools as a caller refused all is served them, as a hook shows a refusal in the terminal as its
  * error. The hooks that put a decision to the person, `review_plan` and `ask_permission`, are served
  * as to a caller refused new asks: a call that would open a new ask is answered no decision, so
@@ -465,8 +457,7 @@ const hooksAlone = (refused: Refusal): typeof TOOLS => {
  * bound to the space the caller's token opened: its principal names the workspace and the space.
  *
  * A caller the deployment turned away is served the same server, so its agent connects, lists the
- * same tools and follows the tasks it opened before, and every call is answered inline, never as a
- * task. A refusal of all answers each valid tool call with the refusal, as an agent reads it, from a
+ * same tools and follows the tasks it opened before. A refusal of all answers each valid tool call with the refusal, as an agent reads it, from a
  * handler that reaches no core, but for the hooks' (`hooksAlone`): `review_plan` and
  * `ask_permission` are served as under a refusal of new asks, and `permission_denied` and
  * `terminal_answered` answered nothing. Its client's cancels still reach the core,
@@ -521,7 +512,7 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 			content: [{ type: "text", text: "A bearer token is required." }],
 			isError: true,
 		}),
-		tasks: refused === undefined ? TASK_POLICY : INLINE,
+		tasks: TASK_POLICY,
 	};
 
 	const walled = refused === undefined || refused.kind === "new asks" ? null : hooksAlone(refused);

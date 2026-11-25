@@ -511,6 +511,30 @@ describe('a refusal of "new asks"', () => {
 		expect((await asksIn(project)).map((ask) => ask.id)).toEqual([waited.askId]);
 	});
 
+	it("answers a task-capable client's move that hands its ask back, and its call that rejoins one, with a task at once", async () => {
+		const { edge } = refusing(NEW_ASKS);
+		const project = crypto.randomUUID();
+		const input = { questions: [{ question: "Keep the cache at the wall?" }], project };
+		const started = await callTool("ask_question", input, {});
+		expect(started.result).toMatchObject({ resultType: "task" });
+		const askId = await askIdIn(project);
+
+		const rejoined = await callTool("ask_question", input, { edge, declare: true });
+		expect(rejoined.result).toMatchObject({ resultType: "task" });
+		expect(rejoined.result?.["taskId"]).toBe(started.result?.["taskId"]);
+
+		await reply(askId, { outcome: "follow_up", question: "Which cache?" });
+
+		const moved = await callTool(
+			"update_ask",
+			{ askId, message: "The build cache." },
+			{ edge, declare: true },
+		);
+
+		expect(moved.result).toMatchObject({ resultType: "task" });
+		expect((await asksIn(project)).map((ask) => ask.id)).toEqual([askId]);
+	});
+
 	it("lets the next round of a review the person asked changes on through, as update_ask", async () => {
 		const project = crypto.randomUUID();
 		const content = [{ type: "markdown" as const, text: "Ask anything." }];
@@ -713,7 +737,13 @@ describe('a refusal of "new asks"', () => {
 		// A question the person asked something back on, before the wall.
 		const askId = await question("Go on past the wall?");
 		await reply(askId, { outcome: "follow_up", question: "Which wall?" });
-		const answering = callTool("update_ask", { askId, message: "The free asks'." }, { edge });
+
+		const answering = callTool(
+			"update_ask",
+			{ askId, message: "The free asks'." },
+			{ edge, declare: false },
+		);
+
 		await opened((ask) => ask.id === askId && ask.status === "awaiting_human");
 		await reply(askId, {
 			outcome: "answered",
@@ -746,7 +776,7 @@ describe('a refusal of "new asks"', () => {
 		const revising = callTool(
 			"update_ask",
 			{ askId: review.askId, content: [{ type: "markdown", text: "Two walls." }] },
-			{ edge },
+			{ edge, declare: false },
 		);
 
 		await opened((ask) => ask.id === review.askId && ask.status === "awaiting_human");

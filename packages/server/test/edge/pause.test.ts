@@ -59,6 +59,27 @@ const asks = async ({ agent }: Person) => {
 	return { taskId, askId: taskId.split(":")[1] ?? "" };
 };
 
+/** The id of the open ask whose words hold `text`, once there is one. */
+const openedWith = async ({ inbox }: Person, text: string): Promise<string> => {
+	for (;;) {
+		// oxlint-disable-next-line no-await-in-loop -- polled until it is there
+		const response = await api("/snapshot", inbox);
+
+		const listed: { readonly open: ReadonlyArray<{ readonly id: string }> } =
+			// oxlint-disable-next-line no-await-in-loop -- polled until it is there
+			await response.json();
+
+		const found = listed.open.find((ask) => JSON.stringify(ask).includes(text));
+
+		if (found !== undefined) {
+			return found.id;
+		}
+
+		// oxlint-disable-next-line no-await-in-loop -- polled until it is there
+		await scheduler.wait(20);
+	}
+};
+
 const tools = (askId: string): ReadonlyArray<readonly [string, JsonObject]> => [
 	["ask_question", { questions: [{ question: "Another?" }], project: "pause" }],
 	["request_review", { title: "T", content: [{ type: "markdown", text: "x" }], project: "pause" }],
@@ -114,6 +135,51 @@ describe("an agent of a person whose asks are paused", () => {
 			await someone.resume();
 			const answer = await callTool("read_ask", { askId }, { ...someone.agent, declare });
 			expect(answer.result?.["isError"] ?? false).toBe(false);
+		},
+	);
+
+	it.each([true, false])(
+		"is refused at once each call that would hold its turn, and follows each as a task once they carry on, declaring tasks: %s",
+		async (declare) => {
+			const someone = await person();
+			// Its move on a question the person asked back hands the ask back to them, which waits.
+			const { askId } = await asks(someone);
+
+			const asked = {
+				...json({ outcome: "follow_up", question: "Which cache?" }),
+				...someone.inbox,
+			};
+
+			expect((await api(`/asks/${askId}/reply?owner=person-1`, asked)).status).toBe(200);
+			// A permission prompt a hook put to them, whose read waits.
+			const session = crypto.randomUUID();
+			const input = JSON.stringify({ command: `git push ${session}` });
+			const prompt = { tool: "Bash", input, event: "PermissionRequest", session, cwd };
+			const held = callTool("ask_permission", prompt, { ...someone.agent, declare: false });
+			const promptId = await openedWith(someone, session);
+			await someone.pause();
+			expect(withoutMeta((await held).result)).toEqual(NOTHING);
+
+			const holding = [
+				["update_ask", { askId, message: "The build cache." }],
+				["read_ask", { askId: promptId }],
+				["ask_question", { questions: [{ question: "Keep the cache?" }], project: "pause" }],
+			] as const;
+
+			for (const [name, args] of holding) {
+				// oxlint-disable-next-line no-await-in-loop -- one call after another
+				const answer = await callTool(name, args, { ...someone.agent, declare });
+				expect(answer.result, name).not.toHaveProperty("taskId");
+				expect(refusedIn(answer.result), name).toMatchObject({ code: "plan.subscribe" });
+			}
+
+			await someone.resume();
+
+			for (const [name, args] of holding) {
+				// oxlint-disable-next-line no-await-in-loop -- one call after another
+				const answer = await callTool(name, args, { ...someone.agent, declare: true });
+				expect(answer.result, name).toMatchObject({ resultType: "task" });
+			}
 		},
 	);
 
