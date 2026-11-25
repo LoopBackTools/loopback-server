@@ -1832,9 +1832,10 @@ describe("an ask's audience", () => {
 
 								return ask;
 							}),
+						pausedOn: () => Effect.succeed(false),
 					};
 
-					// SAFETY: the removal reads the owner's store's get, and nothing else of it.
+					// SAFETY: the mark reads the owner's store's get and pausedOn, and nothing else of it.
 					// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in with only what the test calls: a whole one would answer, with what the test made up, a call the code under test makes by mistake, which throws today
 					return store as OwnerStore;
 				},
