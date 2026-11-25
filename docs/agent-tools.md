@@ -849,12 +849,11 @@ plugin puts to the person before Claude Code's own check:
   one is handed it, and the other is put to the person afresh. A later run of the same command comes
   through PreToolUse first, opens a prompt of its own, and is never handed an earlier decision. The Bash tool's working directory carries over from call to call,
   so the same command run from another directory, which may act on other files, is another call, and
-  is asked afresh. Its question is a Bash command's own `description` where it has one, the agent's
-  words, on one line of at most 200 characters; otherwise the server words it from the input, naming
-  the tool and what it acts on (`Run "pnpm test"?` for a Bash command, `Edit src/x.ts?` or `Write …?`
-  for a file, from `cwd` when it is inside it, `Fetch <url>?` for WebFetch, and
-  `Use <tool> with <compact JSON>?` for anything else). A subject too long for the question keeps its
-  end, where a path or a command decides where it acts, and says how much was cut.
+  is asked afresh. The server words it from the input: its question names the tool and what it acts
+  on (`Run "pnpm test"?` for a Bash command, `Edit src/x.ts?` or `Write …?` for a file, from `cwd`
+  when it is inside it, `Fetch <url>?` for WebFetch, and `Use <tool> with <compact JSON>?` for
+  anything else). A subject too long for the question keeps its end, where a path or a command
+  decides where it acts, and says how much was cut.
   The Allow covers the whole input, so its context shows all of it, uncut and fenced: a command and its
   description, an Edit's or a Write's full path and its change or content, a WebFetch's full URL, then
   every other field as compact JSON ("Other input", such as Bash's `dangerouslyDisableSandbox` or an

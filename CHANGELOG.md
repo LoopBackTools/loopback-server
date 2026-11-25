@@ -304,8 +304,6 @@ The three packages share one version.
   its content.
 - A note on a region, or on a spot in one, says where the spot is on the whole image, beside the region:
   `on "Pricing card › CTA" (3F:12), image 1 at 70% across, 75% down`.
-- A permission prompt for a command that says what it is for is titled by that, one line of at most 200
-  characters; its context shows the command whole, as before. Without it, by the command, as before.
 - What the person is told of a refusal names a thread, as the inbox does, where it named an ask. What an
   agent is told is as it was.
 - A note may be on what the agent said in a review's thread: `NewNote.on` is an `Anchor` or a

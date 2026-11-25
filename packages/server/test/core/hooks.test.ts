@@ -390,13 +390,9 @@ const reviewPlan = (caller: Caller, input: PlanReviewInput, wait = waiting()) =>
 const askPermission = (caller: Caller, input: PermissionInput, wait = waiting()) =>
 	core().askPermission(caller, input, "claude-code 2.1.327", wait, undefined);
 
-const bash = (
-	command: string,
-	session = "session-1",
-	description = "Run the tests",
-): PermissionInput => ({
+const bash = (command: string, session = "session-1"): PermissionInput => ({
 	tool: "Bash",
-	input: JSON.stringify({ command, description }),
+	input: JSON.stringify({ command, description: "Run the tests" }),
 	session,
 	cwd: "/Users/ada/projects/loopback",
 });
@@ -1236,7 +1232,7 @@ const promptedTool = async (tool: string, input: JsonObject) => {
 };
 
 describe("ask_permission", () => {
-	it("opens a question offering Allow and Deny, titled by what a command says it is for, the command whole in its context", async () => {
+	it("opens a question offering Allow and Deny, titled by the tool and what it would do", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const call = askPermission(caller, bash("pnpm test"), waiting(300));
 		const askId = await openedIn(caller);
@@ -1245,7 +1241,7 @@ describe("ask_permission", () => {
 			project: "loopback",
 			prompt: {
 				questions: [
-					{ question: "Run the tests", options: [{ label: "Allow" }, { label: "Deny" }] },
+					{ question: 'Run "pnpm test"?', options: [{ label: "Allow" }, { label: "Deny" }] },
 				],
 				context: "```sh\npnpm test\n```\n\nDescription:\n\n```\nRun the tests\n```",
 			},
@@ -1287,30 +1283,6 @@ describe("ask_permission", () => {
 		await call;
 	});
 
-	it.each([
-		["nothing", {}, 'Run "pnpm test"?'],
-		["blank", { description: " \n " }, 'Run "pnpm test"?'],
-		["on many lines", { description: "Run the tests\n  once" }, "Run the tests once"],
-		["too long, its start", { description: "Run ".repeat(80) }, `${"Run ".repeat(49)}Run…`],
-	])(
-		"is titled by what a command says it is for, or by the command: where that is %s",
-		async (_, said, question) => {
-			const prompt = await promptedTool("Bash", { command: "pnpm test", ...said });
-			expect(prompt.question).toBe(question);
-			expect(prompt.context).toContain("```sh\npnpm test\n```");
-		},
-	);
-
-	it("is titled by what any other tool acts on, whatever its input says it is for", async () => {
-		const prompt = await promptedTool("Write", {
-			file_path: "/tmp/notes.txt",
-			content: "hello",
-			description: "Nothing much",
-		});
-
-		expect(prompt.question).toBe("Write /tmp/notes.txt?");
-	});
-
 	it("shows every field of a Bash call, the sandbox and the background among them", async () => {
 		expect(
 			await promptedTool("Bash", {
@@ -1321,7 +1293,7 @@ describe("ask_permission", () => {
 				dangerouslyDisableSandbox: true,
 			}),
 		).toEqual({
-			question: "Run the tests",
+			question: 'Run "pnpm test"?',
 			context: [
 				"```sh\npnpm test\n```",
 				"Description:",
@@ -1556,7 +1528,7 @@ describe("ask_permission", () => {
 			),
 		).toEqual({
 			behavior: "deny",
-			message: `"Bo", whom Ada shared this with, asked back on question "Run the tests" (${askId}): Why?\n${next}`,
+			message: `"Bo", whom Ada shared this with, asked back on question "Run "pnpm test"?" (${askId}): Why?\n${next}`,
 		});
 		// The person's own, as it always has.
 		expect(
@@ -1565,7 +1537,7 @@ describe("ask_permission", () => {
 			),
 		).toEqual({
 			behavior: "deny",
-			message: `They asked back on question "Run the tests" (${askId}): Why?\n${next}`,
+			message: `They asked back on question "Run "pnpm test"?" (${askId}): Why?\n${next}`,
 		});
 	});
 
@@ -1590,7 +1562,7 @@ describe("ask_permission", () => {
 			askId,
 			kind: "question",
 			client: "claude-code 2.1.327",
-			message: `Sent your message on question "Run the tests" (${askId}). Still their move: make the same tool call again for their decision.`,
+			message: `Sent your message on question "Run "pnpm test"?" (${askId}). Still their move: make the same tool call again for their decision.`,
 		});
 	});
 
@@ -1945,7 +1917,7 @@ describe("ask_permission from PreToolUse: the hand-off", () => {
 		expect((await before(caller)).answer).toBe(
 			preDecided({
 				permissionDecision: "deny",
-				permissionDecisionReason: `They asked back on question "Run the tests" (${first.askId}): Which remote?\nNext: update_ask (askId "${first.askId}") with your answer in message, then make the same call again for their decision.`,
+				permissionDecisionReason: `They asked back on question "Run "git push origin main"?" (${first.askId}): Which remote?\nNext: update_ask (askId "${first.askId}") with your answer in message, then make the same call again for their decision.`,
 			}),
 		);
 	});
@@ -2141,7 +2113,7 @@ describe("read_ask on a permission prompt a hook put to the person", () => {
 
 		const done = await core().followTask(caller, `${askId}:0`);
 		expect(done?.status === "completed" && done.message).toBe(
-			`Dismissed: question "Run the tests" (${askId}), to answer it in the terminal instead. Next: make the same call again, and Claude Code asks them there.`,
+			`Dismissed: question "Run "git push origin main"?" (${askId}), to answer it in the terminal instead. Next: make the same call again, and Claude Code asks them there.`,
 		);
 	});
 
@@ -2484,7 +2456,7 @@ describe("a hook's ask", () => {
 	it("closes as expired after an hour with no one waiting, and is never an allow", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		await askPermission(caller, bash("pnpm test"), waiting(300));
-		await askPermission(caller, bash("pnpm build", "session-1", "Build it"), waiting(300));
+		await askPermission(caller, bash("pnpm build"), waiting(300));
 		await reviewPlan(caller, planned(PLAN), waiting(300));
 
 		const plain = await core().askQuestion(
@@ -2508,8 +2480,8 @@ describe("a hook's ask", () => {
 					: ask.prompt.title === title,
 			)?.id ?? "";
 
-		const expired = idOf("Run the tests");
-		const recent = idOf("Build it");
+		const expired = idOf('Run "pnpm test"?');
+		const recent = idOf('Run "pnpm build"?');
 		const planId = idOf("Plan: add farewell");
 		await waitedLast(caller, expired, 61);
 		await waitedLast(caller, planId, 61);
