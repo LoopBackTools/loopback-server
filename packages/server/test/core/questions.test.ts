@@ -253,7 +253,7 @@ describe("answering an ask of several questions", () => {
 				),
 			);
 
-			expect(failureOf(stranger)).toContain('This ask has no question "Cache".');
+			expect(failureOf(stranger)).toContain('This thread has no question "Cache".');
 
 			const twice = yield* Effect.exit(
 				space.reply(
@@ -434,7 +434,7 @@ describe("through the core, as an agent and an inbox reach it", () => {
 			body: {
 				code: "ask.changed",
 				message:
-					"This ask changed while you were answering. Read it again and answer what it asks now.",
+					"This thread changed while you were answering. Read it again and answer what it asks now.",
 			},
 		});
 

@@ -1377,7 +1377,7 @@ describe("an agent over HTTP", () => {
 		expect(await stale.json()).toEqual({
 			code: "ask.changed",
 			message:
-				"This ask changed while you were answering. Read it again and answer what it asks now.",
+				"This thread changed while you were answering. Read it again and answer what it asks now.",
 		});
 
 		const closed = await api(
@@ -1969,7 +1969,7 @@ describe("a JWT-gated deployment", () => {
 		expect(early.status).toBe(409);
 		expect(await early.json()).toEqual({
 			code: "ask.open",
-			message: "Only a closed ask can be archived.",
+			message: "Only a closed thread can be archived.",
 		});
 
 		const dismissed = await api(`${path}/reply${owned}`, {

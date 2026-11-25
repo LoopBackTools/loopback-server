@@ -732,7 +732,7 @@ export const checkReply = (
 			return followUpProblem(record, thread, reply);
 		case "read":
 			if (record.kind !== "update") {
-				return invalid(`"read" is a reply to an update, and this ask is ${aKind(record.kind)}.`);
+				return invalid(`"read" is a reply to an update, and this thread is ${aKind(record.kind)}.`);
 			}
 
 			return reply.version === record.version
@@ -742,7 +742,7 @@ export const checkReply = (
 		case "changes_requested": {
 			if (record.kind !== "review") {
 				return invalid(
-					`"${reply.outcome}" is a reply to a review, and this ask is ${aKind(record.kind)}.`,
+					`"${reply.outcome}" is a reply to a review, and this thread is ${aKind(record.kind)}.`,
 				);
 			}
 
@@ -763,7 +763,7 @@ export const checkReply = (
 		case "answered": {
 			if (record.kind !== "question") {
 				return invalid(
-					`"answered" is a reply to a question, and this ask is ${aKind(record.kind)}.`,
+					`"answered" is a reply to a question, and this thread is ${aKind(record.kind)}.`,
 				);
 			}
 
@@ -780,7 +780,7 @@ export const checkReply = (
 		case "cant_do": {
 			if (record.kind !== "action") {
 				return invalid(
-					`"${reply.outcome}" is a reply to an action, and this ask is ${aKind(record.kind)}.`,
+					`"${reply.outcome}" is a reply to an action, and this thread is ${aKind(record.kind)}.`,
 				);
 			}
 
@@ -809,7 +809,7 @@ const followUpProblem = (
 	const noted = (reply.notes ?? []).length > 0 || (reply.replies ?? []).length > 0;
 
 	if (noted && record.kind !== "review") {
-		return invalid(`Notes are for a review, and this ask is ${aKind(record.kind)}.`);
+		return invalid(`Notes are for a review, and this thread is ${aKind(record.kind)}.`);
 	}
 
 	if (noted && reply.version === undefined) {

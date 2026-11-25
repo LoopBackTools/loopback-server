@@ -85,7 +85,7 @@ const noUpload = () => Effect.succeed(answer(404, UPLOAD_NOT_FOUND));
 const unauthorized = () => Effect.succeed(refusal(401, "auth.unauthorized", ERASING_MESSAGE));
 
 /** What anyone but its own person hears of a move on a paused ask: that it is, and never why. */
-const OTHERS_PAUSED = "This ask is paused for now.";
+const OTHERS_PAUSED = "This thread is paused for now.";
 
 /**
  * A move on an ask whose asks are paused by their host (`SpacePaused`), the caller's own or the person's
@@ -149,9 +149,9 @@ const freshly =
 const DENIED: Readonly<Record<AskDenied["action"], string>> = {
 	askBack:
 		"Only the asker can ask back on a permission prompt or a plan: it's shared with you to see.",
-	decide: "Only the asker, or someone they let decide, can answer this ask.",
-	dismiss: "Only the asker can dismiss this ask.",
-	share: "Only the asker can share this ask.",
+	decide: "Only the asker, or someone they let decide, can answer this thread.",
+	dismiss: "Only the asker can dismiss this thread.",
+	share: "Only the asker can share this thread.",
 };
 
 /** Who is reading: the caller, in no group yet. */
@@ -400,7 +400,7 @@ export const read = Effect.fn("Inbox.read")(
 	},
 	(effect, _caller, id) =>
 		Effect.catchTags(effect, {
-			AskNotFound: () => notFound(`No ask ${id}.`),
+			AskNotFound: () => notFound(`No thread ${id}.`),
 			SpaceErasing: unauthorized,
 		}),
 );
@@ -423,9 +423,9 @@ export const reply = Effect.fn("Inbox.reply")(
 	},
 	(effect, _caller, id) =>
 		Effect.catchTags(effect, {
-			AskNotFound: () => notFound(`No ask ${id}.`),
+			AskNotFound: () => notFound(`No thread ${id}.`),
 			AskClosed: () =>
-				Effect.succeed(refusal(409, "ask.closed", "This ask has already been answered.")),
+				Effect.succeed(refusal(409, "ask.closed", "This thread has already been answered.")),
 			NotYourTurn: () =>
 				Effect.succeed(
 					refusal(409, "ask.agent_turn", "The agent owes an answer before you can reply."),
@@ -435,7 +435,7 @@ export const reply = Effect.fn("Inbox.reply")(
 					refusal(
 						409,
 						"ask.changed",
-						"This ask changed while you were answering. Read it again and answer what it asks now.",
+						"This thread changed while you were answering. Read it again and answer what it asks now.",
 					),
 				),
 			ReplyInvalid: (error) => Effect.succeed(refusal(422, "reply.invalid", error.reason)),
@@ -459,9 +459,9 @@ export const snooze = Effect.fn("Inbox.snooze")(
 	},
 	(effect, _caller, id) =>
 		Effect.catchTags(effect, {
-			AskNotFound: () => notFound(`No ask ${id}.`),
+			AskNotFound: () => notFound(`No thread ${id}.`),
 			AskClosed: () =>
-				Effect.succeed(refusal(409, "ask.closed", "Only an open ask can be snoozed.")),
+				Effect.succeed(refusal(409, "ask.closed", "Only an open thread can be snoozed.")),
 			SnoozeInvalid: (error) => Effect.succeed(refusal(422, "snooze.invalid", error.reason)),
 			AskOpen: never,
 			SpaceErasing: unauthorized,
@@ -478,7 +478,7 @@ export const wake = Effect.fn("Inbox.wake")(
 	},
 	(effect, _caller, id) =>
 		Effect.catchTags(effect, {
-			AskNotFound: () => notFound(`No ask ${id}.`),
+			AskNotFound: () => notFound(`No thread ${id}.`),
 			AskClosed: never,
 			AskOpen: never,
 			SnoozeInvalid: never,
@@ -499,8 +499,9 @@ export const archive = Effect.fn("Inbox.archive")(
 	},
 	(effect, _caller, id) =>
 		Effect.catchTags(effect, {
-			AskNotFound: () => notFound(`No ask ${id}.`),
-			AskOpen: () => Effect.succeed(refusal(409, "ask.open", "Only a closed ask can be archived.")),
+			AskNotFound: () => notFound(`No thread ${id}.`),
+			AskOpen: () =>
+				Effect.succeed(refusal(409, "ask.open", "Only a closed thread can be archived.")),
 			AskClosed: never,
 			SnoozeInvalid: never,
 			SpaceErasing: unauthorized,
@@ -517,7 +518,7 @@ export const unarchive = Effect.fn("Inbox.unarchive")(
 	},
 	(effect, _caller, id) =>
 		Effect.catchTags(effect, {
-			AskNotFound: () => notFound(`No ask ${id}.`),
+			AskNotFound: () => notFound(`No thread ${id}.`),
 			AskClosed: never,
 			AskOpen: never,
 			SnoozeInvalid: never,
@@ -575,14 +576,14 @@ export const readFile = Effect.fn("Inbox.readFile")(
 export const setAudience = Effect.fn("Inbox.setAudience")(
 	function* (caller: Caller, id: string, owner: string, audience: Audience) {
 		if (owner !== caller.actor.id) {
-			return yield* notFound(`No ask ${id}.`);
+			return yield* notFound(`No thread ${id}.`);
 		}
 
 		if (audience.groups.length > LIMITS.audienceGroups) {
 			return refusal(
 				422,
 				"audience.too_many_groups",
-				`Share an ask with at most ${LIMITS.audienceGroups} groups.`,
+				`Share a thread with at most ${LIMITS.audienceGroups} groups.`,
 			);
 		}
 
@@ -603,8 +604,8 @@ export const setAudience = Effect.fn("Inbox.setAudience")(
 	},
 	(effect, _caller, id) =>
 		Effect.catchTags(effect, {
-			AskNotFound: () => notFound(`No ask ${id}.`),
-			SignInStale: () => Effect.succeed(reauthenticate("change who may decide this ask")),
+			AskNotFound: () => notFound(`No thread ${id}.`),
+			SignInStale: () => Effect.succeed(reauthenticate("change who may decide this thread")),
 			HookUndecidable: () =>
 				Effect.succeed(
 					refusal(

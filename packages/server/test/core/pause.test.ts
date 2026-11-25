@@ -398,7 +398,7 @@ describe("a paused person's asks", () => {
 
 		const quiet = {
 			status: 403,
-			body: { code: "ask.paused", message: "This ask is paused for now." },
+			body: { code: "ask.paused", message: "This thread is paused for now." },
 		};
 
 		expect(await core().Asks_reply(owner, { ...on, reply: red })).toEqual(quiet);

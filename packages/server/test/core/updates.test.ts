@@ -215,7 +215,7 @@ describe("an update", () => {
 			body: {
 				code: "ask.changed",
 				message:
-					"This ask changed while you were answering. Read it again and answer what it asks now.",
+					"This thread changed while you were answering. Read it again and answer what it asks now.",
 			},
 		});
 		expect(await read(caller, askId)).toMatchObject({ status: "awaiting_human", version: 2 });
@@ -458,12 +458,12 @@ describe("the person's reply on an update", () => {
 				version: 1,
 				answers: [{ question: "1", selected: [], text: "Yes" }],
 			}),
-		).toEqual(replyInvalid('"answered" is a reply to a question, and this ask is an update.'));
+		).toEqual(replyInvalid('"answered" is a reply to a question, and this thread is an update.'));
 		expect(await answer(caller, askId, { outcome: "approved", version: 1 })).toEqual(
-			replyInvalid('"approved" is a reply to a review, and this ask is an update.'),
+			replyInvalid('"approved" is a reply to a review, and this thread is an update.'),
 		);
 		expect(await answer(caller, askId, { outcome: "done", version: 1 })).toEqual(
-			replyInvalid('"done" is a reply to an action, and this ask is an update.'),
+			replyInvalid('"done" is a reply to an action, and this thread is an update.'),
 		);
 		expect(await read(caller, askId)).toMatchObject({ status: "awaiting_human", thread: [] });
 	});
@@ -484,7 +484,7 @@ describe("the person's reply on an update", () => {
 		}
 
 		expect(await answer(caller, question.askId, { outcome: "read", version: 1 })).toEqual(
-			replyInvalid('"read" is a reply to an update, and this ask is a question.'),
+			replyInvalid('"read" is a reply to an update, and this thread is a question.'),
 		);
 	});
 

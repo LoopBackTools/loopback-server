@@ -27,7 +27,7 @@ export const answersProblem = (
 		const index = keys.indexOf(answer.question);
 
 		if (index === -1) {
-			return `This ask has no question "${answer.question}".`;
+			return `This thread has no question "${answer.question}".`;
 		}
 
 		if (given.has(index)) {

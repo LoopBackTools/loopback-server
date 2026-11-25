@@ -281,7 +281,7 @@ describe("a person's snooze", () => {
 		const askId = await closedAsk(ada);
 		expect(await core().Asks_snooze(ada, { id: askId, owner: "ada", until: inAnHour() })).toEqual({
 			status: 409,
-			body: { code: "ask.closed", message: "Only an open ask can be snoozed." },
+			body: { code: "ask.closed", message: "Only an open thread can be snoozed." },
 		});
 	});
 
@@ -320,7 +320,7 @@ describe("a person's archive", () => {
 		const askId = await ask(ada);
 		expect(await core().Asks_archive(ada, { id: askId, owner: "ada" })).toEqual({
 			status: 409,
-			body: { code: "ask.open", message: "Only a closed ask can be archived." },
+			body: { code: "ask.open", message: "Only a closed thread can be archived." },
 		});
 		expect(await readAs(ada, askId, "ada")).not.toHaveProperty("archivedAt");
 	});
@@ -405,7 +405,7 @@ describe("a person's archive", () => {
 describe("marks on an ask the space doesn't hold", () => {
 	it("are each refused with 404", async () => {
 		const { ada } = sharing();
-		const refused = { status: 404, body: { code: "not_found", message: "No ask nope." } };
+		const refused = { status: 404, body: { code: "not_found", message: "No thread nope." } };
 		expect(await core().Asks_snooze(ada, { id: "nope", owner: "ada", until: inAnHour() })).toEqual(
 			refused,
 		);

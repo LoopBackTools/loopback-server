@@ -186,7 +186,7 @@ describe("update_ask on the person's move", () => {
 			body: {
 				code: "ask.changed",
 				message:
-					"This ask changed while you were answering. Read it again and answer what it asks now.",
+					"This thread changed while you were answering. Read it again and answer what it asks now.",
 			},
 		});
 		// Nothing of the stale answer was kept.

@@ -184,7 +184,7 @@ describe("a workspace's groups", () => {
 			{
 				name: "let the workspace decide an ask",
 				call: (caller: Caller) => core().Asks_setAudience(caller, { ...ask, ...decides }),
-				message: "Sign in again to change who may decide this ask: it needs a recent sign-in.",
+				message: "Sign in again to change who may decide this thread: it needs a recent sign-in.",
 			},
 		] as const;
 

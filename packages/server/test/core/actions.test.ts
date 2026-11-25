@@ -359,7 +359,7 @@ describe("the person's reply on an action", () => {
 			status: 422,
 			body: {
 				code: "reply.invalid",
-				message: '"approved" is a reply to a review, and this ask is an action.',
+				message: '"approved" is a reply to a review, and this thread is an action.',
 			},
 		});
 		expect(
@@ -372,7 +372,7 @@ describe("the person's reply on an action", () => {
 			status: 422,
 			body: {
 				code: "reply.invalid",
-				message: '"answered" is a reply to a question, and this ask is an action.',
+				message: '"answered" is a reply to a question, and this thread is an action.',
 			},
 		});
 
@@ -395,7 +395,7 @@ describe("the person's reply on an action", () => {
 				status: 422,
 				body: {
 					code: "reply.invalid",
-					message: `"${given.outcome}" is a reply to an action, and this ask is a question.`,
+					message: `"${given.outcome}" is a reply to an action, and this thread is a question.`,
 				},
 			});
 		}
