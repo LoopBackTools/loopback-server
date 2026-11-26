@@ -2153,6 +2153,108 @@ describe("an ask shared with people", () => {
 	});
 });
 
+/** The pointers the workspace's store holds for one principal, in key order. */
+const heldBy = async (space: string, principal: string) =>
+	(await pointers(space)).filter((pointer) => pointer.principal === principal);
+
+describe("an ask shared with a person who leaves the workspace", () => {
+	it("leaves it shared with the rest, tells its owner's inboxes, and leaves no pointer of theirs", async () => {
+		const { space, ada, bo } = await world();
+		const id = await asked(ada, "Answer for me, bo?");
+		const both = await asked(ada, "And this one, bo and cy?");
+		await share(ada, id, withPeople(["bo"], true));
+		await share(ada, both, withPeople(["bo", "cy"]));
+		await relayedFrom(ada);
+		// Bo has used Loopback, and finds both.
+		expect((await keysIn(bo, "open")).toSorted()).toEqual(
+			[key(id, "ada"), key(both, "ada")].toSorted(),
+		);
+		const own = await follow(ada, "own");
+		// The relay his removal queues in her store runs only when the test runs it.
+		holdTheRelay(space);
+		await core().removePerson(space, "bo");
+
+		const alone: Audience = { workspace: false, groups: [], canDecide: true };
+		expect((await read(ada, id, "ada")).audience).toEqual(alone);
+		expect((await read(ada, both, "ada")).audience).toEqual(withPeople(["cy"]));
+
+		const heard = () =>
+			own.frames.flatMap((frame) =>
+				frame.type === "ask.updated" ? [[frame.ask.id, frame.ask.audience]] : [],
+			);
+
+		await until(() => heard().length === 2);
+		expect(heard()).toHaveLength(2);
+		expect(heard()).toEqual(
+			expect.arrayContaining([
+				[id, alone],
+				[both, withPeople(["cy"])],
+			]),
+		);
+		// None of his pointers is left as the removal ends, nor once her relay has run; cy's is.
+		expect(await heldBy(space, "u:bo")).toEqual([]);
+		await relayedFrom(ada);
+		expect(await heldBy(space, "u:bo")).toEqual([]);
+		expect((await heldBy(space, "u:cy")).map(({ askId }) => askId)).toEqual([both]);
+		own.socket.close();
+	});
+
+	it("drops a pointer of theirs that a share relayed while their removal was under way, as it ends", async () => {
+		const { space, ada } = await world();
+		const id = await asked(ada, "Shared as bo leaves?");
+		const ws = spaceClientFor(space);
+		await Effect.runPromise(ws.beginRemoval("bo"));
+		// Ada's inbox still offers him, and her share's relay lands while his removal is under way.
+		await share(ada, id, withPeople(["bo"]));
+		await relayedFrom(ada);
+		expect((await heldBy(space, "u:bo")).map(({ askId }) => askId)).toEqual([id]);
+		await Effect.runPromise(ws.endRemoval("bo"));
+		expect(await heldBy(space, "u:bo")).toEqual([]);
+	});
+
+	it("shares nothing with the person when they join again by the same id", async () => {
+		const { space, ada, bo } = await world();
+		const id = await asked(ada, "Still bo's?");
+		await share(ada, id, withPeople(["bo"], true));
+		await relayedFrom(ada);
+		expect(await keysIn(bo, "open")).toEqual([key(id, "ada")]);
+		await core().removePerson(space, "bo");
+		// A move on her ask after he left is relayed, if it reaches anyone, and points no one at it.
+		expect(await core().closeAsk(ada, { askId: id, reason: "Done without him." })).toMatchObject({
+			outcome: "done",
+		});
+		await relayedFrom(ada);
+		// Back by the same id, he joins afresh, and her ask is no ask of his to read.
+		expect(await snapshotOf(bo)).toEqual({ open: [], recent: [] });
+		expect(await keysIn(bo, "recent")).toEqual([]);
+		expect(await core().Asks_read(bo, { id, owner: "ada" })).toMatchObject({ status: 404 });
+		expect(await heldBy(space, "u:bo")).toEqual([]);
+	});
+
+	it("takes them out of it on a run of their removal after one that stopped once it began", async () => {
+		const { space, ada } = await world();
+		const id = await asked(ada, "Still bo's, after a retry?");
+		await share(ada, id, withPeople(["bo"]));
+		await relayedFrom(ada);
+		// A first run stopped once the workspace's store had begun his removal, before her store heard.
+		await Effect.runPromise(spaceClientFor(space).beginRemoval("bo"));
+		await core().removePerson(space, "bo");
+		expect((await read(ada, id, "ada")).audience).toEqual(UNSHARED);
+		expect(await heldBy(space, "u:bo")).toEqual([]);
+	});
+
+	it("takes them out of it while its owner's asks are paused", async () => {
+		const { space, ada } = await world();
+		const id = await asked(ada, "Still bo's, while paused?");
+		await share(ada, id, withPeople(["bo"]));
+		await relayedFrom(ada);
+		const word = { until: Date.now() + DAY, status: 402, code: "plan.subscribe", message: "Out." };
+		await core().pause(space, [{ person: "ada", pause: word }], 1);
+		await core().removePerson(space, "bo");
+		expect((await read(ada, id, "ada")).audience).toEqual(UNSHARED);
+	});
+});
+
 describe("a person's store's reads", () => {
 	it.each(Object.entries(READS))(
 		"give someone an ask isn't shared with nothing through %s, where a sharee is given it",

@@ -160,6 +160,7 @@ const taking = {
 	setMembers: Schema.Tuple([Id, GroupMembers.fields.members]),
 	unknownGroups: Schema.Tuple([Schema.Array(Id)]),
 	setAudience: Schema.Tuple([Id, Audience, Actor, Schema.Boolean]),
+	removeSharee: Schema.Tuple([Id, Schema.Array(Id)]),
 	findMany: Schema.Tuple([Schema.Array(Id)]),
 	applyShares: Schema.Tuple([Id, Schema.Array(RelayedAsk)]),
 	readTheirs: Schema.Tuple([Id, Id]),

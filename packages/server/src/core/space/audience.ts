@@ -17,10 +17,10 @@ import type {
 	Reply,
 	ServerEvent,
 } from "@loopbacktools/contract";
-import { Effect, Predicate } from "effect";
+import { Effect, Option, Predicate } from "effect";
 import { EVENTS } from "../../log/events.ts";
 import { closedBy, heardBy, marked } from "../domain/ask.ts";
-import type { Marks } from "../domain/ask.ts";
+import type { AskRecord, Marks } from "../domain/ask.ts";
 import {
 	AskClosed,
 	AskNotFound,
@@ -80,20 +80,88 @@ const sameDeciders = (before: Audience, after: Audience): boolean => {
 };
 
 /**
- * Sets who one of the store's person's asks is shared with, keeping each group once, in order, and
- * queues its relay with the principals it no longer reaches, in one transaction, with its changes
- * for the host's ask-events port, made by `by`, each carrying the audience the ask now has: `shared`
- * with the principals it now reaches that it didn't, then `unshared` with those it no longer does,
- * each only when there are some; and a change to `canDecide` alone, which moves no principal, as
- * `shared` with none. An audience set as it was records nothing. The same transaction sets the
- * alarm that sends the relay and hands the changes over. Then it tells the person's own inboxes,
- * and answers it as they read it. Only the store's person shares
+ * An audience as an ask keeps it: each group and each person once, in order, and never `owner`
+ * among its people, as an owner is never their own sharee. `people` is left out when it names no
+ * one, so an audience of no one person reads as it did before people.
+ */
+const keptAs = (audience: Audience, owner: string): Audience => {
+	const people = [...new Set(peopleOf(audience))].filter((id) => id !== owner).toSorted();
+
+	const kept: Audience = {
+		workspace: audience.workspace,
+		groups: [...new Set(audience.groups)].toSorted(),
+		canDecide: audience.canDecide,
+	};
+
+	if (people.length > 0) {
+		kept.people = people;
+	}
+
+	return kept;
+};
+
+/**
+ * Inside a change's transaction: gives the ask `found` the audience `kept`, as `keptAs` keeps it,
+ * and queues its relay with the principals it no longer reaches, with its changes for the host's
+ * ask-events port, made by `by` at `at`, each carrying the audience the ask now has: `shared` with
+ * the principals it now reaches that it didn't, then `unshared` with those it no longer does, each
+ * only when there are some; and a change to `canDecide` alone, which moves no principal, as
+ * `shared` with none. An audience set as it was records nothing. It sets the alarm that sends the
+ * relay and hands the changes over, and answers the ask's record as it now stands.
+ */
+const writeAudience = Effect.fnUntraced(function* (
+	found: AskRecord,
+	kept: Audience,
+	by: Actor,
+	at: string,
+) {
+	const person = yield* askOwner;
+	const reaches = principalsOf({ owner: person, audience: kept });
+	const reached = new Set(reaches);
+	const before = principalsOf({ owner: person, audience: found.audience });
+	const added = reaches.filter((principal) => !before.includes(principal));
+	const dropped = before.filter((principal) => !reached.has(principal));
+
+	// Who may decide changed, and no one came or went: the record still hears of it.
+	const decidesOnly =
+		added.length === 0 && dropped.length === 0 && kept.canDecide !== found.audience.canDecide;
+
+	yield* (yield* AskStore).setAudience(found.id, kept);
+	const change = { at, askId: found.id, actor: by, audience: kept } as const;
+
+	const changes = [
+		...(added.length === 0 && !decidesOnly
+			? []
+			: [{ ...change, type: "shared" as const, principals: added }]),
+		...(dropped.length === 0
+			? []
+			: [{ ...change, type: "unshared" as const, principals: dropped }]),
+	];
+
+	yield* recordChanges(changes);
+	const shared: AskRecord = { ...found, audience: kept };
+
+	if (yield* relayChange(shared, dropped)) {
+		yield* relayDue;
+	}
+
+	if (changes.length > 0) {
+		yield* outboxDue;
+	}
+
+	return shared;
+});
+
+/**
+ * Sets who one of the store's person's asks is shared with, kept as `keptAs` keeps it, and records
+ * and relays the change (`writeAudience`), made by `by`, in one transaction. Then it tells the
+ * person's own inboxes, and answers it as they read it. Only the store's person shares
  * (`ownerOnly`), so it is never anyone else's ask; `by` is them, and must be the call's reader. The
  * groups are the core's to check before it calls. An ask a hook opened, a permission prompt or a
- * plan's review, is shared only for others to see (`permissionsOf`): an audience with `canDecide` on
- * one fails `HookUndecidable`, writing nothing, as only the person decides what their Claude Code
- * does. Who may give an ask a final answer is authority over it: an audience that would change it
- * (`decidersOf`), set by someone whose sign-in the core found no longer recent enough
+ * plan's review, is shared only for others to see (`permissionsOf`): an audience with `canDecide`
+ * on one fails `HookUndecidable`, writing nothing, as only the person decides what their Claude
+ * Code does. Who may give an ask a final answer is authority over it: an audience that would
+ * change it (`decidersOf`), set by someone whose sign-in the core found no longer recent enough
  * (`signedInRecently` false), fails `SignInStale`, writing nothing. One that changes only who sees
  * the ask, or leaves it as it was, is set whatever their sign-in.
  */
@@ -104,25 +172,10 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
 	signedInRecently: boolean,
 ) {
 	yield* marksFor(by.id);
-	const store = yield* AskStore;
-	const person = yield* askOwner;
+	const kept = keptAs(audience, yield* askOwner);
 	const at = yield* now;
 
-	// An owner is never their own sharee, so they are left out.
-	const people = [...new Set(peopleOf(audience))].filter((id) => id !== person).toSorted();
-
-	const kept: Audience = {
-		workspace: audience.workspace,
-		groups: [...new Set(audience.groups)].toSorted(),
-		canDecide: audience.canDecide,
-	};
-
-	// Left out when empty, so an audience of no one person reads as it did before people.
-	if (people.length > 0) {
-		kept.people = people;
-	}
-
-	const { record } = yield* transaction(
+	const record = yield* transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(askId);
 
@@ -134,40 +187,7 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
 				return yield* new SignInStale({ askId: found.id });
 			}
 
-			const reaches = principalsOf({ owner: person, audience: kept });
-			const reached = new Set(reaches);
-			const before = principalsOf({ owner: person, audience: found.audience });
-			const added = reaches.filter((principal) => !before.includes(principal));
-			const dropped = before.filter((principal) => !reached.has(principal));
-
-			// Who may decide changed, and no one came or went: the record still hears of it.
-			const decidesOnly =
-				added.length === 0 && dropped.length === 0 && kept.canDecide !== found.audience.canDecide;
-
-			yield* store.setAudience(found.id, kept);
-			const change = { at, askId: found.id, actor: by, audience: kept } as const;
-
-			const changes = [
-				...(added.length === 0 && !decidesOnly
-					? []
-					: [{ ...change, type: "shared" as const, principals: added }]),
-				...(dropped.length === 0
-					? []
-					: [{ ...change, type: "unshared" as const, principals: dropped }]),
-			];
-
-			yield* recordChanges(changes);
-			const shared = { ...found, audience: kept };
-
-			if (yield* relayChange(shared, dropped)) {
-				yield* relayDue;
-			}
-
-			if (changes.length > 0) {
-				yield* outboxDue;
-			}
-
-			return { record: shared };
+			return yield* writeAudience(found, kept, by, at);
 		}),
 	);
 
@@ -175,6 +195,51 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
 	yield* announce("ask.updated", ask, record);
 
 	return yield* markedFor(ask, by.id);
+});
+
+/**
+ * Takes `person`, who is leaving the workspace, out of the audience of each of the asks named
+ * whose people include them, as `Spaces.removePerson` asks once their removal has begun, naming
+ * the asks the workspace's store points them at. Each is kept and written as `setAudience` keeps
+ * and writes it, in a transaction of its own, by the store's person, whose ask it is and who is
+ * the change's actor: an `unshared` change of the leaver's principal alone, and the relay that
+ * drops their pointer. Then the store's person's own inboxes hear it. Taking someone out never
+ * needs a recent sign-in, whatever they could do with the ask, and is done while the store is
+ * paused too, as it moves nothing an agent follows. An ask the store doesn't hold, or whose
+ * audience no longer names them, is left as it is, so it is safe to run again.
+ */
+export const removeSharee = Effect.fn("Space.removeSharee")(function* (
+	person: string,
+	askIds: ReadonlyArray<string>,
+) {
+	const owner = yield* askOwner;
+	const by: Actor = { id: owner };
+	const store = yield* AskStore;
+
+	for (const askId of new Set(askIds)) {
+		const at = yield* now;
+
+		const record = yield* transaction(
+			Effect.gen(function* () {
+				const found = yield* store.find(askId);
+
+				if (Option.isNone(found) || !peopleOf(found.value.audience).includes(person)) {
+					return undefined;
+				}
+
+				const { audience } = found.value;
+				const people = peopleOf(audience).filter((id) => id !== person);
+
+				return yield* writeAudience(found.value, keptAs({ ...audience, people }, owner), by, at);
+			}),
+		);
+
+		if (record !== undefined) {
+			yield* announce("ask.updated", yield* view(record), record);
+		}
+	}
+
+	return null;
 });
 
 /**

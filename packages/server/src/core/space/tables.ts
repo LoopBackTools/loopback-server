@@ -5,6 +5,7 @@ import {
 	fileTheirs,
 	markShared,
 	readTheirs,
+	removeSharee,
 	replyTheirs,
 	setAudience,
 	sharedPage,
@@ -96,11 +97,13 @@ const ownerOnly =
 		});
 
 /**
- * What a person's store serves: everything an agent does, the search of its asks, its uploads and
- * setting an ask's audience, each to its own person alone (`ownerOnly`). Seven serve anyone: reading
- * an ask, reading several, replying to one, whether one is paused and reading an upload, each only as far as the ask's
- * audience lets its reader (`visible`, `allows`), for whoever an ask is shared with, through the
- * workspace's store; and claiming and completing an upload, whose upload URL is the credential.
+ * What a person's store serves: everything an agent does, the search of its asks, its uploads,
+ * setting an ask's audience and taking someone who leaves the workspace out of every audience
+ * (`removeSharee`), which the core calls as the store's person, each to its own person alone
+ * (`ownerOnly`). Seven serve anyone: reading an ask, reading several, replying to one, whether one
+ * is paused and reading an upload, each only as far as the ask's audience lets its reader
+ * (`visible`, `allows`), for whoever an ask is shared with, through the workspace's store; and
+ * claiming and completing an upload, whose upload URL is the credential.
  */
 export const personOperations = {
 	reply,
@@ -139,6 +142,8 @@ export const personOperations = {
 	completeUpload,
 	search: ownerOnly(search),
 	setAudience: ownerOnly(unpaused(setAudience)),
+	// Taken out while the store is paused too: it moves nothing an agent follows.
+	removeSharee: ownerOnly(removeSharee),
 	findMany,
 };
 

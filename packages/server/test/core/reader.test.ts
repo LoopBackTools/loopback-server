@@ -531,6 +531,7 @@ const guarded = (askId: string, reader: string) =>
 				{ id: reader },
 				true,
 			),
+		removeSharee: (store) => store.removeSharee("cy", [askId]),
 	}) satisfies {
 		readonly [K in Exclude<keyof typeof personOperations, Open>]: (
 			store: PersonClient,

@@ -473,6 +473,30 @@ const CASES: Cases = {
 				return () => core().removePerson(space, "ada");
 			},
 		},
+		{
+			of: "of someone an ask is shared with by name",
+			given: async (space) => {
+				const ada = adaIn(space);
+				const ben = callerFor("ben", space);
+				ok(await core().Snapshots_read(ada, {}));
+				const id = await asked(ben, "Which colour should the button be, Ada?");
+
+				ok(
+					await core().Asks_setAudience(ben, {
+						id,
+						owner: "ben",
+						workspace: false,
+						groups: [],
+						canDecide: true,
+						people: ["ada"],
+					}),
+				);
+
+				await drain(personStub(space, "ben"), "relay");
+
+				return () => core().removePerson(space, "ada");
+			},
+		},
 	],
 	pausedNow: [
 		{

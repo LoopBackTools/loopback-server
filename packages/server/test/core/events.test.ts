@@ -420,6 +420,34 @@ describe("the ask-events port", () => {
 		expect(made[2]).not.toHaveProperty("reason");
 	});
 
+	it("records a person's leaving as an unshare by the owner, of the person alone, however recent her sign-in", async () => {
+		const recorded = await recording();
+		const { store } = recorded;
+		const asked = await run(store.open(question("Ship it?")));
+
+		const shared: Audience = {
+			workspace: false,
+			groups: ["g1"],
+			canDecide: true,
+			people: ["bo", "cy"],
+		};
+
+		await run(store.setAudience(asked.id, shared, ADA_IN_PERSON, true));
+		await run(store.removeSharee("bo", [asked.id]));
+		// Again, it finds him gone, and records nothing.
+		await run(store.removeSharee("bo", [asked.id]));
+		await drain(recorded.stub, "outbox");
+		expect((await changes(recorded)).slice(2)).toEqual([
+			expect.objectContaining({
+				type: "unshared",
+				askId: asked.id,
+				principals: ["u:bo"],
+				audience: { workspace: false, groups: ["g1"], canDecide: true, people: ["cy"] },
+				actor: ADA,
+			}),
+		]);
+	});
+
 	it("names shares and unshares with the principals they moved", async () => {
 		const recorded = await recording();
 		const { store } = recorded;

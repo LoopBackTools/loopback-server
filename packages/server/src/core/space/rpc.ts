@@ -463,7 +463,8 @@ const SAFE_TWICE = ["get", "page", "snooze", "wake", "archive", "unarchive", "fi
  * several asks for the workspace's store, and recording an upload's bytes, which answers the same
  * receipt again; an upload ticket or its claim is not. So is taking a permission prompt's decision
  * at once (`decision`): a second run finds an Allow the first took spent, and its call is put to the
- * person afresh, so an Allow is never handed over twice.
+ * person afresh, so an Allow is never handed over twice. So is taking someone who leaves out of the
+ * asks' audiences (`removeSharee`), which finds them gone.
  */
 const PERSON_SAFE_TWICE = new Set<keyof typeof personOperations>([
 	...SAFE_TWICE,
@@ -489,6 +490,7 @@ const PERSON_SAFE_TWICE = new Set<keyof typeof personOperations>([
 	"search",
 	"findMany",
 	"completeUpload",
+	"removeSharee",
 ]);
 
 /**
