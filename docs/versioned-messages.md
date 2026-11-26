@@ -149,6 +149,10 @@ logic changes as well as shapes. A tab only has to read the messages.
   after the edge's deploy, so a quiet workspace hears it too, with no call needed to carry it. Only
   the workspace's store is told: every inbox follows the workspace's feed, so no person's store is
   woken.
+- **The offer can come early, never falsely.** While a release has moved the cores and not yet the
+  edge, an edge from before this frame names no build, so a store reached only through it names its
+  own build, and a page can offer the update a minute or two before the edge serves it. The edge
+  follows in the same release, so what the page is offered is real, only early.
 - **A page can also ask.** `GET /api/v1/version` answers `{ revision, build }` from the edge alone. It
   takes no credential, is never stored, and wakes no store. The SDK's `recheck()` makes that one
   request and folds the answer in like any other, for a page that comes back into view or online
