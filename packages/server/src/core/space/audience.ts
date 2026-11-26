@@ -6,6 +6,7 @@ import {
 	permissionsOf,
 	personPrincipal,
 	principalsOf,
+	readerPrincipals,
 } from "@loopbacktools/contract";
 import type {
 	Actor,
@@ -57,12 +58,16 @@ import { AskStore } from "./store.ts";
 
 /**
  * The principals whose holders an audience lets give the ask a final answer, beside its owner, who
- * always may: the workspace and its groups when it says `canDecide`, and no one when it doesn't.
+ * always may: the workspace, its groups and its people when it says `canDecide`, and no one when it doesn't.
  */
 const decidersOf = (audience: Audience): ReadonlySet<string> =>
 	new Set(
 		audience.canDecide
-			? [...(audience.workspace ? [EVERYONE] : []), ...audience.groups.map(groupPrincipal)]
+			? [
+					...(audience.workspace ? [EVERYONE] : []),
+					...audience.groups.map(groupPrincipal),
+					...peopleOf(audience).map(personPrincipal),
+				]
 			: [],
 	);
 
@@ -103,7 +108,8 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
 	const person = yield* askOwner;
 	const at = yield* now;
 
-	const people = [...new Set(peopleOf(audience))].toSorted();
+	// An owner is never their own sharee, so they are left out.
+	const people = [...new Set(peopleOf(audience))].filter((id) => id !== person).toSorted();
 
 	const kept: Audience = {
 		workspace: audience.workspace,
@@ -549,8 +555,8 @@ interface Listed {
 
 /**
  * The workspace's page of a list for its reader: the asks shared with the reader, newest first.
- * They are one scan of the pointers for each principal the reader holds beyond themselves, the
- * workspace and each of their groups, each a page within RB-I1's bound, leaving out the reader's
+ * They are one scan of the pointers for each principal the reader holds (`readerPrincipals`): the
+ * pointers of asks shared with them by name, the workspace and each of their groups, each a page within RB-I1's bound, leaving out the reader's
  * own asks, which their own feed has, and, on the closed list, those they archived, merged so each
  * ask is kept once (`askKey`). Then each owner's asks it names are read from that owner's store,
  * all owners at once, as the reader: one a stale pointer names, which the owner no longer shows
@@ -580,7 +586,7 @@ export const sharedPage = Effect.fn("Space.sharedPage")(function* (
 
 	const pointers = yield* SharedStore;
 
-	const scans = yield* Effect.forEach([EVERYONE, ...me.groups.map(groupPrincipal)], (principal) =>
+	const scans = yield* Effect.forEach(readerPrincipals(me), (principal) =>
 		pointers.scan(principal, list, before, limit, me.id),
 	);
 

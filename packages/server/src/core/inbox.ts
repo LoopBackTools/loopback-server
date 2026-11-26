@@ -5,6 +5,7 @@ import {
 	LIMITS,
 	mayManageGroups,
 	NO_ROUTE,
+	peopleOf,
 	PAGE_SIZE,
 	positionOf,
 	problem,
@@ -563,7 +564,8 @@ export const readFile = Effect.fn("Inbox.readFile")(
  * store is reached, so an ask of someone else's that shares its id with one of the caller's never
  * shares theirs. The groups are checked next: more than the contract allows is refused with 422
  * `audience.too_many_groups`, and one the workspace doesn't have with 422
- * `audience.unknown_group`, naming it. An ask a hook opened, a permission prompt or a plan's
+ * `audience.unknown_group`, naming it, and more people than the contract allows with 422
+ * `audience.too_many_people`. An ask a hook opened, a permission prompt or a plan's
  * review, is shared only for others to see: `canDecide` on one is refused with 422
  * `audience.hook_undecidable`. Who may give an ask a final answer is authority over it: an audience
  * that would change it is refused with 403 `auth.reauthenticate` to a caller whose sign-in isn't
@@ -581,6 +583,14 @@ export const setAudience = Effect.fn("Inbox.setAudience")(
 				422,
 				"audience.too_many_groups",
 				`Share a thread with at most ${LIMITS.audienceGroups} groups.`,
+			);
+		}
+
+		if (peopleOf(audience).length > LIMITS.audiencePeople) {
+			return refusal(
+				422,
+				"audience.too_many_people",
+				`Share a thread with at most ${LIMITS.audiencePeople} people.`,
 			);
 		}
 

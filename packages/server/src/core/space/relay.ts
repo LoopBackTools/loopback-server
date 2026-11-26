@@ -1,3 +1,4 @@
+import { peopleOf } from "@loopbacktools/contract";
 import type { Ask, Audience } from "@loopbacktools/contract";
 import { Cause, Clock, Effect, Exit, Option, Result } from "effect";
 import { EVENTS } from "../../log/events.ts";
@@ -83,7 +84,8 @@ const unanswered = (cause: Cause.Cause<unknown>) => {
 };
 
 /** Whether an audience reaches anyone beyond the ask's owner. */
-const reachesBeyond = (audience: Audience) => audience.workspace || audience.groups.length > 0;
+const reachesBeyond = (audience: Audience) =>
+	audience.workspace || audience.groups.length > 0 || peopleOf(audience).length > 0;
 
 /**
  * In a person's store, inside a change's transaction: queues the ask for the relay when its

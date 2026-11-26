@@ -269,12 +269,12 @@ feed as `/api/v1/events?feed=`. A ticket without a feed is refused by the contra
 ## An ask's audience
 
 The asker shares an ask by setting its audience (`PUT /asks/{id}/audience?owner=`,
-`Asks_setAudience`): the whole workspace, some of its groups, or no one, and whether those it
+`Asks_setAudience`): the whole workspace, some of its groups, some of its people by id, or no one, and whether those it
 reaches may give a final answer (`canDecide`) as well as ask back. Only the person does, with their
 own credential, and only on their own ask, which they name by its owner, themselves, and id: any
 other owner is no ask, and reaches no store. The core checks the groups with the workspace's store
-(`unknownGroups`, 422 `audience.unknown_group`), then sets it in the asker's store (`setAudience`,
-`space/audience.ts`), which keeps each group once, in order, and tells the asker's own inboxes. Who
+(`unknownGroups`, 422 `audience.unknown_group`) and refuses more than a hundred groups or a hundred people (422 `audience.too_many_groups`, `audience.too_many_people`); the edge checks that each person is one the deployment lists. Then it sets it in the asker's store (`setAudience`,
+`space/audience.ts`), which keeps each group and each person once, in order, leaves the owner out of the people (an owner is never their own sharee), leaves the `people` key off an audience of no one person (it is optional in the contract, so an edge from before people still reads it), and tells the asker's own inboxes. Who
 may do what with it is `permissionsOf`, in the contract, and the asker's store is the truth: every
 read of it there, by anyone, is held to it, and every ask it serves is stamped with what its reader
 may do with it (`Ask.permissions`, `toAsk`), which a front end offers its moves by. Every ask names
@@ -294,11 +294,11 @@ deploy, is taken as one an agent hears. Whatever reaches an agent of someone els
 (`replies.ts`).
 
 - **Pointers.** The workspace's store lists a shared ask from `shared`: one pointer for each
-  principal it reaches (`w`, `g:<group>`; never `u:<owner>`, whose own feed has it), keyed
+  principal it reaches (`w`, `g:<group>`, `u:<person>` for a person it names; never `u:<owner>`, whose own feed has it), keyed
   `(principal, state, at, ask_id, owner)`: `state` 0 at when it opened while open, 1 at when it
   closed once closed, and the owner beside the id, as ids are unique only within a store. Setting a
   pointer moves the open one to where the ask closed, or keeps one where there was none
-  (`SharedStore.set`); `can_decide` is written only when it changed. Removing a group drops its
+  (`SharedStore.set`); `can_decide` is written only when it changed. A page scans the reader's principals (`readerPrincipals`: `u:<me>`, `w` and each of their groups), so `u:<me>` holds only what others shared with them by name. Removing a group drops its
   pointers in one statement before the group goes, and an ask that still names it gets none back:
   `applyShares` sets no pointer for a group the workspace doesn't have.
 - **The relay.** A person's store writes a `relay` row in the transaction of each change to a shared

@@ -2013,6 +2013,146 @@ const READS = {
 	>
 >;
 
+/** Shared with these people, and no group. */
+const withPeople = (people: ReadonlyArray<string>, canDecide = false): Audience => ({
+	workspace: false,
+	groups: [],
+	canDecide,
+	people: [...people],
+});
+
+describe("an ask shared with people", () => {
+	it("lists it for the person and lets them answer it, and for no one else", async () => {
+		const { ada, bo, cy } = await world();
+		const id = await asked(ada, "Answer for me, bo?");
+		await share(ada, id, withPeople(["bo"], true));
+		await relayedFrom(ada);
+		expect(await keysIn(bo, "open")).toEqual([key(id, "ada")]);
+		expect(await keysIn(cy, "open")).toEqual([]);
+		expect((await core().Asks_read(cy, { id, owner: "ada" })).status).toBe(404);
+		expect(
+			await core().Asks_reply(bo, {
+				id,
+				owner: "ada",
+				reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Yes"] }] },
+			}),
+		).toMatchObject({ status: 200, body: { id, status: "closed" } });
+	});
+
+	it("keeps each person once, leaves the owner out, and refuses more than a hundred", async () => {
+		const { ada } = await world();
+		const id = await asked(ada, "Who?");
+		expect((await share(ada, id, withPeople(["bo", "bo", "ada"]))).audience?.people).toEqual([
+			"bo",
+		]);
+
+		const many = Array.from({ length: 101 }, (_, index) => `p${index}`);
+
+		const tooMany = await core().Asks_setAudience(ada, {
+			id,
+			owner: "ada",
+			...withPeople(many),
+		});
+
+		expect(tooMany).toMatchObject({
+			status: 422,
+			body: { code: "audience.too_many_people" },
+		});
+		expect((await read(ada, id, "ada")).audience?.people).toEqual(["bo"]);
+	});
+
+	it("asks for a recent sign-in to let a person answer, and not to let them see", async () => {
+		const { ada } = await world();
+		const stale = { ...ada, freshUntil: Date.now() - 1 };
+		const id = await asked(ada, "Fresh?");
+
+		expect(
+			await core().Asks_setAudience(stale, { id, owner: "ada", ...withPeople(["bo"], true) }),
+		).toMatchObject({ status: 403, body: { code: "auth.reauthenticate" } });
+		expect((await read(ada, id, "ada")).audience).toEqual(UNSHARED);
+
+		expect(
+			await core().Asks_setAudience(stale, { id, owner: "ada", ...withPeople(["bo"]) }),
+		).toMatchObject({ status: 200 });
+	});
+
+	it("shares a hook's ask with people only to see", async () => {
+		const { ada } = await world();
+
+		const prompt = await core().askPermission(
+			ada,
+			{ tool: "Bash", input: '{"command":"ls"}', session: "s", cwd: "/p/audience" },
+			undefined,
+			waiting(200),
+			undefined,
+		);
+
+		if (prompt.outcome !== "waiting") {
+			throw new Error("setup");
+		}
+
+		expect(
+			await core().Asks_setAudience(ada, {
+				id: prompt.askId,
+				owner: "ada",
+				...withPeople(["bo"], true),
+			}),
+		).toMatchObject({ status: 422, body: { code: "audience.hook_undecidable" } });
+		expect((await share(ada, prompt.askId, withPeople(["bo"]))).audience?.people).toEqual(["bo"]);
+	});
+
+	it("stores and serves no people key for no one person, and reads a row from before people as none", async () => {
+		const { space, ada, g1 } = await world();
+		const id = await asked(ada, "Nobody?");
+
+		for (const people of [[], ["ada"]]) {
+			// oxlint-disable-next-line no-await-in-loop -- one call after another, each once the one before has answered
+			const set = await core().Asks_setAudience(ada, {
+				...withGroups([g1]),
+				id,
+				owner: "ada",
+				people,
+			});
+
+			expect(set.status === 200 && set.body.audience).not.toHaveProperty("people");
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			expect((await read(ada, id, "ada")).audience).not.toHaveProperty("people");
+		}
+
+		await runInDurableObject(personStub(space, "ada"), (_object, state) => {
+			state.storage.sql.exec(
+				"UPDATE asks SET audience = ? WHERE id = ?",
+				JSON.stringify({ workspace: false, groups: [g1], canDecide: false }),
+				id,
+			);
+		});
+
+		const old = await read(ada, id, "ada");
+		expect(old.audience).toEqual({ workspace: false, groups: [g1], canDecide: false });
+		expect(old.audience).not.toHaveProperty("people");
+	});
+
+	it("tells the person's sockets it is gone, and leaves it off their page, once it is unshared from them", async () => {
+		const { ada, bo } = await world();
+		const id = await asked(ada, "Briefly bo's?");
+		await share(ada, id, withPeople(["bo"]));
+		await relayedFrom(ada);
+		const bos = await follow(bo, "workspace");
+		expect(first(bos.frames)).toContain(key(id, "ada"));
+		await share(ada, id, UNSHARED);
+		await relayedFrom(ada);
+
+		await until(() =>
+			bos.frames.some(
+				(frame) => frame.type === "ask.removed" && frame.askId === id && frame.owner === "ada",
+			),
+		);
+
+		expect(await keysIn(bo, "open")).toEqual([]);
+		bos.socket.close();
+	});
+});
+
 describe("a person's store's reads", () => {
 	it.each(Object.entries(READS))(
 		"give someone an ask isn't shared with nothing through %s, where a sharee is given it",
