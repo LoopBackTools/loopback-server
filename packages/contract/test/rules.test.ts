@@ -20,6 +20,7 @@ import {
 	plainLines,
 	PLUGIN_MCP_URL,
 	plainText,
+	promptAt,
 	refOfKey,
 	searchLines,
 	searchWords,
@@ -320,6 +321,24 @@ describe("what a review showed", () => {
 
 	it("is nothing at a version it never had", () => {
 		expect(review === undefined ? "no review" : contentAt(review, 99)).toBeUndefined();
+	});
+
+	it("comes with the whole of what it showed at a version, its title and summary too", () => {
+		if (review === undefined) {
+			throw new Error("no review among the examples");
+		}
+
+		const replaced = review.thread.flatMap((entry) =>
+			entry.author === "agent" && entry.replaced?.kind === "review" ? [entry.replaced] : [],
+		);
+
+		expect(promptAt(review, review.version)).toBe(review.prompt);
+
+		for (const each of replaced) {
+			expect(promptAt(review, each.version), `version ${each.version}`).toBe(each.prompt);
+		}
+
+		expect(promptAt(review, 99)).toBeUndefined();
 	});
 });
 

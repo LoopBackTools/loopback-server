@@ -64,6 +64,7 @@ export {
 	positionOf,
 	principalsOf,
 	problem,
+	promptAt,
 	readerPrincipals,
 	saidAt,
 	refOfKey,

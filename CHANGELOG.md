@@ -307,6 +307,9 @@ The three packages share one version.
 - A permission prompt's question shows each character of the call that draws nothing, such as a bidi
   override, as its code (`[U+202E]`), so it reads as the call runs, and cuts a command longer than 160
   characters in the middle, keeping its first 80 and last 80, where it kept the last 80 alone.
+- The contract gains `promptAt(review, version)`: the whole of what a review showed at a version, its
+  title and summary with its blocks, as `contentAt` gives the blocks, which it now reads by. `Versions`
+  takes the prompt's type, where it took the blocks'. The client exports it.
 - The contract gains `agentWords(description)`: a Bash call's `description` as an inbox draws it beside
   the call, marked as the agent's, on one line, with every character that draws nothing taken out, cut
   at 120 characters, or `undefined` when nothing is left. The client exports it.

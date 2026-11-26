@@ -208,38 +208,32 @@ export const findNote = (tree: NoteTree, id: string): NoteNode | undefined =>
 	tree.notes.find((note) => note.id === id);
 
 /**
- * A review's versions as `contentAt` reads them: the version it is at, what that shows, and its
- * thread, whose agent's moves keep each version they replaced. Its blocks are read as the caller
- * reads them, the core's as it holds them and an inbox's as it decodes them.
+ * A review's versions as `promptAt` reads them: the version it is at, what that shows, and its thread,
+ * whose agent's moves keep each version they replaced. Its prompt is read as the caller reads it, the
+ * core's as it holds it and an inbox's as it decodes it.
  */
-export interface Versions<B> {
+export interface Versions<P> {
 	readonly version: number;
-	readonly prompt: { readonly content: ReadonlyArray<B> };
+	readonly prompt: P;
 	readonly thread: ReadonlyArray<
 		| { readonly author: "human" }
 		| {
 				readonly author: "agent";
 				readonly replaced?:
-					| {
-							readonly kind: "review";
-							readonly version: number;
-							readonly prompt: { readonly content: ReadonlyArray<B> };
-					  }
+					| { readonly kind: "review"; readonly version: number; readonly prompt: P }
 					| { readonly kind: "question" | "action" | "update" };
 		  }
 	>;
 }
 
 /**
- * What a review showed at `version`: what it shows now, at the version it is at, or what the move
- * that replaced that version kept. `undefined` for a version it never had.
+ * What a review showed at `version`, the whole of it, title and summary with its blocks: what it shows
+ * now, at the version it is at, or what the move that replaced that version kept. `undefined` for a
+ * version it never had.
  */
-export const contentAt = <B>(
-	review: Versions<B>,
-	version: number,
-): ReadonlyArray<B> | undefined => {
+export const promptAt = <P>(review: Versions<P>, version: number): P | undefined => {
 	if (version === review.version) {
-		return review.prompt.content;
+		return review.prompt;
 	}
 
 	for (const entry of review.thread) {
@@ -248,12 +242,18 @@ export const contentAt = <B>(
 			entry.replaced?.kind === "review" &&
 			entry.replaced.version === version
 		) {
-			return entry.replaced.prompt.content;
+			return entry.replaced.prompt;
 		}
 	}
 
 	return undefined;
 };
+
+/** The blocks a review showed at `version` (`promptAt`). `undefined` for a version it never had. */
+export const contentAt = <B>(
+	review: Versions<{ readonly content: ReadonlyArray<B> }>,
+	version: number,
+): ReadonlyArray<B> | undefined => promptAt(review, version)?.content;
 
 /** Why a question back that says nothing is refused: no words, no note and no reply on a note. */
 export const ASK_SOMETHING = "Say what to ask: words, a note, or a reply on a note.";

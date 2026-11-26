@@ -104,7 +104,7 @@ one, and how many unchanged lines lie hidden before it) and each line (`DiffLine
 lines a note may be on, so draw and number lines from it. `replies` are `{ note, text?, resolved? }` on notes already made. Where every
 note stands is folded from the thread by `foldNotes(ask.thread)`: with the agent, with the person,
 or done, and `verdictProblem` says why a verdict would be refused before it is sent.
-`contentAt(review, version)` is what a review showed at a version, an earlier round's among them,
+`contentAt(review, version)` is what a review showed at a version, an earlier round's among them, and `promptAt(review, version)` the whole of it, its title and summary too,
 or `undefined` for one it never had, and `listNotes(ids)` names notes as the server does ("n1, n2
 and n3"). A request for changes hands the move to the agent; an approval closes the review.
 
