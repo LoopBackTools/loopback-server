@@ -1179,8 +1179,9 @@ today's 0.6.1 sends each block with `send_update` instead, from the same hook.
 - `terminal_answered` on PostToolUse for ExitPlanMode alone, passing the plan that went ahead; on
   Stop, beside the Stop hook above; and on SubagentStop, StopFailure and TeammateIdle, naming the
   agent.
-- From its next release, its mod calls `session_project` as a session starts, naming the project its
-  hook asks are filed under (see "Plan mode and permission prompts").
+- From its next release, its mod calls `session_project` before the first call that is put to the
+  person, holding that call up to three seconds for it, naming the project its hook asks are filed
+  under (see "Plan mode and permission prompts").
 - From its next release, `permission_denied` on PermissionDenied, passing the call auto mode
   blocked, the reason and `cwd` (see "Auto mode's blocks"). Today's 0.6.1 calls `send_update` from
   that hook, with the full `cwd` as the project.

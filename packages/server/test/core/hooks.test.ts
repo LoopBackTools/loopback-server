@@ -427,7 +427,7 @@ describe("a hook's project", () => {
 	});
 });
 
-/** The plugin's mod naming a session's project, as it does once, as the session starts. */
+/** The plugin's mod naming a session's project, as it does once, before the first call put to the person. */
 const nameSession = (caller: Caller, session: string, project: string) =>
 	core().sessionProject(caller, { v: 1, session, project });
 
