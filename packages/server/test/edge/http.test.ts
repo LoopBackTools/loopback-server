@@ -101,6 +101,47 @@ describe("the API", () => {
 		expect(snapshot.open.map((open) => open.id)).toContain(askId);
 	});
 
+	it("answers 400 for a note's place the contract refuses, 422 for one that doesn't fit the review", async () => {
+		const review = await core().requestReview(
+			OWNER,
+			{ title: "Place me", content: [{ type: "markdown", text: "Prose." }], project: "edge-test" },
+			undefined,
+			undefined,
+			undefined,
+		);
+
+		if (review.outcome !== "started") {
+			throw new Error(review.outcome);
+		}
+
+		const noteOn = (on: JsonObject) =>
+			api(
+				`/asks/${review.askId}/reply?owner=owner`,
+				json({ outcome: "changes_requested", version: 1, notes: [{ on, text: "Here?" }] }),
+			);
+
+		for (const on of [
+			{ block: "masthead" },
+			{ turn: 0 },
+			{ turn: 1, lines: { start: 1, end: 1 } },
+			{ block: 1, turn: 1 },
+		]) {
+			// oxlint-disable-next-line no-await-in-loop -- one note's place after another, each refused before the next is sent
+			const refused = await noteOn(on);
+			expect(refused.status, JSON.stringify(on)).toBe(400);
+			// oxlint-disable-next-line no-await-in-loop -- reads the answer just given
+			expect(await refused.json()).toMatchObject({ code: "request.invalid" });
+		}
+
+		for (const on of [{ block: 2 }, { block: 1, quote: "Poetry." }, { block: "summary" }]) {
+			// oxlint-disable-next-line no-await-in-loop -- one note's place after another, each refused before the next is sent
+			const misfit = await noteOn(on);
+			expect(misfit.status, JSON.stringify(on)).toBe(422);
+			// oxlint-disable-next-line no-await-in-loop -- reads the answer just given
+			expect(await misfit.json()).toMatchObject({ code: "reply.invalid" });
+		}
+	});
+
 	it("takes a reply, once", async () => {
 		const askId = await question("Reply to me?");
 

@@ -516,7 +516,10 @@ TurnAnchor                        on what the agent said in the thread, rather t
 
 Text notes carry `quote`, line notes `lines`, and image notes `point`, plus `region` when the spot falls
 in one. Each anchor is checked against the version it names: the block exists, lines are in range,
-regions exist, and the quote appears in the block's text. A `file` is refused on any block but a diff,
+regions exist, and the quote appears in the block's text. One that doesn't is refused with 422
+`reply.invalid`. One the contract doesn't take at all, such as a block named other than by a number,
+"title" or "summary", a `turn` below 1, or a `turn` with `block` or `lines`, is refused before that
+over HTTP, with 400 `request.invalid`, as any request the contract refuses is. A `file` is refused on any block but a diff,
 and one naming no file of its diff is refused; left out, a diff's lines are numbered across the whole
 diff, as before. A diff's hunk numbers its lines only as far as its `@@` range counts them: a line
 past that, as a hunk trimmed by hand or counted short gives, and every line of changes given with no
