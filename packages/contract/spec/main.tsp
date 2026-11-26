@@ -898,6 +898,12 @@ model Audience {
 	/** The ids of the groups it is shared with, each once, at most a hundred. */
 	@maxItems(100) groups: string[];
 
+	/**
+	 * The ids of the people it is shared with, each once, at most a hundred. The owner is never one.
+	 * Left out, it is shared with no one person.
+	 */
+	@maxItems(100) people?: string[];
+
 	/** Whether the people it is shared with may give a final answer, not only ask back. */
 	canDecide: boolean;
 }
@@ -1503,7 +1509,7 @@ model AudienceChange {
 
 	/**
 	 * The principals it reached or stopped reaching: `w` for the whole workspace, `g:<id>` for a
-	 * group. None when only `canDecide` changed.
+	 * group, `u:<id>` for a person. None when only `canDecide` changed.
 	 */
 	principals: string[];
 
@@ -1592,6 +1598,8 @@ enum ProblemCode {
 	// Who an ask is shared with, and the workspace's groups.
 	audienceTooManyGroups: "audience.too_many_groups",
 	audienceUnknownGroup: "audience.unknown_group",
+	audienceTooManyPeople: "audience.too_many_people",
+	audienceUnknownPerson: "audience.unknown_person",
 	audienceHookUndecidable: "audience.hook_undecidable",
 	groupsNotAllowed: "groups.not_allowed",
 	groupsTooMany: "groups.too_many",
@@ -1854,21 +1862,24 @@ interface Asks {
 	unarchive(@path id: string, @query owner: string): Ask | NotFound | Unauthorized | Forbidden;
 
 	/**
-	 * Share one of the caller's own asks: who it is shared with beyond them, the whole workspace or
-	 * some of its groups, and whether those people may give a final answer as well as ask back.
+	 * Share one of the caller's own asks: who it is shared with beyond them, the whole workspace,
+	 * some of its groups or some of its people, and whether those people may give a final answer as
+	 * well as ask back.
 	 * Name the ask's `owner`, as `read` does: only the caller's own can be shared. It replaces the
-	 * audience the ask had, keeping each group once, in order. The people it reaches find it in
+	 * audience the ask had, keeping each group and each person once, in order, and leaving the owner out of the people. The people it reaches find it in
 	 * their inbox, read from the caller's, and those it no longer reaches lose it. Refused with 404
 	 * for an ask that isn't the caller's own, another `owner` among them; with 400
-	 * `request.invalid` for more than a hundred groups, as `Audience` allows no more (a core called
-	 * directly refuses them with 422 `audience.too_many_groups`); with 422 `audience.unknown_group`
-	 * for a group the workspace doesn't have, which the message names; with 422
+	 * `request.invalid` for more than a hundred groups or a hundred people, as `Audience` allows no
+	 * more (a core called directly refuses them with 422 `audience.too_many_groups` or
+	 * `audience.too_many_people`); with 422 `audience.unknown_group` for a group the workspace
+	 * doesn't have, or 422 `audience.unknown_person` for a person it doesn't list, which the message
+	 * names; with 422
 	 * `audience.hook_undecidable` for `canDecide` on an ask a hook opened, a permission prompt or a
 	 * plan's review, which only the person decides, though it may be shared for others to see; with
 	 * 403 `reply.not_a_person` for an agent's credential: only the person shares, so an agent can't
 	 * change who sees its ask; and, where the deployment asks for a recent sign-in for what moves
 	 * authority, with 403 `auth.reauthenticate` to a sign-in older than it allows, or unsaid, when the
-	 * audience would change who may give a final answer: the people it lets decide, or whether it
+	 * audience would change who may give a final answer: the groups or people it lets decide, or whether it
 	 * lets them. One that changes only who sees it is not refused for it, nor is one that leaves it
 	 * as it was. Nothing changes.
 	 */
@@ -1924,9 +1935,19 @@ model GroupList {
 	groups: Group[];
 }
 
-/** Everyone a group can hold. */
+/**
+ * Someone in the workspace, as `/people` lists them: who they are, and their email where the
+ * deployment has one, so two people of one name can be told apart. Only here: an `Actor` named
+ * elsewhere, as who wrote a turn, carries no email.
+ */
+model Person {
+	...Actor;
+	email?: string;
+}
+
+/** Everyone a group can hold or an ask can be shared with. */
 model PeopleList {
-	people: Actor[];
+	people: Person[];
 }
 
 /**

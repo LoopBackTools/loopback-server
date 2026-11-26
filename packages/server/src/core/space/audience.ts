@@ -2,6 +2,7 @@ import {
 	askKey,
 	EVERYONE,
 	groupPrincipal,
+	peopleOf,
 	permissionsOf,
 	personPrincipal,
 	principalsOf,
@@ -102,11 +103,18 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
 	const person = yield* askOwner;
 	const at = yield* now;
 
+	const people = [...new Set(peopleOf(audience))].toSorted();
+
 	const kept: Audience = {
 		workspace: audience.workspace,
 		groups: [...new Set(audience.groups)].toSorted(),
 		canDecide: audience.canDecide,
 	};
+
+	// Left out when empty, so an audience of no one person reads as it did before people.
+	if (people.length > 0) {
+		kept.people = people;
+	}
 
 	const { record } = yield* transaction(
 		Effect.gen(function* () {

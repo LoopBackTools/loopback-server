@@ -593,6 +593,21 @@ describe("an ask's audience", () => {
 		expect((await read(ada, id, "ada")).audience).toEqual(audience);
 	});
 
+	it("serves an audience that names no one person without a people key", async () => {
+		const { ada, g1 } = await world();
+		const id = await asked(ada, "Nobody by name?");
+
+		const set = await core().Asks_setAudience(ada, {
+			...withGroups([g1]),
+			id,
+			owner: "ada",
+			people: [],
+		});
+
+		expect(set.status === 200 && set.body.audience).not.toHaveProperty("people");
+		expect((await read(ada, id, "ada")).audience).not.toHaveProperty("people");
+	});
+
 	it("keeps each group once, and refuses more than a hundred", async () => {
 		const { ada, g1 } = await world();
 		const g2 = await made(ada, "g2");

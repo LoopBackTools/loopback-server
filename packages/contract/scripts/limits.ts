@@ -50,6 +50,17 @@ const Groups = Schema.Struct({
 	}),
 });
 
+/** Where in the document an audience's people are bounded: `Audience.people`. */
+const People = Schema.Struct({
+	components: Schema.Struct({
+		schemas: Schema.Struct({
+			Audience: Schema.Struct({
+				properties: Schema.Struct({ people: Schema.Struct({ maxItems: Bound }) }),
+			}),
+		}),
+	}),
+});
+
 /** One limit: what it bounds, said in the generated module, and how it is read from the document. */
 interface Limit {
 	readonly doc: string;
@@ -86,6 +97,14 @@ const LIMITS: Limits = {
 			Option.map(
 				Schema.decodeUnknownOption(Groups)(document),
 				(decoded) => decoded.components.schemas.Audience.properties.groups.maxItems,
+			),
+	},
+	audiencePeople: {
+		doc: "The most people an ask may be shared with.",
+		read: (document) =>
+			Option.map(
+				Schema.decodeUnknownOption(People)(document),
+				(decoded) => decoded.components.schemas.Audience.properties.people.maxItems,
 			),
 	},
 };

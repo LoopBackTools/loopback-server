@@ -230,6 +230,8 @@ describe("a workspace's groups", () => {
 			groups: [],
 			canDecide: false,
 		});
+		// An audience of no one person carries no `people` key, so an edge from before it still reads it.
+		expect(read.status === 200 && read.body.audience).not.toHaveProperty("people");
 
 		const unbounded: Caller = { ...owner, freshUntil: "unbounded" };
 		const served = [];
