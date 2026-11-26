@@ -18,12 +18,14 @@ The three packages share one version.
   person's, a sharee's or an agent's, is refused, the clocks that close one stand still, and a reply no
   agent took is kept. An agent's call is answered `paused`, with the pause's status, code and words, and
   when to try again at a 429; its task works on, saying why; and the hooks are answered nothing, but for
-  an outward command, which the terminal asks about, saying why. A turn that ends closes nothing, and
+  an outward command, which the terminal asks about, saying why, and an auto-mode block, which is told
+  (below). A turn that ends closes nothing, and
   voids only a permission decision no call of it took. The person's moves are refused with 403
   `ask.paused`, and so are a sharee's, told nothing of why. Everything carries on where it left off.
   `open_inbox` asks the core whether they are, with `pausedNow`. The update telling of an auto-mode
   block is the one thing a pause doesn't stop: it opens, or rejoins the unread one, so the person hears
-  of every block, and stays paused like every other ask once open.
+  of every block; once open it is paused like every other ask, seen but not marked read or dismissed
+  until the pause ends.
 - `UpdateAsk` gains `blocked`, true on the update telling of a call Claude Code's auto mode blocked, in
   a read, a feed's frame and the `opened` change, so a host that counts the asks agents open can leave
   it out. Left out on every other update.
