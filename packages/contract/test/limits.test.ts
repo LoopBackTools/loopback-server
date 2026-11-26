@@ -38,7 +38,12 @@ const checkout = (change: (document: Schema.JsonObject) => Schema.JsonObject) =>
 
 describe("the contract's limits", () => {
 	it("are the spec's", () => {
-		expect(LIMITS).toEqual({ queryLength: 500, quoteLength: 1000, audienceGroups: 100, audiencePeople: 100 });
+		expect(LIMITS).toEqual({
+			queryLength: 500,
+			quoteLength: 1000,
+			audienceGroups: 100,
+			audiencePeople: 100,
+		});
 	});
 
 	it("are written from the document as it is", () => {
