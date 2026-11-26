@@ -684,6 +684,7 @@ describe("removing a person from a workspace", () => {
 				["ask_permission", { tool: "Bash", input: "{}", session: "s", cwd: "/w" }],
 				["permission_denied", { tool: "Bash", input: "{}", reason: "", session: "s", cwd: "/w" }],
 				["terminal_answered", { event: "turn", session: "s" }],
+				["session_project", { session: "s", project: "p" }],
 			];
 
 			for (const [name, input] of hooked) {

@@ -21,8 +21,8 @@ import type { Access, Inbox, Refusal } from "./ports.ts";
  * One agent call, as the surface it came through hands it on: HTTP's route, or MCP's tool. A call
  * from a caller the deployment refused outright never becomes one: each surface answers it with the
  * refusal before an operation runs, but for the hooks'. `review_plan` and `ask_permission` do, as a
- * call from a caller refused new asks does, with `refuseNewAsk`; `permission_denied` and
- * `terminal_answered` do with `refusedAll`.
+ * call from a caller refused new asks does, with `refuseNewAsk`; `permission_denied`,
+ * `terminal_answered` and `session_project` do with `refusedAll`.
  */
 export interface AgentCaller {
 	/**
@@ -68,11 +68,11 @@ export interface AgentCaller {
 	 */
 	readonly refuseNewAsk?: () => never;
 	/**
-	 * Whether the deployment refused the caller all. The hooks that only tell, `permission_denied` and
-	 * `terminal_answered`, are then answered nothing, at once, and no core hears of them, so a hook
-	 * never shows the refusal in the terminal as its error. Every other call of such a caller is
-	 * answered with the refusal by its surface, but for `review_plan` and `ask_permission`, which
-	 * carry `refuseNewAsk`.
+	 * Whether the deployment refused the caller all. The hooks that only tell, `permission_denied`,
+	 * `terminal_answered` and `session_project`, are then answered nothing, at once, and no core hears
+	 * of them, so a hook never shows the refusal in the terminal as its error. Every other call of
+	 * such a caller is answered with the refusal by its surface, but for `review_plan` and
+	 * `ask_permission`, which carry `refuseNewAsk`.
 	 */
 	readonly refusedAll?: boolean;
 	/**
@@ -709,6 +709,37 @@ export const AGENT_OPERATIONS = {
 		};
 
 		return v === undefined ? hooked(agent, v, close) : attempt(agent, close);
+	},
+	// The plugin's mod, naming the project of a session's hook asks from where the session started:
+	// answered nothing, at once. It opens nothing, so no refusal of new asks stops it. For a caller
+	// refused all no core hears of it, and it names nothing. A call that names its version, as the
+	// mod's do, is refused as an agent reads a refusal; one that names none is answered nothing, as a
+	// hook's call is.
+	session_project: async (agent, input) => {
+		const { v } = input;
+		const unserved = versionRefused(v);
+
+		if (unserved !== undefined) {
+			return refusal(agent, 422, { ...unserved, code: "plugin.version_unsupported" });
+		}
+
+		if (agent.refusedAll === true) {
+			return hookText("");
+		}
+
+		const name = async (core: CoreRpc) => {
+			const outcome = await core.sessionProject(agent.caller, input);
+
+			if (outcome.outcome === "named") {
+				return hookText("");
+			}
+
+			return v === undefined
+				? unanswered(agent, outcome.status, outcome)
+				: refusal(agent, outcome.status, outcome);
+		};
+
+		return v === undefined ? hooked(agent, v, name) : attempt(agent, name);
 	},
 	create_upload: (agent, input) =>
 		attempt(agent, async (core) => {

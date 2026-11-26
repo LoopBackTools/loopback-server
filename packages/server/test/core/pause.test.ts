@@ -553,6 +553,21 @@ describe("a paused person's asks", () => {
 		).toMatchObject({ outcome: "closed", closed: 1 });
 	});
 
+	it("have a session's project named all the same, as it opens nothing, and a block's update filed under it", async () => {
+		const space = fresh();
+		const { caller } = space;
+		await space.pause(space.start + 5 * DAY);
+
+		expect(
+			await core().sessionProject(caller, { v: 1, session: "session-1", project: "named" }),
+		).toEqual({ outcome: "named" });
+
+		const blocked = { ...push, cwd: `${push.cwd}/packages/server`, reason: "[No]" };
+		const told = await core().permissionDenied(caller, blocked, "test", undefined);
+		const askId = told.outcome === "done" ? told.askId : "";
+		expect((await reads(caller, askId)).project).toBe("named");
+	});
+
 	it("end a wait that opens just after the pause, as one open under it", async () => {
 		const space = fresh();
 		const { caller, stub } = space;

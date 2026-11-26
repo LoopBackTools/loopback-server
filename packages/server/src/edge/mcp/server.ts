@@ -113,8 +113,9 @@ const REFUSED: unique symbol = Symbol("refused");
  *
  * A call of the plugin's that names a version this server doesn't serve is refused before its other
  * arguments are read, which may be a later version's. A refused call of a hook's is none (`quiet`):
- * the plugin's hidden tools' always, and `terminal_answered`'s from a plugin before versions, whose
- * hook Claude Code shows an error of. The mod's calls, which name theirs, read the refusal.
+ * the plugin's hidden tools' always, and those of the tools its mod calls, `terminal_answered` and
+ * `session_project`, that name no version, as from a plugin before versions, whose hook Claude Code
+ * shows an error of. The mod's calls, which name theirs, read the refusal.
  */
 const refusingInvalid =
 	(tool: string, validate: Validate): Validate =>
@@ -415,6 +416,7 @@ const TOOLS = {
 	ask_permission: quietly(AGENT_OPERATIONS.ask_permission),
 	permission_denied: quietly(AGENT_OPERATIONS.permission_denied),
 	terminal_answered: quietly(AGENT_OPERATIONS.terminal_answered),
+	session_project: quietly(AGENT_OPERATIONS.session_project),
 } satisfies Tools<AgentCaller>;
 
 const handlers = () => TOOLS;
@@ -432,8 +434,9 @@ const refusingWith = (refused: Refusal) => (): never => {
  * The tools as a caller refused all is served them, as a hook shows a refusal in the terminal as its
  * error. The hooks that put a decision to the person, `review_plan` and `ask_permission`, are served
  * as to a caller refused new asks: a call that would open a new ask is answered no decision, so
- * Claude Code's own prompt decides. The hooks that only tell, `permission_denied` and
- * `terminal_answered`, are answered nothing, and no core hears of them (`AgentCaller.refusedAll`).
+ * Claude Code's own prompt decides. The hooks that only tell, `permission_denied`,
+ * `terminal_answered` and `session_project`, are answered nothing, and no core hears of them
+ * (`AgentCaller.refusedAll`).
  * Every other tool is answered with the refusal (`agentRefusal`) before any core hears of it.
  * Each tool is named here, so one the contract adds is ruled on before it is served.
  */
@@ -455,6 +458,7 @@ const hooksAlone = (refused: Refusal): typeof TOOLS => {
 		ask_permission: TOOLS.ask_permission,
 		permission_denied: TOOLS.permission_denied,
 		terminal_answered: TOOLS.terminal_answered,
+		session_project: TOOLS.session_project,
 	};
 };
 
@@ -469,9 +473,9 @@ const hooksAlone = (refused: Refusal): typeof TOOLS => {
  * A caller the deployment turned away is served the same server, so its agent connects, lists the
  * same tools and follows the tasks it opened before. A refusal of all answers each valid tool call with the refusal, as an agent reads it, from a
  * handler that reaches no core, but for the hooks' (`hooksAlone`): `review_plan` and
- * `ask_permission` are served as under a refusal of new asks, and `permission_denied` and
- * `terminal_answered` answered nothing. Its client's cancels still reach the core,
- * passed on before this server is built (`servingSessions`). A refusal of new asks is answered so
+ * `ask_permission` are served as under a refusal of new asks, and `permission_denied`,
+ * `terminal_answered` and `session_project` answered nothing. Its client's cancels still reach the
+ * core, passed on before this server is built (`servingSessions`). A refusal of new asks is answered so
  * only by a call that would open a new ask, which its handler learns from the core, asked only to
  * continue, and by `open_inbox`, which reaches no core: a call that rejoins its ask, and every other tool, `update_ask` with a review's next
  * round included, are served as for any caller, so a conversation already started carries on. The

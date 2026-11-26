@@ -191,6 +191,7 @@ export const HANDLERS = {
 		AGENT_OPERATIONS.permission_denied(agentOf(call), input),
 	terminal_answered: async (call, input) =>
 		AGENT_OPERATIONS.terminal_answered(agentOf(call), input),
+	session_project: async (call, input) => AGENT_OPERATIONS.session_project(agentOf(call), input),
 } satisfies Operations<EdgeCall>;
 
 /** The factory the generated routes take: every request gets the same handlers. */

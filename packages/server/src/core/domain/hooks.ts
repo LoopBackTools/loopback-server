@@ -47,8 +47,10 @@ export const APPROVED_IN_TERMINAL = "Approved in the terminal.";
 export const TURN_ENDED = "Closed when the agent's turn ended.";
 
 /**
- * The project a hook's ask is in: the last part of the session's working directory, the one place it
- * is worked out. In a worktree that is the worktree's folder, not its repository's: a known gap.
+ * The project a hook's ask is in when its session was given none (`session_project`), as from a
+ * plugin that doesn't give one: the last part of the call's working directory, the one place it is
+ * worked out. That directory moves with the agent's shell, and in a worktree it is the worktree's
+ * folder, not its repository's, which is why the plugin gives each session's project instead.
  */
 export const projectOf = (cwd: string): string =>
 	cwd.split(/[\\/]+/).findLast((part) => part !== "") ?? cwd;

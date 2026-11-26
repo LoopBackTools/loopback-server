@@ -5,6 +5,7 @@ import type {
 	PermissionDeniedInput,
 	PermissionInput,
 	PlanReviewInput,
+	SessionProjectInput,
 	TerminalAnsweredInput,
 	UploadType,
 	QuestionInput,
@@ -35,6 +36,7 @@ import {
 	reviewPlan,
 	searchAsks,
 	sendUpdate,
+	sessionProject,
 	terminalAnswered,
 	updateAsk,
 } from "./agent.ts";
@@ -453,6 +455,10 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 
 	terminalAnswered(caller: Caller, input: TerminalAnsweredInput) {
 		return this.#run("terminalAnswered", caller.space, terminalAnswered(caller, input));
+	}
+
+	sessionProject(caller: Caller, input: SessionProjectInput) {
+		return this.#run("sessionProject", caller.space, sessionProject(caller, input));
 	}
 
 	updateAsk(caller: Caller, input: UpdateAskInput, wait?: Wait) {

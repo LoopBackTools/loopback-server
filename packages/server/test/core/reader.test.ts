@@ -508,6 +508,8 @@ const guarded = (askId: string, reader: string) =>
 			}),
 		terminal: (store) =>
 			store.terminal({ input: { event: "turn", session: "s" }, actor: { id: reader } }),
+		sessionProject: (store) =>
+			store.sessionProject({ input: { session: "s", project: "reader" }, actor: { id: reader } }),
 		update: (store) => store.update({ askId, message: "Still on it." }),
 		close: (store) => store.close(askId, "Not needed."),
 		decision: (store) => store.decision(askId, 0),

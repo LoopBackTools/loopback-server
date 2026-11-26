@@ -25,13 +25,14 @@ import { get, open, reply as replyIn, takeReply } from "../../src/core/space/ope
 import { IdentityStore, OutboxStore, RelayStore } from "../../src/core/space/outbox-store.ts";
 import { PauseStore } from "../../src/core/space/pauses.ts";
 import { Host, noLeases, Waiting } from "../../src/core/space/services.ts";
+import { SessionProjects } from "../../src/core/space/sessions.ts";
 import { Transactions } from "../../src/core/space/storage.ts";
 import { AskStore, MarkStore, UploadStore } from "../../src/core/space/store.ts";
 import type { AskOutcome, Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { holdWorkspace } from "./clock.ts";
-import { personStores, personStub } from "./stores.ts";
+import { personClientFor, personStores, personStub } from "./stores.ts";
 import { ok } from "./answered.ts";
 import type { Json, JsonObject } from "../json.ts";
 
@@ -140,6 +141,7 @@ type InSpace =
 	| OutboxStore
 	| IdentityStore
 	| PauseStore
+	| SessionProjects
 	| Transactions
 	| Host
 	| Waiting
@@ -194,6 +196,7 @@ const inSpace = <A, E>(
 			OutboxStore.layer,
 			IdentityStore.layer,
 			PauseStore.layer,
+			SessionProjects.layer,
 			host,
 			agents,
 			Layer.succeed(Reader, { id: caller.actor.id, groups: [] }),
@@ -420,6 +423,221 @@ describe("a hook's project", () => {
 		const askId = await openedIn(caller);
 		expect(await read(caller, askId)).toMatchObject({ project: projectOf(worktree) });
 		await prompt;
+	});
+});
+
+/** The plugin's mod naming a session's project, as it does once, as the session starts. */
+const nameSession = (caller: Caller, session: string, project: string) =>
+	core().sessionProject(caller, { v: 1, session, project });
+
+/** A Bash call's permission prompt, from `cwd`, in `session`, from the agent `agent` names. */
+const promptFrom = (
+	cwd: string,
+	session: string,
+	command = "pnpm test",
+	agent?: string,
+): PermissionInput => {
+	const prompt = { ...bash(command, session), cwd };
+
+	return agent === undefined ? prompt : { ...prompt, agent };
+};
+
+/** The ask a hook's call opened or rejoined, once its call has stopped waiting on it. */
+const askOf = (outcome: AskOutcome): string => {
+	if (outcome.outcome !== "waiting" && outcome.outcome !== "done") {
+		throw new Error(JSON.stringify(outcome));
+	}
+
+	return outcome.askId;
+};
+
+/** The project of the permission prompt a call opens, or rejoins, once it has stopped waiting. */
+const promptedIn = async (caller: Caller, input: PermissionInput) =>
+	(await read(caller, askOf(await askPermission(caller, input, waiting(300))))).project;
+
+/** The project of the plan review a call opens, or rejoins, once it has stopped waiting. */
+const plannedIn = async (caller: Caller, input: PlanReviewInput) =>
+	(await read(caller, askOf(await reviewPlan(caller, input, waiting(300))))).project;
+
+/** The project of the update a call auto mode blocked opens. */
+const blockedIn = async (caller: Caller, session: string, cwd: string) => {
+	const told = await core().permissionDenied(
+		caller,
+		{ tool: "Bash", input: '{"command":"rm -rf build"}', reason: "[No]", session, cwd },
+		"claude-code 2.1.327",
+		undefined,
+	);
+
+	return (await read(caller, askOf(told))).project;
+};
+
+/** The sessions the caller's store keeps a project for, sorted. */
+const sessionsIn = (caller: Caller) =>
+	runInDurableObject(personStub(caller.space, caller.actor.id), (_object, state) =>
+		state.storage.sql
+			.exec<{ session: string }>("SELECT session FROM session_projects ORDER BY session")
+			.toArray()
+			.map((row) => row.session),
+	);
+
+describe("session_project", () => {
+	/** Where the sessions below started: the main checkout of a repository named loopback. */
+	const STARTED = "/Users/x/projects/loopback";
+
+	/** A folder the agent's shell went to since the session started. */
+	const WENT = `${STARTED}/.superpowers/sdd`;
+
+	const THIRTY_DAYS = 30 * 24 * 60 * 60 * 1000;
+
+	it("names a session's permission prompt, plan review and auto-mode block from the project it was given, wherever its shell has gone since", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const session = crypto.randomUUID();
+		expect(await nameSession(caller, session, "loopback")).toEqual({ outcome: "named" });
+
+		expect(await promptedIn(caller, promptFrom(WENT, session))).toBe("loopback");
+		expect(await plannedIn(caller, { ...planned(PLAN, session), cwd: WENT })).toBe("loopback");
+		expect(await blockedIn(caller, session, WENT)).toBe("loopback");
+	});
+
+	it("names the main checkout for a session started in a worktree, as the plugin gives it", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const session = crypto.randomUUID();
+		const worktree = `${STARTED}/.worktrees/loopback-server-b5`;
+		await nameSession(caller, session, "loopback");
+
+		expect(await promptedIn(caller, promptFrom(worktree, session))).toBe("loopback");
+		expect(await plannedIn(caller, { ...planned(PLAN, session), cwd: worktree })).toBe("loopback");
+	});
+
+	it("names a subagent's prompt, from its own worktree, as its session's", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const session = crypto.randomUUID();
+		const agent = "agent-a8e053758da3bb7cc";
+		const own = `${STARTED}/.claude/worktrees/${agent}`;
+		await nameSession(caller, session, "loopback");
+
+		expect(await promptedIn(caller, promptFrom(own, session, "pnpm test", agent))).toBe("loopback");
+		expect(await plannedIn(caller, { ...plannedBy(PLAN, agent, session), cwd: own })).toBe(
+			"loopback",
+		);
+	});
+
+	it("leaves a session no project was given for, as an older plugin's, to its working directory's", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const session = crypto.randomUUID();
+		// Another session's project names nothing of this one's.
+		await nameSession(caller, crypto.randomUUID(), "loopback");
+
+		expect(await promptedIn(caller, promptFrom(WENT, session))).toBe(projectOf(WENT));
+		expect(await plannedIn(caller, { ...planned(PLAN, session), cwd: WENT })).toBe("sdd");
+		expect(await blockedIn(caller, session, WENT)).toBe("sdd");
+	});
+
+	it("is the caller's own: another's project for the same session id names none of its asks", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const session = crypto.randomUUID();
+
+		// Another actor's, kept in the caller's own store.
+		await Effect.runPromise(
+			personClientFor(caller.space, caller.actor.id).sessionProject({
+				input: { v: 1, session, project: "theirs" },
+				actor: { id: "someone-else" },
+			}),
+		);
+
+		// And another person's of the same workspace, in their own.
+		await nameSession(callerFor("ben", caller.space), session, "bens");
+
+		expect(await promptedIn(caller, promptFrom(WENT, session))).toBe("sdd");
+		expect(await blockedIn(caller, session, WENT)).toBe("sdd");
+	});
+
+	it("is the latest the session was given", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const session = crypto.randomUUID();
+		await nameSession(caller, session, "first");
+		await nameSession(caller, session, "loopback");
+
+		expect(await promptedIn(caller, promptFrom(WENT, session))).toBe("loopback");
+		expect(await sessionsIn(caller)).toEqual([session]);
+	});
+
+	it("is forgotten once it is more than 30 days old, as the next one any session is given is kept", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const start = Date.now();
+		const [old, recent, latest] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+		holdWorkspace(caller.space, start);
+		await nameSession(caller, old, "loopback");
+
+		// 30 days old, and no more: kept.
+		holdWorkspace(caller.space, start + THIRTY_DAYS);
+		await nameSession(caller, recent, "recent");
+		expect(await sessionsIn(caller)).toEqual([old, recent].toSorted());
+		expect(await promptedIn(caller, promptFrom(WENT, old))).toBe("loopback");
+
+		// A second more, and the next one given drops it.
+		holdWorkspace(caller.space, start + THIRTY_DAYS + 1000);
+		await nameSession(caller, latest, "latest");
+		expect(await sessionsIn(caller)).toEqual([recent, latest].toSorted());
+		expect(await promptedIn(caller, promptFrom(WENT, old, "pnpm lint"))).toBe("sdd");
+	});
+
+	it("is kept by a store whose migrations stood at 0025, as it runs 0027 across the number left free before it, and runs it again without harm", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const session = crypto.randomUUID();
+		await nameSession(caller, session, "first");
+
+		// The store as one migrated to 0025 alone: no record past it, and no table of projects. Every
+		// migration from 0013 on is safe to run again, as the store's own tests run them anew.
+		await exec(caller, "DELETE FROM effect_sql_migrations WHERE migration_id > 25");
+		await exec(caller, "DROP TABLE session_projects");
+		expect(
+			await exec(caller, "SELECT MAX(migration_id) AS latest FROM effect_sql_migrations"),
+		).toEqual([{ latest: 25 }]);
+		await evictDurableObject(stubOf(caller));
+
+		await nameSession(caller, session, "loopback");
+		expect(
+			await exec(
+				caller,
+				"SELECT migration_id AS id, name FROM effect_sql_migrations WHERE name = 'session_projects'",
+			),
+		).toEqual([{ id: 27, name: "session_projects" }]);
+		expect(await promptedIn(caller, promptFrom(WENT, session))).toBe("loopback");
+
+		// Run again, as when the migrations from it on are run anew: the project it keeps stays.
+		await exec(caller, "DELETE FROM effect_sql_migrations WHERE migration_id >= 27");
+		await evictDurableObject(stubOf(caller));
+		expect(await promptedIn(caller, promptFrom(WENT, session, "pnpm lint"))).toBe("loopback");
+		expect(await sessionsIn(caller)).toEqual([session]);
+	});
+
+	it("changes no ask's identity: the same call from the same directory rejoins the prompt it opened, named before or after", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const session = crypto.randomUUID();
+		const before = askOf(await askPermission(caller, promptFrom(WENT, session), waiting(300)));
+
+		const planId = askOf(
+			await reviewPlan(caller, { ...planned(PLAN, session), cwd: WENT }, waiting(300)),
+		);
+
+		await nameSession(caller, session, "loopback");
+
+		const again = askOf(await askPermission(caller, promptFrom(WENT, session), waiting(300)));
+		expect(again).toBe(before);
+		// An ask's project is the one it opened in.
+		expect((await read(caller, again)).project).toBe("sdd");
+		expect(
+			askOf(await reviewPlan(caller, { ...planned(PLAN, session), cwd: WENT }, waiting(300))),
+		).toBe(planId);
+
+		// Named first, the same: a prompt opened after it, then the same call again, is one ask.
+		const later = crypto.randomUUID();
+		await nameSession(caller, later, "loopback");
+		const first = askOf(await askPermission(caller, promptFrom(WENT, later), waiting(300)));
+		const second = askOf(await askPermission(caller, promptFrom(WENT, later), waiting(300)));
+		expect(second).toBe(first);
+		expect((await read(caller, first)).project).toBe("loopback");
 	});
 });
 

@@ -13,6 +13,7 @@ import type {
 	PermissionDeniedInput,
 	PermissionInput,
 	PlanReviewInput,
+	SessionProjectInput,
 	TerminalAnsweredInput,
 	UploadType,
 	Problem,
@@ -554,6 +555,12 @@ export type TerminalOutcome =
 	  }
 	| AgentUnauthorized;
 
+/**
+ * What naming a session's project came to: kept, or a refusal of a store that can no longer be
+ * reached.
+ */
+export type SessionProjectOutcome = { readonly outcome: "named" } | AgentUnauthorized;
+
 /** A background task as its agent polls it. */
 export type TaskView = {
 	readonly taskId: string;
@@ -692,6 +699,18 @@ export interface AgentOperations {
 	 * asks stops it: it opens nothing.
 	 */
 	terminalAnswered(caller: Caller, input: TerminalAnsweredInput): Promise<TerminalOutcome>;
+	/**
+	 * The plugin's mod, naming the project of a session's hook asks: the project it worked out from
+	 * where the session started. Kept for the caller's actor and the session, in place of any named
+	 * before, every plan review, permission prompt and auto-mode block's update of the session opened
+	 * after it is in that project, wherever the agent's shell has gone since, and from a subagent's
+	 * own worktree too; a session never named is in the project its working directory's last part
+	 * names. Only the project changes: an ask's identity, and the paths it shows, are from the working
+	 * directory still. A project is forgotten once another, of any session, is named more than 30
+	 * days after it. Answers at once, never waiting or starting a task. No refusal of new asks, and
+	 * no pause, stops it: it opens nothing.
+	 */
+	sessionProject(caller: Caller, input: SessionProjectInput): Promise<SessionProjectOutcome>;
 	/**
 	 * The agent's next move on an ask it opened. One that hands the move back to the person brings
 	 * their reply, waited on when a wait is given and otherwise started as a task; one on the
@@ -852,6 +871,7 @@ export const CORE_CALLS = [
 	"askPermission",
 	"permissionDenied",
 	"terminalAnswered",
+	"sessionProject",
 	"updateAsk",
 	"closeAsk",
 	"searchAsks",

@@ -1229,7 +1229,7 @@ describe("a refusal of all, to the hooks' calls", () => {
 	});
 
 	it.each(ALL)(
-		"answers permission_denied and terminal_answered with nothing, on either surface, storing nothing and reaching no core (kind: $kind)",
+		"answers permission_denied, terminal_answered and session_project with nothing, on either surface, storing nothing and reaching no core (kind: $kind)",
 		async (refusal) => {
 			const project = crypto.randomUUID();
 			const { permission } = deciding(project);
@@ -1247,10 +1247,12 @@ describe("a refusal of all, to the hooks' calls", () => {
 			const reason = "[Destructive or Unwanted Actions]";
 			const blocked = { ...permission, input: '{"command":"rm -rf build"}', reason };
 			const ended = { event: "turn", session: permission.session };
+			const named = { v: 1, session: permission.session, project };
 
 			const telling = [
 				["permission_denied", "/agent/denials", blocked],
 				["terminal_answered", "/agent/terminal", ended],
+				["session_project", "/agent/projects", named],
 			] as const;
 
 			for (const declare of [true, false]) {

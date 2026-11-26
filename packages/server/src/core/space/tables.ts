@@ -17,7 +17,7 @@ import {
 	setMembers,
 	unknownGroups,
 } from "./groups.ts";
-import { decision, denied, hookOf, permission, plan, terminal } from "./hooks.ts";
+import { decision, denied, hookOf, permission, plan, sessionProject, terminal } from "./hooks.ts";
 import { beginRemoval, endRemoval } from "./removal.ts";
 import { unpaused } from "./pauses.ts";
 import { archive, snooze, unarchive, wake } from "./marks.ts";
@@ -122,6 +122,9 @@ export const personOperations = {
 	// A block's update is told while the store is paused too: it opens nothing an agent follows.
 	denied: ownerOnly(denied),
 	terminal: ownerOnly(terminal),
+	// A session's project is kept while the store is paused too: it opens nothing, and a block's update
+	// is filed under it.
+	sessionProject: ownerOnly(sessionProject),
 	update: ownerOnly(unpaused(update)),
 	close: ownerOnly(unpaused(close)),
 	takeReply: ownerOnly(unpaused(takeReply)),

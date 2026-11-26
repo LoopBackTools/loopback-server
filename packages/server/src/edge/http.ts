@@ -152,14 +152,15 @@ const admit = (c: Context<AppEnv>, admitted: Admitted): Promise<Refusal | undefi
  * as its error: those that put a decision to the person, plan mode's plan (`review_plan`) and a tool
  * call's permission (`ask_permission`), as a refusal of new asks does, so a call that would open a
  * new ask is answered no decision and Claude Code's own prompt decides; and those that only tell,
- * an auto-mode block (`permission_denied`) and a turn's end (`terminal_answered`), with nothing,
- * which no core hears of.
+ * an auto-mode block (`permission_denied`), a turn's end (`terminal_answered`) and a session's
+ * project (`session_project`), with nothing, which no core hears of.
  */
 const HOOKS_UNDER_ALL: ReadonlyMap<string, "new asks" | "nothing"> = new Map([
 	[`${EDGE_ROUTES.api}/agent/plans`, "new asks"],
 	[`${EDGE_ROUTES.api}/agent/permissions`, "new asks"],
 	[`${EDGE_ROUTES.api}/agent/denials`, "nothing"],
 	[`${EDGE_ROUTES.api}/agent/terminal`, "nothing"],
+	[`${EDGE_ROUTES.api}/agent/projects`, "nothing"],
 ]);
 
 /**

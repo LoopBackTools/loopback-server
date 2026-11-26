@@ -171,7 +171,7 @@ describe("a call that needs no core", () => {
 		expect(people.status).toBe(200);
 		expect(await people.json()).toMatchObject({ people: [{ id: "owner" }, { id: "ada" }] });
 		const client = await connect({ edge });
-		expect((await client.listTools()).tools).toHaveLength(14);
+		expect((await client.listTools()).tools).toHaveLength(15);
 		expect(routed).toEqual([]);
 		// A call that needs its core reaches it, once, over either: the inbox's address too, which says
 		// whether asks are taken.

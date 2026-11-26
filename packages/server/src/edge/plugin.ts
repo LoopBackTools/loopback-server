@@ -3,13 +3,14 @@ import type { Refused } from "@loopbacktools/contract";
 
 /**
  * The tools that are the Loopback plugin's own, which no agent calls: the ones its hooks call to put a
- * decision to the person or tell them something, and the one its mod calls.
+ * decision to the person or tell them something, and the ones its mod calls.
  */
 export const HOOK_OPERATIONS = [
 	"review_plan",
 	"ask_permission",
 	"permission_denied",
 	"terminal_answered",
+	"session_project",
 ] as const;
 
 type HookOperation = (typeof HOOK_OPERATIONS)[number];
@@ -17,10 +18,11 @@ type HookOperation = (typeof HOOK_OPERATIONS)[number];
 /**
  * The plugin's tools that Claude Code keeps from the model, so no agent reads or calls one: they are
  * listed with `_meta.ui.visibility` of `app` alone. A settings hook still calls a hidden tool; a mod
- * can't, so the one the mod calls, `terminal_answered`, stays visible (Claude Code 2.1.331, measured).
+ * can't, so the ones the mod calls, `terminal_answered` and `session_project`, stay visible (Claude
+ * Code 2.1.331, measured).
  */
 export const HIDDEN_OPERATIONS: ReadonlyArray<string> = HOOK_OPERATIONS.filter(
-	(name: HookOperation) => name !== "terminal_answered",
+	(name: HookOperation) => name !== "terminal_answered" && name !== "session_project",
 );
 
 /** Whether a tool is the plugin's own. */

@@ -12,11 +12,13 @@ import {
 	api,
 	callTool,
 	connect,
+	core,
 	counted,
 	deploy,
 	json,
 	NOTHING,
 	ORIGIN,
+	OWNER,
 	refusedIn,
 	textOf,
 	withoutMeta,
@@ -34,6 +36,7 @@ const calls = (): ReadonlyArray<readonly [string, JsonObject]> => {
 		["ask_permission", { tool: "Bash", input: '{"command":"ls"}', session, cwd }],
 		["permission_denied", { tool: "Bash", input: "{}", reason: "[No]", session, cwd }],
 		["terminal_answered", { event: "turn", session }],
+		["session_project", { session, project: "plugin-test" }],
 	];
 };
 
@@ -65,15 +68,17 @@ const refusing = (refusal: Refusal) => {
 };
 
 describe("the plugin's own tools", () => {
-	it("are the tools their hooks call, and all but the one its mod calls are hidden from Claude", () => {
+	it("are the tools their hooks call, and all but the ones its mod calls are hidden from Claude", () => {
 		expect([...HOOK_OPERATIONS].toSorted()).toEqual([
 			"ask_permission",
 			"permission_denied",
 			"review_plan",
+			"session_project",
 			"terminal_answered",
 		]);
 
-		expect(HOOK_OPERATIONS.filter((name) => !HIDDEN_OPERATIONS.includes(name))).toEqual([
+		expect(HOOK_OPERATIONS.filter((name) => !HIDDEN_OPERATIONS.includes(name)).toSorted()).toEqual([
+			"session_project",
 			"terminal_answered",
 		]);
 	});
@@ -123,7 +128,7 @@ describe("a versioned call of the plugin's", () => {
 	it("is served as the call without its version is, from the hooks whose decision Claude Code reads", async () => {
 		const { edge } = refusing(WALL);
 
-		for (const [tool, input] of calls().filter(([name]) => name !== "terminal_answered")) {
+		for (const [tool, input] of calls().filter(([name]) => HIDDEN_OPERATIONS.includes(name))) {
 			// oxlint-disable-next-line no-await-in-loop -- one call after another
 			const answer = await callTool(tool, { v: 1, ...input }, { edge, declare: false });
 			expect(withoutMeta(answer.result), tool).toEqual(NOTHING);
@@ -157,8 +162,9 @@ describe("a versioned call of the plugin's", () => {
 					],
 				};
 
+				// The mod's calls read the refusal; a hidden tool's, a hook's, is answered nothing.
 				expect(withoutMeta(answer.result), `${tool} ${v}`).toEqual(
-					tool === "terminal_answered" ? refused : NOTHING,
+					HIDDEN_OPERATIONS.includes(tool) ? NOTHING : refused,
 				);
 			}
 		}
@@ -200,6 +206,7 @@ describe("a route of the plugin's", () => {
 			["/agent/permissions", { tool: "Bash", input: "{}", session, cwd, v: 2 }],
 			["/agent/denials", { tool: "Bash", input: "{}", reason: "", session, cwd, v: 2 }],
 			["/agent/terminal", { event: "turn", session, v: 2 }],
+			["/agent/projects", { session, project: "plugin-test", v: 2 }],
 		] as const;
 
 		for (const [path, body] of routes) {
@@ -208,6 +215,107 @@ describe("a route of the plugin's", () => {
 			expect(refused.status, path).toBe(422);
 			// oxlint-disable-next-line no-await-in-loop -- one call after another
 			expect(await refused.json(), path).toMatchObject({ code: "plugin.version_unsupported" });
+		}
+	});
+});
+
+/** The id of the update a call auto mode blocked sent, from its answer: `Sent: update "…" (<id>).`. */
+const sentId = (text: string): string => /\(([^()]+)\)\.$/.exec(text)?.[1] ?? "";
+
+/**
+ * The project of the update an auto-mode block in `session` sends, from `blockedIn`, a folder the
+ * agent's shell went to after the session started.
+ */
+const blockedUnder = async (session: string, blockedIn: string) => {
+	const told = await callTool(
+		"permission_denied",
+		{
+			tool: "Bash",
+			input: JSON.stringify({ command: session }),
+			reason: "[No]",
+			session,
+			cwd: blockedIn,
+		},
+		{ declare: false },
+	);
+
+	const read = await core().Asks_read(OWNER, {
+		id: sentId(textOf(told.result ?? {})),
+		owner: "owner",
+	});
+
+	return read.status === 200 ? read.body.project : `${read.status}`;
+};
+
+describe("session_project, as the plugin's mod names a session's project", () => {
+	it("is answered nothing, at once, over MCP and HTTP alike, and names the session's hook asks from then on", async () => {
+		const [session, routed] = [crypto.randomUUID(), crypto.randomUUID()];
+		const [project, other] = [crypto.randomUUID(), crypto.randomUUID()];
+		const named = await callTool("session_project", { v: 1, session, project }, { declare: false });
+		expect(named.error).toBeUndefined();
+		expect(withoutMeta(named.result)).toEqual(NOTHING);
+		expect(await blockedUnder(session, `${cwd}/.superpowers/sdd`)).toBe(project);
+
+		const answered = await api(
+			"/agent/projects",
+			json({ v: 1, session: routed, project: other }, "PUT"),
+		);
+
+		expect(answered.status).toBe(200);
+		expect(answered.headers.get("Content-Type")).toMatch(/^text\/plain/);
+		expect(await answered.text()).toBe("");
+		expect(await blockedUnder(routed, `${cwd}/packages/a`)).toBe(other);
+
+		// A session never named is filed under its working directory's last folder, as before.
+		expect(await blockedUnder(crypto.randomUUID(), `${cwd}/packages/a`)).toBe("a");
+	});
+
+	it("refuses an empty project as any call that doesn't fit the contract: its route with 400, its tool with the code to a call that names its version, and nothing to one that names none", async () => {
+		const session = crypto.randomUUID();
+
+		const versioned = await callTool(
+			"session_project",
+			{ v: 1, session, project: "" },
+			{ declare: false },
+		);
+
+		expect(versioned.result?.["isError"]).toBe(true);
+		expect(refusedIn(versioned.result)).toMatchObject({ code: "request.invalid" });
+
+		const unversioned = await callTool(
+			"session_project",
+			{ session, project: "" },
+			{ declare: false },
+		);
+
+		expect(withoutMeta(unversioned.result)).toEqual(NOTHING);
+
+		const routed = await api("/agent/projects", json({ v: 1, session, project: "" }, "PUT"));
+		expect(routed.status).toBe(400);
+		expect(await routed.json()).toMatchObject({ code: "request.invalid" });
+		expect(await blockedUnder(session, `${cwd}/packages/a`)).toBe("a");
+	});
+
+	it("is served to a caller refused new asks, as it opens nothing, and answered nothing, reaching no core, for one refused all", async () => {
+		for (const kind of ["new asks", "all"] as const) {
+			const { edge, made } = refusing({ ...WALL, kind });
+			const session = crypto.randomUUID();
+			const project = crypto.randomUUID();
+
+			// oxlint-disable-next-line no-await-in-loop -- one call after another
+			const named = await callTool(
+				"session_project",
+				{ v: 1, session, project },
+				{ edge, declare: false },
+			);
+
+			expect(withoutMeta(named.result), kind).toEqual(NOTHING);
+			expect(made.includes("sessionProject"), kind).toBe(kind === "new asks");
+			expect(made.length > 0, kind).toBe(kind === "new asks");
+			// oxlint-disable-next-line no-await-in-loop -- one call after another
+			expect(await blockedUnder(session, `${cwd}/packages/a`), kind).toBe(
+				kind === "new asks" ? project : "a",
+			);
 		}
 	});
 });

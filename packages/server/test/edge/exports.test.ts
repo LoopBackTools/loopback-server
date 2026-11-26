@@ -119,6 +119,7 @@ describe("which tools answer with a task", () => {
 			"ask_permission",
 			"terminal_answered",
 			"permission_denied",
+			"session_project",
 		]) {
 			expect(TASK_OPERATIONS).not.toContain(hook);
 		}

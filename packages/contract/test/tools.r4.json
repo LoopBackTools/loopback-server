@@ -36,7 +36,7 @@
 					"cwd": {
 						"type": "string",
 						"minLength": 1,
-						"description": "`${cwd}`: its last part names the project, and a path in the call is shown from it. The same call from another directory asks afresh."
+						"description": "`${cwd}`: its last part names the project of a session given none (`session_project`), and a path in the call is shown from it. The same call from another directory asks afresh."
 					},
 					"event": {
 						"description": "`${hook_event_name}`: the event the hook runs on, whose shape its decision takes. `PermissionRequest` when absent.",
@@ -254,7 +254,7 @@
 					"cwd": {
 						"type": "string",
 						"minLength": 1,
-						"description": "`${cwd}`: its last part names the project."
+						"description": "`${cwd}`: its last part names the project of a session given none (`session_project`)."
 					},
 					"reason": {
 						"type": "string",
@@ -589,7 +589,7 @@
 					"cwd": {
 						"type": "string",
 						"minLength": 1,
-						"description": "`${cwd}`: its last part names the project."
+						"description": "`${cwd}`: its last part names the project of a session given none (`session_project`)."
 					}
 				},
 				"required": ["plan", "planFile", "session", "cwd"],
@@ -852,6 +852,38 @@
 					}
 				},
 				"required": ["title", "project"],
+				"$schema": "https://json-schema.org/draft/2020-12/schema",
+				"additionalProperties": false
+			},
+			"annotations": {
+				"idempotentHint": true
+			}
+		},
+		{
+			"name": "session_project",
+			"title": "Project hook",
+			"description": "For the Loopback plugin's hooks only: names the project of the session's hook asks, from where the session started. Agents name the project in each call.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"description": "The version of the plugin's calls.",
+						"type": "integer",
+						"minimum": -2147483648,
+						"maximum": 2147483647
+					},
+					"session": {
+						"type": "string",
+						"minLength": 1,
+						"description": "`${session_id}`"
+					},
+					"project": {
+						"type": "string",
+						"minLength": 1,
+						"description": "The session's project, worked out by the plugin from where the session started."
+					}
+				},
+				"required": ["session", "project"],
 				"$schema": "https://json-schema.org/draft/2020-12/schema",
 				"additionalProperties": false
 			},

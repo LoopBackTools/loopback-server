@@ -6,6 +6,7 @@ import type {
 	PermissionDeniedInput,
 	PermissionInput,
 	PlanReviewInput,
+	SessionProjectInput,
 	TerminalAnsweredInput,
 	UploadType,
 	QuestionInput,
@@ -44,6 +45,7 @@ import type {
 	Pause,
 	PollIntervals,
 	Replied,
+	SessionProjectOutcome,
 	TaskView,
 	TerminalOutcome,
 	Wait,
@@ -714,6 +716,25 @@ export const terminalAnswered = Effect.fn("Agent.terminalAnswered")(
 		const pause = yield* space.pausedNow();
 
 		return pause === null ? closed : { ...closed, pause };
+	},
+	Effect.catchTag("SpaceErasing", unauthorized),
+);
+
+/** A session's project kept: what `sessionProject` answers. */
+const NAMED: SessionProjectOutcome = { outcome: "named" };
+
+/**
+ * The plugin's mod, naming the project of a session's hook asks from where the session started:
+ * kept in the caller's own store, at once, for the caller's actor, so every hook's ask of the session
+ * opened after it is in that project. It opens nothing, so neither a refusal of new asks nor a pause
+ * stops it.
+ */
+export const sessionProject = Effect.fn("Agent.sessionProject")(
+	function* (caller: Caller, input: SessionProjectInput) {
+		const space = yield* spaceOf(caller);
+		yield* space.sessionProject({ input, actor: caller.actor });
+
+		return NAMED;
 	},
 	Effect.catchTag("SpaceErasing", unauthorized),
 );

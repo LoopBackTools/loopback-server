@@ -379,7 +379,7 @@ model PlanReviewInput {
 	/** `${agent_id}`: the subagent it is from; empty for the main agent. */
 	agent?: string;
 
-	/** `${cwd}`: its last part names the project. */
+	/** `${cwd}`: its last part names the project of a session given none (`session_project`). */
 	@minLength(1) cwd: string;
 }
 
@@ -414,7 +414,7 @@ model PermissionInput {
 	/** `${agent_id}`: the subagent it is from; empty for the main agent. */
 	agent?: string;
 
-	/** `${cwd}`: its last part names the project, and a path in the call is shown from it. The same call from another directory asks afresh. */
+	/** `${cwd}`: its last part names the project of a session given none (`session_project`), and a path in the call is shown from it. The same call from another directory asks afresh. */
 	@minLength(1) cwd: string;
 
 	/** `${hook_event_name}`: the event the hook runs on, whose shape its decision takes. `PermissionRequest` when absent. */
@@ -431,7 +431,7 @@ model PermissionInput {
 model PermissionDeniedInput {
 	...OmitProperties<PermissionInput, "cwd" | "event">;
 
-	/** `${cwd}`: its last part names the project. */
+	/** `${cwd}`: its last part names the project of a session given none (`session_project`). */
 	@minLength(1) cwd: string;
 
 	/** `${reason}` */
@@ -468,6 +468,24 @@ model TerminalAnsweredInput {
 
 	/** For a plan: `${tool_response.plan}`. */
 	plan?: string;
+}
+
+/**
+ * The project of a session's hook asks, as the Loopback plugin's mod works it out once, from where
+ * the session started. A hook's call names only its working directory, which moves with the agent's
+ * shell, and a subagent's worktree has its own, so each hook ask of the session is named by the
+ * latest project given for it instead, and by its working directory's last part while none is. A
+ * project given more than 30 days ago may be forgotten.
+ */
+model SessionProjectInput {
+	/** The version of the plugin's calls. */
+	v?: int32;
+
+	/** `${session_id}` */
+	@minLength(1) session: string;
+
+	/** The session's project, worked out by the plugin from where the session started. */
+	@minLength(1) project: string;
 }
 
 /** A request for somewhere to upload an image or a video. */
@@ -1965,7 +1983,7 @@ interface Uploads {
  * A call that waits answers with the reply once the person gives it. One that has waited as long as
  * it may answers with no reply yet, and calling it again with the same arguments rejoins the same ask.
  *
- * Four operations are for the Loopback plugin, not for agents: `review_plan` puts the plan
+ * Five operations are for the Loopback plugin, not for agents: `review_plan` puts the plan
  * Claude Code's plan mode would leave with to the person, and `ask_permission` a tool call it asks
  * permission for. Each waits for the person, as a blocking call, never a task, and answers with the
  * hook's decision as its JSON, as text on either surface, or nothing for no decision, so Claude
@@ -1973,7 +1991,8 @@ interface Uploads {
  * has answered first, as the plan goes ahead or the agent's turn ends, and answers nothing, at once.
  * `permission_denied` tells the person, in an update, of a tool call Claude Code's auto mode
  * blocked, and answers at once, as text on either surface, that it sent it: never a decision, nor
- * anything that asks the agent to try again.
+ * anything that asks the agent to try again. `session_project` names the project of a session's
+ * hook asks, from where the session started, and answers nothing, at once.
  */
 @tag("Agent")
 @route("/agent")
@@ -2126,4 +2145,13 @@ interface Agent {
 	terminalAnswered(
 		@body answered: TerminalAnsweredInput,
 	): AgentText | AgentUnprocessable | AgentUnauthorized;
+
+	#suppress "typespec-hono/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or AgentRefusal's JSON as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
+	#suppress "typespec-http-mcp/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or AgentRefusal's JSON as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
+	@summary("Project hook")
+	@doc("For the Loopback plugin's hooks only: names the project of the session's hook asks, from where the session started. Agents name the project in each call.")
+	@operationId("session_project")
+	@route("/projects")
+	@put
+	sessionProject(@body session: SessionProjectInput): AgentText | AgentUnprocessable | AgentUnauthorized;
 }

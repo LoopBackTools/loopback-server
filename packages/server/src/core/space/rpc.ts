@@ -446,10 +446,11 @@ const SAFE_TWICE = ["get", "page", "snooze", "wake", "archive", "unarchive", "fi
 /**
  * What a person's store serves that is safe to run twice. An agent's moves are too, as a retried
  * move rejoins the one it repeats, and so is closing what the terminal answered, which finds it
- * closed the second time, reading several asks for the workspace's store, and recording an upload's
- * bytes, which answers the same receipt again; an upload ticket or its claim is not. So is taking a
- * permission prompt's decision at once (`decision`): a second run finds an Allow the first took
- * spent, and its call is put to the person afresh, so an Allow is never handed over twice.
+ * closed the second time, keeping a session's project, which a second run keeps the same, reading
+ * several asks for the workspace's store, and recording an upload's bytes, which answers the same
+ * receipt again; an upload ticket or its claim is not. So is taking a permission prompt's decision
+ * at once (`decision`): a second run finds an Allow the first took spent, and its call is put to the
+ * person afresh, so an Allow is never handed over twice.
  */
 const PERSON_SAFE_TWICE = new Set<keyof typeof personOperations>([
 	...SAFE_TWICE,
@@ -463,6 +464,7 @@ const PERSON_SAFE_TWICE = new Set<keyof typeof personOperations>([
 	"setPause",
 	"denied",
 	"terminal",
+	"sessionProject",
 	"update",
 	"close",
 	"takeReply",

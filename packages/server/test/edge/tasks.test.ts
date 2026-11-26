@@ -1353,13 +1353,14 @@ describe("the task tools", () => {
 		expect(TASK_OPERATIONS).not.toContain("ask_permission");
 		expect(TASK_OPERATIONS).not.toContain("terminal_answered");
 		expect(TASK_OPERATIONS).not.toContain("permission_denied");
+		expect(TASK_OPERATIONS).not.toContain("session_project");
 	});
 
 	it("publish no output schema: every tool answers in text, a tool that waits for the person among them", async () => {
 		const client = await connect();
 		const { tools } = await client.listTools();
 		await client.close();
-		expect(tools).toHaveLength(14);
+		expect(tools).toHaveLength(15);
 		const tasked = tools.filter((tool) => TASK_TOOLS.has(tool.name));
 		expect(tasked).toHaveLength(TASK_TOOLS.size);
 

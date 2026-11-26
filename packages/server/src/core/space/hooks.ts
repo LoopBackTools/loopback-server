@@ -5,6 +5,7 @@ import type {
 	PermissionInput,
 	PermissionRequest,
 	PlanReviewInput,
+	SessionProjectInput,
 	TerminalAnsweredInput,
 } from "@loopbacktools/contract";
 import { Effect, Option } from "effect";
@@ -47,6 +48,7 @@ import type { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
 import { PauseStore } from "./pauses.ts";
 import type { Host } from "./services.ts";
 import { Waiting } from "./services.ts";
+import { SessionProjects } from "./sessions.ts";
 import type { Transactions } from "./storage.ts";
 import { AskStore } from "./store.ts";
 import type { MarkStore } from "./store.ts";
@@ -69,15 +71,31 @@ export interface HookRequest<Input> {
 }
 
 /**
+ * The project a hook's ask of a session opens in: the one the plugin's mod last gave the session, for
+ * the agent's actor (`sessionProject`), wherever the agent's shell has gone since and from a
+ * subagent's own worktree too; or, for a session it gave none, as an older plugin's, the one the
+ * working directory names (`projectOf`). Only the project is read from it: the working directory
+ * still keys the ask and shows its paths.
+ */
+const projectIn = Effect.fnUntraced(function* (
+	request: HookRequest<{ readonly session: string; readonly cwd: string }>,
+) {
+	const named = yield* (yield* SessionProjects).of(request.actor.id, request.input.session);
+
+	return named ?? projectOf(request.input.cwd);
+});
+
+/**
  * An ask a hook opens, around the id the store draws: the person's move, with nothing done, in the
- * project its working directory names (`projectOf`). A permission prompt carries the tool call it
+ * project its session's hook asks are in (`projectIn`). A permission prompt carries the tool call it
  * is about (`asked`). An update telling of a call auto mode blocked is no hook's ask (`hook` null),
  * as no decision of the person's rides on it, and keeps the call it tells of (`asked`), which marks
  * it as one no agent follows (`unheard`).
  */
 const headOf =
 	(
-		request: HookRequest<{ readonly cwd: string }>,
+		request: Pick<HookRequest<unknown>, "client" | "actor">,
+		project: string,
 		key: string,
 		at: string,
 		hook: Hook | null,
@@ -90,7 +108,7 @@ const headOf =
 			status: "awaiting_human",
 			version: 1,
 			blocking: null,
-			project: projectOf(request.input.cwd),
+			project,
 			client: request.client ?? null,
 			raisedBy: request.actor,
 			// Shared with no one, as every ask an agent opens.
@@ -287,9 +305,10 @@ export const plan = Effect.fn("Space.plan")(function* (request: HookRequest<Plan
 	yield* checkSize(shown, "Claude Code's own prompt decides it.");
 	// A review the call found decided, and passed over, is no twin's: only one opened since is.
 	const passed = Option.map(found, (review) => review.id);
+	const project = yield* projectIn(request);
 
 	return yield* keepNew(
-		(id) => ({ ...headOf(request, key, at, "plan")(id), kind: "review", prompt: shown }),
+		(id) => ({ ...headOf(request, project, key, at, "plan")(id), kind: "review", prompt: shown }),
 		Effect.map(
 			rejoinable(key, at),
 			Option.filter((review) => Option.getOrUndefined(passed) !== review.id),
@@ -387,9 +406,14 @@ export const permission = Effect.fn("Space.permission")(function* (
 		request.input.event === undefined ? { tool, input, cwd } : { tool, input, cwd, event };
 
 	const asked = bytesOf({ prompt, permission: call }) <= MAX_ASK_BYTES ? call : null;
+	const project = yield* projectIn(request);
 
 	return yield* keepNew(
-		(id) => ({ ...headOf(request, key, at, "permission", asked)(id), kind: "question", prompt }),
+		(id) => ({
+			...headOf(request, project, key, at, "permission", asked)(id),
+			kind: "question",
+			prompt,
+		}),
 		rejoinable(key, at),
 	);
 });
@@ -448,7 +472,7 @@ export const hookOf = Effect.fn("Space.hookOf")(function* (askId: string) {
 
 /**
  * A tool call Claude Code's auto mode blocked, from the auto-mode hook, told to the person as an
- * update (`deniedUpdate`) in the project its working directory names. It is no hook's ask: nothing
+ * update (`deniedUpdate`) in its session's project (`projectIn`). It is no hook's ask: nothing
  * of the person's reaches Claude Code through it, so it is an update, which they read or dismiss,
  * and which neither the turn's end nor the hour closes. No agent follows it, as the hook's call
  * answers at once: it keeps the call it tells of (`blockedCall`), which marks it so (`unheard`), so
@@ -489,11 +513,35 @@ export const denied = Effect.fn("Space.denied")(function* (
 	const prompt = deniedUpdate(request.input);
 	yield* checkSize(prompt);
 	const told = blockedCall(request.input);
+	const project = yield* projectIn(request);
 
 	return yield* keepNew(
-		(id) => ({ ...headOf(request, key, at, null, told)(id), kind: "update", prompt }),
+		(id) => ({ ...headOf(request, project, key, at, null, told)(id), kind: "update", prompt }),
 		rejoinable(key, at),
 	);
+});
+
+/** The project the plugin's mod gives a session's hook asks, for whose agent. */
+export interface SessionProjectRequest {
+	readonly input: SessionProjectInput;
+	readonly actor: Actor;
+}
+
+/**
+ * Keeps the project the plugin's mod worked out from where a session started as that session's, for
+ * the agent's actor (`SessionProjects`), in place of any given before: every hook's ask of the
+ * session opened after it is in that project (`projectIn`). Each one given drops those, of any
+ * session, given more than 30 days before it. It opens nothing, so a pause doesn't stop it.
+ */
+export const sessionProject = Effect.fn("Space.sessionProject")(function* (
+	request: SessionProjectRequest,
+) {
+	const projects = yield* SessionProjects;
+	const { session, project } = request.input;
+
+	yield* transaction(projects.name(request.actor.id, session, project));
+
+	return null;
 });
 
 /** What the plugin's hooks say Claude Code's own prompt answered first, for whose agent. */

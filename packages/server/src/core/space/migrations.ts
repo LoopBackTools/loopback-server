@@ -480,6 +480,24 @@ export const MIGRATIONS = {
 			yield* sql`ALTER TABLE asks ADD COLUMN left_at TEXT`;
 		}
 	}),
+	"0027_session_projects": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+		// The project each session's hook asks are named by, as the plugin's mod gave it, and when, in
+		// ms since the epoch (`SessionProjects`): only a person's store holds any. Keyed by the agent's
+		// actor and the session, so one agent's never names another's asks. Safe to run again.
+		yield* sql`
+			CREATE TABLE IF NOT EXISTS session_projects (
+				actor TEXT NOT NULL,
+				session TEXT NOT NULL,
+				project TEXT NOT NULL,
+				at INTEGER NOT NULL,
+				PRIMARY KEY (actor, session)
+			) WITHOUT ROWID
+		`;
+		// The projects by when each was given, which every new one reads to drop those given more than
+		// 30 days before it, so no alarm is needed for them.
+		yield* sql`CREATE INDEX IF NOT EXISTS session_projects_by_time ON session_projects (at)`;
+	}),
 };
 
 /** The migrations as Effect's migrator runs them, those newer than the newest a store recorded. */

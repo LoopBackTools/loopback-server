@@ -14,6 +14,7 @@ import { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
 import { pausedOwn } from "./paused-feed.ts";
 import { PauseStore } from "./pauses.ts";
 import { relayJob } from "./relay.ts";
+import { SessionProjects } from "./sessions.ts";
 import { buildOf, locationOf, personRef, spaceClient, storeStub } from "./rpc.ts";
 import type { CallEnvelope } from "./rpc.ts";
 import { Workspace } from "./services.ts";
@@ -71,8 +72,9 @@ const workspaceOf = (ctx: DurableObjectState, env: unknown, known: Known) => {
 /**
  * What only a person's store holds, beyond what every store does: its asks and their threads, its
  * person's marks on them, their uploads, its relay of the asks its person shares to the workspace's
- * store, its outbox to its host's ask-events port, the agents waiting on its asks, and the
- * workspace's store it reaches. The workspace's store has none of them.
+ * store, its outbox to its host's ask-events port, its pauses, the projects of its agents' sessions,
+ * the agents waiting on its asks, and the workspace's store it reaches. The workspace's store has
+ * none of them.
  */
 export type PersonServices =
 	| AskStore
@@ -81,6 +83,7 @@ export type PersonServices =
 	| RelayStore
 	| OutboxStore
 	| PauseStore
+	| SessionProjects
 	| Waiting
 	| Workspace;
 
@@ -113,6 +116,7 @@ export class Person extends Store<PersonServices> {
 			RelayStore.layer,
 			OutboxStore.layer,
 			PauseStore.layer,
+			SessionProjects.layer,
 			waits.layer,
 			workspaceOf(ctx, env, known),
 		);

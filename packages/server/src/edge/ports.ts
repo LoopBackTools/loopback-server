@@ -109,12 +109,12 @@ export interface Refusal {
 	 * as a hook shows a refusal in the terminal as its error: those that put a decision to the person,
 	 * `review_plan` and `ask_permission`, as tools or as their routes (`PUT /api/v1/agent/plans` and
 	 * `/permissions`), are served as under a refusal of new asks, below; and those that only tell,
-	 * `permission_denied` and `terminal_answered` (`/denials` and `/terminal`), are answered nothing,
-	 * storing nothing, and no core hears of them. `"new asks"`: a call that would open a new ask,
-	 * through `ask_question`, `request_review`, `request_action` or `send_update`, as tools or as
-	 * their routes (`PUT /api/v1/agent/questions`, `/reviews`, `/actions` and `/updates`), or through
-	 * the hooks' `review_plan`, `ask_permission` and `permission_denied` (`/plans`, `/permissions` and
-	 * `/denials`); and `open_inbox` (`GET /api/v1/agent/inbox`), answered with the refusal before any
+	 * `permission_denied`, `terminal_answered` and `session_project` (`/denials`, `/terminal` and
+	 * `/projects`), are answered nothing, storing nothing, and no core hears of them. `"new asks"`: a
+	 * call that would open a new ask, through `ask_question`, `request_review`, `request_action` or
+	 * `send_update`, as tools or as their routes (`PUT /api/v1/agent/questions`, `/reviews`,
+	 * `/actions` and `/updates`), or through the hooks' `review_plan`, `ask_permission` and
+	 * `permission_denied` (`/plans`, `/permissions` and `/denials`); and `open_inbox` (`GET /api/v1/agent/inbox`), answered with the refusal before any
 	 * core hears of it, as the plugin's mod calls it to learn whether asks are taken. The calls that
 	 * open asks still reach the core, asked only to continue: one that rejoins the ask
 	 * a retried call opened is served, its wait for the reply included, and so is a plan's next round.
@@ -144,11 +144,11 @@ export interface Refusal {
  * body, an unknown tool or a header mismatch, never reaches admission's answer. Under a refusal of
  * all, no route or tool call reaches the workspace's core but the hooks' `review_plan` and
  * `ask_permission`, which are served as under a refusal of new asks, and the hooks'
- * `permission_denied` and `terminal_answered` are answered nothing without one; on MCP, a task
- * followed with `tasks/*` still does, and so does a 2025-era client's cancel of a call, which opens
- * nothing and only stops a call that may have begun before the refusal, keeping its reply. Under a
- * refusal of new asks, a call that would open a new ask reaches the core only to learn so, and
- * opens nothing, and `open_inbox` is refused without one.
+ * `permission_denied`, `terminal_answered` and `session_project` are answered nothing without one;
+ * on MCP, a task followed with `tasks/*` still does, and so does a 2025-era client's cancel of a
+ * call, which opens nothing and only stops a call that may have begun before the refusal, keeping
+ * its reply. Under a refusal of new asks, a call that would open a new ask reaches the core only to
+ * learn so, and opens nothing, and `open_inbox` is refused without one.
  *
  * It is handed the live `Request`. Read its URL and headers, never its body: the route reads the
  * body after admission, and a body read here is gone. It runs for every request to `/mcp`, whatever

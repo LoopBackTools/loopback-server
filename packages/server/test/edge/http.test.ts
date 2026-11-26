@@ -865,6 +865,8 @@ describe("an agent's credential", () => {
 			],
 			// What the hooks say the terminal answered: here, a turn of a session with nothing open.
 			["terminal_answered", () => ({ event: "turn", session: crypto.randomUUID() })],
+			// The project the plugin's mod names a session's hook asks by.
+			["session_project", () => ({ v: 1, session: crypto.randomUUID(), project: "edge-test" })],
 			[
 				"permission_denied",
 				() => ({

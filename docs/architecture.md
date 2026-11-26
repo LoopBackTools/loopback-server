@@ -42,7 +42,8 @@ Two Durable Object classes, a person's store, which holds asks, and the workspac
 none, run on one base class (`Store`, `src/core/space/object.ts`), with one migration record, one
 alarm and the same inbox sockets (`space/sockets.ts`). Each runs the whole schema and leaves empty
 the tables only the other uses. What only asks need is the person's store's alone: its ask, mark,
-upload, relay and outbox stores, the agents' waits on its asks (`space/waits.ts`), and the gone and
+upload, relay and outbox stores, the projects of its agents' sessions (`space/sessions.ts`), the
+agents' waits on its asks (`space/waits.ts`), and the gone and
 hooks jobs. The workspace's store runs with what both share, its event tickets, its identity,
 its storage transactions and its host, and with none of the person's store's own.
 
@@ -583,9 +584,10 @@ is answered with the refusal as a tool error, whose text is JSON (`AgentRefusal`
   where no decision lets Claude Code's own prompt decide; so a call that would open a new ask is
   answered no decision (`ask_permission` from PreToolUse, for an outward command, `ask` with the
   refusal's words), one that rejoins its ask is served, and an ordinary command from PreToolUse is
-  answered no opinion. The hooks that only tell, `permission_denied` and `terminal_answered` (and
-  `/denials` and `/terminal`), are answered nothing, and no core hears of them, so an auto-mode
-  block goes untold and a turn's end closes nothing. Every other call keeps the refusal's words.
+  answered no opinion. The hooks that only tell, `permission_denied`, `terminal_answered` and
+  `session_project` (and `/denials`, `/terminal` and `/projects`), are answered nothing, and no core
+  hears of them, so an auto-mode block goes untold, a turn's end closes nothing and a session's
+  project goes unnamed. Every other call keeps the refusal's words.
 - `"new asks"` refuses a call that would open a new ask, through `ask_question`,
   `request_review`, `request_action` or `send_update`, as tools or as their routes
   (`PUT /api/v1/agent/questions`, `/reviews`, `/actions` and `/updates`), and through the hooks'
@@ -593,7 +595,7 @@ is answered with the refusal as a tool error, whose text is JSON (`AgentRefusal`
   and `/denials`). A hook's refused call is answered with no decision, an empty text, not the
   refusal, so Claude Code's own prompt shows, and an auto-mode block goes untold; a later round of an
   open plan's review, and a call that rejoins its ask, are served. The
-  hooks' `terminal_answered` opens nothing, and is served. `open_inbox` (`GET /api/v1/agent/inbox`) is
+  hooks' `terminal_answered` and `session_project` open nothing, and are served. `open_inbox` (`GET /api/v1/agent/inbox`) is
   answered with the refusal, reaching no core: the plugin's mod calls it to learn whether asks are
   taken. Each call that would open an ask is served,
   its arguments or body read and checked, and asks the core with the mode `"continue"`. A call that
@@ -963,7 +965,15 @@ tells the person of a call Claude Code's auto mode blocked. The update is kept u
 of key as a permission prompt, with the classifier's reason, so the same block again rejoins it while
 it is unread; it is no hook's ask, so neither a turn's end nor the hooks' hour closes it. It keeps the
 call it tells of in `hook_request`, which marks it as an update no agent follows: no one may ask back
-on it, and no wait is ever noted on it, so a rejoin writes nothing and puts off no close.
+on it, and no wait is ever noted on it, so a rejoin writes nothing and puts off no close. The fifth,
+`session_project`, answers at once with nothing too: the plugin's mod calls it with the project it
+worked out from where a session started, and the person's store keeps it for the agent's actor and
+the session (`session_projects`, `space/sessions.ts`), the latest in place of any before. A hook's
+ask of the session opens in that project, not the one its working directory names, since the
+working directory moves with the agent's shell and a subagent's worktree has its own; a session
+never named, as an older plugin's, falls back to the working directory's last part (`projectOf`).
+The working directory still keys a prompt, so naming a project changes no ask's identity. Each
+project kept drops those more than 30 days older than it, in the same write, so no alarm is needed.
 
 - The task id is `<operation>:<askId>:<turn>`, such as `ask_question:<askId>:0`. The core numbers
   an opening as turn 0, and an agent's move as the thread entry it is, and the ask id is random:

@@ -285,8 +285,25 @@ The three packages share one version.
   part of `cwd`): `PlanReviewInput` and `PermissionInput` take a required `cwd` and no `project`, and
   a call naming a `project` is refused as an unrecognised key, with 400 `request.invalid`, as is one
   with no `cwd`. Claude Code fills an `mcp_tool` hook's input only from the hook's own input, which
-  carries `cwd` and no computed value, so the plugin can't pass a project. Until it can, a hook run
-  from a worktree or a subfolder may name a different project than its agent's own asks do.
+  carries `cwd` and no computed value, so no hook can pass a project: the plugin's mod names a
+  session's project instead (`session_project`, below), and `cwd` names it only for a session it
+  named none.
+- A hook's ask is in its session's project, as the plugin's mod names it with `session_project`
+  (`PUT /api/v1/agent/projects`, `SessionProjectInput { v?, session, project }`): the project it
+  worked out once from where the session started. The working directory moves with the agent's
+  shell, and a subagent's worktree has its own, so a session's prompts were filed under folders
+  (`sdd`, a worktree's name) rather than its project. The person's store keeps the latest project
+  named for each session, by the agent's actor and the session, so one agent's never names
+  another's asks, and each one named drops those more than 30 days older, so no alarm runs for them
+  (`0027_session_projects`). A plan review, a permission prompt and an auto-mode block's update of
+  the session opened after it are in that project, the main agent's and every subagent's alike; a
+  session never named, as an older plugin's, is in the project the last part of `cwd` names, as
+  before. `cwd` still keys a prompt and shows its paths, so no ask's identity changes. The tool
+  answers nothing, at once, never a task. It opens nothing, so neither a refusal of new asks nor a
+  pause stops it, and a caller refused all is answered nothing, reaching no core. It is the
+  plugin's own (`HOOK_OPERATIONS`) and stays visible, as `terminal_answered` does, since a mod can't
+  call a hidden tool. The core gains `sessionProject(caller, input)`, answering
+  `SessionProjectOutcome`.
 
 - A question back carries notes and replies on a review's notes, as a request for changes does:
   `FollowUp` gains `notes?`, `replies?` and `version?`, the version they are on, which they need,

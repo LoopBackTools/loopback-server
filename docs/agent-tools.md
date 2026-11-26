@@ -103,9 +103,9 @@ Ten tools for agents:
 | `create_upload`  | I need to show an image or a video.                            | a one-time upload command        |
 | `open_inbox`     | Where do I send them?                                          | the address                      |
 
-Four more tools are for the plugin's hooks only: `review_plan`, `ask_permission` and
-`terminal_answered` (see "Plan mode and permission prompts"), and `permission_denied` (see "Auto
-mode's blocks").
+Five more tools are for the plugin's hooks only: `review_plan`, `ask_permission`,
+`terminal_answered` and `session_project` (see "Plan mode and permission prompts"), and
+`permission_denied` (see "Auto mode's blocks").
 
 `ask_question`, `request_review`, `request_action` and `send_update` run as background tasks for
 clients that declare the Tasks extension. So does `update_ask` when its move hands the turn back to
@@ -122,8 +122,8 @@ for any caller, a blocking call bringing the reply as it would have. `ask_permis
 for any other command reaches no core, refused or not, and is answered no opinion. A caller refused all (an
 `"all"` refusal) is answered every tool call with the refusal, at once, but for the hooks':
 `review_plan` and `ask_permission` are answered as for a caller refused new asks, and
-`permission_denied` and `terminal_answered` with nothing, so a hook never shows the refusal in the
-terminal as its error.
+`permission_denied`, `terminal_answered` and `session_project` with nothing, so a hook never shows
+the refusal in the terminal as its error.
 
 ### Refusals are JSON
 
@@ -168,7 +168,7 @@ and says why. A core that can't say in time stops no one.
 
 The plugin's hidden tools (`HIDDEN_OPERATIONS`) are listed with `_meta.ui.visibility` of `["app"]`, so
 Claude Code keeps them from the model. A settings hook still calls one; a mod's `$.mcp.call` can't, so
-`terminal_answered`, which the mod calls, stays visible.
+`terminal_answered` and `session_project`, which the mod calls, stay visible.
 
 ### Descriptions
 
@@ -222,6 +222,8 @@ to the rules in "What the agent sees".
 - **`ask_permission`**: For the Loopback plugin's permission hook. Agents ask with ask_question.
 - **`terminal_answered`**: For the Loopback plugin's hooks only: closes their asks once Claude Code's
   own prompt answered first. Agents close asks with close_ask.
+- **`session_project`**: For the Loopback plugin's hooks only: names the project of the session's
+  hook asks, from where the session started. Agents name the project in each call.
 - **`permission_denied`**: For the Loopback plugin's auto-mode hook. Agents use send_update.
 
 ## Inputs
@@ -773,10 +775,11 @@ server.
 
 - **Input:** `plan` (`${tool_input.plan}`), `planFile` (`${tool_input.planFilePath}`), `session`
   (`${session_id}`), `agent` (`${agent_id}`, empty for the main agent) and `cwd` (`${cwd}`), required. The
-  project is the last part of `cwd`, worked out by the server (`projectOf`), as Claude Code can't pass
-  a computed value into an `mcp_tool` hook's input. That misnames a worktree or a subfolder, whose
-  hooks may name a different project than their agent's own asks do: a known split. A call that
-  names no `cwd`, or names a `project`, is refused with 400.
+  project is the session's, as the plugin's mod named it with `session_project` (below), as Claude
+  Code can't pass a computed value into an `mcp_tool` hook's input. For a session it named none, as
+  an older plugin's, it is the last part of `cwd`, worked out by the server (`projectOf`), which
+  misnames a worktree or a subfolder. A call that names no `cwd`, or names a `project`, is refused
+  with 400.
 - **What it does:** it opens a review, titled from the plan's first heading ("Plan" when it has none),
   of one markdown block with `filename` set to the plan file. A session's plan reviews are one thread,
   keyed by the agent's actor, the session and the subagent it is from, if any. Calling again with the
@@ -836,7 +839,7 @@ plugin puts to the person before Claude Code's own check:
   its own flow runs.
 
 - **Input:** `tool` (`${tool_name}`), `input` (`${tool_input}`: one string of the input's compact
-  JSON), `session`, `agent` and `cwd`, required; the project is the last part of `cwd`, as `review_plan`'s is.
+  JSON), `session`, `agent` and `cwd`, required; the project is the session's, as `review_plan`'s is.
   And `event` (`${hook_event_name}`), `PermissionRequest` or `PreToolUse`, the event the hook runs
   on, whose shape the decision takes: `PermissionRequest` when absent.
 - **From PreToolUse, at once: the hand-off.** Claude Code gives the hook a few seconds, so a call from
@@ -1003,6 +1006,29 @@ No tool's input is sent after it runs, and no tool call waits on Loopback.
 - **A teammate's asks** close at its TeammateIdle, the turn's end of an in-process teammate, by its
   `agent_id`. A teammate in a process of its own has a session of its own, and its Stop closes them.
 
+**`session_project`** names the project of a session's hook asks. A hook's call names only its
+working directory, `cwd`, which moves with the agent's shell, and a subagent in a worktree of its own
+has its own: named from it, a session's prompts were filed under folders (`sdd`,
+`agent-a8e053758da3bb7cc`, a worktree's name) rather than its project. The plugin's mod works the
+project out once, from where the session started, by the rule every ask's project follows, and calls
+this; an `mcp_tool` hook's input can't carry a computed value, so no hook could.
+
+- **Input:** `v`, `session` (`${session_id}`) and `project`, the last two required and not empty. An
+  empty one is refused as any argument the contract doesn't take: `request.invalid`, 400 over HTTP.
+- **What it does:** it keeps the project as the session's, for the caller's actor, in place of any
+  named before: the latest wins. Every plan review, permission prompt and auto-mode block's update of
+  the session opened after it, the main agent's and every subagent's, is in that project, wherever
+  the shell has gone. A session never named is in the project the last part of `cwd` names, as
+  before. Only the project changes: `cwd` still shows a call's paths, and still keys a prompt, so the
+  same call from the same directory rejoins the ask it opened, which stays in the project it opened
+  in. One actor's project never names another's asks, even for the same session id.
+- **How long it is kept:** each project named drops those, of any session, named more than 30 days
+  before it, so no alarm runs for them.
+- **What it answers:** nothing, at once, never a task. A pause doesn't stop it, nor does a refusal
+  of new asks, as it opens nothing; a caller refused all is answered nothing, and no core hears of
+  it. A call that names a version this server doesn't serve is refused `plugin.version_unsupported`;
+  one that names none is answered nothing, refused or not, as a hook's call is.
+
 **What a hook's ask shows is the hook's.** An agent's `update_ask` on one takes only `message`, and on
 a plan's review `notes`; anything that would change what it shows, or what blocks the agent, is refused
 with 422, so the person decides on the plan or the call Claude Code will act on. A plan's next round
@@ -1092,8 +1118,9 @@ today's 0.6.1 sends each block with `send_update` instead, from the same hook.
 - **Input:** `tool` (`${tool_name}`), `input` (`${tool_input}`), `reason` (`${reason}`), `session`,
   `agent` and `cwd`: `ask_permission`'s input and the reason, each required but `agent`. Claude Code
   2.1.331 passes a category alone as the reason, such as `[Destructive or Unwanted Actions]`, and
-  an empty one is taken. The project is the last part of `cwd`, as every hook's is. A call missing a
-  field, or naming a `project`, is refused with 400.
+  an empty one is taken. The project is the session's (`session_project`), and for a session given
+  none the last part of `cwd`, as every hook's is. A call missing a field, or naming a `project`, is
+  refused with 400.
 - **What it does:** it opens an update, titled `Auto mode blocked: <tool>`. Its body draws the call
   as a permission prompt's context does (`toolCallParts`), each part fenced: a Bash command and what
   it is for, an Edit's or a Write's file and its change or content, a WebFetch's URL, and any other
@@ -1152,6 +1179,8 @@ today's 0.6.1 sends each block with `send_update` instead, from the same hook.
 - `terminal_answered` on PostToolUse for ExitPlanMode alone, passing the plan that went ahead; on
   Stop, beside the Stop hook above; and on SubagentStop, StopFailure and TeammateIdle, naming the
   agent.
+- From its next release, its mod calls `session_project` as a session starts, naming the project its
+  hook asks are filed under (see "Plan mode and permission prompts").
 - From its next release, `permission_denied` on PermissionDenied, passing the call auto mode
   blocked, the reason and `cwd` (see "Auto mode's blocks"). Today's 0.6.1 calls `send_update` from
   that hook, with the full `cwd` as the project.
