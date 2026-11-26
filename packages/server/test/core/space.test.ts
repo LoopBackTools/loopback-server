@@ -2,7 +2,7 @@ import { askPosition } from "@loopbacktools/contract";
 import type { QuestionInput, ReviewInput, ServerEvent } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "@effect/vitest";
-import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { Cause, Effect, Exit } from "effect";
 import { REATTACH_WINDOW_MS } from "../../src/core/domain/ask.ts";
 import { AskNotFound } from "../../src/core/domain/errors.ts";
@@ -257,7 +257,8 @@ describe("waiting", () => {
 			const inbox = yield* Effect.promise(() => connect(stub, space));
 			const waiter = yield* Effect.promise(() => waitOn(stub, ask.id));
 			const other = yield* space.open({ actor: OWNER, kind: "review", input: copy });
-			const frames = yield* Effect.promise(() => inbox.until(3));
+			// The snapshot shows the first ask's agent waiting from its opening, so its wait tells nothing.
+			const frames = yield* Effect.promise(() => inbox.until(2));
 			expect(frames.at(-1)).toMatchObject({ type: "ask.opened", ask: { id: other.id } });
 			yield* Effect.sleep("300 millis");
 			expect(waiter.frames).toEqual([]);
@@ -270,6 +271,12 @@ describe("waiting", () => {
 		Effect.gen(function* () {
 			const { stub, space } = fresh();
 			const ask = yield* space.open({ actor: OWNER, kind: "question", input: colour });
+			// Its agent seen to leave, so nothing shows it waiting but a wait that starts.
+			const left = yield* Effect.promise(() => waitOn(stub, ask.id));
+			left.socket.close(1000, "The agent stopped waiting.");
+			expect(yield* eventually(() => Effect.map(space.get(ask.id), (now) => !now.waiting))).toBe(
+				true,
+			);
 
 			const rename = (from: string, to: string) =>
 				Effect.promise(() =>
@@ -589,105 +596,264 @@ describe("asks", () => {
 	);
 });
 
-/** When the space holds an ask followed until, read from its storage. */
-const followedUntil = (stub: DurableObjectStub, askId: string) =>
+/** A column of the ask's row, read from the space's storage. */
+const columnOf = (stub: DurableObjectStub, askId: string, name: string) =>
 	Effect.promise(() =>
 		runInDurableObject(
 			stub,
 			(_object, state) =>
 				state.storage.sql
-					.exec<{ followed_until: string | null }>(
-						"SELECT followed_until FROM asks WHERE id = ?",
-						askId,
-					)
-					.one().followed_until,
+					.exec<{ value: string | null }>(`SELECT ${name} AS value FROM asks WHERE id = ?`, askId)
+					.one().value,
 		),
 	);
 
-const followUntil = (stub: DurableObjectStub, askId: string, at: number) =>
+/** Sets a column of the ask's row in the space's storage. */
+const setColumnOf = (stub: DurableObjectStub, askId: string, name: string, value: string | null) =>
 	Effect.promise(() =>
 		runInDurableObject(stub, (_object, state) => {
-			state.storage.sql.exec(
-				"UPDATE asks SET followed_until = ? WHERE id = ?",
-				new Date(at).toISOString(),
-				askId,
-			);
+			state.storage.sql.exec(`UPDATE asks SET ${name} = ? WHERE id = ?`, value, askId);
 		}),
 	);
 
+/** The space's storage alarm, as set. */
+const alarmOf = (stub: DurableObjectStub) =>
+	Effect.promise(() => runInDurableObject(stub, (_object, state) => state.storage.getAlarm()));
+
+/** Whether the space shows an agent waiting on the ask. */
+const waitingOn = (space: ReturnType<typeof fresh>["space"], askId: string) =>
+	Effect.map(space.get(askId), (ask) => ask.waiting);
+
+/** One of a task's checks as the core makes it, held: its look at the task, and its wait socket. */
+const check = (stub: DurableObjectStub, space: ReturnType<typeof fresh>["space"], askId: string) =>
+	Effect.gen(function* () {
+		const state = yield* space.followTask(askId, 0, POLL_INTERVALS, true);
+		const socket = yield* Effect.promise(() => waitOn(stub, askId));
+
+		return { state, socket };
+	});
+
 describe("presence", () => {
-	it.live("shows a task followed until its grace passes, then tells the inbox", () =>
+	it.live(
+		"shows a task's agent waiting while a check's socket is open, and tells the inbox once the last closes",
+		() =>
+			Effect.gen(function* () {
+				const { stub, space } = fresh();
+				const ask = yield* space.open({ actor: OWNER, kind: "question", input: colour });
+				const inbox = yield* Effect.promise(() => connect(stub, space));
+				const first = yield* check(stub, space, ask.id);
+				expect(first.state.status).toBe("working");
+				expect(yield* waitingOn(space, ask.id)).toBe(true);
+				first.socket.socket.close(1000, "The agent stopped waiting.");
+				expect(yield* eventually(() => Effect.map(waitingOn(space, ask.id), (on) => !on))).toBe(
+					true,
+				);
+				// The snapshot showed its agent waiting, from its opening; the close is the one change since.
+				const frames = yield* Effect.promise(() => inbox.until(2));
+				expect(frames[1]).toMatchObject({
+					type: "ask.updated",
+					ask: { id: ask.id, waiting: false },
+				});
+				inbox.socket.close();
+			}),
+	);
+
+	it.live("writes nothing and sets no alarm for a check that holds", () =>
 		Effect.gen(function* () {
 			const { stub, space } = fresh();
 			const ask = yield* space.open({ actor: OWNER, kind: "question", input: colour });
+			const before = yield* alarmOf(stub);
+			const first = yield* check(stub, space, ask.id);
+			const second = yield* check(stub, space, ask.id);
+			first.socket.socket.close(1000, "held");
+			expect(yield* columnOf(stub, ask.id, "followed_until")).toBeNull();
+			expect(yield* alarmOf(stub)).toBe(before);
+			second.socket.socket.close(1000, "held");
+		}),
+	);
+
+	it.live(
+		"keeps a task's agent waiting from one check to the next while their sockets overlap, asleep or not",
+		() =>
+			Effect.gen(function* () {
+				const { stub, space } = fresh();
+				const ask = yield* space.open({ actor: OWNER, kind: "question", input: colour });
+				const first = yield* check(stub, space, ask.id);
+				const second = yield* check(stub, space, ask.id);
+				first.socket.socket.close(1000, "held");
+				yield* Effect.sleep("100 millis");
+				expect(yield* waitingOn(space, ask.id)).toBe(true);
+				yield* Effect.promise(() => evictDurableObject(stub));
+				expect(yield* waitingOn(space, ask.id)).toBe(true);
+				second.socket.socket.close(1000, "held");
+			}),
+	);
+
+	it.live("shows an older edge's plain check waiting, with nothing written and no alarm set", () =>
+		Effect.gen(function* () {
+			const { stub, space } = fresh();
+			const ask = yield* space.open({ actor: OWNER, kind: "question", input: colour });
+			const before = yield* alarmOf(stub);
 			const inbox = yield* Effect.promise(() => connect(stub, space));
 			yield* space.followTask(ask.id, 0, POLL_INTERVALS);
-			expect((yield* space.get(ask.id)).waiting).toBe(true);
-			yield* followUntil(stub, ask.id, Date.now() - 1000);
-			// The store still holds the poll's lease, which a stored end in the past does not end: it
-			// ends once the store has restarted and goes by what it stored.
-			yield* Effect.promise(() => evictDurableObject(stub));
-			expect(yield* Effect.promise(() => runDurableObjectAlarm(stub))).toBe(true);
-			expect((yield* space.get(ask.id)).waiting).toBe(false);
-			expect(inbox.frames.at(-1)).toMatchObject({
-				type: "ask.updated",
-				ask: { id: ask.id, waiting: false },
-			});
+			expect(yield* waitingOn(space, ask.id)).toBe(true);
+			expect(yield* columnOf(stub, ask.id, "followed_until")).toBeNull();
+			expect(yield* alarmOf(stub)).toBe(before);
 			inbox.socket.close();
 		}),
 	);
 
-	it.live("writes followed_until at most once for two quick polls", () =>
+	it.live(
+		"shows a thread waited on in the last ten minutes waiting after a restart drops its sockets, until its next check",
+		() =>
+			Effect.gen(function* () {
+				const { stub, space } = fresh();
+				const ask = yield* space.open({ actor: OWNER, kind: "question", input: colour });
+				yield* check(stub, space, ask.id);
+				yield* Effect.promise(() => evictDurableObject(stub, { webSockets: "close" }));
+				expect(yield* waitingOn(space, ask.id)).toBe(true);
+				const next = yield* check(stub, space, ask.id);
+				expect(yield* waitingOn(space, ask.id)).toBe(true);
+				next.socket.socket.close(1000, "The agent stopped waiting.");
+				expect(yield* eventually(() => Effect.map(waitingOn(space, ask.id), (on) => !on))).toBe(
+					true,
+				);
+			}),
+	);
+
+	it.live("shows no agent after a restart once its agent was seen to leave", () =>
 		Effect.gen(function* () {
 			const { stub, space } = fresh();
 			const ask = yield* space.open({ actor: OWNER, kind: "question", input: colour });
-			yield* space.followTask(ask.id, 0, POLL_INTERVALS);
-			const first = yield* followedUntil(stub, ask.id);
-			expect(first).not.toBeNull();
-			yield* Effect.sleep("10 millis");
-			yield* space.followTask(ask.id, 0, POLL_INTERVALS);
-			expect(yield* followedUntil(stub, ask.id)).toBe(first);
+			const first = yield* check(stub, space, ask.id);
+			first.socket.socket.close(1000, "The agent stopped waiting.");
+			expect(yield* eventually(() => Effect.map(waitingOn(space, ask.id), (on) => !on))).toBe(true);
+			yield* Effect.promise(() => evictDurableObject(stub, { webSockets: "close" }));
+			expect(yield* waitingOn(space, ask.id)).toBe(false);
 		}),
 	);
 
-	it.live("stops showing a task's agent once its poll takes the reply", () =>
+	it.live("shows no agent after a restart on a thread no longer on the person's move", () =>
+		Effect.gen(function* () {
+			const { stub, space } = fresh();
+			const ask = yield* space.open({ actor: OWNER, kind: "question", input: colour });
+			yield* check(stub, space, ask.id);
+			yield* space.reply(ask.id, { outcome: "follow_up", question: "Why?" }, OWNER);
+			yield* Effect.promise(() => evictDurableObject(stub, { webSockets: "close" }));
+			expect(yield* waitingOn(space, ask.id)).toBe(false);
+		}),
+	);
+
+	it.live("shows no agent after a restart on a thread last waited on over ten minutes ago", () =>
+		Effect.gen(function* () {
+			const { stub, space } = fresh();
+			const ask = yield* space.open({ actor: OWNER, kind: "question", input: colour });
+			yield* check(stub, space, ask.id);
+			const long = new Date(Date.now() - NOTE_WAITING_EVERY_MS - 1000).toISOString();
+			yield* Effect.promise(() => evictDurableObject(stub, { webSockets: "close" }));
+			yield* setColumnOf(stub, ask.id, "last_waited_at", long);
+			yield* Effect.promise(() => evictDurableObject(stub));
+			expect(yield* waitingOn(space, ask.id)).toBe(false);
+		}),
+	);
+
+	it.live(
+		"writes down an agent back on a thread it was seen to leave, so a restart shows it waiting",
+		() =>
+			Effect.gen(function* () {
+				const { stub, space } = fresh();
+				const ask = yield* space.open({ actor: OWNER, kind: "question", input: colour });
+				const first = yield* check(stub, space, ask.id);
+				first.socket.socket.close(1000, "The agent stopped waiting.");
+				expect(yield* eventually(() => Effect.map(waitingOn(space, ask.id), (on) => !on))).toBe(
+					true,
+				);
+				const left = yield* columnOf(stub, ask.id, "left_at");
+				expect(left).not.toBeNull();
+				yield* check(stub, space, ask.id);
+				expect(yield* columnOf(stub, ask.id, "left_at")).toBeNull();
+				yield* Effect.promise(() => evictDurableObject(stub, { webSockets: "close" }));
+				expect(yield* waitingOn(space, ask.id)).toBe(true);
+			}),
+	);
+
+	it.live(
+		"shows no agent waiting on a thread a task opened until the task's first check opens its socket, restarted or not",
+		() =>
+			Effect.gen(function* () {
+				const { stub, space } = fresh();
+
+				const opened = yield* space.open({
+					actor: OWNER,
+					kind: "question",
+					input: colour,
+					asTask: true,
+				});
+
+				expect(yield* waitingOn(space, opened.id)).toBe(false);
+				yield* Effect.promise(() => evictDurableObject(stub, { webSockets: "close" }));
+				expect(yield* waitingOn(space, opened.id)).toBe(false);
+				yield* check(stub, space, opened.id);
+				expect(yield* waitingOn(space, opened.id)).toBe(true);
+				// Its check wrote the agent down, so a restart that drops the socket still shows it waiting.
+				yield* Effect.promise(() => evictDurableObject(stub, { webSockets: "close" }));
+				expect(yield* waitingOn(space, opened.id)).toBe(true);
+			}),
+	);
+
+	it.live(
+		"moved onto this code, shows no agent waiting on a thread nothing waited on before it, and one waiting on a thread a task followed",
+		() =>
+			Effect.gen(function* () {
+				const { stub, space } = fresh();
+				const quiet = yield* space.open({ actor: OWNER, kind: "question", input: colour });
+				const followed = yield* space.open({ actor: OWNER, kind: "review", input: copy });
+
+				// As code before this kept them: no `left_at`, and a task's following of one stored ahead.
+				yield* Effect.promise(() =>
+					runInDurableObject(stub, (_object, state) => {
+						state.storage.sql.exec("ALTER TABLE asks DROP COLUMN left_at");
+						state.storage.sql.exec(
+							"UPDATE asks SET followed_until = ? WHERE id = ?",
+							new Date(Date.now() + 60_000).toISOString(),
+							followed.id,
+						);
+						state.storage.sql.exec("DELETE FROM effect_sql_migrations WHERE name = 'left_at'");
+					}),
+				);
+
+				yield* Effect.promise(() => evictDurableObject(stub, { webSockets: "close" }));
+				expect(yield* waitingOn(space, quiet.id)).toBe(false);
+				expect(yield* waitingOn(space, followed.id)).toBe(true);
+			}),
+	);
+
+	it.live("shows no agent waiting on an update no task follows, as no call waits on it", () =>
 		Effect.gen(function* () {
 			const { space } = fresh();
+			const input = { title: "Deployed", body: "Canary is green.", project: "loopback" };
+			const sent = yield* space.open({ actor: OWNER, kind: "update", input });
+			expect(yield* waitingOn(space, sent.id)).toBe(false);
+		}),
+	);
+
+	it.live("stops showing a task's agent once its check takes the reply", () =>
+		Effect.gen(function* () {
+			const { stub, space } = fresh();
 			const ask = yield* space.open({ actor: OWNER, kind: "question", input: colour });
-			yield* space.followTask(ask.id, 0, POLL_INTERVALS);
+			const first = yield* check(stub, space, ask.id);
 			yield* space.reply(
 				ask.id,
 				{ outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
 				OWNER,
 			);
-			expect(yield* space.followTask(ask.id, 0, POLL_INTERVALS)).toMatchObject({
+			yield* Effect.promise(() => first.socket.until(1));
+			first.socket.socket.close(1000, "news");
+			expect(yield* space.followTask(ask.id, 0, POLL_INTERVALS, true)).toMatchObject({
 				status: "completed",
 			});
-			expect((yield* space.get(ask.id)).waiting).toBe(false);
-		}),
-	);
-
-	it.live("keeps a task followed across hibernation", () =>
-		Effect.gen(function* () {
-			const { stub, space } = fresh();
-			const ask = yield* space.open({ actor: OWNER, kind: "question", input: colour });
-			yield* space.followTask(ask.id, 0, POLL_INTERVALS);
-			yield* Effect.promise(() => evictDurableObject(stub));
-			expect((yield* space.get(ask.id)).waiting).toBe(true);
-		}),
-	);
-
-	it.live("shows a task polled every 30 s as followed between polls", () =>
-		Effect.gen(function* () {
-			const { stub, space } = fresh();
-			const ask = yield* space.open({ actor: OWNER, kind: "question", input: colour });
-			const polledAt = Date.now();
-			yield* space.followTask(ask.id, 0, [30_000, 30_000, 30_000]);
-			const until = Date.parse((yield* followedUntil(stub, ask.id)) ?? "");
-			// Followed past the next poll, 30 s on, with room for it to be late.
-			expect(until - polledAt).toBeGreaterThanOrEqual(39_000);
-			yield* followUntil(stub, ask.id, Date.now() + 9000);
-			expect((yield* space.get(ask.id)).waiting).toBe(true);
+			expect(yield* eventually(() => Effect.map(waitingOn(space, ask.id), (on) => !on))).toBe(true);
+			expect(yield* columnOf(stub, ask.id, "left_at")).toBeNull();
 		}),
 	);
 });
@@ -982,16 +1148,14 @@ describe("event socket", () => {
 			);
 			yield* Effect.promise(() => waiter.until(1));
 
-			const frames = yield* Effect.promise(() => until(4));
-			expect(frames.slice(1, 4).map((frame) => frame.type)).toEqual([
-				"ask.opened",
-				"ask.updated",
-				"ask.updated",
-			]);
-			expect(frames[1]).toMatchObject({ ask: { id: review.id, status: "awaiting_human" } });
-			expect(frames[2]).toMatchObject({ ask: { id: review.id, waiting: true } });
+			const frames = yield* Effect.promise(() => until(3));
+			expect(frames.slice(1, 3).map((frame) => frame.type)).toEqual(["ask.opened", "ask.updated"]);
+			// Its agent waits on it from its opening, so its wait tells nothing new.
+			expect(frames[1]).toMatchObject({
+				ask: { id: review.id, status: "awaiting_human", waiting: true },
+			});
 			// A request for changes hands the move to the agent.
-			expect(frames[3]).toMatchObject({ ask: { id: review.id, status: "awaiting_agent" } });
+			expect(frames[2]).toMatchObject({ ask: { id: review.id, status: "awaiting_agent" } });
 			socket.close();
 			waiter.socket.close();
 		}),

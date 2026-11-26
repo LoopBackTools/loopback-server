@@ -40,7 +40,7 @@ import type {
 } from "../rpc.ts";
 import { mergeNewest } from "./domain/pages.ts";
 import { routeOf } from "./domain/route.ts";
-import { ftsQuery } from "./domain/search.ts";
+import { searchTerms } from "./domain/search.ts";
 import { MAX_GROUPS_PER_PERSON, MAX_GROUPS_PER_WORKSPACE } from "./space/groups.ts";
 import { IMAGE_MAX_BYTES, uploadMaxBytes, VIDEO_MAX_BYTES } from "./space/operations.ts";
 import type { AskClient, SpaceClient } from "./space/rpc.ts";
@@ -353,7 +353,7 @@ export const list = Effect.fn("Inbox.list")(
 			return refusal(422, "asks.cursor_invalid", "That is not a cursor this API gave out.");
 		}
 
-		if (ftsQuery(query ?? "") !== "" || project !== undefined) {
+		if (searchTerms(query ?? "") !== undefined || project !== undefined) {
 			const { own } = yield* storesOf(caller);
 
 			const search = { query, project, open, limit: limit ?? DEFAULT_PAGE };

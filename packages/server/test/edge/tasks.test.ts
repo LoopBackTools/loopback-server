@@ -465,6 +465,59 @@ describe("a declaring client", () => {
 	});
 });
 
+/** An edge that holds each check `holdMs`, as a deployment's budgets say. */
+const holding = (holdMs: number) =>
+	deploy({ budgets: () => budgetsFor("free", { waitMs: 10_000, keepAliveMs: 1000, holdMs }) });
+
+describe("a declaring client's check of a working task", () => {
+	it("is held until the person replies, answered at once, and the next check completes", async () => {
+		const edge = holding(5000);
+
+		const created = await callTool(
+			"ask_question",
+			{ questions: [{ question: "Hold my check?" }], project: "edge-test" },
+			{ edge },
+		);
+
+		const { taskId, askId } = taskOf(created);
+		const started = Date.now();
+		const held = rpc("tasks/get", { taskId }, { edge });
+		await new Promise((resolve) => {
+			setTimeout(resolve, 300);
+		});
+		expect(
+			(
+				await reply(askId, {
+					outcome: "answered",
+					version: 1,
+					answers: [{ question: "1", selected: [], text: "yes" }],
+				})
+			).status,
+		).toBe(200);
+
+		expect((await held).result).toMatchObject({ taskId, status: "working", pollIntervalMs: 250 });
+		expect(Date.now() - started).toBeLessThan(4000);
+		const done = await rpc("tasks/get", { taskId }, { edge });
+		expect(done.result).toMatchObject({ taskId, status: "completed" });
+	});
+
+	it("is answered working once the deployment's hold runs out, to be made again within a second", async () => {
+		const edge = holding(400);
+
+		const created = await callTool(
+			"ask_question",
+			{ questions: [{ question: "Hold my check briefly?" }], project: "edge-test" },
+			{ edge },
+		);
+
+		const { taskId } = taskOf(created);
+		const started = Date.now();
+		const quiet = await rpc("tasks/get", { taskId }, { edge });
+		expect(quiet.result).toMatchObject({ taskId, status: "working", pollIntervalMs: 1000 });
+		expect(Date.now() - started).toBeGreaterThanOrEqual(400);
+	});
+});
+
 describe("a client without tasks", () => {
 	it("blocks for the reply as before, with progress, and is never handed a task", async () => {
 		const edge = deploy({

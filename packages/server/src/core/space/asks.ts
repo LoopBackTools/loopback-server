@@ -45,25 +45,36 @@ export const findAsk = Effect.fnUntraced(function* (askId: string) {
 	return found.value;
 });
 
-/**
- * Whether an agent polling the ask as a background task still shows as following it at `at`. The
- * lease the store holds in memory says, and the stored end when it holds none.
- */
-export const followed = (
-	waiting: Waiting["Service"],
-	record: Pick<AskRecord, "id" | "followedUntil">,
-	at: string,
-) => {
-	const lease = waiting.leases.until(record.id);
+/** Whether an older edge's plain poll of the ask's task holds a lease on it past `at` (`Leases`). */
+export const leased = (waiting: Waiting["Service"], askId: string, at: string) => {
+	const lease = waiting.leases.until(askId);
 
-	return lease !== undefined
-		? lease > Date.parse(at)
-		: record.followedUntil !== null && record.followedUntil > at;
+	return lease !== undefined && lease > Date.parse(at);
 };
 
 /**
- * Whether an agent is waiting on the ask: blocked on it over a wait socket, or polling it as a task.
- * Both are read from what survives the space hibernating: its open sockets, and its storage.
+ * Whether an agent waits on the ask at `at` with no wait socket open on it: an older edge's plain
+ * poll of its task holds a lease (`leased`); or, as a store started since a restart dropped its
+ * sockets finds it, the ask is on the person's move, an agent's wait on it was written down within
+ * the last ten minutes, as often as a wait is (`NOTE_WAITING_EVERY_MS`), and none was seen to end
+ * after that with no reply for it (`leftAt`). That holds until its agent's next check opens a socket,
+ * or closes one, which says so again.
+ */
+export const followed = (
+	waiting: Waiting["Service"],
+	record: Pick<AskRecord, "id" | "status" | "lastWaitedAt" | "leftAt">,
+	at: string,
+) =>
+	leased(waiting, record.id, at) ||
+	(record.status === "awaiting_human" &&
+		record.lastWaitedAt !== null &&
+		Date.parse(at) - Date.parse(record.lastWaitedAt) < NOTE_WAITING_EVERY_MS &&
+		(record.leftAt === null || record.leftAt < record.lastWaitedAt));
+
+/**
+ * Whether an agent is waiting on the ask: blocked on it over a wait socket, polling it as a task over
+ * one, or as `followed` says. Each is read from what survives the space hibernating: its open
+ * sockets, and its storage.
  */
 const isWaiting = Effect.fnUntraced(function* (record: AskRecord) {
 	const waiting = yield* Waiting;
@@ -398,8 +409,7 @@ export const rejoin = Effect.fnUntraced(function* (record: AskRecord, at: string
 
 /**
  * Keeps a new ask, which `draft` builds around the id the store draws, with the uploads it shows,
- * which a read of their files is tied to, its row of the search index, so it is found by what it
- * shows from the moment it opens, and its `opened` change for the host's ask-events port
+ * which a read of their files is tied to, and its `opened` change for the host's ask-events port
  * (`recordChanges`) with the alarm that hands it over (`outboxDue`), together; then tells every
  * inbox. A hook's ask is closed an hour after it opened with nothing waiting on it: the alarm is
  * set for then in the same transaction (`Host.arm`), so a store reset as the ask commits, one with
@@ -430,8 +440,6 @@ export const keepNew = Effect.fnUntraced(function* (
 
 			const kept = yield* store.insert(draft);
 			yield* uploads.show(uploadsShown(kept), kept.id);
-
-			yield* store.index(kept.id);
 
 			yield* recordChanges([
 				{

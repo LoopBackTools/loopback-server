@@ -129,9 +129,10 @@ describe("what an ask writes", () => {
 				.map((row) => row.name),
 		);
 
-		// A search without words lists by last change; a retry finds its ask by key; the follow alarm
-		// finds the asks followed; the inbox's lists page by position; the hooks job finds hooks' asks;
-		// the gone job finds the asks on their agent's move.
+		// A search lists by last change; a retry finds its ask by key; the inbox's lists page by
+		// position; the hooks job finds hooks' asks; the gone job finds the asks on their agent's move.
+		// `asks_following` holds only rows with `followed_until` set, which nothing writes any more, so it
+		// costs nothing: code before this reads it after a rollback, and it goes with search's index.
 		expect(indexes).toEqual([
 			"asks_awaiting_agent",
 			"asks_by_changed",
@@ -142,7 +143,7 @@ describe("what an ask writes", () => {
 		]);
 	});
 
-	it("writes six rows to open an ask", async () => {
+	it("writes five rows to open an ask", async () => {
 		const fresh = await metered();
 
 		const rows = await written(
@@ -151,12 +152,11 @@ describe("what an ask writes", () => {
 			[/INSERT INTO asks/],
 		);
 
-		// The row, its id, its key, its place in the inbox, its place by when it last changed, and its
-		// row of the search index.
-		expect(rows).toBe(6);
+		// The row, its id, its key, its place in the inbox, and its place by when it last changed.
+		expect(rows).toBe(5);
 	});
 
-	it("writes six rows for a reply that closes it", async () => {
+	it("writes five rows for a reply that closes it", async () => {
 		const fresh = await metered();
 
 		const ask = await Effect.runPromise(
@@ -173,9 +173,8 @@ describe("what an ask writes", () => {
 			[/INSERT INTO entries/, /UPDATE asks/],
 		);
 
-		// The entry and its key, the ask, its place in the inbox and by when it last changed, and its
-		// row of the search index, written anew as it closes.
-		expect(rows).toBe(6);
+		// The entry and its key, the ask, and its place in the inbox and by when it last changed.
+		expect(rows).toBe(5);
 	});
 
 	it("writes five rows for an ask back", async () => {
@@ -344,67 +343,184 @@ const counted = async (
 	};
 };
 
-describe("what following writes", () => {
-	it("writes a task's following at most once a minute, however often it polls", async () => {
-		const start = Date.now();
-		// The store's clock, held at `start` and moved on two seconds a poll by the test alone.
-		const fresh = await counted("MeteredPerson", start);
-
-		const ask = await Effect.runPromise(
-			fresh.space.open({ actor: OWNER, kind: "question", input: colour }),
-		);
-
-		let working = 0;
-
-		// Metered once over every poll, so each poll is the one call into the store it makes: three
-		// each, metering each apart, ran past five seconds on a loaded machine.
-		const { lines } = await rowsDuring(fresh.stub, async () => {
-			for (let poll = 0; poll < 35; poll += 1) {
-				fresh.hold(start + poll * 2000);
-				// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
-				const state = await Effect.runPromise(fresh.space.followTask(ask.id, 0, POLL_INTERVALS));
-
-				if (state.status === "working") {
-					working += 1;
-				}
-			}
-		});
-
-		const writes = lines.filter((line) => /UPDATE asks SET followed_until/.test(line.sql)).length;
-		// The polls ran, and were seen to follow the ask.
-		expect(working).toBe(35);
-		expect(writes).toBeGreaterThan(0);
-		expect(writes).toBeLessThanOrEqual(2);
+/** Opens a wait socket on the ask as the core's held check does, and answers it with the frames it hears. */
+const openWait = async (stub: Fresh["stub"], askId: string) => {
+	const response = await stub.fetch(`http://space/wait/${askId}/0`, {
+		headers: { Upgrade: "websocket" },
 	});
 
-	it("reads only the asks being followed when the follow alarm runs", async () => {
-		const fresh = await metered();
-		await populate(fresh.stub, { open: 1000, closed: 0 });
+	const socket = response.webSocket;
 
-		const ids = await runInDurableObject(fresh.stub, (object: MeteredPerson) =>
-			object.meter
-				.exec<{ id: string }>("SELECT id FROM asks LIMIT 2")
-				.toArray()
-				.map((row) => row.id),
+	if (socket === null) {
+		throw new Error(`no socket: ${response.status}`);
+	}
+
+	const frames: Array<string> = [];
+	socket.addEventListener("message", (event) => {
+		frames.push(String(event.data));
+	});
+	socket.accept();
+
+	return { socket, frames };
+};
+
+/** Lets the store take a socket's close, which it hears on its own turn. */
+const settle = () =>
+	new Promise((resolve) => {
+		setTimeout(resolve, 30);
+	});
+
+/** The rows each statement that stamped an ask's `left_at` wrote. */
+const stamps = (lines: ReadonlyArray<MeterLine>) =>
+	lines.flatMap((line) => (/SET left_at/.test(line.sql) ? [line.rowsWritten] : []));
+
+/** One of a task's checks as the core holds it: its look at the task, then its wait socket. */
+const heldCheck = async (fresh: Fresh, askId: string) => {
+	const state = await Effect.runPromise(fresh.space.followTask(askId, 0, POLL_INTERVALS, true));
+
+	if (state.status !== "working") {
+		throw new Error(state.status);
+	}
+
+	return openWait(fresh.stub, askId);
+};
+
+/**
+ * A thread's life as the store design measured it: opened by a task, waited on for `seconds`,
+ * answered, and taken. Each check is held 30 s and the next one comes a second after it, opening
+ * its socket before the last one's closes, as the core keeps a quiet check's socket open past its
+ * answer. Hosted, the outbox's rows and the alarm calls that hand each change over count too.
+ */
+const waitedLife = async (namespace: "MeteredPerson" | "RecordingPerson", seconds: number) => {
+	const fresh = await counted(namespace);
+	const start = fresh.now();
+	let rows = 0;
+	let calls = 0;
+	let checks = 0;
+	let askId = "";
+
+	/** Counts the rows `act` writes, and its calls on the store's alarm. */
+	const part = async (act: () => Promise<void>) => {
+		calls += await fresh.alarmCalls(async () => {
+			rows += (await rowsDuring(fresh.stub, act)).rowsWritten;
+		});
+	};
+
+	/**
+	 * Hosted, the outbox handed over, as the store's alarm does once a change is kept: its rows
+	 * count, and its alarm calls are the test's own running of it, as the design's measurement had.
+	 */
+	const handOver = async () => {
+		if (namespace === "RecordingPerson") {
+			rows += (await rowsDuring(fresh.stub, () => drain(fresh.stub, "outbox"))).rowsWritten;
+		}
+	};
+
+	await part(async () => {
+		({ id: askId } = await Effect.runPromise(
+			fresh.space.open({ actor: OWNER, kind: "question", input: colour, asTask: true }),
+		));
+	});
+	await handOver();
+
+	let last: Awaited<ReturnType<typeof openWait>> | undefined;
+
+	for (let at = 0; at < seconds; at += 31) {
+		fresh.hold(start + at * 1000);
+		const held = last;
+
+		// oxlint-disable-next-line no-await-in-loop -- one check after another, each once the one before it has been answered, as a client's are
+		await part(async () => {
+			last = await heldCheck(fresh, askId);
+			held?.socket.close(1000, "held");
+			await settle();
+		});
+		checks += 1;
+	}
+
+	fresh.hold(start + seconds * 1000);
+	await part(async () => {
+		await Effect.runPromise(
+			fresh.space.reply(
+				askId,
+				{ version: 1, outcome: "answered", answers: [{ question: "1", selected: ["Blue"] }] },
+				OWNER,
+			),
+		);
+	});
+	await settle();
+	expect(last?.frames).toContain("reply");
+
+	// The held check heard the news and ends; a fresh check takes the reply.
+	await part(async () => {
+		last?.socket.close(1000, "news");
+		await settle();
+		const taken = await Effect.runPromise(fresh.space.followTask(askId, 0, POLL_INTERVALS, true));
+		expect(taken.status).toBe("completed");
+	});
+	await handOver();
+
+	return { rows, calls, checks };
+};
+
+describe("what waiting writes", () => {
+	/**
+	 * Measured on this code, the store design's lives (results.md): 5 minutes, 30 and 8 hours. Waiting
+	 * writes the row its first check writes down its agent in (`left_at` cleared), then only the stamp
+	 * a retry's window needs, every ten minutes, and sets no alarm: today's following wrote 54 rows
+	 * and 26 alarms over 30 minutes. Each fails with one more row or call.
+	 */
+	it.each([
+		["MeteredPerson", 300, { rows: 12, calls: 0, checks: 10 }],
+		["MeteredPerson", 1800, { rows: 14, calls: 0, checks: 59 }],
+		["MeteredPerson", 28_800, { rows: 58, calls: 0, checks: 930 }],
+		["RecordingPerson", 300, { rows: 18, calls: 2, checks: 10 }],
+		["RecordingPerson", 1800, { rows: 20, calls: 2, checks: 59 }],
+		["RecordingPerson", 28_800, { rows: 64, calls: 2, checks: 930 }],
+	] as const)(
+		"writes what %s's thread waited on for %i s writes, and no more",
+		async (namespace, seconds, measured) => {
+			expect(await waitedLife(namespace, seconds)).toEqual(measured);
+		},
+		120_000,
+	);
+
+	it("writes one row when a thread's last wait ends with no reply, and none when a check takes the reply", async () => {
+		const fresh = await counted("MeteredPerson");
+
+		const left = await Effect.runPromise(
+			fresh.space.open({ actor: OWNER, kind: "question", input: colour, asTask: true }),
 		);
 
-		await setColumn(fresh.stub, ids[0] ?? "", "followed_until", minutesAgo(-5));
-		await setColumn(fresh.stub, ids[1] ?? "", "followed_until", minutesAgo(-30));
-		// A store that held these asks as followed has its alarm set for them, and runs it as it
-		// restarts, which runs every job.
-		await runInDurableObject(fresh.stub, (_object, state) =>
-			state.storage.setAlarm(Date.now() + 60_000),
-		);
-		await evictDurableObject(fresh.stub);
+		const leaving = await heldCheck(fresh, left.id);
 
-		const { rowsRead, lines } = await rowsDuring(fresh.stub, () =>
-			runDurableObjectAlarm(fresh.stub),
+		const abandoned = await rowsDuring(fresh.stub, async () => {
+			leaving.socket.close(1000, "The agent stopped waiting.");
+			await settle();
+		});
+
+		const answered = await Effect.runPromise(
+			fresh.space.open({ actor: OWNER, kind: "question", input: colour, asTask: true }),
 		);
 
-		expect(lines.filter((line) => /followed_until/.test(line.sql))).not.toHaveLength(0);
-		// The follows job's own, three rows and one for its next end; one for each other job's index;
-		// and the store's identity and its pauses, each read once as it restarts. Never the thousand asks.
-		expect(rowsRead).toBeLessThanOrEqual(9);
+		const holding = await heldCheck(fresh, answered.id);
+		await Effect.runPromise(
+			fresh.space.reply(
+				answered.id,
+				{ version: 1, outcome: "answered", answers: [{ question: "1", selected: ["Blue"] }] },
+				OWNER,
+			),
+		);
+
+		const taken = await rowsDuring(fresh.stub, async () => {
+			holding.socket.close(1000, "news");
+			await settle();
+			await Effect.runPromise(fresh.space.followTask(answered.id, 0, POLL_INTERVALS, true));
+		});
+
+		expect(stamps(abandoned.lines)).toEqual([1]);
+		expect(abandoned.rowsWritten).toBe(1);
+		expect(stamps(taken.lines)).toEqual([]);
 	});
 });
 
@@ -504,8 +620,8 @@ describe("what the relay costs a change", () => {
 			await Effect.runPromise(fresh.space.close(ask.id, "Not needed."));
 		});
 
-		// Each change ran: a follow, an ask back, a move and a close.
-		expect(lines.filter((line) => /UPDATE asks/.test(line.sql)).length).toBeGreaterThan(3);
+		// Each change ran: an ask back, a move and a close. The follow writes nothing.
+		expect(lines.filter((line) => /UPDATE asks/.test(line.sql)).length).toBeGreaterThanOrEqual(3);
 		expect(lines.filter((line) => /\brelay\b/.test(line.sql)).map((line) => line.sql)).toEqual([]);
 	});
 });
@@ -749,8 +865,8 @@ describe("what sharing and the port cost a change", () => {
 	 * and with the port. Each fails with one more row or alarm call.
 	 */
 	it.each([
-		["MeteredPerson", { rows: 13, close: 6, calls: 2 }, { rows: 13, close: 6, calls: 2 }],
-		["RecordingPerson", { rows: 17, close: 7, calls: 6 }, { rows: 17, close: 7, calls: 5 }],
+		["MeteredPerson", { rows: 11, close: 5, calls: 2 }, { rows: 11, close: 5, calls: 2 }],
+		["RecordingPerson", { rows: 15, close: 6, calls: 6 }, { rows: 15, close: 6, calls: 5 }],
 	] as const)(
 		"costs a hook's ask's life no more rows or alarm calls when the terminal closes it than when it expires (%s)",
 		async (namespace, whenExpired, whenAnswered) => {

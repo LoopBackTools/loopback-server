@@ -3,7 +3,7 @@ import { AGENT_GONE } from "../domain/ask.ts";
 import type { AskRecord } from "../domain/ask.ts";
 import type { Reader, StoreOwner } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
-import { askClock, awaitsItsAgent, followed, goneDue, nextGoneDue, now } from "./asks.ts";
+import { askClock, awaitsItsAgent, leased, goneDue, nextGoneDue, now } from "./asks.ts";
 import { closeVoidingIf } from "./moves.ts";
 import type { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
 import type { PauseStore } from "./pauses.ts";
@@ -57,9 +57,9 @@ export const goneJob: AlarmJob<
 		const at = Date.parse(stamp);
 		const clock = yield* askClock;
 
-		/** Whether an agent is there: waiting on the ask, or following it as a task. */
-		const there = (record: Pick<AskRecord, "id" | "followedUntil">) =>
-			waiting.waiters(record.id) > 0 || followed(waiting, record, stamp);
+		/** Whether an agent is there: waiting on the ask, or an older edge's poll following it as a task. */
+		const there = (record: Pick<AskRecord, "id">) =>
+			waiting.waiters(record.id) > 0 || leased(waiting, record.id, stamp);
 
 		let soonest: number | null = null;
 

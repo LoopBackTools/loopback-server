@@ -53,7 +53,7 @@ const question = (id: string): AskRecord => ({
 	updatedAt: AT,
 	closedAt: null,
 	lastWaitedAt: null,
-	followedUntil: null,
+	leftAt: null,
 	hook: null,
 	hookRequest: null,
 });

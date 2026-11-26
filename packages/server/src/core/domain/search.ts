@@ -1,35 +1,41 @@
-import { searchLines, searchWords, splitWords } from "@loopbacktools/contract";
+import { foldWord, searchLines, searchWords, splitWords } from "@loopbacktools/contract";
 import type { Searchable } from "@loopbacktools/contract";
 
 /**
- * Search, as docs/agent-tools.md ("Recall") sets it out: one row per ask in a contentless FTS5 table,
- * holding the words of what the ask shows and of every turn of its thread, and a query read as words.
+ * Search, as docs/agent-tools.md ("Recall") sets it out: nothing is written for it. A search reads
+ * the asks newest first, by when each last changed, and keeps those whose words hold any of the
+ * query's, matched as whole words, case and accents aside, never stemmed and never ranked.
  */
 
 /**
- * A search's words as an FTS5 query that looks for any of them. Words are split as the contract
- * splits them (`splitWords`), where the index's `unicode61` tokenizer splits them, at anything that
- * isn't a letter, a number or a mark that combines with one, so `orange,overall`, `NEAR(orange)` and
- * `plan.ts:42` look for each word they hold, as the index holds them, and never for a phrase. Each is
- * quoted, so a word `OR`, `NEAR` or `AND` is a word, not syntax, and joined by ` OR `. Ranked by
- * bm25, an ask matching more of the words, and rarer ones, comes first, so a question asked in plain
- * words ("what did they decide about billing") finds the asks closest to it. No words at all is the empty query, which lists the newest asks instead; text
- * that holds only punctuation is the empty phrase, `""`, which matches nothing.
+ * How many asks one search reads at most, newest first, before it stops and says where: 20,000 asks
+ * of 3 KB read in about 110 ms on a local store, 60,000 rows (see the store design's results).
  */
-export const ftsQuery = (text: string): string => {
-	const words = splitWords(text);
+export const SEARCH_READS_AT_MOST = 20_000;
 
-	if (words.length === 0) {
-		return text.trim() === "" ? "" : '""';
+/**
+ * The words a search looks for, folded as the contract folds them (`foldWord`), split as it splits
+ * them (`splitWords`),
+ * at anything that isn't a letter, a number or a mark that combines with one: so `orange,overall`,
+ * `NEAR(orange)` and `plan.ts:42` look for each word they hold, and never for a phrase. Text with no
+ * words at all looks for nothing, `undefined`, which lists the newest asks instead; text that holds
+ * only punctuation looks for no word, which matches nothing.
+ */
+export const searchTerms = (text: string): ReadonlySet<string> | undefined => {
+	if (text.trim() === "") {
+		return undefined;
 	}
 
-	// A word holds no quote, nor anything else FTS5 reads as syntax inside one.
-	return words.map((word) => `"${word}"`).join(" OR ");
+	return new Set(splitWords(text).map(foldWord));
 };
 
 /**
- * The words an ask is found by, one line for each part, as the contract reads them (`searchWords`):
- * what it shows now, and every turn of its thread, each read as it shows, markup aside. The index
- * holds exactly these, so a front end marks the words a search found with the same reading.
+ * Whether an ask holds any of the words, as the contract reads what it shows and every turn of its
+ * thread (`searchWords`), markup aside: the same reading a front end marks a search's hits with. One
+ * of a kind this code can't read holds none.
  */
-export const indexedText = (ask: Searchable): string => searchLines(searchWords(ask)).join("\n");
+export const findsAny = (terms: ReadonlySet<string>, ask: Searchable): boolean =>
+	terms.size > 0 &&
+	searchLines(searchWords(ask)).some((line) =>
+		splitWords(line).some((word) => terms.has(foldWord(word))),
+	);

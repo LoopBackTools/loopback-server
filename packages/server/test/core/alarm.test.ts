@@ -70,94 +70,49 @@ const IN_PERSON = { id: OWNER.id, name: "Owner" };
 const alarmOf = (stub: DurableObjectStub) =>
 	runInDurableObject(stub, (_object, state) => state.storage.getAlarm());
 
-const followedUntil = (stub: DurableObjectStub, askId: string) =>
-	runInDurableObject(
-		stub,
-		(_object, state) =>
-			state.storage.sql
-				.exec<{ followed_until: string | null }>(
-					"SELECT followed_until FROM asks WHERE id = ?",
-					askId,
-				)
-				.one().followed_until,
-	);
-
 describe("a store's alarm", () => {
-	it("drops the alarm when the only follow is cancelled", async () => {
+	it("is set for no task's check, held or an older edge's plain poll, and none cancelling one", async () => {
 		const { stub, space } = fresh();
 
 		const ask = await Effect.runPromise(
 			space.open({ actor: OWNER, kind: "question", input: colour }),
 		);
 
+		await Effect.runPromise(space.followTask(ask.id, 0, POLL_INTERVALS, true));
+		expect(await alarmOf(stub)).toBeNull();
 		await Effect.runPromise(space.followTask(ask.id, 0, POLL_INTERVALS));
-		expect(await alarmOf(stub)).not.toBeNull();
+		expect(await alarmOf(stub)).toBeNull();
 		await Effect.runPromise(space.cancelTask(ask.id, 0));
 		expect(await alarmOf(stub)).toBeNull();
 	});
 
-	it("runs every job once the object has restarted", async () => {
+	it("runs every job once the object has restarted, and keeps no alarm none of them needs", async () => {
 		const { stub, space } = fresh();
 
-		const ask = await Effect.runPromise(
-			space.open({ actor: OWNER, kind: "question", input: colour }),
-		);
-
-		await Effect.runPromise(space.followTask(ask.id, 0, POLL_INTERVALS));
-		await runInDurableObject(stub, (_object, state) => {
-			state.storage.sql.exec(
-				"UPDATE asks SET followed_until = ? WHERE id = ?",
-				new Date(Date.now() - 1000).toISOString(),
-				ask.id,
-			);
-		});
+		await Effect.runPromise(space.open({ actor: OWNER, kind: "question", input: colour }));
+		// An alarm left set as the store went, which no job asks for: a follow's, as code before set it.
+		// Set ahead, so the runtime doesn't run it by itself before the test does.
+		await runInDurableObject(stub, (_object, state) => state.storage.setAlarm(Date.now() + 60_000));
 		await evictDurableObject(stub);
 		expect(await runDurableObjectAlarm(stub)).toBe(true);
-		expect(await followedUntil(stub, ask.id)).toBeNull();
 		expect(await alarmOf(stub)).toBeNull();
 	});
 
-	it("moves the alarm later when a poll pushes the stored end back", async () => {
+	it("shows an older edge's plain poll waiting while its lease runs, and no agent once it has run out", async () => {
 		const { workspace, stub, space } = fresh();
 
 		const ask = await Effect.runPromise(
-			space.open({ actor: OWNER, kind: "question", input: colour }),
-		);
-
-		const start = Date.now();
-		holdWorkspace(workspace, start);
-		await Effect.runPromise(space.followTask(ask.id, 0, POLL_INTERVALS));
-		const first = await alarmOf(stub);
-		holdWorkspace(workspace, start + 70_000);
-		await Effect.runPromise(space.followTask(ask.id, 0, POLL_INTERVALS));
-		const second = await alarmOf(stub);
-		expect(first).not.toBeNull();
-		expect(second).toBeGreaterThan(first ?? 0);
-	});
-
-	it("ends a follow within a minute of the last poll", async () => {
-		const { workspace, stub, space } = fresh();
-
-		const ask = await Effect.runPromise(
-			space.open({ actor: OWNER, kind: "question", input: colour }),
+			space.open({ actor: OWNER, kind: "question", input: colour, asTask: true }),
 		);
 
 		const start = Date.now();
 		holdWorkspace(workspace, start);
 		await Effect.runPromise(space.followTask(ask.id, 0, POLL_INTERVALS));
 		expect((await Effect.runPromise(space.get(ask.id))).waiting).toBe(true);
-		// The poll's own lease is 12 s; the stored end, which a restarted store would go by,
-		// runs ahead of it by at most a minute, and the alarm is set for it.
+		// The poll's own lease is 12 s, kept in memory alone: nothing is stored, and no alarm set.
 		const lease = POLL_INTERVALS[0] + 10_000;
-		const alarm = await alarmOf(stub);
-		expect(alarm).not.toBeNull();
-		expect((alarm ?? 0) - start).toBeLessThanOrEqual(lease + 60_000);
-		// Between the two, the store itself knows the agent has gone.
+		expect(await alarmOf(stub)).toBeNull();
 		holdWorkspace(workspace, start + lease + 1000);
-		expect((await Effect.runPromise(space.get(ask.id))).waiting).toBe(false);
-		holdWorkspace(workspace, alarm ?? 0);
-		expect(await runDurableObjectAlarm(stub)).toBe(true);
-		expect(await followedUntil(stub, ask.id)).toBeNull();
 		expect((await Effect.runPromise(space.get(ask.id))).waiting).toBe(false);
 	});
 
@@ -297,7 +252,7 @@ describe("a store's alarm", () => {
 		const { stub } = fresh();
 		const at = Date.now() + DAY;
 
-		// A change's transaction that sets the follows job's time, run in the store as its operations
+		// A change's transaction that sets the gone job's time, run in the store as its operations
 		// run. Setting it asks the hooks job, whose time a store just started doesn't know, for its
 		// own: a read of the store the transaction holds.
 		const setting = inStore(
@@ -306,7 +261,7 @@ describe("a store's alarm", () => {
 			Effect.gen(function* () {
 				const host = yield* Host;
 
-				yield* transaction(host.due("follows", at));
+				yield* transaction(host.due("gone", at));
 			}),
 		).then(() => "set" as const);
 
@@ -404,8 +359,8 @@ describe("a store's alarm", () => {
 			OWNER.id,
 			Effect.gen(function* () {
 				const host = yield* Host;
-				// Every job's time known, as once the follows job has told its own.
-				yield* host.due("follows", null);
+				// Every job's time known, as once the gone job has told its own.
+				yield* host.due("gone", null);
 				// Two changes in a row arm the relay, for now and for a moment later.
 				yield* transaction(host.arm("relay", held));
 				yield* transaction(host.arm("relay", held + 5));

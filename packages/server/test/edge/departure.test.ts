@@ -11,6 +11,7 @@ import type { CoreRpc, Wait } from "../../src/rpc.ts";
 import { TEST_BUDGETS } from "./deployment.ts";
 import {
 	BASE,
+	callTool,
 	connect,
 	core,
 	deploy,
@@ -616,6 +617,116 @@ const cancelling = (requestId: Json | undefined) => ({
 		requestId === undefined
 			? { reason: "AbortError: This operation was aborted" }
 			: { requestId, reason: "AbortError: This operation was aborted" },
+});
+
+/** A deployment that holds each task's check `holdMs`, lapping every `LAP_MS`, keeping each check's wait. */
+const holdingChecks = (holdMs: number) => {
+	const checks: Array<Wait> = [];
+
+	const meter: Meter = (wrapped) =>
+		new Proxy(wrapped, {
+			get: (target, name) => {
+				if (name === "followTask") {
+					return ((caller, taskId, pollMs, wait) => {
+						if (wait !== undefined) {
+							checks.push(wait);
+						}
+
+						return target.followTask(caller, taskId, pollMs, wait);
+					}) satisfies CoreRpc["followTask"];
+				}
+
+				// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
+				const value: unknown = Reflect.get(target, name);
+
+				return value;
+			},
+		});
+
+	const budgets = budgetsFor("free", { waitMs: 60_000, keepAliveMs: LAP_MS, holdMs });
+
+	return { edge: deploy({ meter: () => meter, budgets: () => budgets }), checks };
+};
+
+/** An MCP request from a client that declares Tasks, cancelled when `signal` aborts. */
+const tasksRequest = (method: string, params: JsonObject, name: string, signal: AbortSignal) => {
+	const init = {
+		method: "POST",
+		headers: {
+			Authorization: `Bearer ${TOKENS.owner.agents}`,
+			"Content-Type": "application/json",
+			Accept: "application/json, text/event-stream",
+			"MCP-Protocol-Version": "2026-07-28",
+			"Mcp-Method": method,
+			"Mcp-Name": name,
+		},
+		body: JSON.stringify({
+			jsonrpc: "2.0",
+			id: 1,
+			method,
+			params: {
+				...params,
+				_meta: {
+					"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+					"io.modelcontextprotocol/clientInfo": { name: "departure-test", version: "1.0.0" },
+					"io.modelcontextprotocol/clientCapabilities": {
+						extensions: { "io.modelcontextprotocol/tasks": {} },
+					},
+				},
+			},
+		}),
+	};
+
+	return new Request(`${ORIGIN}/mcp`, { ...init, signal });
+};
+
+describe("an agent whose held check of a task it leaves", () => {
+	it("is seen gone as soon as its request's signal aborts: the check lets go, and the inbox shows no one waiting", async () => {
+		const { edge, checks } = holdingChecks(10_000);
+		const question = `Still checking? ${crypto.randomUUID()}`;
+
+		const created = await callTool(
+			"ask_question",
+			{ questions: [{ question }], project: "edge-test" },
+			{ edge },
+		);
+
+		const taskId = created.result?.["taskId"];
+
+		if (!Predicate.isString(taskId)) {
+			throw new Error(`No task was made: ${JSON.stringify(created)}`);
+		}
+
+		const open = await opened(
+			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
+		);
+
+		const leaving = new AbortController();
+		const started = Date.now();
+
+		const held = send(
+			edge,
+			tasksRequest("tasks/get", { taskId }, taskId, leaving.signal),
+			(text) => text,
+		);
+
+		await until(() => checks.length === 1, "handed the core the check's wait");
+		const [check] = checks;
+		await expect(check?.progress(0)).resolves.toBeUndefined();
+
+		const waiting = async () => {
+			const read = await core().Asks_read(OWNER, { id: open.id, owner: OWNER.actor.id });
+
+			return read.status === 200 && read.body.waiting;
+		};
+
+		expect(await waiting()).toBe(true);
+		leaving.abort();
+		await expect(check?.progress(1)).rejects.toBeInstanceOf(CallerGone);
+		await settled(held);
+		expect(Date.now() - started).toBeLessThan(5000);
+		await until(async () => !(await waiting()), "showed no one waiting");
+	});
 });
 
 describe("an agent over MCP's 2025 era, which cancels a call on a request of its own and stays connected", () => {

@@ -263,23 +263,38 @@ describe("an ask whose agent has gone", () => {
 		await leaves(store, ask.id, socket, due + MINUTE);
 	});
 
-	it("counts the hour from when a task's following of it ran out", async () => {
+	it("counts the hour from when a task's held check let go of it", async () => {
 		const store = fresh();
 		const { start } = store;
 		const ask = await opened(store);
-		// A task follows it, its lease running to its next poll and the slack after.
-		await Effect.runPromise(store.space.followTask(ask.id, 0, POLL_INTERVALS));
-		const lease = start + POLL_INTERVALS[0] + 10_000;
-		// The person asks back while the task follows it, and the task never polls again.
+		// A task's check holds it, on a wait socket, as the core holds one.
+		await Effect.runPromise(store.space.followTask(ask.id, 0, POLL_INTERVALS, true));
+
+		const held = await store.stub.fetch(`http://space/wait/${ask.id}/0`, {
+			headers: { Upgrade: "websocket" },
+		});
+
+		const socket = held.webSocket;
+
+		if (socket === null) {
+			throw new Error(`no socket: ${held.status}`);
+		}
+
+		socket.accept();
+		// The person asks back while it holds; the check hears it and lets go, and the task never
+		// checks again.
 		store.at(start + 5000);
 		await reply(store, ask.id);
-		// Its stored end comes, a minute past the lease, and the follow alarm ends it.
-		store.at(start + POLL_INTERVALS[0] + 10_000 + 60_000);
-		await runDurableObjectAlarm(store.stub);
+		const letGo = start + 6000;
+		store.at(letGo);
+		socket.close(1000, "news");
+		await new Promise((resolve) => {
+			setTimeout(resolve, 50);
+		});
 
-		await alarmAt(store, lease + REJOINABLE);
+		await alarmAt(store, letGo + REJOINABLE);
 		expect((await read(store, ask.id)).status).toBe("awaiting_agent");
-		await alarmAt(store, lease + REJOINABLE + 1);
+		await alarmAt(store, letGo + REJOINABLE + 1);
 		expect(await standing(store, ask.id)).toEqual(closedAsGone);
 	});
 

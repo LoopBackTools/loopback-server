@@ -716,10 +716,28 @@ export interface AgentOperations {
 	 */
 	readAsk(caller: Caller, input: { readonly askId: string }, wait?: Wait): Promise<AskRead>;
 	/**
-	 * One poll of a task, `null` for a task the caller's space does not hold, or that their store,
+	 * One check of a task, `null` for a task the caller's space does not hold, or that their store,
 	 * being erased, can no longer reach: a task's methods answer no other refusal.
+	 *
+	 * Given a wait, the check is held, on a socket to the caller's store, while the task works: for as
+	 * long as the wait allows (`budgetMs`, which the edge keeps under its clients' timeout), asking
+	 * `progress` every `keepAliveMs` whether its caller is still there, as a blocking call asks. Its
+	 * socket is what shows an agent waiting on the ask: no row is written for it, and no alarm set.
+	 * News, a reply or a pause, ends it at once, answered `working` with a 250 ms poll: a held check
+	 * hands nothing over, as its connection may be the one that died, and the fresh check takes the
+	 * reply. A check that held to its end answers `working` with a 1 s poll, and its socket stays open
+	 * 25 s after, or until the next frame, so the next check's opens over it and the agent never looks
+	 * gone between the two. A caller that has gone lets go at once.
+	 *
+	 * Given none, as an older edge checks, it answers at once, and the ask shows an agent following
+	 * it until its next poll is due, by a lease the store keeps in memory alone.
 	 */
-	followTask(caller: Caller, taskId: string, pollMs?: PollIntervals): Promise<TaskView | null>;
+	followTask(
+		caller: Caller,
+		taskId: string,
+		pollMs?: PollIntervals,
+		wait?: Wait,
+	): Promise<TaskView | null>;
 	/**
 	 * Stops following a task, leaving its ask open; `null` for a task the space does not hold, or can
 	 * no longer reach, as for `followTask`.

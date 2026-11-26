@@ -99,7 +99,7 @@ const headOf =
 			updatedAt: at,
 			closedAt: null,
 			lastWaitedAt: at,
-			followedUntil: null,
+			leftAt: null,
 			hook,
 			hookRequest: asked,
 		}) as const;

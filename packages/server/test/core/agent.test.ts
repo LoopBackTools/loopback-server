@@ -757,6 +757,166 @@ describe("the agent's operations, through the binding", () => {
 	});
 });
 
+/** Whether the caller's own store shows an agent waiting on the ask. */
+const waitingOn = async (caller: Caller, askId: string) => {
+	const read = await core().Asks_read(caller, { id: askId, owner: caller.actor.id });
+
+	if (read.status !== 200) {
+		throw new Error(JSON.stringify(read));
+	}
+
+	return read.body.waiting;
+};
+
+/** When the person's reply on the ask was marked as the agent's, if it was. */
+const handedOverAt = (caller: Caller, askId: string) =>
+	runInDurableObject(personStub(caller.space, caller.actor.id), (_object, state) =>
+		state.storage.sql
+			.exec<{ delivered: string | null }>(
+				"SELECT delivered_at AS delivered FROM entries WHERE ask_id = ? AND seq > 0",
+				askId,
+			)
+			.toArray()
+			.map((row) => row.delivered),
+	);
+
+/** A task opened by a question, as a client with Tasks opens one. */
+const taskOf = async (caller: Caller) => {
+	const opened = await core().askQuestion(caller, colour, undefined, undefined, undefined);
+
+	if (opened.outcome !== "started") {
+		throw new Error(opened.outcome);
+	}
+
+	return opened;
+};
+
+/** Polls until `check` holds, for up to `ms`. */
+const eventually = async (check: () => Promise<boolean>, ms = 2000) => {
+	const deadline = Date.now() + ms;
+
+	// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
+	while (!(await check())) {
+		if (Date.now() > deadline) {
+			return false;
+		}
+
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
+		await pause(20);
+	}
+
+	return true;
+};
+
+const RED: Reply = {
+	outcome: "answered",
+	version: 1,
+	answers: [{ question: "1", selected: ["Red"] }],
+};
+
+describe("a task's check, held", () => {
+	it("holds until the person replies, then answers working at once, and a fresh check takes the reply", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const opened = await taskOf(caller);
+		const started = Date.now();
+		const held = core().followTask(caller, opened.taskId, undefined, waiting(5000));
+		await pause(300);
+		expect(await waitingOn(caller, opened.askId)).toBe(true);
+		await reply(caller, opened.askId, RED);
+
+		expect(await held).toMatchObject({
+			taskId: opened.taskId,
+			status: "working",
+			pollIntervalMs: 250,
+			message: "Waiting for the person to reply in Loopback.",
+		});
+		expect(Date.now() - started).toBeLessThan(4000);
+		// The held check hands nothing over: its connection may be the one that died.
+		expect(await handedOverAt(caller, opened.askId)).toEqual([null]);
+		expect(await core().followTask(caller, opened.taskId, undefined, waiting(5000))).toMatchObject({
+			status: "completed",
+			reply: RED,
+		});
+		expect(await handedOverAt(caller, opened.askId)).not.toEqual([null]);
+	});
+
+	it("answers a quiet check working once its wait's budget runs out, to be made again within a second", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const opened = await taskOf(caller);
+		const started = Date.now();
+
+		expect(await core().followTask(caller, opened.taskId, undefined, waiting(400))).toMatchObject({
+			status: "working",
+			pollIntervalMs: 1000,
+		});
+		expect(Date.now() - started).toBeGreaterThanOrEqual(400);
+		// Its socket stays open past its answer, for the next check's to open over it.
+		expect(await waitingOn(caller, opened.askId)).toBe(true);
+	});
+
+	it("lets go as soon as its caller has gone, and shows no agent waiting", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const opened = await taskOf(caller);
+		const started = Date.now();
+
+		const gone: Wait = {
+			budgetMs: 10_000,
+			keepAliveMs: 100,
+			progress: async () => {
+				throw new Error("The client went.");
+			},
+		};
+
+		expect(await core().followTask(caller, opened.taskId, undefined, gone)).toMatchObject({
+			status: "working",
+		});
+		expect(Date.now() - started).toBeLessThan(2000);
+		expect(await eventually(async () => !(await waitingOn(caller, opened.askId)))).toBe(true);
+	});
+
+	it("shows no agent waiting on a task's thread until its first check, nor once a check let go of it", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const opened = await taskOf(caller);
+		expect(await waitingOn(caller, opened.askId)).toBe(false);
+
+		const gone: Wait = {
+			budgetMs: 10_000,
+			keepAliveMs: 100,
+			progress: async () => {
+				throw new Error("The client went.");
+			},
+		};
+
+		await core().followTask(caller, opened.taskId, undefined, gone);
+		expect(await eventually(async () => !(await waitingOn(caller, opened.askId)))).toBe(true);
+	});
+
+	it("answers at once with a reply that is already there", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const opened = await taskOf(caller);
+		await reply(caller, opened.askId, RED);
+		const started = Date.now();
+
+		expect(await core().followTask(caller, opened.taskId, undefined, waiting(5000))).toMatchObject({
+			status: "completed",
+			reply: RED,
+		});
+		expect(Date.now() - started).toBeLessThan(1000);
+	});
+
+	// The socket is kept 25 s past the answer: the test waits that out.
+	it("lets go of a quiet check's socket 25 s after it answers, when no check follows", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const opened = await taskOf(caller);
+		await core().followTask(caller, opened.taskId, undefined, waiting(100));
+		const answered = Date.now();
+		await pause(24_000);
+		expect(await waitingOn(caller, opened.askId)).toBe(true);
+		expect(await eventually(async () => !(await waitingOn(caller, opened.askId)), 5000)).toBe(true);
+		expect(Date.now() - answered).toBeGreaterThanOrEqual(25_000);
+	}, 40_000);
+});
+
 describe("a blocking call's caller, through the binding", () => {
 	it.each(OPENINGS)(
 		"%s, its caller gone before the ask is named, leaves the reply for its retry",

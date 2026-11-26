@@ -161,6 +161,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 				failed: (error) => {
 					throw error;
 				},
+				check: () => ({ budgetMs: 0, keepAliveMs: 1, progress: async () => {} }),
 			});
 
 			new TasksExtension(unreached).attach(server);

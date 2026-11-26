@@ -44,6 +44,8 @@ export { jwtGate, type JwtGateOptions } from "./gates/jwt.ts";
 export {
 	type Budgets,
 	budgetsFor,
+	holdFor,
+	MAX_HOLD_MS,
 	MAX_KEEP_ALIVE_MS,
 	PLANS,
 	waitFor,

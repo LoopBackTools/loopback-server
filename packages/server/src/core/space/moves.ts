@@ -318,11 +318,9 @@ const moveOn = Effect.fnUntraced(function* <E>(
 				blocking,
 			});
 
-			// What the ask shows changed: the uploads its new version shows are recorded with it, and its
-			// row of the search index is written anew.
+			// What the ask shows changed: the uploads its new version shows are recorded with it.
 			if (changed) {
 				yield* uploads.show(uploadsShown(shown), found.id);
-				yield* store.index(found.id);
 			}
 
 			const updated: AskRecord = {
@@ -564,9 +562,6 @@ const closing = Effect.fnUntraced(function* (
 				at,
 				false,
 			);
-
-			// Closed, it is found by every turn of its thread.
-			yield* store.index(found.id);
 
 			const closed: AskRecord = { ...found, status: "closed", updatedAt: at, closedAt: at };
 			yield* recordChanges([

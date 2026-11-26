@@ -153,10 +153,11 @@ The three packages share one version.
   them there. `@loopbacktools/contract` exports, and the client re-exports:
   - `searchWords(ask)`, the words search finds an ask by (`SearchWords`: its `title`, the rest of
     what it shows, `shown`, and each turn of its thread, `turns`), each a line as it reads, which the
-    store indexes exactly (`searchLines`), so an inbox bolds what the index matched; `splitWords`,
-    where a query's words part; and `plainLines(markdown)`, markdown a block a line as it is drawn,
-    a heading, a list's item, a table's row and each line of fenced code apart, whose words are
-    `plainText`'s. The index holds markdown a block a line, the same words as before.
+    store matches a search against exactly (`searchLines`), so an inbox bolds what the search
+    matched; `splitWords`, where a query's words part; `foldWord`, a word as search compares it, in
+    lower case with its accents dropped, never stemmed; and `plainLines(markdown)`, markdown a block
+    a line as it is drawn, a heading, a list's item, a table's row and each line of fenced code
+    apart, whose words are `plainText`'s.
   - `toolCallParts(request)`, a permission prompt's call as the server words it (`ToolCallParts`:
     `command`, `description`, `file`, `before`, `after`, `content`, `url`, every other field as
     `rest`, and `whole` for input that isn't a JSON object); `ALLOW` and `DENY`; and
@@ -338,22 +339,34 @@ The three packages share one version.
   `setStatus`): `state` and `sort_at`, which the inbox's index holds, are written only when the ask
   closes, so a reply that closes it writes four rows, an ask back or an agent's answer three, and
   opening an ask four, against about twenty-two for a typical ask's life before and eleven now. An
-  agent's answer stamps its waiting in the same write. Revision 4's search adds to each: its row of
-  the search index as an ask opens and closes, and its place in `asks_by_changed` at every turn, so
-  the life is fifteen.
+  agent's answer stamps its waiting in the same write. A search reads `asks_by_changed`, which holds
+  each ask's place at every turn.
+- Search writes nothing: it reads the asks newest first with their threads, at most the newest
+  20,000 a search, and keeps those holding any of its words, matched whole, case and accents aside,
+  never stemmed and never ranked. A search that read as far as it reads carries on by its cursor, and
+  `search_asks` says it stopped. A question's life, opened and answered, writes 10 rows, where the
+  index made it 12. The FTS5 table (`ask_text`) is left unwritten, and dropped a release later: a
+  store owes code before this its backfill at every start, so every rollback is searched whole.
 - An agent's waiting is stamped at most every ten minutes, not every minute: the reattach window is
   an hour. A retry looks back an hour and ten minutes from the stamp (`rejoinableSince`), so one
   within the hour of its ask's last wait always rejoins it, however long before that wait the stamp
   was written; it used to miss for a wait up to ten minutes after the stamp.
-- A task's following is kept in the store's memory and written to storage at most once a minute,
-  a minute past its lease, however often the agent polls. After a restart a store goes by the stored
-  end, so it shows an agent following for up to a minute after it has gone.
-- The follow alarm reads only the asks it is about, through a partial index (`asks_following`), not
-  every ask.
+- Whether an agent waits is read from the wait sockets open on an ask, and nothing is written for
+  it: a task's check is held on one, as a blocking call waits, and a quiet check's socket stays open
+  25 s past its answer so the next one's opens over it. `followed_until`, the follows job and its
+  alarm are gone; an older edge's plain poll shows an agent following by a lease kept in memory
+  alone. A thread waited on 30 minutes writes 14 rows, and with the ask-events port 20 and 2 alarm
+  calls, where it wrote 74 and 28.
+- No agent is seen waiting on an ask a task opens until its first check opens a socket, which writes
+  it down (`left_at` cleared, one row), and an ask's last wait ending with no reply writes down that
+  its agent left (`left_at`, `0026_left_at`, one row an abandoned wait). A restart drops sockets, so a
+  store reads an agent as still waiting on an ask on the person's move that one was seen waiting on
+  and whose wait was written down in the last ten minutes, until its next check opens a socket. As
+  the column is added, an ask on the person's move with no task's following stored ahead is marked
+  so, as no agent is known to wait on it.
 - A store has one alarm and many jobs (`space/alarm.ts`): it is set for the earliest of the jobs'
   times, later as well as earlier, deleted when none has one, and runs every job that is due, or
-  every job after a restart. A job that dies is logged and runs again in ten seconds. Following is
-  the first job.
+  every job after a restart. A job that dies is logged and runs again in ten seconds.
 - `GET /asks` and the snapshot name the cursor after a list in one place, `cursorAfter`, and an ask
   that closes has its `sort_at` computed in code, as an inserted one is.
 
@@ -382,8 +395,8 @@ The three packages share one version.
   no one new until it is done (`SpaceErasing`), so a call landing meanwhile records nothing. A run
   that stops anywhere is finished by the next.
 - Only a person's store has what its asks need: its ask, mark, upload, relay and outbox stores, the
-  agents waiting on its asks (`Waiting`, with their sockets in `space/waits.ts`), and the follows
-  and hooks jobs. The workspace's store runs with what both kinds share alone: event tickets, its
+  agents waiting on its asks (`Waiting`, with their sockets in `space/waits.ts`), and the gone and
+  hooks jobs. The workspace's store runs with what both kinds share alone: event tickets, its
   identity, its storage transactions (`Transactions`, which every change runs in, where it was
   `AskStore.transaction`) and its host, whose inbox sockets are in `space/sockets.ts`. A wait sent
   to the workspace's store is answered 404, as one on an ask it doesn't hold always was.
@@ -1490,6 +1503,12 @@ The three packages share one version.
   agent gets the reply by asking again with the same arguments.
 - The hook tools, `review_plan` and `ask_permission`, never answer with a task, whatever the client
   declares: a hook reads its decision from the call's own text.
+- `tasks/get` is held while its task works: the edge hands `followTask` a `Wait` (`checkOn`), for
+  the plan's `holdMs` (30 s, at most 50, under a client's 60 s for an answer's first byte), and the
+  core holds the check on a socket to the store until there is news. News answers `working` with a
+  250 ms poll, and the fresh check takes the reply, so none is marked received on a dead connection;
+  a check held to its end answers `working` with a 1 s poll. A caller that has gone lets go at once.
+  `Budgets` gains `holdMs`, and the edge exports `holdFor` and `MAX_HOLD_MS`.
 
 ### MCP skills
 

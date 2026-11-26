@@ -700,28 +700,32 @@ when they have none.
 
 ## Recall
 
-**Search** is SQLite FTS5, which Durable Objects support, in the store that holds the asks. One row per
-ask indexes its title, questions, options, context, markdown content, steps and body, and every reply,
-note and agent message in its thread. A row costs several rows written in FTS5's own tables, against
-about eleven rows written over an ask's life without search. So the row is written only:
+**Search writes nothing.** A search reads the asks in the store that holds them, newest first, by when
+each last changed (`asks_by_changed`), with their threads, and keeps those whose words hold any of
+the query's: an ask's life writes no row for it. A query is split into words as the contract splits
+them (`splitWords`), at anything that isn't a letter, a number or a combining mark, so
+`orange,overall`, `NEAR(orange)` and `plan.ts:42` look for each word they hold, and never for a
+phrase. Each is matched as a whole word, in lower case with its accents dropped: never stemmed, never
+part of a longer word, and never ranked, so the newest match comes first. Words in the turns of an
+open ask are found as soon as they are written. Without a query, the newest are listed; a query of
+punctuation alone finds nothing. The inbox's search uses the same operation.
 
-- when the ask opens;
-- when what it shows changes;
-- when it closes.
+One search reads at most the newest 20,000 asks (`SEARCH_READS_AT_MOST`), about 110 ms and 60,000
+rows read on a local store of 3 KB asks. Past them it stops: the inbox's page carries on from there
+by its cursor (`nextBefore`), and `search_asks` says so ("No asks match in the newest 20,000, which
+is as far as a search reads."). A search by words pages by cursor too, from the oldest ask its last
+page kept. An index can come later, from outside, if people use search: nothing on an ask's path
+changes for it.
 
-The FTS5 table is contentless, so no text is kept twice, and its tokenizer is `porter unicode61`.
-Words in the turns of a still-open ask are found from its close onwards. With search, an ask's life
-writes about fifteen rows. A query is split into words where the index's `unicode61` tokenizer
-splits them, at anything that isn't a letter, a number or a combining mark, so `orange,overall`,
-`NEAR(orange)` and `plan.ts:42` look for each word they hold. Each word is quoted, so FTS5 syntax in
-it is never interpreted, and an ask matching any of them is found. Results are ranked by bm25, ties
-broken newest first. Without a query, the newest are listed; a query of punctuation alone finds
-nothing. The inbox's search uses the same operation.
+The FTS5 table search kept until this release (`ask_text`) is left unwritten and dropped a release
+later, so a store rolled back onto code before this is still searched: each store owes that code its
+backfill at every start (`owed`, in `space/migrations.ts`), which indexes every ask as it starts and
+strikes it off, so every rollback, the second as the first, finds what this code kept.
 
-What an ask is found by is the contract's `searchWords`, which the row is written from and an inbox
-marks a search's hits with: its title, the rest of what it shows and each turn of its thread, each
-part a line as it reads, markdown a block a line (`plainLines`), and a query split by `splitWords`,
-as the tokenizer splits. So a word the row holds is one the inbox can find in the line it shows.
+What an ask is found by is the contract's `searchWords`, which an inbox marks a search's hits with:
+its title, the rest of what it shows and each turn of its thread, each part a line as it reads,
+markdown a block a line (`plainLines`), split by `splitWords`. So a word a search found is one the
+inbox can find in the line it shows.
 
 `search_asks` answers one line per ask:
 
@@ -1264,7 +1268,8 @@ The columns `version`, `blocking` and `hook` on asks (`plan` for plan mode's rev
 `permission` for a permission prompt; a review reads `plan: true` from it), `hook_request` (a
 permission prompt's tool call, as JSON, which its question carries as `permission`; and the call an
 auto-mode block's update tells of, which marks it as one no agent follows), a table of each
-person's snooze and archive, and the FTS5 table. Migrations only add.
+person's snooze and archive, the FTS5 table, left unwritten (see "Recall"), and `left_at`, since
+when no agent has been seen waiting on an ask (`0026_left_at`). Migrations only add.
 
 ## Fitting the audience design
 

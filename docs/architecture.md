@@ -42,9 +42,14 @@ Two Durable Object classes, a person's store, which holds asks, and the workspac
 none, run on one base class (`Store`, `src/core/space/object.ts`), with one migration record, one
 alarm and the same inbox sockets (`space/sockets.ts`). Each runs the whole schema and leaves empty
 the tables only the other uses. What only asks need is the person's store's alone: its ask, mark,
-upload, relay and outbox stores, the agents' waits on its asks (`space/waits.ts`) and the follows,
-gone and hooks jobs. The workspace's store runs with what both share, its event tickets, its identity,
+upload, relay and outbox stores, the agents' waits on its asks (`space/waits.ts`), and the gone and
+hooks jobs. The workspace's store runs with what both share, its event tickets, its identity,
 its storage transactions and its host, and with none of the person's store's own.
+
+A person's store keeps no index for search: a search reads its asks newest first, with their
+threads, at most the newest 20,000, and writes nothing (`docs/agent-tools.md`, "Recall"). Whether an
+agent waits on an ask is read from the sockets open on it, and written nothing for either (see "Whether
+an agent waits").
 
 | Store                        | Named                             | Ref                 | Holds                                                                                                   |
 | ---------------------------- | --------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -970,6 +975,55 @@ on it, and no wait is ever noted on it, so a rejoin writes nothing and puts off 
 - `tasks/cancel` stops following the reply. The ask stays open and the person can still answer it.
 - A refused caller's `tasks/*` are served, so an agent still collects the replies to asks it
   opened before.
+- `tasks/get` is held while the task works (see "Whether an agent waits").
+
+### Whether an agent waits
+
+Whether an agent waits on an ask is read from the wait sockets open on it, which a person's store
+accepts (`space/waits.ts`) and which outlive its hibernating: nothing is written while an agent
+waits, and no alarm is set. A blocking call holds one for as long as its wait allows. So does a
+task's check: the edge hands `followTask` a `Wait` for each `tasks/get` (`checkOn`), as it hands a
+blocking call one, which carries whether the caller is still there (`progress`, rejecting once the
+request's signal aborts) and how long the check may be held (`Budgets.holdMs`, 30 s on either plan,
+under the 60 s a client waits for an answer's first byte, and cut short before the caller's
+credential runs out). The core looks at the task first, and one that completed, was cancelled or
+works on while the store is paused answers at once. Otherwise it holds the check on a wait socket:
+
+- **News** (a reply, a close, a pause) ends it at once, answered `working` with a 250 ms poll. A held
+  check hands nothing over, as its connection may be the one that died: the fresh check takes the
+  reply, so a reply is never marked received on a dead connection.
+- **A caller that has gone** ends it at its next lap (`keepAliveMs`), its socket closed, so the store
+  hears the agent left.
+- **A check held to its end** answers `working` with a 1 s poll, and its socket stays open 25 s after
+  (`OVERLAP_MS`, by the Worker's `waitUntil`), or until the next frame, so the next check's socket
+  opens over it and the agent never looks gone between two checks.
+
+When an ask's last wait socket closes and no lease holds it (below), inboxes hear at once that no
+agent waits. On the person's move, its agent left it with no reply, which the store writes down
+once (`left_at`, `touchAbandoned`); not while the store is paused, which ended every wait itself.
+An ask a task opens, or an update no task follows, opens the same way, with no agent seen waiting
+yet: a task's agent waits from the socket its first check opens, which clears `left_at`
+(`touchBack`), as an agent's back on an ask it left does; a blocking call's waits as it opens it. A
+restart drops every socket, so a store reads an agent as still waiting on an ask on the person's
+move that one was seen waiting on, `left_at` clear, and whose wait was written down within the last
+ten minutes (`last_waited_at`, written as often as a wait is, `NOTE_WAITING_EVERY_MS`), until its
+next check opens a socket, or closes one (`followed`). A store that runs on never reads that with no
+socket open but between a blocking call's opening and its socket. As `left_at` is added
+(`0026_left_at`), an ask on the person's move with no task's following stored ahead
+(`followed_until`, which code before this wrote) is marked so, as no agent is known to wait on it.
+So an ask's life, opened, waited
+on, answered and taken, writes its first check's row and the stamps a retry's window needs: 12 rows
+at 5 minutes, 14 at 30 and 58 at 8 hours, and with the ask-events port 18, 20 and 64, and 2 alarm
+calls (`budget.test.ts`, "what waiting writes").
+
+An older edge's plain check, with no wait, as one reaches a core updated before it during a rollout
+(cores go before the edge), answers at once, and the ask shows an agent following it until its next
+poll is due, with room for it to be late: a lease the store keeps in memory alone
+(`Leases`), writing nothing. Nothing tells inboxes when a lease runs out; they read it as it stands.
+
+The store kept a task's following in `followed_until`, with an alarm for when it ran out, until this
+release: nothing writes it now, and code before this reads it after a rollback as no one following.
+It goes, with its index, a release later.
 
 No tool publishes an `outputSchema`. Each answers an MCP client with one block of plain text: a
 reply as a header line naming the ask and its id, only what is new, and the move owed next (see

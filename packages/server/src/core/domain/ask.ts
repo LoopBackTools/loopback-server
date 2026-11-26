@@ -78,8 +78,12 @@ interface AskHead {
 	readonly closedAt: string | null;
 	/** The last time an agent call was blocked on this ask. */
 	readonly lastWaitedAt: string | null;
-	/** Until when an agent polling it as a background task shows as following it, if one is. */
-	readonly followedUntil: string | null;
+	/**
+	 * Since when no agent has been seen waiting on it, on the person's move: its agent's last wait
+	 * ended with no reply for it, or, on one a task opened, none has waited yet. `null` once one is
+	 * seen waiting.
+	 */
+	readonly leftAt: string | null;
 	/**
 	 * The Loopback plugin's hook that opened the ask, when one did: a plan's review, or a permission
 	 * prompt. What it shows is the hook's, and its decision reaches Claude Code through the hook alone.

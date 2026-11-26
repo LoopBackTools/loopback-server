@@ -1,5 +1,5 @@
 import { Predicate } from "effect";
-import type { AskOutcome, AskRead, CoreRpc, TaskView } from "../../rpc.ts";
+import type { AskOutcome, AskRead, CoreRpc, TaskView, Wait } from "../../rpc.ts";
 import type { AgentCaller } from "../agent.ts";
 import type { ToolCall } from "../generated/mcp.gen.ts";
 import { completed, toolResult } from "../generated/mcp-runtime.gen.ts";
@@ -154,8 +154,14 @@ const detailed = async (
  * The core is the request's own, reached the first time a method needs it. A failure to reach it, or
  * of the core, is answered as the blocking call answers it, through the request's `failed`: what a
  * setting or a core being updated means, or else only an incident to quote.
+ *
+ * `tasks/get` hands the core the wait `check` makes as the check comes (`checkOn`), so the core holds
+ * a working task's check until there is news, or the wait runs out. `tasks/update`, an
+ * acknowledgement, is answered at once.
  */
-export const taskStoreFor = (agent: Pick<AgentCaller, "caller" | "core" | "failed">): TaskStore => {
+export const taskStoreFor = (
+	agent: Pick<AgentCaller, "caller" | "core" | "failed"> & { readonly check: () => Wait },
+): TaskStore => {
 	const onCore = async <A>(work: (core: CoreRpc) => Promise<A>): Promise<A> => {
 		try {
 			return await work(await agent.core());
@@ -197,7 +203,7 @@ export const taskStoreFor = (agent: Pick<AgentCaller, "caller" | "core" | "faile
 		},
 		get: async (taskId) =>
 			(await onTask(taskId, async (core, { operationId, coreTaskId }) => {
-				const view = await core.followTask(agent.caller, coreTaskId);
+				const view = await core.followTask(agent.caller, coreTaskId, undefined, agent.check());
 
 				return view === null ? null : detailed(taskId, operationId, view);
 			})) ?? undefined,

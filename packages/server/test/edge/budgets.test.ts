@@ -1,11 +1,34 @@
 import { describe, expect, it } from "vitest";
-import { budgetsFor, MAX_KEEP_ALIVE_MS, PLANS, waitFor } from "../../src/edge/budgets.ts";
+import {
+	budgetsFor,
+	holdFor,
+	MAX_HOLD_MS,
+	MAX_KEEP_ALIVE_MS,
+	PLANS,
+	waitFor,
+} from "../../src/edge/budgets.ts";
 
 describe("the Workers plan a deployment runs on", () => {
 	it("has budgets a deployment may override, within what a client tolerates", () => {
 		expect(budgetsFor("free", { waitMs: 1000 })).toEqual({ ...PLANS.free, waitMs: 1000 });
 		expect(() => budgetsFor("paid", { waitMs: 0 })).toThrow("waitMs");
 		expect(() => budgetsFor("paid", { keepAliveMs: MAX_KEEP_ALIVE_MS + 1 })).toThrow("keepAliveMs");
+		expect(() => budgetsFor("paid", { holdMs: 0 })).toThrow("holdMs");
+		expect(() => budgetsFor("paid", { holdMs: MAX_HOLD_MS + 1 })).toThrow("holdMs");
+	});
+
+	it("holds a task's check 30 s on either plan, under the 60 s a client waits for an answer's first byte", () => {
+		expect(PLANS.free.holdMs).toBe(30_000);
+		expect(PLANS.paid.holdMs).toBe(30_000);
+		expect(MAX_HOLD_MS).toBeLessThan(60_000);
+	});
+});
+
+describe("how long a task's check may be held", () => {
+	it("is the plan's hold, cut short so the check answers before its token expires", () => {
+		expect(holdFor(PLANS.paid, Infinity)).toBe(30_000);
+		expect(holdFor(PLANS.paid, 10_000, 4000)).toBe(6000);
+		expect(holdFor(PLANS.free, 0, 5)).toBe(0);
 	});
 });
 

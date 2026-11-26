@@ -32,7 +32,7 @@ import { SCAN_PAGES } from "../domain/pages.ts";
 import type { Paged } from "../domain/pages.ts";
 import { visible } from "../domain/reader.ts";
 import type { Reader, StoreOwner } from "../domain/reader.ts";
-import { ftsQuery, indexedText } from "../domain/search.ts";
+import { findsAny, SEARCH_READS_AT_MOST, searchTerms } from "../domain/search.ts";
 import { read } from "./read.ts";
 import { stored } from "./storage.ts";
 
@@ -52,7 +52,7 @@ interface AskRow {
 	readonly updatedAt: string;
 	readonly closedAt: string | null;
 	readonly lastWaitedAt: string | null;
-	readonly followedUntil: string | null;
+	readonly leftAt: string | null;
 	readonly hook: string | null;
 	/** The tool call a permission prompt is about, as JSON (`PermissionRequest`). */
 	readonly hookRequest: string | null;
@@ -156,7 +156,7 @@ const recordOf = (row: Parsed): Result.Result<AskRecord, string> =>
 			updatedAt: row.updatedAt,
 			closedAt: row.closedAt,
 			lastWaitedAt: row.lastWaitedAt,
-			followedUntil: row.followedUntil,
+			leftAt: row.leftAt,
 			hook: yield* hookOf(row.hook),
 			hookRequest:
 				row.hookRequest === null ? null : yield* parsed(PermissionRequestSchema, row.hookRequest),
@@ -316,8 +316,8 @@ export interface SearchRequest {
 const changedAt = (row: Pick<AskRow, "closedAt" | "updatedAt">): string =>
 	row.closedAt ?? row.updatedAt;
 
-/** How many asks the index is written for at once, when a space indexes every ask it holds. */
-const INDEX_PAGE = 200;
+/** How many asks a search by words reads at once, newest first, with their threads. */
+const SEARCH_PAGE = 500;
 
 const first = <A, R>(effect: Effect.Effect<Array<A>, never, R>) =>
 	Effect.map(effect, (rows) => Option.fromNullishOr(rows[0]));
@@ -407,19 +407,20 @@ export class AskStore extends Context.Service<
 		 */
 		readonly touchLeft: (id: string, at: string) => Effect.Effect<boolean>;
 		/**
+		 * Writes down that the agent's last wait on the ask ended at `at` with no reply for it: it was
+		 * seen to leave, so a store started since shows no agent waiting on it (`followed`).
+		 */
+		readonly touchAbandoned: (id: string, at: string) => Effect.Effect<void>;
+		/**
+		 * Writes down that an agent is seen waiting on the ask again, or for the first time on one a task
+		 * opened: it is no longer one its agent left (`touchAbandoned`).
+		 */
+		readonly touchBack: (id: string) => Effect.Effect<void>;
+		/**
 		 * Sets who the ask is shared with beyond its owner. It is no turn of the ask, so when it last
 		 * changed (`updated_at`) stays as it was, as a person's marks leave it.
 		 */
 		readonly setAudience: (id: string, audience: Audience) => Effect.Effect<void>;
-		/** Shows a task's agent following the ask until `until`; `null` shows it gone. */
-		readonly followUntil: (id: string, until: string | null) => Effect.Effect<void>;
-		/**
-		 * Ends every following that ran out at or before `at`, and names their asks. One statement,
-		 * so a poll that extends a following can't be undone by the alarm ending it.
-		 */
-		readonly endFollows: (at: string) => Effect.Effect<Array<string>>;
-		/** When the soonest following still running runs out, if any is. */
-		readonly nextFollowEnd: Effect.Effect<Option.Option<string>>;
 		/**
 		 * Every open ask a hook opened, with its key, which begins with whose turn it is of, which hook
 		 * opened it, as stored, and when an agent last waited on it, the longest unwaited first.
@@ -434,16 +435,15 @@ export class AskStore extends Context.Service<
 		>;
 		/**
 		 * Every ask on its agent's move that no hook opened, with when an agent was last written down
-		 * as waiting on it, when it last changed, which on the agent's move is the person's reply that
-		 * left it so, and until when a task's following of it is stored. One a later revision wrote
-		 * is left out, as every read leaves it: this code can't close it.
+		 * as waiting on it, and when it last changed, which on the agent's move is the person's reply
+		 * that left it so. One a later revision wrote is left out, as every read leaves it: this code
+		 * can't close it.
 		 */
 		readonly awaitingAgent: Effect.Effect<
 			ReadonlyArray<{
 				readonly id: string;
 				readonly lastWaitedAt: string | null;
 				readonly updatedAt: string;
-				readonly followedUntil: string | null;
 			}>
 		>;
 		/**
@@ -539,27 +539,15 @@ export class AskStore extends Context.Service<
 			unarchivedBy?: string,
 		) => Effect.Effect<Paged<AskRecord>, never, Reader | StoreOwner>;
 		/**
-		 * Asks found by a search: by words, those matching any of them, the best matches first, ranked
-		 * by bm25 with a tie broken newest first, in one page; without words, the newest first, by when
-		 * each last changed, with where the next page starts. Words are never read as FTS5 syntax
-		 * (`ftsQuery`). It leaves out the asks the reader may not see, and reads no more to make up for
-		 * them.
+		 * Asks found by a search, the newest first, by when each last changed, with where the next page
+		 * starts. By words, those whose words hold any of them (`findsAny`), read with their threads as
+		 * the search goes: it reads at most `SEARCH_READS_AT_MOST` asks, and past them stops, with where
+		 * to carry on. It leaves out the asks the reader may not see, and reads no more to make up for
+		 * them. It writes nothing.
 		 */
 		readonly search: (
 			request: SearchRequest,
 		) => Effect.Effect<RecordPage, never, Reader | StoreOwner>;
-		/**
-		 * Writes the ask's row of the search index, keyed by the ask's rowid, from what it shows and
-		 * every turn of its thread, as this code reads them, replacing the row it had. The index is
-		 * contentless, so the row keeps no text, only what finds it. It answers no one, so it reads
-		 * the ask's row itself, whoever may see it.
-		 */
-		readonly index: (id: string) => Effect.Effect<void>;
-		/**
-		 * Writes the index's row of every ask this code can read, a page at a time: what a space kept
-		 * before search, indexed. Running it again writes the same rows.
-		 */
-		readonly indexEvery: Effect.Effect<void>;
 		/** Records that an agent stopped following the reply to its turn `afterSeq`. */
 		readonly cancelTask: (askId: string, afterSeq: number, at: string) => Effect.Effect<void>;
 		readonly taskCancelledAt: (
@@ -577,8 +565,8 @@ export class AskStore extends Context.Service<
 			const columns = sql.literal(`
 				id, kind, key, status, prompt, version, blocking, project, client,
 				raised_by AS raisedBy, audience, created_at AS createdAt, updated_at AS updatedAt,
-				closed_at AS closedAt, last_waited_at AS lastWaitedAt, followed_until AS followedUntil,
-				hook, hook_request AS hookRequest, revision
+				closed_at AS closedAt, last_waited_at AS lastWaitedAt, left_at AS leftAt, hook,
+				hook_request AS hookRequest, revision
 			`);
 
 			const entryColumns = sql.literal(`
@@ -656,20 +644,6 @@ export class AskStore extends Context.Service<
 
 				return byId;
 			});
-
-			/**
-			 * Writes the ask's row of the index from what it shows and its thread. `INSERT OR REPLACE`,
-			 * which a contentless-delete table takes, replaces the row it had: a plain `INSERT` of a rowid
-			 * it holds would keep both rows' words.
-			 */
-			const writeIndex = (record: AskRecord, entries: ReadonlyArray<EntryRecord>) =>
-				sql`
-					INSERT OR REPLACE INTO ask_text (rowid, text)
-					SELECT rowid, ${indexedText({
-						...record,
-						thread: entries.map((row) => row.entry),
-					})} FROM asks WHERE id = ${record.id}
-				`.pipe(Effect.asVoid, stored);
 
 			/** Where a search narrows its asks to a project, when it names one. */
 			const inProject = (project: string | undefined) =>
@@ -799,7 +773,7 @@ export class AskStore extends Context.Service<
 									updated_at: drawn.updatedAt,
 									closed_at: drawn.closedAt,
 									last_waited_at: drawn.lastWaitedAt,
-									followed_until: drawn.followedUntil,
+									left_at: drawn.leftAt,
 									hook: drawn.hook,
 									hook_request:
 										drawn.hookRequest === null ? null : JSON.stringify(drawn.hookRequest),
@@ -834,35 +808,18 @@ export class AskStore extends Context.Service<
 						stored,
 					),
 
+				touchAbandoned: (id, at) =>
+					sql`UPDATE asks SET left_at = ${at} WHERE id = ${id}`.pipe(Effect.asVoid, stored),
+
+				touchBack: (id) =>
+					sql`UPDATE asks SET left_at = NULL WHERE id = ${id}`.pipe(Effect.asVoid, stored),
+
 				setAudience: (id, audience) =>
 					sql`
 						UPDATE asks
 						SET audience = ${JSON.stringify(audience)}, revision = MAX(revision, ${REVISION})
 						WHERE id = ${id}
 					`.pipe(Effect.asVoid, stored),
-
-				followUntil: (id, until) =>
-					sql`UPDATE asks SET followed_until = ${until} WHERE id = ${id}`.pipe(
-						Effect.asVoid,
-						stored,
-					),
-
-				endFollows: (at) =>
-					sql<{ readonly id: string }>`
-						UPDATE asks SET followed_until = NULL
-						WHERE followed_until IS NOT NULL AND followed_until <= ${at}
-						RETURNING id
-					`.pipe(
-						Effect.map((rows) => rows.map((row) => row.id)),
-						stored,
-					),
-
-				nextFollowEnd: sql<{ readonly until: string | null }>`
-					SELECT MIN(followed_until) AS until FROM asks WHERE followed_until IS NOT NULL
-				`.pipe(
-					Effect.map((rows) => Option.fromNullishOr(rows[0]?.until)),
-					stored,
-				),
 
 				// Read from `asks_open_hooks`, which holds the open hooks' asks alone, so it costs what they do.
 				openHooks: sql<{
@@ -881,10 +838,8 @@ export class AskStore extends Context.Service<
 					readonly id: string;
 					readonly lastWaitedAt: string | null;
 					readonly updatedAt: string;
-					readonly followedUntil: string | null;
 				}>`
-					SELECT id, last_waited_at AS lastWaitedAt, updated_at AS updatedAt,
-						followed_until AS followedUntil
+					SELECT id, last_waited_at AS lastWaitedAt, updated_at AS updatedAt
 					FROM asks
 					WHERE hook IS NULL AND status = 'awaiting_agent' AND revision <= ${REVISION}
 					ORDER BY updated_at
@@ -1079,96 +1034,81 @@ export class AskStore extends Context.Service<
 				},
 
 				search: Effect.fnUntraced(function* ({ query, project, open, limit, before }) {
-					const words = ftsQuery(query ?? "");
-
-					if (words !== "") {
-						const status =
-							open === undefined
-								? sql.literal("1")
-								: sql.literal(open ? "asks.status != 'closed'" : "asks.status = 'closed'");
-
-						const earlier =
-							before === undefined
-								? sql.literal("1")
-								: sql`COALESCE(asks.closed_at, asks.updated_at) < ${before}`;
-
-						const rows = yield* sql<AskRow>`
-							SELECT ${columns} FROM ask_text JOIN asks ON asks.rowid = ask_text.rowid
-							WHERE ask_text MATCH ${words} AND asks.revision <= ${REVISION}
-								AND ${inProject(project)} AND ${status} AND ${earlier}
-							ORDER BY bm25(ask_text), COALESCE(asks.closed_at, asks.updated_at) DESC
-							LIMIT ${limit}
-						`.pipe(stored);
-
-						return { records: yield* matching(rows, open), nextBefore: null };
-					}
-
-					// Without words, newest first, by when each last changed, one row past the page.
-					// Read down `asks_by_changed`, a page costs about a page of rows, whatever the
-					// space holds. Only open asks are read from the inbox's index (`state` 0) instead:
-					// they are few, and an old one may sit below any number of newer closed asks. The
-					// `+` keeps the planner off any index on `status` for closed asks, which it would
-					// sort every one of.
+					// Only open asks are read from the inbox's index (`state` 0): they are few, and an old
+					// one may sit below any number of newer closed asks. The `+` keeps the planner off any
+					// index on `status` for closed asks, which it would sort every one of.
 					const wanted =
 						open === undefined
 							? sql.literal("1")
 							: sql.literal(open ? "state = 0" : "+status = 'closed'");
 
-					const rows = yield* sql<AskRow>`
-						SELECT ${columns} FROM asks
-						WHERE revision <= ${REVISION} AND ${inProject(project)} AND ${wanted}
-							AND ${before === undefined ? sql.literal("1") : sql`COALESCE(closed_at, updated_at) < ${before}`}
-						ORDER BY COALESCE(closed_at, updated_at) DESC LIMIT ${limit + 1}
-					`.pipe(stored);
-
-					const page = rows.slice(0, limit);
-					const last = page.at(-1);
-
-					return {
-						records: yield* matching(page, open),
-						// Counted before any is left out, as a closed page's is.
-						nextBefore: rows.length > limit && last !== undefined ? changedAt(last) : null,
-					};
-				}),
-
-				index: Effect.fnUntraced(function* (id) {
-					const record = yield* first(askById(id));
-
-					if (Option.isNone(record)) {
-						return;
-					}
-
-					yield* writeIndex(record.value, yield* thread(id));
-				}),
-
-				indexEvery: Effect.gen(function* () {
-					let after = 0;
-
-					for (;;) {
-						const rows = yield* sql<AskRow & { readonly position: number }>`
-							SELECT rowid AS position, ${columns} FROM asks
-							WHERE rowid > ${after} AND revision <= ${REVISION}
-							ORDER BY rowid LIMIT ${INDEX_PAGE}
+					/**
+					 * Up to `take` asks that last changed before `until`, newest first, read down
+					 * `asks_by_changed`, so a page costs about a page of rows, whatever the space holds.
+					 */
+					const newest = (until: string | undefined, take: number) =>
+						sql<AskRow>`
+							SELECT ${columns} FROM asks
+							WHERE revision <= ${REVISION} AND ${inProject(project)} AND ${wanted}
+								AND ${until === undefined ? sql.literal("1") : sql`COALESCE(closed_at, updated_at) < ${until}`}
+							ORDER BY COALESCE(closed_at, updated_at) DESC LIMIT ${take}
 						`.pipe(stored);
 
+					const terms = searchTerms(query ?? "");
+
+					if (terms === undefined) {
+						// Without words, one row past the page, to tell whether another follows.
+						const rows = yield* newest(before, limit + 1);
+						const page = rows.slice(0, limit);
+						const last = page.at(-1);
+
+						return {
+							records: yield* matching(page, open),
+							// Counted before any is left out, as a closed page's is.
+							nextBefore: rows.length > limit && last !== undefined ? changedAt(last) : null,
+						};
+					}
+
+					const found: Array<AskRecord> = [];
+					let until = before;
+					let scanned = 0;
+
+					while (scanned < SEARCH_READS_AT_MOST) {
+						const take = Math.min(SEARCH_PAGE, SEARCH_READS_AT_MOST - scanned);
+						const rows = yield* newest(until, take);
 						const last = rows.at(-1);
 
 						if (last === undefined) {
-							return;
+							return { records: found, nextBefore: null };
 						}
 
-						after = last.position;
-						const records = yield* readable(rows);
+						scanned += rows.length;
+						until = changedAt(last);
+						const records = yield* matching(rows, open);
 						const ofEach = yield* threads(records.map((record) => record.id));
 
 						for (const record of records) {
 							const entries = ofEach.get(record.id);
 
-							if (entries !== undefined) {
-								yield* writeIndex(record, entries);
+							if (
+								entries !== undefined &&
+								findsAny(terms, { ...record, thread: entries.map((row) => row.entry) })
+							) {
+								found.push(record);
+							}
+
+							if (found.length === limit) {
+								return { records: found, nextBefore: changedAt(record) };
 							}
 						}
+
+						if (rows.length < take) {
+							return { records: found, nextBefore: null };
+						}
 					}
+
+					// As far as a search reads: the next page carries on from the oldest it read.
+					return { records: found, nextBefore: until ?? null };
 				}),
 
 				cancelTask: (askId, afterSeq, at) =>

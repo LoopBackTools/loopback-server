@@ -26,6 +26,7 @@ import {
 	closeAsk,
 	createUpload,
 	followTask,
+	heldTask,
 	pausedNow,
 	permissionDenied,
 	readAsk,
@@ -37,6 +38,7 @@ import {
 	terminalAnswered,
 	updateAsk,
 } from "./agent.ts";
+import { POLL_INTERVALS } from "./domain/polling.ts";
 import type { CoreBindings } from "./env.ts";
 import { Files } from "./files.ts";
 import {
@@ -469,8 +471,16 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		return this.#run("readAsk", caller.space, readAsk(caller, input, wait));
 	}
 
-	followTask(caller: Caller, taskId: string, pollMs?: PollIntervals) {
-		return this.#run("followTask", caller.space, followTask(caller, taskId, pollMs));
+	followTask(caller: Caller, taskId: string, pollMs?: PollIntervals, wait?: Wait) {
+		return this.#run(
+			"followTask",
+			caller.space,
+			wait === undefined
+				? followTask(caller, taskId, pollMs)
+				: heldTask(caller, taskId, pollMs ?? POLL_INTERVALS, wait, (after) => {
+						this.ctx.waitUntil(after);
+					}),
+		);
 	}
 
 	cancelTask(caller: Caller, taskId: string, pollMs?: PollIntervals) {

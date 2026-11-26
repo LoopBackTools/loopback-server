@@ -10,21 +10,27 @@ import type {
 
 /**
  * Search, one reading for every part of a deployment: the words an ask is found by, which the store
- * indexes and a front end marks a search's hits in, and where a search's words part. The store keeps
- * one row per ask in a contentless FTS5 table, holding exactly these words. See docs/agent-tools.md,
- * "Recall".
+ * matches a search against and a front end marks a search's hits in, where a search's words part,
+ * and how each is folded before two are compared. See docs/agent-tools.md, "Recall".
  */
 
 /** Anything that isn't a letter, a number or a mark that combines with one: where words part. */
 const BETWEEN_WORDS = /[^\p{L}\p{N}\p{M}]+/u;
 
 /**
- * A text's words, split where the index's `unicode61` tokenizer splits what it holds, at anything
- * that isn't a letter, a number or a mark that combines with one: so `orange,overall`,
- * `NEAR(orange)` and `plan.ts:42` hold each word as the index holds it, and never a phrase.
+ * A text's words, split at anything that isn't a letter, a number or a mark that combines with one:
+ * so `orange,overall`, `NEAR(orange)` and `plan.ts:42` hold each word apart, and never a phrase.
  */
 export const splitWords = (text: string): Array<string> =>
 	text.split(BETWEEN_WORDS).filter((word) => word !== "");
+
+/**
+ * A word as search compares it: in lower case, with the marks that combine with its letters dropped,
+ * so an accent written as one character or as a mark after its letter, and either written or left
+ * off, is the same word. Never stemmed: a search finds a word as written.
+ */
+export const foldWord = (word: string): string =>
+	word.normalize("NFKD").replaceAll(/\p{M}/gu, "").toLowerCase();
 
 /**
  * An ask as search reads it: what it shows, by its kind, and its thread. One of a kind this reader

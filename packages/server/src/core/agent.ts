@@ -13,7 +13,7 @@ import type {
 	UpdateAskInput,
 	UpdateInput,
 } from "@loopbacktools/contract";
-import { Clock, Data, Effect, Option } from "effect";
+import { Clock, Data, Effect, Exit, Option, Scope } from "effect";
 import { EVENTS } from "../log/events.ts";
 import { MAX_ASK_BYTES, sha256 } from "./domain/ask.ts";
 import { bytesOf } from "./domain/batches.ts";
@@ -734,6 +734,8 @@ export const askQuestion = Effect.fn("Agent.askQuestion")(
 					kind: "question",
 					input,
 					...raisedBy(caller, client, mode),
+					// A call given no wait is answered with a task, which waits from its first check.
+					asTask: wait === undefined,
 				}),
 			wait,
 		),
@@ -755,6 +757,8 @@ export const requestReview = Effect.fn("Agent.requestReview")(
 					kind: "review",
 					input,
 					...raisedBy(caller, client, mode),
+					// A call given no wait is answered with a task, which waits from its first check.
+					asTask: wait === undefined,
 				}),
 			wait,
 		),
@@ -776,6 +780,8 @@ export const requestAction = Effect.fn("Agent.requestAction")(
 					kind: "action",
 					input,
 					...raisedBy(caller, client, mode),
+					// A call given no wait is answered with a task, which waits from its first check.
+					asTask: wait === undefined,
 				}),
 			wait,
 		),
@@ -933,17 +939,14 @@ export const searchAsks = Effect.fn("Agent.searchAsks")(
 
 		const { query, project, open, limit } = input;
 
-		const { items } = yield* space.search({
-			query,
-			project,
-			open,
-			limit: limit ?? SEARCH_LIMIT,
-		});
+		const wanted = limit ?? SEARCH_LIMIT;
+		const { items, nextBefore } = yield* space.search({ query, project, open, limit: wanted });
 
 		const found: Found = {
 			outcome: "found",
 			asks: items,
-			message: renderSearch(items, yield* today),
+			// A page short of its limit that carries on stopped as far as a search reads.
+			message: renderSearch(items, yield* today, items.length < wanted && nextBefore !== undefined),
 		};
 
 		return found;
@@ -1110,6 +1113,101 @@ export const followTask = Effect.fn("Agent.followTask")(
 	(caller: Caller, taskId: string, pollMs: PollIntervals = POLL_INTERVALS) =>
 		task(caller, taskId, pollMs, (space, askId, turn) => space.followTask(askId, turn, pollMs)),
 );
+
+/** How soon a held check that heard news asks to be made again, for a fresh check to take it. */
+const NEWS_POLL_MS = 250;
+
+/** How soon a held check that heard nothing asks to be made again, its socket still open. */
+const AGAIN_POLL_MS = 1000;
+
+/**
+ * How long a quiet held check's socket stays open after it answers, for the next check's to open over
+ * it: the next comes about a second on, and a Worker runs what it hands `waitUntil` for at most 30 s
+ * after its answer.
+ */
+export const OVERLAP_MS = 25_000;
+
+/**
+ * One check of a task, held on a wait socket to the caller's store while the task works, for as long
+ * as `wait` allows (see `CoreRpc.followTask`). It looks first, as an older edge's check does but
+ * taking no lease, as its socket shows its agent waiting: one that completes, is cancelled, or works
+ * on while the store is paused, answers at once. Then it waits on the socket, asking `wait.progress`
+ * each lap whether its caller is still there. News ends it at once, answered `working` with a short
+ * poll, so a fresh check takes the reply and no reply is marked received on a dead connection. A
+ * caller that has gone ends it at once, its socket closed, so the store hears the agent left. One that
+ * held to its end keeps its socket open past its answer, `OVERLAP_MS` or until the next frame, by
+ * `keep`, which the Worker runs after it answers.
+ */
+export const heldTask = Effect.fn("Agent.heldTask")(function* (
+	caller: Caller,
+	taskId: string,
+	pollMs: PollIntervals,
+	wait: Wait,
+	keep: (after: Promise<void>) => void,
+) {
+	const first = yield* task(caller, taskId, pollMs, (space, askId, turn) =>
+		space.followTask(askId, turn, pollMs, true),
+	);
+
+	const found = taskOf(taskId);
+
+	// A paused store's task works on, saying why, and isn't held.
+	if (
+		first === null ||
+		first.status !== "working" ||
+		first.message !== WAITING_FOR_THE_PERSON ||
+		Option.isNone(found)
+	) {
+		return first;
+	}
+
+	const scope = yield* Scope.make();
+	const close = Scope.close(scope, Exit.void);
+
+	const opened = yield* (yield* Spaces)
+		.wait(caller.space, caller.actor.id, found.value.askId, found.value.turn)
+		.pipe(Effect.provideService(Scope.Scope, scope), Effect.option);
+
+	if (Option.isNone(opened)) {
+		yield* close;
+
+		return first;
+	}
+
+	const waiter = opened.value;
+	const until = Date.now() + wait.budgetMs;
+	let step = 0;
+
+	/** Whether the caller is still there: its edge's `progress` rejects once it has gone. */
+	const stillThere = Effect.suspend(() => {
+		const lap = step;
+		step += 1;
+
+		return Effect.map(Effect.exit(Effect.tryPromise(() => wait.progress(lap))), Exit.isSuccess);
+	});
+
+	for (let left = wait.budgetMs; left > 0; left = until - Date.now()) {
+		const said = yield* Effect.timeoutOption(waiter.next, Math.min(wait.keepAliveMs, left));
+
+		if (Option.isSome(said)) {
+			yield* close;
+
+			return { ...first, pollIntervalMs: NEWS_POLL_MS };
+		}
+
+		if (!(yield* stillThere)) {
+			yield* close;
+
+			return first;
+		}
+
+		yield* waiter.ping;
+	}
+
+	keep(Effect.runPromise(Effect.andThen(Effect.timeoutOption(waiter.next, OVERLAP_MS), close)));
+
+	return { ...first, pollIntervalMs: AGAIN_POLL_MS };
+});
 
 export const cancelTask = Effect.fn("Agent.cancelTask")(
 	(caller: Caller, taskId: string, pollMs: PollIntervals = POLL_INTERVALS) =>

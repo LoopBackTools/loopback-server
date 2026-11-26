@@ -51,7 +51,6 @@ import { boundedSnapshot } from "../domain/pages.ts";
 import type { Pause, PauseWord } from "../domain/pause.ts";
 import type { Paged } from "../domain/pages.ts";
 import { marksFor, permissionsFor, Reader, StoreOwner } from "../domain/reader.ts";
-import type { AlarmJob } from "./alarm.ts";
 import {
 	announce,
 	askClock,
@@ -63,6 +62,7 @@ import {
 	dueHooks,
 	findAsk,
 	followed,
+	leased,
 	goneDue,
 	keepNew,
 	markedFor,
@@ -75,14 +75,12 @@ import {
 } from "./asks.ts";
 import { outboxDue, recordChanges } from "./events.ts";
 import { PeopleStore } from "./groups-store.ts";
-import type { RelayStore } from "./outbox-store.ts";
 import { tellOwn, tellShared } from "./paused-feed.ts";
 import { movable, PauseStore, PauseWords } from "./pauses.ts";
 import { relayChange, relayDue } from "./relay.ts";
 import { Host, Waiting } from "./services.ts";
 import { SharedStore } from "./shared-store.ts";
 import { transaction } from "./storage.ts";
-import type { Transactions } from "./storage.ts";
 import { AskStore, MarkStore, TicketStore, UploadStore } from "./store.ts";
 import type { SearchRequest } from "./store.ts";
 
@@ -119,7 +117,8 @@ export type OpenRequest = (
 	readonly mode?: OpenMode;
 	/**
 	 * Whether the call follows the reply as a task, as one given no wait does. Only such a call takes
-	 * an update's reading, so only it rejoins an update read since whose reading no call has taken.
+	 * an update's reading, so only it rejoins an update read since whose reading no call has taken. An
+	 * ask it opens shows no agent waiting until the task's first check opens its socket.
 	 */
 	readonly asTask?: boolean;
 };
@@ -160,13 +159,6 @@ const secret = () =>
 		.replaceAll("+", "-")
 		.replaceAll("/", "_")
 		.replace(/=+$/, "");
-
-/**
- * How far ahead of a follow's lease its end is written to storage: a poll that falls inside it
- * writes nothing. A restarted store, which has no lease, goes by the stored end, so it shows an
- * agent following for up to this long after the agent has gone.
- */
-export const FOLLOW_STORED_AHEAD_MS = 60_000;
 
 /**
  * The asks in their wire shape, leaving out any whose thread can't be read, as the call's reader
@@ -223,57 +215,48 @@ const announceFollowing = (askId: string) =>
 	);
 
 /**
- * A poll on the ask's background task: it shows as followed until its next poll is due, with room
- * for that poll to be late. That lease is kept in memory. Its end is written to storage only when
- * the stored one would fall short of the lease, and then `FOLLOW_STORED_AHEAD_MS` past it, so
- * polling writes about once a minute however often it comes. The store is set to wake at the stored
- * end. Inboxes hear it when that starts the ask being followed.
+ * An older edge's plain poll on the ask's background task, which holds no wait socket: it shows as
+ * followed until its next poll is due, with room for that poll to be late. That lease is kept in
+ * memory alone, writing nothing and setting no alarm, so nothing tells inboxes when it runs out: they
+ * read it as it stands. Inboxes hear it when that starts the ask being followed.
  */
 const follow = Effect.fnUntraced(function* (record: AskRecord, followForMs: number) {
-	const store = yield* AskStore;
 	const waiting = yield* Waiting;
 	const at = yield* now;
-	const already = followed(waiting, record, at);
-	const lease = Date.parse(at) + followForMs;
-	waiting.leases.take(record.id, lease);
-	const stored = record.followedUntil === null ? 0 : Date.parse(record.followedUntil);
+	const already = waiting.waiters(record.id) > 0 || followed(waiting, record, at);
+	waiting.leases.take(record.id, Date.parse(at) + followForMs);
 
-	if (stored < lease) {
-		yield* store.followUntil(record.id, new Date(lease + FOLLOW_STORED_AHEAD_MS).toISOString());
-		yield* dueFollows;
-	}
-
-	if (!already && waiting.waiters(record.id) === 0) {
+	if (!already) {
 		yield* announceFollowing(record.id);
 	}
 });
 
-/** When the follows job must next run: the store's next stored end, in ms since the epoch, or none. */
-const nextFollowDue = Effect.map(
-	Effect.flatMap(AskStore, (store) => store.nextFollowEnd),
-	(next) => (Option.isSome(next) ? Date.parse(next.value) : null),
-);
-
-/** Sets the follows job's time to the store's next stored end, or none. */
-const dueFollows = Effect.gen(function* () {
-	yield* (yield* Host).due("follows", yield* nextFollowDue);
+/**
+ * No agent waits on the ask any more, its wait sockets closed and no lease held: on the person's
+ * move, its agent left it with no reply, which is written down once (`touchAbandoned`), so a store
+ * started since shows no agent waiting on it (`followed`). Not while the store is paused, which ended
+ * every wait itself, for its agents to come back once it carries on.
+ */
+const noteAbandoned = Effect.fnUntraced(function* (record: AskRecord, at: string) {
+	if (record.status === "awaiting_human" && (yield* (yield* PauseStore).current) === null) {
+		yield* (yield* AskStore).touchAbandoned(record.id, at);
+	}
 });
 
 /**
  * An agent's following of the ask is over, whether it cancelled the task or took its reply: the
- * lease goes, and so does the stored end, and the store is set to wake for what is left. Inboxes
- * hear it when the ask was followed. On an ask on its agent's move, as one the agent's task just
- * took a question back on, the agent was there until now, and that is written down (`noteLeaving`).
+ * lease goes. One that cancelled it on the person's move with no wait left open left it
+ * (`noteAbandoned`). Inboxes hear it when the ask was followed. On an ask on its agent's move, as
+ * one the agent's task just took a question back on, the agent was there until now, and that is
+ * written down (`noteLeaving`).
  */
 const stopFollowing = Effect.fnUntraced(function* (record: AskRecord, at: string) {
-	const store = yield* AskStore;
 	const waiting = yield* Waiting;
-	const was = followed(waiting, record, at);
+	const was = waiting.waiters(record.id) > 0 || followed(waiting, record, at);
 	waiting.leases.end(record.id);
 
-	if (record.followedUntil !== null) {
-		yield* store.followUntil(record.id, null);
-		yield* dueFollows;
+	if (waiting.waiters(record.id) === 0) {
+		yield* noteAbandoned(record, at);
 	}
 
 	if (awaitsItsAgent(record)) {
@@ -284,49 +267,6 @@ const stopFollowing = Effect.fnUntraced(function* (record: AskRecord, at: string
 		yield* announceFollowing(record.id);
 	}
 });
-
-/**
- * The follows job: ends every following that ran out, tells inboxes about each, and answers when
- * the next one runs out. It never ends a following the store holds a live lease for, since `follow`
- * writes a stored end past every lease it takes, so by the time a stored end has come, the lease
- * behind it has run out. On an ask on its agent's move, the agent was there until the lease ran
- * out, or, for a store started since, which holds no lease, until the stored end came, and that is
- * written down (`noteLeaving`). It says its time without running (`next`), as every job of a
- * person's store does, so an alarm none of them needs, as the gone job's for an ask its agent then
- * answered, is deleted rather than kept for a job whose time the alarm can't know. It runs as the
- * store's own person, who sees every ask the store holds.
- */
-export const followsJob: AlarmJob<
-	| AskStore
-	| MarkStore
-	| RelayStore
-	| PauseStore
-	| Host
-	| Waiting
-	| Transactions
-	| Reader
-	| StoreOwner
-> = {
-	name: "follows",
-	run: Effect.gen(function* () {
-		const store = yield* AskStore;
-		const waiting = yield* Waiting;
-		const at = yield* now;
-
-		for (const askId of yield* store.endFollows(at)) {
-			const lease = waiting.leases.until(askId);
-			waiting.leases.end(askId);
-			yield* noteLeaving(askId, lease === undefined ? at : new Date(lease).toISOString());
-
-			if (waiting.waiters(askId) === 0) {
-				yield* announceFollowing(askId);
-			}
-		}
-
-		return yield* nextFollowDue;
-	}),
-	next: nextFollowDue,
-};
 
 /**
  * Opens an ask, or rejoins the one a retried call opened, or that its twin, made at the same
@@ -397,7 +337,10 @@ export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 			updatedAt: at,
 			closedAt: null,
 			lastWaitedAt: at,
-			followedUntil: null,
+			// No agent is seen waiting on it yet but a blocking call's, which waits as it opens it: a
+			// task's agent waits from the socket its first check opens (`startWaiting`), and no call
+			// waits on an update no task follows.
+			leftAt: request.asTask === true || request.kind === "update" ? at : null,
 			hook: null,
 			hookRequest: null,
 		}) as const;
@@ -490,21 +433,31 @@ export const startWaiting = Effect.fn("Space.startWaiting")(function* (
 	const waiting = yield* Waiting;
 	const record = yield* findAsk(askId);
 	const at = yield* now;
+
+	// A pause that began before the wait opened ends it as it opens, as one that begins under it does.
+	// Read first, so a wait that can't start writes nothing.
+	const ready =
+		(yield* (yield* PauseStore).current) !== null || (yield* takeReply(askId, afterSeq)) !== null;
+
 	yield* noteWaiting(record, at);
+
+	// An agent seen waiting on an ask none was, a task's first check or one back after it left, is
+	// written down at once, so a store started since shows it waiting (`followed`).
+	if (record.leftAt !== null && !followed(waiting, record, at)) {
+		yield* (yield* AskStore).touchBack(askId);
+	}
 
 	if (waiting.waiters(askId) === 1 && !followed(waiting, record, at)) {
 		yield* announceFollowing(askId);
 	}
 
-	// A pause that began before the wait opened ends it as it opens, as one that begins under it does.
-	return (
-		(yield* (yield* PauseStore).current) !== null || (yield* takeReply(askId, afterSeq)) !== null
-	);
+	return ready;
 });
 
 /**
- * An agent's wait socket has closed. When none is left and no task follows the ask, inboxes hear at
- * once that no agent is waiting. An ask erased meanwhile has no one left to tell.
+ * An agent's wait socket has closed. When none is left and no older edge's poll holds a lease on it,
+ * no agent waits on it: one on the person's move was left with no reply (`noteAbandoned`), and
+ * inboxes hear at once that no agent is waiting. An ask erased meanwhile has no one left to tell.
  */
 export const stopWaiting = Effect.fn("Space.stopWaiting")(
 	function* (askId: string) {
@@ -513,7 +466,8 @@ export const stopWaiting = Effect.fn("Space.stopWaiting")(
 		const at = yield* now;
 		yield* noteWaiting(record, at);
 
-		if (waiting.waiters(askId) === 0 && !followed(waiting, record, at)) {
+		if (waiting.waiters(askId) === 0 && !leased(waiting, askId, at)) {
+			yield* noteAbandoned(record, at);
 			yield* announceFollowing(askId);
 		}
 	},
@@ -688,6 +642,7 @@ export const followTask = Effect.fn("Space.followTask")(function* (
 	askId: string,
 	afterSeq: number,
 	intervals: PollIntervals = POLL_INTERVALS,
+	held = false,
 ) {
 	const store = yield* AskStore;
 	const { record, startedAt, answer } = yield* locateTask(askId, afterSeq);
@@ -721,7 +676,13 @@ export const followTask = Effect.fn("Space.followTask")(function* (
 	}
 
 	const at = yield* now;
-	yield* follow(record, pollEvery(startedAt, Date.parse(at), intervals) + FOLLOW_SLACK_MS);
+
+	// A held check's agent waits on the socket it opens next, which counts it; one the store won't
+	// hold while it is paused is followed as an older edge's plain poll is.
+	if (!held || pause !== null) {
+		yield* follow(record, pollEvery(startedAt, Date.parse(at), intervals) + FOLLOW_SLACK_MS);
+	}
+
 	yield* noteWaiting(record, at);
 
 	const state: TaskState = {
@@ -877,12 +838,10 @@ export const cancelTask = Effect.fn("Space.cancelTask")(function* (
 });
 
 /**
- * Records a person's reply, wakes the agent waiting for it, and tells every inbox. A reply that
- * closes the ask writes its row of the search index, with every turn of its thread: an open ask's
- * turns are found from its close on. A reply to a shared ask queues its relay in the same
- * transaction, which sets the alarm that sends it. So are its changes for the host's ask-events
- * port: `asked_back` for a question back, `replied` for any other reply, then `closed` when it
- * closes the ask, each made by `by`. A reply that leaves an ask with no hook on its agent's move
+ * Records a person's reply, wakes the agent waiting for it, and tells every inbox. A reply to a
+ * shared ask queues its relay in the same transaction, which sets the alarm that sends it. So are
+ * its changes for the host's ask-events port: `asked_back` for a question back, `replied` for any
+ * other reply, then `closed` when it closes the ask, each made by `by`. A reply that leaves an ask with no hook on its agent's move
  * sets the alarm for when it comes due in the same transaction (`Host.arm`, `goneDue`), for the
  * gone job, which closes it then if its agent has gone, so a store reset as the reply commits still
  * does; and once committed, the gone job is set to run when the next such ask comes due, as it is
@@ -919,10 +878,6 @@ export const reply = Effect.fn("Space.reply")(function* (askId: string, answer: 
 			const next = statusAfter(answer);
 			const entry: HumanEntry = { author: "human", reply: answer, by, at };
 			yield* store.move(askId, [entry], next, at, false);
-
-			if (next === "closed") {
-				yield* store.index(askId);
-			}
 
 			const change = { at, askId: found.id, actor: by } as const;
 			yield* recordChanges([

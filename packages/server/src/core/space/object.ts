@@ -193,8 +193,6 @@ export interface StoreKind<R> {
 	readonly ref: string;
 	/** The person whose store it is, once it knows; never, for the workspace's store. */
 	readonly owner: () => string | undefined;
-	/** Whether it keeps a search index of its asks, and runs that index's backfill (`migrations`). */
-	readonly searched: boolean;
 	/**
 	 * A page of one of its lists for the call's reader: what its `page` operation serves, and what an
 	 * inbox socket's first frame is made from. A person's store's own asks; the workspace's, those
@@ -404,7 +402,7 @@ export abstract class Store<R = never> extends DurableObject {
 			IdentityStore.layer,
 			Transactions.layer,
 			this.#kind.layer,
-			migrations(this.#kind.searched),
+			migrations,
 		).pipe(Layer.provide(sql), Layer.merge(host), Layer.merge(loggerLayer(CORE)), Layer.orDie);
 
 		const clock = this.clock();
@@ -863,7 +861,6 @@ export class Space extends Store<
 			),
 			ref: ctx.id.toString(),
 			owner: () => undefined,
-			searched: false,
 			page: sharedPage,
 			paused: pausedShared,
 		});

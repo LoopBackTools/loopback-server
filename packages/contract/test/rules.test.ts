@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { openApiDocument } from "../src/generated/document.gen.ts";
-import { indexedText } from "../../server/src/core/domain/search.ts";
+import { findsAny, searchTerms } from "../../server/src/core/domain/search.ts";
 import {
 	agentWords,
 	ALLOW,
@@ -15,6 +15,7 @@ import {
 	contentAt,
 	DENY,
 	EDGE_ROUTES,
+	foldWord,
 	INBOX_ROUTES,
 	inboxPath,
 	plainLines,
@@ -48,9 +49,16 @@ const asks = examples.Ask.map((ask) => Schema.decodeUnknownSync(Ask)(ask));
 const AT = "2026-11-22T09:00:00.000Z";
 
 describe("search's words", () => {
-	it("are exactly what the core's store indexes, for an ask of every kind", () => {
+	it("are what the core's search finds an ask by, each one alone, for an ask of every kind", () => {
 		for (const ask of asks) {
-			expect(indexedText(ask).split("\n"), ask.id).toEqual(searchLines(searchWords(ask)));
+			const words = searchLines(searchWords(ask)).flatMap(splitWords);
+			expect(words, ask.id).not.toHaveLength(0);
+
+			for (const word of words) {
+				expect(findsAny(searchTerms(word) ?? new Set(), ask), `${ask.id}: ${word}`).toBe(true);
+			}
+
+			expect(findsAny(new Set(["xylophonist"]), ask), ask.id).toBe(false);
 		}
 
 		expect(new Set(asks.map((ask) => ask.kind))).toEqual(
@@ -135,7 +143,7 @@ describe("search's words", () => {
 		expect(plainLines(markdown).join(" ")).toBe(plainText(markdown));
 	});
 
-	it("split where the index's tokenizer splits, punctuation and FTS5's syntax included", () => {
+	it("split at anything that isn't a letter, a number or a combining mark, punctuation and query syntax included", () => {
 		expect(splitWords("NEAR(orange) plan.ts:42 orange,overall")).toEqual([
 			"NEAR",
 			"orange",
@@ -146,6 +154,14 @@ describe("search's words", () => {
 			"overall",
 		]);
 		expect(splitWords("  (neon)  ")).toEqual(["neon"]);
+	});
+
+	it("fold to lower case with their accents dropped, however an accent is written", () => {
+		expect(foldWord("Caf\u00e9")).toBe("cafe");
+		expect(foldWord("cafe\u0301")).toBe("cafe");
+		expect(foldWord("CAF\u00c9")).toBe("cafe");
+		expect(foldWord("\u674e")).toBe("\u674e");
+		expect(foldWord("Retries")).toBe("retries");
 	});
 });
 

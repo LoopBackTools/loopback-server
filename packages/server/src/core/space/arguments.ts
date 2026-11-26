@@ -115,7 +115,12 @@ const taking = {
 	markDelivered: Schema.Tuple([Id, Count, Schema.optional(Id)]),
 	cancelCall: Schema.Tuple([Id]),
 	// A call that names no poll intervals follows the task at the store's own (`POLL_INTERVALS`).
-	followTask: Schema.Tuple([Id, Count, Schema.optional(Schema.Tuple([Count, Count, Count]))]),
+	followTask: Schema.Tuple([
+		Id,
+		Count,
+		Schema.optional(Schema.Tuple([Count, Count, Count])),
+		Schema.optional(Schema.Boolean),
+	]),
 	cancelTask: Schema.Tuple([Id, Count]),
 	reply: Schema.Tuple([Id, Reply, Actor]),
 	// A read that names no reader, as an agent's or another store's is, reads as no one in

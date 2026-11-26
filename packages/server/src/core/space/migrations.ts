@@ -1,20 +1,14 @@
 import { SqliteMigrator } from "@effect/sql-sqlite-do";
 import { Effect, Layer } from "effect";
 import { SqlClient, Migrator } from "effect/sql";
-import { FOLLOW_SLACK_MS, POLL_INTERVALS } from "../domain/polling.ts";
-import { NOTE_WAITING_EVERY_MS } from "./asks.ts";
-import { FOLLOW_STORED_AHEAD_MS } from "./operations.ts";
-import { AskStore } from "./store.ts";
 
 /**
  * How long after what was written of it (`last_waited_at`) an agent may have been on an ask, by code
- * before `0024_awaiting_agent`: a wait was written at most every ten minutes
- * (`NOTE_WAITING_EVERY_MS`), and a task's following outlasted its last poll by up to its longest
- * interval, its slack and the minute its stored end runs ahead. In seconds.
+ * before `0024_awaiting_agent`, in seconds: a wait was written at most every ten minutes, and a
+ * task's following outlasted its last poll by up to its longest interval (30 s), its slack (10 s) and
+ * the minute its stored end ran ahead. Fixed as that code had it, since the migration has shipped.
  */
-const UNWRITTEN_SECONDS =
-	(NOTE_WAITING_EVERY_MS + Math.max(...POLL_INTERVALS) + FOLLOW_SLACK_MS + FOLLOW_STORED_AHEAD_MS) /
-	1000;
+const UNWRITTEN_SECONDS = 700;
 
 /**
  * Gives every review kept without content a note saying so. A space still on older code, reached
@@ -469,34 +463,53 @@ const schema = SqliteMigrator.layer({
 				) WITHOUT ROWID
 			`;
 		}),
+		"0026_left_at": Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+
+			// Since when no agent has been seen waiting on an ask (`AskStore.touchAbandoned`, `touchBack`).
+			// Whether an agent waits is read from the wait sockets open on an ask, which a restart drops,
+			// so a store started since reads one as still waiting on an ask on the person's move one was
+			// seen waiting on, this clear, and waited on in the last ten minutes (`followed`). Code before
+			// this neither reads nor writes it. As it is added, an ask on the person's move that no task's
+			// following of was stored ahead (`followed_until`, which code before this wrote) is marked so:
+			// no agent is known to wait on it, and a wait socket open on it still counts. Safe to run again:
+			// the column is added, and marked, once.
+			const held = yield* sql<{ readonly name: string }>`
+				SELECT name FROM pragma_table_info('asks') WHERE name = 'left_at'
+			`;
+
+			if (held.length === 0) {
+				yield* sql`ALTER TABLE asks ADD COLUMN left_at TEXT`;
+				yield* sql`
+					UPDATE asks SET left_at = COALESCE(last_waited_at, created_at)
+					WHERE status = 'awaiting_human'
+						AND (
+							followed_until IS NULL
+							OR followed_until <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+						)
+				`;
+			}
+		}),
 	}),
 });
 
 /**
- * What a migration owes and leaves to code as it is now, run once the schema is whole: rows written
- * by reading every ask through the store, as this code reads it. A migration that ran it itself would
- * read through a store that may select columns a later migration adds, which a space opened before
- * them hasn't got yet. Each is owed in `owed_backfills`, run once, and struck off; one owed again,
- * by its migration run anew, runs again, and writes the same rows.
- *
- * - `ask_text`: every ask's row of the search index (`0015_ask_text`).
+ * What a store owes code before this, written as it starts, once its schema is whole: search's
+ * backfill (`ask_text`). Search writes nothing from this code on, and reads no index; code before
+ * this searches `ask_text` and runs each backfill it owes as it starts, striking it off. So a store
+ * rolled back onto that code is indexed whole, and owed again at this code's next start, so a second
+ * rollback finds what this code kept since. Nothing is written while it is owed. The table goes a
+ * release later.
  */
-const backfills = Layer.effectDiscard(
+const owed = Layer.effectDiscard(
 	Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient;
-		const owed = yield* sql<{ readonly name: string }>`SELECT name FROM owed_backfills`;
-
-		if (owed.some((backfill) => backfill.name === "ask_text")) {
-			yield* (yield* AskStore).indexEvery;
-			yield* sql`DELETE FROM owed_backfills WHERE name = 'ask_text'`;
-		}
+		yield* sql`INSERT OR IGNORE INTO owed_backfills (name) VALUES ('ask_text')`;
 	}),
-).pipe(Layer.provide(AskStore.layer));
+);
 
 /**
- * A store's schema, applied in order, then what its migrations owe, written as this code reads, in a
- * store that keeps a search index (`searched`). The workspace's store keeps none, as nothing searches
- * it, so it runs no backfill: what its migrations owe stays owed.
+ * A store's schema, applied in order when its object starts, then what it owes code before this
+ * (`owed`): both kinds of store run the whole of it.
  */
-export const migrations = (searched: boolean) =>
-	searched ? backfills.pipe(Layer.provide(schema)) : schema;
+export const migrations = owed.pipe(Layer.provide(schema));

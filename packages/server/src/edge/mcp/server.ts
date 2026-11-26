@@ -25,7 +25,7 @@ import type { Access, Refusal } from "../ports.ts";
 import { HIDDEN, HIDDEN_OPERATIONS, isHookOperation, versionRefused } from "../plugin.ts";
 import { RETRY_AFTER_SECONDS } from "../problems.ts";
 import { incident, logUnhandled, logUnsaid, notConfigured, retryLater } from "../run.ts";
-import { waitOn } from "../wait.ts";
+import { checkOn, waitOn } from "../wait.ts";
 import type { Departure } from "../wait.ts";
 import { VERSION } from "../../log/generated/version.gen.ts";
 import { callName, servingSessions, sessionOf } from "./cancel.ts";
@@ -490,7 +490,12 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 	const principal = JSON.stringify([call.access.workspace, call.access.space]);
 
 	const tasks = new TasksExtension(
-		taskStoreFor({ caller: call.caller, core, failed: failedFor(call.requestId) }),
+		taskStoreFor({
+			caller: call.caller,
+			core,
+			failed: failedFor(call.requestId),
+			check: () => checkOn({ signal: call.signal, budgets, expiresAt: call.expiresAt }),
+		}),
 		// The core keeps a task as long as its ask, which is until the space is erased.
 		{ principal: () => principal, defaultTtlMs: null },
 	);

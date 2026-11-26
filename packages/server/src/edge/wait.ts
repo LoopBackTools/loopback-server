@@ -1,6 +1,6 @@
 import { DEPARTURES } from "../rpc.ts";
 import type { Departed, Wait } from "../rpc.ts";
-import { waitFor } from "./budgets.ts";
+import { holdFor, waitFor } from "./budgets.ts";
 import type { EdgeCall } from "./call.ts";
 
 /** A way the edge hears that its caller has gone: a signal, and what its aborting means. */
@@ -71,3 +71,14 @@ export const waitOn = (
 
 	return named === undefined ? wait : { ...wait, call: named };
 };
+
+/**
+ * The wait the edge hands the core for one check of a task (`tasks/get`), which the core holds while
+ * the task works: for the plan's hold, cut short before the caller's credential runs out
+ * (`holdFor`), with a `progress` that says whether the caller is still there, as a blocking call's
+ * does (`waitOn`). It tells the client nothing: a task's check sends no progress.
+ */
+export const checkOn = (call: Pick<EdgeCall, "signal" | "budgets" | "expiresAt">): Wait => ({
+	...waitOn(call),
+	budgetMs: holdFor(call.budgets, call.expiresAt),
+});

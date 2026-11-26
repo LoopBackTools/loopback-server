@@ -32,6 +32,7 @@ import type {
 	TurnAnchor,
 } from "@loopbacktools/contract";
 import { AGENT_GONE } from "./domain/ask.ts";
+import { SEARCH_READS_AT_MOST } from "./domain/search.ts";
 import type { Hook } from "./domain/ask.ts";
 
 /**
@@ -877,15 +878,21 @@ const searchLine = (ask: Ask, now: string): string => {
 	return closed ? `${line}: ${cameTo(ask)}` : line;
 };
 
+/** Where a search that read as far as it reads (`SEARCH_READS_AT_MOST`) says it stopped. */
+const STOPPED = `in the newest ${SEARCH_READS_AT_MOST.toLocaleString("en-US")}, which is as far as a search reads`;
+
 /**
  * What `search_asks` answers (docs/agent-tools.md, "Recall"): how many asks it found, then one line
- * for each, in the order found. Dates are short, and read against `now`.
+ * for each, in the order found, and, when it `stopped` as far as a search reads, that it did. Dates
+ * are short, and read against `now`.
  */
-export const renderSearch = (asks: ReadonlyArray<Ask>, now: string): string =>
+export const renderSearch = (asks: ReadonlyArray<Ask>, now: string, stopped = false): string =>
 	asks.length === 0
-		? "No asks match."
+		? stopped
+			? `No asks match ${STOPPED}.`
+			: "No asks match."
 		: [
-				`${asks.length} ${asks.length === 1 ? "ask" : "asks"}:`,
+				`${asks.length} ${asks.length === 1 ? "ask" : "asks"}${stopped ? ` ${STOPPED}` : ""}:`,
 				...asks.map((ask) => searchLine(ask, now)),
 			].join("\n");
 

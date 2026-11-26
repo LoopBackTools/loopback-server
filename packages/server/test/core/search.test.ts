@@ -11,13 +11,14 @@ import type {
 } from "@loopbacktools/contract";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { ftsQuery } from "../../src/core/domain/search.ts";
+import { findsAny, SEARCH_READS_AT_MOST, searchTerms } from "../../src/core/domain/search.ts";
 import { renderAsk, renderSearch } from "../../src/core/replies.ts";
 import type { Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { personStub } from "./stores.ts";
 import { found } from "./answered.ts";
+import { populate } from "./meter.ts";
 
 /**
  * Recall: an agent looks up what the person already decided, and picks a thread back up after its
@@ -99,32 +100,66 @@ const exec = (caller: Caller, query: string, ...bindings: Array<SqlStorageValue>
 		state.storage.sql.exec(query, ...bindings).toArray(),
 	);
 
-describe("ftsQuery", () => {
-	it("splits words where the index's tokenizer does, quotes each, and looks for any of them", () => {
-		expect(ftsQuery("  Postgres   eu-west ")).toBe('"Postgres" OR "eu" OR "west"');
-		expect(ftsQuery('say "hi"')).toBe('"say" OR "hi"');
-		expect(ftsQuery("NEAR(a b)")).toBe('"NEAR" OR "a" OR "b"');
-		expect(ftsQuery("a OR b")).toBe('"a" OR "OR" OR "b"');
-		expect(ftsQuery("orange,overall")).toBe('"orange" OR "overall"');
-		expect(ftsQuery("plan.ts:42")).toBe('"plan" OR "ts" OR "42"');
-		// Letters, numbers and the marks that combine with them, in any script.
-		expect(ftsQuery("café 李 cafe\u0301")).toBe('"café" OR "李" OR "cafe\u0301"');
+describe("searchTerms", () => {
+	it("splits words where the contract does, each folded to lower case with its accents dropped", () => {
+		expect(searchTerms("  Postgres   eu-west ")).toEqual(new Set(["postgres", "eu", "west"]));
+		expect(searchTerms('say "hi"')).toEqual(new Set(["say", "hi"]));
+		expect(searchTerms("NEAR(a b)")).toEqual(new Set(["near", "a", "b"]));
+		expect(searchTerms("orange,overall")).toEqual(new Set(["orange", "overall"]));
+		expect(searchTerms("plan.ts:42")).toEqual(new Set(["plan", "ts", "42"]));
+		// Letters, numbers and the marks that combine with them, in any script: an accent written as
+		// one character or as a mark after its letter is the same word.
+		expect(searchTerms("Café 李 café")).toEqual(new Set(["cafe", "李"]));
 	});
 
 	it("looks for nothing without words, and for what matches nothing with only punctuation", () => {
-		expect(ftsQuery(" \n\t ")).toBe("");
-		expect(ftsQuery("")).toBe("");
+		expect(searchTerms(" \n\t ")).toBeUndefined();
+		expect(searchTerms("")).toBeUndefined();
 
 		for (const query of ['"', "*", "(", "-- :: ()"]) {
-			expect(ftsQuery(query), query).toBe('""');
+			expect(searchTerms(query), query).toEqual(new Set());
 		}
 	});
 });
 
-describe("the index", () => {
-	it("is contentless and deletes, so no text is kept twice and a row is replaced in place", async () => {
+/** A question ask as search reads it, asking `text`, with its thread. */
+const questionAsk = (text: string, thread: ReadonlyArray<Entry> = []) =>
+	({
+		kind: "question",
+		prompt: { questions: [{ question: text, options: [{ label: "Yes" }, { label: "No" }] }] },
+		thread,
+	}) as const;
+
+describe("findsAny", () => {
+	it("finds an ask holding any of the words, as whole words, case and accents aside", () => {
+		const terms = searchTerms("deploys CAFÉ") ?? new Set<string>();
+		expect(findsAny(terms, questionAsk("Should the café open late?"))).toBe(true);
+		expect(findsAny(terms, questionAsk("Retry failed deploys?"))).toBe(true);
+		// Not stemmed, and never a part of a word.
+		expect(findsAny(terms, questionAsk("Retry a failed deploy?"))).toBe(false);
+		expect(findsAny(terms, questionAsk("Is the cafeteria open?"))).toBe(false);
+	});
+
+	it("finds an ask by what its thread says, and finds nothing of a kind it can't read", () => {
+		const thread: ReadonlyArray<Entry> = [
+			{
+				author: "human",
+				at: "2026-11-26T00:00:00.000Z",
+				reply: { outcome: "follow_up", question: "Would Postgres do?" },
+			},
+		];
+
+		expect(findsAny(new Set(["postgres"]), questionAsk("Which database?", thread))).toBe(true);
+		expect(findsAny(new Set(["postgres"]), { kind: "unknown" })).toBe(false);
+		expect(findsAny(new Set(), questionAsk("Which database?", thread))).toBe(false);
+	});
+});
+
+describe("search's index", () => {
+	it("is kept as it was, and left unwritten, for code before this to search after a rollback", async () => {
 		const caller = fresh();
-		await core().Snapshots_read(caller, {});
+		const id = await ask(caller, asking("Turn on billing?"));
+		await replyTo(caller, id, { outcome: "dismissed" });
 
 		const tables = await exec(
 			caller,
@@ -141,43 +176,22 @@ describe("the index", () => {
 		expect(tables[0]?.["sql"]).toBe(
 			"CREATE VIRTUAL TABLE ask_text USING fts5(text, content='', contentless_delete=1, tokenize='porter unicode61')",
 		);
+		expect(await exec(caller, "SELECT count(*) AS n FROM ask_text_docsize")).toEqual([{ n: 0 }]);
 	});
 
-	it("finds an ask's thread once it closes, and not while it is open", async () => {
+	it("is owed its backfill at every start, so code before this indexes every ask after each rollback", async () => {
 		const caller = fresh();
-
-		const id = await ask(caller, {
-			questions: [{ question: "Which database?", options: [{ label: "D1" }, { label: "SQLite" }] }],
-			project: "loopback",
-		});
-
-		await replyTo(caller, id, { outcome: "follow_up", question: "Would Postgres do?" });
-		expect(await idsFound(caller, "postgres")).toEqual([]);
-		await core().updateAsk(caller, { askId: id, message: "Postgres would, managed." });
-		await replyTo(caller, id, {
-			outcome: "answered",
-			version: 1,
-			answers: [{ question: "1", selected: [], text: "Postgres, then." }],
-		});
-		expect(await idsFound(caller, "postgres")).toEqual([id]);
-		expect(await idsFound(caller, "managed")).toEqual([id]);
+		await core().Snapshots_read(caller, {});
+		expect(await exec(caller, "SELECT name FROM owed_backfills")).toEqual([{ name: "ask_text" }]);
+		// Rolled back, code before this ran the backfill and struck it off; forward again, it is owed
+		// again, so a second rollback finds what this code kept since.
+		await exec(caller, "DELETE FROM owed_backfills WHERE name = 'ask_text'");
+		await evictDurableObject(stubOf(caller));
+		await core().Snapshots_read(caller, {});
+		expect(await exec(caller, "SELECT name FROM owed_backfills")).toEqual([{ name: "ask_text" }]);
 	});
 
-	it("keeps the words an ask shows now, and drops those a change replaced", async () => {
-		const caller = fresh();
-		const id = await ask(caller, asking("Ship the billing page?"));
-		expect(await idsFound(caller, "billing")).toEqual([id]);
-		await core().updateAsk(caller, {
-			askId: id,
-			questions: [
-				{ question: "Ship the pricing page?", options: [{ label: "Yes" }, { label: "No" }] },
-			],
-		});
-		expect(await idsFound(caller, "billing")).toEqual([]);
-		expect(await idsFound(caller, "pricing")).toEqual([id]);
-	});
-
-	it("indexes the asks a space kept before it, once, however often its migration runs", async () => {
+	it("is read by no search: a store that lost it finds what it holds", async () => {
 		const caller = fresh();
 		const id = await ask(caller, asking("Rename the inbox to Loopback?"));
 		await replyTo(caller, id, {
@@ -185,21 +199,13 @@ describe("the index", () => {
 			version: 1,
 			answers: [{ question: "1", selected: ["Yes"], text: "Keep the old URL working" }],
 		});
-		// As a space kept it before search: no row in the index, and neither the migration nor any
-		// after it run yet. The migrator runs those newer than the newest it has run.
 		await exec(caller, "DROP TABLE ask_text");
-		await exec(caller, FROM_ASK_TEXT_ON);
 		await evictDurableObject(stubOf(caller));
 		expect(await idsFound(caller, "rename")).toEqual([id]);
 		expect(await idsFound(caller, "url")).toEqual([id]);
-		// And run again over the rows it wrote, as the migrations from 0010 on may be.
-		await exec(caller, FROM_ASK_TEXT_ON);
-		await evictDurableObject(stubOf(caller));
-		expect(await idsFound(caller, "rename")).toEqual([id]);
-		expect(await exec(caller, "SELECT count(*) AS n FROM ask_text_docsize")).toEqual([{ n: 1 }]);
 	});
 
-	it("starts a space that ran search's migration before it owed its backfill, and owes nothing", async () => {
+	it("starts a space that ran search's migration before it owed its backfill, and owes it", async () => {
 		const caller = fresh();
 		const id = await ask(caller, asking("Rename the inbox to Loopback?"));
 		// As a space that ran search's migration when it indexed every ask itself, before hooks: no
@@ -211,10 +217,10 @@ describe("the index", () => {
 		);
 		await evictDurableObject(stubOf(caller));
 		expect(await idsFound(caller, "rename")).toEqual([id]);
-		expect(await exec(caller, "SELECT name FROM owed_backfills")).toEqual([]);
+		expect(await exec(caller, "SELECT name FROM owed_backfills")).toEqual([{ name: "ask_text" }]);
 	});
 
-	it("indexes the asks of a space whose schema is older than the store reading them, once the schema is whole", async () => {
+	it("finds the asks of a space whose schema is older than the store reading them, once the schema is whole", async () => {
 		const caller = fresh();
 		const id = await ask(caller, asking("Rename the inbox to Loopback?"));
 		// As a space kept it before search and hooks: no index, and no column for the hook that
@@ -226,7 +232,7 @@ describe("the index", () => {
 		await exec(caller, FROM_ASK_TEXT_ON);
 		await evictDurableObject(stubOf(caller));
 		expect(await idsFound(caller, "rename")).toEqual([id]);
-		expect(await exec(caller, "SELECT name FROM owed_backfills")).toEqual([]);
+		expect(await exec(caller, "SELECT count(*) AS n FROM ask_text_docsize")).toEqual([{ n: 0 }]);
 	});
 });
 
@@ -279,12 +285,8 @@ const meter = async <A>(caller: Caller, work: () => A) => {
 const written = (lines: ReadonlyArray<{ readonly rowsWritten: number }>) =>
 	lines.reduce((sum, line) => sum + line.rowsWritten, 0);
 
-/** The statements that wrote the index. */
-const indexWrites = (lines: ReadonlyArray<{ readonly sql: string }>) =>
-	lines.filter((line) => /INSERT\s+OR\s+REPLACE\s+INTO\s+ask_text\b/i.test(line.sql)).length;
-
-describe("writing the index", () => {
-	it("happens when an ask opens, when what it shows changes, and when it closes, and at no other turn", async () => {
+describe("what searching writes", () => {
+	it("is nothing, at any turn of an ask's life", async () => {
 		const caller = fresh();
 		let id = "";
 
@@ -298,10 +300,6 @@ describe("writing the index", () => {
 
 		const answeredBack = await meter(caller, () =>
 			core().updateAsk(caller, { askId: id, message: "The paid one." }),
-		);
-
-		const blocking = await meter(caller, () =>
-			core().updateAsk(caller, { askId: id, blocking: "The launch." }),
 		);
 
 		const changed = await meter(caller, () =>
@@ -321,51 +319,23 @@ describe("writing the index", () => {
 			}),
 		);
 
-		expect([opened, askedBack, answeredBack, blocking, changed, answered].map(indexWrites)).toEqual(
-			[1, 0, 0, 0, 1, 1],
-		);
+		const searched = await meter(caller, () => search(caller, { query: "billing" }));
 
-		const review = await core().requestReview(
-			caller,
-			{
-				title: "Billing copy",
-				content: [{ type: "markdown", text: "Flat $20." }],
-				project: "loopback",
-			},
-			undefined,
-			undefined,
-			undefined,
-		);
-
-		if (review.outcome !== "started") {
-			throw new Error(review.outcome);
-		}
-
-		const sentBack = await meter(caller, () =>
-			replyTo(caller, review.askId, { outcome: "changes_requested", version: 1, comment: "$25." }),
-		);
-
-		const nextRound = await meter(caller, () =>
-			core().updateAsk(caller, {
-				askId: review.askId,
-				content: [{ type: "markdown", text: "Flat $25." }],
-			}),
-		);
-
-		const closed = await meter(caller, () =>
-			core().closeAsk(caller, { askId: review.askId, reason: "Settled in the call." }),
-		);
-
-		expect([sentBack, nextRound, closed].map(indexWrites)).toEqual([0, 1, 1]);
+		expect(
+			[opened, askedBack, answeredBack, changed, answered, searched].map(
+				(lines) => lines.filter((line) => /\bask_text\b/.test(line.sql)).length,
+			),
+		).toEqual([0, 0, 0, 0, 0, 0]);
+		expect(written(searched)).toBe(0);
 	});
 
 	/**
-	 * Rows written, as each statement's cursor counts them for billing. Before search, a question
-	 * ask cost 11, open to answer: 5 to open it and 6 to answer it. Search adds the FTS5 row's 2, and
-	 * `asks_by_changed`'s 2: one as the ask is kept, one as it closes. FTS5 also writes its segments
-	 * when the transaction commits, outside any statement, which no cursor counts.
+	 * Rows written, as each statement's cursor counts them for billing: 5 to open it (its row, its id,
+	 * its key, its place in the inbox and by when it last changed) and 5 to answer it (the entry and
+	 * its key, the ask, its place in the inbox and by when it last changed). The index's row, written
+	 * as it opened and as it closed, made it 12.
 	 */
-	it("costs a question ask, open to answer, 15 rows written: the FTS5 row's 2, the listing index's 2, and no more", async () => {
+	it("costs a question ask, open to answer, 10 rows written, none of them search's", async () => {
 		const caller = fresh();
 		await core().Snapshots_read(caller, {});
 		let id = "";
@@ -382,10 +352,7 @@ describe("writing the index", () => {
 			}),
 		);
 
-		const index = [...opened, ...answered].filter((line) => /\bask_text\b/.test(line.sql));
-		expect(index.map((line) => line.rowsWritten)).toEqual([1, 1]);
-		expect(written(opened)).toBeLessThanOrEqual(7);
-		expect(written(answered)).toBeLessThanOrEqual(8);
+		expect([written(opened), written(answered)]).toEqual([5, 5]);
 	});
 });
 
@@ -547,21 +514,40 @@ describe("searching", () => {
 		expect(await closed("monday")).toEqual([updateId]);
 	});
 
-	it("finds an open ask by the words of its question, stemmed", async () => {
+	it("finds an open ask by its thread, as each turn is written", async () => {
+		const caller = fresh();
+
+		const id = await ask(caller, {
+			questions: [{ question: "Which database?", options: [{ label: "D1" }, { label: "SQLite" }] }],
+			project: "loopback",
+		});
+
+		await replyTo(caller, id, { outcome: "follow_up", question: "Would Postgres do?" });
+		expect(await idsFound(caller, "postgres")).toEqual([id]);
+		await core().updateAsk(caller, { askId: id, message: "Postgres would, managed." });
+		expect(await idsFound(caller, "managed")).toEqual([id]);
+	});
+
+	it("finds an open ask by the words of its question, as written", async () => {
 		const caller = fresh();
 		const id = await ask(caller, asking("Should the worker retry failed deploys?"));
 		await ask(caller, asking("Which colour for the button?"));
-		expect(await idsFound(caller, "deploy retries")).toEqual([id]);
+		expect(await idsFound(caller, "deploys retry")).toEqual([id]);
+		// A search reads what it finds as written: no word is stemmed.
+		expect(await idsFound(caller, "deploy retries")).toEqual([]);
 	});
 
-	it("finds asks matching any of the words, the one matching most of them first", async () => {
+	it("finds asks matching any of the words, newest first, by when each last changed", async () => {
 		const caller = fresh();
 		const retries = await ask(caller, asking("Should the worker retry failed deploys?"));
+		await pause(5);
 		const colour = await ask(caller, asking("Which colour for the button?"));
 		// Three words, and only one of them in any ask.
-		expect(await idsFound(caller, "what about retries")).toEqual([retries]);
-		// Both asks match; the one matching three words ranks above the one matching one.
+		expect(await idsFound(caller, "what about retry")).toEqual([retries]);
+		// Both asks match, however many of the words each holds.
 		expect(await idsFound(caller, "retry button colour")).toEqual([colour, retries]);
+		await pause(5);
+		await replyTo(caller, retries, { outcome: "dismissed" });
 		expect(await idsFound(caller, "failed worker deploys colour")).toEqual([retries, colour]);
 	});
 
@@ -632,21 +618,47 @@ describe("searching", () => {
 		}
 	});
 
-	it("ranks the best match first, and breaks a tie newest first", async () => {
+	it("pages a search by words by cursor, from where its last page stopped", async () => {
 		const caller = fresh();
-		// The same words, asked in two projects, which the index doesn't hold: a tie.
-		const once = await ask(caller, asking("Is the cache warm, or should we wait?", "loopback"));
+		const older = await ask(caller, asking("Is the cache warm?"));
 		await pause(5);
-
-		const often = await ask(caller, {
-			questions: [{ question: "Cache, cache, cache: which cache?", header: "Cache" }],
-			project: "loopback",
-		});
-
+		await ask(caller, asking("Which colour for the button?"));
 		await pause(5);
-		const same = await ask(caller, asking("Is the cache warm, or should we wait?", "orchard"));
-		expect(await idsFound(caller, "cache")).toEqual([often, same, once]);
+		const newer = await ask(caller, asking("Should the cache be cleared?"));
+		const page = await list(caller, { query: "cache", limit: 1 });
+		expect(page.items.map((each) => each.id)).toEqual([newer]);
+		expect(page.nextBefore).toMatch(/^\d+_$/);
+		const rest = await list(caller, { query: "cache", limit: 5, before: page.nextBefore ?? "" });
+		expect(rest.items.map((each) => each.id)).toEqual([older]);
+		expect(rest).not.toHaveProperty("nextBefore");
 	});
+
+	// Twenty thousand asks are written into the store at once; reading them takes about a second.
+	it("reads at most the newest twenty thousand asks, and says where it stopped", async () => {
+		const caller = fresh();
+		const oldest = await ask(caller, asking("Where did the cormorants nest?"));
+		// Older than every ask written after it, which `populate` dates from a minute a row back.
+		const long = "2020-01-01T00:00:00.000Z";
+		await exec(
+			caller,
+			"UPDATE asks SET created_at = ?, updated_at = ?, sort_at = ? WHERE id = ?",
+			long,
+			long,
+			Date.parse(long),
+			oldest,
+		);
+		await populate(stubOf(caller), { open: 0, closed: SEARCH_READS_AT_MOST });
+		const page = await list(caller, { query: "cormorants" });
+		expect(page.items).toEqual([]);
+		expect(page.nextBefore).toMatch(/^\d+_$/);
+		const rest = await list(caller, { query: "cormorants", before: page.nextBefore ?? "" });
+		expect(rest.items.map((each) => each.id)).toEqual([oldest]);
+		const searched = await search(caller, { query: "cormorants" });
+		expect(searched.asks).toEqual([]);
+		expect(searched.message).toBe(
+			`No asks match in the newest ${SEARCH_READS_AT_MOST.toLocaleString("en-US")}, which is as far as a search reads.`,
+		);
+	}, 60_000);
 
 	it("narrows to a project, and to open or closed asks", async () => {
 		const caller = fresh();
@@ -1070,6 +1082,17 @@ const closed = (thread: ReadonlyArray<Entry>, title = "Billing copy"): ReviewAsk
 });
 
 describe("renderSearch", () => {
+	it("says a search stopped as far as it reads, whether it found any or not", () => {
+		const approved = closed([human({ outcome: "approved", version: 1 })]);
+		expect(renderSearch([approved], "2026-12-01T00:00:00.000Z", true)).toBe(
+			'1 ask in the newest 20,000, which is as far as a search reads:\nk3f6q2ab · review · loopback · 17 Nov · "Billing copy": approved',
+		);
+		expect(renderSearch([], "2026-12-01T00:00:00.000Z", true)).toBe(
+			"No asks match in the newest 20,000, which is as far as a search reads.",
+		);
+		expect(renderSearch([], "2026-12-01T00:00:00.000Z")).toBe("No asks match.");
+	});
+
 	it("dates a closed ask by when it closed, short, with its year only when it isn't this one", () => {
 		const approved = closed([human({ outcome: "approved", version: 1 })]);
 		expect(renderSearch([approved], "2026-12-01T00:00:00.000Z")).toBe(

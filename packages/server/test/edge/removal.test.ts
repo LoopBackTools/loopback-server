@@ -320,16 +320,23 @@ describe("removing a person from a workspace", () => {
 		const groups = await core().Groups_list(bo, {});
 		expect(groups.body).toEqual({ groups: [expect.objectContaining({ id: g1, members: ["bo"] })] });
 
-		// Her store: every table empty, but the outbox's own first row, and no alarm.
+		// Her store: every table empty, but the outbox's own first row and the search backfill every
+		// store owes code before this, which holds nothing of hers; and no alarm.
 		const hers = personStub(space, "ada");
 		const tables = await tablesOf(hers);
 		expect(Object.keys(tables)).toEqual(
 			expect.arrayContaining(["asks", "entries", "relay", "outbox", "identity", "ask_uploads"]),
 		);
 		expect(tables).toEqual(
-			Object.fromEntries(Object.keys(tables).map((name) => [name, name === "outbox" ? 1 : 0])),
+			Object.fromEntries(
+				Object.keys(tables).map((name) => [
+					name,
+					name === "outbox" || name === "owed_backfills" ? 1 : 0,
+				]),
+			),
 		);
 		expect(await rowsOf(hers, "outbox")).toEqual([{ seq: 0, change: null }]);
+		expect(await rowsOf(hers, "owed_backfills")).toEqual([{ name: "ask_text" }]);
 		expect(await runInDurableObject(hers, (_object, state) => state.storage.getAlarm())).toBeNull();
 
 		// Her files.
@@ -753,7 +760,7 @@ describe("erasing a workspace", () => {
 		await core().erase(space);
 
 		// Every table of every store empty, but each outbox's own first row, and the search backfill
-		// the workspace's store owes and never runs, as nothing searches it; no alarm in any.
+		// every store owes code before this, which holds nothing of anyone's; no alarm in any.
 		for (const stub of [workspace, ada, personStub(space, "bo")]) {
 			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const tables = await tablesOf(stub);
@@ -761,11 +768,13 @@ describe("erasing a workspace", () => {
 				expect.arrayContaining(["shared", "shared_marks", "relay", "outbox", "ask_uploads"]),
 			);
 
-			const kept = (name: string) =>
-				name === "outbox" || (name === "owed_backfills" && stub === workspace) ? 1 : 0;
-
 			expect(tables).toEqual(
-				Object.fromEntries(Object.keys(tables).map((name) => [name, kept(name)])),
+				Object.fromEntries(
+					Object.keys(tables).map((name) => [
+						name,
+						name === "outbox" || name === "owed_backfills" ? 1 : 0,
+					]),
+				),
 			);
 			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await runInDurableObject(stub, (_object, state) => state.storage.getAlarm())).toBe(

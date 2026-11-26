@@ -358,7 +358,6 @@ export class UnencodablePerson extends Store {
 			layer: Layer.empty,
 			ref: `p${ctx.id.toString()}`,
 			owner: () => undefined,
-			searched: false,
 			page: () => Effect.die(new Error("The unencodable store lists nothing.")),
 			paused: Effect.succeed([]),
 		});

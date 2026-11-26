@@ -1094,7 +1094,7 @@ union AgentAnswer {
 
 /** What `search_asks` answers over HTTP: the asks found, and the same in words. */
 model AgentSearch {
-	/** The asks found: the best matches first, or with no words to look for, the newest first. */
+	/** The asks found, the newest first, by when each last changed. */
 	asks: Ask[];
 
 	/** The asks found, one line each, as an MCP client is answered. */
@@ -1210,16 +1210,16 @@ model Snapshot {
 }
 
 /**
- * A page of asks, newest first: of a search, the best matches first, or with no words to look for,
- * the newest first, by when each last changed, which for a closed ask is when it closed.
+ * A page of asks, newest first: of a search, by when each last changed, which for a closed ask is
+ * when it closed.
  */
 model AskPage {
 	items: Ask[];
 
 	/**
-	 * Pass as `before` for the next page. Absent on the last page, and on a search by words, whose
-	 * best matches come in one page. A page that carries on may hold fewer asks than `limit`, or none.
-	 * It is a cursor, as a snapshot's.
+	 * Pass as `before` for the next page. Absent on the last page. A page that carries on may hold
+	 * fewer asks than `limit`, or none: a search by words reads at most the newest 20,000 asks from
+	 * where it starts, and stops there. It is a cursor, as a snapshot's.
 	 */
 	nextBefore?: string;
 }
@@ -1669,9 +1669,9 @@ interface Snapshots {
 @useAuth(BearerAuth)
 interface Asks {
 	/**
-	 * With `query` or `project`, the caller's own asks found by words or by project: by words, those
-	 * matching any of them, the best matches first, in one page, or with no words to look for, the
-	 * newest first, by when each last changed. The same search an agent makes with `search_asks`.
+	 * With `query` or `project`, the caller's own asks found by words or by project, the newest first,
+	 * by when each last changed: by words, those matching any of them, reading at most the newest
+	 * 20,000 asks from where it starts. The same search an agent makes with `search_asks`.
 	 * Otherwise closed asks, the caller's and the workspace's, most recently closed first, for paging
 	 * back through history; with `open=true`, open asks, newest created first. Each ask carries the
 	 * caller's own `snoozedUntil`, `archivedAt` and `permissions`: the closed asks leave out those they
@@ -1682,9 +1682,8 @@ interface Asks {
 	@get
 	list(
 		/**
-		 * Words to look for, in what was asked and in every reply and note, each matched as a word
-		 * and never read as query syntax: asks matching any of them, those matching more first. An
-		 * open ask's turns are found from its close on.
+		 * Words to look for, in what was asked and in every reply and note, each matched as a whole
+		 * word, case and accents aside, and never read as query syntax: asks matching any of them.
 		 */
 		@query @maxLength(500) query?: string,
 

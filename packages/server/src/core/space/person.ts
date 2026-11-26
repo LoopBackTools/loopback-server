@@ -9,7 +9,7 @@ import { hooksJob } from "./hooks.ts";
 import type { StoreName } from "./names.ts";
 import { Store } from "./object.ts";
 import type { Runs, Space } from "./object.ts";
-import { followsJob, page } from "./operations.ts";
+import { page } from "./operations.ts";
 import { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
 import { pausedOwn } from "./paused-feed.ts";
 import { PauseStore } from "./pauses.ts";
@@ -122,7 +122,6 @@ export class Person extends Store<PersonServices> {
 			layer: events === undefined ? own : Layer.merge(own, events),
 			ref: personRef(ctx.id.toString()),
 			owner: () => known.name?.person,
-			searched: true,
 			page,
 			paused: pausedOwn,
 			waits,
@@ -138,7 +137,7 @@ export class Person extends Store<PersonServices> {
 	 * ask-events port, which hands on the closes before it.
 	 */
 	protected override jobs(): ReadonlyArray<AlarmJob<Runs<PersonServices>>> {
-		return [...super.jobs(), followsJob, goneJob, hooksJob, relayJob, outboxJob];
+		return [...super.jobs(), goneJob, hooksJob, relayJob, outboxJob];
 	}
 
 	/** Reads whose store this is, once a wake, when it has been recorded. */
