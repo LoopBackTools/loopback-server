@@ -891,6 +891,18 @@ describe("a task's check, held", () => {
 		expect(await eventually(async () => !(await waitingOn(caller, opened.askId)))).toBe(true);
 	});
 
+	it("answers a cancel made while it holds as cancelled, at once, and lets go", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const opened = await taskOf(caller);
+		const started = Date.now();
+		const held = core().followTask(caller, opened.taskId, undefined, waiting(5000));
+		await pause(300);
+		expect(await core().cancelTask(caller, opened.taskId)).toMatchObject({ status: "cancelled" });
+		expect(await held).toMatchObject({ taskId: opened.taskId, status: "cancelled" });
+		expect(Date.now() - started).toBeLessThan(3000);
+		expect(await eventually(async () => !(await waitingOn(caller, opened.askId)))).toBe(true);
+	});
+
 	it("answers at once with a reply that is already there", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const opened = await taskOf(caller);

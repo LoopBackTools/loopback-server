@@ -519,6 +519,7 @@ const guarded = (askId: string, reader: string) =>
 		cancelCall: (store) => store.cancelCall("c".repeat(64)),
 		followTask: (store) => store.followTask(askId, 0),
 		cancelTask: (store) => store.cancelTask(askId, 0),
+		cancelledOf: (store) => store.cancelledOf(askId, 0),
 		createUpload: (store) => store.createUpload("image/png"),
 		search: (store) => store.search({ limit: 10 }, reader),
 		setAudience: (store) =>

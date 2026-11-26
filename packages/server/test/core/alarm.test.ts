@@ -114,6 +114,11 @@ describe("a store's alarm", () => {
 		expect(await alarmOf(stub)).toBeNull();
 		holdWorkspace(workspace, start + lease + 1000);
 		expect((await Effect.runPromise(space.get(ask.id))).waiting).toBe(false);
+		// A poll that writes its wait down, ten minutes on, shows the agent only for its own lease.
+		holdWorkspace(workspace, start + 11 * 60_000);
+		await Effect.runPromise(space.followTask(ask.id, 0, POLL_INTERVALS));
+		holdWorkspace(workspace, start + 11 * 60_000 + POLL_INTERVALS[2] + 11_000);
+		expect((await Effect.runPromise(space.get(ask.id))).waiting).toBe(false);
 	});
 
 	it("sets the outbox's alarm with the change, so a store that dies as it commits hands it over", async () => {

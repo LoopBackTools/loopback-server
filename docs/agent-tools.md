@@ -208,7 +208,8 @@ to the rules in "What the agent sees".
   way, or it no longer applies.
 - **`search_asks`**: Look up what the person has already said: their decisions, approvals and notes,
   and the asks still open. Use it before asking something they may have answered, and to pick work
-  back up after your context was compacted. One line per ask.
+  back up after your context was compacted. Search by a few distinctive words, not a question: an
+  ask is found only when it holds every word. One line per ask.
 - **`read_ask`**: Read one ask in full: what was asked, every turn since, its notes, and whose move
   it is.
 - **`create_upload`**: Get a one-time URL to upload an image or a video to show in an ask: a
@@ -701,20 +702,27 @@ when they have none.
 ## Recall
 
 **Search writes nothing.** A search reads the asks in the store that holds them, newest first, by when
-each last changed (`asks_by_changed`), with their threads, and keeps those whose words hold any of
-the query's: an ask's life writes no row for it. A query is split into words as the contract splits
-them (`splitWords`), at anything that isn't a letter, a number or a combining mark, so
-`orange,overall`, `NEAR(orange)` and `plan.ts:42` look for each word they hold, and never for a
-phrase. Each is matched as a whole word, in lower case with its accents dropped: never stemmed, never
-part of a longer word, and never ranked, so the newest match comes first. Words in the turns of an
-open ask are found as soon as they are written. Without a query, the newest are listed; a query of
-punctuation alone finds nothing. The inbox's search uses the same operation.
+each last changed and then by id (`asks_by_changed`), with their threads, and keeps those whose words
+hold every one of the query's: an ask's life writes no row for it. A query is split into words as the
+contract splits them (`splitWords`), at anything that isn't a letter, a number or a combining mark,
+so `orange,overall`, `NEAR(orange)` and `plan.ts:42` look for each word they hold, and never for a
+phrase. Each is matched as a whole word, in lower case with its accents dropped (`foldWord`): never
+stemmed, never part of a longer word, and never ranked, so the newest match comes first. So a search
+is a few distinctive words, as `search_asks`'s description tells agents: a question asked of it finds
+only threads holding its every filler word too. Words in the turns of an open ask are found as soon as
+they are written. Without a query, the newest are listed; a query of punctuation alone reads and
+finds nothing. The inbox's search uses the same operation.
 
-One search reads at most the newest 20,000 asks (`SEARCH_READS_AT_MOST`), about 110 ms and 60,000
-rows read on a local store of 3 KB asks. Past them it stops: the inbox's page carries on from there
-by its cursor (`nextBefore`), and `search_asks` says so ("No asks match in the newest 20,000, which
-is as far as a search reads."). A search by words pages by cursor too, from the oldest ask its last
-page kept. An index can come later, from outside, if people use search: nothing on an ask's path
+One search reads at most the newest 20,000 asks (`SEARCH_READS_AT_MOST`). It reads each ask's
+stored text first, its prompt and its turns as written, and decodes only an ask whose text may hold
+every word, as a whole word (`mayHoldAll`); and it decodes at most 1,000 of those
+(`SEARCH_DECODES_AT_MOST`), as a word common in what asks store but not in what they say, such as a
+field's value, would otherwise decode every one. Measured on a local store of 20,000 asks of 2.7 KB
+with a turn each (2026-11-26): about 0.3 s and 120,000 rows read for a word in none, or part of
+many words; 0.3 s and 6,000 rows for one stopped at 1,000 decodes. Past either bound it stops: the
+inbox's page carries on from there by its cursor (`nextBefore`), and `search_asks` says so ("No asks
+match as far as one search reads, from the newest."). A search by words pages by cursor too, from
+the oldest ask its last page kept. An index can come later, from outside, if people use search: nothing on an ask's path
 changes for it.
 
 The FTS5 table search kept until this release (`ask_text`) is left unwritten and dropped a release

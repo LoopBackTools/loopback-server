@@ -13,7 +13,7 @@ import {
 	uploadsIn,
 	uploadsShown,
 } from "../domain/ask.ts";
-import type { AskRecord, Shows } from "../domain/ask.ts";
+import type { AskRecord, Presence, Shows } from "../domain/ask.ts";
 import { AskNotFound, ContentInvalid } from "../domain/errors.ts";
 import { HOOK_TTL_MS } from "../domain/hooks.ts";
 import { unpausedAfter, unpausedBefore } from "../domain/pause.ts";
@@ -55,31 +55,71 @@ export const leased = (waiting: Waiting["Service"], askId: string, at: string) =
 /**
  * Whether an agent waits on the ask at `at` with no wait socket open on it: an older edge's plain
  * poll of its task holds a lease (`leased`); or, as a store started since a restart dropped its
- * sockets finds it, the ask is on the person's move, an agent's wait on it was written down within
- * the last ten minutes, as often as a wait is (`NOTE_WAITING_EVERY_MS`), and none was seen to end
- * after that with no reply for it (`leftAt`). That holds until its agent's next check opens a socket,
- * or closes one, which says so again.
+ * sockets finds it, the ask is on the person's move, an agent was seen waiting on it (`leftAt`
+ * clear: only a wait socket opening clears it, and an opening, a hand-back and the last wait ending
+ * set it), and its wait was written down within the last ten minutes, as often as a wait is
+ * (`NOTE_WAITING_EVERY_MS`). That holds until its agent's next check opens a socket, or closes one,
+ * which says so again.
  */
 export const followed = (
 	waiting: Waiting["Service"],
 	record: Pick<AskRecord, "id" | "status" | "lastWaitedAt" | "leftAt">,
 	at: string,
-) =>
-	leased(waiting, record.id, at) ||
-	(record.status === "awaiting_human" &&
-		record.lastWaitedAt !== null &&
-		Date.parse(at) - Date.parse(record.lastWaitedAt) < NOTE_WAITING_EVERY_MS &&
-		(record.leftAt === null || record.leftAt < record.lastWaitedAt));
+) => leased(waiting, record.id, at) || coveredUntil(record, at) !== undefined;
 
 /**
- * Whether an agent is waiting on the ask: blocked on it over a wait socket, polling it as a task over
- * one, or as `followed` says. Each is read from what survives the space hibernating: its open
- * sockets, and its storage.
+ * Until when a store reads an agent as still waiting on the ask with no wait socket open on it, as
+ * one started since a restart does (`followed`): ten minutes past its wait was last written down, on
+ * an ask on the person's move that an agent was seen waiting on. `undefined` when it doesn't.
  */
-const isWaiting = Effect.fnUntraced(function* (record: AskRecord) {
-	const waiting = yield* Waiting;
+const coveredUntil = (
+	record: Pick<AskRecord, "status" | "lastWaitedAt" | "leftAt">,
+	at: string,
+): number | undefined => {
+	if (
+		record.status !== "awaiting_human" ||
+		record.lastWaitedAt === null ||
+		record.leftAt !== null
+	) {
+		return undefined;
+	}
 
-	return waiting.waiters(record.id) > 0 || followed(waiting, record, yield* now);
+	const until = Date.parse(record.lastWaitedAt) + NOTE_WAITING_EVERY_MS;
+
+	return until > Date.parse(at) ? until : undefined;
+};
+
+/**
+ * Whether an agent waits on the ask at `at`, and until when (`Presence`): on a wait socket open on
+ * it, with no end, as its close tells every inbox; or with none, by an older edge's lease or as a
+ * store started since a restart reads one (`followed`), until the later of their ends, which no
+ * alarm tells of: an inbox stops showing it then.
+ */
+export const presenceOf = (
+	waiting: Waiting["Service"],
+	record: Pick<AskRecord, "id" | "status" | "lastWaitedAt" | "leftAt">,
+	at: string,
+): Presence => {
+	if (waiting.waiters(record.id) > 0) {
+		return { waiting: true };
+	}
+
+	const lease = leased(waiting, record.id, at) ? waiting.leases.until(record.id) : undefined;
+	const covered = coveredUntil(record, at);
+	const ends = [lease, covered].filter((end) => end !== undefined);
+
+	return ends.length === 0
+		? { waiting: false }
+		: { waiting: true, until: new Date(Math.max(...ends)).toISOString() };
+};
+
+/**
+ * Whether an agent is waiting on the ask, and until when (`presenceOf`): blocked on it over a wait
+ * socket, polling it as a task over one, or as `followed` says. Each is read from what survives the
+ * space hibernating: its open sockets, and its storage.
+ */
+const presence = Effect.fnUntraced(function* (record: AskRecord) {
+	return presenceOf(yield* Waiting, record, yield* now);
 });
 
 /**
@@ -89,7 +129,7 @@ const isWaiting = Effect.fnUntraced(function* (record: AskRecord) {
 export const shownNow = Effect.fnUntraced(function* (record: AskRecord) {
 	const owner = yield* askOwner;
 
-	return toAsk(record, [], yield* isWaiting(record), owner, { id: owner, groups: [] });
+	return toAsk(record, [], yield* presence(record), owner, { id: owner, groups: [] });
 });
 
 /**
@@ -134,7 +174,7 @@ export const view = Effect.fnUntraced(function* (record: AskRecord, reader?: str
 	const ask = toAsk(
 		record,
 		yield* store.thread(record),
-		yield* isWaiting(record),
+		yield* presence(record),
 		yield* askOwner,
 		yield* Reader,
 	);

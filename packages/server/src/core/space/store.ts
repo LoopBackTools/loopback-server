@@ -21,6 +21,7 @@ import {
 	ReviewPrompt as ReviewPromptSchema,
 	UpdatePrompt as UpdatePromptSchema,
 } from "@loopbacktools/contract/schema";
+import { cursorOf, positionOf } from "@loopbacktools/contract";
 import { Context, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import type { SqlError } from "effect/sql";
@@ -32,7 +33,13 @@ import { SCAN_PAGES } from "../domain/pages.ts";
 import type { Paged } from "../domain/pages.ts";
 import { visible } from "../domain/reader.ts";
 import type { Reader, StoreOwner } from "../domain/reader.ts";
-import { findsAny, SEARCH_READS_AT_MOST, searchTerms } from "../domain/search.ts";
+import {
+	findsAll,
+	mayHoldAll,
+	SEARCH_DECODES_AT_MOST,
+	SEARCH_READS_AT_MOST,
+	searchTerms,
+} from "../domain/search.ts";
 import { read } from "./read.ts";
 import { stored } from "./storage.ts";
 
@@ -294,15 +301,19 @@ export interface Revision {
 	readonly blocking: string | null;
 }
 
-/** A page of asks, and where the next one starts, if one does. */
+/**
+ * A page of asks, and where the next one starts, if one does: a cursor (`cursorOf`, when each last
+ * changed and its id). `stopped` when a search read as far as it reads before the page was full.
+ */
 export interface RecordPage {
 	readonly records: Array<AskRecord>;
 	readonly nextBefore: string | null;
+	readonly stopped: boolean;
 }
 
 /**
  * What a search of the asks looks for (`AskSearch` in the core's RPC), at most `limit` of them, and
- * only those that last changed before `before`, when given.
+ * only those after `before`, a cursor a page of a search gave (`RecordPage.nextBefore`), when given.
  */
 export interface SearchRequest {
 	readonly query?: string | undefined;
@@ -312,9 +323,22 @@ export interface SearchRequest {
 	readonly before?: string | undefined;
 }
 
-/** When an ask last changed: when it closed, for a closed ask. Asks without words are listed by it. */
+/** When an ask last changed: when it closed, for a closed ask. A search lists asks by it. */
 const changedAt = (row: Pick<AskRow, "closedAt" | "updatedAt">): string =>
 	row.closedAt ?? row.updatedAt;
+
+/**
+ * Where an ask stands in a search's order: when it last changed, in ms since the epoch, then its id,
+ * so asks that changed at the same moment, as a run of closes in one turn does, keep an order of
+ * their own and a page that ends among them carries on from the right one.
+ */
+const changedPosition = (row: Pick<AskRow, "closedAt" | "updatedAt" | "id">): Position => ({
+	at: Date.parse(changedAt(row)),
+	id: row.id,
+});
+
+/** A search's position's moment, as the changed-at times are stored. */
+const changedIso = (position: Position): string => new Date(position.at).toISOString();
 
 /** How many asks a search by words reads at once, newest first, with their threads. */
 const SEARCH_PAGE = 500;
@@ -478,7 +502,9 @@ export class AskStore extends Context.Service<
 		 * One turn's write to the ask: appends the entries of `turn` to its thread and sets its
 		 * status, as one update of the ask's row. `state` and `sort_at`, which the inbox's index
 		 * holds, are written only when the status becomes `closed`, so a turn that leaves the ask
-		 * open writes the row alone. `waited` stamps `last_waited_at` in the same write, and
+		 * open writes the row alone. `waited`, the agent's move handing the ask back, stamps
+		 * `last_waited_at` in the same write, with no agent seen waiting on it until a wait socket opens
+		 * (`left_at`, which `touchBack` clears), and
 		 * `revision`, what an agent's move made of what the ask shows, is kept in it too.
 		 */
 		readonly move: (
@@ -540,9 +566,10 @@ export class AskStore extends Context.Service<
 		) => Effect.Effect<Paged<AskRecord>, never, Reader | StoreOwner>;
 		/**
 		 * Asks found by a search, the newest first, by when each last changed, with where the next page
-		 * starts. By words, those whose words hold any of them (`findsAny`), read with their threads as
-		 * the search goes: it reads at most `SEARCH_READS_AT_MOST` asks, and past them stops, with where
-		 * to carry on. It leaves out the asks the reader may not see, and reads no more to make up for
+		 * starts. By words, those whose words hold every one of them (`findsAll`), read with their threads as
+		 * the search goes: it reads at most `SEARCH_READS_AT_MOST` asks, and decodes at most
+		 * `SEARCH_DECODES_AT_MOST` of those whose stored text may hold its words (`mayHoldAll`), and past
+		 * either stops, with where to carry on. It leaves out the asks the reader may not see, and reads no more to make up for
 		 * them. It writes nothing.
 		 */
 		readonly search: (
@@ -904,7 +931,7 @@ export class AskStore extends Context.Service<
 								updated_at = ${at},
 								revision = MAX(revision, ${REVISION})
 								${closing ? sql`, closed_at = ${at}, state = 1, sort_at = ${Date.parse(at)}` : sql``}
-								${waited ? sql`, last_waited_at = ${at}` : sql``}
+								${waited ? sql`, last_waited_at = ${at}, left_at = ${at}` : sql``}
 								${
 									revision === undefined
 										? sql``
@@ -1043,72 +1070,130 @@ export class AskStore extends Context.Service<
 							: sql.literal(open ? "state = 0" : "+status = 'closed'");
 
 					/**
-					 * Up to `take` asks that last changed before `until`, newest first, read down
-					 * `asks_by_changed`, so a page costs about a page of rows, whatever the space holds.
+					 * Up to `take` asks before `until` (`changedPosition`), newest first by when each last
+					 * changed, then by id, read down `asks_by_changed`, so a page costs about a page of
+					 * rows, whatever the space holds; of `project` alone, when `narrowed`.
 					 */
-					const newest = (until: string | undefined, take: number) =>
+					const newest = (until: Position | undefined, take: number, narrowed: boolean) =>
 						sql<AskRow>`
 							SELECT ${columns} FROM asks
-							WHERE revision <= ${REVISION} AND ${inProject(project)} AND ${wanted}
-								AND ${until === undefined ? sql.literal("1") : sql`COALESCE(closed_at, updated_at) < ${until}`}
-							ORDER BY COALESCE(closed_at, updated_at) DESC LIMIT ${take}
+							WHERE revision <= ${REVISION}
+								AND ${narrowed ? inProject(project) : sql.literal("1")}
+								AND ${wanted}
+								AND ${
+									until === undefined
+										? sql.literal("1")
+										: sql`COALESCE(closed_at, updated_at) <= ${changedIso(until)}
+											AND (COALESCE(closed_at, updated_at) < ${changedIso(until)} OR id < ${until.id})`
+								}
+							ORDER BY COALESCE(closed_at, updated_at) DESC, id DESC LIMIT ${take}
 						`.pipe(stored);
 
+					const after = before === undefined ? undefined : positionOf(before);
 					const terms = searchTerms(query ?? "");
 
 					if (terms === undefined) {
 						// Without words, one row past the page, to tell whether another follows.
-						const rows = yield* newest(before, limit + 1);
+						const rows = yield* newest(after, limit + 1, true);
 						const page = rows.slice(0, limit);
 						const last = page.at(-1);
 
 						return {
 							records: yield* matching(page, open),
 							// Counted before any is left out, as a closed page's is.
-							nextBefore: rows.length > limit && last !== undefined ? changedAt(last) : null,
+							nextBefore:
+								rows.length > limit && last !== undefined ? cursorOf(changedPosition(last)) : null,
+							stopped: false,
 						};
 					}
 
-					const found: Array<AskRecord> = [];
-					let until = before;
-					let scanned = 0;
+					// Words that hold nothing to look for match nothing: nothing is read.
+					if (terms.size === 0) {
+						return { records: [], nextBefore: null, stopped: false };
+					}
 
+					const found: Array<AskRecord> = [];
+					const mayHold = mayHoldAll(terms);
+					let until = after;
+					let scanned = 0;
+					let decoded = 0;
+
+					// The project is matched as each ask is read, so every row read counts toward the bound.
 					while (scanned < SEARCH_READS_AT_MOST) {
 						const take = Math.min(SEARCH_PAGE, SEARCH_READS_AT_MOST - scanned);
-						const rows = yield* newest(until, take);
+						const rows = yield* newest(until, take, false);
 						const last = rows.at(-1);
 
 						if (last === undefined) {
-							return { records: found, nextBefore: null };
+							return { records: found, nextBefore: null, stopped: false };
 						}
 
 						scanned += rows.length;
-						until = changedAt(last);
-						const records = yield* matching(rows, open);
-						const ofEach = yield* threads(records.map((record) => record.id));
+						until = changedPosition(last);
+
+						const inProjectRows =
+							project === undefined ? rows : rows.filter((row) => row.project === project);
+
+						// What each ask stores, its prompt and its thread's turns as written, is read before
+						// anything is decoded: an ask whose text can't hold every word is passed by.
+						const written = byAsk(yield* entriesOn(inProjectRows.map((row) => row.id)));
+
+						const candidates = inProjectRows.filter((row) =>
+							mayHold(
+								[row.prompt, ...(written.get(row.id) ?? []).map((entry) => entry.body)].join(" "),
+							),
+						);
+
+						const records = yield* matching(candidates, open);
 
 						for (const record of records) {
-							const entries = ofEach.get(record.id);
+							decoded += 1;
+							const turns = threadOf(written.get(record.id) ?? []);
 
-							if (
-								entries !== undefined &&
-								findsAny(terms, { ...record, thread: entries.map((row) => row.entry) })
+							if (Result.isFailure(turns)) {
+								yield* Effect.logError(
+									"An ask's thread can't be read, so the ask is left out",
+								).pipe(
+									Effect.annotateLogs({
+										event: EVENTS.threadUnreadable,
+										"loopback.ask.id": record.id,
+									}),
+								);
+							} else if (
+								findsAll(terms, { ...record, thread: turns.success.map((row) => row.entry) })
 							) {
 								found.push(record);
 							}
 
 							if (found.length === limit) {
-								return { records: found, nextBefore: changedAt(record) };
+								return {
+									records: found,
+									nextBefore: cursorOf(changedPosition(record)),
+									stopped: false,
+								};
+							}
+
+							// As far as a search decodes: the next page carries on from here.
+							if (decoded === SEARCH_DECODES_AT_MOST) {
+								return {
+									records: found,
+									nextBefore: cursorOf(changedPosition(record)),
+									stopped: true,
+								};
 							}
 						}
 
 						if (rows.length < take) {
-							return { records: found, nextBefore: null };
+							return { records: found, nextBefore: null, stopped: false };
 						}
 					}
 
 					// As far as a search reads: the next page carries on from the oldest it read.
-					return { records: found, nextBefore: until ?? null };
+					return {
+						records: found,
+						nextBefore: until === undefined ? null : cursorOf(until),
+						stopped: true,
+					};
 				}),
 
 				cancelTask: (askId, afterSeq, at) =>

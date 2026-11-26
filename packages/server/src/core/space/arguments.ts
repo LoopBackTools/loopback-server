@@ -122,6 +122,7 @@ const taking = {
 		Schema.optional(Schema.Boolean),
 	]),
 	cancelTask: Schema.Tuple([Id, Count]),
+	cancelledOf: Schema.Tuple([Id, Count]),
 	reply: Schema.Tuple([Id, Reply, Actor]),
 	// A read that names no reader, as an agent's or another store's is, reads as no one in
 	// particular, with no one's marks.

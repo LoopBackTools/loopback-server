@@ -270,6 +270,11 @@ interface McpRequest {
 	readonly refused: Refusal | undefined;
 	readonly session: string | undefined;
 	readonly skills: Skills;
+	/**
+	 * Aborts once the client cancels the response stream (`watchingCancel`), which a task's check
+	 * hears as its client gone: `tasks/get` reaches the task store with no SDK end of its own.
+	 */
+	readonly streamEnded: AbortSignal;
 }
 
 const clientInfoSchema = z.object({ name: z.string(), version: z.string().optional() });
@@ -494,7 +499,10 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 			caller: call.caller,
 			core,
 			failed: failedFor(call.requestId),
-			check: () => checkOn({ signal: call.signal, budgets, expiresAt: call.expiresAt }),
+			check: () =>
+				checkOn({ signal: call.signal, budgets, expiresAt: call.expiresAt }, [
+					{ signal: request.streamEnded, means: "stream" },
+				]),
 		}),
 		// The core keeps a task as long as its ask, which is until the space is erased.
 		{ principal: () => principal, defaultTtlMs: null },
@@ -539,6 +547,40 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 };
 
 /**
+ * `response` with its body passed on as it streams, and `ended` aborted once the client cancels it:
+ * how a runtime stops a stream to a client that has gone, which the request's signal may not say.
+ */
+const watchingCancel = (response: Response, ended: AbortController): Response => {
+	// SAFETY: a response's body is a byte stream, whose every chunk is a Uint8Array; the platform's
+	// types give it as `ReadableStream<any>`.
+	const stream = response.body as ReadableStream<Uint8Array> | null;
+
+	if (stream === null) {
+		return response;
+	}
+
+	const reader = stream.getReader();
+
+	const body = new ReadableStream<Uint8Array>({
+		pull: async (controller) => {
+			const { done, value } = await reader.read();
+
+			if (done) {
+				controller.close();
+			} else {
+				controller.enqueue(value);
+			}
+		},
+		cancel: async (reason) => {
+			ended.abort();
+			await reader.cancel(reason);
+		},
+	});
+
+	return new Response(body, response);
+};
+
+/**
  * The MCP endpoint, for a deployment's budgets: built once for each environment, by the deployment
  * that environment reads as. Each request is served by a server built for it, and who the gate let
  * in, and why the deployment turned them away if it did, reach that server through the `authInfo`
@@ -570,6 +612,7 @@ export const mcpOf = (budgets: Budgets) => {
 		refused: Refusal | undefined,
 	): Promise<Response> => {
 		const authInfo: AuthInfo = { token: "", clientId: call.access.actor.id, scopes: [] };
+		const ended = new AbortController();
 
 		const served: McpRequest = {
 			call,
@@ -577,11 +620,12 @@ export const mcpOf = (budgets: Budgets) => {
 			refused,
 			session: sessionOf(request),
 			skills: await skills(),
+			streamEnded: ended.signal,
 		};
 
 		requests.set(authInfo, served);
 
-		return servingSessions(
+		const response = await servingSessions(
 			request,
 			{
 				session: served.session,
@@ -590,5 +634,7 @@ export const mcpOf = (budgets: Budgets) => {
 			},
 			() => handler.fetch(request, { authInfo }),
 		);
+
+		return watchingCancel(response, ended);
 	};
 };

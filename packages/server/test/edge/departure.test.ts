@@ -727,6 +727,53 @@ describe("an agent whose held check of a task it leaves", () => {
 		expect(Date.now() - started).toBeLessThan(5000);
 		await until(async () => !(await waiting()), "showed no one waiting");
 	});
+
+	it("is seen gone when its response stream is cancelled while its request's signal stays quiet", async () => {
+		const { edge, checks } = holdingChecks(10_000);
+		const question = `Still reading? ${crypto.randomUUID()}`;
+
+		const created = await callTool(
+			"ask_question",
+			{ questions: [{ question }], project: "edge-test" },
+			{ edge },
+		);
+
+		const taskId = created.result?.["taskId"];
+
+		if (!Predicate.isString(taskId)) {
+			throw new Error(`No task was made: ${JSON.stringify(created)}`);
+		}
+
+		const open = await opened(
+			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
+		);
+
+		// A signal nothing aborts: only the stream's cancel says the client went.
+		const staying = new AbortController();
+		const ctx = createExecutionContext();
+
+		const response = await edge.fetch(
+			tasksRequest("tasks/get", { taskId }, taskId, staying.signal),
+			env,
+			ctx,
+		);
+
+		const reader = response.body?.getReader();
+		await until(() => checks.length === 1, "handed the core the check's wait");
+		const [check] = checks;
+		await expect(check?.progress(0)).resolves.toBeUndefined();
+		await reader?.cancel();
+		await expect(check?.progress(1)).rejects.toBeInstanceOf(CallerGone);
+		expect(staying.signal.aborted).toBe(false);
+
+		await until(async () => {
+			const read = await core().Asks_read(OWNER, { id: open.id, owner: OWNER.actor.id });
+
+			return read.status === 200 && !read.body.waiting;
+		}, "showed no one waiting");
+
+		await waitOnExecutionContext(ctx);
+	});
 });
 
 describe("an agent over MCP's 2025 era, which cancels a call on a request of its own and stays connected", () => {

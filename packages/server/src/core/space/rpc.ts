@@ -470,6 +470,7 @@ const PERSON_SAFE_TWICE = new Set<keyof typeof personOperations>([
 	"cancelCall",
 	"followTask",
 	"cancelTask",
+	"cancelledOf",
 	"search",
 	"findMany",
 	"completeUpload",

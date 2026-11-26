@@ -1,4 +1,5 @@
 import { UNSHARED } from "@loopbacktools/contract";
+import { REVISION } from "@loopbacktools/contract/schema";
 import type {
 	Actor,
 	Ask,
@@ -11,7 +12,12 @@ import type {
 } from "@loopbacktools/contract";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { findsAny, SEARCH_READS_AT_MOST, searchTerms } from "../../src/core/domain/search.ts";
+import {
+	findsAll,
+	SEARCH_DECODES_AT_MOST,
+	SEARCH_READS_AT_MOST,
+	searchTerms,
+} from "../../src/core/domain/search.ts";
 import { renderAsk, renderSearch } from "../../src/core/replies.ts";
 import type { Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
@@ -130,14 +136,15 @@ const questionAsk = (text: string, thread: ReadonlyArray<Entry> = []) =>
 		thread,
 	}) as const;
 
-describe("findsAny", () => {
-	it("finds an ask holding any of the words, as whole words, case and accents aside", () => {
+describe("findsAll", () => {
+	it("finds an ask holding every one of the words, as whole words, case and accents aside", () => {
 		const terms = searchTerms("deploys CAFÉ") ?? new Set<string>();
-		expect(findsAny(terms, questionAsk("Should the café open late?"))).toBe(true);
-		expect(findsAny(terms, questionAsk("Retry failed deploys?"))).toBe(true);
+		expect(findsAll(terms, questionAsk("Should the café stop its deploys?"))).toBe(true);
+		// One word missing finds nothing.
+		expect(findsAll(terms, questionAsk("Should the café open late?"))).toBe(false);
 		// Not stemmed, and never a part of a word.
-		expect(findsAny(terms, questionAsk("Retry a failed deploy?"))).toBe(false);
-		expect(findsAny(terms, questionAsk("Is the cafeteria open?"))).toBe(false);
+		expect(findsAll(terms, questionAsk("Should the café stop its deploy?"))).toBe(false);
+		expect(findsAll(terms, questionAsk("Should the cafeteria stop its deploys?"))).toBe(false);
 	});
 
 	it("finds an ask by what its thread says, and finds nothing of a kind it can't read", () => {
@@ -149,9 +156,11 @@ describe("findsAny", () => {
 			},
 		];
 
-		expect(findsAny(new Set(["postgres"]), questionAsk("Which database?", thread))).toBe(true);
-		expect(findsAny(new Set(["postgres"]), { kind: "unknown" })).toBe(false);
-		expect(findsAny(new Set(), questionAsk("Which database?", thread))).toBe(false);
+		expect(
+			findsAll(new Set(["database", "postgres"]), questionAsk("Which database?", thread)),
+		).toBe(true);
+		expect(findsAll(new Set(["postgres"]), { kind: "unknown" })).toBe(false);
+		expect(findsAll(new Set(), questionAsk("Which database?", thread))).toBe(false);
 	});
 });
 
@@ -537,18 +546,32 @@ describe("searching", () => {
 		expect(await idsFound(caller, "deploy retries")).toEqual([]);
 	});
 
-	it("finds asks matching any of the words, newest first, by when each last changed", async () => {
+	it("finds the asks holding every one of the words, newest first, by when each last changed", async () => {
 		const caller = fresh();
 		const retries = await ask(caller, asking("Should the worker retry failed deploys?"));
 		await pause(5);
-		const colour = await ask(caller, asking("Which colour for the button?"));
-		// Three words, and only one of them in any ask.
-		expect(await idsFound(caller, "what about retry")).toEqual([retries]);
-		// Both asks match, however many of the words each holds.
-		expect(await idsFound(caller, "retry button colour")).toEqual([colour, retries]);
+		const colour = await ask(caller, asking("Which colour should the retry button be?"));
+		// Two of the three words in one ask, one in the other: neither holds them all.
+		expect(await idsFound(caller, "retry button deploys")).toEqual([]);
+		expect(await idsFound(caller, "retry")).toEqual([colour, retries]);
 		await pause(5);
 		await replyTo(caller, retries, { outcome: "dismissed" });
-		expect(await idsFound(caller, "failed worker deploys colour")).toEqual([retries, colour]);
+		expect(await idsFound(caller, "retry")).toEqual([retries, colour]);
+		expect(await idsFound(caller, "failed worker")).toEqual([retries]);
+	});
+
+	it("finds a thread by a few of its distinctive words, and nothing for a question asked of it", async () => {
+		const caller = fresh();
+		const billing = await ask(caller, asking("Should billing move to the Stripe checkout?"));
+		await replyTo(caller, billing, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Yes"], text: "Yes, from March." }],
+		});
+		await ask(caller, asking("Which colour for the button?"));
+		expect(await idsFound(caller, "billing stripe")).toEqual([billing]);
+		// Its filler words aren't all in the thread, so a question finds nothing.
+		expect(await idsFound(caller, "what did we decide about billing")).toEqual([]);
 	});
 
 	// Every word that holds a letter or a number is looked for; one that holds neither matches nothing.
@@ -574,7 +597,7 @@ describe("searching", () => {
 	});
 
 	// Each holds the words apart, so only words split as the tokenizer splits them find the ask.
-	it.each(["orange,overall", "NEAR(orange)", "plan.ts:42"])(
+	it.each(["orange,overall", "(orange)", "plan.ts:42"])(
 		"finds an ask holding the words of %j, split as the index splits them",
 		async (query) => {
 			const caller = fresh();
@@ -627,11 +650,93 @@ describe("searching", () => {
 		const newer = await ask(caller, asking("Should the cache be cleared?"));
 		const page = await list(caller, { query: "cache", limit: 1 });
 		expect(page.items.map((each) => each.id)).toEqual([newer]);
-		expect(page.nextBefore).toMatch(/^\d+_$/);
+		expect(page.nextBefore).toMatch(/^\d+_.+$/);
 		const rest = await list(caller, { query: "cache", limit: 5, before: page.nextBefore ?? "" });
 		expect(rest.items.map((each) => each.id)).toEqual([older]);
 		expect(rest).not.toHaveProperty("nextBefore");
 	});
+
+	it("pages through asks that last changed at the same moment, each once, by words and by project", async () => {
+		const caller = fresh();
+		const ids: Array<string> = [];
+
+		for (let index = 0; index < 5; index++) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			ids.push(await ask(caller, asking(`Feed the otter, round ${index}?`)));
+		}
+
+		// As a turn's end closing several asks in one run stamps them: one moment for all five.
+		const moment = "2026-11-20T09:00:00.000Z";
+		await exec(caller, "UPDATE asks SET updated_at = ?, created_at = ?", moment, moment);
+
+		const through = async (input: Parameters<typeof list>[1]) => {
+			const seen: Array<string> = [];
+			let before: string | undefined;
+
+			for (let page = 0; page < 10; page++) {
+				// oxlint-disable-next-line no-await-in-loop -- each page starts where the one before it stopped
+				const listed = await list(caller, before === undefined ? input : { ...input, before });
+				seen.push(...listed.items.map((each) => each.id));
+
+				if (listed.nextBefore === undefined) {
+					return seen;
+				}
+
+				before = listed.nextBefore;
+			}
+
+			return seen;
+		};
+
+		expect((await through({ query: "otter", limit: 2 })).toSorted()).toEqual(ids.toSorted());
+		expect((await through({ project: "loopback", limit: 2 })).toSorted()).toEqual(ids.toSorted());
+	});
+
+	it("decodes at most as many asks as one search decodes, and says where it stopped", async () => {
+		const caller = fresh();
+		await core().Snapshots_read(caller, {});
+		// Asks whose stored thread holds "dismissed", as every dismissal's does, though nothing they say does.
+		const base = Date.now() - (SEARCH_DECODES_AT_MOST + 50) * 60_000;
+
+		await runInDurableObject(stubOf(caller), (_object, state) => {
+			state.storage.transactionSync(() => {
+				for (let index = 0; index < SEARCH_DECODES_AT_MOST + 50; index++) {
+					const id = `d${index.toString(36).padStart(7, "0")}`;
+					const at = new Date(base + index * 60_000).toISOString();
+					state.storage.sql.exec(
+						`INSERT INTO asks (id, kind, key, status, prompt, raised_by, audience, created_at,
+							updated_at, closed_at, revision, state, sort_at)
+						 VALUES (?, 'question', ?, 'closed', ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+						id,
+						crypto.randomUUID(),
+						JSON.stringify({
+							questions: [{ question: "Which?", options: [{ label: "A" }, { label: "B" }] }],
+						}),
+						JSON.stringify({ id: caller.actor.id }),
+						JSON.stringify(UNSHARED),
+						at,
+						at,
+						at,
+						REVISION,
+						Date.parse(at),
+					);
+					state.storage.sql.exec(
+						"INSERT INTO entries (ask_id, seq, author, body, delivered_at, revision) VALUES (?, 1, 'human', ?, NULL, ?)",
+						id,
+						JSON.stringify({ author: "human", at, reply: { outcome: "dismissed" } }),
+						REVISION,
+					);
+				}
+			});
+		});
+
+		const page = await list(caller, { query: "dismissed" });
+		expect(page.items).toEqual([]);
+		expect(page.nextBefore).toMatch(/^\d+_.+$/);
+		expect((await search(caller, { query: "dismissed" })).message).toBe(
+			"No asks match as far as one search reads, from the newest.",
+		);
+	}, 60_000);
 
 	// Twenty thousand asks are written into the store at once; reading them takes about a second.
 	it("reads at most the newest twenty thousand asks, and says where it stopped", async () => {
@@ -650,14 +755,12 @@ describe("searching", () => {
 		await populate(stubOf(caller), { open: 0, closed: SEARCH_READS_AT_MOST });
 		const page = await list(caller, { query: "cormorants" });
 		expect(page.items).toEqual([]);
-		expect(page.nextBefore).toMatch(/^\d+_$/);
+		expect(page.nextBefore).toMatch(/^\d+_.+$/);
 		const rest = await list(caller, { query: "cormorants", before: page.nextBefore ?? "" });
 		expect(rest.items.map((each) => each.id)).toEqual([oldest]);
 		const searched = await search(caller, { query: "cormorants" });
 		expect(searched.asks).toEqual([]);
-		expect(searched.message).toBe(
-			`No asks match in the newest ${SEARCH_READS_AT_MOST.toLocaleString("en-US")}, which is as far as a search reads.`,
-		);
+		expect(searched.message).toBe("No asks match as far as one search reads, from the newest.");
 	}, 60_000);
 
 	it("narrows to a project, and to open or closed asks", async () => {
@@ -1085,10 +1188,10 @@ describe("renderSearch", () => {
 	it("says a search stopped as far as it reads, whether it found any or not", () => {
 		const approved = closed([human({ outcome: "approved", version: 1 })]);
 		expect(renderSearch([approved], "2026-12-01T00:00:00.000Z", true)).toBe(
-			'1 ask in the newest 20,000, which is as far as a search reads:\nk3f6q2ab · review · loopback · 17 Nov · "Billing copy": approved',
+			'1 ask as far as one search reads, from the newest:\nk3f6q2ab · review · loopback · 17 Nov · "Billing copy": approved',
 		);
 		expect(renderSearch([], "2026-12-01T00:00:00.000Z", true)).toBe(
-			"No asks match in the newest 20,000, which is as far as a search reads.",
+			"No asks match as far as one search reads, from the newest.",
 		);
 		expect(renderSearch([], "2026-12-01T00:00:00.000Z")).toBe("No asks match.");
 	});

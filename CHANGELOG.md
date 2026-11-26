@@ -341,12 +341,17 @@ The three packages share one version.
   opening an ask four, against about twenty-two for a typical ask's life before and eleven now. An
   agent's answer stamps its waiting in the same write. A search reads `asks_by_changed`, which holds
   each ask's place at every turn.
-- Search writes nothing: it reads the asks newest first with their threads, at most the newest
-  20,000 a search, and keeps those holding any of its words, matched whole, case and accents aside,
-  never stemmed and never ranked. A search that read as far as it reads carries on by its cursor, and
-  `search_asks` says it stopped. A question's life, opened and answered, writes 10 rows, where the
-  index made it 12. The FTS5 table (`ask_text`) is left unwritten, and dropped a release later: a
-  store owes code before this its backfill at every start, so every rollback is searched whole.
+- Search writes nothing: it reads the asks newest first, by when each last changed and then by id,
+  with their threads, at most the newest 20,000 a search, and keeps those holding every one of its
+  words, matched whole, case and accents of Latin letters aside, never stemmed and never ranked. It
+  decodes only an ask whose stored text may hold every word, and at most 1,000 of those. A search
+  that read or decoded as far as it does carries on by its cursor, which names an ask's moment and
+  id, so asks that changed at the same moment are each read once, and `search_asks` says it stopped.
+  `search_asks`'s description tells agents to search by a few distinctive words, not a question.
+  20,000 asks of 2.7 KB read in about 0.3 s and 120,000 rows, measured locally. A question's life,
+  opened and answered, writes 10 rows, where the index made it 12. The FTS5 table (`ask_text`) is left
+  unwritten, and dropped a release later: a store owes code before this its backfill at every start,
+  so every rollback is searched whole.
 - An agent's waiting is stamped at most every ten minutes, not every minute: the reattach window is
   an hour. A retry looks back an hour and ten minutes from the stamp (`rejoinableSince`), so one
   within the hour of its ask's last wait always rejoins it, however long before that wait the stamp
@@ -357,13 +362,19 @@ The three packages share one version.
   alarm are gone; an older edge's plain poll shows an agent following by a lease kept in memory
   alone. A thread waited on 30 minutes writes 14 rows, and with the ask-events port 20 and 2 alarm
   calls, where it wrote 74 and 28.
-- No agent is seen waiting on an ask a task opens until its first check opens a socket, which writes
-  it down (`left_at` cleared, one row), and an ask's last wait ending with no reply writes down that
-  its agent left (`left_at`, `0026_left_at`, one row an abandoned wait). A restart drops sockets, so a
+- No agent is seen waiting on an ask until a wait socket opens on it, which writes it down
+  (`left_at` cleared, one row): not as it opens, nor as the agent hands it back, nor as a retry
+  rejoins it or an older edge polls it. An ask's last wait ending with no reply writes down that its
+  agent left (`left_at`, `0026_left_at`, one row an abandoned wait). A restart drops sockets, so a
   store reads an agent as still waiting on an ask on the person's move that one was seen waiting on
-  and whose wait was written down in the last ten minutes, until its next check opens a socket. As
-  the column is added, an ask on the person's move with no task's following stored ahead is marked
-  so, as no agent is known to wait on it.
+  and whose wait was written down in the last ten minutes, until its next check opens a socket. A
+  store first starting on this code, or again after code before it ran, marks each ask on the
+  person's move that code left with no `left_at` and no task's following stored ahead.
+- An ask says until when it shows an agent waiting with no connection open (`Ask.waitingUntil`): a
+  lease's end, or the restart's ten minutes; absent while the connection is open. An inbox shows no
+  agent waiting from then on, as no alarm tells it.
+- A store's migrations are numbered with no gap, which a test holds: Effect's migrator skips any at
+  or below the newest a store recorded.
 - A store has one alarm and many jobs (`space/alarm.ts`): it is set for the earliest of the jobs'
   times, later as well as earlier, deleted when none has one, and runs every job that is due, or
   every job after a restart. A job that dies is logged and runs again in ten seconds.
@@ -1507,8 +1518,11 @@ The three packages share one version.
   the plan's `holdMs` (30 s, at most 50, under a client's 60 s for an answer's first byte), and the
   core holds the check on a socket to the store until there is news. News answers `working` with a
   250 ms poll, and the fresh check takes the reply, so none is marked received on a dead connection;
-  a check held to its end answers `working` with a 1 s poll. A caller that has gone lets go at once.
-  `Budgets` gains `holdMs`, and the edge exports `holdFor` and `MAX_HOLD_MS`.
+  a check held to its end answers `working` with a 1 s poll. A caller that has gone lets go at its
+  next lap, heard from the request's signal or the response stream's cancel (`DEPARTURES.stream`).
+  A cancel is news to a held check, which answers it as cancelled. A check whose socket can't open
+  is followed with an older edge's lease, `tasks/update` holds nothing, and no check is held past
+  50 s. `Budgets` gains `holdMs`, and the edge exports `holdFor` and `MAX_HOLD_MS`.
 
 ### MCP skills
 

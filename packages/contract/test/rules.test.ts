@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { openApiDocument } from "../src/generated/document.gen.ts";
-import { findsAny, searchTerms } from "../../server/src/core/domain/search.ts";
+import { findsAll, searchTerms } from "../../server/src/core/domain/search.ts";
 import {
 	agentWords,
 	ALLOW,
@@ -55,10 +55,10 @@ describe("search's words", () => {
 			expect(words, ask.id).not.toHaveLength(0);
 
 			for (const word of words) {
-				expect(findsAny(searchTerms(word) ?? new Set(), ask), `${ask.id}: ${word}`).toBe(true);
+				expect(findsAll(searchTerms(word) ?? new Set(), ask), `${ask.id}: ${word}`).toBe(true);
 			}
 
-			expect(findsAny(new Set(["xylophonist"]), ask), ask.id).toBe(false);
+			expect(findsAll(new Set(["xylophonist"]), ask), ask.id).toBe(false);
 		}
 
 		expect(new Set(asks.map((ask) => ask.kind))).toEqual(
@@ -162,6 +162,14 @@ describe("search's words", () => {
 		expect(foldWord("CAF\u00c9")).toBe("cafe");
 		expect(foldWord("\u674e")).toBe("\u674e");
 		expect(foldWord("Retries")).toBe("retries");
+	});
+
+	it("drop only the accents of Latin letters, keeping the marks other scripts spell with", () => {
+		// A voiced kana is another sound, and a Devanagari vowel sign part of the word.
+		expect(foldWord("\u30ac\u30b9")).toBe("\u30ac\u30b9");
+		expect(foldWord("\u30ac\u30b9")).not.toBe(foldWord("\u30ab\u30b9"));
+		expect(foldWord("\u0939\u093f\u0902\u0926\u0940")).toBe("\u0939\u093f\u0902\u0926\u0940");
+		expect(foldWord("Na\u00efve")).toBe("naive");
 	});
 });
 

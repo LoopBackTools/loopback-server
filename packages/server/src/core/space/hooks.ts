@@ -99,7 +99,8 @@ const headOf =
 			updatedAt: at,
 			closedAt: null,
 			lastWaitedAt: at,
-			leftAt: null,
+			// No agent is seen waiting on it until its hook's call opens its wait socket.
+			leftAt: at,
 			hook,
 			hookRequest: asked,
 		}) as const;

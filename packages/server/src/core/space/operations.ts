@@ -30,6 +30,7 @@ import {
 	reviewPrompt,
 	sha256,
 	statusAfter,
+	taskCall,
 	toAsk,
 	untaken,
 	updatePrompt,
@@ -63,6 +64,7 @@ import {
 	findAsk,
 	followed,
 	leased,
+	presenceOf,
 	goneDue,
 	keepNew,
 	markedFor,
@@ -117,8 +119,7 @@ export type OpenRequest = (
 	readonly mode?: OpenMode;
 	/**
 	 * Whether the call follows the reply as a task, as one given no wait does. Only such a call takes
-	 * an update's reading, so only it rejoins an update read since whose reading no call has taken. An
-	 * ask it opens shows no agent waiting until the task's first check opens its socket.
+	 * an update's reading, so only it rejoins an update read since whose reading no call has taken.
 	 */
 	readonly asTask?: boolean;
 };
@@ -180,11 +181,15 @@ const views = Effect.fnUntraced(function* (records: ReadonlyArray<AskRecord>, re
 
 	return records.flatMap((record) => {
 		const thread = threads.get(record.id);
-		const waited = waiting.waiters(record.id) > 0 || followed(waiting, record, at);
 
 		return thread === undefined
 			? []
-			: [marked(toAsk(record, thread, waited, owner, me), marks.get(record.id))];
+			: [
+					marked(
+						toAsk(record, thread, presenceOf(waiting, record, at), owner, me),
+						marks.get(record.id),
+					),
+				];
 	});
 });
 
@@ -337,10 +342,10 @@ export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 			updatedAt: at,
 			closedAt: null,
 			lastWaitedAt: at,
-			// No agent is seen waiting on it yet but a blocking call's, which waits as it opens it: a
-			// task's agent waits from the socket its first check opens (`startWaiting`), and no call
-			// waits on an update no task follows.
-			leftAt: request.asTask === true || request.kind === "update" ? at : null,
+			// No agent is seen waiting on it until a wait socket opens on it (`startWaiting`): a blocking
+			// call's opens as it opens the ask, a task's as its first check does, and none does on an
+			// update no task follows.
+			leftAt: at,
 			hook: null,
 			hookRequest: null,
 		}) as const;
@@ -441,9 +446,10 @@ export const startWaiting = Effect.fn("Space.startWaiting")(function* (
 
 	yield* noteWaiting(record, at);
 
-	// An agent seen waiting on an ask none was, a task's first check or one back after it left, is
-	// written down at once, so a store started since shows it waiting (`followed`).
-	if (record.leftAt !== null && !followed(waiting, record, at)) {
+	// An agent seen waiting on an ask none was, as a call or a task's check first waits on it or one
+	// comes back after it left, is written down at once, so a store started since shows it waiting
+	// (`followed`).
+	if (record.leftAt !== null) {
 		yield* (yield* AskStore).touchBack(askId);
 	}
 
@@ -464,10 +470,20 @@ export const stopWaiting = Effect.fn("Space.stopWaiting")(
 		const waiting = yield* Waiting;
 		const record = yield* findAsk(askId);
 		const at = yield* now;
-		yield* noteWaiting(record, at);
+		const gone = waiting.waiters(askId) === 0 && !leased(waiting, askId, at);
 
-		if (waiting.waiters(askId) === 0 && !leased(waiting, askId, at)) {
-			yield* noteAbandoned(record, at);
+		// Its wait written down and its agent's leaving with it, or neither.
+		yield* transaction(
+			Effect.gen(function* () {
+				yield* noteWaiting(record, at);
+
+				if (gone) {
+					yield* noteAbandoned(record, at);
+				}
+			}),
+		);
+
+		if (gone) {
 			yield* announceFollowing(askId);
 		}
 	},
@@ -628,6 +644,20 @@ const cancelledTask = Effect.fn("Space.cancelledTask")(function* (
 		lastUpdatedAt: at,
 		reply: null,
 	}));
+});
+
+/**
+ * The task as cancelled, if its agent cancelled it, or else `null`: what a held check that heard
+ * news answers with, reading nothing else and taking nothing.
+ */
+export const cancelledOf = Effect.fn("Space.cancelledOf")(function* (
+	askId: string,
+	afterSeq: number,
+) {
+	const { startedAt } = yield* locateTask(askId, afterSeq);
+	const cancelled = yield* cancelledTask(askId, afterSeq, startedAt);
+
+	return Option.getOrNull(cancelled);
 });
 
 /**
@@ -825,6 +855,8 @@ export const cancelTask = Effect.fn("Space.cancelTask")(function* (
 
 	const at = yield* now;
 	yield* store.cancelTask(askId, afterSeq, at);
+	// A check holding it hears at once, and answers the cancel.
+	yield* (yield* Waiting).leave(taskCall(askId, afterSeq));
 	yield* stopFollowing(record, at);
 
 	const state: TaskState = {
@@ -989,8 +1021,9 @@ export const snapshot = <R>(
 	});
 
 /**
- * Asks found by a search (`SearchRequest`): by words, the best matches first, in one page; without
- * words, the newest first, by when each last changed, with where the next page starts. Each is
+ * Asks found by a search (`SearchRequest`), the newest first, by when each last changed, with where
+ * the next page starts: by words, those holding every one of them; and whether it `stopped` as far as
+ * a search reads. Each is
  * stamped with what the call's reader may do with it: with their own marks when `reader` names them,
  * and the asks they archived among them; or with no one's, as an agent searches. What the inbox's
  * search and an agent's both run.
@@ -1000,9 +1033,10 @@ export const search = Effect.fn("Space.search")(function* (
 	reader?: string,
 ) {
 	const store = yield* AskStore;
-	const { records, nextBefore } = yield* store.search(request);
+	const { records, nextBefore, stopped } = yield* store.search(request);
 	const items = yield* views(records, reader);
-	const found: AskPage = nextBefore === null ? { items } : { items, nextBefore };
+	const paged: AskPage = nextBefore === null ? { items } : { items, nextBefore };
+	const found: AskPage & { readonly stopped?: true } = stopped ? { ...paged, stopped } : paged;
 
 	return found;
 });

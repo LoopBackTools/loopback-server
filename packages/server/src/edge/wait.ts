@@ -76,9 +76,13 @@ export const waitOn = (
  * The wait the edge hands the core for one check of a task (`tasks/get`), which the core holds while
  * the task works: for the plan's hold, cut short before the caller's credential runs out
  * (`holdFor`), with a `progress` that says whether the caller is still there, as a blocking call's
- * does (`waitOn`). It tells the client nothing: a task's check sends no progress.
+ * does (`waitOn`), from the request's signal and any other departure the surface gives (`also`). It
+ * tells the client nothing: a task's check sends no progress.
  */
-export const checkOn = (call: Pick<EdgeCall, "signal" | "budgets" | "expiresAt">): Wait => ({
-	...waitOn(call),
+export const checkOn = (
+	call: Pick<EdgeCall, "signal" | "budgets" | "expiresAt">,
+	also: ReadonlyArray<Departure> = [],
+): Wait => ({
+	...waitOn(call, undefined, also),
 	budgetMs: holdFor(call.budgets, call.expiresAt),
 });

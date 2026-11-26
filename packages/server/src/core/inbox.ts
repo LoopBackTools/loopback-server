@@ -334,8 +334,8 @@ export const snapshot = Effect.fn("Inbox.snapshot")(
 
 /**
  * The inbox's lists, and its search. With words to look for, or a project, it is the search an
- * agent's `search_asks` makes, of the caller's own store alone: by words, the best matches first,
- * in one page; without, the newest first, by when each last changed, a page at a time. Otherwise it
+ * agent's `search_asks` makes, of the caller's own store alone, the newest first, by when each last
+ * changed, a page at a time: by words, those holding every one of them. Otherwise it
  * is a page of one of the inbox's lists, the caller's store's and the workspace's merged: the closed
  * asks, or with `open` the open ones. Each ask carries the caller's own marks. The cursor is decoded
  * once, here, and one this API did not write is refused; a search reads it as the moment it names,
@@ -359,7 +359,7 @@ export const list = Effect.fn("Inbox.list")(
 			const search = { query, project, open, limit: limit ?? DEFAULT_PAGE };
 
 			const found = yield* own.search(
-				position === null ? search : { ...search, before: new Date(position.at).toISOString() },
+				before === undefined ? search : { ...search, before },
 				caller.actor.id,
 			);
 
@@ -367,10 +367,7 @@ export const list = Effect.fn("Inbox.list")(
 				200,
 				found.nextBefore === undefined
 					? { items: found.items }
-					: {
-							items: found.items,
-							nextBefore: cursorOf({ at: Date.parse(found.nextBefore), id: "" }),
-						},
+					: { items: found.items, nextBefore: found.nextBefore },
 			);
 		}
 

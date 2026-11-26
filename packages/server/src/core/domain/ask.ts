@@ -540,13 +540,22 @@ export const blocksProblem = (blocks: ReadonlyArray<Block>): string | undefined 
 };
 
 /**
+ * Whether an agent waits on an ask, and until when, when nothing will say it stops (`waitingUntil`):
+ * none while its wait socket is open, whose close says so.
+ */
+export interface Presence {
+	readonly waiting: boolean;
+	readonly until?: string;
+}
+
+/**
  * The ask in its wire shape, as `reader` reads it, their marks aside: stamped with what they may do
  * with it (`permissionsOf`). `owner` is the person whose store holds it, which it names.
  */
 export const toAsk = (
 	record: AskRecord,
 	thread: ReadonlyArray<EntryRecord>,
-	waiting: boolean,
+	presence: Presence,
 	owner: string,
 	reader: Me,
 ): Ask => {
@@ -554,9 +563,11 @@ export const toAsk = (
 	const opened = { id: record.id, status: record.status, version: record.version };
 	const blocked = record.blocking === null ? opened : { ...opened, blocking: record.blocking };
 
+	const waited = { ...blocked, waiting: presence.waiting };
+	const until = presence.until === undefined ? waited : { ...waited, waitingUntil: presence.until };
+
 	const dated = {
-		...blocked,
-		waiting,
+		...until,
 		thread: thread.map((row) => row.entry),
 		createdAt: record.createdAt,
 		updatedAt: record.updatedAt,
@@ -877,3 +888,9 @@ export const sha256 = (text: string): Effect.Effect<string> =>
 
 		return [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 	});
+
+/**
+ * The name a task's held checks open their wait sockets under, as a named blocking call's are
+ * (`Wait.call`), so the task's cancel reaches them alone: its ask and the turn it follows.
+ */
+export const taskCall = (askId: string, afterSeq: number): string => `task:${askId}:${afterSeq}`;

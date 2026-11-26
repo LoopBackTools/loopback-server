@@ -25,12 +25,18 @@ export const splitWords = (text: string): Array<string> =>
 	text.split(BETWEEN_WORDS).filter((word) => word !== "");
 
 /**
- * A word as search compares it: in lower case, with the marks that combine with its letters dropped,
- * so an accent written as one character or as a mark after its letter, and either written or left
- * off, is the same word. Never stemmed: a search finds a word as written.
+ * A word as search compares it: in lower case, with the accents of its Latin letters dropped, so an
+ * accent written as one character or as a mark after its letter, and either written or left off, is
+ * the same word. The marks other scripts spell with stay, recomposed: a voiced kana is another
+ * sound, and a Devanagari vowel sign part of its word. Never stemmed: a search finds a word as
+ * written.
  */
 export const foldWord = (word: string): string =>
-	word.normalize("NFKD").replaceAll(/\p{M}/gu, "").toLowerCase();
+	word
+		.normalize("NFKD")
+		.replaceAll(/(\p{Script=Latin})\p{M}+/gu, "$1")
+		.normalize("NFC")
+		.toLowerCase();
 
 /**
  * An ask as search reads it: what it shows, by its kind, and its thread. One of a kind this reader

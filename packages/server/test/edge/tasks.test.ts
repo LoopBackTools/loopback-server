@@ -337,7 +337,7 @@ describe("a declaring client", () => {
 	});
 
 	it("acknowledges an update to its own task, and only to one it holds", async () => {
-		const { taskId } = taskOf(
+		const { taskId, askId } = taskOf(
 			await callTool("request_review", {
 				title: "Acknowledge me",
 				content: [{ type: "markdown", text: "Some work." }],
@@ -348,6 +348,9 @@ describe("a declaring client", () => {
 		expect(taskId).toMatch(/^request_review:[^:]+:0$/);
 		const updated = await rpc("tasks/update", { taskId, inputResponses: {} });
 		expect(withoutMeta(updated.result)).toEqual({ resultType: "complete" });
+		// An acknowledgement is no check: no agent shows waiting on its thread for it.
+		const read = await core().Asks_read(OWNER, { id: askId, owner: OWNER.actor.id });
+		expect(read).toMatchObject({ status: 200, body: { waiting: false } });
 
 		const unknown = await rpc("tasks/update", {
 			taskId: "request_review:no-such-ask:0",

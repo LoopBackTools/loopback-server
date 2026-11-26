@@ -127,6 +127,8 @@ export const DEPARTURES = {
 	signal: "The caller has gone: its request's signal aborted.",
 	/** On MCP, the SDK ended the call, as it does once the response stream is cancelled. */
 	sdk: "The caller has gone: the MCP SDK ended its call.",
+	/** On MCP, the client cancelled the response stream the edge was sending it. */
+	stream: "The caller has gone: its response stream was cancelled.",
 } as const;
 
 /** What told an edge its caller had gone. */
@@ -727,7 +729,9 @@ export interface AgentOperations {
 	 * hands nothing over, as its connection may be the one that died, and the fresh check takes the
 	 * reply. A check that held to its end answers `working` with a 1 s poll, and its socket stays open
 	 * 25 s after, or until the next frame, so the next check's opens over it and the agent never looks
-	 * gone between the two. A caller that has gone lets go at once.
+	 * gone between the two. A caller that has gone lets go at its next lap. A cancel is news, and the
+	 * check answers it as cancelled. A wait whose socket can't open is followed as an older edge's
+	 * check is; one with no time to hold looks and answers at once. No check is held past 50 s.
 	 *
 	 * Given none, as an older edge checks, it answers at once, and the ask shows an agent following
 	 * it until its next poll is due, by a lease the store keeps in memory alone.

@@ -984,14 +984,18 @@ accepts (`space/waits.ts`) and which outlive its hibernating: nothing is written
 waits, and no alarm is set. A blocking call holds one for as long as its wait allows. So does a
 task's check: the edge hands `followTask` a `Wait` for each `tasks/get` (`checkOn`), as it hands a
 blocking call one, which carries whether the caller is still there (`progress`, rejecting once the
-request's signal aborts) and how long the check may be held (`Budgets.holdMs`, 30 s on either plan,
+request's signal aborts or the client cancels the response stream) and how long the check may be held (`Budgets.holdMs`, 30 s on either plan,
 under the 60 s a client waits for an answer's first byte, and cut short before the caller's
-credential runs out). The core looks at the task first, and one that completed, was cancelled or
-works on while the store is paused answers at once. Otherwise it holds the check on a wait socket:
+credential runs out; the core holds none past 50 s whatever its edge says). The core looks at the
+task first, and one that completed, was cancelled or works on while the store is paused answers at
+once; so does a wait with no time to hold, as `tasks/update`'s, an acknowledgement. Otherwise it
+holds the check on a wait socket opened under the task's name (`taskCall`), and one that can't open
+is followed as an older edge's check is, with its lease:
 
 - **News** (a reply, a close, a pause) ends it at once, answered `working` with a 250 ms poll. A held
   check hands nothing over, as its connection may be the one that died: the fresh check takes the
-  reply, so a reply is never marked received on a dead connection.
+  reply, so a reply is never marked received on a dead connection. A cancel of the task reaches its
+  socket alone (`Waiting.leave`), and the check answers it as cancelled.
 - **A caller that has gone** ends it at its next lap (`keepAliveMs`), its socket closed, so the store
   hears the agent left.
 - **A check held to its end** answers `working` with a 1 s poll, and its socket stays open 25 s after
@@ -1000,26 +1004,34 @@ works on while the store is paused answers at once. Otherwise it holds the check
 
 When an ask's last wait socket closes and no lease holds it (below), inboxes hear at once that no
 agent waits. On the person's move, its agent left it with no reply, which the store writes down
-once (`left_at`, `touchAbandoned`); not while the store is paused, which ended every wait itself.
-An ask a task opens, or an update no task follows, opens the same way, with no agent seen waiting
-yet: a task's agent waits from the socket its first check opens, which clears `left_at`
-(`touchBack`), as an agent's back on an ask it left does; a blocking call's waits as it opens it. A
-restart drops every socket, so a store reads an agent as still waiting on an ask on the person's
-move that one was seen waiting on, `left_at` clear, and whose wait was written down within the last
-ten minutes (`last_waited_at`, written as often as a wait is, `NOTE_WAITING_EVERY_MS`), until its
-next check opens a socket, or closes one (`followed`). A store that runs on never reads that with no
-socket open but between a blocking call's opening and its socket. As `left_at` is added
-(`0026_left_at`), an ask on the person's move with no task's following stored ahead
-(`followed_until`, which code before this wrote) is marked so, as no agent is known to wait on it.
-So an ask's life, opened, waited
-on, answered and taken, writes its first check's row and the stamps a retry's window needs: 12 rows
-at 5 minutes, 14 at 30 and 58 at 8 hours, and with the ask-events port 18, 20 and 64, and 2 alarm
-calls (`budget.test.ts`, "what waiting writes").
+once (`left_at`, `touchAbandoned`), in the same write as its wait; not while the store is paused,
+which ended every wait itself. No agent is seen waiting on an ask until a wait socket opens on it:
+an opening and an agent's move handing the ask back set `left_at` in their own write, and a socket
+opening clears it (`touchBack`), whatever call or check it is; a retry rejoining and an older edge's
+poll leave it as it is. A restart drops every socket, so a store reads an agent as still waiting on
+an ask on the person's move that one was seen waiting on, `left_at` clear, and whose wait was written
+down within the last ten minutes (`last_waited_at`, written as often as a wait is,
+`NOTE_WAITING_EVERY_MS`), until its next check opens a socket, or closes one (`followed`). A store
+first starting on this code, or again after code before it ran (search's backfill found struck off,
+`owed`), marks each ask on the person's move that code left with no `left_at` and no task's following
+stored ahead (`followed_until`, which code before this wrote), as no agent is known to wait on it.
+
+An agent waiting with no socket open, by that restart cover or an older edge's lease, is waited on
+until a known moment, which no alarm tells of: the ask says it (`Ask.waitingUntil`, the later of the
+lease's end and ten minutes past the last stamp), and an inbox stops showing it then. While a socket
+is open there is none: its close says when it ends.
+
+So an ask's life, opened, waited on, answered and taken, writes its first check's row and the stamps
+a retry's window needs: 12 rows at 5 minutes, 14 at 30 and 58 at 8 hours, and with the ask-events
+port 18, 20 and 64, and 2 alarm calls (`budget.test.ts`, "what waiting writes").
 
 An older edge's plain check, with no wait, as one reaches a core updated before it during a rollout
 (cores go before the edge), answers at once, and the ask shows an agent following it until its next
-poll is due, with room for it to be late: a lease the store keeps in memory alone
-(`Leases`), writing nothing. Nothing tells inboxes when a lease runs out; they read it as it stands.
+poll is due, with room for it to be late: a lease the store keeps in memory alone (`Leases`),
+writing nothing, so it is lost as the store hibernates between polls, and the next poll takes it
+again. Storing it would write a row for every poll, as this release stopped doing, for what only an
+older edge sends, between a core's deploy and its edge's. The ask says when it runs out
+(`waitingUntil`).
 
 The store kept a task's following in `followed_until`, with an alarm for when it ran out, until this
 release: nothing writes it now, and code before this reads it after a rollback as no one following.

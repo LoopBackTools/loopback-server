@@ -15,7 +15,7 @@ import type {
 } from "@loopbacktools/contract";
 import { Clock, Data, Effect, Exit, Option, Scope } from "effect";
 import { EVENTS } from "../log/events.ts";
-import { MAX_ASK_BYTES, sha256 } from "./domain/ask.ts";
+import { MAX_ASK_BYTES, sha256, taskCall } from "./domain/ask.ts";
 import { bytesOf } from "./domain/batches.ts";
 import { ERASING_MESSAGE } from "./domain/errors.ts";
 import type {
@@ -734,8 +734,6 @@ export const askQuestion = Effect.fn("Agent.askQuestion")(
 					kind: "question",
 					input,
 					...raisedBy(caller, client, mode),
-					// A call given no wait is answered with a task, which waits from its first check.
-					asTask: wait === undefined,
 				}),
 			wait,
 		),
@@ -757,8 +755,6 @@ export const requestReview = Effect.fn("Agent.requestReview")(
 					kind: "review",
 					input,
 					...raisedBy(caller, client, mode),
-					// A call given no wait is answered with a task, which waits from its first check.
-					asTask: wait === undefined,
 				}),
 			wait,
 		),
@@ -780,8 +776,6 @@ export const requestAction = Effect.fn("Agent.requestAction")(
 					kind: "action",
 					input,
 					...raisedBy(caller, client, mode),
-					// A call given no wait is answered with a task, which waits from its first check.
-					asTask: wait === undefined,
 				}),
 			wait,
 		),
@@ -939,14 +933,17 @@ export const searchAsks = Effect.fn("Agent.searchAsks")(
 
 		const { query, project, open, limit } = input;
 
-		const wanted = limit ?? SEARCH_LIMIT;
-		const { items, nextBefore } = yield* space.search({ query, project, open, limit: wanted });
+		const { items, stopped } = yield* space.search({
+			query,
+			project,
+			open,
+			limit: limit ?? SEARCH_LIMIT,
+		});
 
 		const found: Found = {
 			outcome: "found",
 			asks: items,
-			// A page short of its limit that carries on stopped as far as a search reads.
-			message: renderSearch(items, yield* today, items.length < wanted && nextBefore !== undefined),
+			message: renderSearch(items, yield* today, stopped === true),
 		};
 
 		return found;
@@ -1128,6 +1125,12 @@ const AGAIN_POLL_MS = 1000;
 export const OVERLAP_MS = 25_000;
 
 /**
+ * The longest a check is held, whatever its wait allows: a client gives up on a request after 60 s
+ * without its answer's first byte, so an edge that passed a longer budget is held to this.
+ */
+const HOLD_AT_MOST_MS = 50_000;
+
+/**
  * One check of a task, held on a wait socket to the caller's store while the task works, for as long
  * as `wait` allows (see `CoreRpc.followTask`). It looks first, as an older edge's check does but
  * taking no lease, as its socket shows its agent waiting: one that completes, is cancelled, or works
@@ -1161,21 +1164,31 @@ export const heldTask = Effect.fn("Agent.heldTask")(function* (
 		return first;
 	}
 
-	const scope = yield* Scope.make();
-	const close = Scope.close(scope, Exit.void);
+	const budget = Math.min(wait.budgetMs, HOLD_AT_MOST_MS);
 
-	const opened = yield* (yield* Spaces)
-		.wait(caller.space, caller.actor.id, found.value.askId, found.value.turn)
-		.pipe(Effect.provideService(Scope.Scope, scope), Effect.option);
-
-	if (Option.isNone(opened)) {
-		yield* close;
-
+	// A wait with no time to hold, as an acknowledgement's, looked and is answered.
+	if (budget <= 0) {
 		return first;
 	}
 
+	const { askId, turn } = found.value;
+	const scope = yield* Scope.make();
+	const close = Scope.close(scope, Exit.void);
+
+	// Under the task's name, so its cancel reaches this socket.
+	const opened = yield* (yield* Spaces)
+		.wait(caller.space, caller.actor.id, askId, turn, taskCall(askId, turn))
+		.pipe(Effect.provideService(Scope.Scope, scope), Effect.option);
+
+	// A wait that can't open is followed as an older edge's plain poll is, with its lease.
+	if (Option.isNone(opened)) {
+		yield* close;
+
+		return yield* task(caller, taskId, pollMs, (space) => space.followTask(askId, turn, pollMs));
+	}
+
 	const waiter = opened.value;
-	const until = Date.now() + wait.budgetMs;
+	const until = Date.now() + budget;
 	let step = 0;
 
 	/** Whether the caller is still there: its edge's `progress` rejects once it has gone. */
@@ -1186,13 +1199,20 @@ export const heldTask = Effect.fn("Agent.heldTask")(function* (
 		return Effect.map(Effect.exit(Effect.tryPromise(() => wait.progress(lap))), Exit.isSuccess);
 	});
 
-	for (let left = wait.budgetMs; left > 0; left = until - Date.now()) {
+	for (let left = budget; left > 0; left = until - Date.now()) {
 		const said = yield* Effect.timeoutOption(waiter.next, Math.min(wait.keepAliveMs, left));
 
 		if (Option.isSome(said)) {
 			yield* close;
 
-			return { ...first, pollIntervalMs: NEWS_POLL_MS };
+			// News: a cancel is answered as the task now stands; anything else is a fresh check's to take.
+			const cancelled = yield* Effect.flatMap(spaceOf(caller), (space) =>
+				space.cancelledOf(askId, turn),
+			).pipe(Effect.orElseSucceed(() => null));
+
+			return cancelled === null
+				? { ...first, pollIntervalMs: NEWS_POLL_MS }
+				: yield* taskView(taskId, cancelled, pollMs, null);
 		}
 
 		if (!(yield* stillThere)) {

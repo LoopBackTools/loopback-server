@@ -257,8 +257,7 @@ describe("waiting", () => {
 			const inbox = yield* Effect.promise(() => connect(stub, space));
 			const waiter = yield* Effect.promise(() => waitOn(stub, ask.id));
 			const other = yield* space.open({ actor: OWNER, kind: "review", input: copy });
-			// The snapshot shows the first ask's agent waiting from its opening, so its wait tells nothing.
-			const frames = yield* Effect.promise(() => inbox.until(2));
+			const frames = yield* Effect.promise(() => inbox.until(3));
 			expect(frames.at(-1)).toMatchObject({ type: "ask.opened", ask: { id: other.id } });
 			yield* Effect.sleep("300 millis");
 			expect(waiter.frames).toEqual([]);
@@ -271,12 +270,6 @@ describe("waiting", () => {
 		Effect.gen(function* () {
 			const { stub, space } = fresh();
 			const ask = yield* space.open({ actor: OWNER, kind: "question", input: colour });
-			// Its agent seen to leave, so nothing shows it waiting but a wait that starts.
-			const left = yield* Effect.promise(() => waitOn(stub, ask.id));
-			left.socket.close(1000, "The agent stopped waiting.");
-			expect(yield* eventually(() => Effect.map(space.get(ask.id), (now) => !now.waiting))).toBe(
-				true,
-			);
 
 			const rename = (from: string, to: string) =>
 				Effect.promise(() =>
@@ -648,9 +641,13 @@ describe("presence", () => {
 				expect(yield* eventually(() => Effect.map(waitingOn(space, ask.id), (on) => !on))).toBe(
 					true,
 				);
-				// The snapshot showed its agent waiting, from its opening; the close is the one change since.
-				const frames = yield* Effect.promise(() => inbox.until(2));
+				// The snapshot, the wait's opening, and its close.
+				const frames = yield* Effect.promise(() => inbox.until(3));
 				expect(frames[1]).toMatchObject({
+					type: "ask.updated",
+					ask: { id: ask.id, waiting: true },
+				});
+				expect(frames[2]).toMatchObject({
 					type: "ask.updated",
 					ask: { id: ask.id, waiting: false },
 				});
@@ -809,7 +806,8 @@ describe("presence", () => {
 				const quiet = yield* space.open({ actor: OWNER, kind: "question", input: colour });
 				const followed = yield* space.open({ actor: OWNER, kind: "review", input: copy });
 
-				// As code before this kept them: no `left_at`, and a task's following of one stored ahead.
+				// As code before this kept them: no `left_at`, a task's following of one stored ahead, and no
+				// backfill owed.
 				yield* Effect.promise(() =>
 					runInDurableObject(stub, (_object, state) => {
 						state.storage.sql.exec("ALTER TABLE asks DROP COLUMN left_at");
@@ -819,12 +817,116 @@ describe("presence", () => {
 							followed.id,
 						);
 						state.storage.sql.exec("DELETE FROM effect_sql_migrations WHERE name = 'left_at'");
+						// It ran search's backfill at its start long since, and struck it off.
+						state.storage.sql.exec("DELETE FROM owed_backfills WHERE name = 'ask_text'");
 					}),
 				);
 
 				yield* Effect.promise(() => evictDurableObject(stub, { webSockets: "close" }));
 				expect(yield* waitingOn(space, quiet.id)).toBe(false);
 				expect(yield* waitingOn(space, followed.id)).toBe(true);
+			}),
+	);
+
+	it.live(
+		"shows no agent waiting on a thread handed back to the person until the agent's next check opens its socket",
+		() =>
+			Effect.gen(function* () {
+				const { stub, space } = fresh();
+
+				const ask = yield* space.open({
+					actor: OWNER,
+					kind: "question",
+					input: colour,
+					asTask: true,
+				});
+
+				const first = yield* check(stub, space, ask.id);
+				yield* space.reply(ask.id, { outcome: "follow_up", question: "Why?" }, OWNER);
+				yield* Effect.promise(() => first.socket.until(1));
+				first.socket.socket.close(1000, "news");
+				// The agent answers as a task, and goes before its next check.
+				yield* space.update({ askId: ask.id, message: "Because it's warmer." });
+				expect(yield* waitingOn(space, ask.id)).toBe(false);
+				yield* Effect.promise(() => evictDurableObject(stub, { webSockets: "close" }));
+				expect(yield* waitingOn(space, ask.id)).toBe(false);
+				yield* check(stub, space, ask.id);
+				expect(yield* waitingOn(space, ask.id)).toBe(true);
+			}),
+	);
+
+	it.live(
+		"shows no agent waiting on a thread a retry rejoins, until a check opens its socket",
+		() =>
+			Effect.gen(function* () {
+				const { stub, space } = fresh();
+				const opening = { actor: OWNER, kind: "question", input: colour, asTask: true } as const;
+				const ask = yield* space.open(opening);
+				// Its wait written down long enough ago that a rejoin writes it down again.
+				yield* setColumnOf(
+					stub,
+					ask.id,
+					"last_waited_at",
+					new Date(Date.now() - 11 * 60_000).toISOString(),
+				);
+				expect((yield* space.open(opening)).id).toBe(ask.id);
+				expect(yield* waitingOn(space, ask.id)).toBe(false);
+			}),
+	);
+
+	it.live(
+		"moved back onto this code after a rollback, shows no agent waiting on a thread code before this opened meanwhile",
+		() =>
+			Effect.gen(function* () {
+				const { stub, space } = fresh();
+				const opened = yield* space.open({ actor: OWNER, kind: "question", input: colour });
+
+				// As code before this left it, rolled back: the thread it opened writes no `left_at`, and its
+				// backfill of search's index was run and struck off.
+				yield* Effect.promise(() =>
+					runInDurableObject(stub, (_object, state) => {
+						state.storage.sql.exec("UPDATE asks SET left_at = NULL WHERE id = ?", opened.id);
+						state.storage.sql.exec("DELETE FROM owed_backfills WHERE name = 'ask_text'");
+					}),
+				);
+
+				yield* Effect.promise(() => evictDurableObject(stub, { webSockets: "close" }));
+				expect(yield* waitingOn(space, opened.id)).toBe(false);
+			}),
+	);
+
+	it.live(
+		"says until when it shows an agent waiting with no socket open: a lease's end, or the restart cover's, and no end while a socket is open",
+		() =>
+			Effect.gen(function* () {
+				const { stub, space } = fresh();
+
+				const ask = yield* space.open({
+					actor: OWNER,
+					kind: "question",
+					input: colour,
+					asTask: true,
+				});
+
+				const polled = Date.now();
+				yield* space.followTask(ask.id, 0, POLL_INTERVALS);
+				const leased = yield* space.get(ask.id);
+				expect(leased.waiting).toBe(true);
+				const leaseEnd = Date.parse(leased.waitingUntil ?? "");
+				expect(leaseEnd - polled).toBeGreaterThanOrEqual(POLL_INTERVALS[0] + 10_000 - 50);
+				expect(leaseEnd - polled).toBeLessThanOrEqual(POLL_INTERVALS[0] + 10_000 + 1000);
+
+				const held = yield* check(stub, space, ask.id);
+				const socketed = yield* space.get(ask.id);
+				expect(socketed.waiting).toBe(true);
+				expect(socketed).not.toHaveProperty("waitingUntil");
+
+				yield* Effect.promise(() => evictDurableObject(stub, { webSockets: "close" }));
+				const covered = yield* space.get(ask.id);
+				const stamped = Date.parse((yield* columnOf(stub, ask.id, "last_waited_at")) ?? "");
+				expect(covered.waiting).toBe(true);
+				expect(covered.waitingUntil).toBe(new Date(stamped + NOTE_WAITING_EVERY_MS).toISOString());
+				held.socket.socket.close();
 			}),
 	);
 
@@ -1148,14 +1250,16 @@ describe("event socket", () => {
 			);
 			yield* Effect.promise(() => waiter.until(1));
 
-			const frames = yield* Effect.promise(() => until(3));
-			expect(frames.slice(1, 3).map((frame) => frame.type)).toEqual(["ask.opened", "ask.updated"]);
-			// Its agent waits on it from its opening, so its wait tells nothing new.
-			expect(frames[1]).toMatchObject({
-				ask: { id: review.id, status: "awaiting_human", waiting: true },
-			});
+			const frames = yield* Effect.promise(() => until(4));
+			expect(frames.slice(1, 4).map((frame) => frame.type)).toEqual([
+				"ask.opened",
+				"ask.updated",
+				"ask.updated",
+			]);
+			expect(frames[1]).toMatchObject({ ask: { id: review.id, status: "awaiting_human" } });
+			expect(frames[2]).toMatchObject({ ask: { id: review.id, waiting: true } });
 			// A request for changes hands the move to the agent.
-			expect(frames[2]).toMatchObject({ ask: { id: review.id, status: "awaiting_agent" } });
+			expect(frames[3]).toMatchObject({ ask: { id: review.id, status: "awaiting_agent" } });
 			socket.close();
 			waiter.socket.close();
 		}),

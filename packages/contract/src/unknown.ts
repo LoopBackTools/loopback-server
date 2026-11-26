@@ -32,6 +32,8 @@ export interface UnknownAsk<Status extends string = string> {
 	/** Its status, or `closed` when that is unknown too, so it never asks for attention it can't get. */
 	readonly status: Status;
 	readonly waiting: boolean;
+	/** Until when it shows an agent waiting, when it says, so an inbox stops showing one then. */
+	readonly waitingUntil?: string;
 	readonly project?: string;
 	readonly client?: string;
 	readonly raisedBy?: UnknownActor;
@@ -72,6 +74,7 @@ const AskFields = Schema.Struct({
 	id: Schema.String,
 	status: Schema.String,
 	waiting: Schema.optionalKey(Schema.Boolean),
+	waitingUntil: Schema.optionalKey(Schema.String),
 	project: Schema.optionalKey(Schema.String),
 	client: Schema.optionalKey(Schema.String),
 	raisedBy: Schema.optionalKey(Actor),
@@ -102,6 +105,7 @@ export const unknownAsk = <Status extends string>(
 				id: Schema.String,
 				status: statuses,
 				waiting: Schema.Boolean,
+				waitingUntil: Schema.optionalKey(Schema.String),
 				project: Schema.optionalKey(Schema.String),
 				client: Schema.optionalKey(Schema.String),
 				raisedBy: Schema.optionalKey(Actor),

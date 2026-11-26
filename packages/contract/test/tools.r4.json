@@ -608,12 +608,12 @@
 		{
 			"name": "search_asks",
 			"title": "Search the person's asks",
-			"description": "Look up what the person has already said: their decisions, approvals and notes, and the asks still open. Use it before asking something they may have answered, and to pick work back up after your context was compacted. One line per ask.",
+			"description": "Look up what the person has already said: their decisions, approvals and notes, and the asks still open. Use it before asking something they may have answered, and to pick work back up after your context was compacted. Search by a few distinctive words, not a question: an ask is found only when it holds every word. One line per ask.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
 					"query": {
-						"description": "Words to look for, in what was asked and in every reply and note.",
+						"description": "A few distinctive words, each of which an ask must hold, in what was asked or in a reply or note.",
 						"type": "string",
 						"maxLength": 500
 					},

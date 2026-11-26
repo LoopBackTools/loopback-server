@@ -207,10 +207,13 @@ export const taskStoreFor = (
 
 				return view === null ? null : detailed(taskId, operationId, view);
 			})) ?? undefined,
-		/** An acknowledgement: these tasks never ask the client for input. */
+		/**
+		 * An acknowledgement: these tasks never ask the client for input. It is no check, so it holds
+		 * nothing and shows no agent following the task: a wait with no time to hold.
+		 */
 		update: async (taskId) =>
 			(await onTask(taskId, (core, { coreTaskId }) =>
-				core.followTask(agent.caller, coreTaskId),
+				core.followTask(agent.caller, coreTaskId, undefined, { ...agent.check(), budgetMs: 0 }),
 			)) !== null,
 		/** Stops following the reply. The ask stays open, and the person can still answer it. */
 		cancel: async (taskId) =>

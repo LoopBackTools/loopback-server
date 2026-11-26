@@ -233,13 +233,19 @@ describe("a change to an ask", () => {
 describe("a message from a newer revision", () => {
 	it("of a kind of ask this reader doesn't know reads as an unknown ask, keeping what it can show", () => {
 		expect(
-			Schema.decodeUnknownSync(Ask)({ ...question, kind: "poll", prompt: { choices: 3 } }),
+			Schema.decodeUnknownSync(Ask)({
+				...question,
+				kind: "poll",
+				prompt: { choices: 3 },
+				waitingUntil: "2026-10-30T09:11:00.000Z",
+			}),
 		).toEqual({
 			kind: "unknown",
 			was: "poll",
 			id: "ask_1",
 			status: "awaiting_human",
 			waiting: true,
+			waitingUntil: "2026-10-30T09:11:00.000Z",
 			project: "loopback",
 			raisedBy: { id: "ada" },
 			owner: "ada",

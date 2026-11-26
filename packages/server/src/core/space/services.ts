@@ -79,11 +79,12 @@ export class Host extends Context.Service<
 >()("loopback/Host") {}
 
 /**
- * Until when each ask's task is followed by a poll the store has heard since it started, in ms
- * since the epoch. A follow's end is kept here and written to storage only now and then, so it
- * survives the store hibernating without a write for every poll (`follow`, which writes a stored
- * end past every lease it takes). Empty after a restart, and after an erasure, which builds the
- * store's runtime afresh.
+ * Until when each ask's task is followed by an older edge's plain poll, one that holds no wait socket,
+ * as this store has heard them since it started, in ms since the epoch. Kept in memory alone, so it
+ * writes nothing: it is lost as the store hibernates or restarts, and after an erasure, which builds
+ * the store's runtime afresh, and the next poll takes it again. Only an older edge polls so, between
+ * a core's deploy and its edge's, and storing it would write a row for every poll, as this release
+ * stopped doing.
  */
 export interface Leases {
 	/** Until when a poll this store heard follows the ask's task; none if no poll followed it. */

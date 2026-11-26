@@ -929,6 +929,14 @@ model AskCommon {
 	/** Whether an agent is following this ask right now: waiting on its call, or polling it as a background task. */
 	waiting: boolean;
 
+	/**
+	 * Until when `waiting` holds, when nothing will say it no longer does: an agent waiting with no
+	 * connection open on the ask, as a store that restarted reads one, or as an older edge's poll
+	 * leaves one. A front end shows no agent waiting from then on. Absent while the agent's connection
+	 * is open, or none waits: a change says when that ends.
+	 */
+	waitingUntil?: utcDateTime;
+
 	project?: string;
 
 	/** The MCP client that asked, such as `claude-code 2.1.0`. */
@@ -1670,7 +1678,7 @@ interface Snapshots {
 interface Asks {
 	/**
 	 * With `query` or `project`, the caller's own asks found by words or by project, the newest first,
-	 * by when each last changed: by words, those matching any of them, reading at most the newest
+	 * by when each last changed: by words, those holding every one of them, reading at most the newest
 	 * 20,000 asks from where it starts. The same search an agent makes with `search_asks`.
 	 * Otherwise closed asks, the caller's and the workspace's, most recently closed first, for paging
 	 * back through history; with `open=true`, open asks, newest created first. Each ask carries the
@@ -1683,7 +1691,7 @@ interface Asks {
 	list(
 		/**
 		 * Words to look for, in what was asked and in every reply and note, each matched as a whole
-		 * word, case and accents aside, and never read as query syntax: asks matching any of them.
+		 * word, case and accents aside, and never read as query syntax: asks holding every one of them.
 		 */
 		@query @maxLength(500) query?: string,
 
@@ -2030,12 +2038,12 @@ interface Agent {
 	#suppress "typespec-hono/unvalidated-response-media-type" "What search_asks answers is AgentSearch as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "What search_asks answers is AgentSearch as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
 	@summary("Search the person's asks")
-	@doc("Look up what the person has already said: their decisions, approvals and notes, and the asks still open. Use it before asking something they may have answered, and to pick work back up after your context was compacted. One line per ask.")
+	@doc("Look up what the person has already said: their decisions, approvals and notes, and the asks still open. Use it before asking something they may have answered, and to pick work back up after your context was compacted. Search by a few distinctive words, not a question: an ask is found only when it holds every word. One line per ask.")
 	@operationId("search_asks")
 	@route("/asks")
 	@get
 	searchAsks(
-		/** Words to look for, in what was asked and in every reply and note. */
+		/** A few distinctive words, each of which an ask must hold, in what was asked or in a reply or note. */
 		@query @maxLength(500) query?: string,
 
 		/** Only the asks of this project. */

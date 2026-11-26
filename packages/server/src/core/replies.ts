@@ -32,7 +32,6 @@ import type {
 	TurnAnchor,
 } from "@loopbacktools/contract";
 import { AGENT_GONE } from "./domain/ask.ts";
-import { SEARCH_READS_AT_MOST } from "./domain/search.ts";
 import type { Hook } from "./domain/ask.ts";
 
 /**
@@ -878,8 +877,11 @@ const searchLine = (ask: Ask, now: string): string => {
 	return closed ? `${line}: ${cameTo(ask)}` : line;
 };
 
-/** Where a search that read as far as it reads (`SEARCH_READS_AT_MOST`) says it stopped. */
-const STOPPED = `in the newest ${SEARCH_READS_AT_MOST.toLocaleString("en-US")}, which is as far as a search reads`;
+/**
+ * Where a search that read as far as one search reads says it stopped: at `SEARCH_READS_AT_MOST`
+ * asks, or at as many as it decodes (`SEARCH_DECODES_AT_MOST`).
+ */
+const STOPPED = "as far as one search reads, from the newest";
 
 /**
  * What `search_asks` answers (docs/agent-tools.md, "Recall"): how many asks it found, then one line
