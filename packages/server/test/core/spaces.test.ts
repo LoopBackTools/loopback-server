@@ -149,6 +149,18 @@ describe("the core's spaces", () => {
 		}).pipe(Effect.provide(layer));
 	});
 
+	it.live("tells a workspace's store an edge's build again when a reset refused the first", () => {
+		const { layer, made } = restarting(
+			Object.assign(new Error("Durable Object reset."), { durableObjectReset: true }),
+		);
+
+		return Effect.gen(function* () {
+			const spaces = yield* Spaces;
+			yield* spaces.workspace(crypto.randomUUID(), ADA).edgeBuild("2026-11-26T23:00:00.000Z");
+			expect(made()).toBe(2);
+		}).pipe(Effect.provide(layer));
+	});
+
 	it.live("never erases again a space that refused as overloaded", () => {
 		const { layer, made } = restarting(
 			Object.assign(new Error(RESTART_REASON), { durableObjectReset: true, overloaded: true }),
