@@ -682,6 +682,8 @@ when they have none.
 - **The tool list is the same for every caller, every plan and every moment.** It stays
   `listChanged: false`. Hook tools are always listed, and a caller turned away sees the same tools.
   _Test:_ `tools/list` is byte-identical for a caller let in, one refused all, and one refused new asks.
+- **So are the skills,** which change only with a release (see "Skills").
+  _Test:_ `skills/list` is byte-identical for the same three callers.
 - **Descriptions, field descriptions and the server's instructions hold nothing variable.** No dates, no
   counts, nothing about the caller.
   _Test:_ snapshots of `tools/list` (`packages/contract/test/tools.r4.json`) and `instructions`
@@ -1154,6 +1156,69 @@ tools:
 - the full rule for `project`.
 
 When to use each tool lives in that tool's description, once.
+
+## Skills
+
+The MCP server serves two skills through the Skills extension (`io.modelcontextprotocol/skills`,
+SEP-2640): `handoff`, which hands a session off to a fresh context of itself across `/clear`, and
+`release`, which puts a release to production to the person and deploys only on their go. Neither
+adds a tool, a kind of ask, a field or a row: each is instructions for the tools above.
+
+- **Where they live.** Each skill is a folder under `packages/server/skills/` holding its SKILL.md,
+  reviewed as markdown. `pnpm generate` (`scripts/skills.ts`) writes every file there into
+  `src/edge/generated/skills.gen.ts`, since a Worker has no file system. The edge loads the catalog
+  once per isolate with the SDK's `SkillsExtension` over `memorySkillFiles`, strict, so a skill the
+  SDK would refuse fails the edge's tests before any release. Each request's server attaches it after
+  the tasks extension. The catalog also answers `resources/directory/read` for a skill's folder
+  (`skill://<name>`), so the extension is declared with `directoryRead: true`, though each skill's
+  manifest already lists its every file. Every deployment imports the edge from `@loopbacktools/server/edge`, so each
+  serves the skills with no change of its own.
+- **The same for every caller.** As with the tool list, every caller, every plan and every moment
+  lists the same skills, a caller turned away from all or from new asks included. The answers say
+  they may be shared (`cacheScope: "public"`), with no time to keep them (`ttlMs: 0`).
+- **Versioned by digest, with releases.** A skill changes only with a server release. `skills/list`
+  gives each file's sha256 digest and size, the bytes `resources/read` serves. A client checks a file
+  against its digest as it reads it, and asks again for a skill whose file has changed, so a session
+  that listed the skills before a deploy heals itself. The frontmatter holds `name` and `description`
+  only, and no version. Resources are declared `listChanged: false`, as the tools are: Loopback
+  publishes no change between releases, so a `subscriptions/listen` is acknowledged and closed at
+  once.
+- **Their names.** Claude Code names a plugin's server's skills `plugin_<plugin>_<server>:<skill>`,
+  so the plugin's are `/plugin_loopback_loopback:handoff` and `/plugin_loopback_loopback:release`.
+  Agents load a skill by its description, and the name matters only when someone types it. Claude
+  Code asks for a server's skills only on a connection that negotiated 2026-07-28 and declares both
+  the extension and resources, and only where its MCP skills are on: not in `claude -p`, nor with a
+  custom `ANTHROPIC_BASE_URL`.
+- **What they weigh.** Every session lists each skill's name and description, so a description is
+  one sentence of 250 characters at most.
+
+**`handoff`** writes the hand-off to a file where the project keeps its working notes (or
+`HANDOFF.md`), listing every thread the session still has open by id, since their replies reach the
+fresh context. It then opens a `request_action` titled `Clear me, then I read <path> and carry on`,
+within 80 characters so the reply quotes it whole, and ends its turn. The person runs `/clear`, then
+marks the action done. The task's reply survives the clear and wakes the fresh context, which reads
+the file and carries on. Marked done before the clear, the reply wakes the old context instead, so
+the skill opens a new one.
+
+**`release`** works out what goes out from what's live, runs the project's deploy in its planning
+mode, and checks the plan against what it should show, asking with `ask_question` about anything
+created, replaced or deleted that the changes don't account for, any migration, and any change to
+secrets or settings. The go is the person's approval of a `request_review` showing what goes out,
+the check line by line, the exact command and how it will be seen live. That approval covers that
+command on that plan; anything that changes after it needs a new round. A deploy the client's
+permission check refuses is never retried on the strength of the go, nor worked around. The skill
+reports with `send_update`, and asks before rolling back.
+
+_Tests:_ `test/edge/skills.test.ts`, through the test Worker's real `/mcp`, checks the skills as
+Claude Code checks them before it lists or loads one: `server/discover` declares the extension,
+exactly `{ directoryRead: true }`, and resources that never change, beside the tools as they were; a
+skill's folder reads as its one file, the SKILL.md its manifest lists; `skills/list` holds exactly `handoff` and
+`release`, each with every file, never `"dynamic"`, as a public answer; each file is served as the
+bytes its digest and size name, as written in `skills/`; the listed frontmatter is what SKILL.md's own
+block gives back, in plain YAML scalars; each passes Claude Code's checks (its name's pattern, the
+URI's last segment, 1 MB, the description's length); `skills/get` answers each and refuses one it
+doesn't serve with -32602; the list is byte-identical for a caller let in, one refused all and one
+refused new asks; and a listen for resource changes is acknowledged and closed.
 
 ## The inbox API
 

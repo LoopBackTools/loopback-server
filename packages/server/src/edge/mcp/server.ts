@@ -29,6 +29,8 @@ import { waitOn } from "../wait.ts";
 import type { Departure } from "../wait.ts";
 import { VERSION } from "../../log/generated/version.gen.ts";
 import { callName, servingSessions, sessionOf } from "./cancel.ts";
+import { skills } from "./skills.ts";
+import type { Skills } from "./skills.ts";
 import { TASK_POLICY, taskStoreFor } from "./tasks.ts";
 
 /** How a schema is turned into JSON Schema, and what it is asked with. */
@@ -259,13 +261,15 @@ export class LoopbackMcpServer extends McpServer {
  * also aborts when the call's response stream is cancelled.
  *
  * A client of the 2025 era names the session the edge gave it as it connected, on every request
- * after (`session`), and its tool calls are named by it (`callName`, in `./cancel.ts`).
+ * after (`session`), and its tool calls are named by it (`callName`, in `./cancel.ts`). The skills
+ * are the isolate's one catalog (`./skills.ts`), loaded before the request is served.
  */
 interface McpRequest {
 	readonly call: EdgeCall & { readonly access: Access };
 	readonly core: () => Promise<CoreRpc>;
 	readonly refused: Refusal | undefined;
 	readonly session: string | undefined;
+	readonly skills: Skills;
 }
 
 const clientInfoSchema = z.object({ name: z.string(), version: z.string().optional() });
@@ -474,10 +478,14 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 		{ instructions: INSTRUCTIONS },
 	);
 
-	// Loopback's tools never change, and it publishes nothing else, so a client's
-	// `subscriptions/listen` is acknowledged and closed at once rather than held open for hours.
-	// Declared before the first tool: the SDK fills in `listChanged: true` only when it is unset.
-	server.server.registerCapabilities({ tools: { listChanged: false } });
+	// Loopback's tools and skills change only with a release, and it publishes no change between
+	// releases, so a client's `subscriptions/listen` is acknowledged and closed at once rather than
+	// held open for hours. Declared before the first tool and the skills' resources: the SDK fills in
+	// `listChanged: true` only when it is unset.
+	server.server.registerCapabilities({
+		tools: { listChanged: false },
+		resources: { listChanged: false },
+	});
 	const { call, core, refused } = request;
 	const principal = JSON.stringify([call.access.workspace, call.access.space]);
 
@@ -489,6 +497,9 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 
 	// Before the tools: they are registered to answer with its tasks.
 	tasks.attach(server);
+
+	// The same skills for every caller, those turned away included, as the tools are.
+	request.skills.attach(server);
 
 	const deps: ToolDeps<AgentCaller & { readonly tasks: TasksExtension }, ToolCall> = {
 		permits: () => true,
@@ -548,7 +559,7 @@ export const mcpOf = (budgets: Budgets) => {
 	);
 
 	// `call` is `request`'s, built from the request as the runtime handed it to the edge.
-	return (
+	return async (
 		request: Request,
 		call: EdgeCall & { readonly access: Access },
 		refused: Refusal | undefined,
@@ -560,6 +571,7 @@ export const mcpOf = (budgets: Budgets) => {
 			core: coreOnFirstUse(() => call.core(call.access.workspace)),
 			refused,
 			session: sessionOf(request),
+			skills: await skills(),
 		};
 
 		requests.set(authInfo, served);

@@ -264,7 +264,13 @@ export const rpc = async (
 		readonly progressToken?: number;
 	} = {},
 ): Promise<Answer> => {
-	const named = Predicate.isString(params["taskId"]) ? params["taskId"] : params["name"];
+	// What the request names in its `Mcp-Name` header, as a 2026-07-28 client does: the task, the
+	// tool, or the resource it reads.
+	const named = Predicate.isString(params["taskId"])
+		? params["taskId"]
+		: method === "resources/read"
+			? params["uri"]
+			: params["name"];
 
 	const headers = {
 		Authorization: `Bearer ${options.token ?? TOKENS.owner.agents}`,

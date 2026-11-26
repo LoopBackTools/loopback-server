@@ -140,8 +140,10 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		]);
 		// Word for word in test/edge/caching.test.ts; here, in either era.
 		expect(client.getInstructions()).toBe(INSTRUCTIONS);
-		// Background tasks, for a client that declares them; a call from any other waits.
+		// Background tasks, for a client that declares them, a call from any other waiting; and the
+		// skills, the same for every client (test/edge/skills.test.ts).
 		expect(client.getServerCapabilities()?.extensions).toEqual({
+			"io.modelcontextprotocol/skills": { directoryRead: true },
 			"io.modelcontextprotocol/tasks": {},
 		});
 		await client.close();

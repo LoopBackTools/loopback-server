@@ -1491,6 +1491,21 @@ The three packages share one version.
 - The hook tools, `review_plan` and `ask_permission`, never answer with a task, whatever the client
   declares: a hook reads its decision from the call's own text.
 
+### MCP skills
+
+- The MCP server serves two skills through the Skills extension (`io.modelcontextprotocol/skills`):
+  `handoff`, which hands a session off to a fresh context of itself across `/clear` through a
+  `request_action` whose reply survives the clear, and `release`, which puts what goes out and the
+  deploy plan's check to the person as a `request_review`, deploys only on its approval, and never
+  retries a deploy the client's permission check refused. Claude Code lists them as
+  `/plugin_loopback_loopback:handoff` and `/plugin_loopback_loopback:release`.
+- Each skill is a folder under `packages/server/skills/`. `pnpm generate` writes them into the edge,
+  which serves the same skills to every caller, refused or not, as a public answer, each file
+  versioned by its digest and changed only by a release. Every deployment serves them through
+  `/edge` with no change of its own.
+- The edge declares resources with `listChanged: false` beside the tools, so a listen for their
+  changes is acknowledged and closed at once. No tool, field or row is added.
+
 ### Release lines
 
 - `packRelease(options)` from `@loopbacktools/server/release` packs a release line: its packages,
