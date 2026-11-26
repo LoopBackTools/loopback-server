@@ -152,7 +152,15 @@ logic changes as well as shapes. A tab only has to read the messages.
 - **The offer can come early, never falsely.** While a release has moved the cores and not yet the
   edge, an edge from before this frame names no build, so a store reached only through it names its
   own build, and a page can offer the update a minute or two before the edge serves it. The edge
-  follows in the same release, so what the page is offered is real, only early.
+  follows in the same release, so what the page is offered is real, only early. The one exception is
+  an edge rolled back from Cloudflare's dashboard or `wrangler rollback`: it names an earlier build,
+  and a store never goes back on the later one it met, so pages loaded after the rollback are offered
+  an update a reload doesn't bring, until the next deploy.
+- **A frame's revision never reloads a page.** It is the store's own, and a release moves the stores
+  before the edge: a page reloaded for it would load the edge's same page, hear the frame again and
+  reload again until the edge was deployed. So the SDK takes a frame's build as an answer's, and a
+  later revision in a frame only has it ask the edge (`recheck()`, below), whose answer says whether
+  the page it serves is later.
 - **A page can also ask.** `GET /api/v1/version` answers `{ revision, build }` from the edge alone. It
   takes no credential, is never stored, and wakes no store. The SDK's `recheck()` makes that one
   request and folds the answer in like any other, for a page that comes back into view or online
@@ -163,8 +171,8 @@ logic changes as well as shapes. A tab only has to read the messages.
   time it uses its sockets after waking, instead of sending it frames its page may not read. The
   inbox reconnects and starts again from a snapshot and a `version` frame.
 - **The SDK's `update`** is `none`, `available` once a later build of the same revision answers or
-  a `version` frame names one, or `required` once a later revision does or the server refuses the
-  client as newer. It never goes back, so a repeated or earlier `version` frame changes nothing. The
+  a `version` frame names one, or `required` once an answer names a later revision (never a frame) or
+  the server refuses the client as newer. It never goes back, so a repeated or earlier `version` frame changes nothing. The
   build it measures against is the page's: the first build any client in the tab heard, since a host
   makes one client per workspace and one made after a deploy would otherwise treat the new build as
   the page's own. A page that loaded before an SDK knew this frame skips it, as it skips any frame

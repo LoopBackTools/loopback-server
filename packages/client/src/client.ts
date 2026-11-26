@@ -225,9 +225,10 @@ let pageBuild: string | undefined;
 
 /**
  * What the code that serves Loopback says of itself, measured against this page's: the revision it
- * writes, as read by the contract's rule, and its build, as an answer's headers say them or a version
- * frame. A revision written as no server writes it is none, so never taken for a later one; a build
- * is the time its deploy was made, compared as one.
+ * writes, as read by the contract's rule from an answer, and its build, as an answer's headers or a
+ * version frame say it. A version frame's revision is its store's, not the page's server's, so it is
+ * never measured here. A revision written as no server writes it is none, so never taken for a later
+ * one; a build is the time its deploy was made, compared as one.
  */
 const measured = (revision: number | undefined, build: string | null | undefined): Update => {
 	if ((revision ?? REVISION) > REVISION) {
@@ -325,9 +326,12 @@ export interface LoopbackApi {
 	readonly inbox: Stream.Stream<InboxState>;
 	/**
 	 * Whether Loopback has been updated under this client, as every response says, the one each
-	 * connection of `events` begins with included, and every version frame a feed's socket hears: the
-	 * current value, then each change. The frames are sent after each snapshot, and whenever the
-	 * server in front of the socket is deployed anew, which leaves the socket open.
+	 * connection of `events` begins with included, and the build in every version frame a feed's
+	 * socket hears: the current value, then each change. The frames are sent after each snapshot, and
+	 * whenever the server in front of the socket is deployed anew, which leaves the socket open. A
+	 * frame naming a later revision than the client's asks the server again (`recheck`), as only the
+	 * server in front of the page says whether the page it serves is later: the frame's revision is
+	 * its store's, which a release moves before that server.
 	 */
 	readonly update: Stream.Stream<Update>;
 	/**
@@ -581,6 +585,11 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 				Effect.scoped,
 			);
 
+	// Its headers are heard as every response's are, and what it answers as a version frame's build.
+	const recheck = read(ServerVersion)("/version").pipe(
+		Effect.flatMap(({ revision, build }) => raise(measured(revision, build))),
+	);
+
 	/**
 	 * One connection to a feed: its frames, then a failure when it closes, or the `ApiError` its
 	 * ticket was refused with. Only a connection that was live reports the drop: the retry's backoff
@@ -630,9 +639,17 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 						return;
 					}
 
-					// Which code serves the inbox is the update's, heard as an answer's headers are.
+					// Which code serves the inbox is the update's. The frame's build is the edge's, as the
+					// store met it, so it is heard as an answer's is. Its revision is the store's own, and a
+					// release rolls the stores before the edge: a reload would load the edge's page again,
+					// hear the frame again and reload again. So a later revision only asks the edge, whose
+					// answer says whether the page it serves is later.
 					if (event.value.type === "version") {
-						Effect.runSync(raise(measured(event.value.revision, event.value.build)));
+						Effect.runSync(raise(measured(undefined, event.value.build)));
+
+						if ((event.value.revision ?? REVISION) > REVISION) {
+							Effect.runFork(Effect.ignore(recheck));
+						}
 
 						return;
 					}
@@ -778,10 +795,7 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 		events,
 		inbox,
 		update: SubscriptionRef.changes(updates).pipe(Stream.changes),
-		// Its headers are heard as every response's are, and what it answers as a version frame.
-		recheck: read(ServerVersion)("/version").pipe(
-			Effect.flatMap(({ revision, build }) => raise(measured(revision, build))),
-		),
+		recheck,
 		more: (which) =>
 			Effect.suspend(() => {
 				const before = latest.more?.[which];

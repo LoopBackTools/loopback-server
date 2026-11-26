@@ -1368,8 +1368,11 @@ model ServerVersion {
  * Which code serves the inbox (`ServerVersion`), as the socket hears it: sent after the snapshot, and
  * again whenever the store meets a later edge than any it has met, as after the edge is deployed,
  * which leaves the socket open. Its build is the latest edge's the store has met, or the store's own
- * while it has met none. An inbox reads it as it reads an answer's headers, and never goes back on
- * what it heard: the same build again, or an earlier one, says nothing.
+ * while it has met none. An inbox reads the build as it reads an answer's headers, and never goes
+ * back on what it heard: the same build again, or an earlier one, says nothing. Its revision is the
+ * store's own, which a release moves before the edge, so an inbox never reloads for it: a later one
+ * only has it ask the edge (`GET /api/v1/version`), whose answer says whether the page it serves is
+ * later.
  */
 model VersionEvent {
 	type: "version";

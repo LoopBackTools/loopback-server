@@ -304,6 +304,22 @@ The three packages share one version.
   plugin's own (`HOOK_OPERATIONS`) and stays visible, as `terminal_answered` does, since a mod can't
   call a hidden tool. The core gains `sessionProject(caller, input)`, answering
   `SessionProjectOutcome`.
+- An open inbox hears that the edge in front of it was deployed, with no request of its own and its
+  socket left open (`docs/versioned-messages.md`). The event socket gains a frame, `VersionEvent`
+  (`{ type: "version", revision, build }`), sent after each snapshot and whenever the store meets a
+  later edge build than any it has met; its build is the latest edge's the store has met, or its
+  own while it has met none, and an equal or earlier one sends nothing. A client older than the
+  frame skips it, as it skips any frame type it doesn't know. The edge names its build on every call
+  to the core, `Caller.edgeBuild`, and on every socket upgrade; a host that deploys its edge apart
+  from its cores calls `CoreRpc.edgeBuild(space, build)` on each core after the edge's deploy, which
+  is safe to repeat (`REPEATABLE_CALLS`) and reaches only the workspace's store. A host that
+  rebuilds a caller passes `edgeBuild` on with `freshUntil`. `GET /api/v1/version` answers
+  `ServerVersion { revision, build? }` from the edge alone, with no credential, waking no store.
+  The client's `recheck()` makes that one request and folds the answer into `update`, as a page
+  coming back into view or online does. `update` measures a build against the page's, the first any
+  client in the tab heard, so a client made after a deploy still offers it. A frame's build counts as
+  an answer's does; its revision is the store's, which a release moves before the edge, so it
+  never makes `update` `required`: a later one only has the client `recheck()` the edge.
 
 - A question back carries notes and replies on a review's notes, as a request for changes does:
   `FollowUp` gains `notes?`, `replies?` and `version?`, the version they are on, which they need,

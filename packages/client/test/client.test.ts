@@ -544,6 +544,8 @@ describe("an update to Loopback under the client", () => {
 			version,
 			...recording({
 				"GET /api/v1/whoami": () => answer(whoami),
+				"GET /api/v1/version": () =>
+					answer({ revision: version.revision ?? REVISION, build: version.build }),
 				"POST /api/v1/events/tickets": () =>
 					answer({ ticket: "space.pass", expiresAt: "2026-11-01T10:01:00.000Z" }, 201),
 			}),
@@ -674,7 +676,7 @@ describe("an update to Loopback under the client", () => {
 
 	it("is heard from a version frame on the event socket, as from an answer, and never goes back", async () => {
 		FakeSocket.opened.length = 0;
-		const { fetch } = serving({ build: BUILD });
+		const { calls, fetch } = serving({ build: BUILD });
 
 		const client = createLoopbackClient({
 			baseUrl: "https://lb.test",
@@ -700,16 +702,58 @@ describe("an update to Loopback under the client", () => {
 		// A frame naming an earlier build, as from a store that met an edge before the last, is no
 		// step back.
 		socket?.receive({ type: "version", revision: REVISION, build: EARLIER });
-		socket?.receive({ type: "version", revision: REVISION + 1, build: LATER });
-		await until(() => client.update.getSnapshot() === "required");
 		socket?.receive({ type: "version", revision: REVISION, build: BUILD });
 		await new Promise((resolve) => {
 			setTimeout(resolve, 10);
 		});
-		expect(heard).toEqual(["none", "available", "required"]);
+		expect(heard).toEqual(["none", "available"]);
+		// A frame at the client's own revision asks the server nothing.
+		expect(calls.map((call) => new URL(call.url).pathname)).not.toContain("/api/v1/version");
 		// The frame is the update's, and changes nothing in the inbox or the socket it came on.
 		expect(client.inbox.getSnapshot().open).toEqual([]);
 		expect(FakeSocket.opened).toHaveLength(2);
+		stop();
+		following();
+	});
+
+	// A release rolls the cores onto a later revision before it deploys the edge. A store on the later
+	// core says so in its frame while the edge in front still serves this page's revision, so a reload
+	// would load this page again, hear the frame again, and reload again until the edge is deployed.
+	it("asks the edge when a frame names a later revision, and is required only once the edge says so", async () => {
+		FakeSocket.opened.length = 0;
+		const server = serving({ build: BUILD });
+
+		const client = createLoopbackClient({
+			baseUrl: "https://lb.test",
+			fetch: server.fetch,
+			WebSocket: fakeSockets,
+		});
+
+		const versions = () =>
+			server.calls.filter((call) => new URL(call.url).pathname === "/api/v1/version").length;
+
+		const heard: Array<Update> = [];
+		const following = client.inbox.subscribe(() => undefined);
+		const stop = client.update.subscribe(() => heard.push(client.update.getSnapshot()));
+		await until(() => FakeSocket.opened.length === 2);
+		const [socket] = FakeSocket.opened;
+		socket?.receive({ type: "snapshot", snapshot: { open: [], recent: [] } });
+
+		// The store is on the later core; the edge still answers this page's revision and build.
+		socket?.receive({ type: "version", revision: REVISION + 1, build: BUILD });
+		await new Promise((resolve) => {
+			setTimeout(resolve, 20);
+		});
+		expect(client.update.getSnapshot()).toBe("none");
+		await until(() => versions() === 1);
+
+		// The edge is deployed onto the later revision: the frame naming its build asks it again, and
+		// its answer is what requires the reload.
+		Object.assign(server.version, { revision: REVISION + 1, build: LATER });
+		socket?.receive({ type: "version", revision: REVISION + 1, build: LATER });
+		await until(() => client.update.getSnapshot() === "required");
+		expect(versions()).toBe(2);
+		expect(heard).toEqual(["none", "available", "required"]);
 		stop();
 		following();
 	});
