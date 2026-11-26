@@ -1028,12 +1028,9 @@ stored ahead (`followed_until`, which code before this wrote), as no agent is kn
 
 An agent waiting with no socket open, by that restart cover or an older edge's lease, is waited on
 until a known moment, which no alarm tells of: the later of the lease's end and ten minutes past the
-last stamp (`Presence.until`). The contract declares it on an ask (`Ask.waitingUntil`), and an inbox
-stops showing the agent waiting then; while a socket is open there is none, as its close says when
-it ends. A core sends it from the release after this one (`SENDS_WAITING_UNTIL`, off): a deployment
-may move its cores onto a release ahead of its edge, whose contract must declare every key a core answers it
-with (`docs/versioned-messages.md`). Until then an open inbox shows an agent waited on that way as
-waiting until its next frame or reload.
+last stamp. The ask says it (`Ask.waitingUntil`), and an inbox stops showing the agent waiting then;
+while a socket is open there is none, as its close says when it ends. It was declared a release
+before a core sent it, as a key a core answers an edge with must be (`docs/versioned-messages.md`).
 
 So an ask's life, opened, waited on, answered and taken, writes its first check's row and the stamps
 a retry's window needs: 12 rows at 5 minutes, 14 at 30 and 58 at 8 hours, and with the ask-events

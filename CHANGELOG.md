@@ -387,15 +387,14 @@ The three packages share one version.
   and whose wait was written down in the last ten minutes, until its next check opens a socket. A
   store first starting on this code, or again after code before it ran, marks each ask on the
   person's move that code left with no `left_at` and no task's following stored ahead.
-- The contract declares until when an ask shows an agent waiting with no connection open
-  (`Ask.waitingUntil`): a lease's end, or the restart's ten minutes; absent while the connection is
-  open. An inbox shows no agent waiting from then on, as no alarm tells it. A core sends it from the
-  next release (`SENDS_WAITING_UNTIL`, off), once every edge's contract declares it: an edge serves
-  a core's answers against its own contract, sealed, and a deployment may move its cores ahead of its edge.
+- An ask says until when it shows an agent waiting with no connection open (`Ask.waitingUntil`): a
+  lease's end, or the restart's ten minutes; absent while the connection is open. An inbox shows no
+  agent waiting from then on, as no alarm tells it. The store's release declared it; this one sends
+  it, as every edge's contract now declares it.
 - `test/edge/live-edge.test.ts` holds a core's REST answers, through the edge's every route that
   answers with an ask, to what the edge deployments run serves (its sealed schemas, pinned from its
   packed tarballs in `test/edges/` by `pnpm --filter @loopbacktools/server pin:edge <server .tgz>
-  <contract .tgz>`, and named in `test/edges/live.ts`): 0.8.0-dev.0.r4.g8b5c5ca.
+  <contract .tgz>`, and named in `test/edges/live.ts`): the store's, 0.8.0-dev.0.r4.g4f563ae.
 - A store's migrations are numbered with no gap, which a test holds: Effect's migrator skips any at
   or below the newest a store recorded.
 - A store has one alarm and many jobs (`space/alarm.ts`): it is set for the earliest of the jobs'

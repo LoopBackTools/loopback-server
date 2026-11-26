@@ -896,7 +896,7 @@ describe("presence", () => {
 	);
 
 	it.live(
-		"shows an agent waiting by a lease, a socket or the restart cover, and says until when in none of them yet, as the live edge's contract hasn't got waitingUntil",
+		"says until when it shows an agent waiting with no socket open: a lease's end, or the restart cover's, and no end while a socket is open",
 		() =>
 			Effect.gen(function* () {
 				const { stub, space } = fresh();
@@ -908,10 +908,13 @@ describe("presence", () => {
 					asTask: true,
 				});
 
+				const polled = Date.now();
 				yield* space.followTask(ask.id, 0, POLL_INTERVALS);
 				const leased = yield* space.get(ask.id);
 				expect(leased.waiting).toBe(true);
-				expect(leased).not.toHaveProperty("waitingUntil");
+				const leaseEnd = Date.parse(leased.waitingUntil ?? "");
+				expect(leaseEnd - polled).toBeGreaterThanOrEqual(POLL_INTERVALS[0] + 10_000 - 50);
+				expect(leaseEnd - polled).toBeLessThanOrEqual(POLL_INTERVALS[0] + 10_000 + 1000);
 
 				const held = yield* check(stub, space, ask.id);
 				const socketed = yield* space.get(ask.id);
@@ -920,8 +923,9 @@ describe("presence", () => {
 
 				yield* Effect.promise(() => evictDurableObject(stub, { webSockets: "close" }));
 				const covered = yield* space.get(ask.id);
+				const stamped = Date.parse((yield* columnOf(stub, ask.id, "last_waited_at")) ?? "");
 				expect(covered.waiting).toBe(true);
-				expect(covered).not.toHaveProperty("waitingUntil");
+				expect(covered.waitingUntil).toBe(new Date(stamped + NOTE_WAITING_EVERY_MS).toISOString());
 				held.socket.socket.close();
 			}),
 	);

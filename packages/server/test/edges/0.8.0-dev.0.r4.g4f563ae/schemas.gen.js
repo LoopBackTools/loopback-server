@@ -269,6 +269,7 @@ export const questionAskSchema = z.strictObject({
     version: z.int32().min(1).describe("Which version of what the ask shows this is, counting from 1. A reply names the version it\nanswers."),
     blocking: z.string().exactOptional().describe("What the agent can't carry on with until the person answers, when it said."),
     waiting: z.boolean().describe("Whether an agent is following this ask right now: waiting on its call, or polling it as a background task."),
+    waitingUntil: z.iso.datetime({ offset: true }).exactOptional().describe("Until when `waiting` holds, when nothing will say it no longer does: an agent waiting with no\nconnection open on the ask, as a store that restarted reads one, or as an older edge's poll\nleaves one. A front end shows no agent waiting from then on. Absent while the agent's connection\nis open, or none waits: a change says when that ends."),
     project: z.string().exactOptional(),
     client: z.string().exactOptional().describe("The MCP client that asked, such as `claude-code 2.1.0`."),
     raisedBy: actorSchema.describe("Whose agent asked: the person its credential belongs to."),
@@ -291,6 +292,7 @@ export const reviewAskSchema = z.strictObject({
     version: z.int32().min(1).describe("Which version of what the ask shows this is, counting from 1. A reply names the version it\nanswers."),
     blocking: z.string().exactOptional().describe("What the agent can't carry on with until the person answers, when it said."),
     waiting: z.boolean().describe("Whether an agent is following this ask right now: waiting on its call, or polling it as a background task."),
+    waitingUntil: z.iso.datetime({ offset: true }).exactOptional().describe("Until when `waiting` holds, when nothing will say it no longer does: an agent waiting with no\nconnection open on the ask, as a store that restarted reads one, or as an older edge's poll\nleaves one. A front end shows no agent waiting from then on. Absent while the agent's connection\nis open, or none waits: a change says when that ends."),
     project: z.string().exactOptional(),
     client: z.string().exactOptional().describe("The MCP client that asked, such as `claude-code 2.1.0`."),
     raisedBy: actorSchema.describe("Whose agent asked: the person its credential belongs to."),
@@ -312,6 +314,7 @@ export const actionAskSchema = z.strictObject({
     version: z.int32().min(1).describe("Which version of what the ask shows this is, counting from 1. A reply names the version it\nanswers."),
     blocking: z.string().exactOptional().describe("What the agent can't carry on with until the person answers, when it said."),
     waiting: z.boolean().describe("Whether an agent is following this ask right now: waiting on its call, or polling it as a background task."),
+    waitingUntil: z.iso.datetime({ offset: true }).exactOptional().describe("Until when `waiting` holds, when nothing will say it no longer does: an agent waiting with no\nconnection open on the ask, as a store that restarted reads one, or as an older edge's poll\nleaves one. A front end shows no agent waiting from then on. Absent while the agent's connection\nis open, or none waits: a change says when that ends."),
     project: z.string().exactOptional(),
     client: z.string().exactOptional().describe("The MCP client that asked, such as `claude-code 2.1.0`."),
     raisedBy: actorSchema.describe("Whose agent asked: the person its credential belongs to."),
@@ -334,6 +337,7 @@ export const updateAskSchema = z.strictObject({
     version: z.int32().min(1).describe("Which version of what the ask shows this is, counting from 1. A reply names the version it\nanswers."),
     blocking: z.string().exactOptional().describe("What the agent can't carry on with until the person answers, when it said."),
     waiting: z.boolean().describe("Whether an agent is following this ask right now: waiting on its call, or polling it as a background task."),
+    waitingUntil: z.iso.datetime({ offset: true }).exactOptional().describe("Until when `waiting` holds, when nothing will say it no longer does: an agent waiting with no\nconnection open on the ask, as a store that restarted reads one, or as an older edge's poll\nleaves one. A front end shows no agent waiting from then on. Absent while the agent's connection\nis open, or none waits: a change says when that ends."),
     project: z.string().exactOptional(),
     client: z.string().exactOptional().describe("The MCP client that asked, such as `claude-code 2.1.0`."),
     raisedBy: actorSchema.describe("Whose agent asked: the person its credential belongs to."),
@@ -356,8 +360,8 @@ export const snapshotSchema = z.strictObject({
 }).describe("The newest open asks and the most recently closed the caller hasn't archived, fifty of each, and\nwhere each list carries on. Each ask carries the caller's own `snoozedUntil`, `archivedAt` and\n`permissions`. A cursor reads `<at>_<id>`: `at` is when the ask was created (open) or closed (closed), in ms since\nthe epoch, then its id; `<at>_` alone means \"before this moment\".");
 export const askPageSchema = z.strictObject({
     items: z.array(askSchema),
-    nextBefore: z.string().exactOptional().describe("Pass as `before` for the next page. Absent on the last page, and on a search by words, whose\nbest matches come in one page. A page that carries on may hold fewer asks than `limit`, or none.\nIt is a cursor, as a snapshot's."),
-}).describe("A page of asks, newest first: of a search, the best matches first, or with no words to look for,\nthe newest first, by when each last changed, which for a closed ask is when it closed.");
+    nextBefore: z.string().exactOptional().describe("Pass as `before` for the next page. Absent on the last page. A page that carries on may hold\nfewer asks than `limit`, or none: a search by words reads at most the newest 20,000 asks from\nwhere it starts, and stops there. It is a cursor, as a snapshot's."),
+}).describe("A page of asks, newest first: of a search, by when each last changed, which for a closed ask is\nwhen it closed.");
 export const snoozeSchema = z.strictObject({
     until: z.iso.datetime({ offset: true }).describe("When the inbox shows the ask again: a time in the future."),
 }).describe("How long the person snoozes an ask for.");
@@ -432,7 +436,7 @@ export const closeAskInputSchema = z.strictObject({
     reason: z.string().min(1).max(200).describe("Why it no longer needs them. They see it."),
 }).describe("An ask you opened that no longer needs the person, and why.");
 export const agentSearchSchema = z.strictObject({
-    asks: z.array(askSchema).describe("The asks found: the best matches first, or with no words to look for, the newest first."),
+    asks: z.array(askSchema).describe("The asks found, the newest first, by when each last changed."),
     message: z.string().describe("The asks found, one line each, as an MCP client is answered."),
 }).describe("What `search_asks` answers over HTTP: the asks found, and the same in words.");
 export const agentReadSchema = z.strictObject({
@@ -496,6 +500,7 @@ export const askCommonSchema = z.strictObject({
     version: z.int32().min(1).describe("Which version of what the ask shows this is, counting from 1. A reply names the version it\nanswers."),
     blocking: z.string().exactOptional().describe("What the agent can't carry on with until the person answers, when it said."),
     waiting: z.boolean().describe("Whether an agent is following this ask right now: waiting on its call, or polling it as a background task."),
+    waitingUntil: z.iso.datetime({ offset: true }).exactOptional().describe("Until when `waiting` holds, when nothing will say it no longer does: an agent waiting with no\nconnection open on the ask, as a store that restarted reads one, or as an older edge's poll\nleaves one. A front end shows no agent waiting from then on. Absent while the agent's connection\nis open, or none waits: a change says when that ends."),
     project: z.string().exactOptional(),
     client: z.string().exactOptional().describe("The MCP client that asked, such as `claude-code 2.1.0`."),
     raisedBy: actorSchema.describe("Whose agent asked: the person its credential belongs to."),
@@ -633,7 +638,7 @@ export const EventTickets_issueQuery = z.object({
 export const EventTickets_issueResponses = [{ status: 201, schema: eventTicketSchema, contentTypes: ["application/json"] }, { status: 401, schema: problemSchema, contentTypes: ["application/json"] }];
 export const Snapshots_readResponses = [{ status: 200, schema: snapshotSchema, contentTypes: ["application/json"] }, { status: 401, schema: problemSchema, contentTypes: ["application/json"] }];
 export const Asks_listQuery = z.object({
-    query: z.string().max(500).exactOptional().describe("Words to look for, in what was asked and in every reply and note, each matched as a word\nand never read as query syntax: asks matching any of them, those matching more first. An\nopen ask's turns are found from its close on."),
+    query: z.string().max(500).exactOptional().describe("Words to look for, in what was asked and in every reply and note, each matched as a whole\nword, case and accents aside, and never read as query syntax: asks holding every one of them."),
     project: z.string().exactOptional().describe("Only the asks of this project."),
     open: z.preprocess((raw) => wireRead(raw, z.boolean().exactOptional().describe("Page through the open asks instead of the closed. A search finds only open asks (true), or\nonly closed ones (false).")), z.boolean().exactOptional().describe("Page through the open asks instead of the closed. A search finds only open asks (true), or\nonly closed ones (false).")),
     before: z.string().exactOptional().describe("Only asks before this position: a cursor from a snapshot or a page. A search reads it as the\nmoment it names: only asks that last changed before it."),
@@ -729,7 +734,7 @@ export const send_updateResponses = [{ status: 200, schema: agentReplySchema, co
 export const update_askResponses = [{ status: 200, schema: agentReplySchema, contentTypes: ["application/json", "text/plain"] }, { status: 401, schema: problemSchema, contentTypes: ["application/json", "text/plain"] }, { status: 404, schema: problemSchema, contentTypes: ["application/json", "text/plain"] }, { status: 409, schema: problemSchema, contentTypes: ["application/json", "text/plain"] }, { status: 422, schema: problemSchema, contentTypes: ["application/json", "text/plain"] }];
 export const close_askResponses = [{ status: 200, schema: agentReplySchema, contentTypes: ["application/json", "text/plain"] }, { status: 401, schema: problemSchema, contentTypes: ["application/json", "text/plain"] }, { status: 404, schema: problemSchema, contentTypes: ["application/json", "text/plain"] }, { status: 409, schema: problemSchema, contentTypes: ["application/json", "text/plain"] }];
 export const search_asksQuery = z.object({
-    query: z.string().max(500).exactOptional().describe("Words to look for, in what was asked and in every reply and note."),
+    query: z.string().max(500).exactOptional().describe("A few distinctive words, each of which an ask must hold, in what was asked or in a reply or note."),
     project: z.string().exactOptional().describe("Only the asks of this project."),
     open: z.preprocess((raw) => wireRead(raw, z.boolean().exactOptional().describe("Only open asks (true), or only closed ones (false).")), z.boolean().exactOptional().describe("Only open asks (true), or only closed ones (false).")),
     limit: z.preprocess((raw) => wireRead(raw, z.int32().min(1).max(50).default(10)), z.int32().min(1).max(50).default(10)),

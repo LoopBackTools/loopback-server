@@ -1598,6 +1598,7 @@ export declare const questionAskSchema: z.ZodObject<{
     version: z.ZodInt32;
     blocking: z.ZodExactOptional<z.ZodString>;
     waiting: z.ZodBoolean;
+    waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
     project: z.ZodExactOptional<z.ZodString>;
     client: z.ZodExactOptional<z.ZodString>;
     raisedBy: z.ZodObject<{
@@ -1956,6 +1957,7 @@ export declare const reviewAskSchema: z.ZodObject<{
     version: z.ZodInt32;
     blocking: z.ZodExactOptional<z.ZodString>;
     waiting: z.ZodBoolean;
+    waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
     project: z.ZodExactOptional<z.ZodString>;
     client: z.ZodExactOptional<z.ZodString>;
     raisedBy: z.ZodObject<{
@@ -2272,6 +2274,7 @@ export declare const actionAskSchema: z.ZodObject<{
     version: z.ZodInt32;
     blocking: z.ZodExactOptional<z.ZodString>;
     waiting: z.ZodBoolean;
+    waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
     project: z.ZodExactOptional<z.ZodString>;
     client: z.ZodExactOptional<z.ZodString>;
     raisedBy: z.ZodObject<{
@@ -2630,6 +2633,7 @@ export declare const updateAskSchema: z.ZodObject<{
     version: z.ZodInt32;
     blocking: z.ZodExactOptional<z.ZodString>;
     waiting: z.ZodBoolean;
+    waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
     project: z.ZodExactOptional<z.ZodString>;
     client: z.ZodExactOptional<z.ZodString>;
     raisedBy: z.ZodObject<{
@@ -2965,6 +2969,7 @@ export declare const askSchema: z.ZodUnion<readonly [z.ZodObject<{
     version: z.ZodInt32;
     blocking: z.ZodExactOptional<z.ZodString>;
     waiting: z.ZodBoolean;
+    waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
     project: z.ZodExactOptional<z.ZodString>;
     client: z.ZodExactOptional<z.ZodString>;
     raisedBy: z.ZodObject<{
@@ -3321,6 +3326,7 @@ export declare const askSchema: z.ZodUnion<readonly [z.ZodObject<{
     version: z.ZodInt32;
     blocking: z.ZodExactOptional<z.ZodString>;
     waiting: z.ZodBoolean;
+    waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
     project: z.ZodExactOptional<z.ZodString>;
     client: z.ZodExactOptional<z.ZodString>;
     raisedBy: z.ZodObject<{
@@ -3635,6 +3641,7 @@ export declare const askSchema: z.ZodUnion<readonly [z.ZodObject<{
     version: z.ZodInt32;
     blocking: z.ZodExactOptional<z.ZodString>;
     waiting: z.ZodBoolean;
+    waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
     project: z.ZodExactOptional<z.ZodString>;
     client: z.ZodExactOptional<z.ZodString>;
     raisedBy: z.ZodObject<{
@@ -3991,6 +3998,7 @@ export declare const askSchema: z.ZodUnion<readonly [z.ZodObject<{
     version: z.ZodInt32;
     blocking: z.ZodExactOptional<z.ZodString>;
     waiting: z.ZodBoolean;
+    waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
     project: z.ZodExactOptional<z.ZodString>;
     client: z.ZodExactOptional<z.ZodString>;
     raisedBy: z.ZodObject<{
@@ -4327,6 +4335,7 @@ export declare const snapshotSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -4683,6 +4692,7 @@ export declare const snapshotSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -4997,6 +5007,7 @@ export declare const snapshotSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -5353,6 +5364,7 @@ export declare const snapshotSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -5687,6 +5699,7 @@ export declare const snapshotSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -6043,6 +6056,7 @@ export declare const snapshotSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -6357,6 +6371,7 @@ export declare const snapshotSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -6713,6 +6728,7 @@ export declare const snapshotSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -7052,6 +7068,7 @@ export declare const askPageSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -7408,6 +7425,7 @@ export declare const askPageSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -7722,6 +7740,7 @@ export declare const askPageSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -8078,6 +8097,7 @@ export declare const askPageSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -8799,6 +8819,7 @@ export declare const agentSearchSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -9155,6 +9176,7 @@ export declare const agentSearchSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -9469,6 +9491,7 @@ export declare const agentSearchSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -9825,6 +9848,7 @@ export declare const agentSearchSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -10163,6 +10187,7 @@ export declare const agentReadSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -10519,6 +10544,7 @@ export declare const agentReadSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -10833,6 +10859,7 @@ export declare const agentReadSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -11189,6 +11216,7 @@ export declare const agentReadSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -11584,6 +11612,7 @@ export declare const askCommonSchema: z.ZodObject<{
     version: z.ZodInt32;
     blocking: z.ZodExactOptional<z.ZodString>;
     waiting: z.ZodBoolean;
+    waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
     project: z.ZodExactOptional<z.ZodString>;
     client: z.ZodExactOptional<z.ZodString>;
     raisedBy: z.ZodObject<{
@@ -12062,6 +12091,7 @@ export declare const snapshotEventSchema: z.ZodObject<{
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -12418,6 +12448,7 @@ export declare const snapshotEventSchema: z.ZodObject<{
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -12732,6 +12763,7 @@ export declare const snapshotEventSchema: z.ZodObject<{
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -13088,6 +13120,7 @@ export declare const snapshotEventSchema: z.ZodObject<{
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -13422,6 +13455,7 @@ export declare const snapshotEventSchema: z.ZodObject<{
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -13778,6 +13812,7 @@ export declare const snapshotEventSchema: z.ZodObject<{
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -14092,6 +14127,7 @@ export declare const snapshotEventSchema: z.ZodObject<{
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -14448,6 +14484,7 @@ export declare const snapshotEventSchema: z.ZodObject<{
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -14796,6 +14833,7 @@ export declare const askEventSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -15152,6 +15190,7 @@ export declare const askEventSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -15466,6 +15505,7 @@ export declare const askEventSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -15822,6 +15862,7 @@ export declare const askEventSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -16173,6 +16214,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -16529,6 +16571,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -16843,6 +16886,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -17199,6 +17243,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -17533,6 +17578,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -17889,6 +17935,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -18203,6 +18250,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -18559,6 +18607,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -18905,6 +18954,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -19261,6 +19311,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -19575,6 +19626,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -19931,6 +19983,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -20290,6 +20343,7 @@ export declare const openedChangeSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -20646,6 +20700,7 @@ export declare const openedChangeSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -20960,6 +21015,7 @@ export declare const openedChangeSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -21316,6 +21372,7 @@ export declare const openedChangeSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -21664,6 +21721,7 @@ export declare const revisedChangeSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -22020,6 +22078,7 @@ export declare const revisedChangeSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -22334,6 +22393,7 @@ export declare const revisedChangeSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -22690,6 +22750,7 @@ export declare const revisedChangeSchema: z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -23538,6 +23599,7 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -23894,6 +23956,7 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -24208,6 +24271,7 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -24564,6 +24628,7 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -24910,6 +24975,7 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -25266,6 +25332,7 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -25580,6 +25647,7 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -25936,6 +26004,7 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -26897,6 +26966,7 @@ export declare const Snapshots_readResponses: ({
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -27253,6 +27323,7 @@ export declare const Snapshots_readResponses: ({
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -27567,6 +27638,7 @@ export declare const Snapshots_readResponses: ({
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -27923,6 +27995,7 @@ export declare const Snapshots_readResponses: ({
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -28257,6 +28330,7 @@ export declare const Snapshots_readResponses: ({
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -28613,6 +28687,7 @@ export declare const Snapshots_readResponses: ({
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -28927,6 +29002,7 @@ export declare const Snapshots_readResponses: ({
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -29283,6 +29359,7 @@ export declare const Snapshots_readResponses: ({
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -29676,6 +29753,7 @@ export declare const Asks_listResponses: ({
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -30032,6 +30110,7 @@ export declare const Asks_listResponses: ({
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -30346,6 +30425,7 @@ export declare const Asks_listResponses: ({
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -30702,6 +30782,7 @@ export declare const Asks_listResponses: ({
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -31092,6 +31173,7 @@ export declare const Asks_readResponses: ({
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -31448,6 +31530,7 @@ export declare const Asks_readResponses: ({
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -31762,6 +31845,7 @@ export declare const Asks_readResponses: ({
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -32118,6 +32202,7 @@ export declare const Asks_readResponses: ({
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -32506,6 +32591,7 @@ export declare const Asks_replyResponses: ({
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -32862,6 +32948,7 @@ export declare const Asks_replyResponses: ({
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -33176,6 +33263,7 @@ export declare const Asks_replyResponses: ({
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -33532,6 +33620,7 @@ export declare const Asks_replyResponses: ({
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -33920,6 +34009,7 @@ export declare const Asks_snoozeResponses: ({
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -34276,6 +34366,7 @@ export declare const Asks_snoozeResponses: ({
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -34590,6 +34681,7 @@ export declare const Asks_snoozeResponses: ({
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -34946,6 +35038,7 @@ export declare const Asks_snoozeResponses: ({
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -35334,6 +35427,7 @@ export declare const Asks_wakeResponses: ({
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -35690,6 +35784,7 @@ export declare const Asks_wakeResponses: ({
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -36004,6 +36099,7 @@ export declare const Asks_wakeResponses: ({
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -36360,6 +36456,7 @@ export declare const Asks_wakeResponses: ({
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -36748,6 +36845,7 @@ export declare const Asks_archiveResponses: ({
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -37104,6 +37202,7 @@ export declare const Asks_archiveResponses: ({
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -37418,6 +37517,7 @@ export declare const Asks_archiveResponses: ({
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -37774,6 +37874,7 @@ export declare const Asks_archiveResponses: ({
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -38162,6 +38263,7 @@ export declare const Asks_unarchiveResponses: ({
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -38518,6 +38620,7 @@ export declare const Asks_unarchiveResponses: ({
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -38832,6 +38935,7 @@ export declare const Asks_unarchiveResponses: ({
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -39188,6 +39292,7 @@ export declare const Asks_unarchiveResponses: ({
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -39576,6 +39681,7 @@ export declare const Asks_setAudienceResponses: ({
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -39932,6 +40038,7 @@ export declare const Asks_setAudienceResponses: ({
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -40246,6 +40353,7 @@ export declare const Asks_setAudienceResponses: ({
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -40602,6 +40710,7 @@ export declare const Asks_setAudienceResponses: ({
         version: z.ZodInt32;
         blocking: z.ZodExactOptional<z.ZodString>;
         waiting: z.ZodBoolean;
+        waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
         project: z.ZodExactOptional<z.ZodString>;
         client: z.ZodExactOptional<z.ZodString>;
         raisedBy: z.ZodObject<{
@@ -42540,6 +42649,7 @@ export declare const search_asksResponses: ({
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -42896,6 +43006,7 @@ export declare const search_asksResponses: ({
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -43210,6 +43321,7 @@ export declare const search_asksResponses: ({
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -43566,6 +43678,7 @@ export declare const search_asksResponses: ({
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -43954,6 +44067,7 @@ export declare const read_askResponses: ({
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -44310,6 +44424,7 @@ export declare const read_askResponses: ({
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -44624,6 +44739,7 @@ export declare const read_askResponses: ({
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
@@ -44980,6 +45096,7 @@ export declare const read_askResponses: ({
             version: z.ZodInt32;
             blocking: z.ZodExactOptional<z.ZodString>;
             waiting: z.ZodBoolean;
+            waitingUntil: z.ZodExactOptional<z.ZodISODateTime>;
             project: z.ZodExactOptional<z.ZodString>;
             client: z.ZodExactOptional<z.ZodString>;
             raisedBy: z.ZodObject<{
