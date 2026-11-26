@@ -116,21 +116,101 @@ const fromCwd = (path: string, cwd: string): string => {
 	return base !== "" && path.startsWith(`${base}/`) ? path.slice(base.length + 1) : path;
 };
 
-/**
- * Text on one line, cut to its last `max` characters when it is longer, saying how many were cut: the
- * end of a path or a command is what decides where it acts. Only a question is cut so: its context
- * shows the whole of it.
- */
-const lastOf = (text: string, max: number): string => {
-	const characters = Array.from(oneLine(text));
+/** Whitespace a question runs into one space: a tab, a line break, and every kind of space. */
+const SPACE = /[\t\n\v\f\r\p{Zs}\u2028\u2029]/u;
 
-	if (characters.length <= max) {
-		return characters.join("");
+/**
+ * A character that draws nothing: a control, a format character (bidi's controls among them, which
+ * reorder the words around them without drawing themselves, so that a command reads as other than
+ * it runs) or one Unicode says to ignore.
+ */
+const DRAWS_NOTHING = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u;
+
+/** A character's code, as a question shows one that draws nothing: "[U+202E]". */
+const codeOf = (character: string): string =>
+	`[U+${(character.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}]`;
+
+/**
+ * Text as a question names it, a unit for each character: on one line, each run of whitespace one
+ * space, and each character that draws nothing as its code (`codeOf`), so that what the person reads
+ * is what runs. A code is one unit, which a cut never splits.
+ */
+const unitsOf = (text: string): ReadonlyArray<string> => {
+	const units: Array<string> = [];
+
+	for (const character of text) {
+		if (SPACE.test(character)) {
+			if (units.length > 0 && units.at(-1) !== " ") {
+				units.push(" ");
+			}
+		} else {
+			units.push(DRAWS_NOTHING.test(character) ? codeOf(character) : character);
+		}
 	}
 
-	const cut = characters.length - max;
+	return units.at(-1) === " " ? units.slice(0, -1) : units;
+};
 
-	return `[${cut} ${cut === 1 ? "character" : "characters"} cut]…${characters.slice(cut).join("")}`;
+/** How many characters some units show: a code shows all of its own. */
+const shownOf = (units: ReadonlyArray<string>): number =>
+	units.reduce((shown, unit) => shown + Array.from(unit).length, 0);
+
+/** How many of some units, from the first, show in at most `max` characters. */
+const unitsIn = (units: ReadonlyArray<string>, max: number): number => {
+	let shown = 0;
+	let count = 0;
+
+	for (const unit of units) {
+		shown += Array.from(unit).length;
+
+		if (shown > max) {
+			break;
+		}
+
+		count += 1;
+	}
+
+	return count;
+};
+
+/** What a question says in place of the characters it cut. */
+const cutOf = (count: number): string =>
+	`[${count} ${count === 1 ? "character" : "characters"} cut]`;
+
+/**
+ * Text as a question names it (`unitsOf`), and where it shows more than `max` characters, its first
+ * and its last `max / 2`, saying how many of its characters were cut between them: what a command
+ * runs first, and what it ends on, both decide what it does, and padding at either end would push
+ * the other out. Only a question is cut so: its context shows the whole of it.
+ */
+const endsOf = (text: string, max: number): string => {
+	const units = unitsOf(text);
+
+	if (shownOf(units) <= max) {
+		return units.join("");
+	}
+
+	const first = unitsIn(units, max / 2);
+	const last = unitsIn(units.toReversed(), max / 2);
+
+	return `${units.slice(0, first).join("")}…${cutOf(units.length - first - last)}…${units.slice(units.length - last).join("")}`;
+};
+
+/**
+ * Text as a question names it (`unitsOf`), and where it shows more than `max` characters, its last
+ * `max`, saying how many of its characters were cut: the end of a path or a URL is what decides
+ * where it acts. Only a question is cut so: its context shows the whole of it.
+ */
+const lastOf = (text: string, max: number): string => {
+	const units = unitsOf(text);
+
+	if (shownOf(units) <= max) {
+		return units.join("");
+	}
+
+	const last = unitsIn(units.toReversed(), max);
+
+	return `${cutOf(units.length - last)}…${units.slice(units.length - last).join("")}`;
 };
 
 /** Text fenced as code, whole: a fence longer than any run of backticks the text holds. */
@@ -148,8 +228,11 @@ const fenced = (text: string, info = ""): string => {
  *
  * Its question names the tool and what it acts on: a Bash command (`Run "pnpm test"?`), an Edit's or
  * a Write's file, from the working directory when it is inside it (`Edit src/x.ts?`), a WebFetch's
- * URL, and otherwise the input's compact JSON. One too long for a question keeps its end, and says how
- * much was cut.
+ * URL, and otherwise the input's compact JSON, on one line, with each character in it that draws
+ * nothing shown as its code (`[U+202E]`). A command longer than 160 characters keeps its first 80 and
+ * its last 80; any other part too long for a question keeps its end; each says how much was cut. The
+ * question is the call's own, never the agent's words for it: an inbox draws those beside it, marked
+ * as the agent's (`agentWords`).
  *
  * Its context shows a Bash command and what it is for, an Edit's or a Write's full path and its
  * change or content, and a WebFetch's full URL, each whole; then every other field, as compact JSON
@@ -168,7 +251,7 @@ export const permissionPrompt = (input: PermissionInput): QuestionPrompt => {
 
 	const asked =
 		command !== undefined
-			? `Run "${lastOf(command, 80)}"?`
+			? `Run "${endsOf(command, 160)}"?`
 			: file !== undefined
 				? `${tool} ${lastOf(fromCwd(file, cwd), 120)}?`
 				: url !== undefined

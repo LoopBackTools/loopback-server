@@ -304,6 +304,12 @@ The three packages share one version.
   its content.
 - A note on a region, or on a spot in one, says where the spot is on the whole image, beside the region:
   `on "Pricing card › CTA" (3F:12), image 1 at 70% across, 75% down`.
+- A permission prompt's question shows each character of the call that draws nothing, such as a bidi
+  override, as its code (`[U+202E]`), so it reads as the call runs, and cuts a command longer than 160
+  characters in the middle, keeping its first 80 and last 80, where it kept the last 80 alone.
+- The contract gains `agentWords(description)`: a Bash call's `description` as an inbox draws it beside
+  the call, marked as the agent's, on one line, with every character that draws nothing taken out, cut
+  at 120 characters, or `undefined` when nothing is left. The client exports it.
 - What the person is told of a refusal names a thread, as the inbox does, where it named an ask. What an
   agent is told is as it was.
 - A note may be on what the agent said in a review's thread: `NewNote.on` is an `Anchor` or a

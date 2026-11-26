@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { openApiDocument } from "../src/generated/document.gen.ts";
 import { indexedText } from "../../server/src/core/domain/search.ts";
 import {
+	agentWords,
 	ALLOW,
 	allowsCall,
 	answersProblem,
@@ -205,6 +206,31 @@ describe("a permission prompt", () => {
 		expect(toolCallParts({ tool: "Bash", input: "{not json" })).toMatchObject({
 			whole: "{not json",
 		});
+	});
+
+	it("takes the agent's words for a call on one line, with nothing in them that draws nothing", () => {
+		expect(agentWords("  Run the\n\ttests  ")).toBe("Run the tests");
+		// A bidi override and a zero-width space are taken out, never shown.
+		expect(agentWords("List \u202Eselif\u202C the\u200B files")).toBe("List selif the files");
+		// Each control is taken out, a tab or a line break is a space between words.
+		expect(agentWords("a\u0000b\u0007c\u00ADd\u2066e\uFEFFf\u3164g\r\nh")).toBe("abcdefg h");
+	});
+
+	it("cuts the agent's words at 120 characters, keeping their start", () => {
+		const words = `Deploy ${"x".repeat(200)} END`;
+		const cut = agentWords(words);
+		expect(cut).toBe(`${words.slice(0, 119)}…`);
+		expect(Array.from(cut ?? "")).toHaveLength(120);
+		expect(agentWords("y".repeat(120))).toBe("y".repeat(120));
+		// Counted in characters, so a cut never splits one.
+		expect(agentWords("😀".repeat(130))).toBe(`${"😀".repeat(119)}…`);
+	});
+
+	it("has no words for a call whose description is missing, blank or draws nothing", () => {
+		expect(agentWords(undefined)).toBeUndefined();
+		expect(agentWords("")).toBeUndefined();
+		expect(agentWords(" \n\t ")).toBeUndefined();
+		expect(agentWords("\u200B\u202E\u2066\uFEFF")).toBeUndefined();
 	});
 
 	it("allows its call only on Allow, picked alone", () => {

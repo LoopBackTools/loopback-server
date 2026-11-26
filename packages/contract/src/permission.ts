@@ -54,6 +54,41 @@ export interface ToolCallParts {
 	readonly whole: string | undefined;
 }
 
+/**
+ * A character that draws nothing: a control, a format character (bidi's controls among them, which
+ * reorder the words around them without drawing themselves) or one Unicode says to ignore. Tab, line
+ * breaks and the like are not among them here: they are whitespace, which runs into one space.
+ */
+const DRAWS_NOTHING = /(?![\t\n\v\f\r])[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+
+/** How long the agent's words for a call are drawn, in characters, before they are cut. */
+const AGENT_WORDS_MAX = 120;
+
+/**
+ * What the agent says a Bash call is for, as an inbox draws it beside the call, marked as the
+ * agent's: its `description` on one line, with every character that draws nothing taken out, cut at
+ * 120 characters keeping its start, "…" marking the cut. Characters are code points, so a cut never
+ * splits one. `undefined` for a call with no description, or one that is blank once those are out:
+ * nothing is drawn beside it. Its question names the call itself, and its context keeps the
+ * description whole.
+ */
+export const agentWords = (description: string | undefined): string | undefined => {
+	if (description === undefined) {
+		return undefined;
+	}
+
+	const line = description.replaceAll(DRAWS_NOTHING, "").replaceAll(/\s+/g, " ").trim();
+	const characters = Array.from(line);
+
+	if (characters.length === 0) {
+		return undefined;
+	}
+
+	return characters.length <= AGENT_WORDS_MAX
+		? line
+		: `${characters.slice(0, AGENT_WORDS_MAX - 1).join("")}…`;
+};
+
 /** Whether a JSON value is an object, not an array, a string, a number, a boolean or null. */
 const isJsonObject = (value: Schema.Json): value is Schema.JsonObject => Predicate.isObject(value);
 

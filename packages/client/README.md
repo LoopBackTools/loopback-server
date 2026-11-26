@@ -84,7 +84,9 @@ Code passed it (compact JSON, whole, though it may not be a JSON object at all) 
 directory, to draw beside the question the server words from them. `toolCallParts(permission)` is
 the call as the server words it: a Bash call's `command` and `description`, an Edit's or a Write's
 `file` and its change or `content`, a WebFetch's `url`, every other field as `rest`, and input that
-isn't a JSON object `whole`. Its choices are `ALLOW` and `DENY`, and `allowsCall(answer)` says
+isn't a JSON object `whole`. `agentWords(description)` is a Bash call's `description` as the inbox
+draws it beside the question, marked as the agent's, on one line with every character that draws
+nothing taken out, or `undefined` when there is nothing to draw. Its choices are `ALLOW` and `DENY`, and `allowsCall(answer)` says
 whether an answer allows the call, as the server reads it: Allow, picked alone.
 
 A review goes round after round: each version is a round, and a verdict names the one it is on.

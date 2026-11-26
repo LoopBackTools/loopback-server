@@ -852,8 +852,15 @@ plugin puts to the person before Claude Code's own check:
   is asked afresh. The server words it from the input: its question names the tool and what it acts
   on (`Run "pnpm test"?` for a Bash command, `Edit src/x.ts?` or `Write …?` for a file, from `cwd`
   when it is inside it, `Fetch <url>?` for WebFetch, and `Use <tool> with <compact JSON>?` for
-  anything else). A subject too long for the question keeps its end, where a path or a command
-  decides where it acts, and says how much was cut.
+  anything else), on one line, each character in it that draws nothing (a control, a format
+  character such as a bidi override, or one Unicode says to ignore) shown as its code, `[U+202E]`,
+  so the question reads as the call runs. A command longer than 160 characters keeps its first 80 and
+  its last 80, as padding at either end would push out what runs; any other subject too long for the
+  question keeps its end, where a path or a URL decides where it acts; each says how many characters
+  were cut, and never cuts a code in two. The question is never the agent's words: an inbox draws a
+  Bash call's `description` beside it, marked as the agent's, by the contract's `agentWords` (on one
+  line, with every character that draws nothing taken out, cut at 120 keeping its start, and nothing
+  drawn when nothing is left).
   The Allow covers the whole input, so its context shows all of it, uncut and fenced: a command and its
   description, an Edit's or a Write's full path and its change or content, a WebFetch's full URL, then
   every other field as compact JSON ("Other input", such as Bash's `dangerouslyDisableSandbox` or an

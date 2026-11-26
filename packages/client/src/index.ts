@@ -28,6 +28,7 @@ export type {
 } from "@loopbacktools/contract";
 
 export {
+	agentWords,
 	ALLOW,
 	allows,
 	allowsCall,
