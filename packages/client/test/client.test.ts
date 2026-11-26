@@ -9,6 +9,8 @@ import {
 	connectCommands,
 	createLoopbackClient,
 	diffFiles,
+	foldWord,
+	splitWords,
 } from "../src/index.ts";
 import type { DiffFile, InboxState, LoopbackApi, make, Update } from "../src/index.ts";
 import { FakeSocket, fakeSockets, feedSocket, recording, ticketing, until } from "./fakes.ts";
@@ -327,6 +329,10 @@ describe("a person's own marks on an ask", () => {
 });
 
 describe("searching asks", () => {
+	it("gives a front end the server's reading of a search's words, to mark what it found", () => {
+		expect(splitWords("Café, retries").map(foldWord)).toEqual(["cafe", "retries"]);
+	});
+
 	it("sends the words, the project, whether open and the page with GET /asks, and reads the page", async () => {
 		const closed: Ask = { ...ask, status: "closed", closedAt: "2026-01-01T00:05:00.000Z" };
 

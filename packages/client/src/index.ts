@@ -74,6 +74,7 @@ export {
 	TICKET_PROTOCOL_PREFIX,
 	findNote,
 	foldNotes,
+	foldWord,
 	hasWords,
 	plainText,
 	questionKey,
