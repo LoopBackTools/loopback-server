@@ -349,6 +349,28 @@ describe("the ask-events port", () => {
 		]);
 	});
 
+	it("marks the update telling of a call auto mode blocked as blocked when it opens, and no other ask", async () => {
+		const recorded = await recording();
+		const { store } = recorded;
+		const input = { ...bash("git push --force"), reason: "[Destructive or Unwanted Actions]" };
+		await run(store.denied({ actor: ADA, client: "claude-code", input }));
+		await run(store.open(update("Deployed")));
+		await run(store.permission({ actor: ADA, client: "claude-code", input: bash("pnpm test") }));
+		await drain(recorded.stub, "outbox");
+
+		const opened = (await changes(recorded)).map((change) =>
+			change.type === "opened" && change.ask.kind !== "unknown"
+				? [change.ask.kind, "blocked" in change.ask ? change.ask.blocked : "none"]
+				: [change.type],
+		);
+
+		expect(opened).toEqual([
+			["update", true],
+			["update", "none"],
+			["question", "none"],
+		]);
+	});
+
 	it("closes with the agent's reason, and with the hooks job's when nothing waited", async () => {
 		const recorded = await recording();
 		const { store, stub } = recorded;

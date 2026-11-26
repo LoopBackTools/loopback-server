@@ -1106,7 +1106,12 @@ today's 0.6.1 sends each block with `send_update` instead, from the same hook.
   update keeps the call it tells of (`hook_request`, its input cut to fit an ask), which marks it as
   one no agent follows (`unheard`), and which nothing shows. Nothing is noted as waiting on it, so a
   rejoin puts off no close, and the same block rejoins it only while it is unread, within the hour
-  and ten minutes after it opened.
+  and ten minutes after it opened. The update says so to every reader as `blocked: true`, in a read,
+  a feed's frame and the change that opens it, so a deployment that counts the asks agents open can
+  leave it out.
+- **A pause doesn't stop it.** While the person's asks are paused, as at a host's limit, the update
+  still opens, or rejoins the unread one, so they hear of every block. Everything else stays paused:
+  they read it, and dismiss it once the pause ends.
 - **What it answers:** at once, never a task, as text on either surface:
   `Sent: update "Auto mode blocked: Bash" (…).` Claude Code reads a hook's text that isn't JSON as
   plain output, so the hook ends with exit 0, the model sees none of it, and nothing asks the agent

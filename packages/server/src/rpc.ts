@@ -670,7 +670,8 @@ export interface AgentOperations {
 	 * tool, its input, the working directory and the reason, so the same block again while the update
 	 * is unread rejoins it. It waits for nothing: `done` at once, its `message` saying it was sent,
 	 * never a task and never a decision. `mode` is as the openings': with `"continue"` a block that
-	 * would send a new update answers `not_opened`, and a rejoin is served.
+	 * would send a new update answers `not_opened`, and a rejoin is served. A pause of the person's
+	 * asks doesn't stop it: its update opens, marked `blocked`, so they hear of every block.
 	 */
 	permissionDenied(
 		caller: Caller,

@@ -18,7 +18,8 @@ import type { JsonObject } from "../json.ts";
 /**
  * What an agent and the person are answered at the edge while the person's asks are paused by their
  * host (`CoreRpc.pause`): the pause's own code and words, at its status, as an admission's refusal is,
- * but for the plugin's hooks, which are answered nothing, so Claude Code's own prompt decides.
+ * but for the plugin's hooks, which are answered nothing, so Claude Code's own prompt decides; and a
+ * call auto mode blocked, which is told to the person all the same.
  */
 
 const DAY = 24 * 60 * 60_000;
@@ -103,11 +104,6 @@ const hooks = (): ReadonlyArray<readonly [string, string, JsonObject]> => {
 	return [
 		["review_plan", "/agent/plans", { plan: "# P", planFile: "/p.md", session, cwd }],
 		["ask_permission", "/agent/permissions", { tool: "Bash", input: "{}", session, cwd }],
-		[
-			"permission_denied",
-			"/agent/denials",
-			{ tool: "Bash", input: "{}", reason: "[No]", session, cwd },
-		],
 	];
 };
 
@@ -238,6 +234,33 @@ describe("an agent of a person whose asks are paused", () => {
 			// oxlint-disable-next-line no-await-in-loop -- one call after another
 			expect(await routed.text(), path).toBe("");
 		}
+	});
+
+	it("has a call auto mode blocked told to the person all the same, on either surface", async () => {
+		const someone = await person();
+		await someone.pause();
+		const session = crypto.randomUUID();
+		const blocked = { v: 1, tool: "Bash", input: "{}", reason: "[No]", session, cwd };
+
+		const tool = await callTool("permission_denied", blocked, { ...someone.agent, declare: false });
+		expect(textOf(tool.result ?? {})).toMatch(/\S/);
+
+		const routed = await api("/agent/denials", {
+			...json({ ...blocked, session: `${session}-route` }, "PUT"),
+			...someone.agent,
+		});
+
+		expect(routed.status).toBe(200);
+		expect(await routed.text()).toMatch(/\S/);
+
+		const listed: {
+			readonly open: ReadonlyArray<{ readonly kind: string; readonly blocked?: boolean }>;
+		} = await (await api("/snapshot", someone.inbox)).json();
+
+		expect(listed.open.map((ask) => [ask.kind, ask.blocked])).toEqual([
+			["update", true],
+			["update", true],
+		]);
 	});
 
 	it("has a command that reaches outside the machine asked about in the terminal, saying why, and an ordinary one left alone", async () => {

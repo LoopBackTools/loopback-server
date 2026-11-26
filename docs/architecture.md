@@ -142,8 +142,9 @@ people's asks can share one: outside its store an ask is named by its owner and 
   last word as it registers, before its first call is served. Every store is tried, and a call that
   couldn't reach one fails, for its host to say the same words again. A person's store refuses every
   move on its asks while it is paused (`unpaused`, `movable`), by its own clock until the pause's end,
-  and the clocks that close an ask count no paused time (`pauses`, `askClock`). The feeds say whose are
-  paused and until when, in a socket's first frame and a `paused` frame for each change: the person's
+  but for the update telling of an auto-mode block (`denied`), which opens all the same; and the
+  clocks that close an ask count no paused time (`pauses`, `askClock`). The feeds say whose are paused
+  and until when, in a socket's first frame and a `paused` frame for each change: the person's
   own and, for whoever their asks are shared with, the workspace's, which never says why, and says none
   is to whoever they are shared with no longer. A page lets its wall go by its own clock. Nothing is
   deleted. A word makes no store, nor makes one learn whose it is.

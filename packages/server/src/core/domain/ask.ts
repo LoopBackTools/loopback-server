@@ -583,7 +583,9 @@ export const toAsk = (
 		case "action":
 			return { kind: "action", prompt: record.prompt, ...common };
 		case "update":
-			return { kind: "update", prompt: record.prompt, ...common };
+			return unheard(record)
+				? { kind: "update", prompt: record.prompt, blocked: true, ...common }
+				: { kind: "update", prompt: record.prompt, ...common };
 	}
 };
 

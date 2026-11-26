@@ -118,7 +118,8 @@ export const personOperations = {
 	pausedOn,
 	pausedNow: ownerOnly(pausedNow),
 	setPause: ownerOnly(setPause),
-	denied: ownerOnly(unpaused(denied)),
+	// A block's update is told while the store is paused too: it opens nothing an agent follows.
+	denied: ownerOnly(denied),
 	terminal: ownerOnly(terminal),
 	update: ownerOnly(unpaused(update)),
 	close: ownerOnly(unpaused(close)),

@@ -457,7 +457,9 @@ export const hookOf = Effect.fn("Space.hookOf")(function* (askId: string) {
  * and ten minutes after it opened, rejoins it, as does one made at the same moment (`keepNew`),
  * rather than telling them twice, writing nothing and putting off no close; once they have read it,
  * the same block is news, as a sent update is. A call that may only continue rejoins as any call
- * does, and otherwise fails `NotOpened`, having written nothing.
+ * does, and otherwise fails `NotOpened`, having written nothing. A pause doesn't stop it, the one
+ * opening that a pause doesn't (`personOperations`): the person hears of every block, and the update
+ * says it is one (`blocked`), so a host that counts what agents open leaves it out.
  */
 export const denied = Effect.fn("Space.denied")(function* (
 	request: HookRequest<PermissionDeniedInput>,

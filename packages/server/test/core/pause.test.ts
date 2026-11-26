@@ -194,12 +194,6 @@ describe("a paused person's asks", () => {
 				waiting(),
 				undefined,
 			),
-			permission_denied: await core().permissionDenied(
-				caller,
-				{ ...push, reason: "Classifier." },
-				"test",
-				undefined,
-			),
 		};
 
 		for (const [call, outcome] of Object.entries(calls)) {
@@ -213,6 +207,40 @@ describe("a paused person's asks", () => {
 		const open = ok(await core().Snapshots_read(caller, {})).body.open;
 		expect(open.map((ask) => ask.id)).toEqual([askId]);
 		expect(open[0]?.status).toBe("awaiting_human");
+	});
+
+	it("tell the person of a call auto mode blocked all the same: its update opens, marked blocked, the same block rejoins it, and it can't be dismissed until the pause ends", async () => {
+		const space = fresh();
+		const { caller } = space;
+		await space.pause(space.start + 5 * DAY);
+		const blocked = { ...push, reason: "[Destructive or Unwanted Actions]" };
+
+		const told = await core().permissionDenied(caller, blocked, "test", undefined);
+		expect(told).toMatchObject({ outcome: "done" });
+		const askId = told.outcome === "done" ? told.askId : "";
+
+		expect(await core().permissionDenied(caller, blocked, "test", undefined)).toMatchObject({
+			outcome: "done",
+			askId,
+		});
+		expect(
+			await core().askQuestion(
+				caller,
+				{ ...colour, project: "another" },
+				"test",
+				undefined,
+				undefined,
+			),
+		).toMatchObject({ outcome: "paused", pause: { code: "plan.subscribe" } });
+
+		const open = ok(await core().Snapshots_read(caller, {})).body.open;
+		expect(open.map((ask) => [ask.id, ask.kind])).toEqual([[askId, "update"]]);
+		expect(open[0]).toMatchObject({ kind: "update", blocked: true });
+		expect(await replies(caller, askId, { outcome: "dismissed" })).toEqual(REFUSED);
+
+		await space.resume();
+		ok(await replies(caller, askId, { outcome: "dismissed" }));
+		expect(ok(await core().Snapshots_read(caller, {})).body.open).toEqual([]);
 	});
 
 	it("end a call already waiting on one, whose same call made again after gets the reply", async () => {

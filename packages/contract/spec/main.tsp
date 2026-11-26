@@ -1030,6 +1030,14 @@ model ActionAsk {
 model UpdateAsk {
 	kind: "update";
 	prompt: UpdatePrompt;
+
+	/**
+	 * Whether it tells the person of a tool call Claude Code's auto mode blocked, from the Loopback
+	 * plugin's auto-mode hook. No agent follows it, and it opens while the person's asks are paused,
+	 * so a deployment that counts the asks agents open leaves it out. Left out, it doesn't.
+	 */
+	blocked?: boolean;
+
 	...AskCommon;
 }
 

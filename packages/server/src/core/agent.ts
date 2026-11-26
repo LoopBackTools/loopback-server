@@ -649,7 +649,8 @@ export const askPermission = Effect.fn("Agent.askPermission")(
  * The auto-mode hook: a tool call Claude Code's auto mode blocked, told to the person as an update,
  * or the unread one the same block sent rejoined. Nothing waits on it, so it is answered at once,
  * saying it was sent, never with a task, and never with anything that asks the agent to try again.
- * A call that may only continue, and would have sent a new update, answers that it opened nothing.
+ * A pause doesn't stop it: the person hears of every block, their asks paused or not. A call that
+ * may only continue, and would have sent a new update, answers that it opened nothing.
  */
 export const permissionDenied = Effect.fn("Agent.permissionDenied")(
 	function* (
@@ -668,7 +669,6 @@ export const permissionDenied = Effect.fn("Agent.permissionDenied")(
 		ContentInvalid: invalid,
 		NotOpened: () => Effect.succeed<AskOutcome>({ outcome: "not_opened" }),
 		SpaceErasing: unauthorized,
-		SpacePaused: paused,
 	}),
 );
 

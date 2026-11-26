@@ -21,7 +21,12 @@ The three packages share one version.
   an outward command, which the terminal asks about, saying why. A turn that ends closes nothing, and
   voids only a permission decision no call of it took. The person's moves are refused with 403
   `ask.paused`, and so are a sharee's, told nothing of why. Everything carries on where it left off.
-  `open_inbox` asks the core whether they are, with `pausedNow`.
+  `open_inbox` asks the core whether they are, with `pausedNow`. The update telling of an auto-mode
+  block is the one thing a pause doesn't stop: it opens, or rejoins the unread one, so the person hears
+  of every block, and stays paused like every other ask once open.
+- `UpdateAsk` gains `blocked`, true on the update telling of a call Claude Code's auto mode blocked, in
+  a read, a feed's frame and the `opened` change, so a host that counts the asks agents open can leave
+  it out. Left out on every other update.
 - The event socket gains a `paused` frame, of whose asks are paused and until when, the person's own on
   their feed, and those of whoever shares asks with them on the workspace's; the client's inbox keeps
   them (`InboxState.paused`, `pausedUntil`).
