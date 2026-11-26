@@ -282,6 +282,7 @@ export interface InboxOperations {
 	 * owner left out of the people, and a `people` of none left off the audience. Refused with 404
 	 * for an ask that isn't the caller's own, an `owner` other than the caller among them, and with
 	 * 422 `audience.unknown_group` for a group the workspace doesn't have,
+	 * `audience.unknown_person` for someone whose removal from the workspace has begun,
 	 * `audience.too_many_groups` or `audience.too_many_people` past a hundred, or `audience.hook_undecidable` for `canDecide` on
 	 * an ask a hook opened. One that would change who may give the ask a final answer, the people
 	 * it lets decide or whether it lets them, is refused with 403 `auth.reauthenticate` to a caller

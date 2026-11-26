@@ -153,6 +153,7 @@ const taking = {
 	beginErase: Schema.Tuple([]),
 	beginRemoval: Schema.Tuple([Id]),
 	endRemoval: Schema.Tuple([Id]),
+	leavingPeople: Schema.Tuple([Schema.Array(Id)]),
 	listGroups: Schema.Tuple([]),
 	createGroup: Schema.Tuple([GroupName]),
 	renameGroup: Schema.Tuple([Id, GroupName]),

@@ -118,17 +118,27 @@ people's asks can share one: outside its store an ask is named by its owner and 
   `unshared` of `u:<person>` alone, relayed and heard on the owner's inboxes as any share undone
   is, asking no recent sign-in and made while the owner's asks are paused too. Their own pointers
   stay meanwhile, showing them nothing, so a run that stops before every owner's store heard reads
-  them again. Then their store is erased, its sockets closed and its alarm, relay and outbox with
-  it, then their files, and last the registry lets them go (`endRemoval`), taking the mark with it
-  and every pointer of their own principal, one a share that raced the removal relayed among them.
-  As with a workspace's erasure, every step is safe to run again and the mark and the registry
-  stay until the end, so a run that stops anywhere is finished by the next. For someone the
-  registry doesn't hold, put in a group before they ever opened Loopback, the workspace's store's
-  side runs all the same, the asks shared with them by name are taken out of their audiences, and
-  no store or files are reached: none is made for them. Their replies on other people's asks stay,
-  part of those asks. If the same id joins again, their store starts empty and nothing is shared
-  with them: once the removal is done, a call by that id is someone joining, whose store joins the
-  registry with its first call, so from then on only the gate keeps a departed person out. A JWT
+  them again; one owner's store that doesn't answer fails the run before their store is erased,
+  once every other owner's store has been tried. While the removal is under way no ask is shared
+  with them anew: the core refuses a share naming them with 422 `audience.unknown_person`
+  (`leavingPeople`), and a relay that lands meanwhile of an ask naming them, shared before the
+  removal began, sets no pointer of theirs and answers them (`applyShares`), and the owner's relay
+  takes them out of that ask's audience as the removal does (`removeSharee`) before it forgets the
+  batch. Then their store is erased, its sockets closed and its alarm, relay and outbox with it,
+  then their files, and last the registry lets them go (`endRemoval`), taking the mark with it and
+  every pointer of their own principal, those whose owners' unshares the relay hasn't carried yet
+  among them. As with a workspace's erasure, every step is safe to run again and the mark and the
+  registry stay until the end, so a run that stops anywhere is finished by the next. For someone
+  the registry doesn't hold, put in a group before they ever opened Loopback, the workspace's
+  store's side runs all the same, the asks shared with them by name are taken out of their
+  audiences, and no store or files are reached: none is made for them. Their replies on other
+  people's asks stay, part of those asks. If the same id joins again, their store starts empty and
+  no ask the removal reached is shared with them: once the removal is done, a call by that id is
+  someone joining, whose store joins the registry with its first call, so from then on only the
+  gate keeps a departed person out. One share escapes the removal: one made before it began whose
+  relay is held back until after it ends, as by a workspace's store that didn't answer the relay
+  the whole time, lands as a share with someone who has joined, which is all the core can take
+  them for by then, so its pointer is set and the ask's audience still names them. A JWT
   gate refuses a token without an `exp` that is a finite time. With its `maxLifetimeSeconds` set
   ("The ports"), it also refuses one without an `iat`, one issued to live longer than that, however
   little of it is left, and one whose `iat` is further ahead of the edge's clock than that, so none
@@ -310,8 +320,8 @@ deploy, is taken as one an agent hears. Whatever reaches an agent of someone els
   (`SharedStore.set`); `can_decide` is written only when it changed. A page scans the reader's principals (`readerPrincipals`: `u:<me>`, `w` and each of their groups), so `u:<me>` holds only what others shared with them by name. Removing a group drops its
   pointers in one statement before the group goes, and an ask that still names it gets none back:
   `applyShares` sets no pointer for a group the workspace doesn't have. Removing a person takes
-  them out of every audience that names them, and drops their `u:<person>` pointers in one
-  statement as it ends ("Removing a person").
+  them out of every audience that names them, sets no `u:<person>` pointer while it is under way,
+  and drops theirs in one statement as it ends ("Removing a person").
 - **The relay.** A person's store writes a `relay` row in the transaction of each change to a shared
   ask, or one that stopped reaching someone: setting its audience, a reply, the agent's move
   (`update`, a plan's next round) and a close (`close_ask`, the hooks job's expiry, the gone job's,

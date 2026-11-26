@@ -211,13 +211,14 @@ export class Workspace extends Context.Service<
 		 */
 		readonly register: (person: string) => Effect.Effect<KeptWord | null, SpaceErasing>;
 		/**
-		 * Moves the pointers of the person's asks named to where each now stands. Safe to send again.
-		 * Refused once the workspace's erasure has begun.
+		 * Moves the pointers of the person's asks named to where each now stands, and answers whom they
+		 * name whose removal from the workspace has begun, for whom it set no pointer. Safe to send
+		 * again. Refused once the workspace's erasure has begun.
 		 */
 		readonly applyShares: (
 			person: string,
 			asks: ReadonlyArray<RelayedAsk>,
-		) => Effect.Effect<void, SpaceErasing>;
+		) => Effect.Effect<ReadonlyArray<string>, SpaceErasing>;
 	}
 >()("loopback/Workspace") {}
 

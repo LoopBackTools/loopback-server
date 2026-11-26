@@ -38,7 +38,7 @@ import { marksFor, Reader } from "../domain/reader.ts";
 import { announce, askOwner, findAsk, markedFor, now, view } from "./asks.ts";
 import { outboxDue, recordChanges } from "./events.ts";
 import { GroupStore, PeopleStore } from "./groups-store.ts";
-import { relayChange, relayDue } from "./relay.ts";
+import { relayChange, relayDue } from "./relay-queue.ts";
 import { pauseInForce, tellShared } from "./paused-feed.ts";
 import { Host, Owners, SpaceUnreachable } from "./services.ts";
 import type { Mark, RelayedAsk } from "./services.ts";
@@ -200,13 +200,14 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
 /**
  * Takes `person`, who is leaving the workspace, out of the audience of each of the asks named
  * whose people include them, as `Spaces.removePerson` asks once their removal has begun, naming
- * the asks the workspace's store points them at. Each is kept and written as `setAudience` keeps
- * and writes it, in a transaction of its own, by the store's person, whose ask it is and who is
- * the change's actor: an `unshared` change of the leaver's principal alone, and the relay that
- * drops their pointer. Then the store's person's own inboxes hear it. Taking someone out never
- * needs a recent sign-in, whatever they could do with the ask, and is done while the store is
- * paused too, as it moves nothing an agent follows. An ask the store doesn't hold, or whose
- * audience no longer names them, is left as it is, so it is safe to run again.
+ * the asks the workspace's store points them at, and as the relay does for the asks of a batch the
+ * workspace's store set no pointer of theirs for (`relayJob`). Each is kept and written as
+ * `setAudience` keeps and writes it, in a transaction of its own, by the store's person, whose ask
+ * it is and who is the change's actor: an `unshared` change of the leaver's principal alone, and
+ * the relay that drops their pointer. Then the store's person's own inboxes hear it. Taking
+ * someone out never needs a recent sign-in, whatever they could do with the ask, and is done while
+ * the store is paused too, as it moves nothing an agent follows. An ask the store doesn't hold, or
+ * whose audience no longer names them, is left as it is, so it is safe to run again.
  */
 export const removeSharee = Effect.fn("Space.removeSharee")(function* (
 	person: string,
@@ -244,18 +245,21 @@ export const removeSharee = Effect.fn("Space.removeSharee")(function* (
 
 /**
  * Moves the pointers of the person's asks named, each to where it now stands, as its store relayed
- * it: one for each principal it reaches, its owner's own aside, whose own feed has it, and a group
- * the workspace no longer has aside, whose pointers went with it and no one holds; and none for
- * each it was dropped from that it no longer reaches, as a share undone and done again before the
- * relay ran must keep its pointer. Only the person's own store relays their asks, as them. Refused
- * as `SpaceErasing` once the workspace's erasure has begun, or the person's removal, writing
- * nothing: a removed person's relay keeps its rows until their store is erased. The check and every
- * pointer the batch moves are one transaction, which nothing else in the store interleaves with, so
- * a removal that begins as a batch lands finds it all written or none of it; a batch that fails
+ * it: one for each principal it reaches, its owner's own aside, whose own feed has it, a group
+ * the workspace no longer has aside, whose pointers went with it and no one holds, and a person
+ * whose removal from the workspace has begun aside, whose pointers go as it ends; and none for each
+ * it was dropped from that it no longer reaches, as a share undone and done again before the relay
+ * ran must keep its pointer. Only the person's own store relays their asks, as them. Refused as
+ * `SpaceErasing` once the workspace's erasure has begun, or the person's removal, writing nothing:
+ * a removed person's relay keeps its rows until their store is erased. The check and every pointer
+ * the batch moves are one transaction, which nothing else in the store interleaves with, so a
+ * removal that begins as a batch lands finds it all written or none of it; a batch that fails
  * partway writes nothing.
  *
  * Then it tells the workspace sockets of the people each reaches (`tellSharees`): those who may see
- * it hear it changed, and those it was dropped from who no longer may see it hear it is gone.
+ * it hear it changed, and those it was dropped from who no longer may see it hear it is gone. It
+ * answers whom the batch's asks name whose removal has begun, for the relay to let them go from
+ * those asks' audiences, as their removal does (`removeSharee`).
  */
 export const applyShares = Effect.fn("Space.applyShares")(function* (
 	person: string,
@@ -287,6 +291,13 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 				])).map(groupPrincipal),
 			);
 
+			// And one for every person it names: those whose removal has begun since, as it was relayed.
+			const leaving = yield* registry.leaving([
+				...new Set(asks.flatMap(({ head }) => peopleOf(head.audience))),
+			]);
+
+			const leavers = new Set(leaving.map(personPrincipal));
+
 			const told: Array<{
 				relayed: RelayedAsk;
 				reached: Array<string>;
@@ -311,7 +322,7 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 				const own = personPrincipal(head.owner);
 
 				const reached = principalsOf({ owner: head.owner, audience: head.audience }).filter(
-					(principal) => principal !== own && !gone.has(principal),
+					(principal) => principal !== own && !gone.has(principal) && !leavers.has(principal),
 				);
 
 				for (const principal of reached) {
@@ -340,11 +351,11 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 				told.push({ relayed, reached, lost, left });
 			}
 
-			return told;
+			return { told, leaving };
 		}),
 	);
 
-	for (const { relayed, reached, lost } of moved) {
+	for (const { relayed, reached, lost } of moved.told) {
 		yield* tellSharees(relayed, reached, lost);
 	}
 
@@ -352,11 +363,11 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 	// the pause, and whom it no longer does that there is none.
 	if ((yield* pauseInForce(person)) !== null) {
 		const reached = yield* (yield* SharedStore).reaching([person]);
-		const touched = moved.flatMap((one) => [...one.reached, ...one.left]);
+		const touched = moved.told.flatMap((one) => [...one.reached, ...one.left]);
 		yield* tellShared(person, [...new Set(touched)], reached.get(person) ?? []);
 	}
 
-	return null;
+	return moved.leaving;
 });
 
 /**

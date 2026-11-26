@@ -37,7 +37,7 @@ import {
 	view,
 } from "./asks.ts";
 import { outboxDue, recordChanges } from "./events.ts";
-import { relayChange, relayDue } from "./relay.ts";
+import { relayChange, relayDue } from "./relay-queue.ts";
 import { Waiting } from "./services.ts";
 import { transaction } from "./storage.ts";
 import { AskStore, UploadStore } from "./store.ts";

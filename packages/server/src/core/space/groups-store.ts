@@ -42,6 +42,8 @@ export class PeopleStore extends Context.Service<
 		readonly beginRemoval: (person: string, at: string) => Effect.Effect<boolean>;
 		/** Whether the person's removal has begun and isn't done. */
 		readonly removing: (person: string) => Effect.Effect<boolean>;
+		/** Those of `people` whose removal has begun and isn't done, each once, in order. */
+		readonly leaving: (people: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>;
 		/** Ends the person's removal: they leave the registry, and its mark goes with them. */
 		readonly endRemoval: (person: string) => Effect.Effect<void>;
 	}
@@ -111,6 +113,18 @@ export class PeopleStore extends Context.Service<
 						)
 						.pipe(stored),
 				removing: (person) => removing(person).pipe(stored),
+				// The people travel as one JSON parameter: SQLite in a Durable Object binds at most 100.
+				leaving: (people) =>
+					people.length === 0
+						? Effect.succeed([])
+						: sql<{ readonly person: string }>`
+								SELECT value AS person FROM json_each(${JSON.stringify(people)})
+								WHERE value IN (SELECT person FROM removals)
+								ORDER BY key
+							`.pipe(
+								Effect.map((rows) => [...new Set(rows.map((row) => row.person))]),
+								stored,
+							),
 				endRemoval: (person) =>
 					sql
 						.withTransaction(

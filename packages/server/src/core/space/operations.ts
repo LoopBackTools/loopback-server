@@ -79,7 +79,7 @@ import { outboxDue, recordChanges } from "./events.ts";
 import { PeopleStore } from "./groups-store.ts";
 import { tellOwn, tellShared } from "./paused-feed.ts";
 import { movable, PauseStore, PauseWords } from "./pauses.ts";
-import { relayChange, relayDue } from "./relay.ts";
+import { relayChange, relayDue } from "./relay-queue.ts";
 import { Host, Waiting } from "./services.ts";
 import { SharedStore } from "./shared-store.ts";
 import { transaction } from "./storage.ts";

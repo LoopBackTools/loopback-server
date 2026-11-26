@@ -1427,7 +1427,8 @@ model ChangeCommon {
 
 	/**
 	 * Who made it: the person, for a reply or a share; for an open, a move or a close by an agent or
-	 * a hook, whose agent raised the ask, which is its owner.
+	 * a hook, whose agent raised the ask, which is its owner; and its owner too for an unshare the
+	 * core made as someone it was shared with by name left the workspace.
 	 */
 	actor: Actor;
 }
@@ -1496,10 +1497,12 @@ model AnsweredChange {
 }
 
 /**
- * The asker changed who the ask is shared with: `shared` names the principals it now reaches that it
- * didn't, and `unshared` those it no longer reaches. One change of the audience can be both, `shared`
- * first. A change to `canDecide` alone moves no principal, and is `shared` with none. `audience` is
- * the truth from then on, and `principals` only what moved.
+ * Who the ask is shared with changed: the asker set it, or the core took someone it was shared with
+ * by name out of it as they left the workspace, an `unshared` of their `u:<id>` alone, made as its
+ * owner. `shared` names the principals it now reaches that it didn't, and `unshared` those it no
+ * longer reaches. One change of the audience can be both, `shared` first. A change to `canDecide`
+ * alone moves no principal, and is `shared` with none. `audience` is the truth from then on, and
+ * `principals` only what moved.
  */
 model AudienceChange {
 	type: "shared" | "unshared";

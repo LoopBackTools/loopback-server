@@ -23,7 +23,9 @@ import { TicketStore } from "./store.ts";
  * which is whether they have a store and files to erase (`registered`), and the asks shared with
  * them by name whose owners' stores must take them out of their audiences (`sharedWith`). It marks
  * them first (`PeopleStore.beginRemoval`), so from then on nothing is shared from them or marked by
- * them, no one reaches their store and their store can't join the registry; then, in one
+ * them, nothing is shared with them anew (the core refuses a share naming them, and a relay naming
+ * them sets no pointer of theirs and has its owner's store let them go: `leavingPeople`,
+ * `applyShares`), no one reaches their store and their store can't join the registry; then, in one
  * transaction, drops every pointer to their asks, every mark they made or that sits on their asks,
  * and their place in every group, forgets the word on whether their asks are paused, voids every
  * pass onto its event socket issued them and not yet spent, which no gate would check again, and
@@ -99,12 +101,25 @@ export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (person: s
 });
 
 /**
+ * Those of `people` whose removal from the workspace has begun and isn't done, each once, in
+ * order: the core shares no ask with them (`audience.unknown_person`), as the asks shared with
+ * them are being taken out of their audiences.
+ */
+export const leavingPeople = Effect.fn("Space.leavingPeople")(function* (
+	people: ReadonlyArray<string>,
+) {
+	return yield* (yield* PeopleStore).leaving(people);
+});
+
+/**
  * Ends the person's removal, once their store and files are gone, and the asks shared with them by
  * name have been taken out of their owners' audiences: they leave every group a change made
- * meanwhile put them back in, every pointer of their own principal goes, one a share that raced
- * the removal relayed meanwhile among them, and then they leave the registry, its mark going with
- * them. If they join again, their store starts empty and nothing is shared with them. Safe to run
- * again.
+ * meanwhile put them back in, every pointer of their own principal goes, those whose owners'
+ * unshares the relay hasn't carried yet among them, and then they leave the registry, its mark
+ * going with them. If they join again, their store starts empty and no ask the removal reached is
+ * shared with them. It can't reach one shared before the removal began whose relay lands only
+ * after this: that lands as a share with someone joining, which is all they are by then
+ * (docs/architecture.md, "Removing a person"). Safe to run again.
  */
 export const endRemoval = Effect.fn("Space.endRemoval")(function* (person: string) {
 	yield* transaction(

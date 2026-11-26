@@ -15,28 +15,30 @@ import {
 	runDurableObjectAlarm,
 	runInDurableObject,
 } from "cloudflare:test";
+import { exports } from "cloudflare:workers";
 import { SqliteClient } from "@effect/sql-sqlite-do";
 import { REVISION } from "@loopbacktools/contract/schema";
-import { Cause, Clock, Effect, Exit, Layer, Option } from "effect";
+import { Cause, Clock, Effect, Exit, Layer, Option, Predicate } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { retryAfter } from "../../src/core/domain/batches.ts";
 import { SpaceErasing } from "../../src/core/domain/errors.ts";
 import { Reader, StoreOwner } from "../../src/core/domain/reader.ts";
 import { markShared } from "../../src/core/space/audience.ts";
 import { PeopleStore } from "../../src/core/space/groups-store.ts";
-import { RelayStore } from "../../src/core/space/outbox-store.ts";
+import { IdentityStore, OutboxStore, RelayStore } from "../../src/core/space/outbox-store.ts";
 import {
 	RELAY_ALONE_AFTER,
 	RELAY_ASK_BYTES,
 	relayed,
 	relayJob,
 } from "../../src/core/space/relay.ts";
-import { encodeExit, Outdated, spaceClient } from "../../src/core/space/rpc.ts";
+import { encodeExit, Outdated, personName, spaceClient } from "../../src/core/space/rpc.ts";
 import type { ExitJson } from "../../src/core/space/rpc.ts";
 import { Host, noLeases, Owners, Waiting, Workspace } from "../../src/core/space/services.ts";
 import type { OwnerStore, RelayedAsk } from "../../src/core/space/services.ts";
 import { SharedMarkStore } from "../../src/core/space/shared-store.ts";
 import { Transactions } from "../../src/core/space/storage.ts";
+import { Spaces } from "../../src/core/spaces.ts";
 import { AskStore, MarkStore } from "../../src/core/space/store.ts";
 import { eventsUpgrade } from "../../src/rpc.ts";
 import type { Caller, Wait } from "../../src/rpc.ts";
@@ -203,9 +205,10 @@ const byId = (a: { readonly id: string }, b: { readonly id: string }) =>
 
 /**
  * What `person`'s store's relay job runs on when a test runs it inside the store: the store's own
- * tables, a host that tells no one and sets no alarm, the person as its owner and reader, and
- * `workspace` as the workspace's store it reaches, and the store's clock. One host for every run of
- * the job given these, as one object holds one, so its back-off carries from run to run.
+ * tables and its transactions, a host that tells no one and sets no alarm, the person as its owner
+ * and reader, and `workspace` as the workspace's store it reaches, and the store's clock. One host
+ * for every run of the job given these, as one object holds one, so its back-off carries from run
+ * to run.
  */
 const relayServices = (
 	state: DurableObjectState,
@@ -232,7 +235,14 @@ const relayServices = (
 		leases: noLeases(),
 	});
 
-	return Layer.mergeAll(AskStore.layer, MarkStore.layer, RelayStore.layer).pipe(
+	return Layer.mergeAll(
+		AskStore.layer,
+		MarkStore.layer,
+		RelayStore.layer,
+		OutboxStore.layer,
+		IdentityStore.layer,
+		Transactions.layer,
+	).pipe(
 		Layer.provide(SqliteClient.layer({ storage: state.storage })),
 		Layer.merge(Layer.succeed(Host, host)),
 		Layer.merge(Layer.succeed(Waiting, waiting)),
@@ -520,7 +530,7 @@ const throughOutage = async (outage: number, tryAt: (run: number) => Promise<Exi
 				applyShares: (person, asks) =>
 					Effect.andThen(
 						Effect.sync(() => batches.push(asks.map((relayedAsk) => relayedAsk.head.id))),
-						Effect.asVoid(client.applyShares(person, asks)),
+						client.applyShares(person, asks),
 					),
 			}),
 		);
@@ -1692,7 +1702,7 @@ describe("an ask's audience", () => {
 
 						return named.includes(poison ?? "")
 							? Effect.die(new Error("Store.applyShares can't read its arguments."))
-							: Effect.void;
+							: Effect.succeed([]);
 					},
 				}),
 			);
@@ -2157,6 +2167,59 @@ describe("an ask shared with people", () => {
 const heldBy = async (space: string, principal: string) =>
 	(await pointers(space)).filter((pointer) => pointer.principal === principal);
 
+/** Whose store `person`'s store has recorded it is, read in place: none once it is erased. */
+const identityOf = (space: string, person: string) =>
+	runInDurableObject(personStub(space, person), (_object, state) =>
+		state.storage.sql.exec<{ person: string }>("SELECT person FROM identity").toArray(),
+	);
+
+/**
+ * The core's stores as the core reaches them, but for `person`'s store in `space`, whose every call
+ * of `method` is rejected before it runs, as a store that never answered rejects it.
+ */
+const unansweringFor = (space: string, person: string, method: string) => {
+	const down = personName(space, person);
+
+	const namespace = new Proxy(exports.Person, {
+		get: (target, property) => {
+			if (property !== "getByName") {
+				// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
+				const value: unknown = Reflect.get(target, property);
+
+				const forwarded: unknown = Predicate.isFunction(value) ? value.bind(target) : value;
+
+				return forwarded;
+			}
+
+			return (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
+				// SAFETY: a store's stub serves the store's call, fetch and erase, each taking what the
+				// client hands it.
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the stub is read for the calls the wrapper forwards, with whatever the client called them with: typing it by the store's own signatures would fix what each forwards
+				const stub = target.getByName(name, options) as {
+					call: (...args: Array<unknown>) => Promise<ExitJson>;
+					fetch: (request: Request) => Promise<Response>;
+					erase: () => Promise<void>;
+				};
+
+				return {
+					call: (...args: Array<unknown>) =>
+						name === down && args[0] === method
+							? Promise.reject(new Error(`${person}'s store didn't answer.`))
+							: stub.call(...args),
+					erase: () => stub.erase(),
+					fetch: (request: Request) => stub.fetch(request),
+				};
+			};
+		},
+	});
+
+	return Spaces.layer(
+		{ space: () => exports.Space, person: () => namespace },
+		{ revision: REVISION },
+		undefined,
+	);
+};
+
 describe("an ask shared with a person who leaves the workspace", () => {
 	it("leaves it shared with the rest, tells its owner's inboxes, and leaves no pointer of theirs", async () => {
 		const { space, ada, bo } = await world();
@@ -2199,17 +2262,43 @@ describe("an ask shared with a person who leaves the workspace", () => {
 		own.socket.close();
 	});
 
-	it("drops a pointer of theirs that a share relayed while their removal was under way, as it ends", async () => {
+	it("refuses to share it with them while their removal is under way, naming them", async () => {
 		const { space, ada } = await world();
 		const id = await asked(ada, "Shared as bo leaves?");
-		const ws = spaceClientFor(space);
-		await Effect.runPromise(ws.beginRemoval("bo"));
-		// Ada's inbox still offers him, and her share's relay lands while his removal is under way.
-		await share(ada, id, withPeople(["bo"]));
-		await relayedFrom(ada);
-		expect((await heldBy(space, "u:bo")).map(({ askId }) => askId)).toEqual([id]);
-		await Effect.runPromise(ws.endRemoval("bo"));
+		await Effect.runPromise(spaceClientFor(space).beginRemoval("bo"));
+
+		expect(
+			await core().Asks_setAudience(ada, { id, owner: "ada", ...withPeople(["cy", "bo"]) }),
+		).toMatchObject({
+			status: 422,
+			body: { code: "audience.unknown_person", message: "This workspace has no person bo." },
+		});
+		expect((await read(ada, id, "ada")).audience).toEqual(UNSHARED);
+	});
+
+	it("lets them go from a share relayed while their removal is under way, and points no one at it after", async () => {
+		const { space, ada } = await world();
+		const id = await asked(ada, "Shared just before bo leaves?");
+		holdTheRelay(space);
+		// Shared before his removal began, and relayed only once it has.
+		await share(ada, id, withPeople(["bo", "cy"]));
+		await Effect.runPromise(spaceClientFor(space).beginRemoval("bo"));
+		// The relay's first run sets no pointer for him, and her store lets him go before it forgets
+		// the batch.
+		expect(await runDurableObjectAlarm(personStub(space, "ada"))).toBe(true);
 		expect(await heldBy(space, "u:bo")).toEqual([]);
+		expect((await heldBy(space, "u:cy")).map(({ askId }) => askId)).toEqual([id]);
+		expect((await read(ada, id, "ada")).audience).toEqual(withPeople(["cy"]));
+		await relayedFrom(ada);
+		// His removal finishes, and a move on her ask after it is relayed: still no pointer, nor him.
+		await core().removePerson(space, "bo");
+		expect(await core().closeAsk(ada, { askId: id, reason: "Done without him." })).toMatchObject({
+			outcome: "done",
+		});
+		await relayedFrom(ada);
+		expect(await heldBy(space, "u:bo")).toEqual([]);
+		expect((await heldBy(space, "u:cy")).map(({ state }) => state)).toEqual([1]);
+		expect((await read(ada, id, "ada")).audience).toEqual(withPeople(["cy"]));
 	});
 
 	it("shares nothing with the person when they join again by the same id", async () => {
@@ -2241,6 +2330,36 @@ describe("an ask shared with a person who leaves the workspace", () => {
 		await core().removePerson(space, "bo");
 		expect((await read(ada, id, "ada")).audience).toEqual(UNSHARED);
 		expect(await heldBy(space, "u:bo")).toEqual([]);
+	});
+
+	it("fails before erasing them while an owner's store doesn't answer, keeping their pointer to its ask, and a run after finishes it", async () => {
+		const { space, ada, bo, cy } = await world();
+		const hers = await asked(ada, "Ada's, for bo?");
+		const theirs = await asked(cy, "Cy's, for bo?");
+		await share(ada, hers, withPeople(["bo"]));
+		await share(cy, theirs, withPeople(["bo"]));
+		await relayedFrom(ada);
+		await relayedFrom(cy);
+		// Bo has used Loopback, so he has a store to erase.
+		ok(await core().Snapshots_read(bo, {}));
+
+		const stopped = await Effect.runPromiseExit(
+			Effect.gen(function* () {
+				yield* (yield* Spaces).removePerson(space, "bo", () => Effect.void);
+			}).pipe(Effect.provide(unansweringFor(space, "ada", "removeSharee"))),
+		);
+
+		expect(Exit.hasDies(stopped)).toBe(true);
+		// Every owner's store was tried: cy's let him go, and ada's didn't answer.
+		expect((await read(cy, theirs, "cy")).audience).toEqual(UNSHARED);
+		expect((await read(ada, hers, "ada")).audience).toEqual(withPeople(["bo"]));
+		// The run stopped before his store was erased, and his pointer to her ask stays for the next.
+		expect((await heldBy(space, "u:bo")).map(({ askId }) => askId)).toContain(hers);
+		expect(await identityOf(space, "bo")).toEqual([{ person: "bo" }]);
+		await core().removePerson(space, "bo");
+		expect((await read(ada, hers, "ada")).audience).toEqual(UNSHARED);
+		expect(await heldBy(space, "u:bo")).toEqual([]);
+		expect(await identityOf(space, "bo")).toEqual([]);
 	});
 
 	it("takes them out of it while its owner's asks are paused", async () => {

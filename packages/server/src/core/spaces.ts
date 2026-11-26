@@ -202,7 +202,10 @@ export interface StoreAccess {
 	 * files; and last the registry lets them go, taking every pointer of their own principal with
 	 * it (`endRemoval`). Each step is safe to run again, and the mark, their place in the registry
 	 * and their own pointers stay until the last, so a run that stops anywhere is finished by the
-	 * next. Someone the registry doesn't hold, put in a group before they ever opened Loopback
+	 * next. Meanwhile no ask is shared with them anew: the core refuses a share naming them, and a
+	 * relay naming them sets no pointer of theirs and has its owner's store let them go. A share
+	 * made before the removal began whose relay lands only after it ends is the one it doesn't
+	 * reach. Someone the registry doesn't hold, put in a group before they ever opened Loopback
 	 * say, has the workspace's store's side of it done and the asks shared with them taken out of
 	 * their audiences, and no store or files: none is reached or made for them.
 	 */

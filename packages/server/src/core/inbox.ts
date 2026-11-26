@@ -563,14 +563,17 @@ export const readFile = Effect.fn("Inbox.readFile")(
  * outside its store, and only the caller's own can be shared: any other owner is no ask, and no
  * store is reached, so an ask of someone else's that shares its id with one of the caller's never
  * shares theirs. The groups are checked next: more than the contract allows is refused with 422
- * `audience.too_many_groups`, and one the workspace doesn't have with 422
- * `audience.unknown_group`, naming it, and more people than the contract allows with 422
- * `audience.too_many_people`. An ask a hook opened, a permission prompt or a plan's
- * review, is shared only for others to see: `canDecide` on one is refused with 422
- * `audience.hook_undecidable`. Who may give an ask a final answer is authority over it: an audience
- * that would change it is refused with 403 `auth.reauthenticate` to a caller whose sign-in isn't
- * recent enough (`signedInRecently`), which the owner's store judges, as only it knows the audience
- * the ask has. That the caller is the person, and not one of their agents, is the edge's to check.
+ * `audience.too_many_groups`, and one the workspace doesn't have with 422 `audience.unknown_group`,
+ * naming it, and more people than the contract allows with 422 `audience.too_many_people`. Then the
+ * people, when it names any: someone whose removal from the workspace has begun is refused with 422
+ * `audience.unknown_person`, naming them, as the asks shared with them are being taken out of their
+ * audiences. Whether anyone else is a member is the edge's to check, as only the deployment's list
+ * of people knows. An ask a hook opened, a permission prompt or a plan's review, is shared only for
+ * others to see: `canDecide` on one is refused with 422 `audience.hook_undecidable`. Who may give
+ * an ask a final answer is authority over it: an audience that would change it is refused with 403
+ * `auth.reauthenticate` to a caller whose sign-in isn't recent enough (`signedInRecently`), which
+ * the owner's store judges, as only it knows the audience the ask has. That the caller is the
+ * person, and not one of their agents, is the edge's to check.
  */
 export const setAudience = Effect.fn("Inbox.setAudience")(
 	function* (caller: Caller, id: string, owner: string, audience: Audience) {
@@ -602,6 +605,17 @@ export const setAudience = Effect.fn("Inbox.setAudience")(
 				422,
 				"audience.unknown_group",
 				`This workspace has no group ${unknown.join(", ")}.`,
+			);
+		}
+
+		const leaving =
+			peopleOf(audience).length === 0 ? [] : yield* workspace.leavingPeople(peopleOf(audience));
+
+		if (leaving.length > 0) {
+			return refusal(
+				422,
+				"audience.unknown_person",
+				`This workspace has no person ${leaving.join(", ")}.`,
 			);
 		}
 

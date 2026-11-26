@@ -64,7 +64,7 @@ const workspaceOf = (ctx: DurableObjectState, env: unknown, known: Known) => {
 		Workspace.of({
 			register: (person) => Effect.flatMap(workspace, (space) => space.register(person)),
 			applyShares: (person, asks) =>
-				Effect.flatMap(workspace, (space) => space.applyShares(person, asks)).pipe(Effect.asVoid),
+				Effect.flatMap(workspace, (space) => space.applyShares(person, asks)),
 		}),
 	);
 };
