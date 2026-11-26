@@ -311,7 +311,8 @@ The three packages share one version.
   title and summary with its blocks, as `contentAt` gives the blocks, which it now reads by. `Versions`
   takes the prompt's type, where it took the blocks'. The client exports it.
 - The contract gains `agentWords(description)`: a Bash call's `description` as an inbox draws it beside
-  the call, marked as the agent's, on one line, with every character that draws nothing taken out, cut
+  the call, marked as the agent's, on one line, with every character that draws nothing taken out but the
+  joiners and emoji selectors words need (U+200C, U+200D, U+FE0E, U+FE0F), cut
   at 120 characters, or `undefined` when nothing is left. The client exports it.
 - What the person is told of a refusal names a thread, as the inbox does, where it named an ask. What an
   agent is told is as it was.

@@ -862,7 +862,8 @@ plugin puts to the person before Claude Code's own check:
   question keeps its end, where a path or a URL decides where it acts; each says how many characters
   were cut, and never cuts a code in two. The question is never the agent's words: an inbox draws a
   Bash call's `description` beside it, marked as the agent's, by the contract's `agentWords` (on one
-  line, with every character that draws nothing taken out, cut at 120 keeping its start, and nothing
+  line, with every character that draws nothing taken out but the joiners and emoji selectors words
+  need (U+200C, U+200D, U+FE0E, U+FE0F), cut at 120 keeping its start, and nothing
   drawn when nothing is left).
   The Allow covers the whole input, so its context shows all of it, uncut and fenced: a command and its
   description, an Edit's or a Write's full path and its change or content, a WebFetch's full URL, then

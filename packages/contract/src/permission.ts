@@ -57,16 +57,21 @@ export interface ToolCallParts {
 /**
  * A character that draws nothing: a control, a format character (bidi's controls among them, which
  * reorder the words around them without drawing themselves) or one Unicode says to ignore. Tab, line
- * breaks and the like are not among them here: they are whitespace, which runs into one space.
+ * breaks and the like are not among them here: they are whitespace, which runs into one space. Nor
+ * are the joiners and the emoji selectors words need, as the inbox draws them: the zero-width
+ * non-joiner and joiner, which join or part letters and make one emoji of several, and the selectors
+ * that draw a character as text or as an emoji.
  */
-const DRAWS_NOTHING = /(?![\t\n\v\f\r])[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+const DRAWS_NOTHING =
+	/(?![\t\n\v\f\r]|\u200C|\u200D|\uFE0E|\uFE0F)[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 
 /** How long the agent's words for a call are drawn, in characters, before they are cut. */
 const AGENT_WORDS_MAX = 120;
 
 /**
  * What the agent says a Bash call is for, as an inbox draws it beside the call, marked as the
- * agent's: its `description` on one line, with every character that draws nothing taken out, cut at
+ * agent's: its `description` on one line, with every character that draws nothing taken out but the
+ * joiners and emoji selectors its words need (`DRAWS_NOTHING`), cut at
  * 120 characters keeping its start, "…" marking the cut. Characters are code points, so a cut never
  * splits one. `undefined` for a call with no description, or one that is blank once those are out:
  * nothing is drawn beside it. Its question names the call itself, and its context keeps the

@@ -217,6 +217,17 @@ describe("a permission prompt", () => {
 		expect(agentWords("a\u0000b\u0007c\u00ADd\u2066e\uFEFFf\u3164g\r\nh")).toBe("abcdefg h");
 	});
 
+	it("keeps the joiners and the emoji selectors words need, as the inbox draws them", () => {
+		// Persian's non-joiner, a family emoji's joiners, and a heart drawn as an emoji.
+		expect(agentWords("می\u200Cخواهم")).toBe("می\u200Cخواهم");
+		expect(agentWords("Tell 👨\u200D👩\u200D👧 now")).toBe("Tell 👨\u200D👩\u200D👧 now");
+		expect(agentWords("Ship it \u2764\uFE0F or \u2764\uFE0E")).toBe(
+			"Ship it \u2764\uFE0F or \u2764\uFE0E",
+		);
+		// Bidi's controls still go.
+		expect(agentWords("a\u202Eb\u2066c\u200Bd")).toBe("abcd");
+	});
+
 	it("cuts the agent's words at 120 characters, keeping their start", () => {
 		const words = `Deploy ${"x".repeat(200)} END`;
 		const cut = agentWords(words);
