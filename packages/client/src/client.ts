@@ -27,6 +27,7 @@ import {
 	PeopleList,
 	REVISION,
 	ServerEvent,
+	ServerVersion,
 	Snapshot,
 	Whoami,
 } from "@loopbacktools/contract/schema";
@@ -214,6 +215,42 @@ export type Update = "none" | "available" | "required";
 
 const urgency: Readonly<Record<Update, number>> = { none: 0, available: 1, required: 2 };
 
+/**
+ * The build that answered first in this page, which the page is taken to be from: the first any
+ * client made in it heard, from an answer or a version frame. One for the page, not one for each
+ * client, as a host makes a client for each workspace, and one made after a deploy has landed would
+ * otherwise take the later build for the page's own and never offer it.
+ */
+let pageBuild: string | undefined;
+
+/**
+ * What the code that serves Loopback says of itself, measured against this page's: the revision it
+ * writes, as read by the contract's rule, and its build, as an answer's headers say them or a version
+ * frame. A revision written as no server writes it is none, so never taken for a later one; a build
+ * is the time its deploy was made, compared as one.
+ */
+const measured = (revision: number | undefined, build: string | null | undefined): Update => {
+	if ((revision ?? REVISION) > REVISION) {
+		return "required";
+	}
+
+	if (build === null || build === undefined) {
+		return "none";
+	}
+
+	pageBuild ??= build;
+
+	return Date.parse(build) > Date.parse(pageBuild) ? "available" : "none";
+};
+
+/**
+ * What a response says of the code that sent it, measured against this page's. Its revision is read
+ * as the contract reads one (`readRevision`): one written as no server writes it, as `05`, `5.0` or
+ * `0x5`, is none, so never taken for a later revision.
+ */
+const heard = (response: Response): Update =>
+	measured(readRevision(response.headers.get(REVISION_HEADER)), response.headers.get(BUILD_HEADER));
+
 export interface LoopbackApi {
 	/**
 	 * Where Loopback is served, as the config names it, without a trailing slash: where its API is,
@@ -278,7 +315,7 @@ export interface LoopbackApi {
 	/**
 	 * The frames of both of the inbox's feeds, each from a socket of its own and named with its
 	 * feed, each socket reconnecting for as long as the stream runs: backing off, and never sooner
-	 * than the `retryAfter` of a refused ticket.
+	 * than the `retryAfter` of a refused ticket. A version frame is `update`'s, and isn't among them.
 	 */
 	readonly events: Stream.Stream<FeedEvent>;
 	/**
@@ -288,9 +325,18 @@ export interface LoopbackApi {
 	readonly inbox: Stream.Stream<InboxState>;
 	/**
 	 * Whether Loopback has been updated under this client, as every response says, the one each
-	 * connection of `events` begins with included: the current value, then each change.
+	 * connection of `events` begins with included, and every version frame a feed's socket hears: the
+	 * current value, then each change. The frames are sent after each snapshot, and whenever the
+	 * server in front of the socket is deployed anew, which leaves the socket open.
 	 */
 	readonly update: Stream.Stream<Update>;
+	/**
+	 * Asks the server which code serves it, `GET /api/v1/version`, and folds what it answers into
+	 * `update`, as every response is: one request, which needs no credential and reaches no store. For a
+	 * page coming back into view, or online, as nothing else may have asked the server anything for a
+	 * while: the server's frames say a deploy too, but a page asleep may have missed them.
+	 */
+	readonly recheck: Effect.Effect<void, ApiError>;
 	/**
 	 * Loads the next page of one of the inbox's lists, from where its `more` says it carries on, and
 	 * folds it into `inbox`, which then carries on from the page's end. A page that comes back short
@@ -462,28 +508,6 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 	const raise = (to: Update) =>
 		SubscriptionRef.update(updates, (now) => (urgency[to] > urgency[now] ? to : now));
 
-	/** The build that answered first, which the page is taken to be from. */
-	let firstBuild: string | undefined;
-
-	/** What a response says of the code that sent it, measured against this client's. */
-	const heard = (response: Response): Update => {
-		// Read as the contract reads a revision (`readRevision`): one written as no server writes it,
-		// as `05`, `5.0` or `0x5`, is none, so never taken for a later revision.
-		if ((readRevision(response.headers.get(REVISION_HEADER)) ?? REVISION) > REVISION) {
-			return "required";
-		}
-
-		const build = response.headers.get(BUILD_HEADER);
-
-		if (build === null) {
-			return "none";
-		}
-
-		firstBuild ??= build;
-
-		return Date.parse(build) > Date.parse(firstBuild) ? "available" : "none";
-	};
-
 	/**
 	 * A request, and the response Loopback answered it with. It lives in the scope it runs in, which
 	 * its caller closes once it has read the body: closed by an interruption before then, it aborts
@@ -603,6 +627,13 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 					const event = decodeFrame(frame);
 
 					if (Option.isNone(event) || event.value.type === "unknown") {
+						return;
+					}
+
+					// Which code serves the inbox is the update's, heard as an answer's headers are.
+					if (event.value.type === "version") {
+						Effect.runSync(raise(measured(event.value.revision, event.value.build)));
+
 						return;
 					}
 
@@ -747,6 +778,10 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 		events,
 		inbox,
 		update: SubscriptionRef.changes(updates).pipe(Stream.changes),
+		// Its headers are heard as every response's are, and what it answers as a version frame.
+		recheck: read(ServerVersion)("/version").pipe(
+			Effect.flatMap(({ revision, build }) => raise(measured(revision, build))),
+		),
 		more: (which) =>
 			Effect.suspend(() => {
 				const before = latest.more?.[which];

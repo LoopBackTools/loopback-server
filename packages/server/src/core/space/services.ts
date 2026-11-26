@@ -50,6 +50,12 @@ export class Host extends Context.Service<
 		 */
 		readonly regrouped: (people: ReadonlyArray<string>) => Effect.Effect<void>;
 		/**
+		 * The store meets the edge build `build`, as it meets the one each call names: one later than any
+		 * it has met is sent, as a version frame, to each inbox socket that heard an earlier build, and
+		 * closes none (`Inboxes.meet`).
+		 */
+		readonly meetEdge: (build: string) => Effect.Effect<void>;
+		/**
 		 * Says when the job `job` next must run, in ms since the epoch, or null for not until asked.
 		 * The store's one alarm is set for the earliest of its jobs' times, later as well as earlier.
 		 */

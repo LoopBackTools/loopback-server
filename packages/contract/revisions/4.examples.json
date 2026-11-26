@@ -1611,6 +1611,24 @@
 			"type": "ask.removed",
 			"askId": "qcachetw",
 			"owner": "user_1"
+		},
+		{
+			"type": "version",
+			"revision": 4,
+			"build": "2026-11-26T19:30:24.695Z"
+		},
+		{
+			"type": "version",
+			"revision": 4
+		}
+	],
+	"ServerVersion": [
+		{
+			"revision": 4,
+			"build": "2026-11-26T19:30:24.695Z"
+		},
+		{
+			"revision": 4
 		}
 	],
 	"AskChange": [

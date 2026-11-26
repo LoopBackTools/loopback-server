@@ -37,12 +37,19 @@ const colour = (question: string): QuestionInput => ({
 	project: "sockets",
 });
 
+/** A frame saying which code serves the inbox (`VersionEvent`). */
+type Version = Extract<ServerEvent, { readonly type: "version" }>;
+
 /**
  * The frames an inbox socket has heard, how it closed, a wait for the next of them, and a sentinel
- * that says everything sent it so far has come (`caughtUp`).
+ * that says everything sent it so far has come (`caughtUp`). The frames about its asks are in
+ * `frames`, and those saying which code serves it in `versions`: every frame, in the order it came,
+ * is in `heardAll`.
  */
 const listen = (socket: WebSocket) => {
 	const frames: Array<ServerEvent> = [];
+	const versions: Array<Version> = [];
+	const heardAll: Array<ServerEvent> = [];
 	const listeners = new Set<() => void>();
 	const pongs: Array<() => void> = [];
 
@@ -57,7 +64,14 @@ const listen = (socket: WebSocket) => {
 			return;
 		}
 
-		frames.push(JSON.parse(String(event.data)));
+		const frame: ServerEvent = JSON.parse(String(event.data));
+		heardAll.push(frame);
+
+		if (frame.type === "version") {
+			versions.push(frame);
+		} else {
+			frames.push(frame);
+		}
 
 		for (const listener of listeners) {
 			listener();
@@ -81,31 +95,37 @@ const listen = (socket: WebSocket) => {
 			socket.send("ping");
 		});
 
-	/** The frames once `count` have come, or those that came within a second. */
-	const until = (count: number) =>
+	/** The frames of `from` once `count` have come, or those that came within a second. */
+	const counted = (from: Array<ServerEvent>, count: number) =>
 		new Promise<Array<ServerEvent>>((resolve) => {
 			const check = () => {
-				if (frames.length < count) {
+				if (from.length < count) {
 					return;
 				}
 
 				listeners.delete(check);
-				resolve(frames.slice());
+				resolve(from.slice());
 			};
 
 			listeners.add(check);
 			setTimeout(() => {
 				listeners.delete(check);
-				resolve(frames.slice());
+				resolve(from.slice());
 			}, 1000);
 			check();
 		});
 
-	/** The first frame `matches`, once it has come, failing if none has within two seconds. */
+	/** The frames about its asks once `count` have come, or those that came within a second. */
+	const until = (count: number) => counted(frames, count);
+
+	/** Every frame, in the order it came, once `count` have come, or those that came within a second. */
+	const untilAll = (count: number) => counted(heardAll, count);
+
+	/** The first frame `matches`, of any kind, once it has come, failing if none has within two seconds. */
 	const heard = (matches: (frame: ServerEvent) => boolean) =>
 		new Promise<ServerEvent>((resolve, reject) => {
 			const check = () => {
-				const found = frames.find(matches);
+				const found = heardAll.find(matches);
 
 				if (found === undefined) {
 					return;
@@ -118,7 +138,7 @@ const listen = (socket: WebSocket) => {
 
 			const timer = setTimeout(() => {
 				listeners.delete(check);
-				reject(new Error(`No such frame came; heard ${JSON.stringify(frames.map(typeOf))}.`));
+				reject(new Error(`No such frame came; heard ${JSON.stringify(heardAll.map(typeOf))}.`));
 			}, 2000);
 
 			listeners.add(check);
@@ -134,12 +154,23 @@ const listen = (socket: WebSocket) => {
 			}),
 		]);
 
-	return { socket, frames, closed, until, heard, closedSoon, caughtUp };
+	return {
+		socket,
+		frames,
+		versions,
+		heardAll,
+		closed,
+		until,
+		untilAll,
+		heard,
+		closedSoon,
+		caughtUp,
+	};
 };
 
 /** The id of the ask a frame is about, if it is about one. */
 const idOf = (frame: ServerEvent) =>
-	frame.type === "snapshot" || frame.type === "paused"
+	frame.type === "snapshot" || frame.type === "paused" || frame.type === "version"
 		? undefined
 		: "ask" in frame
 			? frame.ask.id
@@ -150,10 +181,11 @@ const typeOf = (frame: ServerEvent) => [frame.type, idOf(frame)].filter(Boolean)
 
 /**
  * An inbox's socket upgrade through the core, at the store with `ref`, offering `secret`: a ticket
- * as the core writes one, which a test of the core may make itself.
+ * as the core writes one, which a test of the core may make itself. Handed over by an edge at
+ * `edgeBuild`, when one is given, as an edge names its build on the upgrade.
  */
-const upgradeAt = (ref: string, secret: string) =>
-	core().fetch(eventsUpgrade(`${ref}.${secret}`, { Upgrade: "websocket" }));
+const upgradeAt = (ref: string, secret: string, edgeBuild?: string) =>
+	core().fetch(eventsUpgrade(`${ref}.${secret}`, { Upgrade: "websocket" }, edgeBuild));
 
 /** A ticket's two parts, `<ref>.<secret>`, as the core writes it. */
 const partsOf = (ticket: string) => {
@@ -173,9 +205,9 @@ const ticketFor = async (caller: Caller, feed: Feed) => {
 	return partsOf(issued.body.ticket);
 };
 
-/** An inbox socket opened with `ticket`, listened to. */
-const open = async ({ ref, secret }: { ref: string; secret: string }) => {
-	const response = await upgradeAt(ref, secret);
+/** An inbox socket opened with `ticket`, through an edge at `edgeBuild` if one is given, listened to. */
+const open = async ({ ref, secret }: { ref: string; secret: string }, edgeBuild?: string) => {
+	const response = await upgradeAt(ref, secret, edgeBuild);
 	expect(response.status).toBe(101);
 
 	if (response.webSocket === null) {
@@ -408,6 +440,149 @@ describe("an inbox's socket", () => {
 		expect(kinds).not.toContain("wait");
 		inbox.socket.close();
 		waiting.webSocket?.close();
+	});
+});
+
+/** A build `minutes` after this deploy's, as a later edge's is; before it, for fewer than none. */
+const buildAfter = (minutes: number) =>
+	new Date(Date.parse(buildOf(env) ?? "") + minutes * 60_000).toISOString();
+
+/** The caller, calling through an edge at `edgeBuild`, as an edge names its build on every call. */
+const through = (caller: Caller, edgeBuild: string): Caller => ({ ...caller, edgeBuild });
+
+/** The version frame naming `build`, as a store sends it. */
+const naming = (build: string | undefined) => ({ type: "version", revision: REVISION, build });
+
+/** Whether a frame is the version frame naming `build`. */
+const isVersion = (build: string) => (frame: ServerEvent) =>
+	frame.type === "version" && frame.build === build;
+
+/** The builds a socket's version frames named, in the order they came. */
+const buildsHeard = (inbox: { readonly versions: ReadonlyArray<Version> }) =>
+	inbox.versions.map((version) => version.build);
+
+/**
+ * An inbox hears which code serves it from its socket as well as from every answer: a frame after
+ * its snapshot, and another whenever its store meets a later edge than any it has met, as after an
+ * edge's deploy, which leaves the sockets open (docs/versioned-messages.md).
+ */
+describe("the version an inbox socket hears", () => {
+	it("snapshot then version: its store's own build while it has met no edge's, then the highest edge build it has met", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const first = await follow(ada, "own");
+		const [snapshot, version] = await first.untilAll(2);
+		expect(snapshot?.type).toBe("snapshot");
+		expect(version).toEqual(naming(buildOf(env)));
+
+		// Upgraded through an edge at a later build, which the store meets as it opens the socket.
+		const later = buildAfter(1);
+		const second = await open(await ticketFor(ada, "own"), later);
+		const [secondSnapshot, secondVersion] = await second.untilAll(2);
+		expect(secondSnapshot?.type).toBe("snapshot");
+		expect(secondVersion).toEqual(naming(later));
+
+		// Through an earlier edge, as one still answers in the seconds a deploy takes to reach every
+		// place: the highest the store has met.
+		const third = await open(await ticketFor(ada, "own"), buildAfter(-1));
+		expect((await third.untilAll(2))[1]).toEqual(naming(later));
+		await caughtUp(first, second, third);
+		expect(buildsHeard(first)).toEqual([buildOf(env), later]);
+		expect(buildsHeard(second)).toEqual([later]);
+		expect(buildsHeard(third)).toEqual([later]);
+
+		for (const each of [first, second, third]) {
+			each.socket.close();
+		}
+	});
+
+	it("a call through a later edge build sends older sockets version, closes none", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const bo = callerFor("bo", space);
+		const own = await follow(ada, "own");
+		const workspace = await follow(ada, "workspace");
+		const bos = await follow(bo, "workspace");
+		await Promise.all([own, workspace, bos].map((each) => each.untilAll(2)));
+
+		// Ada's inbox lists her asks through an edge just deployed: her store and the workspace's meet it.
+		const later = buildAfter(1);
+		expect((await core().Snapshots_read(through(ada, later), {})).status).toBe(200);
+		await Promise.all([own, workspace, bos].map((each) => each.heard(isVersion(later))));
+
+		// The same build again, and an earlier one, as an edge still on the old code: nothing.
+		expect((await core().Snapshots_read(through(ada, later), {})).status).toBe(200);
+		expect((await core().Snapshots_read(through(bo, buildAfter(-1)), {})).status).toBe(200);
+		await caughtUp(own, workspace, bos);
+
+		for (const each of [own, workspace, bos]) {
+			expect(buildsHeard(each)).toEqual([buildOf(env), later]);
+		}
+
+		// Every socket stays open: an inbox reloads when its person is ready, and loses nothing meanwhile.
+		expect(await Promise.all([own, workspace, bos].map((each) => each.closedSoon()))).toEqual([
+			"still open",
+			"still open",
+			"still open",
+		]);
+
+		for (const each of [own, workspace, bos]) {
+			each.socket.close();
+		}
+	});
+
+	it("keeps the build each socket heard through hibernation, so a wake sends it none it has heard", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const own = await follow(ada, "own");
+		await own.untilAll(2);
+		const later = buildAfter(1);
+		await core().Snapshots_read(through(ada, later), {});
+		await own.heard(isVersion(later));
+
+		await evictDurableObject(personStub(space, "ada"));
+		// A socket opened after the wake, by no edge that names its build, hears the latest the store
+		// met before it, as its sockets kept it.
+		const reopened = await follow(ada, "own");
+		expect((await reopened.untilAll(2))[1]).toEqual(naming(later));
+		await core().Snapshots_read(through(ada, later), {});
+		await caughtUp(own, reopened);
+		expect(buildsHeard(own)).toEqual([buildOf(env), later]);
+		expect(buildsHeard(reopened)).toEqual([later]);
+		reopened.socket.close();
+
+		const latest = buildAfter(2);
+		await evictDurableObject(personStub(space, "ada"));
+		await core().Snapshots_read(through(ada, latest), {});
+		await own.heard(isVersion(latest));
+		expect(buildsHeard(own)).toEqual([buildOf(env), later, latest]);
+		own.socket.close();
+	});
+
+	it("edgeBuild pushes only from the workspace store, once per later build (an equal or older build pushes nothing)", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const own = await follow(ada, "own");
+		const workspace = await follow(ada, "workspace");
+		await Promise.all([own.untilAll(2), workspace.untilAll(2)]);
+
+		// As a host tells each core once its edge is deployed.
+		const later = buildAfter(1);
+		await core().edgeBuild(space, later);
+		await workspace.heard(isVersion(later));
+		await core().edgeBuild(space, later);
+		await core().edgeBuild(space, buildAfter(-1));
+		await caughtUp(own, workspace);
+		expect(buildsHeard(workspace)).toEqual([buildOf(env), later]);
+		// Every page holds the workspace's feed, so no person's store is woken for it.
+		expect(buildsHeard(own)).toEqual([buildOf(env)]);
+
+		const latest = buildAfter(2);
+		await core().edgeBuild(space, latest);
+		await workspace.heard(isVersion(latest));
+		expect(buildsHeard(workspace)).toEqual([buildOf(env), later, latest]);
+		own.socket.close();
+		workspace.socket.close();
 	});
 });
 

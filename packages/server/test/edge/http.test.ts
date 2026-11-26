@@ -1074,6 +1074,70 @@ describe("the version", () => {
 		await expect(connect({ revision: "3" })).rejects.toThrow();
 	});
 
+	it("GET /api/v1/version needs no auth, says no-store, and wakes no store", async () => {
+		// A deployment whose every core is out of reach: an answer that needed one would fail.
+		const reached: Array<string> = [];
+
+		const edge = deploy({
+			cores: () => ({
+				of: (workspace) => {
+					reached.push(workspace);
+					throw new Error("No core is reached for the version.");
+				},
+			}),
+		});
+
+		for (const headers of [{}, { Authorization: "Bearer nobody's" }]) {
+			// oxlint-disable-next-line no-await-in-loop -- one request at a time, so a failure names the headers it was sent with
+			const answer = await fetchEdge(`${BASE}/version`, { headers }, edge);
+			expect(answer.status, JSON.stringify(headers)).toBe(200);
+			expect(answer.headers.get("Cache-Control")).toBe("no-store");
+			expect(answer.headers.get(REVISION_HEADER)).toBe(String(REVISION));
+			expect(answer.headers.get(BUILD_HEADER)).toBe(env.CF_VERSION_METADATA.timestamp);
+			// oxlint-disable-next-line no-await-in-loop -- read as its request answers, above
+			expect(await answer.json()).toEqual({
+				revision: REVISION,
+				build: env.CF_VERSION_METADATA.timestamp,
+			});
+		}
+
+		expect(reached).toEqual([]);
+	});
+
+	it("is named to the core on every call, as the build of the edge it came through", async () => {
+		const callers: Array<Caller> = [];
+
+		const edge = deploy({
+			cores: (bound) => ({
+				of: () => {
+					const target = rpcOf(bound.CORE);
+
+					return new Proxy(target, {
+						get(stub, name) {
+							// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
+							const value: unknown = Reflect.get(stub, name);
+
+							if (name !== "Session_whoami" || !Predicate.isFunction(value)) {
+								return value;
+							}
+
+							return (caller: Caller, input: Record<string, never>) => {
+								callers.push(caller);
+
+								return stub.Session_whoami(caller, input);
+							};
+						},
+					});
+				},
+			}),
+		});
+
+		expect((await api("/whoami", { edge })).status).toBe(200);
+		expect(callers).toEqual([
+			expect.objectContaining({ edgeBuild: env.CF_VERSION_METADATA.timestamp }),
+		]);
+	});
+
 	it("serves a client writing this revision, or naming none", async () => {
 		for (const headers of [{ [REVISION_HEADER]: String(REVISION) }, {}]) {
 			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it

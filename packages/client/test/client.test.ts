@@ -477,6 +477,39 @@ describe("a message from a newer revision of the contract", () => {
 		expect(client.inbox.getSnapshot()).toMatchObject({ status: "live", open: [{ id: "ask-1" }] });
 		stop();
 	});
+
+	it("on the event socket, of a type the client doesn't know, says nothing of an update and keeps the socket", async () => {
+		// As a page from before the version frame reads that frame: a type it doesn't know, skipped.
+		FakeSocket.opened.length = 0;
+		const { fetch } = recording({ "POST /api/v1/events/tickets": ticketing() });
+
+		const client = createLoopbackClient({
+			baseUrl: "https://lb.test",
+			token: "secret",
+			fetch,
+			WebSocket: fakeSockets,
+		});
+
+		const following = client.inbox.subscribe(() => undefined);
+		const stop = client.update.subscribe(() => undefined);
+		await until(() => FakeSocket.opened.length === 2);
+		const socket = feedSocket("workspace");
+		feedSocket("own")?.receive({ type: "snapshot", snapshot: { open: [], recent: [] } });
+		socket?.receive({ type: "snapshot", snapshot: { open: [], recent: [] } });
+		socket?.receive({
+			type: "deployed",
+			revision: REVISION + 1,
+			build: "2099-01-01T00:00:00.000Z",
+		});
+		socket?.receive({ type: "ask.opened", ask });
+		await until(() => client.inbox.getSnapshot().open.length === 1);
+		expect(client.inbox.getSnapshot()).toMatchObject({ status: "live", open: [{ id: "ask-1" }] });
+		expect(client.update.getSnapshot()).toBe("none");
+		expect(FakeSocket.opened).toHaveLength(2);
+		expect(socket?.closed).toBe(false);
+		stop();
+		following();
+	});
 });
 
 describe("a body that isn't the contract", () => {
@@ -621,6 +654,115 @@ describe("an update to Loopback under the client", () => {
 		expect(client.update.getSnapshot()).toBe("required");
 		stop();
 		following();
+	});
+
+	// Every test here starts the page's build at BUILD, its first answer, so this one holds however
+	// many came before it in the page.
+	it("is offered by a client made after a later build was heard in the page, as the page is older", async () => {
+		const server = serving({ build: BUILD });
+		await createLoopbackClient({ baseUrl: "https://lb.test", fetch: server.fetch }).whoami();
+		server.version.build = LATER;
+
+		// A host makes one client per workspace, and this one is made once the deploy has landed.
+		const after = createLoopbackClient({ baseUrl: "https://lb.test", fetch: server.fetch });
+		const stop = after.update.subscribe(() => undefined);
+		await after.whoami();
+		await until(() => after.update.getSnapshot() !== "none");
+		expect(after.update.getSnapshot()).toBe("available");
+		stop();
+	});
+
+	it("is heard from a version frame on the event socket, as from an answer, and never goes back", async () => {
+		FakeSocket.opened.length = 0;
+		const { fetch } = serving({ build: BUILD });
+
+		const client = createLoopbackClient({
+			baseUrl: "https://lb.test",
+			fetch,
+			WebSocket: fakeSockets,
+		});
+
+		const heard: Array<Update> = [];
+		const following = client.inbox.subscribe(() => undefined);
+		const stop = client.update.subscribe(() => heard.push(client.update.getSnapshot()));
+		await until(() => FakeSocket.opened.length === 2);
+		// Either feed's: this server's tickets don't say which.
+		const [socket] = FakeSocket.opened;
+		socket?.receive({ type: "snapshot", snapshot: { open: [], recent: [] } });
+		socket?.receive({ type: "version", revision: REVISION, build: BUILD });
+		await new Promise((resolve) => {
+			setTimeout(resolve, 10);
+		});
+		expect(client.update.getSnapshot()).toBe("none");
+
+		socket?.receive({ type: "version", revision: REVISION, build: LATER });
+		await until(() => client.update.getSnapshot() === "available");
+		// A frame naming an earlier build, as from a store that met an edge before the last, is no
+		// step back.
+		socket?.receive({ type: "version", revision: REVISION, build: EARLIER });
+		socket?.receive({ type: "version", revision: REVISION + 1, build: LATER });
+		await until(() => client.update.getSnapshot() === "required");
+		socket?.receive({ type: "version", revision: REVISION, build: BUILD });
+		await new Promise((resolve) => {
+			setTimeout(resolve, 10);
+		});
+		expect(heard).toEqual(["none", "available", "required"]);
+		// The frame is the update's, and changes nothing in the inbox or the socket it came on.
+		expect(client.inbox.getSnapshot().open).toEqual([]);
+		expect(FakeSocket.opened).toHaveLength(2);
+		stop();
+		following();
+	});
+
+	it("is asked again with recheck, one request for the version the server answers with", async () => {
+		let build = BUILD;
+
+		/** An answer naming the version the server is at, in its headers and, for the version, its body. */
+		const at = (body: typeof whoami | { readonly revision: number; readonly build: string }) =>
+			Response.json(body, {
+				headers: { [REVISION_HEADER]: String(REVISION), [BUILD_HEADER]: build },
+			});
+
+		const { calls, fetch } = recording({
+			"GET /api/v1/whoami": () => at(whoami),
+			"GET /api/v1/version": () => at({ revision: REVISION, build }),
+		});
+
+		const client = createLoopbackClient({ baseUrl: "https://lb.test", fetch });
+		const stop = client.update.subscribe(() => undefined);
+		await client.whoami();
+		await client.recheck();
+		expect(client.update.getSnapshot()).toBe("none");
+
+		// The page asks the server nothing of its own, and the deploy lands.
+		build = LATER;
+		await client.recheck();
+		await until(() => client.update.getSnapshot() === "available");
+		expect(calls.map((call) => new URL(call.url).pathname)).toEqual([
+			"/api/v1/whoami",
+			"/api/v1/version",
+			"/api/v1/version",
+		]);
+
+		// It names the revision the client writes, as every request does.
+		for (const call of calls) {
+			expect(new Headers(call.init?.headers).get(REVISION_HEADER)).toBe(String(REVISION));
+		}
+
+		stop();
+	});
+
+	it("is heard from what the version recheck reads says, as from its headers", async () => {
+		const { fetch } = recording({
+			"GET /api/v1/version": () => Response.json({ revision: REVISION + 1, build: LATER }),
+		});
+
+		const client = createLoopbackClient({ baseUrl: "https://lb.test", fetch });
+		const stop = client.update.subscribe(() => undefined);
+		await client.recheck();
+		await until(() => client.update.getSnapshot() !== "none");
+		expect(client.update.getSnapshot()).toBe("required");
+		stop();
 	});
 });
 

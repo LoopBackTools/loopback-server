@@ -1292,6 +1292,18 @@ export const people = Effect.fn("Space.people")(function* () {
 export const ready = () => Effect.succeed(null);
 
 /**
+ * The edge in front of the workspace is at `build`, as its host says once it is deployed: the store
+ * meets it as it meets a call's, telling each of its inbox sockets that heard an earlier build which
+ * code serves it now (`Host.meetEdge`). Answers null, as JSON can; a build no later than the latest
+ * the store has met tells no one.
+ */
+export const edgeBuild = Effect.fn("Space.edgeBuild")(function* (build: string) {
+	yield* (yield* Host).meetEdge(build);
+
+	return null;
+});
+
+/**
  * Begins the workspace's erasure: records it, so the registry takes no one new, and answers
  * everyone it holds, whose stores the erasure must erase. Beginning again answers the same.
  */

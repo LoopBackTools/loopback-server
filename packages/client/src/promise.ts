@@ -77,6 +77,8 @@ export interface LoopbackPromiseClient {
 	readonly setAudience: (ref: AskRef, audience: Audience) => Promise<Ask>;
 	/** Whether Loopback has been updated under this client: see `Update`. */
 	readonly update: Store<Update>;
+	/** Asks the server which code serves it, and folds the answer into `update`: see `LoopbackApi.recheck`. */
+	readonly recheck: () => Promise<void>;
 }
 
 /** Runs a call, rejecting with the `ApiError` itself so callers can match on it. */
@@ -155,5 +157,6 @@ export const createLoopbackClient = (config: LoopbackConfig): LoopbackPromiseCli
 		people: () => settle(api.people),
 		setAudience: (ref, audience) => settle(api.setAudience(ref, audience)),
 		update,
+		recheck: () => settle(api.recheck),
 	};
 };

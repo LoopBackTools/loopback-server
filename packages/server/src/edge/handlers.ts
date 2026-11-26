@@ -1,4 +1,5 @@
 import { problem, UPLOAD_NOT_FOUND } from "@loopbacktools/contract";
+import { REVISION } from "@loopbacktools/contract/schema";
 import type { Context } from "hono";
 import type { CoreRpc } from "../rpc.ts";
 import { wrapTicket } from "./addresses.ts";
@@ -95,6 +96,13 @@ const agentOf = (call: EdgeCall): AgentCaller => {
  * request from the call the route passes it.
  */
 export const HANDLERS = {
+	// Which code serves the API is the edge's to say, to anyone: no core is reached, and so no store
+	// is woken, as a page asking each time it comes back into view would otherwise wake its own.
+	Versions_read: async (call) => ({
+		status: 200,
+		body:
+			call.build === undefined ? { revision: REVISION } : { revision: REVISION, build: call.build },
+	}),
 	// The core knows who the caller is; only the edge knows which credential they held.
 	Session_whoami: async (call, input) => {
 		const answered = await (await coreOf(call)).Session_whoami(call.caller, input);

@@ -1,6 +1,13 @@
 import { askKey, askPosition, isNewer, positionOf, reaches } from "@loopbacktools/contract";
 import type { List } from "@loopbacktools/contract";
-import type { Ask, AskPage, Feed, ServerEvent, UnknownEvent } from "@loopbacktools/contract/schema";
+import type {
+	Ask,
+	AskPage,
+	Feed,
+	ServerEvent,
+	UnknownEvent,
+	VersionEvent,
+} from "@loopbacktools/contract/schema";
 
 /** The inbox as a frontend renders it, kept current from the event socket. */
 export interface InboxState {
@@ -39,9 +46,12 @@ export interface InboxState {
 
 /**
  * What the event stream yields: the server's frames it can read, and the socket dropping. A frame of
- * a type this client doesn't know is skipped before it gets here.
+ * a type this client doesn't know is skipped before it gets here, and one saying which code serves
+ * the inbox is the client's `update`'s, and goes there instead.
  */
-export type InboxEvent = Exclude<ServerEvent, UnknownEvent> | { readonly type: "disconnected" };
+export type InboxEvent =
+	| Exclude<ServerEvent, UnknownEvent | VersionEvent>
+	| { readonly type: "disconnected" };
 
 /** An event, with the feed it came on: an inbox follows both, each on a socket of its own. */
 export type FeedEvent = InboxEvent & { readonly feed: Feed };

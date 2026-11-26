@@ -170,6 +170,7 @@ const inSpace = <A, E>(
 				broadcast: () => Effect.void,
 				tell: () => Effect.void,
 				regrouped: () => Effect.void,
+				meetEdge: () => Effect.void,
 				due: () => Effect.void,
 				arm: () => Effect.void,
 				rolledBack: Effect.void,

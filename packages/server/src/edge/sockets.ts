@@ -42,11 +42,17 @@ const UPGRADE_HEADERS: ReadonlySet<string> = new Set(["upgrade", "connection"]);
  * Hands an inbox's socket upgrade to the core, with the core's own ticket, as it came: only the core
  * reads it, from the request's `?ticket=`. The store it names spends it and answers with its own
  * socket, onto the feed the ticket was issued for, sending the store as the ticket's holder sees it
- * first. It takes nothing else from outside: of the client's headers, it is passed the upgrade's
- * own, never a cookie or a token, and of the subprotocols it offers, `loopback.v1` alone, so the
- * ticket a browser offers beside it goes no further than the edge.
+ * first, then which code serves it. It takes nothing else from outside: of the client's headers, it
+ * is passed the upgrade's own, never a cookie or a token, and of the subprotocols it offers,
+ * `loopback.v1` alone, so the ticket a browser offers beside it goes no further than the edge. The
+ * edge names its own build beside them, `build`, when it has one, and never one a client named.
  */
-export const forwardUpgrade = (core: CoreRpc, request: Request, ticket: string) => {
+export const forwardUpgrade = (
+	core: CoreRpc,
+	request: Request,
+	ticket: string,
+	build: string | undefined,
+) => {
 	const headers = new Headers();
 
 	for (const [name, value] of request.headers) {
@@ -62,5 +68,5 @@ export const forwardUpgrade = (core: CoreRpc, request: Request, ticket: string) 
 		headers.set("Sec-WebSocket-Protocol", EVENTS_PROTOCOL);
 	}
 
-	return core.fetch(eventsUpgrade(ticket, headers));
+	return core.fetch(eventsUpgrade(ticket, headers, build));
 };

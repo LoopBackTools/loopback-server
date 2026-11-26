@@ -3,7 +3,7 @@ import { BUILD_HEADER, problem, readRevision, REVISION_HEADER } from "@loopbackt
 import type { Ask, List, Me, Paused, Position } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { DurableObject } from "cloudflare:workers";
-import { Cause, Clock, Effect, Exit, Layer, ManagedRuntime, Option } from "effect";
+import { Cause, Clock, Effect, Exit, Layer, ManagedRuntime, Option, Predicate } from "effect";
 import type { SqlClient } from "effect/sql";
 import { EVENTS } from "../../log/events.ts";
 import type { Event } from "../../log/events.ts";
@@ -389,6 +389,7 @@ export abstract class Store<R = never> extends DurableObject {
 				broadcast: (principals, heard) => this.#inboxes.broadcast(principals, heard),
 				tell: (reader, event) => this.#inboxes.tell(reader, event),
 				regrouped: (people) => this.#inboxes.regrouped(people),
+				meetEdge: (build) => Effect.sync(() => this.#inboxes.meet(build)),
 				due: (job, at) => this.#alarm.due(job, at),
 				arm: (job, at) => this.#alarm.arm(job, at),
 				rolledBack: Effect.sync(() => this.#alarm.rolledBack()),
@@ -474,6 +475,8 @@ export abstract class Store<R = never> extends DurableObject {
 	/**
 	 * Runs one of the store's operations on the arguments it decodes them to, and answers with its
 	 * Exit, encoded for the trip back. The operation runs as the envelope's reader reads this store.
+	 * The store first meets the build of the edge whose call it is, when the envelope names one: a later
+	 * one than any it has met is told to its inbox sockets that heard an earlier one (`Inboxes.meet`).
 	 */
 	async call(
 		method: OperationName,
@@ -482,6 +485,11 @@ export abstract class Store<R = never> extends DurableObject {
 	): Promise<ExitJson> {
 		if (this.#outdatedFor(envelope)) {
 			return answerOf(method, Exit.fail(new Outdated()));
+		}
+
+		// Read as the store reads anything a call says of itself: a build that isn't text is none.
+		if (Predicate.isString(envelope.edgeBuild)) {
+			this.#inboxes.meet(envelope.edgeBuild);
 		}
 
 		const operations = this.#kind.operations;

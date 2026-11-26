@@ -50,9 +50,10 @@ export type Freshness = number | "never" | "unbounded";
 
 /**
  * Who is calling: the space the edge's gate opened, the person acting in it and their role there,
- * and how recent their sign-in is. The core has no public address and trusts its callers to have
- * established them all. Whatever builds or rebuilds a caller, as a meter wrapping the core's calls
- * may, passes every field on, `freshUntil` included.
+ * how recent their sign-in is, and the build of the edge they called through. The core has no public
+ * address and trusts its callers to have established them all. Whatever builds or rebuilds a caller,
+ * as a meter wrapping the core's calls may, passes every field on, `freshUntil` and `edgeBuild`
+ * included.
  */
 export interface Caller {
 	readonly space: string;
@@ -67,6 +68,16 @@ export interface Caller {
 	 * else is refused for it.
 	 */
 	readonly freshUntil: Freshness;
+	/**
+	 * When the deploy of the edge the caller came through was made, as that edge names it on every
+	 * answer (`Loopback-Build`): its version metadata's timestamp, and absent where it has none. Every
+	 * store the call reaches meets it, and one that meets a later edge than any it has met tells each
+	 * of its inbox sockets that heard an earlier one (`VersionEvent`), closing none, as an inbox stays
+	 * open across an edge's deploy. It is the edge's alone: the core's own build, which a store on
+	 * older code restarts for, is compared apart from it. An edge and a core deployed as one Worker
+	 * have the one build.
+	 */
+	readonly edgeBuild?: string | undefined;
 }
 
 /**
@@ -791,17 +802,37 @@ export interface AgentOperations {
 export const CORE_EVENTS_PATH = "/events";
 
 /**
+ * The header an edge names its build with on an inbox's socket upgrade (`eventsUpgrade`), as it names
+ * it on every call (`Caller.edgeBuild`): the core hands it to the store, which meets it as it accepts
+ * the socket.
+ */
+export const EDGE_BUILD_HEADER = "Loopback-Edge-Build";
+
+/**
  * The request that opens an inbox's event socket through `CoreRpc.fetch`: an upgrade carrying the
  * ticket as `EventTickets_issue` issued it, which no one but the core reads, and `headers`, which
  * should be the upgrade's own, `Upgrade`, `Connection` and `Sec-WebSocket-*`, offering `loopback.v1`
- * alone, and never a cookie, a credential or the ticket a browser offered beside it. The core hands
- * the store no other header of the request's, and of the subprotocols offered, `loopback.v1` alone.
+ * alone, and never a cookie, a credential or the ticket a browser offered beside it; and, from an
+ * edge that has one, `edgeBuild`, its build (`EDGE_BUILD_HEADER`), in place of any the headers name.
+ * The core hands the store no other header of the request's, and of the subprotocols offered,
+ * `loopback.v1` alone.
  */
-export const eventsUpgrade = (ticket: string, headers: HeadersInit): Request => {
+export const eventsUpgrade = (
+	ticket: string,
+	headers: HeadersInit,
+	edgeBuild?: string,
+): Request => {
 	const url = new URL(CORE_EVENTS_PATH, "https://core");
 	url.searchParams.set("ticket", ticket);
+	const request = new Request(url, { headers });
 
-	return new Request(url, { headers });
+	if (edgeBuild === undefined) {
+		request.headers.delete(EDGE_BUILD_HEADER);
+	} else {
+		request.headers.set(EDGE_BUILD_HEADER, edgeBuild);
+	}
+
+	return request;
 };
 
 /** Everything the core's `Core` entrypoint serves. */
@@ -809,9 +840,10 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	/**
 	 * WebSocket upgrades only, as `eventsUpgrade` makes one: an inbox's events on the feed its ticket
 	 * was issued for. The core reads the ticket and hands it to the store it names, which spends it,
-	 * keeps who the socket is for, and sends the store as they see it first. A ticket the core can't
-	 * read, or one its store didn't issue or has spent, is refused with 401, as `TICKET_REFUSED`; a
-	 * request that isn't an upgrade is answered 426; and any other path, 404.
+	 * keeps who the socket is for, and sends the store as they see it first, then which code serves
+	 * it (`VersionEvent`): the latest edge build the store has met, the upgrade's own among them. A
+	 * ticket the core can't read, or one its store didn't issue or has spent, is refused with 401, as
+	 * `TICKET_REFUSED`; a request that isn't an upgrade is answered 426; and any other path, 404.
 	 */
 	fetch(request: Request): Promise<Response>;
 	/** Deletes a space's asks, tickets and files, for a host removing a tenant. */
@@ -853,6 +885,16 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 * the host calls it again.
 	 */
 	ready(space: string): Promise<void>;
+	/**
+	 * The edge in front of a space is now at `build`, the time its deploy was made, as it names it on
+	 * every answer: what a host that deploys its edge apart from its cores calls once for each core
+	 * after the edge's deploy, since an inbox's socket stays open across it and may hear nothing more
+	 * for a long while. The space's own store meets it as it meets a call's (`Caller.edgeBuild`), and
+	 * tells each of its inbox sockets that heard an earlier build which code serves it now, closing
+	 * none; every inbox follows the workspace's feed, so no person's store is woken for it. A build no
+	 * later than the latest the store has met tells no one, so it is cheap and safe to call again.
+	 */
+	edgeBuild(space: string, build: string): Promise<void>;
 }
 
 /**
@@ -887,6 +929,7 @@ export const CORE_CALLS = [
 	"pause",
 	"revision",
 	"ready",
+	"edgeBuild",
 ] as const satisfies ReadonlyArray<keyof CoreRpc>;
 
 /** One of the calls `CORE_CALLS` lists. */
@@ -906,7 +949,8 @@ void everyCallListed;
  * their undoing, which their store keeps as the first run left them; renaming a group and setting
  * its members; an agent's close of its ask, which a second close finds closed as it said; the host's
  * erasure and removal of a person, which a second run finds done, and its words on their pauses,
- * which a second run leaves as the first did; and the revision and readiness.
+ * which a second run leaves as the first did; the revision and readiness; and an edge's build, which
+ * a second run finds met.
  *
  * Every other call may change something the second time, or answer otherwise: a reply, which the
  * second finds answered; issuing an event ticket or an upload's, which the second issues again;
@@ -936,4 +980,5 @@ export const REPEATABLE_CALLS: ReadonlySet<keyof CoreRpc> = new Set<keyof CoreRp
 	"pause",
 	"revision",
 	"ready",
+	"edgeBuild",
 ]);

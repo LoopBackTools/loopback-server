@@ -516,6 +516,17 @@ const CASES: Cases = {
 			given: async (space) => () => core().ready(space),
 		},
 	],
+	edgeBuild: [
+		{
+			of: "of a workspace someone shares an ask in, at a build its store hasn't met",
+			given: async (space) => {
+				await sharedByBen(space);
+				const later = new Date(Date.now() + 60_000).toISOString();
+
+				return () => core().edgeBuild(space, later);
+			},
+		},
+	],
 
 	// Calls the core doesn't list, each with a case whose second run shows why.
 	Asks_reply: [

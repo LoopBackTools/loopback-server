@@ -858,6 +858,15 @@ export const ready = Effect.fn("Inbox.ready")(function* (space: string) {
 });
 
 /**
+ * The edge in front of a workspace is at `build` (`CoreRpc.edgeBuild`): its own store meets it, and
+ * tells each of its inbox sockets that heard an earlier build. Every inbox follows the workspace's
+ * feed, so no person's store is reached.
+ */
+export const edgeBuild = Effect.fn("Inbox.edgeBuild")(function* (space: string, build: string) {
+	yield* (yield* Spaces).workspace(space, NO_READER).edgeBuild(build);
+});
+
+/**
  * Deletes everything a workspace holds, every person's store and its own, each with its files,
  * before the workspace's store and its registry of people go. Running it again finishes what a
  * failed run left, wherever it stopped, as the registry stays until the last.

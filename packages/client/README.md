@@ -240,7 +240,8 @@ not one they snoozed (`isSnoozed(ask, now)`) until it wakes.
 ### Updates
 
 `loopback.update` is an external store too, saying whether Loopback has been updated under the page,
-as every response tells the client, the one each socket connection begins with included:
+as every response tells the client, the one each socket connection begins with included, and as
+each feed's socket says after its snapshot and again whenever Loopback is deployed under it:
 
 - `none`: the page's code is level with the server's.
 - `available`: a later deploy of the same revision of the contract answers. Offer a reload.
@@ -249,7 +250,12 @@ as every response tells the client, the one each socket connection begins with i
   page can't draw, and what it sends may be refused.
 
 It never goes back. Reload when it's safe for the person, such as when the page is hidden, rather
-than under someone typing.
+than under someone typing. The page's build is the first any client made in it heard, so a client
+made later, as for another workspace, still offers what the page hasn't got.
+
+`loopback.recheck()` asks the server which code serves it, one request that needs no credential,
+and folds the answer into `update`. Call it when the page comes back into view or online: a page
+asleep may have missed what its sockets said.
 
 ## Effect
 

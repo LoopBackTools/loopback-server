@@ -18,6 +18,13 @@ import { revisionCheck } from "./revision.ts";
 import type { RevisionCheck } from "./revision.ts";
 import { calling } from "./run.ts";
 
+/**
+ * When the deploy of the edge an environment is handed to was made: its version metadata's timestamp,
+ * and none where it has no version metadata. What the edge names itself by on every answer
+ * (`Loopback-Build`), to the core on every call and socket upgrade, and at `GET /version`.
+ */
+export const buildOf = (env: EdgeEnv): string | undefined => env.CF_VERSION_METADATA?.timestamp;
+
 /** A deployment's ports, read from one environment: what every request served from it shares. */
 export interface Deployment {
 	readonly gate: Gate;
@@ -34,6 +41,8 @@ export interface Deployment {
 	readonly checkRevision: RevisionCheck;
 	/** The MCP endpoint, for this deployment's budgets: serves a request the gate let in. */
 	readonly mcp: ReturnType<typeof mcpOf>;
+	/** When the deploy of this edge was made (`buildOf`), if its environment says. */
+	readonly build: string | undefined;
 }
 
 /** Reads each of a deployment's ports from an environment, once, and builds what they shape. */
@@ -52,6 +61,7 @@ export const deploymentFrom = <E extends EdgeEnv>(ports: EdgePorts<E>, env: E): 
 		meter: ports.meter?.(env),
 		checkRevision: revisionCheck(),
 		mcp: mcpOf(budgets),
+		build: buildOf(env),
 	};
 };
 
@@ -77,6 +87,10 @@ const callerOf = ({ access, freshUntil }: Admitted): Caller => ({
 	freshUntil,
 });
 
+/** The caller, coming through this edge at `build`, when it has one (`Caller.edgeBuild`). */
+const through = (caller: Caller, build: string | undefined): Caller =>
+	build === undefined ? caller : { ...caller, edgeBuild: build };
+
 /** One request's call, in a deployment, for the caller the gate let in, or for no one. */
 export const callFor = (
 	deployment: Deployment,
@@ -85,7 +99,7 @@ export const callFor = (
 	admitted: Admitted | null,
 ): EdgeCall => ({
 	access: admitted?.access ?? null,
-	caller: admitted === null ? ANONYMOUS : callerOf(admitted),
+	caller: through(admitted === null ? ANONYMOUS : callerOf(admitted), deployment.build),
 	core: async (workspace) => {
 		// What the gate verified vouches for its own workspace only; any other is read from an address.
 		const access =
@@ -106,4 +120,5 @@ export const callFor = (
 	inbox: deployment.inbox,
 	people: deployment.people,
 	budgets: deployment.budgets,
+	build: deployment.build,
 });

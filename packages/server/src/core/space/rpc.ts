@@ -37,10 +37,15 @@ export type { OperationName };
  * of. A store compares them with its own, since for a while after a deploy the Worker and a store
  * can run different code. `build` is the version's creation time, from Cloudflare's version
  * metadata, and absent where there is none (local tests): then nothing is compared.
+ *
+ * `edgeBuild` is the build of the edge whose call the core is running, when it named one: never
+ * compared with the store's own, it only tells the store's inbox sockets which code serves them when
+ * it is later than any edge the store has met (`Inboxes.meet`).
  */
 export interface Caller {
 	readonly revision: number;
 	readonly build?: string | undefined;
+	readonly edgeBuild?: string | undefined;
 }
 
 /**
@@ -152,6 +157,14 @@ export const LEFT_FRAME = "left";
  * that must learn whose it is mid-removal refuses it as `SpaceErasing`.
  */
 export const STORE_HEADER = "Loopback-Store";
+
+/**
+ * The header the core names the build of the edge that handed it an inbox's socket upgrade with, on
+ * the upgrade it hands the store: the edge's own word, passed on as it came (`EDGE_BUILD_HEADER` of
+ * the core's RPC, the same header, named here too as the store takes nothing from that module but
+ * its types). The store meets it as it accepts the socket.
+ */
+export const STORE_EDGE_BUILD_HEADER = "Loopback-Edge-Build";
 
 /**
  * The status a person's store answers a wait with when it refuses it as `SpaceErasing`: it can't

@@ -13,14 +13,15 @@ using OpenAPI;
  * Loopback puts what an agent needs from a person in front of them and hands the reply back.
  *
  * An agent asks over MCP; a person answers through this API, usually from the web inbox. Live
- * updates arrive over the WebSocket at `/api/v1/events`, which sends a `SnapshotEvent` and then
- * `AskEvent`s.
+ * updates arrive over the WebSocket at `/api/v1/events`, which sends a `SnapshotEvent`, a
+ * `VersionEvent`, and then `AskEvent`s.
  *
  * Every response names the code that answered: `Loopback-Revision`, the revision of this contract the
  * server writes, and `Loopback-Build`, when the deploy it is from was made. A client that names the
  * revision it writes in `Loopback-Revision` on its requests learns when the server is newer than
  * itself, and is refused with `409` and the code `reload` when it names any other revision, as a page
- * from newer code does after a rollback.
+ * from newer code does after a rollback. The event socket says it too (`VersionEvent`), and
+ * `GET /api/v1/version` answers it to anyone.
  */
 @versioned(Revisions)
 @service(#{ title: "Loopback" })
@@ -1349,12 +1350,39 @@ model PausedEvent {
 	until?: utcDateTime;
 }
 
+/**
+ * The code a deployment serves its inbox from: the revision of this contract its server writes, and
+ * when the deploy of its edge was made, as every answer names them in `Loopback-Revision` and
+ * `Loopback-Build`. A page from code older than either offers a reload, and one on an older revision
+ * reloads.
+ */
+model ServerVersion {
+	/** The revision of this contract the server writes. */
+	revision: int32;
+
+	/** When the deploy was made. Absent where the deployment names no build. */
+	build?: utcDateTime;
+}
+
+/**
+ * Which code serves the inbox (`ServerVersion`), as the socket hears it: sent after the snapshot, and
+ * again whenever the store meets a later edge than any it has met, as after the edge is deployed,
+ * which leaves the socket open. Its build is the latest edge's the store has met, or the store's own
+ * while it has met none. An inbox reads it as it reads an answer's headers, and never goes back on
+ * what it heard: the same build again, or an earlier one, says nothing.
+ */
+model VersionEvent {
+	type: "version";
+	...ServerVersion;
+}
+
 /** A frame on the event socket. */
 union ServerEvent {
 	snapshot: SnapshotEvent,
 	ask: AskEvent,
 	removed: AskRemovedEvent,
 	paused: PausedEvent,
+	version: VersionEvent,
 }
 
 // --- changes to an ask ----------------------------------------------------------------------------
@@ -1667,6 +1695,17 @@ union ReplyAnswer {
 interface Session {
 	/** The space the credentials open. */
 	@get whoami(): Whoami | Unauthorized;
+}
+
+@route("/version")
+@useAuth(NoAuth)
+interface Versions {
+	/**
+	 * Which code serves the API, from the edge alone, for anyone, with no credential: what a page asks
+	 * when it comes back into view, as nothing else may have asked the server anything for a while.
+	 * Never stored.
+	 */
+	@get read(): ServerVersion;
 }
 
 @route("/events/tickets")

@@ -7,6 +7,7 @@ import {
 import type { Me } from "@loopbacktools/contract";
 import { Context, Data, Effect, Layer, Option, Queue } from "effect";
 import type { Scope } from "effect";
+import { EDGE_BUILD_HEADER } from "../rpc.ts";
 import { AskNotFound, SpaceErasing } from "./domain/errors.ts";
 import type { Space } from "./space/object.ts";
 import type { Person } from "./space/person.ts";
@@ -20,6 +21,7 @@ import {
 	personRef,
 	REPLY_FRAME,
 	spaceClient,
+	STORE_EDGE_BUILD_HEADER,
 	STORE_HEADER,
 	storeStub,
 	waitPath,
@@ -89,10 +91,11 @@ const PERSON_REF = /^p([0-9a-f]{64})$/;
 
 /**
  * The headers of an inbox's socket upgrade that its store is handed: the upgrade's own, `Upgrade`,
- * `Connection` and `Sec-WebSocket-*`, as they reached the core, and nothing else of the request's.
- * Of the subprotocols it offers, the store is offered the event socket's own, `EVENTS_PROTOCOL`,
- * alone, and none when it isn't among them, whoever handed the core the upgrade and whatever they
- * offered beside it.
+ * `Connection` and `Sec-WebSocket-*`, as they reached the core, and the build of the edge that handed
+ * it over (`EDGE_BUILD_HEADER`, as `STORE_EDGE_BUILD_HEADER`), and nothing else of the request's. Of
+ * the subprotocols it offers, the store is offered the event socket's own, `EVENTS_PROTOCOL`, alone,
+ * and none when it isn't among them, whoever handed the core the upgrade and whatever they offered
+ * beside it.
  */
 const upgradeOf = (request: Request): Headers => {
 	const headers = new Headers();
@@ -107,6 +110,12 @@ const upgradeOf = (request: Request): Headers => {
 		}
 	}
 
+	const edgeBuild = request.headers.get(EDGE_BUILD_HEADER);
+
+	if (edgeBuild !== null) {
+		headers.set(STORE_EDGE_BUILD_HEADER, edgeBuild);
+	}
+
 	const offered = (request.headers.get("Sec-WebSocket-Protocol") ?? "")
 		.split(",")
 		.map((protocol) => protocol.trim());
@@ -119,85 +128,96 @@ const upgradeOf = (request: Request): Headers => {
 };
 
 /**
+ * What reaches the core's stores (`Spaces`): a workspace's, by its name, and each of its people's, by
+ * the workspace and the person, as callers name them; or either by its ref, as upload addresses and
+ * event tickets name them.
+ */
+export interface StoreAccess {
+	/** The workspace's own store, read by `reader`. */
+	readonly workspace: (space: string, reader: Me) => SpaceClient;
+	/**
+	 * The store of `person`'s asks in the workspace, read by `reader`. A client that only carries on
+	 * with an ask the store holds passes `learns: false`, so it never makes a store that doesn't
+	 * know whose it is learn it: such a store, erased with its person or its workspace, refuses
+	 * every call of it as `SpaceErasing`, registering no one.
+	 */
+	readonly person: (space: string, person: string, reader: Me, learns?: false) => PersonClient;
+	/**
+	 * Answers once the workspace's store answers, and the people's stores' class is bound, so a
+	 * call can reach any store of the workspace. It reaches no person's store, so none is made and
+	 * no one registers. Until then it dies as `SpaceUnreachable`, as a call to a store that never
+	 * answered does.
+	 */
+	readonly ready: (space: string) => Effect.Effect<void>;
+	/** The ref of the workspace's store, or of a person's store in it. */
+	readonly refOf: (space: string, person?: string) => string;
+	/** A store by its ref. None when the ref is not one this core minted. */
+	readonly byRef: (ref: string) => Option.Option<StoreByRef>;
+	/**
+	 * Hands an inbox's WebSocket upgrade to the store with this ref, offering it the secret of the
+	 * ticket the upgrade came with, which the store spends.
+	 */
+	readonly connect: (ref: string, secret: string, request: Request) => Effect.Effect<Response>;
+	/**
+	 * Opens an agent's wait on an ask in its person's store, closed when its scope closes. The
+	 * store can hibernate while the wait is open, and wakes it when a reply lands. A wait for a
+	 * named blocking call gives `call`, a hash of who called and the name, and hears that call's
+	 * cancel. The wait names the store, which admits it as it admits a call by name, so a store
+	 * that must learn whose it is while its person's removal, or its workspace's erasure, is under
+	 * way refuses it as `SpaceErasing`, as every call to it by name may be refused.
+	 */
+	readonly wait: (
+		space: string,
+		person: string,
+		askId: string,
+		afterSeq: number,
+		call?: string,
+	) => Effect.Effect<Waiter, AskNotFound | SpaceUnavailable | SpaceErasing, Scope.Scope>;
+	/**
+	 * Deletes a workspace's stores, its people's and its own, and closes the inboxes watching
+	 * them, running `alongside` with each store's ref, for what is kept beside it (its files),
+	 * before the workspace's store, and its registry of people, goes. It first marks the
+	 * workspace's erasure as begun, so no one new registers, and then lists the registry: whoever
+	 * it lists is erased, and whoever comes after is refused until it is done. Each step is safe
+	 * to run again, and the mark and the registry stay until the last, so a run that stops
+	 * anywhere is finished by the next.
+	 */
+	readonly erase: (
+		space: string,
+		alongside: (ref: string) => Effect.Effect<void>,
+	) => Effect.Effect<void>;
+	/**
+	 * Removes a person from a workspace, erasing them: the workspace's store marks their removal
+	 * as begun, drops their pointers, the marks they made and those on their asks, and their place
+	 * in groups, tells the people their shared asks reached that each is gone, and closes their
+	 * workspace sockets (`beginRemoval`); then their own store is erased, its sockets closed, its
+	 * alarm and every pending relay and outbox row with it; then `alongside` runs with its ref,
+	 * for its files; and last the registry lets them go (`endRemoval`). Each step is safe to run
+	 * again, and the mark and their place in the registry stay until the last, so a run that stops
+	 * anywhere is finished by the next. Someone the registry doesn't hold, put in a group before
+	 * they ever opened Loopback say, has the workspace's store's side of it done, and no store or
+	 * files: none is reached or made for them.
+	 */
+	readonly removePerson: (
+		space: string,
+		person: string,
+		alongside: (ref: string) => Effect.Effect<void>,
+	) => Effect.Effect<void>;
+	/**
+	 * The same stores, each call to one carrying `edgeBuild`, the build of the edge whose call the
+	 * core is running, as the caller named it (`Caller.edgeBuild`): a store that meets a later edge
+	 * than any it has met tells its inbox sockets so. It is kept apart from the core's own build,
+	 * which a store on older code restarts for.
+	 */
+	readonly calledThrough: (edgeBuild: string) => StoreAccess;
+}
+
+/**
  * Reaches the core's stores: a workspace's, by its name, and each of its people's, by the workspace
  * and the person, as callers name them; or either by its ref, as upload addresses and event tickets
  * name them.
  */
-export class Spaces extends Context.Service<
-	Spaces,
-	{
-		/** The workspace's own store, read by `reader`. */
-		readonly workspace: (space: string, reader: Me) => SpaceClient;
-		/**
-		 * The store of `person`'s asks in the workspace, read by `reader`. A client that only carries on
-		 * with an ask the store holds passes `learns: false`, so it never makes a store that doesn't
-		 * know whose it is learn it: such a store, erased with its person or its workspace, refuses
-		 * every call of it as `SpaceErasing`, registering no one.
-		 */
-		readonly person: (space: string, person: string, reader: Me, learns?: false) => PersonClient;
-		/**
-		 * Answers once the workspace's store answers, and the people's stores' class is bound, so a
-		 * call can reach any store of the workspace. It reaches no person's store, so none is made and
-		 * no one registers. Until then it dies as `SpaceUnreachable`, as a call to a store that never
-		 * answered does.
-		 */
-		readonly ready: (space: string) => Effect.Effect<void>;
-		/** The ref of the workspace's store, or of a person's store in it. */
-		readonly refOf: (space: string, person?: string) => string;
-		/** A store by its ref. None when the ref is not one this core minted. */
-		readonly byRef: (ref: string) => Option.Option<StoreByRef>;
-		/**
-		 * Hands an inbox's WebSocket upgrade to the store with this ref, offering it the secret of the
-		 * ticket the upgrade came with, which the store spends.
-		 */
-		readonly connect: (ref: string, secret: string, request: Request) => Effect.Effect<Response>;
-		/**
-		 * Opens an agent's wait on an ask in its person's store, closed when its scope closes. The
-		 * store can hibernate while the wait is open, and wakes it when a reply lands. A wait for a
-		 * named blocking call gives `call`, a hash of who called and the name, and hears that call's
-		 * cancel. The wait names the store, which admits it as it admits a call by name, so a store
-		 * that must learn whose it is while its person's removal, or its workspace's erasure, is under
-		 * way refuses it as `SpaceErasing`, as every call to it by name may be refused.
-		 */
-		readonly wait: (
-			space: string,
-			person: string,
-			askId: string,
-			afterSeq: number,
-			call?: string,
-		) => Effect.Effect<Waiter, AskNotFound | SpaceUnavailable | SpaceErasing, Scope.Scope>;
-		/**
-		 * Deletes a workspace's stores, its people's and its own, and closes the inboxes watching
-		 * them, running `alongside` with each store's ref, for what is kept beside it (its files),
-		 * before the workspace's store, and its registry of people, goes. It first marks the
-		 * workspace's erasure as begun, so no one new registers, and then lists the registry: whoever
-		 * it lists is erased, and whoever comes after is refused until it is done. Each step is safe
-		 * to run again, and the mark and the registry stay until the last, so a run that stops
-		 * anywhere is finished by the next.
-		 */
-		readonly erase: (
-			space: string,
-			alongside: (ref: string) => Effect.Effect<void>,
-		) => Effect.Effect<void>;
-		/**
-		 * Removes a person from a workspace, erasing them: the workspace's store marks their removal
-		 * as begun, drops their pointers, the marks they made and those on their asks, and their place
-		 * in groups, tells the people their shared asks reached that each is gone, and closes their
-		 * workspace sockets (`beginRemoval`); then their own store is erased, its sockets closed, its
-		 * alarm and every pending relay and outbox row with it; then `alongside` runs with its ref,
-		 * for its files; and last the registry lets them go (`endRemoval`). Each step is safe to run
-		 * again, and the mark and their place in the registry stay until the last, so a run that stops
-		 * anywhere is finished by the next. Someone the registry doesn't hold, put in a group before
-		 * they ever opened Loopback say, has the workspace's store's side of it done, and no store or
-		 * files: none is reached or made for them.
-		 */
-		readonly removePerson: (
-			space: string,
-			person: string,
-			alongside: (ref: string) => Effect.Effect<void>,
-		) => Effect.Effect<void>;
-	}
->()("loopback/Spaces") {
+export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spaces") {
 	/**
 	 * The core's stores, called as code of `version`, so a store still on older code knows to
 	 * restart, and each made at `location` when it is made. The namespaces are read at every use,
@@ -209,9 +229,6 @@ export class Spaces extends Context.Service<
 		version: Version,
 		location: DurableObjectLocationHint | undefined,
 	) => {
-		const envelope = (reader: Me, store?: CallEnvelope["store"]): CallEnvelope =>
-			store === undefined ? { ...version, reader } : { ...version, reader, store };
-
 		const spaceStores = () => bound(namespaces.space());
 		const personStores = () => bound(namespaces.person());
 		const workspaceStub = (space: string) => storeStub(spaceStores(), space, location);
@@ -262,8 +279,15 @@ export class Spaces extends Context.Service<
 			return copy;
 		};
 
-		return Layer.sync(Spaces, () =>
-			Spaces.of({
+		/**
+		 * The stores, every call to one carrying `calling`: this code's version, and the build of the
+		 * edge whose call it is, once the core is running one that named it (`calledThrough`).
+		 */
+		const reaching = (calling: Version): StoreAccess => {
+			const envelope = (reader: Me, store?: CallEnvelope["store"]): CallEnvelope =>
+				store === undefined ? { ...calling, reader } : { ...calling, reader, store };
+
+			return Spaces.of({
 				workspace: (space, reader) =>
 					spaceClient(() => workspaceStub(space), envelope(reader, { space })),
 				person: (space, person, reader, learns) => {
@@ -434,7 +458,10 @@ export class Spaces extends Context.Service<
 
 					yield* workspace.endRemoval(person);
 				}),
-			}),
-		);
+				calledThrough: (edgeBuild) => reaching({ ...version, edgeBuild }),
+			});
+		};
+
+		return Layer.sync(Spaces, () => reaching(version));
 	};
 }

@@ -1246,16 +1246,18 @@ describe("event socket", () => {
 			);
 			yield* Effect.promise(() => waiter.until(1));
 
-			const frames = yield* Effect.promise(() => until(4));
-			expect(frames.slice(1, 4).map((frame) => frame.type)).toEqual([
+			const frames = yield* Effect.promise(() => until(5));
+			// Which code serves it comes right after the snapshot, then the changes.
+			expect(frames.slice(1, 5).map((frame) => frame.type)).toEqual([
+				"version",
 				"ask.opened",
 				"ask.updated",
 				"ask.updated",
 			]);
-			expect(frames[1]).toMatchObject({ ask: { id: review.id, status: "awaiting_human" } });
-			expect(frames[2]).toMatchObject({ ask: { id: review.id, waiting: true } });
+			expect(frames[2]).toMatchObject({ ask: { id: review.id, status: "awaiting_human" } });
+			expect(frames[3]).toMatchObject({ ask: { id: review.id, waiting: true } });
 			// A request for changes hands the move to the agent.
-			expect(frames[3]).toMatchObject({ ask: { id: review.id, status: "awaiting_agent" } });
+			expect(frames[4]).toMatchObject({ ask: { id: review.id, status: "awaiting_agent" } });
 			socket.close();
 			waiter.socket.close();
 		}),

@@ -15,7 +15,7 @@ import type {
 } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { exports, WorkerEntrypoint } from "cloudflare:workers";
-import { Cause, Clock, Effect, Exit, Layer, ManagedRuntime } from "effect";
+import { Cause, Clock, Effect, Exit, Layer, ManagedRuntime, Predicate } from "effect";
 import { EVENTS } from "../log/events.ts";
 import { log, loggerLayer, SafeMessage } from "../log/index.ts";
 import { CORE } from "../log/server.ts";
@@ -47,6 +47,7 @@ import {
 	archive,
 	connect,
 	createGroup,
+	edgeBuild,
 	erase,
 	issueTicket,
 	list,
@@ -211,12 +212,25 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 	 * Each line names the call, `loopback.call`, the method's name, as the edge's own line for it does
 	 * (`edge.core_failed`), and the space it was called for, `loopback.space.id`, so an incident the edge
 	 * answered leads to this line. A call only interrupted is not logged.
+	 *
+	 * A call is for a space, named, or for a caller, whose space it is: every store a caller's call
+	 * reaches is told the build of the edge they came through, when it named one (`Caller.edgeBuild`,
+	 * `Spaces.calledThrough`).
 	 */
 	async #run<A>(
 		call: keyof CoreRpc,
-		space: string | undefined,
+		on: Caller | string | undefined,
 		effect: Effect.Effect<A, never, CoreServices>,
 	): Promise<A> {
+		const space = on === undefined || Predicate.isString(on) ? on : on.space;
+
+		// Read as the core reads anything a caller says of itself over RPC: a build that isn't text is
+		// none.
+		const throughBuild =
+			on === undefined || Predicate.isString(on) || !Predicate.isString(on.edgeBuild)
+				? undefined
+				: on.edgeBuild;
+
 		const ids =
 			space === undefined
 				? { "loopback.call": call }
@@ -245,6 +259,10 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 
 		const exit = await runtime.runPromiseExit(
 			effect.pipe(
+				(run) =>
+					throughBuild === undefined
+						? run
+						: Effect.updateService(run, Spaces, (spaces) => spaces.calledThrough(throughBuild)),
 				(run) => (clock === undefined ? run : Effect.provideService(run, Clock.Clock, clock)),
 				Effect.tapCause((cause) => {
 					if (Cause.hasInterruptsOnly(cause)) {
@@ -270,47 +288,43 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 	}
 
 	Session_whoami(caller: Caller, _input: Record<string, never>) {
-		return this.#run("Session_whoami", caller.space, whoami(caller));
+		return this.#run("Session_whoami", caller, whoami(caller));
 	}
 
 	EventTickets_issue(caller: Caller, input: { readonly feed: Feed }) {
-		return this.#run("EventTickets_issue", caller.space, issueTicket(caller, input.feed));
+		return this.#run("EventTickets_issue", caller, issueTicket(caller, input.feed));
 	}
 
 	Snapshots_read(caller: Caller, _input: Record<string, never>) {
-		return this.#run("Snapshots_read", caller.space, snapshot(caller));
+		return this.#run("Snapshots_read", caller, snapshot(caller));
 	}
 
 	Asks_list(caller: Caller, input: Parameters<InboxOperations["Asks_list"]>[1]) {
-		return this.#run("Asks_list", caller.space, list(caller, input));
+		return this.#run("Asks_list", caller, list(caller, input));
 	}
 
 	Asks_read(caller: Caller, input: Parameters<InboxOperations["Asks_read"]>[1]) {
-		return this.#run("Asks_read", caller.space, read(caller, input.id, input.owner));
+		return this.#run("Asks_read", caller, read(caller, input.id, input.owner));
 	}
 
 	Asks_reply(caller: Caller, input: Parameters<InboxOperations["Asks_reply"]>[1]) {
-		return this.#run("Asks_reply", caller.space, reply(caller, input.id, input.owner, input.reply));
+		return this.#run("Asks_reply", caller, reply(caller, input.id, input.owner, input.reply));
 	}
 
 	Asks_snooze(caller: Caller, input: Parameters<InboxOperations["Asks_snooze"]>[1]) {
-		return this.#run(
-			"Asks_snooze",
-			caller.space,
-			snooze(caller, input.id, input.owner, input.until),
-		);
+		return this.#run("Asks_snooze", caller, snooze(caller, input.id, input.owner, input.until));
 	}
 
 	Asks_wake(caller: Caller, input: Parameters<InboxOperations["Asks_wake"]>[1]) {
-		return this.#run("Asks_wake", caller.space, wake(caller, input.id, input.owner));
+		return this.#run("Asks_wake", caller, wake(caller, input.id, input.owner));
 	}
 
 	Asks_archive(caller: Caller, input: Parameters<InboxOperations["Asks_archive"]>[1]) {
-		return this.#run("Asks_archive", caller.space, archive(caller, input.id, input.owner));
+		return this.#run("Asks_archive", caller, archive(caller, input.id, input.owner));
 	}
 
 	Asks_unarchive(caller: Caller, input: Parameters<InboxOperations["Asks_unarchive"]>[1]) {
-		return this.#run("Asks_unarchive", caller.space, unarchive(caller, input.id, input.owner));
+		return this.#run("Asks_unarchive", caller, unarchive(caller, input.id, input.owner));
 	}
 
 	Asks_setAudience(caller: Caller, input: Parameters<InboxOperations["Asks_setAudience"]>[1]) {
@@ -318,37 +332,33 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 
 		return this.#run(
 			"Asks_setAudience",
-			caller.space,
+			caller,
 			setAudience(caller, input.id, input.owner, { workspace, groups, canDecide }),
 		);
 	}
 
 	Files_read(caller: Caller, input: Parameters<InboxOperations["Files_read"]>[1]) {
-		return this.#run("Files_read", caller.space, readFile(caller, input.uploadId, input.owner));
+		return this.#run("Files_read", caller, readFile(caller, input.uploadId, input.owner));
 	}
 
 	Groups_list(caller: Caller, _input: Record<string, never>) {
-		return this.#run("Groups_list", caller.space, listGroups(caller));
+		return this.#run("Groups_list", caller, listGroups(caller));
 	}
 
 	Groups_create(caller: Caller, input: Parameters<InboxOperations["Groups_create"]>[1]) {
-		return this.#run("Groups_create", caller.space, createGroup(caller, input.name));
+		return this.#run("Groups_create", caller, createGroup(caller, input.name));
 	}
 
 	Groups_rename(caller: Caller, input: Parameters<InboxOperations["Groups_rename"]>[1]) {
-		return this.#run("Groups_rename", caller.space, renameGroup(caller, input.id, input.name));
+		return this.#run("Groups_rename", caller, renameGroup(caller, input.id, input.name));
 	}
 
 	Groups_remove(caller: Caller, input: Parameters<InboxOperations["Groups_remove"]>[1]) {
-		return this.#run("Groups_remove", caller.space, removeGroup(caller, input.id));
+		return this.#run("Groups_remove", caller, removeGroup(caller, input.id));
 	}
 
 	Groups_setMembers(caller: Caller, input: Parameters<InboxOperations["Groups_setMembers"]>[1]) {
-		return this.#run(
-			"Groups_setMembers",
-			caller.space,
-			setMembers(caller, input.id, input.members),
-		);
+		return this.#run("Groups_setMembers", caller, setMembers(caller, input.id, input.members));
 	}
 
 	Uploads_store(_caller: Caller, input: Parameters<InboxOperations["Uploads_store"]>[1]) {
@@ -373,7 +383,7 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		wait: Wait | undefined,
 		mode: OpenMode | undefined,
 	) {
-		return this.#run("askQuestion", caller.space, askQuestion(caller, input, client, wait, mode));
+		return this.#run("askQuestion", caller, askQuestion(caller, input, client, wait, mode));
 	}
 
 	requestReview(
@@ -383,11 +393,7 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		wait: Wait | undefined,
 		mode: OpenMode | undefined,
 	) {
-		return this.#run(
-			"requestReview",
-			caller.space,
-			requestReview(caller, input, client, wait, mode),
-		);
+		return this.#run("requestReview", caller, requestReview(caller, input, client, wait, mode));
 	}
 
 	requestAction(
@@ -397,11 +403,7 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		wait: Wait | undefined,
 		mode: OpenMode | undefined,
 	) {
-		return this.#run(
-			"requestAction",
-			caller.space,
-			requestAction(caller, input, client, wait, mode),
-		);
+		return this.#run("requestAction", caller, requestAction(caller, input, client, wait, mode));
 	}
 
 	sendUpdate(
@@ -411,7 +413,7 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		wait: Wait | undefined,
 		mode: OpenMode | undefined,
 	) {
-		return this.#run("sendUpdate", caller.space, sendUpdate(caller, input, client, wait, mode));
+		return this.#run("sendUpdate", caller, sendUpdate(caller, input, client, wait, mode));
 	}
 
 	// Always blocking: a hook's call waits for the person, and is never a task.
@@ -422,7 +424,7 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		wait: Wait,
 		mode: OpenMode | undefined,
 	) {
-		return this.#run("reviewPlan", caller.space, reviewPlan(caller, input, client, wait, mode));
+		return this.#run("reviewPlan", caller, reviewPlan(caller, input, client, wait, mode));
 	}
 
 	askPermission(
@@ -432,11 +434,7 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		wait: Wait,
 		mode: OpenMode | undefined,
 	) {
-		return this.#run(
-			"askPermission",
-			caller.space,
-			askPermission(caller, input, client, wait, mode),
-		);
+		return this.#run("askPermission", caller, askPermission(caller, input, client, wait, mode));
 	}
 
 	// It waits for nothing, and is never a task, so it takes no wait.
@@ -446,41 +444,37 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		client: string | undefined,
 		mode: OpenMode | undefined,
 	) {
-		return this.#run(
-			"permissionDenied",
-			caller.space,
-			permissionDenied(caller, input, client, mode),
-		);
+		return this.#run("permissionDenied", caller, permissionDenied(caller, input, client, mode));
 	}
 
 	terminalAnswered(caller: Caller, input: TerminalAnsweredInput) {
-		return this.#run("terminalAnswered", caller.space, terminalAnswered(caller, input));
+		return this.#run("terminalAnswered", caller, terminalAnswered(caller, input));
 	}
 
 	sessionProject(caller: Caller, input: SessionProjectInput) {
-		return this.#run("sessionProject", caller.space, sessionProject(caller, input));
+		return this.#run("sessionProject", caller, sessionProject(caller, input));
 	}
 
 	updateAsk(caller: Caller, input: UpdateAskInput, wait?: Wait) {
-		return this.#run("updateAsk", caller.space, updateAsk(caller, input, wait));
+		return this.#run("updateAsk", caller, updateAsk(caller, input, wait));
 	}
 
 	closeAsk(caller: Caller, input: CloseAskInput) {
-		return this.#run("closeAsk", caller.space, closeAsk(caller, input));
+		return this.#run("closeAsk", caller, closeAsk(caller, input));
 	}
 
 	searchAsks(caller: Caller, input: Parameters<CoreRpc["searchAsks"]>[1]) {
-		return this.#run("searchAsks", caller.space, searchAsks(caller, input));
+		return this.#run("searchAsks", caller, searchAsks(caller, input));
 	}
 
 	readAsk(caller: Caller, input: Parameters<CoreRpc["readAsk"]>[1], wait?: Wait) {
-		return this.#run("readAsk", caller.space, readAsk(caller, input, wait));
+		return this.#run("readAsk", caller, readAsk(caller, input, wait));
 	}
 
 	followTask(caller: Caller, taskId: string, pollMs?: PollIntervals, wait?: Wait) {
 		return this.#run(
 			"followTask",
-			caller.space,
+			caller,
 			wait === undefined
 				? followTask(caller, taskId, pollMs)
 				: heldTask(caller, taskId, pollMs ?? POLL_INTERVALS, wait, (after) => {
@@ -490,19 +484,19 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 	}
 
 	cancelTask(caller: Caller, taskId: string, pollMs?: PollIntervals) {
-		return this.#run("cancelTask", caller.space, cancelTask(caller, taskId, pollMs));
+		return this.#run("cancelTask", caller, cancelTask(caller, taskId, pollMs));
 	}
 
 	cancelCall(caller: Caller, call: string) {
-		return this.#run("cancelCall", caller.space, cancelCall(caller, call));
+		return this.#run("cancelCall", caller, cancelCall(caller, call));
 	}
 
 	createUpload(caller: Caller, contentType: UploadType) {
-		return this.#run("createUpload", caller.space, createUpload(caller, contentType));
+		return this.#run("createUpload", caller, createUpload(caller, contentType));
 	}
 
 	pausedNow(caller: Caller) {
-		return this.#run("pausedNow", caller.space, pausedNow(caller));
+		return this.#run("pausedNow", caller, pausedNow(caller));
 	}
 
 	override fetch(request: Request) {
@@ -527,5 +521,9 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 
 	ready(space: string) {
 		return this.#run("ready", space, ready(space));
+	}
+
+	edgeBuild(space: string, build: string) {
+		return this.#run("edgeBuild", space, edgeBuild(space, build));
 	}
 }

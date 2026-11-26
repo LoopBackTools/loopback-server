@@ -19,7 +19,7 @@ import { RegExpRouter } from "hono/router/reg-exp-router";
 import { UPLOADS_PATH, unwrapTicket } from "./addresses.ts";
 import type { EdgeCall } from "./call.ts";
 import { cors } from "./cors.ts";
-import { callFor } from "./deployment.ts";
+import { buildOf, callFor } from "./deployment.ts";
 import type { Deployment } from "./deployment.ts";
 import { registerRoutes } from "./generated/app.gen.ts";
 import type { AppEnv, RouteDeps } from "./generated/runtime.gen.ts";
@@ -349,7 +349,7 @@ export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 			c.res.status === 200 && PUBLIC_DOCUMENTS.has(c.req.path) ? "public, max-age=300" : "no-store",
 		);
 		c.res.headers.set(REVISION_HEADER, writeRevision(REVISION));
-		const build = c.env.CF_VERSION_METADATA?.timestamp;
+		const build = buildOf(c.env);
 
 		if (build !== undefined) {
 			c.res.headers.set(BUILD_HEADER, build);
@@ -430,9 +430,10 @@ export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 
 			// A workspace with no core holds no ticket: refused as a ticket that isn't any core's is.
 			try {
-				const core = await callOf(c, null).core(ticket.workspace);
+				const call = callOf(c, null);
+				const core = await call.core(ticket.workspace);
 
-				return await forwardUpgrade(core, c.req.raw, ticket.ticket);
+				return await forwardUpgrade(core, c.req.raw, ticket.ticket, call.build);
 			} catch (error) {
 				if (noCore(error) === undefined) {
 					throw error;
@@ -477,7 +478,7 @@ export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 			return bearerRefused(issued.body);
 		}
 
-		return forwardUpgrade(core, c.req.raw, issued.body.ticket);
+		return forwardUpgrade(core, c.req.raw, issued.body.ticket, call.build);
 	});
 
 	// The agent's tools, over MCP, for a caller the gate let in. One the deployment turns away is

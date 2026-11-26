@@ -5,6 +5,7 @@ import {
 	TICKET_PROTOCOL_PREFIX,
 } from "@loopbacktools/contract";
 import type { ServerEvent } from "@loopbacktools/contract";
+import { REVISION } from "@loopbacktools/contract/schema";
 import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { Effect, Fiber, Stream } from "effect";
@@ -83,11 +84,12 @@ describe("the event socket", () => {
 			throw new Error("no socket");
 		}
 
-		const frames = firstFrames(socket, 2);
+		const frames = firstFrames(socket, 3);
 		const askId = await question("Stream me?");
-		const [first, second] = await frames;
+		const [first, second, third] = await frames;
 		expect(first?.type).toBe("snapshot");
-		expect(second).toMatchObject({ type: "ask.opened", ask: { id: askId } });
+		expect(second?.type).toBe("version");
+		expect(third).toMatchObject({ type: "ask.opened", ask: { id: askId } });
 		socket.close();
 		expect((await upgrade(`loopback.v1, loopback.ticket.${pass}`)).status).toBe(401);
 	});
@@ -254,6 +256,31 @@ describe("what the socket forwards to the core", () => {
 		expect(bare.status).toBe(200);
 		expect(await bare.json()).not.toHaveProperty("sec-websocket-protocol");
 	});
+
+	it("names the edge's own build: the edge build reaches the core on upgrade, on either path", async () => {
+		const pass = await ticket();
+
+		for (const response of [
+			await upgrade(`loopback.v1, loopback.ticket.${pass}`, {}, echoing),
+			await upgrade(
+				"loopback.v1",
+				{ Authorization: `Bearer ${TOKENS.ada.inbox}` },
+				echoing,
+				"?feed=own",
+			),
+			// Whatever a client says the edge's build is, it is the edge's own that is named.
+			await upgrade(
+				`loopback.v1, loopback.ticket.${pass}`,
+				{ "Loopback-Edge-Build": "2099-01-01T00:00:00.000Z" },
+				echoing,
+			),
+		]) {
+			expect(response.status).toBe(200);
+			// oxlint-disable-next-line no-await-in-loop -- read as its upgrade answers, above
+			const forwarded: Record<string, string> = await response.json();
+			expect(forwarded["loopback-edge-build"]).toBe(env.CF_VERSION_METADATA.timestamp);
+		}
+	});
 });
 
 /** The owner's own store, which issues the tickets for their own feed and spends them. */
@@ -290,6 +317,30 @@ describe("what reaches the store", () => {
 		expect(handed[0]?.["sec-websocket-protocol"]).toBe("loopback.v1");
 		expect(JSON.stringify(handed)).not.toContain(TICKET_PROTOCOL_PREFIX);
 		expect(JSON.stringify(handed)).not.toContain(unwrapTicket(pass)?.ticket ?? pass);
+	});
+
+	it("is the edge's build, which the socket hears after its snapshot", async () => {
+		const pass = await ticket();
+		const before = await handedSoFar();
+		const response = await upgrade(`loopback.v1, loopback.ticket.${pass}`);
+		expect(response.status).toBe(101);
+		const socket = response.webSocket;
+
+		if (socket === null) {
+			throw new Error("no socket");
+		}
+
+		const [first, second] = await firstFrames(socket, 2);
+		expect(first?.type).toBe("snapshot");
+		expect(second).toEqual({
+			type: "version",
+			revision: REVISION,
+			build: env.CF_VERSION_METADATA.timestamp,
+		});
+		socket.close();
+
+		const [handed] = await handedSince(before);
+		expect(handed?.["loopback-edge-build"]).toBe(env.CF_VERSION_METADATA.timestamp);
 	});
 
 	it("is offered loopback.v1 alone by the core, whatever a caller of the core offered beside it", async () => {
@@ -454,7 +505,7 @@ describe("what a person may do with an ask shared with them", () => {
 			throw new Error("no socket");
 		}
 
-		const frames = firstFrames(socket, 2);
+		const frames = firstFrames(socket, 3);
 
 		expect(
 			await core().updateAsk(OWNER, {
@@ -468,7 +519,8 @@ describe("what a person may do with an ask shared with them", () => {
 			}),
 		).toMatchObject({ outcome: "done" });
 		await drain(personStub("default", "owner"), "relay");
-		const [first, changed] = await frames;
+		const [first, version, changed] = await frames;
+		expect(version?.type).toBe("version");
 
 		const inFirst =
 			first?.type === "snapshot"

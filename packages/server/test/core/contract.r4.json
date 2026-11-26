@@ -25,6 +25,7 @@
 		"cancelTask",
 		"closeAsk",
 		"createUpload",
+		"edgeBuild",
 		"erase",
 		"fetch",
 		"followTask",

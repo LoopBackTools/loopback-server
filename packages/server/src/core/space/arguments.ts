@@ -149,6 +149,7 @@ const taking = {
 	setPauses: Schema.Tuple([Schema.Array(PauseWord), Count]),
 	people: Schema.Tuple([]),
 	ready: Schema.Tuple([]),
+	edgeBuild: Schema.Tuple([Schema.String]),
 	beginErase: Schema.Tuple([]),
 	beginRemoval: Schema.Tuple([Id]),
 	endRemoval: Schema.Tuple([Id]),

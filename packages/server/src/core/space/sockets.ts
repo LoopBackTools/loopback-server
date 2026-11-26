@@ -13,6 +13,7 @@ import { EVENTS } from "../../log/events.ts";
 import { log } from "../../log/index.ts";
 import { CORE } from "../../log/server.ts";
 import { redeemTicket } from "./operations.ts";
+import { STORE_EDGE_BUILD_HEADER } from "./rpc.ts";
 import type { TicketStore } from "./store.ts";
 
 /**
@@ -27,9 +28,11 @@ export const INBOX_TAG = "inbox";
 
 /**
  * What a socket is, kept with it through hibernation: an inbox's event socket, with who it is for
- * (`actor`) and the principals they hold, which a change is sent by; or an agent's wait on one ask;
- * and the code that accepted it. An inbox's socket that older code accepted holds less, and is
- * closed as soon as this code finds it, so it reconnects onto this code.
+ * (`actor`) and the principals they hold, which a change is sent by, and the latest edge build the
+ * store had met when it last told the socket which code serves it (`edgeBuild`, null for none: it
+ * told the store's own build then); or an agent's wait on one ask; and the code that accepted it. An
+ * inbox's socket that older code accepted holds less, and is closed as soon as this code finds it,
+ * so it reconnects onto this code.
  */
 export type Accepted =
 	| {
@@ -38,6 +41,7 @@ export type Accepted =
 			readonly build: string | null;
 			readonly actor: string;
 			readonly principals: ReadonlyArray<string>;
+			readonly edgeBuild?: string | null;
 	  }
 	| {
 			readonly kind: "wait";
@@ -98,6 +102,23 @@ const coveredBy = (first: Snapshot) => {
 		return at !== undefined && at > Date.parse(event.ask.updatedAt);
 	};
 };
+
+/**
+ * The frame that tells an inbox which code serves it: this revision of the contract, and `build`, the
+ * latest edge build its store has met, or the store's own while it has met none; no build where there
+ * is none at all.
+ */
+const versionOf = (build: string | null): ServerEvent =>
+	build === null
+		? { type: "version", revision: REVISION }
+		: { type: "version", revision: REVISION, build };
+
+/**
+ * Whether `build` is later than `than`, compared as the times their deploys were made, as the inbox
+ * compares them: any build is later than none.
+ */
+const laterThan = (build: string, than: string | null | undefined) =>
+	than === null || than === undefined || Date.parse(build) > Date.parse(than);
 
 /**
  * The close code a socket that refused a frame while open is closed with: Message Too Big, as the
@@ -234,6 +255,15 @@ export class Inboxes {
 	 * meanwhile is kept here (`#keep`), and sent them once they are held, after their first frame.
 	 */
 	readonly #accepting = new Set<Accepting>();
+	/**
+	 * The latest edge build this store has met, from a call, a socket's upgrade or its host, which
+	 * every inbox socket is told after its first frame; none while it has met none. Hibernation keeps
+	 * the sockets and not this, so on its first use after a wake it is read from what the sockets were
+	 * last told (`#latestMet`).
+	 */
+	#edgeBuild: string | undefined;
+	/** Whether `#edgeBuild` has been read from the sockets since the object woke. */
+	#edgeBuildRead = false;
 
 	constructor(ctx: DurableObjectState, build: string | undefined) {
 		this.#ctx = ctx;
@@ -243,6 +273,71 @@ export class Inboxes {
 	/** Lets go of every inbox socket, as the store's erasure closes them all. */
 	forget(): void {
 		this.#inboxes = undefined;
+	}
+
+	/**
+	 * Meets the edge build `build`, the time an edge's deploy was made, as a call, a socket's upgrade
+	 * or the store's host names it. One later than any the store has met is the latest, which every
+	 * inbox socket is told from then on, and each held socket that heard an earlier build is sent it
+	 * now, as a version frame, and closed by none: its inbox offers a reload when its person is ready.
+	 * The same build again, an earlier one, or one that names no time, does nothing, so a call costs
+	 * nothing past the first through each new edge.
+	 */
+	meet(build: string | undefined): void {
+		if (build === undefined || Number.isNaN(Date.parse(build))) {
+			return;
+		}
+
+		if (!laterThan(build, this.#latestMet())) {
+			return;
+		}
+
+		this.#edgeBuild = build;
+		const frame = JSON.stringify(versionOf(build));
+
+		for (const socket of this.#held()) {
+			const attached = attachmentOf(socket);
+
+			// What it heard: the latest edge build met when it was last told, or the store's own.
+			if (!isInbox(attached) || !laterThan(build, attached.edgeBuild ?? this.#build)) {
+				continue;
+			}
+
+			try {
+				socket.serializeAttachment({ ...attached, edgeBuild: build });
+			} catch {
+				// Closing: its reconnect is told after its first frame.
+				continue;
+			}
+
+			sendQuietly(socket, frame);
+		}
+	}
+
+	/**
+	 * The latest edge build the store has met, read on first use after a wake from what its held
+	 * inbox sockets were last told, the latest of them; none while it has met none.
+	 */
+	#latestMet(): string | undefined {
+		if (!this.#edgeBuildRead) {
+			this.#edgeBuildRead = true;
+
+			for (const socket of this.#held()) {
+				const attached = attachmentOf(socket);
+				const told = isInbox(attached) ? attached.edgeBuild : undefined;
+
+				if (Predicate.isString(told) && laterThan(told, this.#edgeBuild)) {
+					this.#edgeBuild = told;
+				}
+			}
+		}
+
+		return this.#edgeBuild;
+	}
+
+	/** Every inbox socket the store holds, each once, whatever principals it is held under. */
+	#held(): Set<WebSocket> {
+		return new Set([...this.#byPrincipal().values()].flatMap((sockets) => [...sockets]));
 	}
 
 	/**
@@ -268,6 +363,8 @@ export class Inboxes {
 				return ticketRefused();
 			}
 
+			// The edge that handed the core the upgrade, met as a call's is.
+			this.meet(request.headers.get(STORE_EDGE_BUILD_HEADER) ?? undefined);
 			const regroups = this.#regroups.get(redeemed) ?? 0;
 
 			// Counted before it is asked: a removal that begins after this is a regroup, which closes it.
@@ -322,6 +419,7 @@ export class Inboxes {
 		// Read the store first: a socket is only accepted once there is something to send it.
 		return Effect.map(first, ({ current, paused }) => {
 			const inboxes = this.#byPrincipal();
+			const edgeBuild = this.#latestMet() ?? null;
 			const { 0: client, 1: server } = new WebSocketPair();
 			this.#ctx.acceptWebSocket(server, [INBOX_TAG]);
 
@@ -331,6 +429,7 @@ export class Inboxes {
 				build: this.#build,
 				actor: reader.id,
 				principals: accepting.principals,
+				edgeBuild,
 			};
 
 			server.serializeAttachment(accepted);
@@ -342,6 +441,8 @@ export class Inboxes {
 					: { type: "snapshot", snapshot: current, paused: [...paused] };
 
 			sendQuietly(server, JSON.stringify(snapshot));
+			// Then which code serves it: the latest edge build the store has met, or its own.
+			sendQuietly(server, JSON.stringify(versionOf(edgeBuild ?? this.#build)));
 
 			if ((this.#regroups.get(reader.id) ?? 0) !== regroups) {
 				// Their groups changed after this read them: it reconnects, as an open socket would have.

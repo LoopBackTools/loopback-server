@@ -35,6 +35,12 @@ export interface EdgeCall {
 	readonly people: People;
 	readonly budgets: Budgets;
 	/**
+	 * When the deploy of this edge was made, as it names it on every answer (`Loopback-Build`), and
+	 * none where its environment doesn't say: the caller's `edgeBuild`, and what `GET /version`
+	 * answers.
+	 */
+	readonly build: string | undefined;
+	/**
 	 * Why the deployment refused the caller new asks, when it did, or all, on the route of a hook's
 	 * call that puts a decision to the person. The call is served, and an operation that opens an ask
 	 * only continues what is started, and is refused otherwise.

@@ -204,7 +204,14 @@ const inbox = async (
 	const frames: Array<ServerEvent> = [];
 	const listeners = new Set<() => void>();
 	socket.addEventListener("message", (event) => {
-		frames.push(JSON.parse(String(event.data)));
+		const frame: ServerEvent = JSON.parse(String(event.data));
+
+		// Which code serves the inbox is the sockets' tests' to read: these are about its asks.
+		if (frame.type === "version") {
+			return;
+		}
+
+		frames.push(frame);
 
 		for (const listener of listeners) {
 			listener();

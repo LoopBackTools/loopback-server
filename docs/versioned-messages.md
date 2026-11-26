@@ -91,7 +91,9 @@ logic changes as well as shapes. A tab only has to read the messages.
 
 ### 1. Worker → space
 
-- Every call carries `{ revision, build }`.
+- Every call carries `{ revision, build }`, and `edgeBuild`, the build of the edge the call came
+  through, when it named one. Only `revision` and `build` decide what follows. `edgeBuild` is for the
+  inbox's sockets (section 2).
 - **A space whose build is older than its caller's refuses the call, then restarts itself.** It
   answers with a typed `Outdated` refusal before running anything, and only then calls
   `ctx.abort()`. Cloudflare doesn't document whether a call interrupted by `abort` is marked
@@ -125,17 +127,44 @@ logic changes as well as shapes. A tab only has to read the messages.
 - **Every REST response carries the server's revision and build,** as the `Loopback-Revision` and
   `Loopback-Build` headers, refusals and 404s included.
 - **Every socket connection begins with one:** the SDK fetches a one-time ticket before each connect
-  and reconnect, so it hears the server's version every time it connects. The snapshot frame is left
-  as it is. Putting the version in it would have changed the frame's shape, a second revision of the
-  contract made only to carry what the headers already do.
+  and reconnect, so it hears the server's version every time it connects.
+- **Headers alone are not enough where the edge and the core are deployed apart.** Take a
+  deployment that releases its cores first and its edge a minute or two later. A store moving onto
+  new core code closes its sockets in that window, so the inbox reconnects through the old edge, and
+  its ticket names the old build. The edge's deploy then leaves every hibernated socket open, and a store
+  compares a socket only with its own build, never the edge's. An open inbox reads asks from its
+  frames, not from requests, so it can go on for hours and hear nothing newer. Only where the edge
+  and the core are one Worker does a reconnect's ticket always name the newest build.
+- **So the socket says it too.** Right after the snapshot, every connection is sent a `version`
+  frame, `{ revision, build }`, a frame type of its own, so the snapshot keeps its shape. Its build is
+  the latest edge build the store has met, or the store's own while it has met none. The edge names
+  its build on every call to the core (`Caller.edgeBuild`) and on every socket upgrade. That build is
+  kept apart from the store's own, which still decides the restart and the `1012` below. Where the
+  edge and the core are one Worker, the two are the same. A store that meets a later edge build than
+  any it has met sends `version` to each of its sockets that heard an earlier one, and closes none.
+  The same build again, or an earlier one, does nothing, so this costs one frame per socket per edge
+  deploy. Each socket keeps the build it was last told in its attachment, so hibernation loses
+  nothing.
+- **A host that deploys its edge apart calls `CoreRpc.edgeBuild(space, build)`** once for each core
+  after the edge's deploy, so a quiet workspace hears it too, with no call needed to carry it. Only
+  the workspace's store is told: every inbox follows the workspace's feed, so no person's store is
+  woken.
+- **A page can also ask.** `GET /api/v1/version` answers `{ revision, build }` from the edge alone. It
+  takes no credential, is never stored, and wakes no store. The SDK's `recheck()` makes that one
+  request and folds the answer in like any other, for a page that comes back into view or online
+  after a sleep in which it may have missed a frame.
 - **A socket accepted by other code is closed, not sent frames.** Each socket keeps the revision and
   build that accepted it as its attachment, through hibernation. A space woken on new code closes
   any inbox socket another build accepted with `1012` as soon as it finds it, which is the first
   time it uses its sockets after waking, instead of sending it frames its page may not read. The
-  inbox reconnects, and its ticket says the server is newer.
-- **The SDK's `update`** is `none`, `available` once a later build of the same revision answers, or
-  `required` once a later revision answers or the server refuses the client as newer. It never goes
-  back.
+  inbox reconnects and starts again from a snapshot and a `version` frame.
+- **The SDK's `update`** is `none`, `available` once a later build of the same revision answers or
+  a `version` frame names one, or `required` once a later revision does or the server refuses the
+  client as newer. It never goes back, so a repeated or earlier `version` frame changes nothing. The
+  build it measures against is the page's: the first build any client in the tab heard, since a host
+  makes one client per workspace and one made after a deploy would otherwise treat the new build as
+  the page's own. A page that loaded before an SDK knew this frame skips it, as it skips any frame
+  type it doesn't know.
 - **A tab on an older revision reloads,** at a moment that loses nothing: question and review notes
   are kept in `localStorage`. A tab on the same revision but an older build
   offers a reload, without forcing one.
@@ -211,6 +240,7 @@ version. TypeSpec's versioning library is the model, and Effect supplies the sch
 Keep Cloudflare's default deferred code updates, which keep hibernated sockets attached. The self-
 restart moves a space onto new code as soon as a newer Worker calls it. `immediate` mode would
 disconnect every active socket on every deploy, and would still leave a few seconds of mismatch.
+An edge's deploy closes no socket either: open inboxes hear of it from a `version` frame (section 2).
 
 ## What changes where
 
