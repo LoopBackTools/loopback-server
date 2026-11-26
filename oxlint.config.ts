@@ -10,6 +10,8 @@ export default defineConfig({
 		".cloudflare",
 		"packages/*/dist",
 		"**/*.gen.ts",
+		// An edge's schemas, pinned as it was packed (`pnpm pin:edge`), for the live-edge check.
+		"packages/server/test/edges/*/**",
 		// Agent tooling, and the vendored anti-slop plugin, which is linted upstream.
 		".agent/**",
 		".agents/**",

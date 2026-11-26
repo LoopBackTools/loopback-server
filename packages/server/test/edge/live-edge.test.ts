@@ -1,0 +1,92 @@
+import type { QuestionInput } from "@loopbacktools/contract";
+import { describe, expect, it } from "vitest";
+import type { ZodType } from "zod";
+import { LIVE_EDGE, schemas } from "../edges/live.ts";
+import { api, core, json, OWNER } from "./helpers.ts";
+
+const colour: QuestionInput = {
+	questions: [
+		{
+			question: "Which colour should the live edge's button be?",
+			options: [{ label: "Red" }, { label: "Blue" }],
+		},
+	],
+	project: "edge-test",
+};
+
+/**
+ * A route's answer, and what the live edge would make of it: the body parsed against the schema that
+ * edge's contract publishes for the status the route should give, sealed, so a key the schema doesn't
+ * declare refuses the whole answer (`servedBody`, a 500 to its client). `refused` is `null` where
+ * that edge would serve it.
+ */
+const answerOf = async (path: string, init: RequestInit, status: number, schema: ZodType) => {
+	const response = await api(path, init);
+	const parsed = schema.safeParse(await response.json());
+
+	return {
+		path,
+		status: response.status,
+		wanted: status,
+		refused: parsed.success ? null : parsed.error.issues,
+	};
+};
+
+describe(`a core's REST answers, as the live edge (${LIVE_EDGE}) serves them`, () => {
+	// A deployment may move its cores onto a release ahead of its edge, so for the whole rollout this code's
+	// core answers that edge: every answer it gives must hold only what that edge's contract declares.
+	it("hold nothing its sealed contract doesn't declare, while an agent waits with no connection open", async () => {
+		const opened = await core().askQuestion(OWNER, colour, undefined, undefined, undefined);
+
+		if (opened.outcome !== "started") {
+			throw new Error(opened.outcome);
+		}
+
+		// An older edge's plain check, with no wait: a lease holds the ask, as one every check through
+		// the live edge takes during a rollout, so the ask shows an agent waiting with no connection.
+		await core().followTask(OWNER, opened.taskId);
+		const id = opened.askId;
+		const until = new Date(Date.now() + 3_600_000).toISOString();
+
+		const answers = [
+			await answerOf("/whoami", {}, 200, schemas.whoamiSchema),
+			await answerOf(
+				"/events/tickets?feed=own",
+				{ method: "POST" },
+				201,
+				schemas.eventTicketSchema,
+			),
+			await answerOf("/snapshot", {}, 200, schemas.snapshotSchema),
+			await answerOf("/asks?open=true", {}, 200, schemas.askPageSchema),
+			await answerOf("/asks?query=button", {}, 200, schemas.askPageSchema),
+			await answerOf(`/asks/${id}?owner=owner`, {}, 200, schemas.askSchema),
+			await answerOf("/agent/asks?query=button", {}, 200, schemas.agentSearchSchema),
+			await answerOf(`/agent/asks/${id}`, {}, 200, schemas.agentReadSchema),
+			await answerOf(`/asks/${id}/snooze?owner=owner`, json({ until }), 200, schemas.askSchema),
+			await answerOf(
+				`/asks/${id}/snooze?owner=owner`,
+				{ method: "DELETE" },
+				200,
+				schemas.askSchema,
+			),
+			await answerOf("/people", {}, 200, schemas.peopleListSchema),
+			await answerOf("/groups", {}, 200, schemas.groupListSchema),
+			await answerOf(
+				`/asks/${id}/reply?owner=owner`,
+				json({ outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] }),
+				200,
+				schemas.askSchema,
+			),
+			await answerOf(`/asks/${id}/archive?owner=owner`, { method: "POST" }, 200, schemas.askSchema),
+			await answerOf(
+				`/asks/${id}/archive?owner=owner`,
+				{ method: "DELETE" },
+				200,
+				schemas.askSchema,
+			),
+		];
+
+		expect(answers.filter((answer) => answer.status !== answer.wanted)).toEqual([]);
+		expect(answers.filter((answer) => answer.refused !== null)).toEqual([]);
+	});
+});

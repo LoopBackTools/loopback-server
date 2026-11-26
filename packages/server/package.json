@@ -56,7 +56,8 @@
 		"types": "cd test/core && cf workers types && cd ../edge && cf workers types",
 		"typecheck": "pnpm generate && pnpm types && tsc --noEmit && tsc --noEmit -p test/edge && tsc --noEmit -p test/arch && tsc --noEmit -p test/release && tsc --noEmit -p scripts",
 		"test": "pnpm generate && pnpm types && vitest run",
-		"build": "pnpm generate && tsc -p tsconfig.build.json && tsc -p tsconfig.release.json"
+		"build": "pnpm generate && tsc -p tsconfig.build.json && tsc -p tsconfig.release.json",
+		"pin:edge": "node scripts/pin-edge.ts"
 	},
 	"dependencies": {
 		"@effect/sql-sqlite-do": "catalog:",

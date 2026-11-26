@@ -394,10 +394,9 @@ export const operationsOf = (core: InboxOperations): InboxOperations => ({
 
 /**
  * What a search of a space's asks looks for, each part optional. `query` is words, each matched as a
- * word, never read as FTS5 syntax, in what each ask shows and every turn of its thread: an open ask's
- * turns are found from its close on. An ask matching any of them is found, and the best matches come
- * first, ranked by bm25, a tie newest first. With no words, the newest come first, by when each last
- * changed: a closed ask, when it closed.
+ * whole word, case and the accents of Latin letters aside, never stemmed, in what each ask shows and
+ * every turn of its thread. An ask holding every one of them is found. The newest come first, by when
+ * each last changed: a closed ask, when it closed.
  */
 export interface AskSearch {
 	readonly query?: string;

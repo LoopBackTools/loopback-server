@@ -103,6 +103,14 @@ logic changes as well as shapes. A tab only has to read the messages.
   refusal means nothing ran. It has a backoff of its own (`OUTDATED_RETRY`, `space/rpc.ts`): six
   tries more, from 50 ms, doubling, with jitter, which outlast a space's restart. A call still
   refused once they are spent is `SpaceUnreachable`, as one the space never answered is.
+- **A core answers an edge older than it in what that edge's contract declares.** A deployment may move
+  its cores onto a release ahead of its edge, so for the whole rollout a new core answers the old edge,
+  which serves each answer against its own contract, sealed (typespec-hono's `servedBody`): a key it
+  doesn't declare is a 500 to its client. So a field a release adds to an answer is declared in one
+  release and sent in the next (as `Ask.waitingUntil`, behind `SENDS_WAITING_UNTIL`), and
+  `test/edge/live-edge.test.ts` holds every REST answer through the edge to the schemas of the edge
+  deployments run, pinned from its packed tarballs (`pnpm pin:edge`, `test/edges/live.ts`). Repin it
+  as that edge moves.
 - A space whose build is newer than its caller's carries on: a Worker isolate still finishing on the
   old code. Once a later revision exists, it accepts every older one and upgrades the arguments.
 - **A call writing a later revision than the space reads is refused as `Outdated` too,** and the

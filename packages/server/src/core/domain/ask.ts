@@ -540,6 +540,15 @@ export const blocksProblem = (blocks: ReadonlyArray<Block>): string | undefined 
 };
 
 /**
+ * Whether a core sends an ask's `waitingUntil`, in every answer, frame and change: not yet. A
+ * deployment may move its cores onto a release ahead of its edge, and an edge serves a core's answer against its
+ * own contract, sealed, so one whose contract hasn't got the key answers its client with a 500
+ * (test/edge/live-edge.test.ts). This release's contract declares it, so every edge reads it once
+ * this release's is live; the release after sends it. The one place the core decides it.
+ */
+export const SENDS_WAITING_UNTIL = false;
+
+/**
  * Whether an agent waits on an ask, and until when, when nothing will say it stops (`waitingUntil`):
  * none while its wait socket is open, whose close says so.
  */
@@ -564,7 +573,11 @@ export const toAsk = (
 	const blocked = record.blocking === null ? opened : { ...opened, blocking: record.blocking };
 
 	const waited = { ...blocked, waiting: presence.waiting };
-	const until = presence.until === undefined ? waited : { ...waited, waitingUntil: presence.until };
+
+	const until =
+		presence.until === undefined || !SENDS_WAITING_UNTIL
+			? waited
+			: { ...waited, waitingUntil: presence.until };
 
 	const dated = {
 		...until,
