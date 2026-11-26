@@ -641,13 +641,14 @@ describe("presence", () => {
 				expect(yield* eventually(() => Effect.map(waitingOn(space, ask.id), (on) => !on))).toBe(
 					true,
 				);
-				// The snapshot, the wait's opening, and its close.
-				const frames = yield* Effect.promise(() => inbox.until(3));
-				expect(frames[1]).toMatchObject({
+				// The snapshot, which code serves it, the wait's opening, and its close.
+				const frames = yield* Effect.promise(() => inbox.until(4));
+				expect(frames[1]).toMatchObject({ type: "version" });
+				expect(frames[2]).toMatchObject({
 					type: "ask.updated",
 					ask: { id: ask.id, waiting: true },
 				});
-				expect(frames[2]).toMatchObject({
+				expect(frames[3]).toMatchObject({
 					type: "ask.updated",
 					ask: { id: ask.id, waiting: false },
 				});
@@ -807,9 +808,14 @@ describe("presence", () => {
 				const followed = yield* space.open({ actor: OWNER, kind: "review", input: copy });
 
 				// As code before this kept them: no `left_at`, a task's following of one stored ahead, and no
-				// backfill owed.
+				// backfill owed. Its newest migration was 0025, so neither 0026 nor 0027 is on record: the
+				// migrator runs only those above the newest it has run.
 				yield* Effect.promise(() =>
 					runInDurableObject(stub, (_object, state) => {
+						state.storage.sql.exec("DROP TABLE session_projects");
+						state.storage.sql.exec(
+							"DELETE FROM effect_sql_migrations WHERE name = 'session_projects'",
+						);
 						state.storage.sql.exec("ALTER TABLE asks DROP COLUMN left_at");
 						state.storage.sql.exec(
 							"UPDATE asks SET followed_until = ? WHERE id = ?",
