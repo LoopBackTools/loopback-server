@@ -543,6 +543,10 @@ The three packages share one version.
   with their own workspace's people. `tokensPeople(setting)` lists each person `LOOPBACK_TOKENS`
   names, once, as `{ id, name: id }`, and `NO_PEOPLE` no one. Every deployment's `createEdge` now
   passes `people`.
+- Share a thread with people in the workspace, not only groups. `Asks_setAudience` at the edge
+  refuses a person the deployment's `people` port doesn't list for the caller's workspace with 422
+  `audience.unknown_person`, "This workspace has no person {ids}.", before a core is reached, and
+  asks the port only when someone is named.
 - The core's RPC gains `Groups_list`, `Groups_create`, `Groups_rename`, `Groups_remove` and
   `Groups_setMembers`. The workspace's store serves `listGroups`, `createGroup`, `renameGroup`,
   `removeGroup`, `setMembers` and `unknownGroups`; a retry runs a list, a rename and a members set

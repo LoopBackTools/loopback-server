@@ -1,4 +1,4 @@
-import { problem, UPLOAD_NOT_FOUND } from "@loopbacktools/contract";
+import { peopleOf, problem, UPLOAD_NOT_FOUND } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import type { Context } from "hono";
 import type { CoreRpc } from "../rpc.ts";
@@ -45,6 +45,27 @@ const asPerson = async <R>(call: EdgeCall, refused: string, serve: (core: CoreRp
 	accessOf(call).as === "person"
 		? serve(await coreOf(call))
 		: { status: 403 as const, body: problem("reply.not_a_person", refused) };
+
+/**
+ * Which of `named` the workspace the call's access opens doesn't list, each once, in the order they were named.
+ * It asks the deployment's `people` port only when someone is named.
+ */
+const unlisted = async (call: EdgeCall, named: ReadonlyArray<string>) => {
+	if (named.length === 0) {
+		return [];
+	}
+
+	const listed = await run(
+		edgeRuntime,
+		call.signal,
+		call.requestId,
+		call.people.list(accessOf(call)),
+	);
+
+	const ids = new Set(listed.map((person) => person.id));
+
+	return [...new Set(named)].filter((id) => !ids.has(id));
+};
 
 /**
  * An agent call over HTTP. It reaches the workspace's core only if it needs it, waits for the person
@@ -138,8 +159,25 @@ export const HANDLERS = {
 	Asks_unarchive: (call, input) =>
 		asPerson(call, ANSWERING, (core) => core.Asks_unarchive(call.caller, input)),
 	// Only the person shares an ask, and so changes who sees it: an agent's credential is refused.
-	Asks_setAudience: (call, input) =>
-		asPerson(call, AUDIENCE_SETTING, (core) => core.Asks_setAudience(call.caller, input)),
+	// The people it names must be the workspace's, as its `people` port lists them: the core can't
+	// know who is a member, so a person it doesn't list is refused here, before the core hears of it.
+	Asks_setAudience: async (call, input) => {
+		if (accessOf(call).as !== "person") {
+			return asPerson(call, AUDIENCE_SETTING, (core) => core.Asks_setAudience(call.caller, input));
+		}
+
+		const unknown = await unlisted(call, peopleOf(input));
+
+		return unknown.length === 0
+			? asPerson(call, AUDIENCE_SETTING, (core) => core.Asks_setAudience(call.caller, input))
+			: {
+					status: 422 as const,
+					body: problem(
+						"audience.unknown_person",
+						`This workspace has no person ${unknown.join(", ")}.`,
+					),
+				};
+	},
 	Files_read: async (call, input) => (await coreOf(call)).Files_read(call.caller, input),
 	Groups_list: async (call, input) => (await coreOf(call)).Groups_list(call.caller, input),
 	// Only the person changes who is in a group, and so who sees what: an agent's credential is
