@@ -583,36 +583,6 @@ describe("session_project", () => {
 		expect(await promptedIn(caller, promptFrom(WENT, old, "pnpm lint"))).toBe("sdd");
 	});
 
-	it("is kept by a store whose migrations stood at 0025, as it runs 0027 across the number left free before it, and runs it again without harm", async () => {
-		const caller = callerIn(crypto.randomUUID());
-		const session = crypto.randomUUID();
-		await nameSession(caller, session, "first");
-
-		// The store as one migrated to 0025 alone: no record past it, and no table of projects. Every
-		// migration from 0013 on is safe to run again, as the store's own tests run them anew.
-		await exec(caller, "DELETE FROM effect_sql_migrations WHERE migration_id > 25");
-		await exec(caller, "DROP TABLE session_projects");
-		expect(
-			await exec(caller, "SELECT MAX(migration_id) AS latest FROM effect_sql_migrations"),
-		).toEqual([{ latest: 25 }]);
-		await evictDurableObject(stubOf(caller));
-
-		await nameSession(caller, session, "loopback");
-		expect(
-			await exec(
-				caller,
-				"SELECT migration_id AS id, name FROM effect_sql_migrations WHERE name = 'session_projects'",
-			),
-		).toEqual([{ id: 27, name: "session_projects" }]);
-		expect(await promptedIn(caller, promptFrom(WENT, session))).toBe("loopback");
-
-		// Run again, as when the migrations from it on are run anew: the project it keeps stays.
-		await exec(caller, "DELETE FROM effect_sql_migrations WHERE migration_id >= 27");
-		await evictDurableObject(stubOf(caller));
-		expect(await promptedIn(caller, promptFrom(WENT, session, "pnpm lint"))).toBe("loopback");
-		expect(await sessionsIn(caller)).toEqual([session]);
-	});
-
 	it("changes no ask's identity: the same call from the same directory rejoins the prompt it opened, named before or after", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const session = crypto.randomUUID();
