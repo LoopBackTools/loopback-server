@@ -17,7 +17,7 @@ export type { CoreBindings } from "./env.ts";
  */
 export { isPictureId, pictureKey, picturesOf } from "./pictures.ts";
 
-export { type PictureHolder, WORKSPACE_PICTURE } from "../rpc.ts";
+export type { PictureHolder } from "../rpc.ts";
 
 export { Space } from "./space/object.ts";
 

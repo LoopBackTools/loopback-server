@@ -1,7 +1,6 @@
-import { Effect, Option } from "effect";
+import { Effect, Option, Predicate } from "effect";
 import { Files, filesOf } from "./files.ts";
 import { refusal } from "./inbox.ts";
-import { WORKSPACE_PICTURE } from "../rpc.ts";
 import type { FileAnswer, PictureHolder } from "../rpc.ts";
 import { Spaces } from "./spaces.ts";
 import type { StoreAccess } from "./spaces.ts";
@@ -27,9 +26,28 @@ export const picturesOf = (ref: string) => `${filesOf(ref)}pictures/`;
 /** Where one picture lives. */
 export const pictureKey = (ref: string, id: string) => `${picturesOf(ref)}${id}.webp`;
 
+/**
+ * Throws a holder a host sent that isn't one, the workspace or a person named by an id of some text,
+ * as the host's bug, a `TypeError`, before anything of anyone's is read, stored or removed for it.
+ * It is read, not trusted, as RPC hands over whatever the host sent: a holder of another shape would
+ * otherwise name pictures it never meant, the workspace's among them.
+ */
+export const checkHolder = (holder: PictureHolder): void => {
+	const sent: unknown = holder;
+
+	const isOne =
+		Predicate.isObject(sent) &&
+		(sent["kind"] === "workspace" ||
+			(sent["kind"] === "person" && Predicate.isString(sent["person"]) && sent["person"] !== ""));
+
+	if (!isOne) {
+		throw new TypeError("A picture's holder is the workspace or a person named by their id.");
+	}
+};
+
 /** The ref of the store a holder's pictures are kept with: the workspace's, or the person's in it. */
 const refOf = (spaces: StoreAccess, space: string, holder: PictureHolder) =>
-	holder === WORKSPACE_PICTURE ? spaces.refOf(space) : spaces.refOf(space, holder);
+	holder.kind === "workspace" ? spaces.refOf(space) : spaces.refOf(space, holder.person);
 
 /** A picture's bytes, if the holder whose store's ref this is has it. */
 export const read = Effect.fn("Pictures.read")(function* (ref: string, id: string) {

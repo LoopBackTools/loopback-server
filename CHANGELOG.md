@@ -1547,12 +1547,14 @@ The three packages share one version.
   later.
 - The core keeps a picture for the workspace and for each person in it, in its own `FILES`, with the
   files of the store that holds it: `spaces/<ref>/pictures/<id>.webp` (`pictureKey`, `picturesOf`),
-  the holder being `WORKSPACE_PICTURE` or a person's id (`PictureHolder`), and the id 22 base64url
+  the holder being `{ kind: "workspace" }` or `{ kind: "person", person }` (`PictureHolder`), so no
+  person's id, `"workspace"` included, names the workspace's picture, and the id 22 base64url
   characters the platform picks (`isPictureId`). `CoreRpc` gains two host calls, both repeatable:
   `readPicture(space, holder, id)` streams one as WebP, and answers 404 for an id not shaped like
   one, one the holder hasn't, and another holder's, so a picture's address is its key; and
   `removePicture(space, holder)` deletes the holder's pictures and nothing else. Neither makes a store
-  or registers anyone. `CoreBindings` gains an optional `IMAGES`, an Images binding.
+  or registers anyone. A holder of neither kind is the host's bug, thrown as a `TypeError`.
+  `CoreBindings` gains an optional `IMAGES`, an Images binding.
 - `removePerson` erases the files kept under a person's ref whether or not the workspace's registry
   holds them, so a picture kept for someone who never opened Loopback goes with them. Still no store
   is made for them.

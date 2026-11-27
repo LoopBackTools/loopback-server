@@ -198,13 +198,14 @@ export interface FileAnswer {
 }
 
 /**
- * Whose picture: the workspace's, as `WORKSPACE_PICTURE`, or a person's in it, by their id. Each is
- * kept with the files of the store that holds it, so it goes when the workspace or the person does.
+ * Whose picture: the workspace's own, or a person's in it, by their id. Each is kept with the files
+ * of the store that holds it, so it goes when the workspace or the person does. The kind says which,
+ * so a person's id, whatever its text, never names the workspace's. Over RPC a holder is whatever
+ * the host sent, so the core reads it: one of neither kind is the host's bug, a `TypeError`.
  */
-export type PictureHolder = string;
-
-/** The holder of the workspace's own picture (`PictureHolder`). */
-export const WORKSPACE_PICTURE = "workspace";
+export type PictureHolder =
+	| { readonly kind: "workspace" }
+	| { readonly kind: "person"; readonly person: string };
 
 /**
  * The inbox's operations, named after the contract's operation ids, each taking the caller and the
@@ -909,16 +910,18 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 * A holder's picture, by its id, streamed as WebP: what a host serves at the picture's address,
 	 * which anyone can type, so it is read from under the holder's own store's files alone. An id not
 	 * shaped like one the platform picks (22 base64url characters), one the holder has no picture at,
-	 * and one of another holder's, of this workspace or another, are alike answered 404. It makes no
-	 * store and registers no one, and needs no Images binding.
+	 * and one of another holder's, of this workspace or another, are alike answered 404. A holder of
+	 * neither kind is the host's bug, thrown as a `TypeError`. It makes no store and registers no one,
+	 * and needs no Images binding.
 	 */
 	readPicture(space: string, holder: PictureHolder, id: string): Promise<FileAnswer | Refusal<404>>;
 	/**
 	 * Deletes every picture the holder has, for a host whose workspace or person took theirs away:
-	 * their other files stay. A holder with none is left as it is, so it is safe to call again. It
-	 * makes no store and registers no one, and needs no Images binding. No call of it is needed when
-	 * a holder goes: a person's removal takes their pictures with the rest of their files, and the
-	 * workspace's erasure takes its own and those of everyone whose store it erases.
+	 * their other files stay. A holder with none is left as it is, so it is safe to call again. A
+	 * holder of neither kind is the host's bug, thrown as a `TypeError`. It makes no store and
+	 * registers no one, and needs no Images binding. No call of it is needed when a holder goes: a
+	 * person's removal takes their pictures with the rest of their files, and the workspace's erasure
+	 * takes its own and those of everyone whose store it erases.
 	 */
 	removePicture(space: string, holder: PictureHolder): Promise<void>;
 }

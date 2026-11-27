@@ -3,7 +3,7 @@ import { env, exports } from "cloudflare:workers";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { fileKey, Files } from "../../src/core/files.ts";
-import { isPictureId, pictureKey, picturesOf, WORKSPACE_PICTURE } from "../../src/core/index.ts";
+import { isPictureId, pictureKey, picturesOf } from "../../src/core/index.ts";
 import { keep, put } from "../../src/core/pictures.ts";
 import { personName, personRef } from "../../src/core/space/rpc.ts";
 import { rpcOf } from "../../src/edge/index.ts";
@@ -28,7 +28,17 @@ const refOf = (space: string, person?: string) =>
 
 /** The ref a holder's pictures are kept under: the workspace's, or the person's. */
 const holderRef = (space: string, holder: PictureHolder) =>
-	holder === WORKSPACE_PICTURE ? refOf(space) : refOf(space, holder);
+	holder.kind === "workspace" ? refOf(space) : refOf(space, holder.person);
+
+/** The workspace's own picture's holder. */
+const WORKSPACE: PictureHolder = { kind: "workspace" };
+
+/** A person's picture's holder, by their id. */
+const personHolder = (person: string): PictureHolder => ({ kind: "person", person });
+
+const ADA = personHolder("ada");
+const BO = personHolder("bo");
+const DEE = personHolder("dee");
 
 /** A picture's id as the platform picks one: 128 random bits in base64url, unpadded. */
 const newId = () =>
@@ -107,7 +117,6 @@ describe("where a picture lives", () => {
 		const ref = refOf("anywhere", "ada");
 		const id = newId();
 
-		expect(WORKSPACE_PICTURE).toBe("workspace");
 		expect(picturesOf(ref)).toBe(`spaces/${ref}/pictures/`);
 		expect(pictureKey(ref, id)).toBe(`spaces/${ref}/pictures/${id}.webp`);
 	});
@@ -138,9 +147,9 @@ describe("a holder's picture, read by the host", () => {
 	it("streams the workspace's picture from under the workspace's ref, as WebP", async () => {
 		const space = crypto.randomUUID();
 		const id = newId();
-		await placed(space, WORKSPACE_PICTURE, id, [7, 8, 9]);
+		await placed(space, WORKSPACE, id, [7, 8, 9]);
 
-		expect(await readOf(await core().readPicture(space, WORKSPACE_PICTURE, id))).toEqual({
+		expect(await readOf(await core().readPicture(space, WORKSPACE, id))).toEqual({
 			status: 200,
 			contentType: "image/webp",
 			body: [7, 8, 9],
@@ -150,10 +159,10 @@ describe("a holder's picture, read by the host", () => {
 	it("streams a person's picture from under their own store's ref, making no store and registering no one", async () => {
 		const space = crypto.randomUUID();
 		const id = newId();
-		await placed(space, "ada", id, [4, 5, 6]);
+		await placed(space, ADA, id, [4, 5, 6]);
 		const before = await stores();
 
-		expect(await readOf(await core().readPicture(space, "ada", id))).toEqual({
+		expect(await readOf(await core().readPicture(space, ADA, id))).toEqual({
 			status: 200,
 			contentType: "image/webp",
 			body: [4, 5, 6],
@@ -164,11 +173,11 @@ describe("a holder's picture, read by the host", () => {
 
 	it("answers 404 for an id its holder has no picture at", async () => {
 		const space = crypto.randomUUID();
-		await placed(space, WORKSPACE_PICTURE, newId());
-		await placed(space, "ada", newId());
+		await placed(space, WORKSPACE, newId());
+		await placed(space, ADA, newId());
 
-		expect(await core().readPicture(space, WORKSPACE_PICTURE, newId())).toEqual(NO_PICTURE);
-		expect(await core().readPicture(space, "ada", newId())).toEqual(NO_PICTURE);
+		expect(await core().readPicture(space, WORKSPACE, newId())).toEqual(NO_PICTURE);
+		expect(await core().readPicture(space, ADA, newId())).toEqual(NO_PICTURE);
 	});
 
 	it("answers 404 for an id not shaped like one, even with a file at the key it would name", async () => {
@@ -176,9 +185,9 @@ describe("a holder's picture, read by the host", () => {
 
 		for (const id of ["../x", "A".repeat(21), "A".repeat(23), `${"A".repeat(21)}.`, ""]) {
 			// oxlint-disable-next-line no-await-in-loop -- each file is put once the one before it is, as files put together under one prefix race on the folders they share
-			await placed(space, WORKSPACE_PICTURE, id);
+			await placed(space, WORKSPACE, id);
 			// oxlint-disable-next-line no-await-in-loop -- read once its file is there
-			expect(await core().readPicture(space, WORKSPACE_PICTURE, id), JSON.stringify(id)).toEqual(
+			expect(await core().readPicture(space, WORKSPACE, id), JSON.stringify(id)).toEqual(
 				NO_PICTURE,
 			);
 		}
@@ -188,20 +197,46 @@ describe("a holder's picture, read by the host", () => {
 		const space = crypto.randomUUID();
 		const adas = newId();
 		const workspaces = newId();
-		await placed(space, "ada", adas, [1]);
-		await placed(space, WORKSPACE_PICTURE, workspaces, [2]);
+		await placed(space, ADA, adas, [1]);
+		await placed(space, WORKSPACE, workspaces, [2]);
 
-		expect(await core().readPicture(space, WORKSPACE_PICTURE, adas)).toEqual(NO_PICTURE);
-		expect(await core().readPicture(space, "bo", adas)).toEqual(NO_PICTURE);
-		expect(await core().readPicture(space, "ada", workspaces)).toEqual(NO_PICTURE);
+		expect(await core().readPicture(space, WORKSPACE, adas)).toEqual(NO_PICTURE);
+		expect(await core().readPicture(space, BO, adas)).toEqual(NO_PICTURE);
+		expect(await core().readPicture(space, ADA, workspaces)).toEqual(NO_PICTURE);
 		// Each is there, read as its own holder's.
-		expect(await readOf(await core().readPicture(space, "ada", adas))).toMatchObject({
+		expect(await readOf(await core().readPicture(space, ADA, adas))).toMatchObject({
 			status: 200,
 			body: [1],
 		});
-		expect(
-			await readOf(await core().readPicture(space, WORKSPACE_PICTURE, workspaces)),
-		).toMatchObject({ status: 200, body: [2] });
+		expect(await readOf(await core().readPicture(space, WORKSPACE, workspaces))).toMatchObject({
+			status: 200,
+			body: [2],
+		});
+	});
+
+	it('reads a person whose id is "workspace" as that person, never as the workspace', async () => {
+		const space = crypto.randomUUID();
+		const named = personHolder("workspace");
+		const theirs = newId();
+		const workspaces = newId();
+		await placed(space, named, theirs, [1]);
+		await placed(space, WORKSPACE, workspaces, [2]);
+
+		expect(await core().readPicture(space, WORKSPACE, theirs)).toEqual(NO_PICTURE);
+		expect(await core().readPicture(space, named, workspaces)).toEqual(NO_PICTURE);
+		expect(await readOf(await core().readPicture(space, named, theirs))).toMatchObject({
+			status: 200,
+			body: [1],
+		});
+		expect(await readOf(await core().readPicture(space, WORKSPACE, workspaces))).toMatchObject({
+			status: 200,
+			body: [2],
+		});
+
+		await core().removePicture(space, named);
+
+		expect(await picturesIn(space, named)).toEqual([]);
+		expect(await picturesIn(space, WORKSPACE)).toEqual([pictureKey(refOf(space), workspaces)]);
 	});
 
 	it("answers 404 for another workspace's picture, its own or a person's of the same name", async () => {
@@ -209,19 +244,19 @@ describe("a holder's picture, read by the host", () => {
 		const other = crypto.randomUUID();
 		const theirs = newId();
 		const adas = newId();
-		await placed(other, WORKSPACE_PICTURE, theirs);
-		await placed(other, "ada", adas);
+		await placed(other, WORKSPACE, theirs);
+		await placed(other, ADA, adas);
 
-		expect(await core().readPicture(space, WORKSPACE_PICTURE, theirs)).toEqual(NO_PICTURE);
-		expect(await core().readPicture(space, "ada", adas)).toEqual(NO_PICTURE);
+		expect(await core().readPicture(space, WORKSPACE, theirs)).toEqual(NO_PICTURE);
+		expect(await core().readPicture(space, ADA, adas)).toEqual(NO_PICTURE);
 	});
 
 	it("serves a picture whose first R2 read failed", async () => {
 		const space = crypto.randomUUID();
 		const id = newId();
-		await placed(space, "ada", id, [3, 2, 1]);
+		await placed(space, ADA, id, [3, 2, 1]);
 
-		expect(await readOf(await flakyCore().readPicture(space, "ada", id))).toEqual({
+		expect(await readOf(await flakyCore().readPicture(space, ADA, id))).toEqual({
 			status: 200,
 			contentType: "image/webp",
 			body: [3, 2, 1],
@@ -232,14 +267,12 @@ describe("a holder's picture, read by the host", () => {
 		const space = crypto.randomUUID();
 		const workspaces = newId();
 		const adas = newId();
-		await placed(space, WORKSPACE_PICTURE, workspaces);
-		await placed(space, "ada", adas);
+		await placed(space, WORKSPACE, workspaces);
+		await placed(space, ADA, adas);
 		const before = await stores();
 
-		expect((await unboundCore().readPicture(space, WORKSPACE_PICTURE, workspaces)).status).toBe(
-			200,
-		);
-		expect(await failureOf(unboundCore().readPicture(space, "ada", adas))).toMatchObject({
+		expect((await unboundCore().readPicture(space, WORKSPACE, workspaces)).status).toBe(200);
+		expect(await failureOf(unboundCore().readPicture(space, ADA, adas))).toMatchObject({
 			name: new StoreUnreachable().name,
 			remote: true,
 		});
@@ -251,40 +284,40 @@ describe("removing a holder's picture", () => {
 	it("deletes every picture of the person's, and leaves their other files, the workspace's pictures and everyone else's", async () => {
 		const space = crypto.randomUUID();
 		// Two of hers, as a store whose deleting of the one before failed would leave.
-		await placed(space, "ada", newId());
-		await placed(space, "ada", newId());
+		await placed(space, ADA, newId());
+		await placed(space, ADA, newId());
 		const upload = fileKey(refOf(space, "ada"), "an-upload");
 		await env.FILES.put(upload, new Uint8Array([1]));
-		const workspaces = await placed(space, WORKSPACE_PICTURE, newId());
-		const bos = await placed(space, "bo", newId());
-		expect(await picturesIn(space, "ada")).toHaveLength(2);
+		const workspaces = await placed(space, WORKSPACE, newId());
+		const bos = await placed(space, BO, newId());
+		expect(await picturesIn(space, ADA)).toHaveLength(2);
 
-		await expect(core().removePicture(space, "ada")).resolves.toBeUndefined();
+		await expect(core().removePicture(space, ADA)).resolves.toBeUndefined();
 
-		expect(await picturesIn(space, "ada")).toEqual([]);
+		expect(await picturesIn(space, ADA)).toEqual([]);
 		expect(await keysUnder(upload)).toEqual([upload]);
-		expect(await picturesIn(space, WORKSPACE_PICTURE)).toEqual([workspaces]);
-		expect(await picturesIn(space, "bo")).toEqual([bos]);
+		expect(await picturesIn(space, WORKSPACE)).toEqual([workspaces]);
+		expect(await picturesIn(space, BO)).toEqual([bos]);
 	});
 
 	it("deletes the workspace's pictures and no person's", async () => {
 		const space = crypto.randomUUID();
-		await placed(space, WORKSPACE_PICTURE, newId());
-		const adas = await placed(space, "ada", newId());
+		await placed(space, WORKSPACE, newId());
+		const adas = await placed(space, ADA, newId());
 
-		await core().removePicture(space, WORKSPACE_PICTURE);
+		await core().removePicture(space, WORKSPACE);
 
-		expect(await picturesIn(space, WORKSPACE_PICTURE)).toEqual([]);
-		expect(await picturesIn(space, "ada")).toEqual([adas]);
+		expect(await picturesIn(space, WORKSPACE)).toEqual([]);
+		expect(await picturesIn(space, ADA)).toEqual([adas]);
 	});
 
 	it("does nothing for a holder with no picture, however often, making no store and registering no one", async () => {
 		const space = crypto.randomUUID();
 		const before = await stores();
 
-		await core().removePicture(space, "ada");
-		await core().removePicture(space, "ada");
-		await core().removePicture(space, WORKSPACE_PICTURE);
+		await core().removePicture(space, ADA);
+		await core().removePicture(space, ADA);
+		await core().removePicture(space, WORKSPACE);
 
 		expect(await stores()).toBe(before);
 		expect(await registered(space)).toEqual([]);
@@ -292,11 +325,63 @@ describe("removing a holder's picture", () => {
 
 	it("deletes a picture whose first R2 delete failed", async () => {
 		const space = crypto.randomUUID();
-		await placed(space, "ada", newId());
+		await placed(space, ADA, newId());
 
-		await flakyCore().removePicture(space, "ada");
+		await flakyCore().removePicture(space, ADA);
 
-		expect(await picturesIn(space, "ada")).toEqual([]);
+		expect(await picturesIn(space, ADA)).toEqual([]);
+	});
+});
+
+/**
+ * A holder the core must refuse, typed as a host never could send it.
+ *
+ * SAFETY: what is handed in is what the core must refuse, which a holder typed as the host's is
+ * never is.
+ */
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion, typescript/no-unnecessary-type-parameters -- the test hands the core what its type refuses, to see it refused: typed as what the core takes, it would be nothing to refuse; and conflict: no-unknown-parameters refuses unknown for what the test hands the core, which is of any kind, as a refusal's test needs, and no declared type takes every one
+const unchecked = <A>(holder: A) => holder as never;
+
+/** Holders no host should send: the old text form among them, which once named the workspace. */
+const NOT_HOLDERS = [
+	"workspace",
+	"ada",
+	null,
+	{},
+	{ kind: "team" },
+	{ kind: "person" },
+	{ kind: "person", person: "" },
+	{ kind: "person", person: 7 },
+];
+
+/** What the core throws for a holder that isn't one, as it arrives across RPC. */
+const NOT_A_HOLDER = {
+	name: "TypeError",
+	message: "A picture's holder is the workspace or a person named by their id.",
+};
+
+describe("a holder that isn't one", () => {
+	it("is thrown as the host's bug by a read and a removal, which read and remove nothing", async () => {
+		const space = crypto.randomUUID();
+		const id = newId();
+		const workspaces = await placed(space, WORKSPACE, id);
+		const adas = await placed(space, ADA, id);
+
+		const failures = await Promise.all(
+			NOT_HOLDERS.flatMap((holder) => [
+				failureOf(core().readPicture(space, unchecked(holder), id)),
+				failureOf(core().removePicture(space, unchecked(holder))),
+			]),
+		);
+
+		expect(failures).toHaveLength(NOT_HOLDERS.length * 2);
+
+		for (const failure of failures) {
+			expect(failure).toMatchObject(NOT_A_HOLDER);
+		}
+
+		expect(await picturesIn(space, WORKSPACE)).toEqual([workspaces]);
+		expect(await picturesIn(space, ADA)).toEqual([adas]);
 	});
 });
 
@@ -304,28 +389,28 @@ describe("a picture, when its holder goes", () => {
 	it("goes with a person who opened Loopback, when they're removed", async () => {
 		const space = crypto.randomUUID();
 		await opened(space, "ada");
-		await placed(space, "ada", newId());
-		const workspaces = await placed(space, WORKSPACE_PICTURE, newId());
+		await placed(space, ADA, newId());
+		const workspaces = await placed(space, WORKSPACE, newId());
 		expect(await registered(space)).toEqual(["ada"]);
 
 		await core().removePerson(space, "ada");
 
-		expect(await picturesIn(space, "ada")).toEqual([]);
-		expect(await picturesIn(space, WORKSPACE_PICTURE)).toEqual([workspaces]);
+		expect(await picturesIn(space, ADA)).toEqual([]);
+		expect(await picturesIn(space, WORKSPACE)).toEqual([workspaces]);
 	});
 
 	it("goes with a person who never opened Loopback, when they're removed, and no store is made for them", async () => {
 		const space = crypto.randomUUID();
 		await opened(space, "bo");
-		await placed(space, "dee", newId());
-		const bos = await placed(space, "bo", newId());
+		await placed(space, DEE, newId());
+		const bos = await placed(space, BO, newId());
 		expect(await registered(space)).toEqual(["bo"]);
 		const before = await stores();
 
 		await core().removePerson(space, "dee");
 
-		expect(await picturesIn(space, "dee")).toEqual([]);
-		expect(await picturesIn(space, "bo")).toEqual([bos]);
+		expect(await picturesIn(space, DEE)).toEqual([]);
+		expect(await picturesIn(space, BO)).toEqual([bos]);
 		expect(await stores()).toBe(before);
 		expect(await registered(space)).toEqual(["bo"]);
 	});
@@ -335,19 +420,19 @@ describe("a picture, when its holder goes", () => {
 		const other = crypto.randomUUID();
 		await opened(space, "ada");
 		await opened(space, "bo");
-		await placed(space, WORKSPACE_PICTURE, newId());
-		await placed(space, "ada", newId());
-		await placed(space, "bo", newId());
-		const theirs = await placed(other, WORKSPACE_PICTURE, newId());
-		const otherAdas = await placed(other, "ada", newId());
+		await placed(space, WORKSPACE, newId());
+		await placed(space, ADA, newId());
+		await placed(space, BO, newId());
+		const theirs = await placed(other, WORKSPACE, newId());
+		const otherAdas = await placed(other, ADA, newId());
 
 		await core().erase(space);
 
-		expect(await picturesIn(space, WORKSPACE_PICTURE)).toEqual([]);
-		expect(await picturesIn(space, "ada")).toEqual([]);
-		expect(await picturesIn(space, "bo")).toEqual([]);
-		expect(await picturesIn(other, WORKSPACE_PICTURE)).toEqual([theirs]);
-		expect(await picturesIn(other, "ada")).toEqual([otherAdas]);
+		expect(await picturesIn(space, WORKSPACE)).toEqual([]);
+		expect(await picturesIn(space, ADA)).toEqual([]);
+		expect(await picturesIn(space, BO)).toEqual([]);
+		expect(await picturesIn(other, WORKSPACE)).toEqual([theirs]);
+		expect(await picturesIn(other, ADA)).toEqual([otherAdas]);
 	});
 });
 
@@ -363,19 +448,19 @@ describe("storing and keeping a holder's picture", () => {
 		const second = newId();
 		const upload = fileKey(ref, "an-upload");
 		await env.FILES.put(upload, new Uint8Array([1]));
-		const workspaces = await placed(space, WORKSPACE_PICTURE, newId());
+		const workspaces = await placed(space, WORKSPACE, newId());
 
 		await run(put(ref, first, new Uint8Array([1, 2])));
 		await run(put(ref, second, new Uint8Array([3, 4, 5])));
 		const stored = await env.FILES.get(pictureKey(ref, second));
 		expect(stored?.httpMetadata?.contentType).toBe("image/webp");
 		expect(stored === null ? null : await read(stored.body)).toEqual([3, 4, 5]);
-		expect(await picturesIn(space, "ada")).toHaveLength(2);
+		expect(await picturesIn(space, ADA)).toHaveLength(2);
 
 		await run(keep(ref, second));
 
-		expect(await picturesIn(space, "ada")).toEqual([pictureKey(ref, second)]);
+		expect(await picturesIn(space, ADA)).toEqual([pictureKey(ref, second)]);
 		expect(await keysUnder(upload)).toEqual([upload]);
-		expect(await picturesIn(space, WORKSPACE_PICTURE)).toEqual([workspaces]);
+		expect(await picturesIn(space, WORKSPACE)).toEqual([workspaces]);
 	});
 });

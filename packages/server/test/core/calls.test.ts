@@ -5,7 +5,7 @@ import { Predicate } from "effect";
 import { describe, expect, it } from "vitest";
 import { pictureKey } from "../../src/core/pictures.ts";
 import { personName, personRef } from "../../src/core/space/rpc.ts";
-import { CORE_CALLS, REPEATABLE_CALLS, WORKSPACE_PICTURE } from "../../src/rpc.ts";
+import { CORE_CALLS, REPEATABLE_CALLS } from "../../src/rpc.ts";
 import type { Caller, CoreRpc, FileAnswer, PictureHolder } from "../../src/rpc.ts";
 import { issuedUpload, ok } from "./answered.ts";
 import { core } from "./binding.ts";
@@ -218,9 +218,9 @@ const pictured = async (space: string, holder: PictureHolder) => {
 	const id = "AAAAAAAAAAAAAAAAAAAAAA";
 
 	const ref =
-		holder === WORKSPACE_PICTURE
+		holder.kind === "workspace"
 			? exports.Space.idFromName(space).toString()
-			: personRef(exports.Person.idFromName(personName(space, holder)).toString());
+			: personRef(exports.Person.idFromName(personName(space, holder.person)).toString());
 
 	await env.FILES.put(pictureKey(ref, id), new Uint8Array([1, 2, 3]), {
 		httpMetadata: { contentType: "image/webp" },
@@ -553,10 +553,10 @@ const CASES: Cases = {
 		{
 			of: "of the workspace's picture",
 			given: async (space) => {
-				const id = await pictured(space, WORKSPACE_PICTURE);
+				const id = await pictured(space, { kind: "workspace" });
 
 				return async () => {
-					const file = await core().readPicture(space, WORKSPACE_PICTURE, id);
+					const file = await core().readPicture(space, { kind: "workspace" }, id);
 
 					return file.status === 200 ? { ...file, body: await read(file.body) } : file;
 				};
@@ -567,9 +567,9 @@ const CASES: Cases = {
 		{
 			of: "of a person's picture",
 			given: async (space) => {
-				await pictured(space, "ada");
+				await pictured(space, { kind: "person", person: "ada" });
 
-				return () => core().removePicture(space, "ada");
+				return () => core().removePicture(space, { kind: "person", person: "ada" });
 			},
 		},
 	],
