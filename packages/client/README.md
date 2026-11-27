@@ -139,31 +139,40 @@ workspace's merged: `list()` the closed asks, as the snapshot's `recent` carries
 `list({ open: true })` the open ones. Every ask carries the person's own marks; the closed list
 leaves out archived asks, and a search finds them among the person's own asks.
 
-`groups()` lists the workspace's groups, by name, each with the people in it, and `people()`
-everyone a group can hold, as the deployment knows them. The workspace's owners and admins, with
-the person's own token, make a group with `createGroup(name)`, rename it with `renameGroup(id,
-name)`, set who is in it with `setMembers(id, members)` and remove it with `removeGroup(id)`;
-anyone else is refused with 403, `groups.not_allowed` for a member and `reply.not_a_person` for an
-agent's token. A workspace holds at most a thousand groups: one more `createGroup` is refused with
-422 `groups.workspace_full`. A person is in at most a hundred groups: a `setMembers` that would put
-anyone in more is refused with 422 `groups.too_many`, naming them, and changes nothing. A change to
-someone's groups closes their workspace feed, which reconnects and starts afresh.
+`groups()` lists the workspace's groups, by name, each with the people in it, and `people()` the
+workspace's people, each once, as the deployment knows them, with an email where it gives one: whom
+a group can hold and an ask can be shared with, as an inbox's group picker and Share menu list them.
+The workspace's owners and admins, with the person's own token, make a group with
+`createGroup(name)`, rename it with `renameGroup(id, name)`, set who is in it with `setMembers(id,
+members)` and remove it with `removeGroup(id)`; anyone else is refused with 403,
+`groups.not_allowed` for a member and `reply.not_a_person` for an agent's token. A workspace holds
+at most a thousand groups: one more `createGroup` is refused with 422 `groups.workspace_full`. A
+person is in at most a hundred groups: a `setMembers` that would put anyone in more is refused with
+422 `groups.too_many`, naming them, and changes nothing. A change to someone's groups closes their
+workspace feed, which reconnects and starts afresh.
 
-`setAudience(ask, { workspace, groups, canDecide })` shares one of the person's own asks, named as
-every call names one: with the whole workspace, some of its groups, or no one, and whether those it
-reaches may give a final answer as well as ask back. It replaces the audience the ask had, keeping
-each group once. The people it reaches find it in their inbox; those it no longer reaches lose it.
-Another person's ask is refused with 404, a group the workspace doesn't have with 422
-`audience.unknown_group`, and `canDecide` on an ask a hook opened, a permission prompt or a plan's
-review, with 422 `audience.hook_undecidable`: those may be shared only to be seen, never asked back
-on or decided by anyone but the person. Every ask the client reads carries `ask.permissions`, what
-the person reading it may do with it, as the server decides it: `see`, `askBack`, `decide` (a final
-answer), `dismiss` and `share`. Offer each move by it; an ask whose kind this page can't read
-carries it when the server said, and offers nothing it doesn't. `permissionsOf(ask, me)` is the rule
-the server stamps it by. Its `ask` is a `Shareable`, not a wire `Ask`: beside the owner and the
-audience it takes `hook`, whether a hook opened the ask, which only the server knows, as a wire
-`Ask` has no `hook` and a permission prompt too large to carry its tool call has no `permission`.
-So offer moves by `ask.permissions`, and don't call `permissionsOf` on an ask the server sent.
+`setAudience(ask, { workspace, groups, people, canDecide })` shares one of the person's own asks,
+named as every call names one: with the whole workspace, some of its groups, some of its people, or
+no one, and whether those it reaches may give a final answer as well as ask back. `people` is
+optional: the ids of at most a hundred people (`LIMITS.audiencePeople`), each 1 to 256 characters,
+left out when it names no one, and never the person themselves, whom the server leaves out. It
+replaces the audience the ask had, keeping each group and each person once. The people it reaches
+find it in their inbox; those it no longer reaches lose it. Another person's ask is refused with
+404, a group the workspace doesn't have with 422 `audience.unknown_group`, someone the workspace
+doesn't list, or whose removal from it has begun, with 422 `audience.unknown_person`, more than a
+hundred people, or an id that is empty or longer than 256 characters, with 400 `request.invalid`, as
+the contract allows none of them (a core called directly answers too many people with 422
+`audience.too_many_people`), and `canDecide` on an ask a hook opened, a permission prompt or a
+plan's review, with 422 `audience.hook_undecidable`: those may be shared only to be seen, never
+asked back on or decided by anyone but the person. Every ask the client reads carries
+`ask.permissions`, what the person reading it may do with it, as the server decides it: `see`,
+`askBack`, `decide` (a final answer), `dismiss` and `share`. Offer each move by it; an ask whose
+kind this page can't read carries it when the server said, and offers nothing it doesn't.
+`permissionsOf(ask, me)` is the rule the server stamps it by. Its `ask` is a `Shareable`, not a wire
+`Ask`: beside the owner and the audience it takes `hook`, whether a hook opened the ask, which only
+the server knows, as a wire `Ask` has no `hook` and a permission prompt too large to carry its tool
+call has no `permission`. So offer moves by `ask.permissions`, and don't call `permissionsOf` on an
+ask the server sent.
 
 `agentSignIn()` says how an agent signs in to the deployment's MCP endpoint, `"oauth"` or `"token"`
 (`AgentSignIn`), as the server tells it, for a page that explains connecting one.

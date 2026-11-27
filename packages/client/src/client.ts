@@ -369,13 +369,22 @@ export interface LoopbackApi {
 		id: string,
 		members: ReadonlyArray<string>,
 	) => Effect.Effect<Group, ApiError>;
-	/** Everyone a group can hold, each once, as the deployment knows them. */
+	/**
+	 * The workspace's people, each once, as the deployment knows them, with an email where it gives
+	 * one: whom a group can hold and an ask can be shared with, as an inbox's group picker and Share
+	 * menu list them.
+	 */
 	readonly people: Effect.Effect<PeopleList, ApiError>;
 	/**
-	 * Shares one of this person's own asks: who it is shared with beyond them, the whole workspace or
-	 * some of its groups, and whether they may give a final answer as well as ask back. Only the
-	 * person shares, with their own credential, and only their own asks: another's is refused with
-	 * 404, an agent's credential with 403, and a group the workspace doesn't have with 422.
+	 * Shares one of this person's own asks: who it is shared with beyond them, the whole workspace,
+	 * some of its groups or some of its people, and whether they may give a final answer as well as
+	 * ask back. `people` names at most a hundred, each 1 to 256 characters, is left out when it names
+	 * no one, and never names the person, whom the server leaves out. Only the person shares, with
+	 * their own credential, and only their own asks: another's is refused with 404, an agent's
+	 * credential with 403, a group the workspace doesn't have with 422 `audience.unknown_group`,
+	 * someone it doesn't list, or whose removal from it has begun, with 422
+	 * `audience.unknown_person`, and more than a hundred people, or an id empty or longer than 256
+	 * characters, with 400 `request.invalid`.
 	 */
 	readonly setAudience: (ref: AskRef, audience: Audience) => Effect.Effect<Ask, ApiError>;
 }
