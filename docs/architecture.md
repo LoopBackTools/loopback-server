@@ -116,7 +116,8 @@ people's asks can share one: outside its store an ask is named by its owner and 
   the mark with it. As with a workspace's erasure, every step is safe to run again and the mark and
   the registry stay until the end, so a run that stops anywhere is finished by the next. For someone
   the registry doesn't hold, put in a group before they ever opened Loopback, the workspace's
-  store's side runs all the same and no store or files are reached: none is made for them. Their
+  store's side runs all the same and no store is reached or made for them, but their files are
+  erased all the same, as their host may have kept a picture of theirs. Their
   replies on other people's asks stay, part of those asks. If the same id joins again, their store
   starts empty: once the removal is done, a call by that id is someone joining, whose store joins
   the registry with its first call, so from then on only the gate keeps a departed person out. A JWT
@@ -362,6 +363,52 @@ deploy, is taken as one an agent hears. Whatever reaches an agent of someone els
   erasure has begun, or the reader's removal. The owner's store is read with the workspace's store
   open to other calls, so both checks, and that the owner may still be reached, are made again in
   the transaction that writes the mark. Marks on a person's own asks stay in their store.
+
+## Pictures
+
+A workspace has a picture, and each person has one, which a host serves where it shows a letter
+tile or initials. The core stores, transforms and serves them, so a core that serves one workspace has
+them too, with no copies to make. A picture lives in the workspace's own bucket (`FILES`),
+under the space that holds it:
+
+- a workspace's, at `spaces/<workspace ref>/pictures/<id>.webp`;
+- a person's, at `spaces/<person ref>/pictures/<id>.webp`, in each workspace they are in.
+
+A ref is the space's own Durable Object id (`refOf`). The id is the platform's, 128 random bits in
+base64url, so a person's copies in their workspaces share one.
+
+The host calls three things on the core, each by the holder, which is
+`{ kind: "workspace" }` or `{ kind: "person", id }` (`PictureHolder`), so no person's id can be
+taken for the workspace:
+
+- `setPicture(space, holder, id, body, length)` reads the body, checks it and keeps the result as
+  the holder's one picture.
+- `readPicture(space, holder, id)` streams it back, from under that holder's files alone, so an
+  id typed into another holder's address is a 404.
+- `removePicture(space, holder)` deletes the holder's pictures.
+
+A holder has one picture. A store keeps the new one and then deletes the holder's older ones under
+`pictures/`, never a newer one that raced it, so a run that failed partway leaves a leftover the
+next store takes away. The check is the core's own: at most 10 MB, as many bytes as `length` says,
+a JPEG, PNG, WebP, GIF, HEIC or AVIF by what `IMAGES` reads from its bytes (never SVG, which it
+doesn't resize and which can carry script), and at most 12,000 px a side and 100 MP. Then `IMAGES`
+makes it a 256 px WebP, cropped to the face for a person and to what stands out for a workspace,
+and that is all that is kept. The refusals are 413 `picture.too_large`, 415 `picture.type`, 422
+`picture.unreadable`, 422 `picture.dimensions`, 501 `picture.unavailable` when the core declares no
+`IMAGES`, and 503 `picture.limit` when the account's month of transforms is spent (Images' error
+9422). The previous picture stays through every one. `setPicture` is not in `REPEATABLE_CALLS`: its
+body is spent by the first run.
+
+Each copy is transformed by the core that stores it, from the bytes it was handed, rather than
+copied from one workspace's bucket to another's. A copy is then the same work as an upload, with
+the same checks, and a core never trusts that another's bytes are a picture it made. `IMAGES` is
+stateless, so every core can share it.
+
+No new erase covers pictures, as they are files under the space that holds them, and the erases
+that exist take them. Removing a person erases their files, whether or not they have a store, and
+so their picture, which a host may have kept for someone who never opened Loopback ("Removing a
+person"). Erasing a workspace erases its own files and each person's. Reads and removals need no
+`IMAGES`.
 
 ## The ports
 

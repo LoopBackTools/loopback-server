@@ -18,7 +18,8 @@ import { TicketStore } from "./store.ts";
 /**
  * Begins removing the person from the workspace, whether or not the registry holds them, as an
  * admin can put someone in a group before they ever open Loopback; and answers whether it does,
- * which is whether they have a store and files to erase. It marks them first
+ * which is whether they have a store to erase: their files are erased either way, as their host
+ * may have kept a picture of theirs. It marks them first
  * (`PeopleStore.beginRemoval`), so from then on nothing is shared from them or marked by them, no
  * one reaches their store and their store can't join the registry; then, in one transaction, drops
  * every pointer to their asks, every mark they made or that sits on their asks, and their place in

@@ -29,11 +29,19 @@ export { Core, Person, Space } from "@loopbacktools/server/core";
 ```
 
 Declare `Space` and `Person` as SQLite Durable Objects, bind `FILES` to an R2 bucket, and declare
-`CF_VERSION_METADATA`. Set `LOOPBACK_STORE_LOCATION` to a location hint, such as `weur`, to have
+`CF_VERSION_METADATA`. Bind `IMAGES` to take pictures: it is optional. Set `LOOPBACK_STORE_LOCATION` to a location hint, such as `weur`, to have
 every store made there. It has no default export, so no route or `workers.dev` address reaches it:
 an edge calls it through a service binding that names its `Core` entrypoint. A deployment that
 reaches its core through a binding that can't name one exports `Core` as its own Worker's default,
 and gives that Worker no route.
+
+`IMAGES` is Cloudflare Images. The core keeps a workspace's picture and each person's in `FILES`,
+one 256 px WebP each, and uses `IMAGES` to make it from what it is handed. It needs no plan
+change: Images Free covers 5,000 unique transformations a month, and past that new transforms
+answer error 9422 until the month turns, with nothing charged, which the core refuses as 503
+`picture.limit`. One workspace stays far inside that. Without the binding, a picture upload answers
+501 `picture.unavailable`, and reads and removals of the pictures it keeps carry on. See the
+architecture's "Pictures".
 
 To be handed every change to an ask, export `withAskEvents(provide)` as `Person` instead, where
 `provide(env)` is a layer serving `AskEvents`: see the architecture's "The ask-events port". Without
