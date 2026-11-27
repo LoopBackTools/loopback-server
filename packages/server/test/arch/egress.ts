@@ -6,14 +6,18 @@
  * only the module the parser is imported from differs.
  *
  * The bundle is parsed (oxc, through rolldown), not searched as text, so a comment or a string that
- * says `fetch(` is no finding. Its scopes are resolved, so a name is the global only where nothing
- * declares it: a parameter or a local named `fetch` is the code's own, and so is a `self` that holds
- * `this`. A key is told from a reference: `{ fetch(request) {} }` declares the core's own handler,
- * and `stub.fetch(request)` asks a Durable Object. Each rule:
+ * says `fetch(` is no finding. Its scopes are resolved, so `fetch`, `WebSocket` and `EventSource`
+ * are the globals only where nothing declares them: a parameter or a local named `fetch` is the
+ * code's own. The global object's names (`globalThis`, `self`, `window`, `global`) are not resolved:
+ * a local of one of them most often holds the global object itself (`var self = this || globalThis`,
+ * the polyfill's `var global = …`), so a `fetch` or a client read from any of them counts, however
+ * the name is bound. A key is told from a reference: `{ fetch(request) {} }` declares the core's own
+ * handler, and `stub.fetch(request)` asks a Durable Object. Each rule:
  *
  * - **global fetch:** the global `fetch` named anywhere but a key, a member's name or a label:
  *   called, aliased, handed on or written in shorthand. And `fetch` read from the global object
- *   (`globalThis`, `self`, `window`, `global`, or one read from another) by a name written out:
+ *   (`globalThis`, `self`, `window`, `global`, or one read from another, a local of the same name
+ *   included) by a name written out:
  *   `globalThis.fetch`, `self["fetch"]`, ``global[`fetch`]``, `Reflect.get(globalThis, "fetch")`,
  *   `Object.getOwnPropertyDescriptor(globalThis, "fetch")`, or destructured from it, nested, in a
  *   parameter's default or not.
@@ -34,11 +38,11 @@
  *   read as `require` is: Effect asks it for `node:async_hooks`.
  *
  * What it can't see: a name the code computes as it runs (`globalThis[name]`,
- * `Reflect.get(globalThis, "fe" + "tch")`), the global object under another name
+ * `Reflect.get(globalThis, "fe" + "tch")`), the global object under a name other than its own four
  * (`const g = globalThis; g.fetch`), `createRequire` from `node:module` with the `require` it makes
  * called later, and a string of code evaluated (`eval`, `new Function`, which Workers refuses at run
- * time anyway). `require` and `getBuiltinModule` count however they are bound, as a local of either
- * name still loads a module.
+ * time anyway). `require`, `getBuiltinModule` and the global object's names count however they are
+ * bound, as a local of any of them still loads a module or holds the global object.
  */
 import { Predicate } from "effect";
 import { parseSync } from "rolldown/utils";
@@ -171,22 +175,22 @@ const keyName = (key: ESTree.PropertyKey, computed: boolean): string | undefined
 	!computed && key.type === "Identifier" ? key.name : written(key);
 
 /**
- * The name an expression reaches the global object by, where it is the global object as written:
- * `globalThis`, `self`, `window`, `global`, or one of those read from another (`globalThis.self`).
- * Whether that name is the global, and not a local of the same name, is the scope's to say.
+ * Whether an expression is the global object as written: `globalThis`, `self`, `window`, `global`,
+ * or one of those read from another (`globalThis.self`). Whatever declares the name: a local of one
+ * of them most often holds the global object itself.
  */
-const globalRoot = (node: ESTree.Node | null | undefined): string | undefined => {
+const isGlobalObject = (node: ESTree.Node | null | undefined): boolean => {
 	if (node?.type === "Identifier") {
-		return GLOBAL_OBJECTS.has(node.name) ? node.name : undefined;
+		return GLOBAL_OBJECTS.has(node.name);
 	}
 
 	if (node?.type === "MemberExpression") {
 		const name = memberName(node);
 
-		return name !== undefined && GLOBAL_OBJECTS.has(name) ? globalRoot(node.object) : undefined;
+		return name !== undefined && GLOBAL_OBJECTS.has(name) && isGlobalObject(node.object);
 	}
 
-	return undefined;
+	return false;
 };
 
 /** Whether a call loads a module as `require` does: `require`, the bundler's `__require`, or `x.require`. */
@@ -239,12 +243,12 @@ export const waysOut = (code: string): Array<WayOut> => {
 	// `getBuiltinModule` where a call calls it, and its argument is judged as `require`'s is.
 	const called = new Set<ESTree.Node>();
 
-	/** `name`, read from the global object reached by `root`, at `node`. */
-	const fromGlobal = (node: ESTree.Node, name: string | undefined, root: string, scope: Scope) => {
+	/** `name`, read from the global object at `node`. */
+	const fromGlobal = (node: ESTree.Node, name: string | undefined) => {
 		if (name === "fetch") {
-			found.push({ rule: "global fetch", node, global: { name: root, scope } });
+			found.push({ rule: "global fetch", node });
 		} else if (name !== undefined && CLIENTS.has(name) && !read.has(node)) {
-			found.push({ rule: "client socket", node, global: { name: root, scope } });
+			found.push({ rule: "client socket", node });
 		}
 	};
 
@@ -260,12 +264,12 @@ export const waysOut = (code: string): Array<WayOut> => {
 	};
 
 	/**
-	 * What a pattern takes from the value it destructures: `fetch` or a client from the global object
-	 * (reached by `root`), the global object again, nested, and the getter from anything.
+	 * What a pattern takes from the value it destructures: `fetch` or a client where that value is the
+	 * global object, the global object again, nested, and the getter from anything.
 	 */
-	const takes = (pattern: ESTree.Node, root: string | undefined, scope: Scope) => {
+	const takes = (pattern: ESTree.Node, global: boolean) => {
 		if (pattern.type === "AssignmentPattern") {
-			takes(pattern.left, root, scope);
+			takes(pattern.left, global);
 
 			return;
 		}
@@ -283,28 +287,17 @@ export const waysOut = (code: string): Array<WayOut> => {
 
 			if (name === "getBuiltinModule") {
 				found.push({ rule: "getBuiltinModule", node: property });
-			} else if (
-				root !== undefined &&
-				(name === "fetch" || (name !== undefined && CLIENTS.has(name)))
-			) {
-				fromGlobal(property, name, root, scope);
+			} else if (global && (name === "fetch" || (name !== undefined && CLIENTS.has(name)))) {
+				fromGlobal(property, name);
 			} else {
-				takes(
-					property.value,
-					root !== undefined && name !== undefined && GLOBAL_OBJECTS.has(name) ? root : undefined,
-					scope,
-				);
+				takes(property.value, global && name !== undefined && GLOBAL_OBJECTS.has(name));
 			}
 		}
 	};
 
 	/** A pattern that destructures `value`, judged for what it takes from it. */
-	const destructures = (
-		pattern: ESTree.Node,
-		value: ESTree.Node | null | undefined,
-		scope: Scope,
-	) => {
-		takes(pattern, globalRoot(value), scope);
+	const destructures = (pattern: ESTree.Node, value: ESTree.Node | null | undefined) => {
+		takes(pattern, isGlobalObject(value));
 	};
 
 	/** Declares each name a binding pattern binds in `into`, and walks what it computes in `scope`. */
@@ -343,7 +336,7 @@ export const waysOut = (code: string): Array<WayOut> => {
 			}
 
 			case "AssignmentPattern": {
-				destructures(pattern.left, pattern.right, scope);
+				destructures(pattern.left, pattern.right);
 				declare(pattern.left, into, scope);
 				walk(pattern.right, scope);
 
@@ -403,14 +396,13 @@ export const waysOut = (code: string): Array<WayOut> => {
 
 			case "MemberExpression": {
 				const name = memberName(node);
-				const root = globalRoot(node.object);
 
 				if (!node.computed && name !== undefined && CONSTANT.test(name)) {
 					read.add(node.object);
 				}
 
-				if (root !== undefined) {
-					fromGlobal(node, name, root, scope);
+				if (isGlobalObject(node.object)) {
+					fromGlobal(node, name);
 				}
 
 				if (name === "getBuiltinModule" && !called.has(node)) {
@@ -472,12 +464,11 @@ export const waysOut = (code: string): Array<WayOut> => {
 					loads(node, first);
 				} else if (isPropertyReader(node.callee)) {
 					const name = written(second);
-					const root = globalRoot(first);
 
 					if (name === "getBuiltinModule") {
 						found.push({ rule: "getBuiltinModule", node });
-					} else if (root !== undefined) {
-						fromGlobal(node, name, root, scope);
+					} else if (isGlobalObject(first)) {
+						fromGlobal(node, name);
 					}
 				}
 
@@ -537,7 +528,7 @@ export const waysOut = (code: string): Array<WayOut> => {
 				const into = node.kind === "var" ? varScope(scope) : scope;
 
 				for (const declarator of node.declarations) {
-					destructures(declarator.id, declarator.init, scope);
+					destructures(declarator.id, declarator.init);
 					declare(declarator.id, into, scope);
 
 					if (declarator.init !== null) {
@@ -550,7 +541,7 @@ export const waysOut = (code: string): Array<WayOut> => {
 
 			case "AssignmentExpression":
 			case "AssignmentPattern": {
-				destructures(node.left, node.right, scope);
+				destructures(node.left, node.right);
 				walkAll(childrenOf(node), scope);
 
 				return;
@@ -609,9 +600,16 @@ export const waysOut = (code: string): Array<WayOut> => {
 
 			case "ForStatement":
 			case "ForInStatement":
-			case "ForOfStatement":
-			case "SwitchStatement": {
+			case "ForOfStatement": {
 				walkAll(childrenOf(node), scopeIn(scope, false));
+
+				return;
+			}
+
+			// What it switches on is outside the block its cases share.
+			case "SwitchStatement": {
+				walk(node.discriminant, scope);
+				walkAll(node.cases, scopeIn(scope, false));
 
 				return;
 			}
