@@ -377,19 +377,24 @@ under the space that holds it:
 A ref is the space's own Durable Object id (`refOf`). The id is the platform's, 128 random bits in
 base64url, so a person's copies in their workspaces share one.
 
-The host calls three things on the core, each by the holder, which is
+The host calls four things on the core, each by the holder, which is
 `{ kind: "workspace" }` or `{ kind: "person", id }` (`PictureHolder`), so no person's id can be
 taken for the workspace:
 
-- `setPicture(space, holder, id, body, length)` reads the body, checks it and keeps the result as
-  the holder's one picture.
+- `setPicture(space, holder, id, body, length)` reads the body, checks it and stores the result
+  beside the holder's other pictures.
+- `keepPicture(space, holder, id)` deletes the holder's pictures stored before that one.
 - `readPicture(space, holder, id)` streams it back, from under that holder's files alone, so an
   id typed into another holder's address is a 404.
 - `removePicture(space, holder)` deletes the holder's pictures.
 
-A holder has one picture. A store keeps the new one and then deletes the holder's older ones under
-`pictures/`, never a newer one that raced it, so a run that failed partway leaves a leftover the
-next store takes away. The check is the core's own: at most 10 MB, as many bytes as `length` says,
+A holder's picture is the one its host names. The host stores a new one, records its id, and only
+then keeps it, so a record that fails, or an answer lost on its way back, leaves the picture the
+host names where it was, beside a stray that the next keep takes away. A keep deletes only what was
+stored before its own picture under `pictures/`, never a later one that raced it, so of two keeps
+that race the later picture stays, and an id the holder has no picture at deletes nothing.
+`keepPicture` is in `REPEATABLE_CALLS`: a run that failed partway is finished by the next. The
+check is the core's own: at most 10 MB, as many bytes as `length` says,
 a JPEG, PNG, WebP, GIF, HEIC or AVIF by what `IMAGES` reads from its bytes (never SVG, which it
 doesn't resize and which can carry script), and at most 12,000 px a side and 100 MP. Then `IMAGES`
 makes it a 256 px WebP, cropped to the face for a person and to what stands out for a workspace,

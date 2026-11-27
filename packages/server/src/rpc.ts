@@ -908,14 +908,14 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	edgeBuild(space: string, build: string): Promise<void>;
 	/**
 	 * Stores a holder's picture under `id`, which the host picked (22 base64url characters, as
-	 * `isPictureId` checks), and then deletes every other the holder stored before it, so this one is
-	 * theirs alone: what a host does with an image a person uploads, or copies from another
-	 * workspace's core. Of two stores for one holder that race, the later stays, and the next store
-	 * deletes the earlier if it is left. The body is the image's bytes, exactly `length` of them. Its
-	 * type and size are read from the bytes with the core's Images binding, never from a type the
-	 * sender declared, and what is kept is one WebP of its first frame, 256px square, cropped around a
-	 * face for a person's. It answers 201 with the id, or refuses, storing nothing and leaving the
-	 * holder's picture as it was:
+	 * `isPictureId` checks): what a host does with an image a person uploads, or copies from another
+	 * workspace's core. It is stored beside the holder's other pictures, every one of which stays
+	 * until the host, having recorded the new id, keeps it (`keepPicture`), so a host that fails to
+	 * record it still serves the picture it named before. The body is the image's bytes, exactly
+	 * `length` of them. Its type and size are read from the bytes with the core's Images binding,
+	 * never from a type the sender declared, and what is kept is one WebP of its first frame, 256px
+	 * square, cropped around a face for a person's. It answers 201 with the id, or refuses, storing
+	 * nothing and leaving the holder's pictures as they were:
 	 * - 413 `picture.too_large`, a `length` over 10 MB, before a byte is read;
 	 * - 501 `picture.unavailable`, a core with no Images binding, before a byte is read;
 	 * - 422 `picture.unreadable`, a body shorter or longer than `length`, or bytes Images can't read;
@@ -937,9 +937,20 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 		length: number,
 	): Promise<Answer<201, { readonly id: string }> | Refusal<413 | 415 | 422 | 501 | 503>>;
 	/**
+	 * Keeps the holder's picture of `id`, deleting every picture they have that was stored before it,
+	 * so it is theirs alone: what a host calls once it has recorded the id of a picture it stored
+	 * (`setPicture`), and never before. A picture whose id it failed to record stays beside the one it
+	 * names until a later keep deletes both. Of two keeps for one holder that race, the picture stored
+	 * later stays, and the next keep deletes the earlier if it is left. An id the holder has no
+	 * picture at deletes nothing. A second run finds the first's deletes done, so it is safe to call
+	 * again. A holder of neither kind and an id not shaped like one are the host's bug, thrown as a
+	 * `TypeError`. It makes no store and registers no one, and needs no Images binding.
+	 */
+	keepPicture(space: string, holder: PictureHolder, id: string): Promise<void>;
+	/**
 	 * A holder's picture, by its id, streamed as WebP: what a host serves at the picture's address,
 	 * which anyone can type, so it is read from under the holder's own store's files alone. An id not
-	 * shaped like one the platform picks (22 base64url characters), one the holder has no picture at,
+	 * shaped like one the host picks (22 base64url characters), one the holder has no picture at,
 	 * and one of another holder's, of this workspace or another, are alike answered 404. A holder of
 	 * neither kind is the host's bug, thrown as a `TypeError`. It makes no store and registers no one,
 	 * and needs no Images binding.
@@ -990,6 +1001,7 @@ export const CORE_CALLS = [
 	"ready",
 	"edgeBuild",
 	"setPicture",
+	"keepPicture",
 	"readPicture",
 	"removePicture",
 ] as const satisfies ReadonlyArray<keyof CoreRpc>;
@@ -1012,8 +1024,8 @@ void everyCallListed;
  * its members; an agent's close of its ask, which a second close finds closed as it said; the host's
  * erasure and removal of a person, which a second run finds done, and its words on their pauses,
  * which a second run leaves as the first did; the revision and readiness; an edge's build, which a
- * second run finds met; and removing a holder's pictures, which a second run finds done. A
- * picture's read is one of the reads.
+ * second run finds met; and keeping a holder's picture and removing their pictures, whose deletes a
+ * second run finds done. A picture's read is one of the reads.
  *
  * Every other call may change something the second time, or answer otherwise: a reply, which the
  * second finds answered; issuing an event ticket or an upload's, which the second issues again;
@@ -1044,6 +1056,7 @@ export const REPEATABLE_CALLS: ReadonlySet<keyof CoreRpc> = new Set<keyof CoreRp
 	"revision",
 	"ready",
 	"edgeBuild",
+	"keepPicture",
 	"readPicture",
 	"removePicture",
 ]);

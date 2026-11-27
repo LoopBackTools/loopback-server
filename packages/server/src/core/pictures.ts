@@ -10,14 +10,17 @@ import type { StoreAccess } from "./spaces.ts";
 /**
  * Each holder's picture, the workspace's and each of its people's, kept in the core's own bucket
  * with the files of the store that holds it, at `spaces/<ref>/pictures/<id>.webp`: erasing that
- * store's files, as the workspace's erasure and a person's removal do, takes its picture too. A
- * holder has one picture, the last stored, and storing it deletes their others. A picture is read
- * from under its holder's own ref alone, so its address is its key: an id read as another holder's
- * is no picture. What is stored is only ever what the core made with Cloudflare Images: one small
- * WebP of the image it was handed, whose type and size it read from the bytes.
+ * store's files takes its picture too, as a person's removal erases theirs, and the workspace's
+ * erasure its own and those of the people it registered. A holder's picture is the one its host
+ * names. Storing one leaves the holder's others as they were, and once the host has recorded its id
+ * it keeps it, which deletes those stored before it, so a host that fails to record a new picture
+ * still serves the one it named. A picture is read from under its holder's own ref alone, so its
+ * address is its key: an id read as another holder's is no picture. What is stored is only ever what
+ * the core made with Cloudflare Images: one small WebP of the image it was handed, whose type and
+ * size it read from the bytes, with no EXIF or XMP.
  */
 
-/** A picture's id: 128 random bits in base64url, unpadded, which the platform picks. */
+/** A picture's id: 128 random bits in base64url, unpadded, which the host picks. */
 const PICTURE_ID = /^[A-Za-z0-9_-]{22}$/;
 
 /** Whether a value is shaped like a picture's id: exactly 22 base64url characters. */
@@ -59,6 +62,24 @@ export const checkHolder = (holder: PictureHolder): void => {
 	}
 };
 
+/** What is wrong with an id a host sent that isn't shaped like one (`isPictureId`): the host's bug. */
+const idBug = (id: string) =>
+	isPictureId(id)
+		? undefined
+		: new TypeError("A picture's id is 22 base64url characters, which the host picks.");
+
+/**
+ * Throws, as the host's bug, a `TypeError`, a keep no host should send: one for a holder that isn't
+ * one (`holderBug`), or of an id not shaped like one, before anything of anyone's is removed for it.
+ */
+export const checkKeep = (holder: PictureHolder, id: string): void => {
+	const bug = holderBug(holder) ?? idBug(id);
+
+	if (bug !== undefined) {
+		throw bug;
+	}
+};
+
 /**
  * Lets go of a body the core won't read, so the stream the host is sending it from ends instead of
  * hanging. A body already spent, or gone, has nothing to let go.
@@ -67,8 +88,8 @@ const letGo = (body: ReadableStream<Uint8Array>) => body.cancel().catch(() => {}
 
 /**
  * Throws, as the host's bug, a `TypeError`, a picture to store that no host should send: one for a
- * holder that isn't one (`holderBug`), at an id the platform couldn't have picked, or with a length
- * that isn't a whole number of bytes. The body is let go first, and nothing is read or stored.
+ * holder that isn't one (`holderBug`), at an id not shaped like one, or with a length that isn't a
+ * whole number of bytes. The body is let go first, and nothing is read or stored.
  */
 export const checkPicture = async (
 	holder: PictureHolder,
@@ -78,9 +99,7 @@ export const checkPicture = async (
 ): Promise<void> => {
 	const bug =
 		holderBug(holder) ??
-		(isPictureId(id)
-			? undefined
-			: new TypeError("A picture's id is 22 base64url characters, which the platform picks.")) ??
+		idBug(id) ??
 		(Number.isSafeInteger(length) && length >= 0
 			? undefined
 			: new TypeError("A picture's length is a whole number of bytes."));
@@ -121,10 +140,10 @@ export const put = Effect.fn("Pictures.put")(
 );
 
 /**
- * Deletes every picture the holder has that was stored before the one of `id`, once that one is.
- * Two stores for one holder that race, both putting before either deletes, so end with the later,
- * or with both when R2 stored them the same millisecond, and never with none; the next store
- * deletes whichever of them is left before it.
+ * Deletes every picture the holder has that was stored before the one of `id`, if that one is there,
+ * and none if it isn't. Two keeps for one holder that race, each reading when its own picture was
+ * stored before either deletes, so end with the later, or with both when R2 stored them the same
+ * millisecond, and never with none; the next keep deletes whichever of them is left before it.
  */
 export const keep = Effect.fn("Pictures.keep")(function* (ref: string, id: string) {
 	yield* (yield* Files).deleteBefore(picturesOf(ref), pictureKey(ref, id));
@@ -160,6 +179,19 @@ export const readPicture = Effect.fn("Pictures.readPicture")(function* (
 	const found: FileAnswer = { status: 200, contentType: "image/webp", body: body.value };
 
 	return found;
+});
+
+/**
+ * Keeps one of a holder's pictures, by its id (`CoreRpc.keepPicture`): deletes every picture they
+ * have that was stored before it, which a host does once it has recorded the id, so until then the
+ * picture it named before is still there to serve.
+ */
+export const keepPicture = Effect.fn("Pictures.keepPicture")(function* (
+	space: string,
+	holder: PictureHolder,
+	id: string,
+) {
+	yield* keep(refOf(yield* Spaces, space, holder), id);
 });
 
 /** Deletes every picture a holder has (`CoreRpc.removePicture`). */
@@ -273,15 +305,15 @@ const bytesOf = (body: ReadableStream<Uint8Array>, length: number) =>
 /**
  * Stores a holder's picture (`CoreRpc.setPicture`, once `checkPicture` passed it): what the core
  * makes of an image, with `images`, the core's Images binding where it has one. Each refusal leaves
- * the holder's picture as it was:
+ * the holder's pictures as they were:
  * - a length over 10 MB, and a core with no binding, are refused before a byte is read, and the
  *   body let go;
  * - the body is read to its bytes, at most the 10 MB `length` allows, and refused unless it is
  *   exactly that long;
  * - Images reads their type and size from them, and only those a picture may be pass;
  * - Images makes one WebP of the first frame, 256px square, cropped around a face for a person's
- *   and around what draws the eye for the workspace's, which is stored at `id` before every picture
- *   the holder stored earlier is deleted (`keep`).
+ *   and around what draws the eye for the workspace's, which is stored at `id` beside the holder's
+ *   other pictures, every one left as it was until the host keeps this one (`keepPicture`).
  *
  * Each of Images' calls is handed its own stream of the bytes, read once. Images refusing either,
  * with the code that says the month's transforms are spent, is 503 `picture.limit`, and with any
@@ -344,7 +376,6 @@ export const setPicture = Effect.fn("Pictures.setPicture")(
 		);
 
 		yield* put(ref, id, picture);
-		yield* keep(ref, id);
 
 		const taken: Answer<201, { readonly id: string }> = { status: 201, body: { id } };
 

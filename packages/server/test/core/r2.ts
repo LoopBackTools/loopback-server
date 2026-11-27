@@ -36,11 +36,11 @@ export const flaky = (bucket: R2Bucket, failures: number): R2Bucket => {
 };
 
 /**
- * Whether the listings of a bucket `listingsHeld` wraps wait: a test holds them, and lets them go.
- * A flag the listings read, not a promise they wait on, as the test that lets them go runs as a
- * request of its own, apart from the calls whose listings wait.
+ * Whether the listings of a bucket `listingsHeld` wraps wait: a test holds them, and lets them go;
+ * and how many are waiting. A flag the listings read, not a promise they wait on, as the test that
+ * lets them go runs as a request of its own, apart from the calls whose listings wait.
  */
-export const listings = { held: false };
+export const listings = { held: false, waiting: 0 };
 
 /** Waits, 5 ms at a time, while `listings.held`. */
 const released = async (): Promise<void> => {
@@ -68,7 +68,13 @@ export const listingsHeld = (bucket: R2Bucket): R2Bucket => ({
 	resumeMultipartUpload: (key, uploadId) => bucket.resumeMultipartUpload(key, uploadId),
 	delete: (keys) => bucket.delete(keys),
 	list: async (options) => {
-		await released();
+		listings.waiting += 1;
+
+		try {
+			await released();
+		} finally {
+			listings.waiting -= 1;
+		}
 
 		return bucket.list(options);
 	},

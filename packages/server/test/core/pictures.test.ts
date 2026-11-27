@@ -17,10 +17,11 @@ import { personStores, spaceClientFor } from "./stores.ts";
 
 /**
  * Each holder's picture, the workspace's or a person's, in the core's own bucket under the ref of
- * the store that holds it, stored, read and removed by the host through the binding as an edge
- * reaches the core. A picture is stored by the core with Cloudflare Images stood in (`images.ts`);
- * one for a read or a removal alone is put straight into the bucket where it would have been
- * stored, as is what the core would never store, such as a file at an id not shaped like one.
+ * the store that holds it, stored, kept, read and removed by the host through the binding as an
+ * edge reaches the core. A picture is stored by the core with Cloudflare Images stood in
+ * (`images.ts`); one for a keep, a read or a removal alone is put straight into the bucket where it
+ * would have been stored, as is what the core would never store, such as a file at an id not shaped
+ * like one.
  */
 
 /** The ref of a workspace's store, or of a person's store in it, as its files are kept under. */
@@ -43,7 +44,7 @@ const ADA = personHolder("ada");
 const BO = personHolder("bo");
 const DEE = personHolder("dee");
 
-/** A picture's id as the platform picks one: 128 random bits in base64url, unpadded. */
+/** A picture's id as a host picks one: 128 random bits in base64url, unpadded. */
 const newId = () =>
 	btoa(String.fromCodePoint(...crypto.getRandomValues(new Uint8Array(16))))
 		.replaceAll("+", "-")
@@ -65,6 +66,18 @@ const keysUnder = async (prefix: string) =>
 /** Every key the bucket holds under a holder's pictures. */
 const picturesIn = (space: string, holder: PictureHolder) =>
 	keysUnder(picturesOf(holderRef(space, holder)));
+
+/**
+ * Waits until a file put now is stored later than the one at `key`, by R2's time, which counts in
+ * milliseconds: a keep deletes only what was stored before what it keeps.
+ */
+const pastUploadOf = async (key: string) => {
+	const uploaded = (await env.FILES.head(key))?.uploaded.getTime() ?? 0;
+
+	await vi.waitFor(() => {
+		expect(Date.now()).toBeGreaterThan(uploaded);
+	});
+};
 
 const read = async (body: ReadableStream<Uint8Array>) => [
 	...new Uint8Array(await new Response(body).arrayBuffer()),
@@ -336,6 +349,77 @@ describe("removing a holder's picture", () => {
 	});
 });
 
+/** What the core throws for an id not shaped like one, as it arrives across RPC. */
+const NOT_AN_ID = {
+	name: "TypeError",
+	message: "A picture's id is 22 base64url characters, which the host picks.",
+};
+
+/** Ids no host should send. */
+const NOT_IDS = ["../x", "A".repeat(21), "A".repeat(23), ""];
+
+describe("keeping a holder's picture", () => {
+	it("deletes the holder's pictures stored before the one kept, and leaves it, one stored after it, their other files and everyone else's pictures", async () => {
+		const space = crypto.randomUUID();
+		const workspaces = await placed(space, WORKSPACE, newId());
+		const bos = await placed(space, BO, newId());
+		const upload = fileKey(refOf(space, "ada"), "an-upload");
+		await env.FILES.put(upload, new Uint8Array([1]));
+		const older = await placed(space, ADA, newId());
+		await pastUploadOf(older);
+		const id = newId();
+		const kept = await placed(space, ADA, id);
+		await pastUploadOf(kept);
+		const later = await placed(space, ADA, newId());
+
+		await expect(core().keepPicture(space, ADA, id)).resolves.toBeUndefined();
+
+		expect(await picturesIn(space, ADA)).toEqual([kept, later].toSorted());
+		expect(await keysUnder(upload)).toEqual([upload]);
+		expect(await picturesIn(space, WORKSPACE)).toEqual([workspaces]);
+		expect(await picturesIn(space, BO)).toEqual([bos]);
+	});
+
+	it("deletes nothing for an id the holder has no picture at, however often, making no store and registering no one", async () => {
+		const space = crypto.randomUUID();
+		const adas = await placed(space, ADA, newId());
+		await pastUploadOf(adas);
+		const before = await stores();
+
+		await core().keepPicture(space, ADA, newId());
+		await core().keepPicture(space, ADA, newId());
+		await core().keepPicture(space, WORKSPACE, newId());
+
+		expect(await picturesIn(space, ADA)).toEqual([adas]);
+		expect(await stores()).toBe(before);
+		expect(await registered(space)).toEqual([]);
+	});
+
+	it("keeps a picture whose first R2 delete failed", async () => {
+		const space = crypto.randomUUID();
+		const older = await placed(space, ADA, newId());
+		await pastUploadOf(older);
+		const id = newId();
+		const kept = await placed(space, ADA, id);
+
+		await flakyCore().keepPicture(space, ADA, id);
+
+		expect(await picturesIn(space, ADA)).toEqual([kept]);
+	});
+
+	it("throws as the host's bug an id not shaped like one, deleting nothing", async () => {
+		const space = crypto.randomUUID();
+		const adas = await placed(space, ADA, newId());
+
+		const failures = await Promise.all(
+			NOT_IDS.map(async (id) => failureOf(core().keepPicture(space, ADA, id))),
+		);
+
+		expect(failures).toMatchObject(NOT_IDS.map(() => NOT_AN_ID));
+		expect(await picturesIn(space, ADA)).toEqual([adas]);
+	});
+});
+
 /**
  * A holder the core must refuse, typed as a host never could send it.
  *
@@ -364,7 +448,7 @@ const NOT_A_HOLDER = {
 };
 
 describe("a holder that isn't one", () => {
-	it("is thrown as the host's bug by a read and a removal, which read and remove nothing", async () => {
+	it("is thrown as the host's bug by a keep, a read and a removal, which read and remove nothing", async () => {
 		const space = crypto.randomUUID();
 		const id = newId();
 		const workspaces = await placed(space, WORKSPACE, id);
@@ -372,12 +456,13 @@ describe("a holder that isn't one", () => {
 
 		const failures = await Promise.all(
 			NOT_HOLDERS.flatMap((holder) => [
+				failureOf(core().keepPicture(space, unchecked(holder), newId())),
 				failureOf(core().readPicture(space, unchecked(holder), id)),
 				failureOf(core().removePicture(space, unchecked(holder))),
 			]),
 		);
 
-		expect(failures).toHaveLength(NOT_HOLDERS.length * 2);
+		expect(failures).toHaveLength(NOT_HOLDERS.length * 3);
 
 		for (const failure of failures) {
 			expect(failure).toMatchObject(NOT_A_HOLDER);
@@ -442,7 +527,7 @@ describe("a picture, when its holder goes", () => {
 /** The core with Cloudflare Images stood in, the one here that takes pictures (`worker.ts`). */
 const imagesCore = () => rpcOf(env.IMAGES_CORE);
 
-/** That core over R2 whose listings wait while a test holds them (`worker.ts`). */
+/** That core over R2 whose listings wait while a test holds them (`worker.ts`), so keeps race. */
 const heldKeepsCore = () => rpcOf(env.HELD_KEEPS_CORE);
 
 /** The most a picture may be, by its length: 10 MB. */
@@ -585,15 +670,17 @@ describe("storing a holder's picture, through Images", () => {
 		expect(await registered(space)).toEqual([]);
 	});
 
-	it("keeps only the later of two stores for one holder, and leaves their other files and everyone else's pictures", async () => {
+	it("keeps only the picture of a second store once it is kept, and leaves their other files and everyone else's pictures", async () => {
 		const space = crypto.randomUUID();
 		const upload = fileKey(refOf(space, "ada"), "an-upload");
 		await env.FILES.put(upload, new Uint8Array([1]));
 		const workspaces = await placed(space, WORKSPACE, newId());
 		const bos = await placed(space, BO, newId());
 
-		await took(space, ADA, JPEG);
+		const first = await took(space, ADA, JPEG);
+		await core().keepPicture(space, ADA, first);
 		const second = await took(space, ADA, png());
+		await core().keepPicture(space, ADA, second);
 
 		expect(await picturesIn(space, ADA)).toEqual([pictureKey(refOf(space, "ada"), second)]);
 		expect(await keysUnder(upload)).toEqual([upload]);
@@ -601,40 +688,62 @@ describe("storing a holder's picture, through Images", () => {
 		expect(await picturesIn(space, BO)).toEqual([bos]);
 	});
 
-	it("ends two stores for one holder that race, both putting before either deletes, with a picture of theirs, and the next store with its own alone", async () => {
+	it("leaves the picture the host named, and serves it, beside a store it never kept, as when it fails to record the new id; a later keep deletes both", async () => {
 		const space = crypto.randomUUID();
-		const ids = [newId(), newId()];
+		const named = await took(space, ADA);
+		await core().keepPicture(space, ADA, named);
+
+		const stray = await took(space, ADA, JPEG);
+
+		expect(await picturesIn(space, ADA)).toEqual(
+			[named, stray].map((id) => pictureKey(refOf(space, "ada"), id)).toSorted(),
+		);
+		expect(await readOf(await core().readPicture(space, ADA, named))).toEqual({
+			status: 200,
+			contentType: "image/webp",
+			body: [...STAND_IN_WEBP],
+		});
+
+		const next = await took(space, ADA);
+		await core().keepPicture(space, ADA, next);
+
+		expect(await picturesIn(space, ADA)).toEqual([pictureKey(refOf(space, "ada"), next)]);
+		expect(await core().readPicture(space, ADA, named)).toEqual(NO_PICTURE);
+		expect(await core().readPicture(space, ADA, stray)).toEqual(NO_PICTURE);
+	});
+
+	it("ends two keeps for one holder that race, each reading when its picture was stored before either deletes, with the later picture, and the next keep with its own alone", async () => {
+		const space = crypto.randomUUID();
+		const ids = await Promise.all([took(space, ADA), took(space, ADA)]);
 		const keys = new Set(ids.map((id) => pictureKey(refOf(space, "ada"), id)));
-		let uploaded: Array<{ key: string; at: number | undefined }> = [];
+
+		const uploaded = await Promise.all(
+			[...keys].map(async (key) => ({ key, at: (await env.FILES.head(key))?.uploaded.getTime() })),
+		);
+
 		listings.held = true;
 
-		const answers = await (async () => {
+		await (async () => {
 			try {
 				const racing = Promise.all(
-					ids.map(async (id) => heldKeepsCore().setPicture(space, ADA, id, bodyOf(png()), 64)),
+					ids.map(async (id) => heldKeepsCore().keepPicture(space, ADA, id)),
 				);
 
+				// Each keep lists only once it has read when its own picture was stored.
 				await vi.waitFor(
-					async () => {
-						expect(await picturesIn(space, ADA)).toHaveLength(2);
+					() => {
+						expect(listings.waiting).toBe(2);
 					},
 					{ timeout: 10_000 },
 				);
-				uploaded = await Promise.all(
-					[...keys].map(async (key) => ({
-						key,
-						at: (await env.FILES.head(key))?.uploaded.getTime(),
-					})),
-				);
 				listings.held = false;
 
-				return await racing;
+				await racing;
 			} finally {
 				listings.held = false;
 			}
 		})();
 
-		expect(answers).toEqual(ids.map((id) => ({ status: 201, body: { id } })));
 		const left = await picturesIn(space, ADA);
 		const last = Math.max(...uploaded.map(({ at }) => at ?? 0));
 		// The later of the two is never deleted, though the earlier may be, or may stay beside it.
@@ -644,6 +753,7 @@ describe("storing a holder's picture, through Images", () => {
 		expect(left.filter((key) => !keys.has(key))).toEqual([]);
 
 		const third = await took(space, ADA);
+		await core().keepPicture(space, ADA, third);
 
 		expect(await picturesIn(space, ADA)).toEqual([pictureKey(refOf(space, "ada"), third)]);
 	});
@@ -838,18 +948,7 @@ describe("storing a holder's picture, through Images", () => {
 		const space = crypto.randomUUID();
 
 		const bugs: ReadonlyArray<readonly [PictureHolder, string, number, object]> = [
-			...["../x", "A".repeat(21), "A".repeat(23), ""].map(
-				(id) =>
-					[
-						WORKSPACE,
-						id,
-						64,
-						{
-							name: "TypeError",
-							message: "A picture's id is 22 base64url characters, which the platform picks.",
-						},
-					] as const,
-			),
+			...NOT_IDS.map((id) => [WORKSPACE, id, 64, NOT_AN_ID] as const),
 			...NOT_HOLDERS.map((holder) => [unchecked(holder), newId(), 64, NOT_A_HOLDER] as const),
 			...[-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY].map(
 				(length) =>

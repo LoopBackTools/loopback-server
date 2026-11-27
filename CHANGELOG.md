@@ -1558,9 +1558,8 @@ The three packages share one version.
 - `CoreRpc` gains `setPicture(space, holder, id, body, length)`, the host's call that takes a picture:
   the core reads the body's bytes, exactly `length` of them, has `IMAGES` read their type and size,
   makes one 256px square WebP of the first frame (`fit: "cover"`, `gravity: "face"` for a person and
-  `"auto"` for the workspace, `anim: false`), stores it at the id the host picked and deletes the
-  holder's pictures stored before it, answering 201 with the id: of two stores that race, the later
-  stays, and the next store deletes the earlier. It refuses with 413 `picture.too_large` over
+  `"auto"` for the workspace, `anim: false`), and stores it at the id the host picked beside the
+  holder's other pictures, answering 201 with the id. It refuses with 413 `picture.too_large` over
   10 MB and 501 `picture.unavailable` without `IMAGES`, both before reading a byte and letting the
   body go; 422 `picture.unreadable` for a body shorter or longer than `length`, or bytes Images
   can't read; 415 `picture.type` for anything but JPEG, PNG, WebP, GIF, HEIC or AVIF, SVG included, read
@@ -1569,6 +1568,12 @@ The three packages share one version.
   spent. A refusal stores nothing and leaves the picture before. An id not shaped like one, or a
   length that isn't a whole number of bytes, is the host's bug, thrown as a `TypeError`. Its body is
   spent, so it isn't in `REPEATABLE_CALLS`.
+- `CoreRpc` gains `keepPicture(space, holder, id)`, which a host calls once it has recorded the id
+  of a picture it stored: it deletes the holder's pictures stored before that one, so a record that
+  fails leaves the picture the host names, and the next keep takes the stray. Of two keeps that race,
+  the picture stored later stays. An id the holder has no picture at deletes nothing. It is in
+  `REPEATABLE_CALLS`. A holder of neither kind, or an id not shaped like one, is the host's bug,
+  thrown as a `TypeError`.
 - `removePerson` erases the files kept under a person's ref whether or not the workspace's registry
   holds them, so a picture kept for someone who never opened Loopback goes with them. Still no store
   is made for them.

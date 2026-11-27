@@ -69,7 +69,15 @@ import {
 	wake,
 	whoami,
 } from "./inbox.ts";
-import { checkHolder, checkPicture, readPicture, removePicture, setPicture } from "./pictures.ts";
+import {
+	checkHolder,
+	checkKeep,
+	checkPicture,
+	keepPicture,
+	readPicture,
+	removePicture,
+	setPicture,
+} from "./pictures.ts";
 import { StoreUnreachable } from "../rpc.ts";
 import type {
 	Caller,
@@ -544,6 +552,12 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 			space,
 			setPicture(space, holder, id, body, length, this.env.IMAGES),
 		);
+	}
+
+	keepPicture(space: string, holder: PictureHolder, id: string) {
+		checkKeep(holder, id);
+
+		return this.#run("keepPicture", space, keepPicture(space, holder, id));
 	}
 
 	readPicture(space: string, holder: PictureHolder, id: string) {

@@ -216,8 +216,8 @@ export class ImagesCore extends Core {
 
 /**
  * The core with Cloudflare Images stood in, over R2 whose listings wait while a test holds them
- * (`listingsHeld`): a picture's store lists only to delete the holder's others, after its put, so
- * holding them holds each store between its put and its deletes.
+ * (`listingsHeld`): a picture's keep lists only to delete the holder's others, once it has read when
+ * its own was stored, so holding them holds each keep between that read and its deletes.
  */
 export class HeldKeepsCore extends Core {
 	constructor(ctx: ExecutionContext, env: Env) {

@@ -211,12 +211,10 @@ const uploaded = async (caller: Caller) => {
 };
 
 /**
- * A picture of three bytes put where a holder's would be stored, under the ref of the store that
- * holds it, and its id: the core takes none itself yet.
+ * A picture of three bytes put where a holder's of `id` would be stored, under the ref of the store
+ * that holds it, and its id: put straight into the bucket, as storing one takes Images.
  */
-const pictured = async (space: string, holder: PictureHolder) => {
-	const id = "AAAAAAAAAAAAAAAAAAAAAA";
-
+const pictured = async (space: string, holder: PictureHolder, id = "AAAAAAAAAAAAAAAAAAAAAA") => {
 	const ref =
 		holder.kind === "workspace"
 			? exports.Space.idFromName(space).toString()
@@ -546,6 +544,18 @@ const CASES: Cases = {
 				const later = new Date(Date.now() + 60_000).toISOString();
 
 				return () => core().edgeBuild(space, later);
+			},
+		},
+	],
+	keepPicture: [
+		{
+			of: "of a person's picture, put after another of theirs",
+			given: async (space) => {
+				const ada: PictureHolder = { kind: "person", person: "ada" };
+				await pictured(space, ada);
+				const id = await pictured(space, ada, "BBBBBBBBBBBBBBBBBBBBBB");
+
+				return () => core().keepPicture(space, ada, id);
 			},
 		},
 	],

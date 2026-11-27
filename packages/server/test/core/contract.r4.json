@@ -29,6 +29,7 @@
 		"erase",
 		"fetch",
 		"followTask",
+		"keepPicture",
 		"pause",
 		"pausedNow",
 		"permissionDenied",
