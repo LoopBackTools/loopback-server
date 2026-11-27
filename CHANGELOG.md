@@ -1558,12 +1558,14 @@ The three packages share one version.
 - `CoreRpc` gains `setPicture(space, holder, id, body, length)`, the host's call that takes a picture:
   the core reads the body's bytes, exactly `length` of them, has `IMAGES` read their type and size,
   makes one 256px square WebP of the first frame (`fit: "cover"`, `gravity: "face"` for a person and
-  `"auto"` for the workspace, `anim: false`), and stores it at the id the host picked beside the
-  holder's other pictures, answering 201 with the id. It refuses with 413 `picture.too_large` over
-  10 MB and 501 `picture.unavailable` without `IMAGES`, both before reading a byte and letting the
-  body go; 422 `picture.unreadable` for a body shorter or longer than `length`, or bytes Images
-  can't read; 415 `picture.type` for anything but JPEG, PNG, WebP, GIF, HEIC or AVIF, SVG included, read
-  from the bytes, as the call takes no type; 422 `picture.dimensions` past 12,000 px a side or
+  `"auto"` for the workspace, `anim: false`), drops that WebP's `EXIF` and `XMP ` chunks and clears
+  `VP8X`'s flags for them, whatever Images kept of the image's metadata, and stores it at the id the
+  host picked beside the holder's other pictures, answering 201 with the id. It refuses with 413
+  `picture.too_large` over 10 MB and 501 `picture.unavailable` without `IMAGES`, both before reading
+  a byte and letting the body go; 422 `picture.unreadable` for a body shorter or longer than
+  `length`, bytes Images can't read, or a WebP made of them that isn't one whole RIFF container;
+  415 `picture.type` for anything but JPEG, PNG, WebP, GIF, HEIC or AVIF, SVG included, read from
+  the bytes, as the call takes no type; 422 `picture.dimensions` past 12,000 px a side or
   100,000,000 pixels; and 503 `picture.limit` when Images answers 9422, the month's transforms
   spent. A refusal stores nothing and leaves the picture before. An id not shaped like one, or a
   length that isn't a whole number of bytes, is the host's bug, thrown as a `TypeError`. Its body is

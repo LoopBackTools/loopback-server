@@ -914,11 +914,13 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 * record it still serves the picture it named before. The body is the image's bytes, exactly
 	 * `length` of them. Its type and size are read from the bytes with the core's Images binding,
 	 * never from a type the sender declared, and what is kept is one WebP of its first frame, 256px
-	 * square, cropped around a face for a person's. It answers 201 with the id, or refuses, storing
-	 * nothing and leaving the holder's pictures as they were:
+	 * square, cropped around a face for a person's, with no EXIF or XMP, whatever Images kept of the
+	 * image's. It answers 201 with the id, or refuses, storing nothing and leaving the holder's
+	 * pictures as they were:
 	 * - 413 `picture.too_large`, a `length` over 10 MB, before a byte is read;
 	 * - 501 `picture.unavailable`, a core with no Images binding, before a byte is read;
-	 * - 422 `picture.unreadable`, a body shorter or longer than `length`, or bytes Images can't read;
+	 * - 422 `picture.unreadable`, a body shorter or longer than `length`, bytes Images can't read, or
+	 *   a WebP Images made of them that isn't one whole;
 	 * - 415 `picture.type`, anything Images reads as other than JPEG, PNG, WebP, GIF, HEIC or AVIF,
 	 *   SVG among them;
 	 * - 422 `picture.dimensions`, over 12,000 px a side or 100,000,000 pixels;

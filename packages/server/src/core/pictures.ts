@@ -1,5 +1,6 @@
 import { Data, Effect, Option, Predicate } from "effect";
 import { SafeMessage } from "../log/index.ts";
+import { withoutMetadata } from "./domain/webp.ts";
 import { Files, filesOf } from "./files.ts";
 import { refusal } from "./inbox.ts";
 import type { Answer, FileAnswer, PictureHolder } from "../rpc.ts";
@@ -312,8 +313,11 @@ const bytesOf = (body: ReadableStream<Uint8Array>, length: number) =>
  *   exactly that long;
  * - Images reads their type and size from them, and only those a picture may be pass;
  * - Images makes one WebP of the first frame, 256px square, cropped around a face for a person's
- *   and around what draws the eye for the workspace's, which is stored at `id` beside the holder's
- *   other pictures, every one left as it was until the host keeps this one (`keepPicture`).
+ *   and around what draws the eye for the workspace's;
+ * - its `EXIF` and `XMP ` chunks are taken out (`withoutMetadata`), and a WebP that isn't one
+ *   whole container is refused as unreadable;
+ * - what is left is stored at `id` beside the holder's other pictures, every one left as it was
+ *   until the host keeps this one (`keepPicture`).
  *
  * Each of Images' calls is handed its own stream of the bytes, read once. Images refusing either,
  * with the code that says the month's transforms are spent, is 503 `picture.limit`, and with any
@@ -371,11 +375,18 @@ export const setPicture = Effect.fn("Pictures.setPicture")(
 		);
 
 		// Small, so read whole: a put of a stream needs its length.
-		const picture = yield* Effect.promise(
+		const webp = yield* Effect.promise(
 			async () => new Uint8Array(await new Response(made.image()).arrayBuffer()),
 		);
 
-		yield* put(ref, id, picture);
+		// Whatever Images kept of the image's metadata, a photo's EXIF can say where it was taken.
+		const picture = withoutMetadata(webp);
+
+		if (Option.isNone(picture)) {
+			return unreadable();
+		}
+
+		yield* put(ref, id, picture.value);
 
 		const taken: Answer<201, { readonly id: string }> = { status: 201, body: { id } };
 

@@ -69,15 +69,17 @@ export interface Failing {
 	readonly code?: number;
 }
 
-/** The stand-in, what it was handed and made, and where it fails (`Failing`). */
+/** The stand-in, what it was handed and made, what it makes, and where it fails (`Failing`). */
 export interface StandIn {
 	readonly binding: ImagesBinding;
 	/** The bytes each `info()` was handed, in order. */
 	readonly read: Array<ReadonlyArray<number>>;
 	/** Each transform's input and options, in order. */
 	readonly made: Array<Made>;
+	/** The bytes each transform makes, whatever its input: `STAND_IN_WEBP` until a test says. */
+	making: Uint8Array;
 	failing: Failing | undefined;
-	/** Forgets what it was handed, and fails nowhere. */
+	/** Forgets what it was handed, makes `STAND_IN_WEBP`, and fails nowhere. */
 	reset(): void;
 }
 
@@ -124,11 +126,12 @@ export const images: StandIn = {
 					const from = [...(await bytesOf(stream))];
 					failIf(images, "output");
 					images.made.push({ from, transforms, output });
+					const { making } = images;
 
 					return {
 						contentType: () => output.format,
-						image: () => new Response(STAND_IN_WEBP).body ?? new ReadableStream(),
-						response: () => new Response(STAND_IN_WEBP),
+						image: () => new Response(making).body ?? new ReadableStream(),
+						response: () => new Response(making),
 					};
 				},
 			};
@@ -142,10 +145,12 @@ export const images: StandIn = {
 	},
 	read: [],
 	made: [],
+	making: STAND_IN_WEBP,
 	failing: undefined,
 	reset: () => {
 		images.read.length = 0;
 		images.made.length = 0;
+		images.making = STAND_IN_WEBP;
 		images.failing = undefined;
 	},
 };

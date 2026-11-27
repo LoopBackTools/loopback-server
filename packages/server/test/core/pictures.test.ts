@@ -14,6 +14,7 @@ import { callerFor } from "./caller.ts";
 import { ascii, images, STAND_IN_WEBP } from "./images.ts";
 import { listings } from "./r2.ts";
 import { personStores, spaceClientFor } from "./stores.ts";
+import { ALPHA, EXIF, EXIF_CHUNK, VP8, vp8x, webp, XMP, XMP_CHUNK } from "./webp.ts";
 
 /**
  * Each holder's picture, the workspace's or a person's, in the core's own bucket under the ref of
@@ -765,6 +766,37 @@ describe("storing a holder's picture, through Images", () => {
 		expect(await picturesIn(space, ADA)).toEqual([pictureKey(refOf(space, "ada"), id)]);
 		expect(await fileAt(pictureKey(refOf(space, "ada"), id))).toEqual(MADE);
 		expect(images.made).toEqual([{ from: [...AVIF], ...square("face") }]);
+	});
+
+	it("stores the WebP Images made without its EXIF and XMP, and VP8X's flags for them cleared, whatever Images kept of the image's", async () => {
+		const space = crypto.randomUUID();
+		images.making = webp(vp8x(ALPHA | EXIF | XMP), VP8, EXIF_CHUNK, XMP_CHUNK);
+		const stripped = [...webp(vp8x(ALPHA), VP8)];
+
+		const id = await took(space, ADA, JPEG);
+
+		expect(await fileAt(pictureKey(refOf(space, "ada"), id))).toEqual({
+			contentType: "image/webp",
+			bytes: stripped,
+		});
+		expect(await readOf(await core().readPicture(space, ADA, id))).toEqual({
+			status: 200,
+			contentType: "image/webp",
+			body: stripped,
+		});
+	});
+
+	it("refuses as 422 picture.unreadable a WebP Images made that isn't one whole, storing nothing and keeping the picture before", async () => {
+		const space = crypto.randomUUID();
+		const before = await took(space, ADA);
+		images.making = webp(VP8).subarray(0, 20);
+
+		expect((await stored(space, ADA, JPEG)).answer).toEqual({
+			status: 422,
+			body: { code: "picture.unreadable", message: "This image can't be read. Try another one." },
+		});
+		expect(images.made).toHaveLength(2);
+		expect(await picturesIn(space, ADA)).toEqual([pictureKey(refOf(space, "ada"), before)]);
 	});
 
 	it("takes each type Images reads as JPEG, PNG, WebP, GIF, HEIC or AVIF", async () => {

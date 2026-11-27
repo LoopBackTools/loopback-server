@@ -397,8 +397,11 @@ that race the later picture stays, and an id the holder has no picture at delete
 check is the core's own: at most 10 MB, as many bytes as `length` says,
 a JPEG, PNG, WebP, GIF, HEIC or AVIF by what `IMAGES` reads from its bytes (never SVG, which it
 doesn't resize and which can carry script), and at most 12,000 px a side and 100 MP. Then `IMAGES`
-makes it a 256 px WebP, cropped to the face for a person and to what stands out for a workspace,
-and that is all that is kept. The refusals are 413 `picture.too_large`, 415 `picture.type`, 422
+makes it a 256 px WebP, cropped to the face for a person and to what stands out for a workspace.
+Whatever of the image's metadata `IMAGES` kept, the core walks that WebP's RIFF container and drops
+its `EXIF` and `XMP ` chunks, which can say where a photo was taken, clearing the flags for them in
+`VP8X` and fixing the RIFF size (`withoutMetadata`), and that is all that is kept: a WebP it can't
+walk whole is refused, not stored. The refusals are 413 `picture.too_large`, 415 `picture.type`, 422
 `picture.unreadable`, 422 `picture.dimensions`, 501 `picture.unavailable` when the core declares no
 `IMAGES`, and 503 `picture.limit` when the account's month of transforms is spent (Images' error
 9422). The previous picture stays through every one. `setPicture` is not in `REPEATABLE_CALLS`: its
