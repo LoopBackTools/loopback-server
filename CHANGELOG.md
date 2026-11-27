@@ -410,7 +410,7 @@ The three packages share one version.
 - `test/edge/live-edge.test.ts` holds a core's REST answers, through the edge's every route that
   answers with an ask, to what the edge deployments run serves (its sealed schemas, pinned from its
   packed tarballs in `test/edges/` by `pnpm --filter @loopbacktools/server pin:edge <server .tgz>
-  <contract .tgz>`, and named in `test/edges/live.ts`): the store's, 0.8.0-dev.0.r4.g4f563ae.
+  <contract .tgz>`, and named in `test/edges/live.ts`): 0.8.0-dev.0.r4.g582e282.
 - A store's migrations are numbered with no gap, which a test holds: Effect's migrator skips any at
   or below the newest a store recorded.
 - A store has one alarm and many jobs (`space/alarm.ts`): it is set for the earliest of the jobs'
