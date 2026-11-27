@@ -34,3 +34,42 @@ export const flaky = (bucket: R2Bucket, failures: number): R2Bucket => {
 		list: (options) => bucket.list(options),
 	};
 };
+
+/**
+ * Whether the listings of a bucket `listingsHeld` wraps wait: a test holds them, and lets them go.
+ * A flag the listings read, not a promise they wait on, as the test that lets them go runs as a
+ * request of its own, apart from the calls whose listings wait.
+ */
+export const listings = { held: false };
+
+/** Waits, 5 ms at a time, while `listings.held`. */
+const released = async (): Promise<void> => {
+	if (!listings.held) {
+		return;
+	}
+
+	await new Promise((resolve) => {
+		setTimeout(resolve, 5);
+	});
+
+	return released();
+};
+
+/** `bucket`, its listings waiting while a test holds them (`listings`), and the rest as `bucket`'s. */
+export const listingsHeld = (bucket: R2Bucket): R2Bucket => ({
+	head: (key) => bucket.head(key),
+	get: (key: string, options?: R2GetOptions) => bucket.get(key, options),
+	put: (
+		key: string,
+		value: ReadableStream | ArrayBuffer | ArrayBufferView | string | null | Blob,
+		options?: R2PutOptions,
+	) => bucket.put(key, value, options),
+	createMultipartUpload: (key, options) => bucket.createMultipartUpload(key, options),
+	resumeMultipartUpload: (key, uploadId) => bucket.resumeMultipartUpload(key, uploadId),
+	delete: (keys) => bucket.delete(keys),
+	list: async (options) => {
+		await released();
+
+		return bucket.list(options);
+	},
+});

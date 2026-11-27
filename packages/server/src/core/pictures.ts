@@ -120,9 +120,14 @@ export const put = Effect.fn("Pictures.put")(
 	Effect.catchTag("UploadIncomplete", (incomplete) => Effect.die(incomplete)),
 );
 
-/** Deletes every picture the holder has but the one of `id`, once that one is stored. */
+/**
+ * Deletes every picture the holder has that was stored before the one of `id`, once that one is.
+ * Two stores for one holder that race, both putting before either deletes, so end with the later,
+ * or with both when R2 stored them the same millisecond, and never with none; the next store
+ * deletes whichever of them is left before it.
+ */
 export const keep = Effect.fn("Pictures.keep")(function* (ref: string, id: string) {
-	yield* (yield* Files).deleteUnder(picturesOf(ref), pictureKey(ref, id));
+	yield* (yield* Files).deleteBefore(picturesOf(ref), pictureKey(ref, id));
 });
 
 /** Deletes every picture the holder has. */
@@ -165,13 +170,19 @@ export const removePicture = Effect.fn("Pictures.removePicture")(function* (
 	yield* removeAll(refOf(yield* Spaces, space, holder));
 });
 
-/** The types a picture may be, as Images reads them from its bytes: SVG, which can carry script, isn't. */
+/**
+ * The types a picture may be, as Images reads them from its bytes: SVG, which can carry script,
+ * isn't. AVIF is taken beside HEIC, as a HEIF photo, an iPhone's, can be read as either, and Images
+ * transforms both. What Images reads an iPhone's photo as is unmeasured on the real edge: the
+ * rehearsal checks one.
+ */
 const PICTURE_TYPES: ReadonlySet<string> = new Set([
 	"image/jpeg",
 	"image/png",
 	"image/webp",
 	"image/gif",
 	"image/heic",
+	"image/avif",
 ]);
 
 /** The most an image may be a side, and in all, to be made a picture: Images' own limits. */
@@ -203,7 +214,7 @@ const unreadable = () =>
 	refusal(422, "picture.unreadable", "This image can't be read. Try another one.");
 
 const wrongType = () =>
-	refusal(415, "picture.type", "A picture must be a JPEG, PNG, WebP, GIF or HEIC image.");
+	refusal(415, "picture.type", "A picture must be a JPEG, PNG, WebP, GIF, HEIC or AVIF image.");
 
 const tooBig = () =>
 	refusal(
@@ -269,8 +280,8 @@ const bytesOf = (body: ReadableStream<Uint8Array>, length: number) =>
  *   exactly that long;
  * - Images reads their type and size from them, and only those a picture may be pass;
  * - Images makes one WebP of the first frame, 256px square, cropped around a face for a person's
- *   and around what draws the eye for the workspace's, which is stored at `id` before every other
- *   picture the holder has is deleted.
+ *   and around what draws the eye for the workspace's, which is stored at `id` before every picture
+ *   the holder stored earlier is deleted (`keep`).
  *
  * Each of Images' calls is handed its own stream of the bytes, read once. Images refusing either,
  * with the code that says the month's transforms are spent, is 503 `picture.limit`, and with any

@@ -17,7 +17,7 @@ import type { StoreNamespaces } from "../../src/core/spaces.ts";
 import { heldClock, isHeld, storeClock } from "./clock.ts";
 import { images } from "./images.ts";
 import { Meter } from "./meter.ts";
-import { flaky } from "./r2.ts";
+import { flaky, listingsHeld } from "./r2.ts";
 
 /**
  * The core as a deployment exports it, reading, for a call made for a workspace, the clock the test
@@ -211,5 +211,16 @@ export class FailingFilesCore extends Core {
 export class ImagesCore extends Core {
 	constructor(ctx: ExecutionContext, env: Env) {
 		super(ctx, { ...env, IMAGES: images.binding });
+	}
+}
+
+/**
+ * The core with Cloudflare Images stood in, over R2 whose listings wait while a test holds them
+ * (`listingsHeld`): a picture's store lists only to delete the holder's others, after its put, so
+ * holding them holds each store between its put and its deletes.
+ */
+export class HeldKeepsCore extends Core {
+	constructor(ctx: ExecutionContext, env: Env) {
+		super(ctx, { ...env, FILES: listingsHeld(env.FILES), IMAGES: images.binding });
 	}
 }

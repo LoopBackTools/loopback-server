@@ -12,6 +12,7 @@ import type { CoreRpc, FileAnswer, PictureHolder, Refusal } from "../../src/rpc.
 import { core, unboundCore } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { ascii, images, STAND_IN_WEBP } from "./images.ts";
+import { listings } from "./r2.ts";
 import { personStores, spaceClientFor } from "./stores.ts";
 
 /**
@@ -441,6 +442,9 @@ describe("a picture, when its holder goes", () => {
 /** The core with Cloudflare Images stood in, the one here that takes pictures (`worker.ts`). */
 const imagesCore = () => rpcOf(env.IMAGES_CORE);
 
+/** That core over R2 whose listings wait while a test holds them (`worker.ts`). */
+const heldKeepsCore = () => rpcOf(env.HELD_KEEPS_CORE);
+
 /** The most a picture may be, by its length: 10 MB. */
 const TEN_MB = 10 * 1024 * 1024;
 
@@ -501,6 +505,7 @@ const WEBP = new Uint8Array([...ascii("RIFF"), 36, 0, 0, 0, ...ascii("WEBPVP8 ")
 const GIF = new Uint8Array([...ascii("GIF89a"), 1, 0, 1, 0]);
 const HEIC = new Uint8Array([0, 0, 0, 24, ...ascii("ftypheic"), 0, 0, 0, 0]);
 const AVIF = new Uint8Array([0, 0, 0, 28, ...ascii("ftypavif"), 0, 0, 0, 0]);
+const TIFF = new Uint8Array([0x49, 0x49, 0x2a, 0, 8, 0, 0, 0]);
 
 const SVG = new Uint8Array(
 	ascii('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
@@ -607,9 +612,51 @@ describe("storing a holder's picture, through Images", () => {
 		expect(await picturesIn(space, BO)).toEqual([bos]);
 	});
 
-	it("takes each type Images reads as JPEG, PNG, WebP, GIF or HEIC", async () => {
+	it("ends two stores for one holder that race, both putting before either deletes, with a picture of theirs, and the next store with its own alone", async () => {
 		const space = crypto.randomUUID();
-		const each = [JPEG, png(), WEBP, GIF, HEIC];
+		const ids = [newId(), newId()];
+		const keys = new Set(ids.map((id) => pictureKey(refOf(space, "ada"), id)));
+		listings.held = true;
+
+		const answers = await (async () => {
+			try {
+				const racing = Promise.all(
+					ids.map(async (id) => heldKeepsCore().setPicture(space, ADA, id, bodyOf(png()), 64)),
+				);
+
+				await vi.waitFor(async () => {
+					expect(await picturesIn(space, ADA)).toHaveLength(2);
+				});
+				listings.held = false;
+
+				return await racing;
+			} finally {
+				listings.held = false;
+			}
+		})();
+
+		expect(answers).toEqual(ids.map((id) => ({ status: 201, body: { id } })));
+		const left = await picturesIn(space, ADA);
+		expect(left.length).toBeGreaterThanOrEqual(1);
+		expect(left.filter((key) => !keys.has(key))).toEqual([]);
+
+		const third = await took(space, ADA);
+
+		expect(await picturesIn(space, ADA)).toEqual([pictureKey(refOf(space, "ada"), third)]);
+	});
+
+	it("stores a picture of a body Images reads as AVIF, as it may read a HEIF photo, an iPhone's", async () => {
+		const space = crypto.randomUUID();
+		const id = await took(space, ADA, AVIF);
+
+		expect(await picturesIn(space, ADA)).toEqual([pictureKey(refOf(space, "ada"), id)]);
+		expect(await fileAt(pictureKey(refOf(space, "ada"), id))).toEqual(MADE);
+		expect(images.made).toEqual([{ from: [...AVIF], ...square("face") }]);
+	});
+
+	it("takes each type Images reads as JPEG, PNG, WebP, GIF, HEIC or AVIF", async () => {
+		const space = crypto.randomUUID();
+		const each = [JPEG, png(), WEBP, GIF, HEIC, AVIF];
 
 		const answers = await Promise.all(
 			each.map(
@@ -617,14 +664,14 @@ describe("storing a holder's picture, through Images", () => {
 			),
 		);
 
-		expect(answers.map(({ status }) => status)).toEqual([201, 201, 201, 201, 201]);
+		expect(answers.map(({ status }) => status)).toEqual(each.map(() => 201));
 		expect(images.made).toHaveLength(each.length);
 	});
 
 	it("refuses SVG, and any type Images reads that isn't one of those, as 415 picture.type, from the bytes alone, storing nothing", async () => {
 		const space = crypto.randomUUID();
 
-		for (const bytes of [SVG, AVIF]) {
+		for (const bytes of [SVG, TIFF]) {
 			// oxlint-disable-next-line no-await-in-loop -- each refusal is read on its own
 			expect((await stored(space, WORKSPACE, bytes)).answer).toMatchObject({
 				status: 415,

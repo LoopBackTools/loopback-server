@@ -37,6 +37,7 @@ const infoOf = (bytes: Uint8Array): ImageInfoResponse => {
 		["image/webp", ascii("WEBP"), 8],
 		["image/heic", ascii("ftypheic"), 4],
 		["image/avif", ascii("ftypavif"), 4],
+		["image/tiff", [0x49, 0x49, 0x2a, 0]],
 	];
 
 	const type = types.find(([, marker, at]) => holds(bytes, marker, at));

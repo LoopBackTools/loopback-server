@@ -908,17 +908,19 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	edgeBuild(space: string, build: string): Promise<void>;
 	/**
 	 * Stores a holder's picture under `id`, which the host picked (22 base64url characters, as
-	 * `isPictureId` checks), and then deletes every other the holder has, so this one is theirs alone:
-	 * what a host does with an image a person uploads, or copies from another workspace's core. The
-	 * body is the image's bytes, exactly `length` of them. Its type and size are read from the bytes
-	 * with the core's Images binding, never from a type the sender declared, and what is kept is one
-	 * WebP of its first frame, 256px square, cropped around a face for a person's. It answers 201 with
-	 * the id, or refuses, storing nothing and leaving the holder's picture as it was:
+	 * `isPictureId` checks), and then deletes every other the holder stored before it, so this one is
+	 * theirs alone: what a host does with an image a person uploads, or copies from another
+	 * workspace's core. Of two stores for one holder that race, the later stays, and the next store
+	 * deletes the earlier if it is left. The body is the image's bytes, exactly `length` of them. Its
+	 * type and size are read from the bytes with the core's Images binding, never from a type the
+	 * sender declared, and what is kept is one WebP of its first frame, 256px square, cropped around a
+	 * face for a person's. It answers 201 with the id, or refuses, storing nothing and leaving the
+	 * holder's picture as it was:
 	 * - 413 `picture.too_large`, a `length` over 10 MB, before a byte is read;
 	 * - 501 `picture.unavailable`, a core with no Images binding, before a byte is read;
 	 * - 422 `picture.unreadable`, a body shorter or longer than `length`, or bytes Images can't read;
-	 * - 415 `picture.type`, anything Images reads as other than JPEG, PNG, WebP, GIF or HEIC, SVG
-	 *   among them;
+	 * - 415 `picture.type`, anything Images reads as other than JPEG, PNG, WebP, GIF, HEIC or AVIF,
+	 *   SVG among them;
 	 * - 422 `picture.dimensions`, over 12,000 px a side or 100,000,000 pixels;
 	 * - 503 `picture.limit`, the Images account's transforms spent for the month (its error 9422).
 	 *

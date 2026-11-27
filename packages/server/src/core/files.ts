@@ -54,11 +54,19 @@ export class Files extends Context.Service<
 		/** Deletes one file, if it is there. R2 failing it is tried again, and then a defect. */
 		readonly delete: (key: string) => Effect.Effect<void>;
 		/**
-		 * Deletes every file under `prefix`, but the one at `kept` when it names one. Running it again
-		 * finishes what a failed run left, so R2 failing it is tried again, from the start, and then a
-		 * defect.
+		 * Deletes every file under `prefix`. Running it again finishes what a failed run left, so R2
+		 * failing it is tried again, from the start, and then a defect.
 		 */
-		readonly deleteUnder: (prefix: string, kept?: string) => Effect.Effect<void>;
+		readonly deleteUnder: (prefix: string) => Effect.Effect<void>;
+		/**
+		 * Deletes every file under `prefix` that R2 says was uploaded before the one at `kept`, and
+		 * none if nothing is there. So of puts that race under one prefix, each then keeping its own,
+		 * the one uploaded last stays, in whatever order their deletes run, and none deletes another
+		 * uploaded after it; one uploaded the same millisecond stays too, until a later put's delete.
+		 * Running it again finishes what a failed run left, so R2 failing it is tried again, from the
+		 * start, and then a defect.
+		 */
+		readonly deleteBefore: (prefix: string, kept: string) => Effect.Effect<void>;
 		/**
 		 * Deletes every file a store holds, named by its ref. Running it again finishes what a failed
 		 * run left, so R2 failing it is tried again, from the start, and then a defect.
@@ -119,41 +127,53 @@ export class Files extends Context.Service<
 					return Option.map(Option.fromNullishOr(object), (found) => found.body);
 				}),
 				delete: Effect.fn("Files.delete")((key: string) => tried(() => bucket.delete(key))),
-				deleteUnder: Effect.fn("Files.deleteUnder")((prefix: string, kept?: string) =>
-					tried(() => eraseUnder(bucket, prefix, kept)),
+				deleteUnder: Effect.fn("Files.deleteUnder")((prefix: string) =>
+					tried(() => deleteListed(bucket, prefix, () => true)),
+				),
+				deleteBefore: Effect.fn("Files.deleteBefore")((prefix: string, kept: string) =>
+					tried(async () => {
+						const keeping = await bucket.head(kept);
+
+						if (keeping === null) {
+							return;
+						}
+
+						const until = keeping.uploaded.getTime();
+						await deleteListed(bucket, prefix, ({ uploaded }) => uploaded.getTime() < until);
+					}),
 				),
 				erase: Effect.fn("Files.erase")((storeRef: string) =>
-					tried(() => eraseUnder(bucket, filesOf(storeRef))),
+					tried(() => deleteListed(bucket, filesOf(storeRef), () => true)),
 				),
 			}),
 		);
 }
 
 /**
- * Deletes every file under a prefix but `kept`, a page of listings at a time, each listed from past
- * the last key of the one before it: listed from the start again, a page that held only the file
- * kept would come back for good.
+ * Deletes every file under a prefix that `doomed` picks, a page of listings at a time, each listed
+ * from past the last key of the one before it: listed from the start again, a page that held only
+ * files it leaves would come back for good.
  */
-const eraseUnder = async (
+const deleteListed = async (
 	bucket: R2Bucket,
 	prefix: string,
-	kept?: string,
+	doomed: (listed: R2Object) => boolean,
 	after?: string,
 ): Promise<void> => {
 	const listed = await bucket.list(
 		after === undefined ? { prefix, limit: 1000 } : { prefix, limit: 1000, startAfter: after },
 	);
 
-	const doomed = listed.objects.flatMap(({ key }) => (key === kept ? [] : [key]));
+	const keys = listed.objects.filter(doomed).map(({ key }) => key);
 
-	if (doomed.length > 0) {
-		await bucket.delete(doomed);
+	if (keys.length > 0) {
+		await bucket.delete(keys);
 	}
 
 	const last = listed.objects.at(-1)?.key;
 
 	if (listed.truncated && last !== undefined) {
-		await eraseUnder(bucket, prefix, kept, last);
+		await deleteListed(bucket, prefix, doomed, last);
 	}
 };
 

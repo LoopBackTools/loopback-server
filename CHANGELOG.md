@@ -1559,10 +1559,11 @@ The three packages share one version.
   the core reads the body's bytes, exactly `length` of them, has `IMAGES` read their type and size,
   makes one 256px square WebP of the first frame (`fit: "cover"`, `gravity: "face"` for a person and
   `"auto"` for the workspace, `anim: false`), stores it at the id the host picked and deletes the
-  holder's other pictures, answering 201 with the id. It refuses with 413 `picture.too_large` over
+  holder's pictures stored before it, answering 201 with the id: of two stores that race, the later
+  stays, and the next store deletes the earlier. It refuses with 413 `picture.too_large` over
   10 MB and 501 `picture.unavailable` without `IMAGES`, both before reading a byte and letting the
   body go; 422 `picture.unreadable` for a body shorter or longer than `length`, or bytes Images
-  can't read; 415 `picture.type` for anything but JPEG, PNG, WebP, GIF or HEIC, SVG included, read
+  can't read; 415 `picture.type` for anything but JPEG, PNG, WebP, GIF, HEIC or AVIF, SVG included, read
   from the bytes, as the call takes no type; 422 `picture.dimensions` past 12,000 px a side or
   100,000,000 pixels; and 503 `picture.limit` when Images answers 9422, the month's transforms
   spent. A refusal stores nothing and leaves the picture before. An id not shaped like one, or a

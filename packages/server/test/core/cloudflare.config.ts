@@ -27,6 +27,8 @@ export default defineConfig({
 			// The core with Cloudflare Images stood in: the others, as a deployment that declares no
 			// Images binding, take no pictures.
 			IMAGES_CORE: bindings.worker({ worker: name, exportName: "ImagesCore" }),
+			// That core over R2 whose listings wait while a test holds them, so pictures' stores race.
+			HELD_KEEPS_CORE: bindings.worker({ worker: name, exportName: "HeldKeepsCore" }),
 		},
 		exports: {
 			Space: exports.durableObject({ storage: "sqlite" }),
