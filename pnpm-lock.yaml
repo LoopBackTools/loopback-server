@@ -81,6 +81,9 @@ catalogs:
     oxlint:
       specifier: 1.94.0
       version: 1.94.0
+    rolldown:
+      specifier: 1.2.19
+      version: 1.2.19
     secure-json-parse:
       specifier: 4.1.1
       version: 4.1.1
@@ -300,6 +303,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.4
+      rolldown:
+        specifier: 'catalog:'
+        version: 1.2.19
       typescript:
         specifier: 'catalog:'
         version: 7.1.0-beta
