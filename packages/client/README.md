@@ -63,16 +63,16 @@ connecting an agent, and `INBOX_ROUTES` the three as a router declares them (`:s
 
 Replies are one of:
 
-| `outcome`           | Fields                                                            | For       |
-| ------------------- | ----------------------------------------------------------------- | --------- |
-| `answered`          | `version`, `answers: { question, selected, text? }[]`, `comment?` | questions |
-| `approved`          | `version`, `comment?`, `notes?`                                   | reviews   |
-| `changes_requested` | `version`, `comment?`, `notes?`, `replies?`: at least one         | reviews   |
-| `done`              | `version`, `note?`                                                | actions   |
-| `cant_do`           | `version`, `reason` — hands the action back to the agent          | actions   |
-| `read`              |                                                                   | updates   |
-| `follow_up`         | `question` — keeps the ask open                                   | any ask   |
-| `dismissed`         |                                                                   | any ask   |
+| `outcome`           | Fields                                                                                   | For       |
+| ------------------- | ---------------------------------------------------------------------------------------- | --------- |
+| `answered`          | `version`, `answers: { question, selected, text? }[]`, `comment?`, `notes?`, `replies?`  | questions |
+| `approved`          | `version`, `comment?`, `notes?`, `replies?`                                              | reviews   |
+| `changes_requested` | `version`, `comment?`, `notes?`, `replies?`: at least one                                | reviews   |
+| `done`              | `version`, `note?`                                                                       | actions   |
+| `cant_do`           | `version`, `reason` — hands the action back to the agent                                 | actions   |
+| `read`              | `version`, `comment?`, `notes?`, `replies?`                                              | updates   |
+| `follow_up`         | `question?`, `version?`, `notes?`, `replies?`: at least one — hands the ask to the agent | any ask   |
+| `dismissed`         |                                                                                          | any ask   |
 
 A question ask holds one to six questions (`ask.prompt.questions`), answered together: one answer
 for each, naming it by `questionKey(question, index)`, its header or its number from 1, with a
@@ -103,8 +103,14 @@ one, and how many unchanged lines lie hidden before it) and each line (`DiffLine
 `noNewline`). A line has a number only while its hunk's range counts it, and those are exactly the
 lines a note may be on, so draw and number lines from it. `replies` are `{ note, text?, resolved? }` on notes already made. Where every
 note stands is folded from the thread by `foldNotes(ask.thread)`: with the agent, with the person,
-or done, and `verdictProblem` says why a verdict would be refused before it is sent.
-`contentAt(review, version)` is what a review showed at a version, an earlier round's among them, and `promptAt(review, version)` the whole of it, its title and summary too,
+or done, and `verdictProblem({ kind, prompt }, thread, reply)` says why a reply's notes would be
+refused before it is sent. A review, an update and a question take notes alike, and an action none:
+a note is on a block, on a field of what the ask shows beside its blocks, which `on.block` names
+(`"title"` and `"summary"` on a review, `"title"` and `"body"` on an update, `"context"` on a
+question; `headProblem({ kind, prompt }, field, on)` says why one wouldn't fit), or on a message of
+the agent's (`on.turn`). An approval, a read or an answer may carry notes and replies, and settles
+every note done; a question back on any of them hands the notes to the agent.
+`contentAt(ask, version)` is what a review or an update showed at a version, an earlier round's among them, and `promptAt(ask, version)` the whole of it, its title and summary or body too, or a question's questions and context,
 or `undefined` for one it never had, and `listNotes(ids)` names notes as the server does ("n1, n2
 and n3"). A request for changes hands the move to the agent; an approval closes the review.
 

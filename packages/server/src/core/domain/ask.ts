@@ -10,6 +10,7 @@ import type {
 	ActionInput,
 	ActionPrompt,
 	Actor,
+	Answered,
 	Ask,
 	AskCommon,
 	AskEvent,
@@ -312,7 +313,7 @@ const FIELD_KINDS = {
 	steps: ["action"],
 	body: ["update"],
 	blocking: ["question", "review", "action"],
-	notes: ["review"],
+	notes: ["question", "review", "update"],
 } as const satisfies Readonly<
 	Record<Exclude<keyof UpdateAskInput, "askId" | "message">, ReadonlyArray<AskKind>>
 >;
@@ -714,29 +715,50 @@ const invalid = (reason: string) => Effect.fail(new ReplyInvalid({ reason }));
 /** Why words on an update no agent follows (`unheard`) are refused, as the person is told. */
 export const NO_AGENT_HEARS = "No agent hears replies on this update.";
 
+/** Whether a reply says something on the ask's notes: new notes, or replies on notes made. */
+const onNotes = (reply: Pick<Answered, "notes" | "replies">): boolean =>
+	(reply.notes ?? []).length > 0 || (reply.replies ?? []).length > 0;
+
 /**
- * Refuses words no agent would hear: a question back, or a read that says something, on an update no
- * agent follows (`unheard`), whoever says them. Its permissions offer a question back to no one
- * (`permissionsOf`), and this says why.
+ * Refuses words no agent would hear: a question back, or a read that says something, in a comment,
+ * notes or replies on notes, on an update no agent follows (`unheard`), whoever says them. Its
+ * permissions offer a question back to no one (`permissionsOf`), and this says why.
  */
 export const checkHeard = (
 	record: Pick<AskRecord, "kind" | "hookRequest">,
 	reply: Reply,
 ): Effect.Effect<void, ReplyInvalid> =>
 	unheard(record) &&
-	(reply.outcome === "follow_up" || (reply.outcome === "read" && hasWords(reply.comment)))
+	(reply.outcome === "follow_up" ||
+		(reply.outcome === "read" && (hasWords(reply.comment) || onNotes(reply))))
 		? invalid(NO_AGENT_HEARS)
 		: Effect.void;
 
 /**
+ * Why notes, or replies on notes, are refused on an ask whatever they are on: an action takes none,
+ * as its moves carry none (`FIELD_KINDS`), and nor does a permission prompt, whose answer reaches
+ * Claude Code alone, which can't carry them. None for any other ask.
+ */
+const notesRefused = (record: AskRecord): string | undefined => {
+	if (record.kind === "action") {
+		return `Notes are for ${kindsNamed(FIELD_KINDS.notes)}, and this thread is an action.`;
+	}
+
+	return record.hook === "permission"
+		? "Notes aren't for a permission prompt: its question is the tool call's own."
+		: undefined;
+};
+
+/**
  * Whether a person may make this reply now. The rules the contract cannot state as a schema:
  * whose turn it is, which outcomes fit which kind, that an answer, a verdict, a done, a can't or a
- * read is to the version the ask is at, that answers fit every question, that a verdict's notes fit what that
- * version shows and its replies the notes the review has, that only a plan's approval chooses a
- * mode, and that a can't says why. An update takes `read`, a question back and `dismissed`: it needs
- * no answer, but the person may still ask the agent something about it. Any ask may be dismissed, and
- * an update read, even while the agent owes a move, so one whose agent has gone never stays open for
- * good. A question back says something (`followUpProblem`).
+ * read is to the version the ask is at, that answers fit every question, that the notes of a verdict,
+ * a read or an answer fit what that version shows and its replies the notes the ask has
+ * (`verdictProblem`), on any kind that takes notes (`notesRefused`), that only a plan's approval
+ * chooses a mode, and that a can't says why. An update takes `read`, a question back and
+ * `dismissed`: it needs no answer, but the person may still ask the agent something about it. Any ask
+ * may be dismissed, and an update read, even while the agent owes a move, so one whose agent has gone
+ * never stays open for good. A question back says something (`followUpProblem`).
  */
 export const checkReply = (
 	record: AskRecord,
@@ -760,14 +782,21 @@ export const checkReply = (
 			return Effect.void;
 		case "follow_up":
 			return followUpProblem(record, thread, reply);
-		case "read":
+		case "read": {
 			if (record.kind !== "update") {
 				return invalid(`"read" is a reply to an update, and this thread is ${aKind(record.kind)}.`);
 			}
 
-			return reply.version === record.version
-				? Effect.void
-				: Effect.fail(new AskChanged({ askId: record.id, version: record.version }));
+			if (reply.version !== record.version) {
+				return Effect.fail(new AskChanged({ askId: record.id, version: record.version }));
+			}
+
+			// The version the read names is the one the ask is at, so its notes are on what it shows.
+			const problem = verdictProblem(record, thread, reply);
+
+			return problem === null ? Effect.void : invalid(problem);
+		}
+
 		case "approved":
 		case "changes_requested": {
 			if (record.kind !== "review") {
@@ -785,7 +814,7 @@ export const checkReply = (
 			}
 
 			// The version the verdict names is the one the ask is at, so its notes are on what it shows.
-			const problem = verdictProblem(record.prompt, thread, reply);
+			const problem = verdictProblem(record, thread, reply);
 
 			return problem === null ? Effect.void : invalid(problem);
 		}
@@ -801,7 +830,15 @@ export const checkReply = (
 				return Effect.fail(new AskChanged({ askId: record.id, version: record.version }));
 			}
 
-			const problem = answersProblem(record.prompt.questions, reply.answers);
+			const refused = onNotes(reply) ? notesRefused(record) : undefined;
+
+			if (refused !== undefined) {
+				return invalid(refused);
+			}
+
+			const problem =
+				answersProblem(record.prompt.questions, reply.answers) ??
+				verdictProblem(record, thread, reply);
 
 			return problem === null ? Effect.void : invalid(problem);
 		}
@@ -826,20 +863,21 @@ export const checkReply = (
 };
 
 /**
- * Whether a question back fits the ask: words, or, on a review, notes and replies on its notes, as a
- * request for changes carries them, which name the version they are on, the one the review is at, and
- * fit what it shows and the notes it has (`verdictProblem`). One that says nothing is refused, and so
- * are notes or replies on any other kind of ask. A version it names is the one the ask is at.
+ * Whether a question back fits the ask: words, or notes and replies on its notes, as a request for
+ * changes carries them, on any kind that takes notes (`notesRefused`), which name the version they
+ * are on, the one the ask is at, and fit what it shows and the notes it has (`verdictProblem`). One
+ * that says nothing is refused. A version it names is the one the ask is at.
  */
 const followUpProblem = (
 	record: AskRecord,
 	thread: ReadonlyArray<Entry>,
 	reply: Extract<Reply, { readonly outcome: "follow_up" }>,
 ): Effect.Effect<void, AskChanged | ReplyInvalid> => {
-	const noted = (reply.notes ?? []).length > 0 || (reply.replies ?? []).length > 0;
+	const noted = onNotes(reply);
+	const refused = noted ? notesRefused(record) : undefined;
 
-	if (noted && record.kind !== "review") {
-		return invalid(`Notes are for a review, and this thread is ${aKind(record.kind)}.`);
+	if (refused !== undefined) {
+		return invalid(refused);
 	}
 
 	if (noted && reply.version === undefined) {
@@ -850,13 +888,13 @@ const followUpProblem = (
 		return Effect.fail(new AskChanged({ askId: record.id, version: record.version }));
 	}
 
-	if (record.kind !== "review") {
+	if (record.kind === "action") {
 		return hasWords(reply.question) ? Effect.void : invalid(ASK_SOMETHING);
 	}
 
 	// The version the question names, when it has notes, is the one the ask is at, so they are on
 	// what it shows.
-	const problem = verdictProblem(record.prompt, thread, reply);
+	const problem = verdictProblem(record, thread, reply);
 
 	return problem === null ? Effect.void : invalid(problem);
 };

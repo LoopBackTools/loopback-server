@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { foldNotes, verdictProblem } from "../src/index.ts";
-import type { Entry, NewNote, NoteMove, NoteReply } from "../src/index.ts";
+import { foldNotes, movesProblem, verdictProblem } from "../src/index.ts";
+import type { Entry, NewNote, NoteMove, NoteReply, Reply } from "../src/index.ts";
 
 /**
- * Where every note of a review stands, folded from its thread, never stored: the server checks
+ * Where every note of an ask stands, folded from its thread, never stored: the server checks
  * moves with it and every inbox renders with it. A note is with the agent while the person wrote on
  * it last without resolving it, with the person once the agent replied, and done once the agent
  * marked it done or the person resolved it. See docs/agent-tools.md, "How notes are kept".
@@ -165,7 +165,7 @@ describe("foldNotes", () => {
 		]);
 	});
 
-	it("settles every note still open when the review closes: approved, dismissed, or closed by the agent", () => {
+	it("settles every note still open when the ask closes: approved, read, answered, dismissed, or closed by the agent", () => {
 		const open = [
 			changes(1, [flat, limit]),
 			moved({ id: "n1", reply: "It's $20 on purpose." }),
@@ -176,6 +176,12 @@ describe("foldNotes", () => {
 
 		const closings: ReadonlyArray<Entry> = [
 			{ author: "human", reply: { outcome: "approved", version: 1 }, at: AT },
+			{ author: "human", reply: { outcome: "read", version: 1 }, at: AT },
+			{
+				author: "human",
+				reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["A"] }] },
+				at: AT,
+			},
 			{ author: "human", reply: { outcome: "dismissed" }, at: AT },
 			{ author: "agent", closed: "Settled in chat.", at: AT },
 		];
@@ -214,6 +220,56 @@ describe("foldNotes", () => {
 		});
 	});
 
+	it.each<readonly [string, Extract<Reply, { readonly outcome: "read" | "answered" }>]>([
+		["a read", { outcome: "read", version: 2, comment: "Thanks." }],
+		[
+			"an answer",
+			{ outcome: "answered", version: 2, answers: [{ question: "1", selected: ["Postgres"] }] },
+		],
+	])(
+		"numbers %s's notes on from the earlier, folds its replies, and settles every note done: it closes the ask",
+		(_, closing) => {
+			const thread: Array<Entry> = [
+				{
+					author: "human",
+					reply: { outcome: "follow_up", version: 1, notes: [flat] },
+					at: AT,
+				},
+				moved({ id: "n1", reply: "It's $20 on purpose." }),
+				{
+					author: "human",
+					reply: { ...closing, notes: [limit], replies: [{ note: "n1", text: "Leave it." }] },
+					at: AT,
+				},
+			];
+
+			expect(foldNotes(thread)).toEqual({
+				notes: [
+					{
+						id: "n1",
+						version: 1,
+						on: flat.on,
+						state: "done",
+						turns: [
+							{ author: "human", text: "make it $25", resolved: false, at: AT },
+							{ author: "agent", reply: "It's $20 on purpose.", done: false, at: AT },
+							{ author: "human", text: "Leave it.", resolved: false, at: AT },
+						],
+					},
+					{
+						id: "n2",
+						version: 2,
+						on: limit.on,
+						state: "done",
+						turns: [{ author: "human", text: "why a constant?", resolved: false, at: AT }],
+					},
+				],
+				owed: [],
+				open: [],
+			});
+		},
+	);
+
 	it("passes over every other reply, and moves on notes it doesn't hold", () => {
 		const thread: Array<Entry> = [
 			{ author: "human", reply: { outcome: "follow_up", question: "Why?" }, at: AT },
@@ -230,35 +286,37 @@ describe("verdictProblem", () => {
 		const block = { type: "markdown", text: "a flat price of $20" } as const;
 		const asked = { outcome: "follow_up", version: 1 } as const;
 
-		expect(verdictProblem({ title: "Pricing", content: [block] }, [], asked)).toBe(
+		const shown = { kind: "review", prompt: { title: "Pricing", content: [block] } } as const;
+
+		expect(verdictProblem(shown, [], asked)).toBe(
 			"Say what to ask: words, a note, or a reply on a note.",
 		);
 		expect(
-			verdictProblem({ title: "Pricing", content: [block] }, [], {
+			verdictProblem(shown, [], {
 				...asked,
 				question: " ",
 			}),
 		).toBe("Say what to ask: words, a note, or a reply on a note.");
 		expect(
-			verdictProblem({ title: "Pricing", content: [block] }, [], {
+			verdictProblem(shown, [], {
 				...asked,
 				question: "Why?",
 			}),
 		).toBeNull();
 		expect(
-			verdictProblem({ title: "Pricing", content: [block] }, [], {
+			verdictProblem(shown, [], {
 				...asked,
 				notes: [flat],
 			}),
 		).toBeNull();
 		expect(
-			verdictProblem({ title: "Pricing", content: [block] }, [], {
+			verdictProblem(shown, [], {
 				...asked,
 				notes: [{ ...flat, text: " " }],
 			}),
 		).toBe("Write something in each note.");
 		expect(
-			verdictProblem({ title: "Pricing", content: [block] }, [], {
+			verdictProblem(shown, [], {
 				...asked,
 				replies: [{ note: "n1", text: "?" }],
 			}),
@@ -266,14 +324,17 @@ describe("verdictProblem", () => {
 	});
 
 	it("checks a note on the title or the summary against their words, and nothing but words", () => {
-		const shown = {
+		const prompt = {
 			title: "Retry failed webhooks with backoff",
 			summary: "Adds a retries queue.\nNothing else changes.",
 			content: [{ type: "markdown", text: "a flat price of $20" } as const],
 		};
 
-		const on = (anchor: NewNote["on"], prompt: Parameters<typeof verdictProblem>[0] = shown) =>
-			verdictProblem(prompt, [], {
+		const on = (
+			anchor: NewNote["on"],
+			shown: Parameters<typeof verdictProblem>[0] = { kind: "review", prompt },
+		) =>
+			verdictProblem(shown, [], {
 				outcome: "changes_requested",
 				version: 1,
 				notes: [{ on: anchor, text: "why?" }],
@@ -289,14 +350,19 @@ describe("verdictProblem", () => {
 		expect(on({ block: "title", quote: " \n " })).toBe("The quote isn't in the title.");
 		expect(on({ block: "summary", quote: " " })).toBe("The quote isn't in the summary.");
 		expect(on({ block: "title", region: "AMN-0" })).toBe("The title takes a quote or nothing.");
-		expect(on({ block: "summary" }, { title: "Retry", content: shown.content })).toBe(
-			"This review has no summary.",
-		);
+		expect(
+			on(
+				{ block: "summary" },
+				{ kind: "review", prompt: { title: "Retry", content: prompt.content } },
+			),
+		).toBe("This review has no summary.");
+		expect(on({ block: "body" })).toBe("This review has no body.");
+		expect(on({ block: "context" })).toBe("This review has no context.");
 	});
 
 	it("checks a note on the agent's message against its words, and that the turn is one of theirs", () => {
 		const block = { type: "markdown", text: "a flat price of $20" } as const;
-		const shown = { title: "Pricing", content: [block] };
+		const shown = { kind: "review", prompt: { title: "Pricing", content: [block] } } as const;
 
 		const thread: ReadonlyArray<Entry> = [
 			changes(1, [flat]),
@@ -328,6 +394,102 @@ describe("verdictProblem", () => {
 		}
 	});
 
+	it("checks a note on an update's title, body and blocks, and refuses one on a part it doesn't show", () => {
+		const update = {
+			kind: "update",
+			prompt: {
+				title: "Retries are live",
+				body: "Retries back off,\ncapped at **30 seconds**.",
+				content: [{ type: "markdown", text: "Three customers hit it." } as const],
+			},
+		} as const;
+
+		const on = (anchor: NewNote["on"], shown: Parameters<typeof verdictProblem>[0] = update) =>
+			verdictProblem(shown, [], {
+				outcome: "follow_up",
+				version: 1,
+				notes: [{ on: anchor, text: "why?" }],
+			});
+
+		expect(on({ block: "body" })).toBeNull();
+		expect(on({ block: "body", quote: "off, capped at 30 seconds" })).toBeNull();
+		expect(on({ block: "title", quote: "live" })).toBeNull();
+		expect(on({ block: 1, quote: "Three customers" })).toBeNull();
+		expect(on({ block: "body", quote: "40 seconds" })).toBe("The quote isn't in the body.");
+		expect(on({ block: "body", lines: { start: 1, end: 1 } })).toBe(
+			"The body takes a quote or nothing.",
+		);
+		expect(on({ block: 2 })).toBe("This update has no block 2.");
+		expect(on({ block: "summary" })).toBe("This update has no summary.");
+		expect(on({ block: "context" })).toBe("This update has no context.");
+		expect(on({ block: "body" }, { kind: "update", prompt: { title: "Retries are live" } })).toBe(
+			"This update has no body.",
+		);
+		expect(on({ block: 1 }, { kind: "update", prompt: { title: "Retries are live" } })).toBe(
+			"This update has no block 1.",
+		);
+	});
+
+	it("checks a note on a question's context, and refuses one on anything else it doesn't show", () => {
+		const question = {
+			kind: "question",
+			prompt: { context: "Sessions are read on **every** request." },
+		} as const;
+
+		const on = (anchor: NewNote["on"], shown: Parameters<typeof verdictProblem>[0] = question) =>
+			verdictProblem(shown, [], {
+				outcome: "answered",
+				version: 1,
+				answers: [{ question: "1", selected: ["D1"] }],
+				notes: [{ on: anchor, text: "why?" }],
+			});
+
+		expect(on({ block: "context" })).toBeNull();
+		expect(on({ block: "context", quote: "read on every request" })).toBeNull();
+		expect(on({ block: "context", quote: "every session" })).toBe(
+			"The quote isn't in the context.",
+		);
+		expect(on({ block: "context", point: { x: 0.5, y: 0.5 } })).toBe(
+			"The context takes a quote or nothing.",
+		);
+		expect(on({ block: "title" })).toBe("This question has no title.");
+		expect(on({ block: "summary" })).toBe("This question has no summary.");
+		expect(on({ block: "body" })).toBe("This question has no body.");
+		expect(on({ block: 1 })).toBe("This question has no block 1.");
+		expect(on({ block: "context" }, { kind: "question", prompt: {} })).toBe(
+			"This question has no context.",
+		);
+	});
+
+	it("checks a read's and an answer's notes and replies as a verdict's", () => {
+		const update = { kind: "update", prompt: { title: "Retries are live" } } as const;
+		const read = { outcome: "read", version: 1 } as const;
+		const thread = [changes(1, [flat])];
+
+		expect(verdictProblem(update, thread, read)).toBeNull();
+		expect(
+			verdictProblem(update, thread, {
+				...read,
+				notes: [{ on: { block: "title" }, text: "where?" }],
+				replies: [{ note: "n1", resolved: true }],
+			}),
+		).toBeNull();
+		expect(
+			verdictProblem(update, thread, { ...read, notes: [{ on: { block: "title" }, text: " " }] }),
+		).toBe("Write something in each note.");
+		expect(verdictProblem(update, thread, { ...read, replies: [{ note: "n2", text: "?" }] })).toBe(
+			'No note "n2".',
+		);
+		expect(
+			verdictProblem({ kind: "question", prompt: {} }, thread, {
+				outcome: "answered",
+				version: 1,
+				answers: [{ question: "1", selected: ["D1"] }],
+				replies: [{ note: "n1" }],
+			}),
+		).toBe("Say something on n1, or resolve it.");
+	});
+
 	it("keeps a note on a message as it was made, beside a block's", () => {
 		const said = { on: { turn: 2, quote: "flat" }, text: "why?" } as const;
 
@@ -339,7 +501,7 @@ describe("verdictProblem", () => {
 
 	it("checks an approval's replies as a request for changes'", () => {
 		const block = { type: "markdown", text: "a flat price of $20" } as const;
-		const shown = { title: "Pricing", content: [block] };
+		const shown = { kind: "review", prompt: { title: "Pricing", content: [block] } } as const;
 		const thread = [changes(1, [flat])];
 		const approved = { outcome: "approved", version: 1 } as const;
 		expect(verdictProblem(shown, thread, approved)).toBeNull();
@@ -373,7 +535,7 @@ describe("verdictProblem", () => {
 
 			const start = performance.now();
 			expect(
-				verdictProblem({ title: "Pricing", ...shown }, thread, {
+				verdictProblem({ kind: "review", prompt: { title: "Pricing", ...shown } }, thread, {
 					outcome: "changes_requested",
 					version: 1,
 					notes,
@@ -383,4 +545,45 @@ describe("verdictProblem", () => {
 		},
 		60_000,
 	);
+});
+
+describe("movesProblem", () => {
+	it("names the kind of ask in refusing a move on a note it doesn't have", () => {
+		const tree = foldNotes([]);
+
+		for (const kind of ["review", "update", "question"] as const) {
+			expect(movesProblem(kind, tree, [{ id: "n1", done: true }], false)).toBe(
+				`This ${kind} has no note "n1".`,
+			);
+		}
+	});
+
+	it("owes a move on every note with the agent after a question back on an update's notes", () => {
+		const tree = foldNotes([
+			{
+				author: "human",
+				reply: {
+					outcome: "follow_up",
+					version: 1,
+					notes: [flat, limit],
+				},
+				at: AT,
+			},
+		]);
+
+		expect(movesProblem("update", tree, [{ id: "n1", done: true }], true)).toBe(
+			"Move on every note they wrote: n2 is missing.",
+		);
+		expect(
+			movesProblem(
+				"update",
+				tree,
+				[
+					{ id: "n1", done: true },
+					{ id: "n2", reply: "It's a limit." },
+				],
+				true,
+			),
+		).toBeNull();
+	});
 });

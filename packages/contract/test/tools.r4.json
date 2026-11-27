@@ -1223,7 +1223,7 @@
 						"maxLength": 200
 					},
 					"notes": {
-						"description": "For a review: your move on each open note. After changes were requested, each note they wrote needs one.",
+						"description": "For a question, a review or an update: your move on each open note. Each note they leave with you needs one.",
 						"type": "array",
 						"items": {
 							"type": "object",
@@ -1246,7 +1246,7 @@
 							},
 							"required": ["id"],
 							"additionalProperties": false,
-							"description": "Your move on one open note of a review: exactly one of `done` or `reply`."
+							"description": "Your move on one open note: exactly one of `done` or `reply`."
 						}
 					}
 				},

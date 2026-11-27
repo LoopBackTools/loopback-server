@@ -621,7 +621,7 @@ race between the reply going down the call's stream and the cancel the client se
 cancel leaves the reply handed over, as the MCP spec lets a receiver ignore a cancel of a request it
 has answered: the client may have used the answer. So the retry with the same arguments rejoins the
 ask and gets the reply, whenever the person replied. An agent's move on the ask, answering a
-follow-up or the notes on a review, or closing it, shows it had the replies before it, and no cancel
+follow-up or the notes on it, or closing it, shows it had the replies before it, and no cancel
 takes those back. A retry of `update_ask` rejoins the move it repeats while no reply to it has
 reached the agent, so it gets that reply even once it closed the ask.
 

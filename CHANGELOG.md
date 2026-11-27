@@ -365,6 +365,30 @@ The three packages share one version.
   summary or a message. Such a core leaves that review out of its lists, and serves the rest, until it is rolled
   forward; such an inbox says it can't show it until it reloads. An earlier core drops an approval's
   replies and a read's comment as it reads them, and refuses to take one.
+- Notes work the same on every ask that takes them: a review, an update and a question. A note may be
+  on an update's title, body and blocks, on a question's context, and on the agent's messages in any
+  thread, and goes with the person's next reply. `Read` and `Answered` gain `notes?` and `replies?`,
+  and close the ask with every note done, as an approval does: the agent hears them, and owes no
+  move. A question back carries notes and replies on an update or a question as on a review, and the
+  agent owes a move on every note with it: `update_ask`'s `notes` is for questions and updates too.
+  `Anchor.block` gains `body`, an update's, and `context`, a question's, each with a `quote` of it or
+  none for the whole. A note on a field the ask doesn't have is refused with 422 `reply.invalid`
+  ("This question has no title."), and so are notes and replies on an action, on a permission
+  prompt, whose answer reaches Claude Code alone, and on a read of an update no agent follows, as its
+  comment is. `read_ask` and every reply the agent hears list them as they list a review's (`on the
+  body`, `on the context`). `headProblem` and `verdictProblem` take what the ask shows by its kind,
+  `{ kind, prompt }` (`Notable`), where they took a review's prompt, and `movesProblem` the ask's
+  kind; `notedBy` and `foldNotes` fold a read's and an answer's notes. `isHeadField(on.block)` says
+  whether a note is on a field (`HeadField`) rather than a block, and the client exports it with both
+  types. `promptAt` and `contentAt` read what an update or a question showed at an earlier version as
+  they read a review's, from the move of the ask's own kind that replaced it: `Versions` takes the
+  ask's kind as well (`Versions<P, K>`, a review's when left out) and holds it as `kind`, and
+  `Replaced` is the version a move kept. Nothing new is stored: a reply's notes are in its JSON, as a
+  review's are.
+- A core or an inbox on an earlier build of revision 4 can't read an ask holding a note on a body or a
+  context, as with a title before, and drops a read's or an answer's notes and replies as it reads
+  them, and refuses to take one. The live edge refuses each of them before its core hears of it, so a
+  core on this build answers that edge nothing it doesn't declare.
 
 ### Rows an ask writes
 

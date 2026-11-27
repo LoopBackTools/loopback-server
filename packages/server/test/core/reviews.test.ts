@@ -904,13 +904,17 @@ describe("a question back with notes", () => {
 		expect(stale).toMatchObject({ status: 409, body: { code: "ask.changed" } });
 	});
 
-	it("is refused with notes on any other kind of ask, and with no words on one", async () => {
+	it("takes notes on what any other kind of ask shows, refuses one on a part it doesn't, and one with no words", async () => {
 		const caller = callerIn(crypto.randomUUID());
 
 		const opened = await started(
 			core().askQuestion(
 				caller,
-				{ questions: [{ question: "Which colour?" }], project: "loopback" },
+				{
+					questions: [{ question: "Which colour?" }],
+					context: "The colours we use already.",
+					project: "loopback",
+				},
 				undefined,
 				undefined,
 				undefined,
@@ -920,18 +924,41 @@ describe("a question back with notes", () => {
 		const asked = (given: Reply) =>
 			core().Asks_reply(caller, { id: opened.askId, owner: "owner", reply: given });
 
+		const noted = (on: Anchor) =>
+			asked({ outcome: "follow_up", question: "Why?", version: 1, notes: [{ on, text: "This." }] });
+
+		expect(await noted({ block: 1 })).toEqual(refused("This question has no block 1."));
+		expect(await noted({ block: "title" })).toEqual(refused("This question has no title."));
+		expect(await noted({ block: "summary" })).toEqual(refused("This question has no summary."));
+		expect(await noted({ block: "body" })).toEqual(refused("This question has no body."));
+		expect(await noted({ block: "context", quote: "we use" })).toMatchObject({ status: 200 });
+
+		const action = await started(
+			core().requestAction(
+				caller,
+				{ title: "Add the key", project: "loopback" },
+				undefined,
+				undefined,
+				undefined,
+			),
+		);
+
+		const toAction = (given: Reply) =>
+			core().Asks_reply(caller, { id: action.askId, owner: "owner", reply: given });
+
 		expect(
-			await asked({
+			await toAction({
 				outcome: "follow_up",
-				question: "Why?",
 				version: 1,
-				notes: [{ on: { block: 1 }, text: "This one." }],
+				notes: [{ on: { block: "title" }, text: "Which key?" }],
 			}),
-		).toEqual(refused("Notes are for a review, and this thread is a question."));
-		expect(await asked({ outcome: "follow_up" })).toEqual(
+		).toEqual(
+			refused("Notes are for questions, reviews and updates, and this thread is an action."),
+		);
+		expect(await toAction({ outcome: "follow_up" })).toEqual(
 			refused("Say what to ask: words, a note, or a reply on a note."),
 		);
-		expect(await asked({ outcome: "follow_up", question: "Why?" })).toMatchObject({
+		expect(await toAction({ outcome: "follow_up", question: "Which key?" })).toMatchObject({
 			status: 200,
 		});
 	});

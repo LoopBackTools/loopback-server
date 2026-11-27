@@ -1303,10 +1303,13 @@ export const anchorProblem = (block: Block, anchor: Anchor): string | null => {
  * are written, as a title is. Made once for what holds them (a prompt, an entry), so many notes on the
  * same words read them once (`shownForms`).
  */
-const heldBlocks = new WeakMap<Head | Entry, Map<string, ReadonlyArray<Block>>>();
+const heldBlocks = new WeakMap<Notable["prompt"] | Entry, Map<string, ReadonlyArray<Block>>>();
 
-/** Whether a quote appears in `words`, which `holder` holds: a title, a summary or a message. */
-const quotesWords = (holder: Head | Entry, words: string, quote: string): boolean => {
+/**
+ * Whether a quote appears in `words`, which `holder` holds: a field of what an ask shows, or a
+ * message.
+ */
+const quotesWords = (holder: Notable["prompt"] | Entry, words: string, quote: string): boolean => {
 	const held = heldBlocks.get(holder) ?? new Map<string, ReadonlyArray<Block>>();
 	heldBlocks.set(holder, held);
 
@@ -1344,33 +1347,83 @@ export const saidAt = (thread: ReadonlyArray<Entry>, turn: number): string | und
 	return entry?.author === "agent" && hasWords(entry.message) ? entry.message : undefined;
 };
 
-/** What a review shows over its blocks, as a note on its title or its summary is checked against. */
-export interface Head {
-	readonly title: string;
-	readonly summary?: string | undefined;
-}
+/**
+ * A field of what an ask shows beside its blocks, which a note is on whole or by a quote of it, named
+ * for the field of the prompt it is: a review's title and summary, an update's title and body, and a
+ * question's context.
+ */
+export type HeadField = Exclude<Anchor["block"], number>;
+
+/** Every field a note's anchor may name in place of a block's number (`HeadField`). */
+const HEAD_FIELDS: Readonly<Record<HeadField, true>> = {
+	title: true,
+	summary: true,
+	body: true,
+	context: true,
+};
+
+/** Whether what a note's anchor names is a field of the ask (`HeadField`), not a block's number. */
+export const isHeadField = (block: Anchor["block"]): block is HeadField =>
+	Object.hasOwn(HEAD_FIELDS, block);
 
 /**
- * Why a note on a review's title or its summary (`block`) doesn't fit what it shows, or null when it
- * does: it is on the whole of it or on a quote of it, and a summary is one the review has.
+ * What an ask shows that a note may be on, by its kind, at the version the note is on: a review's
+ * title, summary and blocks, an update's title, body and blocks, and a question's context. An action
+ * takes no notes. Its prompt is read as the caller reads it: the core's as it holds it, and an
+ * inbox's as it decodes it.
  */
-export const headProblem = (
-	head: Head,
-	block: "title" | "summary",
-	anchor: Anchor,
-): string | null => {
+export type Notable =
+	| {
+			readonly kind: "review";
+			readonly prompt: {
+				readonly title: string;
+				readonly summary?: string | undefined;
+				readonly content: ReadonlyArray<Block>;
+			};
+	  }
+	| {
+			readonly kind: "update";
+			readonly prompt: {
+				readonly title: string;
+				readonly body?: string | undefined;
+				readonly content?: ReadonlyArray<Block> | undefined;
+			};
+	  }
+	| { readonly kind: "question"; readonly prompt: { readonly context?: string | undefined } };
+
+/** The words of each field an ask shows beside its blocks: none for a field it hasn't, or leaves out. */
+type Head = { readonly [Field in HeadField]?: string | undefined };
+
+/** The fields an ask shows beside its blocks, by its kind (`Notable`), with their words. */
+const headOf = (shown: Notable): Head => {
+	switch (shown.kind) {
+		case "review":
+			return { title: shown.prompt.title, summary: shown.prompt.summary };
+		case "update":
+			return { title: shown.prompt.title, body: shown.prompt.body };
+		case "question":
+			return { context: shown.prompt.context };
+	}
+};
+
+/**
+ * Why a note on a field of what an ask shows beside its blocks (`field`) doesn't fit it, or null when
+ * it does: it is on the whole of it or on a quote of it, and the field is one the ask has, as its kind
+ * shows it (`Notable`) and with words.
+ */
+export const headProblem = (shown: Notable, field: HeadField, anchor: Anchor): string | null => {
 	const { quote, lines, region, point, time } = anchor;
-	const words = block === "title" ? head.title : head.summary;
+	const words = headOf(shown)[field];
 
 	if (words === undefined) {
-		return "This review has no summary.";
+		return `This ${shown.kind} has no ${field}.`;
 	}
 
 	if (lines !== undefined || region !== undefined || point !== undefined || time !== undefined) {
-		return `The ${block} takes a quote or nothing.`;
+		return `The ${field} takes a quote or nothing.`;
 	}
 
-	return quote === undefined || quotesWords(head, words, quote)
+	return quote === undefined || quotesWords(shown.prompt, words, quote)
 		? null
-		: `The quote isn't in the ${block}.`;
+		: `The quote isn't in the ${field}.`;
 };

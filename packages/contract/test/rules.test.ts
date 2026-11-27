@@ -30,7 +30,7 @@ import {
 	toolCallParts,
 } from "../src/index.ts";
 import { Ask } from "../src/schema.ts";
-import type { ReviewAsk } from "../src/schema.ts";
+import type { ReviewAsk, UpdateAsk } from "../src/schema.ts";
 
 /**
  * The rules every front end needs, each written once, in the contract, and read by the core, the
@@ -91,6 +91,45 @@ describe("search's words", () => {
 			shown: ["Done", "Neon branches now.", "The plan", "Price tier"],
 			turns: [["One more."], [], ["Why Neon?"]],
 		});
+	});
+
+	it("hold a read's and an answer's notes and replies after its own words, as a verdict's", () => {
+		const noted = {
+			notes: [{ on: { block: "body" as const }, text: "Which *table*?" }],
+			replies: [{ note: "n1", text: "Fair." }],
+		};
+
+		const read = searchWords({
+			kind: "update",
+			prompt: { title: "Moved", body: "The sessions table." },
+			thread: [
+				{
+					author: "human",
+					reply: { outcome: "read", version: 1, comment: "Thanks.", ...noted },
+					at: AT,
+				},
+			],
+		});
+
+		const answered = searchWords({
+			kind: "question",
+			prompt: { questions: [{ question: "Which?" }], context: "The sessions table." },
+			thread: [
+				{
+					author: "human",
+					reply: {
+						outcome: "answered",
+						version: 1,
+						answers: [{ question: "1", selected: ["D1"] }],
+						...noted,
+					},
+					at: AT,
+				},
+			],
+		});
+
+		expect(read.turns).toEqual([["Thanks.", "Which table?", "Fair."]]);
+		expect(answered.turns).toEqual([["D1", "Which table?", "Fair."]]);
 	});
 
 	it("are none for an ask of a kind this reader can't read", () => {
@@ -374,6 +413,73 @@ describe("what a review showed", () => {
 		}
 
 		expect(promptAt(review, 99)).toBeUndefined();
+	});
+});
+
+describe("what an update or a question showed", () => {
+	const update = asks.find(
+		(ask): ask is UpdateAsk =>
+			ask.kind === "update" &&
+			ask.thread.some((entry) => entry.author === "agent" && entry.replaced?.kind === "update"),
+	);
+
+	it("is an update's now at its version, and what a move replaced at an earlier one, as a review's", () => {
+		if (update === undefined) {
+			throw new Error("no changed update among the examples");
+		}
+
+		const replaced = update.thread.flatMap((entry) =>
+			entry.author === "agent" && entry.replaced?.kind === "update" ? [entry.replaced] : [],
+		);
+
+		expect(replaced).not.toHaveLength(0);
+		expect(promptAt(update, update.version)).toBe(update.prompt);
+		expect(contentAt(update, update.version)).toBe(update.prompt.content);
+
+		for (const each of replaced) {
+			expect(promptAt(update, each.version), `version ${each.version}`).toBe(each.prompt);
+			expect(contentAt(update, each.version), `version ${each.version}`).toBe(each.prompt.content);
+		}
+
+		expect(promptAt(update, 99)).toBeUndefined();
+	});
+
+	it("is a question's too, its context with its questions, and never a version of another kind's", () => {
+		const then = { questions: [{ question: "Which region?" }], context: "Close to Ada." };
+		const now = { questions: [{ question: "Which region?" }], context: "Close to everyone." };
+
+		const question = {
+			kind: "question",
+			version: 2,
+			prompt: now,
+			thread: [
+				{ author: "human", reply: { outcome: "follow_up", question: "Whose?" }, at: AT },
+				{
+					author: "agent",
+					message: "Everyone's.",
+					replaced: { kind: "question", version: 1, prompt: then },
+					at: AT,
+				},
+			],
+		} as const;
+
+		expect(promptAt(question, 2)).toBe(now);
+		expect(promptAt(question, 1)).toBe(then);
+		expect(promptAt(question, 3)).toBeUndefined();
+
+		// A version another kind's move kept is none of this ask's, whatever its number.
+		const strayed = {
+			...question,
+			thread: [
+				{
+					author: "agent",
+					replaced: { kind: "update", version: 1, prompt: { title: "Moved" } },
+					at: AT,
+				},
+			],
+		} as const;
+
+		expect(promptAt(strayed, 1)).toBeUndefined();
 	});
 });
 

@@ -4,6 +4,7 @@ import {
 	findNote,
 	foldNotes,
 	hasWords,
+	isHeadField,
 	saidAt,
 } from "@loopbacktools/contract";
 import type {
@@ -123,15 +124,15 @@ const beforeCheck = (permission: Permission) => {
 const SET_MODES: ReadonlySet<string> = new Set(["default", "acceptEdits", "auto"]);
 
 /**
- * What a line of a plan's notes is on: what it quotes, or the agent's message, or the plan's title or
- * summary, or nothing.
+ * What a line of a plan's notes is on: what it quotes, or the agent's message, or the field of the
+ * ask it names, as the plan's title or summary, or nothing.
  */
 const onWhat = (thread: ReadonlyArray<Entry>, on: Anchor | TurnAnchor): string =>
 	on.quote !== undefined
 		? `On ${quoted(oneLine(on.quote))}: `
 		: "turn" in on
 			? `On your message ${quoted(oneLine(saidAt(thread, on.turn) ?? ""))}: `
-			: on.block === "title" || on.block === "summary"
+			: isHeadField(on.block)
 				? `On the ${on.block}: `
 				: "";
 
@@ -312,8 +313,8 @@ const permissionOf = (ask: Ask, delivery: Delivery | null, event: PermissionEven
 			return {
 				behavior: "deny",
 				message: [
-					// A question back on a permission prompt, a question, has words: only one on a review
-					// may say it in notes alone.
+					// A question back on a permission prompt, a question, has words: it takes no notes
+					// (`notesRefused`), so none says it in notes alone.
 					askedBack(ask, entry?.author === "human" ? entry.by : undefined, reply.question ?? ""),
 					`Next: update_ask (askId "${ask.id}") with your answer in message, then make the same call again for their decision.`,
 				].join("\n"),

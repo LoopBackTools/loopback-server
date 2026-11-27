@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { anchorProblem, diffFiles, firstLine, plainText } from "../src/index.ts";
+import { anchorProblem, diffFiles, firstLine, headProblem, plainText } from "../src/index.ts";
 import type { Block, DiffBlock } from "../src/index.ts";
 
 /**
@@ -425,6 +425,79 @@ const timed = (work: () => void) => {
  * cores. A second (`LINEAR_MS`) leaves room for that machine and still fails a pass that is
  * quadratic, which took 3.3 s over 125 KiB of unclosed emphasis, so about 14 s over 256 KiB.
  */
+/**
+ * A note on the words an ask shows beside its blocks, each a field of its prompt: a review's title and
+ * summary, an update's title and body, and a question's context. Each takes a quote of its words or
+ * nothing, and a field the ask doesn't have is refused, naming the kind.
+ */
+describe("headProblem", () => {
+	const review = {
+		kind: "review",
+		prompt: { title: "Retry webhooks", summary: "Adds a **queue**.", content: [] },
+	} as const;
+
+	const update = {
+		kind: "update",
+		prompt: { title: "Retries are live", body: "Capped at\n_30 seconds_." },
+	} as const;
+
+	const question = { kind: "question", prompt: { context: "Read on `every` request." } } as const;
+
+	it("takes a note on a field the ask has, whole or on a quote of its words as shown", () => {
+		expect(headProblem(review, "title", { block: "title", quote: "webhooks" })).toBeNull();
+		expect(headProblem(review, "summary", { block: "summary", quote: "a queue" })).toBeNull();
+		expect(headProblem(update, "title", { block: "title" })).toBeNull();
+		expect(headProblem(update, "body", { block: "body" })).toBeNull();
+		expect(headProblem(update, "body", { block: "body", quote: "at 30 seconds" })).toBeNull();
+		expect(headProblem(question, "context", { block: "context" })).toBeNull();
+		expect(headProblem(question, "context", { block: "context", quote: "on every" })).toBeNull();
+	});
+
+	it("refuses a quote that isn't in the field, and any other part of it", () => {
+		expect(headProblem(update, "body", { block: "body", quote: "40 seconds" })).toBe(
+			"The quote isn't in the body.",
+		);
+		expect(headProblem(question, "context", { block: "context", quote: "some request" })).toBe(
+			"The quote isn't in the context.",
+		);
+		expect(headProblem(update, "body", { block: "body", lines: { start: 1, end: 2 } })).toBe(
+			"The body takes a quote or nothing.",
+		);
+		expect(headProblem(question, "context", { block: "context", time: 3 })).toBe(
+			"The context takes a quote or nothing.",
+		);
+		expect(headProblem(update, "body", { block: "body", region: "AMN-0" })).toBe(
+			"The body takes a quote or nothing.",
+		);
+	});
+
+	it.each([
+		["review", "body", review],
+		["review", "context", review],
+		["update", "summary", update],
+		["update", "context", update],
+		["question", "title", question],
+		["question", "summary", question],
+		["question", "body", question],
+	] as const)("refuses a note on a field no %s has, its %s", (kind, field, shown) => {
+		expect(headProblem(shown, field, { block: field })).toBe(`This ${kind} has no ${field}.`);
+	});
+
+	it("refuses a note on a field the ask leaves out, as it has none", () => {
+		expect(
+			headProblem({ kind: "review", prompt: { title: "T", content: [] } }, "summary", {
+				block: "summary",
+			}),
+		).toBe("This review has no summary.");
+		expect(headProblem({ kind: "update", prompt: { title: "T" } }, "body", { block: "body" })).toBe(
+			"This update has no body.",
+		);
+		expect(headProblem({ kind: "question", prompt: {} }, "context", { block: "context" })).toBe(
+			"This question has no context.",
+		);
+	});
+});
+
 /** Each hunk's lines of each file of a diff, as their kinds and numbers. */
 const numbering = (diff: string, filename?: string) =>
 	diffFiles(diff, filename).map((file) =>

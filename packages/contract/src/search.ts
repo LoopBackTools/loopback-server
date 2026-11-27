@@ -107,6 +107,15 @@ const blockWords = (block: Block): Array<string> => {
 	}
 };
 
+/** What a reply says on an ask's notes, as words: its new notes, then its replies on notes made. */
+const notesWords = (reply: {
+	readonly notes?: ReadonlyArray<{ readonly text: string }>;
+	readonly replies?: ReadonlyArray<{ readonly text?: string }>;
+}): Array<string> => [
+	...(reply.notes ?? []).flatMap((note) => prose(note.text)),
+	...(reply.replies ?? []).flatMap((item) => prose(item.text)),
+];
+
 /** What one turn of a thread says, as words: every reply, note and message in it. */
 const turnWords = (entry: Entry): Array<string> => {
 	if (entry.author === "agent") {
@@ -127,26 +136,18 @@ const turnWords = (entry: Entry): Array<string> => {
 					...prose(answer.text),
 				]),
 				...prose(reply.comment),
+				...notesWords(reply),
 			];
 		case "approved":
 		case "changes_requested":
-			return [
-				...prose(reply.comment),
-				...(reply.notes ?? []).flatMap((note) => prose(note.text)),
-				...(reply.replies ?? []).flatMap((item) => prose(item.text)),
-			];
+		case "read":
+			return [...prose(reply.comment), ...notesWords(reply)];
 		case "done":
 			return prose(reply.note);
 		case "cant_do":
 			return prose(reply.reason);
 		case "follow_up":
-			return [
-				...prose(reply.question),
-				...(reply.notes ?? []).flatMap((note) => prose(note.text)),
-				...(reply.replies ?? []).flatMap((item) => prose(item.text)),
-			];
-		case "read":
-			return prose(reply.comment);
+			return [...prose(reply.question), ...notesWords(reply)];
 		case "dismissed":
 		case "unknown":
 			return [];
