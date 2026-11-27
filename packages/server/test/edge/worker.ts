@@ -133,10 +133,10 @@ const garbledIn = (args: ReadonlyArray<unknown>): string | undefined => {
  * that reached a store that never answered might while another part of it died: of
  * `SpaceUnreachable`, and beside it of an error quoting them. Once `erasesOnAccept` is set, the
  * next inbox socket it accepts erases it as it asks whether to refuse the socket's person
- * (`refusesInbox`), and waits on the erasure, which interrupts it. Once `holdAlarm` is called, the
- * next run of its alarm holds at its last job until `letAlarmGo`, as a job waiting on something
- * slow holds it, and `alarmHeld` resolves once it holds there. It keeps the headers of every socket
- * upgrade it is handed (`upgrades`), so a test can read what reached the store.
+ * (`[refusesInboxHook]`), and waits on the erasure, which interrupts it. Once `holdAlarm` is
+ * called, the next run of its alarm holds at its last job until `letAlarmGo`, as a job waiting on
+ * something slow holds it, and `alarmHeld` resolves once it holds there. It keeps the headers of
+ * every socket upgrade it is handed (`upgrades`), so a test can read what reached the store.
  */
 export class Person extends withAskEvents(() => recorder) {
 	readonly recording = recording;
