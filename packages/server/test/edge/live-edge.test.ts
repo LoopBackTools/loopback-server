@@ -90,3 +90,22 @@ describe(`a core's REST answers, as the live edge (${LIVE_EDGE}) serves them`, (
 		expect(answers.filter((answer) => answer.refused !== null)).toEqual([]);
 	});
 });
+
+describe(`a share naming people, as the live edge (${LIVE_EDGE}) takes it`, () => {
+	// `Audience.people` ships in a core ahead of its edge, which is safe only while no audience can name
+	// people before the new edge is live. `PUT /asks/{id}/audience` takes an `Audience` as its body, and
+	// that edge's contract seals it, so it refuses the key. This is that edge's own schema, not this
+	// branch's, which declares `people`.
+	const body = { workspace: false, groups: [], canDecide: false };
+
+	it("refuses a setAudience body that names people, as an unknown key", () => {
+		const refused = schemas.audienceSchema.safeParse({ ...body, people: ["priya"] });
+
+		expect(refused.success).toBe(false);
+		expect(refused.error?.issues.map((issue) => issue.code)).toEqual(["unrecognized_keys"]);
+	});
+
+	it("takes the same body without people", () => {
+		expect(schemas.audienceSchema.safeParse(body).success).toBe(true);
+	});
+});
