@@ -1,7 +1,9 @@
-import { Effect, Option, Predicate } from "effect";
+import { Data, Effect, Option, Predicate } from "effect";
+import { SafeMessage } from "../log/index.ts";
 import { Files, filesOf } from "./files.ts";
 import { refusal } from "./inbox.ts";
-import type { FileAnswer, PictureHolder } from "../rpc.ts";
+import type { Answer, FileAnswer, PictureHolder } from "../rpc.ts";
+import { IMAGE_MAX_BYTES } from "./space/operations.ts";
 import { Spaces } from "./spaces.ts";
 import type { StoreAccess } from "./spaces.ts";
 
@@ -11,7 +13,8 @@ import type { StoreAccess } from "./spaces.ts";
  * store's files, as the workspace's erasure and a person's removal do, takes its picture too. A
  * holder has one picture, the last stored, and storing it deletes their others. A picture is read
  * from under its holder's own ref alone, so its address is its key: an id read as another holder's
- * is no picture.
+ * is no picture. What is stored is only ever what the core made with Cloudflare Images: one small
+ * WebP of the image it was handed, whose type and size it read from the bytes.
  */
 
 /** A picture's id: 128 random bits in base64url, unpadded, which the platform picks. */
@@ -27,12 +30,11 @@ export const picturesOf = (ref: string) => `${filesOf(ref)}pictures/`;
 export const pictureKey = (ref: string, id: string) => `${picturesOf(ref)}${id}.webp`;
 
 /**
- * Throws a holder a host sent that isn't one, the workspace or a person named by an id of some text,
- * as the host's bug, a `TypeError`, before anything of anyone's is read, stored or removed for it.
- * It is read, not trusted, as RPC hands over whatever the host sent: a holder of another shape would
- * otherwise name pictures it never meant, the workspace's among them.
+ * What is wrong with a holder a host sent that isn't one, the workspace or a person named by an id of
+ * some text: the host's bug. It is read, not trusted, as RPC hands over whatever the host sent: a
+ * holder of another shape would otherwise name pictures it never meant, the workspace's among them.
  */
-export const checkHolder = (holder: PictureHolder): void => {
+const holderBug = (holder: PictureHolder) => {
 	const sent: unknown = holder;
 
 	const isOne =
@@ -40,8 +42,52 @@ export const checkHolder = (holder: PictureHolder): void => {
 		(sent["kind"] === "workspace" ||
 			(sent["kind"] === "person" && Predicate.isString(sent["person"]) && sent["person"] !== ""));
 
-	if (!isOne) {
-		throw new TypeError("A picture's holder is the workspace or a person named by their id.");
+	return isOne
+		? undefined
+		: new TypeError("A picture's holder is the workspace or a person named by their id.");
+};
+
+/**
+ * Throws a holder that isn't one (`holderBug`) as the host's bug, a `TypeError`, before anything of
+ * anyone's is read or removed for it.
+ */
+export const checkHolder = (holder: PictureHolder): void => {
+	const bug = holderBug(holder);
+
+	if (bug !== undefined) {
+		throw bug;
+	}
+};
+
+/**
+ * Lets go of a body the core won't read, so the stream the host is sending it from ends instead of
+ * hanging. A body already spent, or gone, has nothing to let go.
+ */
+const letGo = (body: ReadableStream<Uint8Array>) => body.cancel().catch(() => {});
+
+/**
+ * Throws, as the host's bug, a `TypeError`, a picture to store that no host should send: one for a
+ * holder that isn't one (`holderBug`), at an id the platform couldn't have picked, or with a length
+ * that isn't a whole number of bytes. The body is let go first, and nothing is read or stored.
+ */
+export const checkPicture = async (
+	holder: PictureHolder,
+	id: string,
+	body: ReadableStream<Uint8Array>,
+	length: number,
+): Promise<void> => {
+	const bug =
+		holderBug(holder) ??
+		(isPictureId(id)
+			? undefined
+			: new TypeError("A picture's id is 22 base64url characters, which the platform picks.")) ??
+		(Number.isSafeInteger(length) && length >= 0
+			? undefined
+			: new TypeError("A picture's length is a whole number of bytes."));
+
+	if (bug !== undefined) {
+		await letGo(body);
+		throw bug;
 	}
 };
 
@@ -118,3 +164,184 @@ export const removePicture = Effect.fn("Pictures.removePicture")(function* (
 ) {
 	yield* removeAll(refOf(yield* Spaces, space, holder));
 });
+
+/** The types a picture may be, as Images reads them from its bytes: SVG, which can carry script, isn't. */
+const PICTURE_TYPES: ReadonlySet<string> = new Set([
+	"image/jpeg",
+	"image/png",
+	"image/webp",
+	"image/gif",
+	"image/heic",
+]);
+
+/** The most an image may be a side, and in all, to be made a picture: Images' own limits. */
+const MAX_SIDE = 12_000;
+const MAX_PIXELS = 100_000_000;
+
+/**
+ * The side of the one square picture kept: the largest place a picture shows is a 52px tile, 156
+ * pixels on a screen of three to each, so 256 is sharp on every screen.
+ */
+const SIDE = 256;
+
+/** Images' code for a transform it won't make as the account's transforms are spent for the month. */
+const TRANSFORMS_SPENT = 9422;
+
+const tooLarge = () => refusal(413, "picture.too_large", "A picture may be up to 10 MB.");
+
+const unavailable = () =>
+	refusal(
+		501,
+		"picture.unavailable",
+		"This Loopback has no Images binding, so it can't take pictures.",
+	);
+
+const notWhole = () =>
+	refusal(422, "picture.unreadable", "The picture didn't arrive whole. Try uploading it again.");
+
+const unreadable = () =>
+	refusal(422, "picture.unreadable", "This image can't be read. Try another one.");
+
+const wrongType = () =>
+	refusal(415, "picture.type", "A picture must be a JPEG, PNG, WebP, GIF or HEIC image.");
+
+const tooBig = () =>
+	refusal(
+		422,
+		"picture.dimensions",
+		"A picture may be at most 12,000 pixels a side and 100 megapixels.",
+	);
+
+const spent = () => refusal(503, "picture.limit", "This month's picture limit is reached.");
+
+/** Images refusing an image or a transform, by its code, as `ImagesError` carries one. */
+class ImagesRefused extends Data.TaggedError("ImagesRefused")<{ readonly code: number }> {}
+
+/**
+ * Images' binding throwing what isn't its error, a refusal with a code: a binding that broke, which
+ * nothing the sender sent caused, so it dies. Its message is fixed text, whatever was thrown, and
+ * what was, its `cause`, is read by its type alone.
+ */
+class ImagesBroke extends Data.TaggedError("ImagesBroke")<{ readonly cause: unknown }> {
+	static readonly [SafeMessage] = "Cloudflare Images' binding failed.";
+
+	override get message(): string {
+		return ImagesBroke[SafeMessage];
+	}
+}
+
+/** The code of an error Images threw, as `ImagesError` carries one, or none for anything else. */
+const imagesCode = (cause: unknown) =>
+	Predicate.isError(cause) && Predicate.hasProperty(cause, "code") && Predicate.isNumber(cause.code)
+		? cause.code
+		: undefined;
+
+/** One call of Images' binding: what it refuses fails as `ImagesRefused`, and anything else dies. */
+const asked = <A>(call: () => Promise<A>) =>
+	Effect.tryPromise({
+		try: call,
+		catch: (cause) => {
+			const code = imagesCode(cause);
+
+			return code === undefined ? new ImagesBroke({ cause }) : new ImagesRefused({ code });
+		},
+	}).pipe(Effect.catchTag("ImagesBroke", (broke) => Effect.die(broke)));
+
+/**
+ * A body's bytes, if it is exactly `length` long, or none for one that ends short or runs past: read
+ * through a stream of that length, which refuses either, letting go of a body that runs past.
+ */
+const bytesOf = (body: ReadableStream<Uint8Array>, length: number) =>
+	Effect.promise(() =>
+		new Response(body.pipeThrough(new FixedLengthStream(length))).arrayBuffer().then(
+			(bytes) => Option.some(new Uint8Array(bytes)),
+			() => Option.none(),
+		),
+	);
+
+/**
+ * Stores a holder's picture (`CoreRpc.setPicture`, once `checkPicture` passed it): what the core
+ * makes of an image, with `images`, the core's Images binding where it has one. Each refusal leaves
+ * the holder's picture as it was:
+ * - a length over 10 MB, and a core with no binding, are refused before a byte is read, and the
+ *   body let go;
+ * - the body is read to its bytes, at most the 10 MB `length` allows, and refused unless it is
+ *   exactly that long;
+ * - Images reads their type and size from them, and only those a picture may be pass;
+ * - Images makes one WebP of the first frame, 256px square, cropped around a face for a person's
+ *   and around what draws the eye for the workspace's, which is stored at `id` before every other
+ *   picture the holder has is deleted.
+ *
+ * Each of Images' calls is handed its own stream of the bytes, read once. Images refusing either,
+ * with the code that says the month's transforms are spent, is 503 `picture.limit`, and with any
+ * other, 422 `picture.unreadable`.
+ */
+export const setPicture = Effect.fn("Pictures.setPicture")(
+	function* (
+		space: string,
+		holder: PictureHolder,
+		id: string,
+		body: ReadableStream<Uint8Array>,
+		length: number,
+		images: ImagesBinding | undefined,
+	) {
+		let reading = false;
+		yield* Effect.addFinalizer(() => (reading ? Effect.void : Effect.promise(() => letGo(body))));
+
+		if (length > IMAGE_MAX_BYTES) {
+			return tooLarge();
+		}
+
+		if (images === undefined) {
+			return unavailable();
+		}
+
+		const ref = refOf(yield* Spaces, space, holder);
+		reading = true;
+		const bytes = yield* bytesOf(body, length);
+
+		if (Option.isNone(bytes)) {
+			return notWhole();
+		}
+
+		const image = bytes.value;
+		const info = yield* asked(() => images.info(streamOf(image)));
+
+		if (!("width" in info) || !PICTURE_TYPES.has(info.format)) {
+			return wrongType();
+		}
+
+		if (info.width > MAX_SIDE || info.height > MAX_SIDE || info.width * info.height > MAX_PIXELS) {
+			return tooBig();
+		}
+
+		const made = yield* asked(() =>
+			images
+				.input(streamOf(image))
+				.transform({
+					width: SIDE,
+					height: SIDE,
+					fit: "cover",
+					gravity: holder.kind === "person" ? "face" : "auto",
+				})
+				.output({ format: "image/webp", anim: false }),
+		);
+
+		// Small, so read whole: a put of a stream needs its length.
+		const picture = yield* Effect.promise(
+			async () => new Uint8Array(await new Response(made.image()).arrayBuffer()),
+		);
+
+		yield* put(ref, id, picture);
+		yield* keep(ref, id);
+
+		const taken: Answer<201, { readonly id: string }> = { status: 201, body: { id } };
+
+		return taken;
+	},
+	// The body is let go as the call's scope closes, before its refusal is answered.
+	Effect.scoped,
+	Effect.catchTag("ImagesRefused", ({ code }) =>
+		Effect.succeed(code === TRANSFORMS_SPENT ? spent() : unreadable()),
+	),
+);

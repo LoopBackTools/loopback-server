@@ -907,6 +907,34 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 */
 	edgeBuild(space: string, build: string): Promise<void>;
 	/**
+	 * Stores a holder's picture under `id`, which the host picked (22 base64url characters, as
+	 * `isPictureId` checks), and then deletes every other the holder has, so this one is theirs alone:
+	 * what a host does with an image a person uploads, or copies from another workspace's core. The
+	 * body is the image's bytes, exactly `length` of them. Its type and size are read from the bytes
+	 * with the core's Images binding, never from a type the sender declared, and what is kept is one
+	 * WebP of its first frame, 256px square, cropped around a face for a person's. It answers 201 with
+	 * the id, or refuses, storing nothing and leaving the holder's picture as it was:
+	 * - 413 `picture.too_large`, a `length` over 10 MB, before a byte is read;
+	 * - 501 `picture.unavailable`, a core with no Images binding, before a byte is read;
+	 * - 422 `picture.unreadable`, a body shorter or longer than `length`, or bytes Images can't read;
+	 * - 415 `picture.type`, anything Images reads as other than JPEG, PNG, WebP, GIF or HEIC, SVG
+	 *   among them;
+	 * - 422 `picture.dimensions`, over 12,000 px a side or 100,000,000 pixels;
+	 * - 503 `picture.limit`, the Images account's transforms spent for the month (its error 9422).
+	 *
+	 * A body it refuses unread is let go, so the stream it comes from ends. A holder of neither kind,
+	 * an id not shaped like one and a length that isn't a whole number of bytes are the host's bug,
+	 * thrown as a `TypeError`. It makes no store and registers no one. The body is spent by the first
+	 * run, so it is never made again with the same arguments.
+	 */
+	setPicture(
+		space: string,
+		holder: PictureHolder,
+		id: string,
+		body: ReadableStream<Uint8Array>,
+		length: number,
+	): Promise<Answer<201, { readonly id: string }> | Refusal<413 | 415 | 422 | 501 | 503>>;
+	/**
 	 * A holder's picture, by its id, streamed as WebP: what a host serves at the picture's address,
 	 * which anyone can type, so it is read from under the holder's own store's files alone. An id not
 	 * shaped like one the platform picks (22 base64url characters), one the holder has no picture at,
@@ -959,6 +987,7 @@ export const CORE_CALLS = [
 	"revision",
 	"ready",
 	"edgeBuild",
+	"setPicture",
 	"readPicture",
 	"removePicture",
 ] as const satisfies ReadonlyArray<keyof CoreRpc>;
@@ -986,9 +1015,9 @@ void everyCallListed;
  *
  * Every other call may change something the second time, or answer otherwise: a reply, which the
  * second finds answered; issuing an event ticket or an upload's, which the second issues again;
- * making or removing a group; sharing an ask; storing an upload's bytes; an agent's openings and
- * moves, and the polls and cancels of its tasks and calls, which write as they run; and a socket's
- * upgrade.
+ * making or removing a group; sharing an ask; storing an upload's bytes, or a picture's, whose body
+ * the first run spent; an agent's openings and moves, and the polls and cancels of its tasks and
+ * calls, which write as they run; and a socket's upgrade.
  */
 export const REPEATABLE_CALLS: ReadonlySet<keyof CoreRpc> = new Set<keyof CoreRpc>([
 	"Session_whoami",

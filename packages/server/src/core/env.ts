@@ -7,7 +7,8 @@ export interface CoreBindings {
 	readonly FILES: R2Bucket;
 	/**
 	 * Cloudflare Images, with which the core reads a picture it is handed and makes the one it keeps.
-	 * Without it, the pictures it keeps are still served and removed.
+	 * Without it, a picture it is handed is refused (`picture.unavailable`), and the pictures it keeps
+	 * are still served and removed.
 	 */
 	readonly IMAGES?: ImagesBinding;
 	/**

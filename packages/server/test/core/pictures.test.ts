@@ -1,23 +1,25 @@
 import { listDurableObjectIds } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
-import { fileKey, Files } from "../../src/core/files.ts";
+import { beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
+import { CallDied } from "../../src/core/core.ts";
+import { fileKey } from "../../src/core/files.ts";
 import { isPictureId, pictureKey, picturesOf } from "../../src/core/index.ts";
-import { keep, put } from "../../src/core/pictures.ts";
 import { personName, personRef } from "../../src/core/space/rpc.ts";
 import { rpcOf } from "../../src/edge/index.ts";
 import { StoreUnreachable } from "../../src/rpc.ts";
-import type { FileAnswer, PictureHolder, Refusal } from "../../src/rpc.ts";
+import type { CoreRpc, FileAnswer, PictureHolder, Refusal } from "../../src/rpc.ts";
 import { core, unboundCore } from "./binding.ts";
 import { callerFor } from "./caller.ts";
+import { ascii, images, STAND_IN_WEBP } from "./images.ts";
 import { personStores, spaceClientFor } from "./stores.ts";
 
 /**
  * Each holder's picture, the workspace's or a person's, in the core's own bucket under the ref of
- * the store that holds it, read and removed by the host through the binding as an edge reaches the
- * core. Until the core takes pictures itself, each is put straight into the bucket where it would
- * have stored one.
+ * the store that holds it, stored, read and removed by the host through the binding as an edge
+ * reaches the core. A picture is stored by the core with Cloudflare Images stood in (`images.ts`);
+ * one for a read or a removal alone is put straight into the bucket where it would have been
+ * stored, as is what the core would never store, such as a file at an id not shaped like one.
  */
 
 /** The ref of a workspace's store, or of a person's store in it, as its files are kept under. */
@@ -436,31 +438,401 @@ describe("a picture, when its holder goes", () => {
 	});
 });
 
-/** Runs one of the pictures' own steps over the core's bucket, as the core runs them. */
-const run = <A>(effect: Effect.Effect<A, never, Files>) =>
-	Effect.runPromise(Effect.provide(effect, Files.layer(env.FILES)));
+/** The core with Cloudflare Images stood in, the one here that takes pictures (`worker.ts`). */
+const imagesCore = () => rpcOf(env.IMAGES_CORE);
 
-describe("storing and keeping a holder's picture", () => {
-	it("puts WebP bytes at the holder's key, and keeps only the one named, leaving their other files and everyone else's pictures", async () => {
+/** The most a picture may be, by its length: 10 MB. */
+const TEN_MB = 10 * 1024 * 1024;
+
+/**
+ * A body as a host streams one to the core, of a copy of the bytes: a byte stream takes the buffer
+ * of what it is handed.
+ */
+const bodyOf = (bytes: Uint8Array): ReadableStream<Uint8Array> =>
+	new ReadableStream({
+		type: "bytes",
+		start(controller) {
+			controller.enqueue(bytes.slice());
+			controller.close();
+		},
+	});
+
+/**
+ * A body that gives 16 bytes every 10 ms and never ends, so a core that read it to its end would
+ * never answer, and which says when it was let go: its stream through the binding ends. It gives
+ * bytes all the same, as one that gave none would hold that stream waiting on it, never hearing it
+ * end. The binding also ends a stream the core left unread once the call answers, so a body let go
+ * shows the host's stream doesn't hang, not whether the core's own cancel or the binding ended it.
+ */
+const unsent = () => {
+	const body = {
+		letGo: false,
+		stream: new ReadableStream({
+			type: "bytes",
+			pull: async (controller) => {
+				await new Promise((resolve) => {
+					setTimeout(resolve, 10);
+				});
+				controller.enqueue(new Uint8Array(16));
+			},
+			cancel: () => {
+				body.letGo = true;
+			},
+		}),
+	};
+
+	return body;
+};
+
+/** A PNG, as its header says: `width` × `height`, in `length` bytes. */
+const png = (width = 800, height = 600, length = 64) => {
+	const bytes = new Uint8Array(length);
+	bytes.set([0x89, ...ascii("PNG\r\n\u001A\n"), 0, 0, 0, 13, ...ascii("IHDR")]);
+	const header = new DataView(bytes.buffer);
+	header.setUint32(16, width);
+	header.setUint32(20, height);
+
+	return bytes;
+};
+
+/** The first bytes of an image of each other type, as Images reads it. */
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, ...ascii("JFIF")]);
+const WEBP = new Uint8Array([...ascii("RIFF"), 36, 0, 0, 0, ...ascii("WEBPVP8 ")]);
+const GIF = new Uint8Array([...ascii("GIF89a"), 1, 0, 1, 0]);
+const HEIC = new Uint8Array([0, 0, 0, 24, ...ascii("ftypheic"), 0, 0, 0, 0]);
+const AVIF = new Uint8Array([0, 0, 0, 28, ...ascii("ftypavif"), 0, 0, 0, 0]);
+
+const SVG = new Uint8Array(
+	ascii('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
+);
+
+/** Stores `bytes` as a holder's picture through the core with Images, and says the id and answer. */
+const stored = async (
+	space: string,
+	holder: PictureHolder,
+	bytes: Uint8Array,
+	length = bytes.byteLength,
+) => {
+	const id = newId();
+	const answer = await imagesCore().setPicture(space, holder, id, bodyOf(bytes), length);
+
+	return { id, answer };
+};
+
+/** A store the core took, and its id. */
+const took = async (space: string, holder: PictureHolder, bytes = png()) => {
+	const { id, answer } = await stored(space, holder, bytes);
+	expect(answer).toEqual({ status: 201, body: { id } });
+
+	return id;
+};
+
+/** The bytes and type of the file at `key`, or null. */
+const fileAt = async (key: string) => {
+	const file = await env.FILES.get(key);
+
+	return file === null
+		? null
+		: { contentType: file.httpMetadata?.contentType, bytes: await read(file.body) };
+};
+
+/** The one picture the core makes of every image, as the stand-in makes it. */
+const MADE = { contentType: "image/webp", bytes: [...STAND_IN_WEBP] };
+
+/** The transform every picture is made with, but its gravity. */
+const square = (gravity: "auto" | "face") => ({
+	transforms: [{ width: 256, height: 256, fit: "cover", gravity }],
+	output: { format: "image/webp", anim: false },
+});
+
+describe("storing a holder's picture, through Images", () => {
+	beforeEach(() => {
+		images.reset();
+	});
+
+	it("makes the workspace's one 256px WebP of its image, cropped where the image draws the eye, stores it at the workspace's key, and serves it", async () => {
 		const space = crypto.randomUUID();
-		const ref = refOf(space, "ada");
-		const first = newId();
-		const second = newId();
-		const upload = fileKey(ref, "an-upload");
+		const id = newId();
+		const image = png();
+
+		expect(await imagesCore().setPicture(space, WORKSPACE, id, bodyOf(image), 64)).toEqual({
+			status: 201,
+			body: { id },
+		});
+
+		const key = pictureKey(refOf(space), id);
+		expect(await picturesIn(space, WORKSPACE)).toEqual([key]);
+		expect(await fileAt(key)).toEqual(MADE);
+		expect(images.read).toEqual([[...image]]);
+		expect(images.made).toEqual([{ from: [...image], ...square("auto") }]);
+		expect(await readOf(await core().readPicture(space, WORKSPACE, id))).toEqual({
+			status: 200,
+			contentType: "image/webp",
+			body: [...STAND_IN_WEBP],
+		});
+	});
+
+	it('crops a person\'s around their face and stores it under their own ref, for a person whose id is "workspace" too, making no store and registering no one', async () => {
+		const space = crypto.randomUUID();
+		const named = personHolder("workspace");
+		const before = await stores();
+
+		const adas = await took(space, ADA);
+		const theirs = await took(space, named);
+
+		expect(await picturesIn(space, ADA)).toEqual([pictureKey(refOf(space, "ada"), adas)]);
+		expect(await picturesIn(space, named)).toEqual([pictureKey(refOf(space, "workspace"), theirs)]);
+		expect(await picturesIn(space, WORKSPACE)).toEqual([]);
+		expect(images.made).toEqual([
+			{ from: [...png()], ...square("face") },
+			{ from: [...png()], ...square("face") },
+		]);
+		expect(await stores()).toBe(before);
+		expect(await registered(space)).toEqual([]);
+	});
+
+	it("keeps only the later of two stores for one holder, and leaves their other files and everyone else's pictures", async () => {
+		const space = crypto.randomUUID();
+		const upload = fileKey(refOf(space, "ada"), "an-upload");
 		await env.FILES.put(upload, new Uint8Array([1]));
 		const workspaces = await placed(space, WORKSPACE, newId());
+		const bos = await placed(space, BO, newId());
 
-		await run(put(ref, first, new Uint8Array([1, 2])));
-		await run(put(ref, second, new Uint8Array([3, 4, 5])));
-		const stored = await env.FILES.get(pictureKey(ref, second));
-		expect(stored?.httpMetadata?.contentType).toBe("image/webp");
-		expect(stored === null ? null : await read(stored.body)).toEqual([3, 4, 5]);
-		expect(await picturesIn(space, ADA)).toHaveLength(2);
+		await took(space, ADA, JPEG);
+		const second = await took(space, ADA, png());
 
-		await run(keep(ref, second));
-
-		expect(await picturesIn(space, ADA)).toEqual([pictureKey(ref, second)]);
+		expect(await picturesIn(space, ADA)).toEqual([pictureKey(refOf(space, "ada"), second)]);
 		expect(await keysUnder(upload)).toEqual([upload]);
 		expect(await picturesIn(space, WORKSPACE)).toEqual([workspaces]);
+		expect(await picturesIn(space, BO)).toEqual([bos]);
+	});
+
+	it("takes each type Images reads as JPEG, PNG, WebP, GIF or HEIC", async () => {
+		const space = crypto.randomUUID();
+		const each = [JPEG, png(), WEBP, GIF, HEIC];
+
+		const answers = await Promise.all(
+			each.map(
+				async (bytes, index) => (await stored(space, personHolder(`p${index}`), bytes)).answer,
+			),
+		);
+
+		expect(answers.map(({ status }) => status)).toEqual([201, 201, 201, 201, 201]);
+		expect(images.made).toHaveLength(each.length);
+	});
+
+	it("refuses SVG, and any type Images reads that isn't one of those, as 415 picture.type, from the bytes alone, storing nothing", async () => {
+		const space = crypto.randomUUID();
+
+		for (const bytes of [SVG, AVIF]) {
+			// oxlint-disable-next-line no-await-in-loop -- each refusal is read on its own
+			expect((await stored(space, WORKSPACE, bytes)).answer).toMatchObject({
+				status: 415,
+				body: { code: "picture.type" },
+			});
+		}
+
+		expect(await picturesIn(space, WORKSPACE)).toEqual([]);
+		expect(images.made).toEqual([]);
+		// The call takes no type, so no type a sender declared, image/png or any, can say otherwise.
+		expectTypeOf<Parameters<CoreRpc["setPicture"]>>().toEqualTypeOf<
+			[string, PictureHolder, string, ReadableStream<Uint8Array>, number]
+		>();
+	});
+
+	it("refuses a length over 10 MB as 413 picture.too_large without reading a byte, letting the body go, and takes 10 MB", async () => {
+		const space = crypto.randomUUID();
+		const body = unsent();
+
+		expect(
+			await imagesCore().setPicture(space, WORKSPACE, newId(), body.stream, TEN_MB + 1),
+		).toMatchObject({ status: 413, body: { code: "picture.too_large" } });
+		await vi.waitFor(() => {
+			expect(body.letGo).toBe(true);
+		});
+		expect(images.read).toEqual([]);
+		expect(await picturesIn(space, WORKSPACE)).toEqual([]);
+
+		expect((await stored(space, WORKSPACE, png(800, 600, TEN_MB))).answer.status).toBe(201);
+	});
+
+	it("refuses a body shorter or longer than its length as 422 picture.unreadable, before Images reads it, keeping the picture before", async () => {
+		const space = crypto.randomUUID();
+		const before = await took(space, ADA);
+		images.reset();
+
+		for (const [bytes, length] of [
+			[png(800, 600, 100), 200],
+			[png(800, 600, 300), 200],
+		] as const) {
+			// oxlint-disable-next-line no-await-in-loop -- each refusal is read on its own
+			expect((await stored(space, ADA, bytes, length)).answer).toMatchObject({
+				status: 422,
+				body: { code: "picture.unreadable" },
+			});
+		}
+
+		expect(images.read).toEqual([]);
+		expect(await picturesIn(space, ADA)).toEqual([pictureKey(refOf(space, "ada"), before)]);
+	});
+
+	it("refuses more than 12,000 px a side, or 100,000,000 pixels, as 422 picture.dimensions, and takes up to each", async () => {
+		const space = crypto.randomUUID();
+
+		const sizes = [
+			[12_001, 10],
+			[10, 12_001],
+			[10_001, 10_001],
+			[12_000, 8333],
+			[10_000, 10_000],
+		] as const;
+
+		const answers = await Promise.all(
+			sizes.map(
+				async ([width, height], index) =>
+					(await stored(space, personHolder(`p${index}`), png(width, height))).answer,
+			),
+		);
+
+		expect(answers).toMatchObject([
+			{ status: 422, body: { code: "picture.dimensions" } },
+			{ status: 422, body: { code: "picture.dimensions" } },
+			{ status: 422, body: { code: "picture.dimensions" } },
+			{ status: 201 },
+			{ status: 201 },
+		]);
+		expect(images.made).toHaveLength(2);
+	});
+
+	it("refuses bytes Images can't read as an image as 422 picture.unreadable", async () => {
+		const space = crypto.randomUUID();
+
+		expect((await stored(space, WORKSPACE, new Uint8Array([1, 2, 3, 4]))).answer).toMatchObject({
+			status: 422,
+			body: { code: "picture.unreadable" },
+		});
+		expect(images.made).toEqual([]);
+		expect(await picturesIn(space, WORKSPACE)).toEqual([]);
+	});
+
+	it("answers 501 picture.unavailable on a core with no Images binding, without reading a byte, and still reads and removes pictures there", async () => {
+		const space = crypto.randomUUID();
+		const id = await took(space, WORKSPACE);
+		const body = unsent();
+		expect("IMAGES" in env).toBe(false);
+
+		expect(await core().setPicture(space, WORKSPACE, newId(), body.stream, 64)).toEqual({
+			status: 501,
+			body: {
+				code: "picture.unavailable",
+				message: "This Loopback has no Images binding, so it can't take pictures.",
+			},
+		});
+		await vi.waitFor(() => {
+			expect(body.letGo).toBe(true);
+		});
+
+		expect(await readOf(await core().readPicture(space, WORKSPACE, id))).toMatchObject({
+			status: 200,
+			body: [...STAND_IN_WEBP],
+		});
+		await core().removePicture(space, WORKSPACE);
+		expect(await picturesIn(space, WORKSPACE)).toEqual([]);
+	});
+
+	it("refuses as 503 picture.limit a transform Images refuses as the month's spent (9422), storing nothing and keeping the picture before", async () => {
+		const space = crypto.randomUUID();
+		const before = await took(space, ADA);
+		images.failing = { on: "output", code: 9422 };
+
+		expect((await stored(space, ADA, JPEG)).answer).toEqual({
+			status: 503,
+			body: { code: "picture.limit", message: "This month's picture limit is reached." },
+		});
+		expect(await picturesIn(space, ADA)).toEqual([pictureKey(refOf(space, "ada"), before)]);
+		expect(await fileAt(pictureKey(refOf(space, "ada"), before))).toEqual(MADE);
+	});
+
+	it("refuses as 422 picture.unreadable a transform Images refuses otherwise, once its info passed, storing nothing and keeping the picture before", async () => {
+		const space = crypto.randomUUID();
+		const before = await took(space, ADA);
+		images.failing = { on: "output", code: 9523 };
+
+		expect((await stored(space, ADA, JPEG)).answer).toMatchObject({
+			status: 422,
+			body: { code: "picture.unreadable" },
+		});
+		expect(images.read).toHaveLength(2);
+		expect(await picturesIn(space, ADA)).toEqual([pictureKey(refOf(space, "ada"), before)]);
+	});
+
+	it("refuses Images' refusals of reading an image alike: 9422 as 503 picture.limit, any other as 422 picture.unreadable, with no transform", async () => {
+		const space = crypto.randomUUID();
+		images.failing = { on: "info", code: 9422 };
+		const spent = (await stored(space, WORKSPACE, png())).answer;
+		images.failing = { on: "info", code: 5400 };
+		const refused = (await stored(space, WORKSPACE, png())).answer;
+
+		expect([spent, refused]).toMatchObject([
+			{ status: 503, body: { code: "picture.limit" } },
+			{ status: 422, body: { code: "picture.unreadable" } },
+		]);
+		expect(images.made).toEqual([]);
+		expect(await picturesIn(space, WORKSPACE)).toEqual([]);
+	});
+
+	it("dies, storing nothing and keeping the picture before, when the binding throws what isn't an Images error", async () => {
+		const space = crypto.randomUUID();
+		const before = await took(space, ADA);
+		images.failing = { on: "output" };
+
+		expect(
+			await failureOf(imagesCore().setPicture(space, ADA, newId(), bodyOf(JPEG), JPEG.byteLength)),
+		).toMatchObject({ name: new CallDied().name, remote: true });
+		expect(await picturesIn(space, ADA)).toEqual([pictureKey(refOf(space, "ada"), before)]);
+	});
+
+	it("throws as the host's bug an id not shaped like one, a holder that isn't one and a length that isn't a whole number of bytes, letting the body go and reading nothing", async () => {
+		const space = crypto.randomUUID();
+
+		const bugs: ReadonlyArray<readonly [PictureHolder, string, number, object]> = [
+			...["../x", "A".repeat(21), "A".repeat(23), ""].map(
+				(id) =>
+					[
+						WORKSPACE,
+						id,
+						64,
+						{
+							name: "TypeError",
+							message: "A picture's id is 22 base64url characters, which the platform picks.",
+						},
+					] as const,
+			),
+			...NOT_HOLDERS.map((holder) => [unchecked(holder), newId(), 64, NOT_A_HOLDER] as const),
+			...[-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY].map(
+				(length) =>
+					[
+						WORKSPACE,
+						newId(),
+						length,
+						{ name: "TypeError", message: "A picture's length is a whole number of bytes." },
+					] as const,
+			),
+		];
+
+		const sent = bugs.map((bug) => ({ bug, body: unsent() }));
+
+		const failures = await Promise.all(
+			sent.map(async ({ bug: [holder, id, length], body }) =>
+				failureOf(imagesCore().setPicture(space, holder, id, body.stream, length)),
+			),
+		);
+
+		expect(failures).toMatchObject(bugs.map(([, , , thrown]) => thrown));
+		await vi.waitFor(() => {
+			expect(sent.filter(({ body }) => !body.letGo)).toEqual([]);
+		});
+		expect(images.read).toEqual([]);
+		expect(await picturesIn(space, WORKSPACE)).toEqual([]);
 	});
 });

@@ -1555,6 +1555,19 @@ The three packages share one version.
   `removePicture(space, holder)` deletes the holder's pictures and nothing else. Neither makes a store
   or registers anyone. A holder of neither kind is the host's bug, thrown as a `TypeError`.
   `CoreBindings` gains an optional `IMAGES`, an Images binding.
+- `CoreRpc` gains `setPicture(space, holder, id, body, length)`, the host's call that takes a picture:
+  the core reads the body's bytes, exactly `length` of them, has `IMAGES` read their type and size,
+  makes one 256px square WebP of the first frame (`fit: "cover"`, `gravity: "face"` for a person and
+  `"auto"` for the workspace, `anim: false`), stores it at the id the host picked and deletes the
+  holder's other pictures, answering 201 with the id. It refuses with 413 `picture.too_large` over
+  10 MB and 501 `picture.unavailable` without `IMAGES`, both before reading a byte and letting the
+  body go; 422 `picture.unreadable` for a body shorter or longer than `length`, or bytes Images
+  can't read; 415 `picture.type` for anything but JPEG, PNG, WebP, GIF or HEIC, SVG included, read
+  from the bytes, as the call takes no type; 422 `picture.dimensions` past 12,000 px a side or
+  100,000,000 pixels; and 503 `picture.limit` when Images answers 9422, the month's transforms
+  spent. A refusal stores nothing and leaves the picture before. An id not shaped like one, or a
+  length that isn't a whole number of bytes, is the host's bug, thrown as a `TypeError`. Its body is
+  spent, so it isn't in `REPEATABLE_CALLS`.
 - `removePerson` erases the files kept under a person's ref whether or not the workspace's registry
   holds them, so a picture kept for someone who never opened Loopback goes with them. Still no store
   is made for them.

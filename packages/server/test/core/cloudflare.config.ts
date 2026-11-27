@@ -24,6 +24,9 @@ export default defineConfig({
 			// its first three of each.
 			FLAKY_FILES_CORE: bindings.worker({ worker: name, exportName: "FlakyFilesCore" }),
 			FAILING_FILES_CORE: bindings.worker({ worker: name, exportName: "FailingFilesCore" }),
+			// The core with Cloudflare Images stood in: the others, as a deployment that declares no
+			// Images binding, take no pictures.
+			IMAGES_CORE: bindings.worker({ worker: name, exportName: "ImagesCore" }),
 		},
 		exports: {
 			Space: exports.durableObject({ storage: "sqlite" }),

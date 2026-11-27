@@ -69,7 +69,7 @@ import {
 	wake,
 	whoami,
 } from "./inbox.ts";
-import { checkHolder, readPicture, removePicture } from "./pictures.ts";
+import { checkHolder, checkPicture, readPicture, removePicture, setPicture } from "./pictures.ts";
 import { StoreUnreachable } from "../rpc.ts";
 import type {
 	Caller,
@@ -529,7 +529,23 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		return this.#run("edgeBuild", space, edgeBuild(space, build));
 	}
 
-	// A holder that isn't one is thrown before the call runs, as the host's bug.
+	// What no host should send is thrown before the call runs, as the host's bug.
+	async setPicture(
+		space: string,
+		holder: PictureHolder,
+		id: string,
+		body: ReadableStream<Uint8Array>,
+		length: number,
+	) {
+		await checkPicture(holder, id, body, length);
+
+		return this.#run(
+			"setPicture",
+			space,
+			setPicture(space, holder, id, body, length, this.env.IMAGES),
+		);
+	}
+
 	readPicture(space: string, holder: PictureHolder, id: string) {
 		checkHolder(holder);
 

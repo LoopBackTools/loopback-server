@@ -15,6 +15,7 @@ import {
 import type { ExitJson } from "../../src/core/space/rpc.ts";
 import type { StoreNamespaces } from "../../src/core/spaces.ts";
 import { heldClock, isHeld, storeClock } from "./clock.ts";
+import { images } from "./images.ts";
 import { Meter } from "./meter.ts";
 import { flaky } from "./r2.ts";
 
@@ -200,5 +201,15 @@ export class FlakyFilesCore extends Core {
 export class FailingFilesCore extends Core {
 	constructor(ctx: ExecutionContext, env: Env) {
 		super(ctx, { ...env, FILES: flaky(env.FILES, 3) });
+	}
+}
+
+/**
+ * The core with Cloudflare Images, stood in (`images.ts`): the one core here that takes pictures.
+ * `Core` itself has no Images binding, as a deployment that declares none.
+ */
+export class ImagesCore extends Core {
+	constructor(ctx: ExecutionContext, env: Env) {
+		super(ctx, { ...env, IMAGES: images.binding });
 	}
 }
