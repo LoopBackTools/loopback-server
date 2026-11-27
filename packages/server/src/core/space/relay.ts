@@ -10,7 +10,7 @@ import { StoreOwner } from "../domain/reader.ts";
 import type { Reader } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { findAsk, view } from "./asks.ts";
-import { removeSharee } from "./audience.ts";
+import { letGo } from "./audience.ts";
 import { RelayStore } from "./outbox-store.ts";
 import type { IdentityStore, OutboxStore } from "./outbox-store.ts";
 import { Host, SpaceUnreachable, Workspace } from "./services.ts";
@@ -126,9 +126,11 @@ export const relayed = (
  * whom the batch's asks name that it set no pointer for, with the asks naming them so: someone
  * whose removal from the workspace has begun, or someone an ask was shared with before they last
  * left, whose stamp in it isn't how many times they have left now (`applyShares`). Before the job
- * forgets the batch, each of those asks lets them go (`removeSharee`), as their removal does, so a
- * share relayed while the removal is under way ends as one made before it, and so does one made
- * before it whose relay lands only once it is done, whoever has joined by their id since. It
+ * forgets the batch, each of those asks lets them go (`letGo`), as their removal does, so a share
+ * relayed while the removal is under way ends as one made before it, and so does one made before
+ * it whose relay lands only once it is done, whoever has joined by their id since; but only an ask
+ * that still stamps them as the batch carried it, so a share its owner made anew with them while
+ * the batch was sent stands. It
  * forgets each ask it sent only at the version it sent, so a change made meanwhile, letting someone
  * go among them, is sent again. It is due again at once while any ask is left, and not until asked
  * once none is. A batch the workspace's store didn't take stays queued, and is sent again 10 s on,
@@ -307,9 +309,20 @@ export const relayJob: AlarmJob<
 
 			streaks.delete(host);
 
-			// Before the batch is forgotten, so a job that dies letting someone go sends it again.
+			// Before the batch is forgotten, so a job that dies letting someone go sends it again; each
+			// from those asks alone that still stamp them as the batch did.
+			const heads = new Map(batch.map(({ sent: { head } }) => [head.id, head]));
+
 			for (const { person: sharee, asks } of sent.value) {
-				yield* removeSharee(sharee, asks);
+				const stamped = new Map(
+					asks.flatMap((id): Array<[string, number]> => {
+						const head = heads.get(id);
+
+						return head === undefined ? [] : [[id, epochOf(head.epochs ?? {}, sharee)]];
+					}),
+				);
+
+				yield* letGo(sharee, stamped);
 			}
 
 			for (const { row } of batch) {

@@ -12,11 +12,21 @@ import type { AskRecord } from "./ask.ts";
 /**
  * Who is reading, as a store reads them: their id and the groups they are in, and, when the
  * workspace's store reaches an owner's store for them, how many times they have left the workspace
- * (`epoch`, `departures`). The stores' own, which crosses only between them: no answer, frame or
- * change carries it.
+ * (`epoch`, `departures`), always given as a `Sharee`. The stores' own, which crosses only between
+ * them: no answer, frame or change carries it.
  */
 export interface Reading extends Me {
 	readonly epoch?: number;
+}
+
+/**
+ * A reader the workspace's store reaches an owner's store for, as someone its asks may be shared
+ * with: in the groups it found them in, and at how many times they have left the workspace as it
+ * reaches it (`departures`). The count is required, so every path that reaches an owner's store for
+ * a sharee reads it, and the owner's store holds them to it (`audienceFor`).
+ */
+export interface Sharee extends Me {
+	readonly epoch: number;
 }
 
 /** Who is reading: the call's reader (`Reading`). */

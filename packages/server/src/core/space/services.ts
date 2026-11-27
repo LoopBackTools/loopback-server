@@ -23,7 +23,7 @@ import type {
 	UploadNotFound,
 } from "../domain/errors.ts";
 import type { KeptWord } from "../domain/pause.ts";
-import type { Reading } from "../domain/reader.ts";
+import type { Sharee } from "../domain/reader.ts";
 
 /** What every store's operations need from the object that hosts them. */
 export class Host extends Context.Service<
@@ -177,7 +177,7 @@ export interface RelayedAsk {
 /**
  * Someone the asks of a relayed batch name, for whom the workspace's store set no pointer, as their
  * removal has begun or the share predates their leaving, and those asks of the batch, for the relay
- * to take them out of (`removeSharee`).
+ * to take them out of (`letGo`).
  */
 export interface LetGo {
 	readonly person: string;
@@ -271,12 +271,12 @@ export interface OwnerStore {
 
 /**
  * How the workspace's store reaches its people's stores: each by its person, read as `reader`, with
- * how many times the reader has left the workspace (`Reading.epoch`), which the owner's store holds
+ * how many times the reader has left the workspace (`Sharee.epoch`), which the owner's store holds
  * them to.
  */
 export class Owners extends Context.Service<
 	Owners,
 	{
-		readonly of: (person: string, reader: Reading) => OwnerStore;
+		readonly of: (person: string, reader: Sharee) => OwnerStore;
 	}
 >()("loopback/Owners") {}

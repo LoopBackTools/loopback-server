@@ -124,7 +124,7 @@ people's asks can share one: outside its store an ask is named by its owner and 
   with them anew: the core refuses a share naming them with 422 `audience.unknown_person`
   (`sharingWith`), and a relay that lands meanwhile of an ask naming them, shared before the
   removal began, sets no pointer of theirs and answers them (`applyShares`), and the owner's relay
-  takes them out of that ask's audience as the removal does (`removeSharee`) before it forgets the
+  takes them out of that ask's audience as the removal does (`letGo`) before it forgets the
   batch. Then their store is erased, its sockets closed and its alarm, relay and outbox with it,
   then their files, and last the registry lets them go (`endRemoval`), taking the mark with it and
   every pointer of their own principal, those whose owners' unshares the relay hasn't carried yet
@@ -137,33 +137,33 @@ people's asks can share one: outside its store an ask is named by its owner and 
   no ask shared with them before the removal began is shared with them, however late its relay
   lands: once the removal is done, a call by that id is someone joining, whose store joins the
   registry with its first call, so from then on only the gate keeps a departed person out, but every
-  share made before the removal is stamped with the count of departures they had until it began. A relay of
-  one held back until after the removal ends, as by a workspace's store that didn't answer it the
-  whole time, sets no pointer of theirs, and the owner's store takes them out of its audience as the
-  removal would have; until it does, that store, which still names them, shows the ask to no reader
-  at their count, by id, on a page, in a reply or a file. The count is what guarantees it, not the
-  timing of any relay: the core reads it with the check that refuses someone being removed, in one
-  transaction, so a share whose count was read before the removal began carries the count from
-  before it, whenever it is set. A JWT
-  gate refuses a token without an `exp` that is a finite time. With its `maxLifetimeSeconds` set
-  ("The ports"), it also refuses one without an `iat`, one issued to live longer than that, however
-  little of it is left, and one whose `iat` is further ahead of the edge's clock than that, so none
-  it lets in has more than twice the most left: a host that waits the most after a member leaves,
-  plus however far its login's clock may run ahead of the edge's, before it calls `removePerson`
-  knows no token of theirs still lets them in, as long as the login stamps `iat` when it issues a
-  token, since one it dates later is let in once the edge's clock comes within the most of it. With
-  it unset, a removal rests on the login's own lifetimes: the host must wait out the longest token
-  its login issues for the gate's audiences, or a departed person's token lets them back in, as
-  someone joining. The token gate's tokens are taken out first. The workspace's store voids every
-  event ticket it issued them as the removal begins, in the same transaction as the rest, and issues
-  them none while it is under way (401); it refuses them an inbox socket too. Their own feed's
-  tickets go with their store's erasure, and once it is erased a new one onto it is refused 401 as
-  well: the store can't join the registry again, and refuses as `SpaceErasing`. A ticket is the one
-  credential no gate checks again, so none issued before outlives the removal; after it, a new one
-  needs the gate to let them in, which their credentials no longer do. A deployment whose
-  credentials change with a deploy, as the token gate's do, calls `removePerson` for whoever it took
-  out: removing a token alone disconnects every socket and stops the token being let in, and leaves
-  everything its agents raised, its shared asks still listed for the people they reach.
+  share made before the removal is stamped with the count of departures they had until it began. A
+  relay of one held back until after the removal ends, as by a workspace's store that didn't answer
+  it the whole time, sets no pointer of theirs, and the owner's store takes them out of its audience
+  as the removal would have; until it does, that store, which still names them, shows the ask to no
+  reader at their count, by id, on a page, in a reply or a file. The count is what guarantees it,
+  not the timing of any relay: the core reads it with the check that refuses someone being removed,
+  in one transaction, so a share whose count was read before the removal began carries the count
+  they had until then, whenever it is set. A JWT gate refuses a token without an `exp` that is a
+  finite time. With its `maxLifetimeSeconds` set ("The ports"), it also refuses one without an
+  `iat`, one issued to live longer than that, however little of it is left, and one whose `iat` is
+  further ahead of the edge's clock than that, so none it lets in has more than twice the most left:
+  a host that waits the most after a member leaves, plus however far its login's clock may run ahead
+  of the edge's, before it calls `removePerson` knows no token of theirs still lets them in, as long
+  as the login stamps `iat` when it issues a token, since one it dates later is let in once the
+  edge's clock comes within the most of it. With it unset, a removal rests on the login's own
+  lifetimes: the host must wait out the longest token its login issues for the gate's audiences, or
+  a departed person's token lets them back in, as someone joining. The token gate's tokens are taken
+  out first. The workspace's store voids every event ticket it issued them as the removal begins, in
+  the same transaction as the rest, and issues them none while it is under way (401); it refuses
+  them an inbox socket too. Their own feed's tickets go with their store's erasure, and once it is
+  erased a new one onto it is refused 401 as well: the store can't join the registry again, and
+  refuses as `SpaceErasing`. A ticket is the one credential no gate checks again, so none issued
+  before outlives the removal; after it, a new one needs the gate to let them in, which their
+  credentials no longer do. A deployment whose credentials change with a deploy, as the token gate's
+  do, calls `removePerson` for whoever it took out: removing a token alone disconnects every socket
+  and stops the token being let in, and leaves everything its agents raised, its shared asks still
+  listed for the people they reach.
 - **Pausing a person's asks.** A host that holds people to a limit calls `pause(space, people, revision)`
   with everyone it has read of a space at once: each paused until a time, in its own words, or carrying
   on. The workspace's store keeps the last word on each person (`pause_words`), by the revision its host
@@ -370,21 +370,24 @@ deploy, is taken as one an agent hears. Whatever reaches an agent of someone els
   being away; the owner's store stamps each person the audience names anew with it
   (`audience_epochs`, JSON by person, beside `audience`), and one it named already keeps the stamp
   it had, as leaving someone in an audience shares nothing with them anew. So a share whose count
-  was read before a removal began carries the count they had until then, whenever it is set. The stamps
-  are the stores' own: no answer, frame or recorded change carries them, and the contract doesn't
-  name them. The relay's head carries them (`epochs`, left out when the audience names no one
-  person), and `applyShares` sets `u:<person>` only for someone whose stamp is their count now;
+  was read before a removal began carries the count they had until then, whenever it is set. The
+  stamps are the stores' own: no answer, frame or recorded change carries them, and the contract
+  doesn't name them. The relay's head carries them (`epochs`, left out when the audience names no
+  one person), and `applyShares` sets `u:<person>` only for someone whose stamp is their count now;
   anyone else it names it answers with the asks naming them so, and the owner's relay takes them out
-  of those audiences (`removeSharee`) before it forgets the batch, as it does someone being removed.
-  A sharee's call that the workspace's store passes to an owner's store carries the reader's count
-  beside their groups (`Reading.epoch`), and the owner's store counts them among an audience's
-  people only when their stamp in it is that count (`audienceFor`, the audience `permissionsOn`
-  hands `permissionsOf` for every read there and every ask it serves), so a read by id, a reply, a
-  file or a page never shows them a share made before they last left, even while its audience still
-  names them. A stamp or a count that isn't there is 0: a head from a person's store on older code
-  during a deploy, or an audience set before stamps, stamps everyone 0, so someone who has left
-  before gets no pointer and is let go; and a reader from a workspace's store on older code, which
-  has counted no one leaving, is at 0.
+  of those audiences before it forgets the batch, as it does someone being removed, but only from an
+  ask that still stamps them as the batch carried it (`letGo`), so a share its owner unshared and
+  made anew with them while the batch was sent stands. Every path by which the workspace's store
+  reaches an owner's store for a sharee, a call or an inbox socket's first frame, reads the reader's
+  count there and hands it on beside their groups (`Sharee.epoch`, which `Owners` requires, so the
+  compiler finds a path that doesn't), and the owner's store counts them among an audience's people
+  only when their stamp in it is that count (`audienceFor`, the audience `permissionsOn` hands
+  `permissionsOf` for every read there and every ask it serves), so a read by id, a reply, a file or
+  a page never shows them a share made before they last left, even while its audience still names
+  them. A stamp or a count that isn't there is 0: a head from a person's store on older code during
+  a deploy, or an audience set before stamps, stamps everyone 0, so someone who has left before gets
+  no pointer and is let go; and a reader from a workspace's store on older code, which has counted
+  no one leaving, is at 0.
 - **The page.** The workspace's page for a reader (`sharedPage`, served as its `page` and its
   sockets' first frame) is one scan of `shared` per principal the reader holds beyond themselves:
   the workspace, and each group the store finds them in on every call. Each scan leaves out the

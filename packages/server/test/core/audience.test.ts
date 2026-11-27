@@ -2506,6 +2506,60 @@ describe("an ask shared with a person before they left the workspace", () => {
 		expect(await core().Asks_read(bo, { id, owner: "ada" })).toMatchObject({ status: 404 });
 	});
 
+	it("lists a share made since they came back in the first frame of a workspace socket they open after it", async () => {
+		const { space, ada, bo } = await world();
+		await core().removePerson(space, "bo");
+		const id = await asked(ada, "Bo's, now he's back?");
+		await share(ada, id, withPeople(["bo"]));
+		await relayedFrom(ada);
+		expect(await keysIn(bo, "open")).toEqual([key(id, "ada")]);
+		// His inbox connects only now: its first frame lists it, as his page does.
+		const feed = await follow(bo, "workspace");
+		expect(first(feed.frames)).toEqual([key(id, "ada")]);
+		feed.socket.close();
+	});
+
+	it("keeps a share made anew with them while its relay lets them go from the one made before they left", async () => {
+		const { space, ada, bo } = await world();
+		const id = await asked(ada, "Bo's before he left, and again since?");
+		holdTheRelay(space);
+		await share(ada, id, withPeople(["bo"]));
+		await core().removePerson(space, "bo");
+
+		// Her relay, run inside her store against the workspace's own: once the workspace's store has
+		// answered that her share predates his leaving, and before her store lets him go, she unshares
+		// it and shares it with him again.
+		await runInDurableObject(personStub(space, "ada"), (_object, state) =>
+			Effect.runPromise(
+				relayJob.run.pipe(
+					Effect.provide(
+						relayServices(
+							state,
+							"ada",
+							Workspace.of({
+								register: () => Effect.succeed(null),
+								applyShares: (person, asks) =>
+									Effect.tap(
+										spaceClientFor(space, { id: person, groups: [] }).applyShares(person, asks),
+										() =>
+											Effect.promise(async () => {
+												await share(ada, id, UNSHARED);
+												await share(ada, id, withPeople(["bo"]));
+											}),
+									),
+							}),
+						),
+					),
+				),
+			),
+		);
+
+		expect((await read(ada, id, "ada")).audience).toEqual(withPeople(["bo"]));
+		await relayedFrom(ada);
+		expect((await heldBy(space, "u:bo")).map(({ askId }) => askId)).toEqual([id]);
+		expect((await read(bo, id, "ada")).id).toBe(id);
+	});
+
 	it("takes a batch from a store on the build before stamps as stamping everyone 0, pointing no one who has left at it and answering them", async () => {
 		const { space, ada } = await world();
 		const id = await asked(ada, "Relayed from the build before stamps?");

@@ -9,7 +9,6 @@ import { EVENTS } from "../../log/events.ts";
 import type { Event } from "../../log/events.ts";
 import { log, loggerLayer, SafeMessage } from "../../log/index.ts";
 import { CORE } from "../../log/server.ts";
-import { epochOf } from "../domain/ask.ts";
 import type { Paged } from "../domain/pages.ts";
 import { Reader, StoreOwner } from "../domain/reader.ts";
 import type { Reading } from "../domain/reader.ts";
@@ -320,7 +319,7 @@ export abstract class Store<R = never> extends DurableObject {
 	/**
 	 * Who a call's reader is, as this store reads their asks: as the call says, in a person's store,
 	 * where the workspace's store says which groups a sharee is in and how many times they have left
-	 * the workspace. The workspace's store keeps both, and finds the reader's itself.
+	 * the workspace. The workspace's store keeps its groups, and finds the reader's itself.
 	 */
 	protected reading(reader: Reading): Effect.Effect<Reading, never, StoreServices | R> {
 		return Effect.succeed(reader);
@@ -939,18 +938,11 @@ export class Space extends Store<
 
 	/**
 	 * The call's reader, in the groups this store finds them in now, whatever the call said, read
-	 * from its groups as a socket's accept reads them (`groupsOf`), and at how many times they have
-	 * left the workspace (`departures`), which an owner's store reached for them holds them to.
+	 * from its groups as a socket's accept reads them (`groupsOf`). How many times they have left the
+	 * workspace is read where an owner's store is reached for them (`Sharee`).
 	 */
-	protected override reading(
-		reader: Reading,
-	): Effect.Effect<Reading, never, GroupStore | PeopleStore> {
-		return Effect.gen(function* () {
-			const groups = yield* groupsIn(reader.id);
-			const epochs = yield* (yield* PeopleStore).epochs([reader.id]);
-
-			return { id: reader.id, groups, epoch: epochOf(epochs, reader.id) };
-		});
+	protected override reading(reader: Reading): Effect.Effect<Reading, never, GroupStore> {
+		return Effect.map(groupsIn(reader.id), (groups) => ({ id: reader.id, groups }));
 	}
 }
 

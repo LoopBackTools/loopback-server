@@ -35,6 +35,7 @@ import {
 import { mergeNewest } from "../domain/pages.ts";
 import type { Paged } from "../domain/pages.ts";
 import { marksFor, Reader } from "../domain/reader.ts";
+import type { Sharee } from "../domain/reader.ts";
 import { announce, askOwner, findAsk, markedFor, now, view } from "./asks.ts";
 import { outboxDue, recordChanges } from "./events.ts";
 import { GroupStore, PeopleStore } from "./groups-store.ts";
@@ -228,21 +229,19 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
 
 /**
  * Takes `person`, who is leaving the workspace or has left it, out of the audience of each of the
- * asks named whose people include them, as `Spaces.removePerson` asks once their removal has begun,
- * naming the asks the workspace's store points them at, and as the relay does for the asks of a
- * batch the workspace's store set no pointer of theirs for, as they are being removed or were
- * shared it before they last left (`relayJob`). Each is kept and written as `setAudience` keeps and
- * writes it, everyone else keeping what they were stamped with, in a transaction of its own, by the
- * store's person, whose ask it is and who is the change's actor: an `unshared` change of the
- * leaver's principal alone, and the relay that drops their pointer. Then the store's person's own
- * inboxes hear it. Taking someone out never needs a recent sign-in, whatever they could do with the
- * ask, and is done while the store is paused too, as it moves nothing an agent follows. An ask the
- * store doesn't hold, or whose audience no longer names them, is left as it is, so it is safe to
- * run again.
+ * asks named whose people include them and of which `still` holds, as it stands in the transaction
+ * that takes them out. Each is kept and written as `setAudience` keeps and writes it, everyone else
+ * keeping what they were stamped with, in a transaction of its own, by the store's person, whose
+ * ask it is and who is the change's actor: an `unshared` change of the leaver's principal alone,
+ * and the relay that drops their pointer. Then the store's person's own inboxes hear it. Taking
+ * someone out never needs a recent sign-in, whatever they could do with the ask, and is done while
+ * the store is paused too, as it moves nothing an agent follows. An ask the store doesn't hold, or
+ * whose audience no longer names them, is left as it is, so it is safe to run again.
  */
-export const removeSharee = Effect.fn("Space.removeSharee")(function* (
+const takeOut = Effect.fnUntraced(function* (
 	person: string,
 	askIds: ReadonlyArray<string>,
+	still: (found: AskRecord) => boolean,
 ) {
 	const owner = yield* askOwner;
 	const by: Actor = { id: owner };
@@ -255,7 +254,11 @@ export const removeSharee = Effect.fn("Space.removeSharee")(function* (
 			Effect.gen(function* () {
 				const found = yield* store.find(askId);
 
-				if (Option.isNone(found) || !peopleOf(found.value.audience).includes(person)) {
+				if (
+					Option.isNone(found) ||
+					!peopleOf(found.value.audience).includes(person) ||
+					!still(found.value)
+				) {
 					return undefined;
 				}
 
@@ -281,6 +284,36 @@ export const removeSharee = Effect.fn("Space.removeSharee")(function* (
 });
 
 /**
+ * Takes `person`, whose removal from the workspace has begun, out of the audience of each of the
+ * asks named whose people include them (`takeOut`), as `Spaces.removePerson` asks, naming the asks
+ * the workspace's store points them at. Safe to run again.
+ */
+export const removeSharee = Effect.fn("Space.removeSharee")(function* (
+	person: string,
+	askIds: ReadonlyArray<string>,
+) {
+	return yield* takeOut(person, askIds, () => true);
+});
+
+/**
+ * Lets `person` go from the asks of a relayed batch the workspace's store set no pointer of theirs
+ * for, as they are being removed or were shared each before they last left (`relayJob`), taking
+ * them out as `removeSharee` does (`takeOut`), but only from an ask that still stamps them as the
+ * batch carried it (`stamped`, by ask id): one its owner unshared and shared with them again since,
+ * as the owner may while the batch is sent, is a share made anew, and stands. Safe to run again.
+ */
+export const letGo = Effect.fn("Space.letGo")(function* (
+	person: string,
+	stamped: ReadonlyMap<string, number>,
+) {
+	return yield* takeOut(
+		person,
+		[...stamped.keys()],
+		(found) => epochOf(found.audienceEpochs, person) === stamped.get(found.id),
+	);
+});
+
+/**
  * Moves the pointers of the person's asks named, each to where it now stands, as its store relayed
  * it: one for each principal it reaches, its owner's own aside, whose own feed has it, a group the
  * workspace no longer has aside, whose pointers went with it and no one holds, a person whose
@@ -300,7 +333,7 @@ export const removeSharee = Effect.fn("Space.removeSharee")(function* (
  * it hear it changed, and those it was dropped from who no longer may see it hear it is gone. It
  * answers each person named whom it set no pointer for, being removed or shared it before they last
  * left, with the asks of the batch that name them so, for the relay to let them go from those asks'
- * audiences, as their removal does (`removeSharee`).
+ * audiences, as their removal does (`letGo`).
  */
 export const applyShares = Effect.fn("Space.applyShares")(function* (
 	person: string,
@@ -337,7 +370,7 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 			const sharees = [...new Set(asks.flatMap(({ head }) => peopleOf(head.audience)))];
 			const leaving = new Set(yield* registry.leaving(sharees));
 			const epochs = yield* registry.epochs(sharees);
-			const letGo = new Map<string, Array<string>>();
+			const toLetGo = new Map<string, Array<string>>();
 
 			const told: Array<{
 				relayed: RelayedAsk;
@@ -375,10 +408,10 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 				const skipped = new Set(unpointed.map(personPrincipal));
 
 				for (const sharee of unpointed) {
-					const ids = letGo.get(sharee);
+					const ids = toLetGo.get(sharee);
 
 					if (ids === undefined) {
-						letGo.set(sharee, [head.id]);
+						toLetGo.set(sharee, [head.id]);
 					} else {
 						ids.push(head.id);
 					}
@@ -414,7 +447,7 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 				told.push({ relayed, reached, lost, left });
 			}
 
-			const unshared: ReadonlyArray<LetGo> = [...letGo].map(([sharee, ids]) => ({
+			const unshared: ReadonlyArray<LetGo> = [...toLetGo].map(([sharee, ids]) => ({
 				person: sharee,
 				asks: ids,
 			}));
@@ -501,6 +534,19 @@ const readerAllowed = Effect.gen(function* () {
 	}
 });
 
+/**
+ * The call's reader as the workspace's store reaches an owner's store for them (`Owners`): in the
+ * groups it found them in, and at how many times they have left the workspace now (`departures`),
+ * read here, whichever path reaches the owner's store, a call or an inbox socket's first frame.
+ */
+const asSharee = Effect.gen(function* () {
+	const { id, groups } = yield* Reader;
+	const epochs = yield* (yield* PeopleStore).epochs([id]);
+	const sharee: Sharee = { id, groups, epoch: epochOf(epochs, id) };
+
+	return sharee;
+});
+
 /** The ask as the person `reader` names reads it, with their marks on it from `shared_marks`. */
 const theirMarks = Effect.fnUntraced(function* (ask: Ask, reader: string) {
 	const ref = { id: ask.id, owner: ask.owner };
@@ -524,7 +570,7 @@ export const readTheirs = Effect.fn("Space.readTheirs")(function* (owner: string
 		return yield* new AskNotFound({ askId });
 	}
 
-	const reader = yield* Reader;
+	const reader = yield* asSharee;
 	const ask = yield* (yield* Owners).of(owner, reader).get(askId);
 
 	return yield* theirMarks(ask, reader.id);
@@ -548,7 +594,7 @@ export const replyTheirs = Effect.fn("Space.replyTheirs")(function* (
 		return yield* new AskNotFound({ askId });
 	}
 
-	const reader = yield* Reader;
+	const reader = yield* asSharee;
 	const ask = yield* (yield* Owners).of(owner, reader).reply(askId, answer, by);
 
 	return yield* theirMarks(ask, reader.id);
@@ -569,9 +615,7 @@ export const fileTheirs = Effect.fn("Space.fileTheirs")(function* (
 		return yield* new UploadNotFound();
 	}
 
-	const reader = yield* Reader;
-
-	return yield* (yield* Owners).of(owner, reader).findUpload(uploadId);
+	return yield* (yield* Owners).of(owner, yield* asSharee).findUpload(uploadId);
 });
 
 /**
@@ -605,7 +649,7 @@ export const markShared = Effect.fn("Space.markShared")(function* (
 
 	yield* allowed;
 	const marks = yield* SharedMarkStore;
-	const theirs = (yield* Owners).of(owner, reader);
+	const theirs = (yield* Owners).of(owner, yield* asSharee);
 	const ask = yield* theirs.get(askId);
 
 	// Nothing moves on a paused ask, a sharee's own snooze or archive of it among it.
@@ -764,6 +808,7 @@ export const sharedPage = Effect.fn("Space.sharedPage")(function* (
 
 	const owners = yield* Owners;
 	const registry = yield* PeopleStore;
+	const sharee = yield* asSharee;
 	// A pointer to the ask of someone no longer here, left by a batch that landed as they were
 	// removed, is left out unread.
 	const reachable: Array<[string, Array<string>]> = [];
@@ -780,7 +825,7 @@ export const sharedPage = Effect.fn("Space.sharedPage")(function* (
 		reachable,
 		([owner, ids]) =>
 			owners
-				.of(owner, me)
+				.of(owner, sharee)
 				.findMany(ids)
 				.pipe(Effect.catchDefect((defect) => Effect.as(leftOut(defect, owner, me.id), []))),
 		{ concurrency: "unbounded" },
