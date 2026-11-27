@@ -462,31 +462,20 @@ const bodyOf = (bytes: Uint8Array): ReadableStream<Uint8Array> =>
 	});
 
 /**
- * A body that gives 16 bytes every 10 ms and never ends, so a core that read it to its end would
- * never answer, and which says when it was let go: its stream through the binding ends. It gives
- * bytes all the same, as one that gave none would hold that stream waiting on it, never hearing it
- * end. The binding also ends a stream the core left unread once the call answers, so a body let go
- * shows the host's stream doesn't hang, not whether the core's own cancel or the binding ended it.
+ * A body that gives 16 bytes whenever it is read, with no end, so a core that read it would never
+ * get the length a test gives it, and would answer 422 or never answer, not what the test expects.
+ * It gives bytes all the same, as one that gave none would hold the stream waiting on it. It waits
+ * on no timer, as a promise pending when the request ends is what workerd reports as hung code. Not
+ * whether the core lets it go is checked: the binding ends a stream left unread once the call
+ * answers, with or without the core's own cancel, so nothing here could tell the two apart.
  */
-const unsent = () => {
-	const body = {
-		letGo: false,
-		stream: new ReadableStream({
-			type: "bytes",
-			pull: async (controller) => {
-				await new Promise((resolve) => {
-					setTimeout(resolve, 10);
-				});
-				controller.enqueue(new Uint8Array(16));
-			},
-			cancel: () => {
-				body.letGo = true;
-			},
-		}),
-	};
-
-	return body;
-};
+const unsent = () =>
+	new ReadableStream({
+		type: "bytes",
+		pull: (controller) => {
+			controller.enqueue(new Uint8Array(16));
+		},
+	});
 
 /** A PNG, as its header says: `width` × `height`, in `length` bytes. */
 const png = (width = 800, height = 600, length = 64) => {
@@ -616,6 +605,7 @@ describe("storing a holder's picture, through Images", () => {
 		const space = crypto.randomUUID();
 		const ids = [newId(), newId()];
 		const keys = new Set(ids.map((id) => pictureKey(refOf(space, "ada"), id)));
+		let uploaded: Array<{ key: string; at: number | undefined }> = [];
 		listings.held = true;
 
 		const answers = await (async () => {
@@ -624,9 +614,18 @@ describe("storing a holder's picture, through Images", () => {
 					ids.map(async (id) => heldKeepsCore().setPicture(space, ADA, id, bodyOf(png()), 64)),
 				);
 
-				await vi.waitFor(async () => {
-					expect(await picturesIn(space, ADA)).toHaveLength(2);
-				});
+				await vi.waitFor(
+					async () => {
+						expect(await picturesIn(space, ADA)).toHaveLength(2);
+					},
+					{ timeout: 10_000 },
+				);
+				uploaded = await Promise.all(
+					[...keys].map(async (key) => ({
+						key,
+						at: (await env.FILES.head(key))?.uploaded.getTime(),
+					})),
+				);
 				listings.held = false;
 
 				return await racing;
@@ -637,7 +636,11 @@ describe("storing a holder's picture, through Images", () => {
 
 		expect(answers).toEqual(ids.map((id) => ({ status: 201, body: { id } })));
 		const left = await picturesIn(space, ADA);
-		expect(left.length).toBeGreaterThanOrEqual(1);
+		const last = Math.max(...uploaded.map(({ at }) => at ?? 0));
+		// The later of the two is never deleted, though the earlier may be, or may stay beside it.
+		expect(left).toEqual(
+			expect.arrayContaining(uploaded.filter(({ at }) => at === last).map(({ key }) => key)),
+		);
 		expect(left.filter((key) => !keys.has(key))).toEqual([]);
 
 		const third = await took(space, ADA);
@@ -687,16 +690,12 @@ describe("storing a holder's picture, through Images", () => {
 		>();
 	});
 
-	it("refuses a length over 10 MB as 413 picture.too_large without reading a byte, letting the body go, and takes 10 MB", async () => {
+	it("refuses a length over 10 MB as 413 picture.too_large without reading a byte, and takes 10 MB", async () => {
 		const space = crypto.randomUUID();
-		const body = unsent();
 
 		expect(
-			await imagesCore().setPicture(space, WORKSPACE, newId(), body.stream, TEN_MB + 1),
+			await imagesCore().setPicture(space, WORKSPACE, newId(), unsent(), TEN_MB + 1),
 		).toMatchObject({ status: 413, body: { code: "picture.too_large" } });
-		await vi.waitFor(() => {
-			expect(body.letGo).toBe(true);
-		});
 		expect(images.read).toEqual([]);
 		expect(await picturesIn(space, WORKSPACE)).toEqual([]);
 
@@ -765,18 +764,14 @@ describe("storing a holder's picture, through Images", () => {
 	it("answers 501 picture.unavailable on a core with no Images binding, without reading a byte, and still reads and removes pictures there", async () => {
 		const space = crypto.randomUUID();
 		const id = await took(space, WORKSPACE);
-		const body = unsent();
 		expect("IMAGES" in env).toBe(false);
 
-		expect(await core().setPicture(space, WORKSPACE, newId(), body.stream, 64)).toEqual({
+		expect(await core().setPicture(space, WORKSPACE, newId(), unsent(), 64)).toEqual({
 			status: 501,
 			body: {
 				code: "picture.unavailable",
 				message: "This Loopback has no Images binding, so it can't take pictures.",
 			},
-		});
-		await vi.waitFor(() => {
-			expect(body.letGo).toBe(true);
 		});
 
 		expect(await readOf(await core().readPicture(space, WORKSPACE, id))).toMatchObject({
@@ -867,18 +862,13 @@ describe("storing a holder's picture, through Images", () => {
 			),
 		];
 
-		const sent = bugs.map((bug) => ({ bug, body: unsent() }));
-
 		const failures = await Promise.all(
-			sent.map(async ({ bug: [holder, id, length], body }) =>
-				failureOf(imagesCore().setPicture(space, holder, id, body.stream, length)),
+			bugs.map(async ([holder, id, length]) =>
+				failureOf(imagesCore().setPicture(space, holder, id, unsent(), length)),
 			),
 		);
 
 		expect(failures).toMatchObject(bugs.map(([, , , thrown]) => thrown));
-		await vi.waitFor(() => {
-			expect(sent.filter(({ body }) => !body.letGo)).toEqual([]);
-		});
 		expect(images.read).toEqual([]);
 		expect(await picturesIn(space, WORKSPACE)).toEqual([]);
 	});

@@ -216,7 +216,7 @@ const unreadable = () =>
 const wrongType = () =>
 	refusal(415, "picture.type", "A picture must be a JPEG, PNG, WebP, GIF, HEIC or AVIF image.");
 
-const tooBig = () =>
+const overDimensions = () =>
 	refusal(
 		422,
 		"picture.dimensions",
@@ -323,7 +323,7 @@ export const setPicture = Effect.fn("Pictures.setPicture")(
 		}
 
 		if (info.width > MAX_SIDE || info.height > MAX_SIDE || info.width * info.height > MAX_PIXELS) {
-			return tooBig();
+			return overDimensions();
 		}
 
 		const made = yield* asked(() =>
