@@ -13,7 +13,14 @@ import {
 	Space as CoreSpace,
 	withAskEvents,
 } from "../../src/core/index.ts";
-import { Store } from "../../src/core/space/object.ts";
+import {
+	jobsHook,
+	readyHook,
+	refusesInboxHook,
+	readingHook,
+	clockHook,
+	Store,
+} from "../../src/core/space/object.ts";
 import type { CallEnvelope, OperationName } from "../../src/core/space/rpc.ts";
 import { SpaceUnreachable } from "../../src/core/space/services.ts";
 import type { StoreNamespaces } from "../../src/core/spaces.ts";
@@ -49,7 +56,7 @@ export class Space extends CoreSpace {
 		return super.call(method, args, envelope);
 	}
 
-	protected override clock(): Clock.Clock {
+	protected override [clockHook](): Clock.Clock {
 		return storeClock(this.ctx);
 	}
 }
@@ -126,10 +133,10 @@ const garbledIn = (args: ReadonlyArray<unknown>): string | undefined => {
  * that reached a store that never answered might while another part of it died: of
  * `SpaceUnreachable`, and beside it of an error quoting them. Once `erasesOnAccept` is set, the
  * next inbox socket it accepts erases it as it asks whether to refuse the socket's person
- * (`refusesInbox`), and waits on the erasure, which interrupts it. Once `holdAlarm` is called, the
- * next run of its alarm holds at its last job until `letAlarmGo`, as a job waiting on something
- * slow holds it, and `alarmHeld` resolves once it holds there. It keeps the headers of every socket
- * upgrade it is handed (`upgrades`), so a test can read what reached the store.
+ * (`[refusesInboxHook]`), and waits on the erasure, which interrupts it. Once `holdAlarm` is
+ * called, the next run of its alarm holds at its last job until `letAlarmGo`, as a job waiting on
+ * something slow holds it, and `alarmHeld` resolves once it holds there. It keeps the headers of
+ * every socket upgrade it is handed (`upgrades`), so a test can read what reached the store.
  */
 export class Person extends withAskEvents(() => recorder) {
 	readonly recording = recording;
@@ -160,7 +167,7 @@ export class Person extends withAskEvents(() => recorder) {
 		this.#hold = undefined;
 	}
 
-	protected override jobs() {
+	protected override [jobsHook]() {
 		const held = {
 			name: "held",
 			run: Effect.suspend(() => {
@@ -179,7 +186,7 @@ export class Person extends withAskEvents(() => recorder) {
 			}),
 		};
 
-		return [...super.jobs(), held];
+		return [...super[jobsHook](), held];
 	}
 
 	override async fetch(request: Request) {
@@ -198,12 +205,12 @@ export class Person extends withAskEvents(() => recorder) {
 		return super.call(method, args, envelope);
 	}
 
-	protected override ready() {
+	protected override [readyHook]() {
 		return Effect.suspend(() => {
 			const { unready, unreadyMarks, unreadyThrough } = recording;
 
 			if (unready === undefined) {
-				return super.ready();
+				return super[readyHook]();
 			}
 
 			const failure = Object.assign(new Error(`The store isn't ready: ${unready}`), unreadyMarks);
@@ -224,7 +231,7 @@ export class Person extends withAskEvents(() => recorder) {
 
 							return sql;
 						}),
-						() => super.ready(),
+						() => super[readyHook](),
 						(sql) =>
 							Effect.sync(() => {
 								Reflect.deleteProperty(sql, "exec");
@@ -241,9 +248,9 @@ export class Person extends withAskEvents(() => recorder) {
 		});
 	}
 
-	protected override refusesInbox(person: string) {
+	protected override [refusesInboxHook](person: string) {
 		if (!this.erasesOnAccept) {
-			return super.refusesInbox(person);
+			return super[refusesInboxHook](person);
 		}
 
 		this.erasesOnAccept = false;
@@ -254,7 +261,7 @@ export class Person extends withAskEvents(() => recorder) {
 		);
 	}
 
-	protected override reading(reader: Me) {
+	protected override [readingHook](reader: Me) {
 		const garbled = this.#garbled;
 		this.#garbled = undefined;
 		const { dying } = this;
@@ -269,7 +276,7 @@ export class Person extends withAskEvents(() => recorder) {
 		}
 
 		return garbled === undefined
-			? super.reading(reader)
+			? super[readingHook](reader)
 			: Effect.sync(
 					// SAFETY: a test garbles the reader on purpose, as the JSON of a reader the store reads
 					// as a Me, to see what the store does with it.
@@ -278,7 +285,7 @@ export class Person extends withAskEvents(() => recorder) {
 				);
 	}
 
-	protected override clock(): Clock.Clock {
+	protected override [clockHook](): Clock.Clock {
 		return storeClock(this.ctx);
 	}
 }

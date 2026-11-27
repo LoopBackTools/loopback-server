@@ -86,6 +86,7 @@
 		"archunit": "catalog:",
 		"cf": "catalog:",
 		"effect": "catalog:",
+		"rolldown": "catalog:",
 		"typescript": "catalog:",
 		"typespec-hono": "catalog:",
 		"typespec-http-mcp": "catalog:",

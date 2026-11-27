@@ -8,6 +8,7 @@ import { ReplyInvalid } from "../../src/core/domain/errors.ts";
 import { POLL_INTERVALS } from "../../src/core/domain/polling.ts";
 import type { Wait } from "../../src/rpc.ts";
 import type { AlarmJob } from "../../src/core/space/alarm.ts";
+import { jobsHook } from "../../src/core/space/object.ts";
 import { personClient, personName } from "../../src/core/space/rpc.ts";
 import { AskStore } from "../../src/core/space/store.ts";
 import { core } from "./binding.ts";
@@ -494,13 +495,13 @@ describe("an ask whose agent has gone", () => {
 		store.at(start + 2 * HOUR);
 
 		// The store's gone job, run as its alarm runs it, reading the ask as it stood before the answer.
-		const job = await runInDurableObject(store.stub, (object) =>
-			// SAFETY: every store has a protected `jobs`, the jobs its alarm runs.
+		const job = await runInDurableObject(store.stub, (object) => {
+			// SAFETY: every store has a protected `jobsHook`, the jobs its alarm runs.
 			// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- the test reads the store's jobs through its protected method, which no public type names; making it public would change the published Person's API, and no check could tell the store's protected method apart
-			(object as unknown as { jobs(): ReadonlyArray<AlarmJob<unknown>> })
-				.jobs()
-				.find((each) => each.name === "gone"),
-		);
+			const person = object as unknown as { [jobsHook](): ReadonlyArray<AlarmJob<unknown>> };
+
+			return person[jobsHook]().find((each) => each.name === "gone");
+		});
 
 		if (job === undefined) {
 			throw new Error("The store runs no job named gone.");

@@ -9,7 +9,7 @@ import type { Schema } from "effect";
 
 /**
  * The limits a front end checks before it sends are the spec's, read from the document `tsp compile`
- * emits, so no part restates them: a search's words, a note's quote, and the groups an ask is shared
+ * emits, so no part restates them: a search's words, a note's quote, the groups and people an ask is shared
  * with.
  */
 
@@ -38,7 +38,12 @@ const checkout = (change: (document: Schema.JsonObject) => Schema.JsonObject) =>
 
 describe("the contract's limits", () => {
 	it("are the spec's", () => {
-		expect(LIMITS).toEqual({ queryLength: 500, quoteLength: 1000, audienceGroups: 100 });
+		expect(LIMITS).toEqual({
+			queryLength: 500,
+			quoteLength: 1000,
+			audienceGroups: 100,
+			audiencePeople: 100,
+		});
 	});
 
 	it("are written from the document as it is", () => {

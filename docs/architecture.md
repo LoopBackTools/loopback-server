@@ -96,7 +96,8 @@ people's asks can share one: outside its store an ask is named by its owner and 
 - **Removing a person.** A host whose member leaves, or is removed, calls
   `removePerson(space, person)` once their credentials no longer let them in, and everything their
   agents raised in the workspace goes, shared asks among them. The workspace's store first marks
-  their removal as begun (`beginRemoval`, a row in `removals`): from then on it registers them no
+  their removal as begun (`beginRemoval`, a row in `removals`), in the same transaction counting
+  it as their leaving ("Stamps", under "An ask's audience"): from then on it registers them no
   more, no one reaches their store (an owner it names is no owner, 404, with no store made), their
   relay's batches and their marks are refused (`SpaceErasing`), and so is every sharee path of
   theirs, which checks the reader before it reaches an owner's store (`readerAllowed`): their read,
@@ -113,35 +114,59 @@ people's asks can share one: outside its store an ask is named by its owner and 
   nothing. Then, in one transaction, it drops every pointer to their asks, every mark they made in
   `shared_marks` or that sits on an ask of theirs, and their place in every group; each person a
   dropped pointer reached hears `ask.removed` on their workspace sockets, and their own workspace
-  sockets are closed with 4001. Then their store is erased, its sockets closed and its alarm, relay
-  and outbox with it, then their files, and last the registry lets them go (`endRemoval`), taking
-  the mark with it. As with a workspace's erasure, every step is safe to run again and the mark and
-  the registry stay until the end, so a run that stops anywhere is finished by the next. For someone
+  sockets are closed with 4001. The same transaction reads the asks shared with them by name, those
+  their own principal (`u:<person>`) points at, leaving out an owner whose own removal has begun,
+  and the core has each owner's store take them out of those asks' audiences (`removeSharee`),
+  called as the owner and never making a store learn whose it is: the change is the owner's, an
+  `unshared` of `u:<person>` alone, relayed and heard on the owner's inboxes as any share undone
+  is, asking no recent sign-in and made while the owner's asks are paused too. Their own pointers
+  stay meanwhile, showing them nothing, so a run that stops before every owner's store heard reads
+  them again; one owner's store that doesn't answer fails the run before their store is erased,
+  once every other owner's store has been tried. While the removal is under way no ask is shared
+  with them anew: the core refuses a share naming them with 422 `audience.unknown_person`
+  (`sharingWith`), and a relay that lands meanwhile of an ask naming them, shared before the
+  removal began, sets no pointer of theirs and answers them (`applyShares`), and the owner's relay
+  takes them out of that ask's audience as the removal does (`letGo`) before it forgets the
+  batch. Then their store is erased, its sockets closed and its alarm, relay and outbox with it,
+  then their files, and last the registry lets them go (`endRemoval`), taking the mark with it and
+  every pointer of their own principal, those whose owners' unshares the relay hasn't carried yet
+  among them. As with a workspace's erasure, every step is safe to run again and the mark and the
+  registry stay until the end, so a run that stops anywhere is finished by the next. For someone
   the registry doesn't hold, put in a group before they ever opened Loopback, the workspace's
-  store's side runs all the same and no store is reached or made for them, but their files are
-  erased all the same, as their host may have kept a picture of theirs. Their
-  replies on other people's asks stay, part of those asks. If the same id joins again, their store
-  starts empty: once the removal is done, a call by that id is someone joining, whose store joins
-  the registry with its first call, so from then on only the gate keeps a departed person out. A JWT
-  gate refuses a token without an `exp` that is a finite time. With its `maxLifetimeSeconds` set
-  ("The ports"), it also refuses one without an `iat`, one issued to live longer than that, however
-  little of it is left, and one whose `iat` is further ahead of the edge's clock than that, so none
-  it lets in has more than twice the most left: a host that waits the most after a member leaves,
-  plus however far its login's clock may run ahead of the edge's, before it calls `removePerson`
-  knows no token of theirs still lets them in, as long as the login stamps `iat` when it issues a
-  token, since one it dates later is let in once the edge's clock comes within the most of it. With
-  it unset, a removal rests on the login's own lifetimes: the host must wait out the longest token
-  its login issues for the gate's audiences, or a departed person's token lets them back in, as
-  someone joining. The token gate's tokens are taken out first. The workspace's store voids every
-  event ticket it issued them as the removal begins, in the same transaction as the rest, and issues
-  them none while it is under way (401); it refuses them an inbox socket too. Their own feed's
-  tickets go with their store's erasure, and once it is erased a new one onto it is refused 401 as
-  well: the store can't join the registry again, and refuses as `SpaceErasing`. A ticket is the one
-  credential no gate checks again, so none issued before outlives the removal; after it, a new one
-  needs the gate to let them in, which their credentials no longer do. A deployment whose
-  credentials change with a deploy, as the token gate's do, calls `removePerson` for whoever it took
-  out: removing a token alone disconnects every socket and stops the token being let in, and leaves
-  everything its agents raised, its shared asks still listed for the people they reach.
+  store's side runs all the same, the asks shared with them by name are taken out of their
+  audiences, and no store is reached or made for them, but their files are erased all the same, as
+  their host may have kept a picture of theirs. Their replies on other people's asks stay, part of
+  those asks. If the same id joins again, their store starts empty and
+  no ask shared with them before the removal began is shared with them, however late its relay
+  lands: once the removal is done, a call by that id is someone joining, whose store joins the
+  registry with its first call, so from then on only the gate keeps a departed person out, but every
+  share made before the removal is stamped with the count of departures they had until it began. A
+  relay of one held back until after the removal ends, as by a workspace's store that didn't answer
+  it the whole time, sets no pointer of theirs, and the owner's store takes them out of its audience
+  as the removal would have; until it does, that store, which still names them, shows the ask to no
+  reader at their count, by id, on a page, in a reply or a file. The count is what guarantees it,
+  not the timing of any relay: the core reads it with the check that refuses someone being removed,
+  in one transaction, so a share whose count was read before the removal began carries the count
+  they had until then, whenever it is set. A JWT gate refuses a token without an `exp` that is a
+  finite time. With its `maxLifetimeSeconds` set ("The ports"), it also refuses one without an
+  `iat`, one issued to live longer than that, however little of it is left, and one whose `iat` is
+  further ahead of the edge's clock than that, so none it lets in has more than twice the most left:
+  a host that waits the most after a member leaves, plus however far its login's clock may run ahead
+  of the edge's, before it calls `removePerson` knows no token of theirs still lets them in, as long
+  as the login stamps `iat` when it issues a token, since one it dates later is let in once the
+  edge's clock comes within the most of it. With it unset, a removal rests on the login's own
+  lifetimes: the host must wait out the longest token its login issues for the gate's audiences, or
+  a departed person's token lets them back in, as someone joining. The token gate's tokens are taken
+  out first. The workspace's store voids every event ticket it issued them as the removal begins, in
+  the same transaction as the rest, and issues them none while it is under way (401); it refuses
+  them an inbox socket too. Their own feed's tickets go with their store's erasure, and once it is
+  erased a new one onto it is refused 401 as well: the store can't join the registry again, and
+  refuses as `SpaceErasing`. A ticket is the one credential no gate checks again, so none issued
+  before outlives the removal; after it, a new one needs the gate to let them in, which their
+  credentials no longer do. A deployment whose credentials change with a deploy, as the token gate's
+  do, calls `removePerson` for whoever it took out: removing a token alone disconnects every socket
+  and stops the token being let in, and leaves everything its agents raised, its shared asks still
+  listed for the people they reach.
 - **Pausing a person's asks.** A host that holds people to a limit calls `pause(space, people, revision)`
   with everyone it has read of a space at once: each paused until a time, in its own words, or carrying
   on. The workspace's store keeps the last word on each person (`pause_words`), by the revision its host
@@ -272,38 +297,48 @@ feed as `/api/v1/events?feed=`. A ticket without a feed is refused by the contra
 ## An ask's audience
 
 The asker shares an ask by setting its audience (`PUT /asks/{id}/audience?owner=`,
-`Asks_setAudience`): the whole workspace, some of its groups, or no one, and whether those it
-reaches may give a final answer (`canDecide`) as well as ask back. Only the person does, with their
-own credential, and only on their own ask, which they name by its owner, themselves, and id: any
-other owner is no ask, and reaches no store. The core checks the groups with the workspace's store
-(`unknownGroups`, 422 `audience.unknown_group`), then sets it in the asker's store (`setAudience`,
-`space/audience.ts`), which keeps each group once, in order, and tells the asker's own inboxes. Who
-may do what with it is `permissionsOf`, in the contract, and the asker's store is the truth: every
-read of it there, by anyone, is held to it, and every ask it serves is stamped with what its reader
-may do with it (`Ask.permissions`, `toAsk`), which a front end offers its moves by. Every ask names
-who raised it and its audience, `UNSHARED` as it opens; a row that names neither can't be read, and
-is left out and logged as any row that doesn't decode is. An ask a hook opened, a permission prompt or a plan's
-review, may be shared only for others to see: `canDecide` on one is refused with 422
-`audience.hook_undecidable`, and `permissionsOf` gives anyone but its owner neither `askBack` nor
-`decide` on it, by `Shareable.hook`, which the store's record says, as only the person allows what
-their own Claude Code runs, or approves how it works next, and no one else's words reach it. No
-one, its owner included, may ask back on an update no agent follows, one telling of a call auto mode
-blocked: `permissionsOf` gives no one `askBack` on it, by `Shareable.unheard`, which the store's
-record says (`unheard`: an update that keeps a tool call in `hook_request`), and the store refuses a
-question back on it with 422 `reply.invalid` before it asks who may (`checkHeard`). A relayed ask's
-head carries `hook` and `unheard`, so the workspace's store stamps a sharee's frames as the owner's
-store stamps their reads; a head without `unheard`, from a person's store on older code during a
-deploy, is taken as one an agent hears. Whatever reaches an agent of someone else's reply names them
-(`replies.ts`).
+`Asks_setAudience`): the whole workspace, some of its groups, some of its people by id, or no one,
+and whether those it reaches may give a final answer (`canDecide`) as well as ask back. Only the
+person does, with their own credential, and only on their own ask, which they name by its owner,
+themselves, and id: any other owner is no ask, and reaches no store. The edge first checks that
+everyone it names but the caller is one the deployment's `people` port lists (422
+`audience.unknown_person`, "The ports"), as only the deployment knows who is a member. The core
+refuses more than a hundred groups or a hundred people (422 `audience.too_many_groups`,
+`audience.too_many_people`), checks the groups with the workspace's store (`unknownGroups`, 422
+`audience.unknown_group`), and refuses someone whose removal from the workspace has begun
+(`sharingWith`, 422 `audience.unknown_person`, "Stamps"). Then it sets it in the asker's store
+(`setAudience`, `space/audience.ts`), which keeps each group and each person once, in order, leaves
+the owner out of the people (an owner is never their own sharee), leaves the `people` key off an
+audience of no one person (it is optional in the contract, so an edge from before people still reads
+it), and tells the asker's own inboxes. Who may do what with it is `permissionsOf`, in the contract,
+and the asker's store is the truth: every read of it there, by anyone, is held to it, and every ask
+it serves is stamped with what its reader may do with it (`Ask.permissions`, `toAsk`), which a front
+end offers its moves by. Every ask names who raised it and its audience, `UNSHARED` as it opens; a
+row that names neither can't be read, and is left out and logged as any row that doesn't decode is.
+An ask a hook opened, a permission prompt or a plan's review, may be shared only for others to see:
+`canDecide` on one is refused with 422 `audience.hook_undecidable`, and `permissionsOf` gives anyone
+but its owner neither `askBack` nor `decide` on it, by `Shareable.hook`, which the store's record
+says, as only the person allows what their own Claude Code runs, or approves how it works next, and
+no one else's words reach it. No one, its owner included, may ask back on an update no agent
+follows, one telling of a call auto mode blocked: `permissionsOf` gives no one `askBack` on it, by
+`Shareable.unheard`, which the store's record says (`unheard`: an update that keeps a tool call in
+`hook_request`), and the store refuses a question back on it with 422 `reply.invalid` before it asks
+who may (`checkHeard`). A relayed ask's head carries `hook` and `unheard`, so the workspace's store
+stamps a sharee's frames as the owner's store stamps their reads; a head without `unheard`, from a
+person's store on older code during a deploy, is taken as one an agent hears. Whatever reaches an
+agent of someone else's reply names them (`replies.ts`).
 
 - **Pointers.** The workspace's store lists a shared ask from `shared`: one pointer for each
-  principal it reaches (`w`, `g:<group>`; never `u:<owner>`, whose own feed has it), keyed
-  `(principal, state, at, ask_id, owner)`: `state` 0 at when it opened while open, 1 at when it
-  closed once closed, and the owner beside the id, as ids are unique only within a store. Setting a
-  pointer moves the open one to where the ask closed, or keeps one where there was none
-  (`SharedStore.set`); `can_decide` is written only when it changed. Removing a group drops its
-  pointers in one statement before the group goes, and an ask that still names it gets none back:
-  `applyShares` sets no pointer for a group the workspace doesn't have.
+  principal it reaches (`w`, `g:<group>`, `u:<person>` for each person it names; never `u:<owner>`,
+  whose own feed has it), keyed `(principal, state, at, ask_id, owner)`: `state` 0 at when it opened
+  while open, 1 at when it closed once closed, and the owner beside the id, as ids are unique only
+  within a store. Setting a pointer moves the open one to where the ask closed, or keeps one where
+  there was none (`SharedStore.set`); `can_decide` is written only when it changed. Removing a group
+  drops its pointers in one statement before the group goes, and an ask that still names it gets
+  none back: `applyShares` sets no pointer for a group the workspace doesn't have. Removing a person
+  takes them out of every audience that names them, sets no `u:<person>` pointer while it is under
+  way, and drops theirs in one statement as it ends ("Removing a person"); no share made before it
+  points at them again ("Stamps").
 - **The relay.** A person's store writes a `relay` row in the transaction of each change to a shared
   ask, or one that stopped reaching someone: setting its audience, a reply, the agent's move
   (`update`, a plan's next round) and a close (`close_ask`, the hooks job's expiry, the gone job's,
@@ -336,11 +371,39 @@ deploy, is taken as one an agent hears. Whatever reaches an agent of someone els
   keeps its rows, dropping none. That check and every pointer the batch moves are one transaction,
   so a removal never lands between them, and a batch that fails partway moves none. The relay is
   not the ask-events port: it runs whether or not the host gives that port.
+- **Stamps.** A share by name outlives no departure. The workspace's store counts each person's
+  departures (`departures`): `beginRemoval` adds one, from 0 for someone who has never left, unless
+  no share has named them since they last left, so a removal begun again, or a retry of one that is
+  done, counts nothing more, and `removePerson` stays safe to make again. Before it sets an audience
+  that names people, the core reads in one transaction of the workspace's store (`sharingWith`)
+  which of them is being removed, whom it refuses, and every other one's count, which ends their
+  being away; the owner's store stamps each person the audience names anew with it
+  (`audience_epochs`, JSON by person, beside `audience`), and one it named already keeps the stamp
+  it had, as leaving someone in an audience shares nothing with them anew. So a share whose count
+  was read before a removal began carries the count they had until then, whenever it is set. The
+  stamps are the stores' own: no answer, frame or recorded change carries them, and the contract
+  doesn't name them. The relay's head carries them (`epochs`, left out when the audience names no
+  one person), and `applyShares` sets `u:<person>` only for someone whose stamp is their count now;
+  anyone else it names it answers with the asks naming them so, and the owner's relay takes them out
+  of those audiences before it forgets the batch, as it does someone being removed, but only from an
+  ask that still stamps them as the batch carried it (`letGo`), so a share its owner unshared and
+  made anew with them while the batch was sent stands. Every path by which the workspace's store
+  reaches an owner's store for a sharee, a call or an inbox socket's first frame, reads the reader's
+  count there and hands it on beside their groups (`Sharee.epoch`, which `Owners` requires, so the
+  compiler finds a path that doesn't), and the owner's store counts them among an audience's people
+  only when their stamp in it is that count (`audienceFor`, the audience `permissionsOn` hands
+  `permissionsOf` for every read there and every ask it serves), so a read by id, a reply, a file or
+  a page never shows them a share made before they last left, even while its audience still names
+  them. A stamp or a count that isn't there is 0: a head from a person's store on older code during
+  a deploy, or an audience set before stamps, stamps everyone 0, so someone who has left before gets
+  no pointer and is let go; and a reader from a workspace's store on older code, which has counted
+  no one leaving, is at 0.
 - **The page.** The workspace's page for a reader (`sharedPage`, served as its `page` and its
-  sockets' first frame) is one scan of `shared` per principal the reader holds beyond themselves:
-  the workspace, and each group the store finds them in on every call. Each scan leaves out the
-  reader's own asks and, on the closed list, those they archived, and examines at most four pages'
-  rows (`SCAN_PAGES`), as a person's store's page does, so a page's cost is about a page per
+  sockets' first frame) is one scan of `shared` per principal the reader holds (`readerPrincipals`):
+  their own, `u:<me>`, which holds only what others shared with them by name, as no ask points at
+  its owner, the workspace, and each group the store finds them in on every call. Each scan leaves
+  out the reader's own asks and, on the closed list, those they archived, and examines at most four
+  pages' rows (`SCAN_PAGES`), as a person's store's page does, so a page's cost is about a page per
   principal, never what was archived. `mergeNewest` merges them by position, each ask once by
   `askKey`. Then each owner's asks it names are read from that owner's store as the reader
   (`findMany`), all owners at once: a stale pointer, which the owner no longer shows them, is left
@@ -353,10 +416,10 @@ deploy, is taken as one an agent hears. Whatever reaches an agent of someone els
   merges that page with the reader's own store's, by `askKey`.
 - **One shared ask.** A sharee reads, replies to and reads the files of another person's ask through
   the workspace's store (`readTheirs`, `replyTheirs`, `fileTheirs`), which calls the owner's store
-  as them, holding the groups it found; the owner's store applies the audience. An owner the
-  workspace's registry doesn't hold (`people`) is no ask: its store is never reached, so a name a
-  caller makes up never makes a store. A reply is never retried, a read is. The file is read from
-  under the owner's store's ref.
+  as them, holding the groups it found and their count of departures ("Stamps"); the owner's store
+  applies the audience. An owner the workspace's registry doesn't hold (`people`) is no ask: its
+  store is never reached, so a name a caller makes up never makes a store. A reply is never
+  retried, a read is. The file is read from under the owner's store's ref.
 - **A sharee's marks** on another person's ask, their snooze and archive, live in the workspace's
   store (`shared_marks`, by person, owner and id), beside the pointers the page scans, so leaving
   out what they archived is a probe there and never a call to the owner (RV-3). `markShared` reads
@@ -505,15 +568,19 @@ every time.
   of its call. A meter that wraps the `wait` lets its `progress` throw reach the core, which is how
   the core hears its caller has gone (see below).
 - `budgets`: what a waiting agent costs. `budgetsFor("free" | "paid", overrides)` builds them.
-- `people`: who a workspace's groups can hold, which the group picker lists (`GET /api/v1/people`).
-  `list(access)` answers each person in the workspace the caller's verified `access` opens, once,
-  as the gate names them (`Actor`), so one edge serving many workspaces answers each caller with
-  their own workspace's people. A lookup that is briefly unavailable dies with `RetryLater`, as a
-  `cores` adapter's does. The edge serves it without reaching a core. `tokensPeople(setting)` lists
-  each person `LOOPBACK_TOKENS` names, in its order, `{ id, name: id }`, their inbox's and agents'
-  tokens being one person, to every caller alike, as its deployment has one space; a setting it
-  can't trust answers `NotConfigured`, as the gate does. `NO_PEOPLE` lists no one, for a gate that
-  names no one up front.
+- `people`: who a workspace's groups can hold and its asks can be shared with, which an inbox's
+  group picker and Share menu list (`GET /api/v1/people`), and which `Asks_setAudience` holds the
+  people a share names to ("An ask's audience"). `list(access)` answers each person in the workspace
+  the caller's verified `access` opens, once, as the gate names them, with their email where the
+  deployment gives one (`Person`, an `Actor` with an optional `email`), so one edge serving many
+  workspaces answers each caller with their own workspace's people. A lookup that is briefly
+  unavailable dies with `RetryLater`, as a `cores` adapter's does. The edge serves it without
+  reaching a core, and asks it for a share only when the share names someone other than the caller.
+  `tokensPeople(setting)` lists each person `LOOPBACK_TOKENS` names, in its order,
+  `{ id, name: id }` with no email, their inbox's and agents' tokens being one person, to every
+  caller alike, as its deployment has one space; a setting it can't trust answers `NotConfigured`,
+  as the gate does. `NO_PEOPLE` lists no one, for a gate that names no one up front, so a share
+  there names no one but its owner, whom the core leaves out.
 - `inbox`: `url(link)` says where a person finds a space or one of its asks, and `home(origin)`
   where their inbox opens, which `/llms.txt` tells agents. `APP_INBOX` is the inbox
   `@loopbacktools/app` serves, on the edge's own origin. `inboxAt(origin)` is the same paths on
@@ -615,7 +682,7 @@ race between the reply going down the call's stream and the cancel the client se
 cancel leaves the reply handed over, as the MCP spec lets a receiver ignore a cancel of a request it
 has answered: the client may have used the answer. So the retry with the same arguments rejoins the
 ask and gets the reply, whenever the person replied. An agent's move on the ask, answering a
-follow-up or the notes on a review, or closing it, shows it had the replies before it, and no cancel
+follow-up or the notes on it, or closing it, shows it had the replies before it, and no cancel
 takes those back. A retry of `update_ask` rejoins the move it repeats while no reply to it has
 reached the agent, so it gets that reply even once it closed the ask.
 
@@ -679,16 +746,17 @@ nothing written: the whole product, without a record of its asks. The core holds
 Pipelines binding, and knows nothing of what the changes are for (counting, the permanent record).
 The workspace's store holds no asks, so it takes no port.
 
-**What it carries.** Each change is an `AskChange` (contract revision 4): its own `id`, unique,
-its `seq`, `at`, the `workspace`, the `person` whose store holds the ask, the `askId`, and the
-`actor` who made it. `seq` is where it falls in the order its store made changes in, from 1, never
-used twice: the order within one store, and so within one ask, the changes one move makes, which
-share an `at`, among them. Erasing the store starts it again from 1. The actor of a reply or a
-share is the person who made it (`by`); of an agent's or a hook's open, move or close, whose agent
-raised the ask, which is its owner. An `opened` or `revised` ask
-carries its thread empty, as every turn travels as a change of its own (RV-24), so a change is at
-most about twice an ask's 256 KiB: an `answered` entry holds the version it replaced. A person's
-reply is held to 256 KiB as an ask is, its words, notes and answers together as JSON
+**What it carries.** Each change is an `AskChange` (contract revision 4): its own `id`, unique, its
+`seq`, `at`, the `workspace`, the `person` whose store holds the ask, the `askId`, and the `actor`
+who made it. `seq` is where it falls in the order its store made changes in, from 1, never used
+twice: the order within one store, and so within one ask, the changes one move makes, which share an
+`at`, among them. Erasing the store starts it again from 1. The actor of a reply or a share is the
+person who made it (`by`); of an agent's or a hook's open, move or close, whose agent raised the
+ask, which is its owner; and of an unshare the core makes because someone the ask names left the
+workspace, its owner too, as their agent was named when it raised the ask (`raisedBy`). An `opened`
+or `revised` ask carries its thread empty, as every turn travels as a change of its own (RV-24), so
+a change is at most about twice an ask's 256 KiB: an `answered` entry holds the version it replaced.
+A person's reply is held to 256 KiB as an ask is, its words, notes and answers together as JSON
 (`checkReplySize`): one past it is refused with 422 `reply.too_large`, writing nothing, so a reply's
 change is about an ask's size at most. Each move records, in its own transaction, in this order:
 
@@ -705,14 +773,15 @@ change is about an ask's size at most. Each move records, in its own transaction
 | Claude Code's own prompt answered a hook's ask first (`terminal_answered`)                                   | `closed`, with its reason and origin `terminal`                                   |
 | The asker shares it, or unshares it (`setAudience`)                                                          | `shared` with the principals added, `unshared` with those dropped, either or both |
 | The asker changes only `canDecide` (`setAudience`)                                                           | `shared`, with no principals                                                      |
+| Someone the ask names leaves the workspace (`removeSharee`), or its relay lets them go (`letGo`)             | `unshared` of their `u:<person>` alone, by the owner                              |
 | A rejoin, a retried move or close, a plan's round on a review that moved since its call read it              | none: it writes nothing                                                           |
 | Snooze, wake, archive, unarchive; a follow or a wait; a reply handed over or taken back; a cancel; an upload | none                                                                              |
 | A turn's end voids a reply no call took on a permission prompt closed already (`terminal_answered`)          | none: nothing anyone sees changed                                                 |
 
 Only `opened` is counted: every new ask an agent or a hook opens is `opened`, and nothing else is.
 Each `shared` and `unshared` carries the ask's whole audience as it now stands (the workspace, the
-groups and `canDecide`), which is the truth from then on; its `principals` are only what moved. An
-audience set as it was records nothing.
+groups, the people and `canDecide`), which is the truth from then on; its `principals` are only what
+moved. An audience set as it was records nothing.
 
 **The outbox.** A person's store writes each change to its `outbox` table (`0020_outbox`, one row
 each, by `seq`) in the transaction of the change it describes (`recordChanges`,

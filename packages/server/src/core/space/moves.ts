@@ -37,7 +37,7 @@ import {
 	view,
 } from "./asks.ts";
 import { outboxDue, recordChanges } from "./events.ts";
-import { relayChange, relayDue } from "./relay.ts";
+import { relayChange, relayDue } from "./relay-queue.ts";
 import { Waiting } from "./services.ts";
 import { transaction } from "./storage.ts";
 import { AskStore, UploadStore } from "./store.ts";
@@ -265,12 +265,10 @@ const moveOn = Effect.fnUntraced(function* <E>(
 				});
 			}
 
-			if (found.kind === "review") {
-				const problem = movesProblem(tree, input.notes ?? [], theirsNext);
+			const misplaced = movesProblem(found.kind, tree, input.notes ?? [], theirsNext);
 
-				if (problem !== null) {
-					return yield* new ContentInvalid({ reason: problem });
-				}
+			if (misplaced !== null) {
+				return yield* new ContentInvalid({ reason: misplaced });
 			}
 
 			if (!changed && blocking === found.blocking && message === undefined && moved.length === 0) {
@@ -371,11 +369,11 @@ const moveOn = Effect.fnUntraced(function* <E>(
  *
  * On the agent's own move, it must answer what it owes, and it hands the move back to the person: the
  * agent waits for their reply to it. After they asked something back it answers in `message`; after
- * they asked for changes it moves on every note with it, done or with a reply (`movesProblem`), and
- * a change to the content is the review's next round; after they said they can't do an action, it
- * gives another way, in new steps or a new title, or in `message`. On the person's move it changes
- * the ask, or moves on notes the person has, and leaves the move theirs, and their reply goes to the
- * task or call waiting on the ask. An update is on the person's move but while the agent owes an
+ * they asked for changes, or asked back with notes, it moves on every note with it, done or with a
+ * reply (`movesProblem`), and a change to the content is the review's next round; after they said
+ * they can't do an action, it gives another way, in new steps or a new title, or in `message`. On
+ * the person's move it changes the ask, or moves on notes the person has, and leaves the move
+ * theirs, and their reply goes to the task or call waiting on the ask. An update is on the person's move but while the agent owes an
  * answer to what they asked back about it, and is changed in place until they read it; then it is
  * closed, as one they dismissed is. A change to what the ask shows makes its next version, and the
  * thread keeps the version it replaced, so a reply to it is refused and can still be read.

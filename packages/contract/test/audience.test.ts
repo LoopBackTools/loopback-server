@@ -7,6 +7,7 @@ import {
 	cursorOf,
 	mayManageGroups,
 	neededFor,
+	peopleOf,
 	permissionsOf,
 	positionOf,
 	principalsOf,
@@ -21,6 +22,7 @@ const groupIds = ["g1", "g2", "g3"] as const;
 const audienceArbitrary = Schema.Struct({
 	workspace: Schema.Boolean,
 	groups: Schema.mutable(Schema.Array(Schema.Literals(groupIds))),
+	people: Schema.optionalKey(Schema.mutable(Schema.Array(Schema.Literals(people)))),
 	canDecide: Schema.Boolean,
 });
 
@@ -44,6 +46,39 @@ const ada: Me = { id: "ada", groups: ["g1"] };
 const bo: Me = { id: "bo", groups: [] };
 
 describe("who may do what with an ask", () => {
+	it("lets a person it names see it and ask back, and decide when allowed", () => {
+		const ask = {
+			owner: "dee",
+			audience: { workspace: false, groups: [], people: ["priya"], canDecide: true },
+			hook: false,
+		};
+
+		expect(permissionsOf(ask, { id: "priya", groups: [] })).toEqual({
+			see: true,
+			askBack: true,
+			decide: true,
+			dismiss: false,
+			share: false,
+		});
+		expect(permissionsOf(ask, { id: "marcus", groups: [] }).see).toBe(false);
+	});
+
+	it("reads no people from an audience that leaves them out, and carries none when unshared", () => {
+		expect(peopleOf({ workspace: true, groups: [], canDecide: false })).toEqual([]);
+		expect(peopleOf({ workspace: false, groups: [], people: ["priya"], canDecide: false })).toEqual(
+			["priya"],
+		);
+		expect(UNSHARED).not.toHaveProperty("people");
+	});
+
+	it("holds an ask under each person it names, after its groups", () =>
+		expect(
+			principalsOf({
+				owner: "dee",
+				audience: { workspace: false, groups: ["g1"], people: ["priya"], canDecide: false },
+			}),
+		).toEqual(["u:dee", "g:g1", "u:priya"]));
+
 	it("lets the asker do anything", () =>
 		expect(permissionsOf({ owner: "ada", audience: UNSHARED, hook: false }, ada)).toEqual({
 			see: true,
@@ -197,7 +232,9 @@ describe("who may do what with an ask", () => {
 
 			const sharee =
 				!isOwner &&
-				(audience.workspace || audience.groups.some((group) => me.groups.includes(group)));
+				(audience.workspace ||
+					audience.groups.some((group) => me.groups.includes(group)) ||
+					peopleOf(audience).includes(me.id));
 
 			return (
 				got.see === principalsOf(ask).some((p) => readerPrincipals(me).includes(p)) &&

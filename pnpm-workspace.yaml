@@ -128,6 +128,9 @@ catalog:
   "@cloudflare/workers-types": 5.20261030.1
   cf: 1.0.0-beta.24
   archunit: 2.5.4
+  # The core's bundle, read for a way out (packages/server/test/arch/egress.test.ts): the rolldown
+  # Vite already resolves here, and the builder hosted's deploy bundles a core with.
+  rolldown: 1.2.19
   "@types/node": 24.19.2
   "@types/semver": 7.8.0
 

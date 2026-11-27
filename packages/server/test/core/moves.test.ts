@@ -591,6 +591,41 @@ describe("a move that doesn't fit", () => {
 		).toEqual(invalid('This review has no note "n1".'));
 	});
 
+	it("refuses a move on a note a question or an update doesn't have, naming it, and on an action, which takes none", async () => {
+		const { caller, askId } = await asked();
+		expect(await core().updateAsk(caller, { askId, notes: [{ id: "n1", done: true }] })).toEqual(
+			invalid('This question has no note "n1".'),
+		);
+
+		const update = await started(
+			core().sendUpdate(
+				caller,
+				{ title: "Halfway", project: "loopback" },
+				undefined,
+				undefined,
+				undefined,
+			),
+		);
+
+		expect(
+			await core().updateAsk(caller, { askId: update.askId, notes: [{ id: "n1", reply: "So?" }] }),
+		).toEqual(invalid('This update has no note "n1".'));
+
+		const action = await started(
+			core().requestAction(
+				caller,
+				{ title: "Add the key", project: "loopback" },
+				undefined,
+				undefined,
+				undefined,
+			),
+		);
+
+		expect(
+			await core().updateAsk(caller, { askId: action.askId, notes: [{ id: "n1", done: true }] }),
+		).toEqual(invalid('"notes" is for questions, reviews and updates, and this ask is an action.'));
+	});
+
 	it("refuses a move that changes nothing and says nothing", async () => {
 		const { caller, askId } = await asked();
 

@@ -301,7 +301,7 @@ model UpdateInput {
 	@minLength(1) project: string;
 }
 
-/** Your move on one open note of a review: exactly one of `done` or `reply`. */
+/** Your move on one open note: exactly one of `done` or `reply`. */
 model NoteMove {
 	/** The note, such as `n2`. */
 	@minLength(1) id: string;
@@ -348,7 +348,7 @@ model UpdateAskInput {
 	/** For a question, a review or an action: what you can't carry on with until they answer. Send "" to clear it. */
 	@maxLength(200) blocking?: string;
 
-	/** For a review: your move on each open note. After changes were requested, each note they wrote needs one. */
+	/** For a question, a review or an update: your move on each open note. Each note they leave with you needs one. */
 	notes?: NoteMove[];
 }
 
@@ -523,7 +523,8 @@ model InboxLink {
 
 /**
  * Answers to a question ask, one for each of its questions, given together. Every question needs a
- * choice or words of their own.
+ * choice or words of their own. Notes and replies on notes already made may go with them, as with an
+ * approval: the agent reads them, and owes no move, as the question is closed with every note done.
  */
 model Answered {
 	outcome: "answered";
@@ -536,6 +537,9 @@ model Answered {
 
 	/** A word on the answers as a whole. */
 	comment?: string;
+
+	notes?: NewNote[];
+	replies?: NoteReply[];
 }
 
 /** The answer to one question: the choices picked, words of their own, or both. */
@@ -590,8 +594,9 @@ model ChangesRequested {
 }
 
 /**
- * A note the person leaves on one part of what a review shows. The server numbers notes `n1`, `n2`,
- * … within the ask, in the order they arrive, and folds where each stands from the thread.
+ * A note the person leaves on one part of what an ask shows: a review, an update or a question. The
+ * server numbers notes `n1`, `n2`, … within the ask, in the order they arrive, and folds where each
+ * stands from the thread.
  */
 model NewNote {
 	on: Anchor | TurnAnchor;
@@ -599,7 +604,7 @@ model NewNote {
 }
 
 /**
- * What a note is on, when it is on what the agent said in the review's thread: the whole of one of its
+ * What a note is on, when it is on what the agent said in the ask's thread: the whole of one of its
  * messages, or a `quote` of it.
  */
 model TurnAnchor {
@@ -612,7 +617,7 @@ model TurnAnchor {
 
 /**
  * The person on a note already made: words, resolved, or both. Words on a done note reopen it, but in
- * an approval, which closes the review with every note done.
+ * a reply that closes the ask with every note done: an approval, a read or an answer.
  */
 model NoteReply {
 	/** The note, such as `n2`. */
@@ -629,16 +634,18 @@ model NoteReply {
 scalar BlockNumber extends int32;
 
 /**
- * What a note is on: one block of the version the note is on, and the part of it pointed at. Text
- * notes carry `quote`, line notes `lines`, and image notes `point`, plus `region` when the spot falls
- * in one. A note on the whole block carries none of them.
+ * What a note is on: one block of the version the note is on, and the part of it pointed at, or one
+ * field of what the ask shows beside its blocks. Text notes carry `quote`, line notes `lines`, and
+ * image notes `point`, plus `region` when the spot falls in one. A note on the whole block carries
+ * none of them.
  */
 model Anchor {
 	/**
-	 * The block, counting from 1, in the version the note is on; or the review's `title` or its `summary`
-	 * there, which a note is on whole or by a `quote` of it.
+	 * The block, counting from 1, in the version the note is on; or a field of the ask there, which a
+	 * note is on whole or by a `quote` of it: a review's `title` or `summary`, an update's `title` or
+	 * `body`, or a question's `context`.
 	 */
-	block: BlockNumber | "title" | "summary";
+	block: BlockNumber | "title" | "summary" | "body" | "context";
 
 	/** The words selected, exactly as shown. */
 	@minLength(1) @maxLength(1000) quote?: string;
@@ -706,8 +713,10 @@ model CantDo {
 }
 
 /**
- * An update read. The agent owes no move: the update is closed, and only a task following it, as a
- * client with Tasks follows `send_update`, hears of it. It may be given on the agent's move too, as a
+ * An update read, with a comment, notes and replies on notes already made if they like. The agent
+ * owes no move: the update is closed, with every note done, and only a task following it, as a client
+ * with Tasks follows `send_update`, hears of it. A comment, notes or replies on an update no agent
+ * follows are refused with 422 `reply.invalid`. It may be given on the agent's move too, as a
  * dismissal may: after a question back, it closes the update, and the answer the agent owed is refused
  * as on any update read.
  */
@@ -717,18 +726,18 @@ model Read {
 	/** The version of the update read. One on an older version is refused with 409 `ask.changed`. */
 	@minValue(1) version: int32;
 
-	/**
-	 * What they have to say to it, heard as the read is. One on an update no agent follows is refused
-	 * with 422 `reply.invalid`.
-	 */
+	/** What they have to say to it, heard as the read is. */
 	comment?: string;
+
+	notes?: NewNote[];
+	replies?: NoteReply[];
 }
 
 /**
  * A question asked back before deciding: words, new notes, or replies on notes already made, at least
- * one of the three. Notes and replies are on a review only, as a request for changes carries them, and
- * name the version they are on. The ask stays open until the agent answers, and moves on every note
- * with it.
+ * one of the three. Notes and replies are on a review, an update or a question, as a request for
+ * changes carries them, and name the version they are on. The ask stays open until the agent answers,
+ * and moves on every note with it.
  */
 model FollowUp {
 	outcome: "follow_up";
@@ -737,8 +746,8 @@ model FollowUp {
 	@minLength(1) question?: string;
 
 	/**
-	 * The version of the review the notes and replies are on: its round. Required with them. One on an
-	 * older version is refused with 409 `ask.changed`.
+	 * The version of the ask the notes and replies are on: a review's round. Required with them. One on
+	 * an older version is refused with 409 `ask.changed`.
 	 */
 	@minValue(1) version?: int32;
 
@@ -856,7 +865,7 @@ union Revised {
 
 /**
  * A move the agent made: an answer to what the person asked back, a change to what the ask shows, a
- * move on a review's notes, or a close.
+ * move on its notes, or a close.
  */
 model AgentEntry {
 	author: "agent";
@@ -897,6 +906,12 @@ model Audience {
 
 	/** The ids of the groups it is shared with, each once, at most a hundred. */
 	@maxItems(100) groups: string[];
+
+	/**
+	 * The ids of the people it is shared with, each once, at most a hundred. The owner is never one.
+	 * Left out, it is shared with no one person.
+	 */
+	@maxItems(100) people?: PersonId[];
 
 	/** Whether the people it is shared with may give a final answer, not only ask back. */
 	canDecide: boolean;
@@ -1421,7 +1436,9 @@ model ChangeCommon {
 
 	/**
 	 * Who made it: the person, for a reply or a share; for an open, a move or a close by an agent or
-	 * a hook, whose agent raised the ask, which is its owner.
+	 * a hook, whose agent raised the ask, which is its owner; and its owner too, named as their agent
+	 * raised it, for an unshare the core made because someone it was shared with by name left the
+	 * workspace.
 	 */
 	actor: Actor;
 }
@@ -1490,20 +1507,24 @@ model AnsweredChange {
 }
 
 /**
- * The asker changed who the ask is shared with: `shared` names the principals it now reaches that it
- * didn't, and `unshared` those it no longer reaches. One change of the audience can be both, `shared`
- * first. A change to `canDecide` alone moves no principal, and is `shared` with none. `audience` is
- * the truth from then on, and `principals` only what moved.
+ * Who the ask is shared with changed: the asker set it, or the core took someone it was shared with
+ * by name out of it because they left the workspace, an `unshared` of their `u:<id>` alone, made as
+ * its owner. `shared` names the principals it now reaches that it didn't, and `unshared` those it no
+ * longer reaches. One change of the audience can be both, `shared` first. A change to `canDecide`
+ * alone moves no principal, and is `shared` with none. `audience` is the truth from then on, and
+ * `principals` only what moved.
  */
 model AudienceChange {
 	type: "shared" | "unshared";
 
-	/** Who the ask is shared with now, whole: the workspace, the groups and `canDecide`. */
+	/**
+	 * Who the ask is shared with now, whole: the workspace, the groups, the people and `canDecide`.
+	 */
 	audience: Audience;
 
 	/**
 	 * The principals it reached or stopped reaching: `w` for the whole workspace, `g:<id>` for a
-	 * group. None when only `canDecide` changed.
+	 * group, `u:<id>` for a person. None when only `canDecide` changed.
 	 */
 	principals: string[];
 
@@ -1592,6 +1613,8 @@ enum ProblemCode {
 	// Who an ask is shared with, and the workspace's groups.
 	audienceTooManyGroups: "audience.too_many_groups",
 	audienceUnknownGroup: "audience.unknown_group",
+	audienceTooManyPeople: "audience.too_many_people",
+	audienceUnknownPerson: "audience.unknown_person",
 	audienceHookUndecidable: "audience.hook_undecidable",
 	groupsNotAllowed: "groups.not_allowed",
 	groupsTooMany: "groups.too_many",
@@ -1808,11 +1831,13 @@ interface Asks {
 	 * other than its own. Refused with 422 when the reply does not fit: `answered` is for
 	 * questions, and answers each of them once, by its header or number, with a choice or text, its
 	 * choices among those that question offers and only one unless it allows several; `approved`
-	 * and `changes_requested` are for reviews, each new note on a part of a block that version
-	 * shows, and each reply on a note the review has, once, with words or resolved, and an
-	 * approval's `mode` only for a plan; `done` and `cant_do` are for actions, and a `cant_do` says
-	 * why; `read` is for updates, which take no other reply but a question back and `dismissed`.
-	 * Refused with 422 `reply.too_large` when the reply, its words, notes and answers together,
+	 * and `changes_requested` are for reviews, and an approval's `mode` only for a plan; `done` and
+	 * `cant_do` are for actions, and a `cant_do` says why; `read` is for updates, which take no other
+	 * reply but a question back and `dismissed`. Each new note is on a part that version shows: of a
+	 * block, a field the ask has (a review's title or summary, an update's title or body, a
+	 * question's context), or a message of the agent's; and each reply is on a note the ask has,
+	 * once, with words or resolved. An action and a permission prompt take no notes. Refused with
+	 * 422 `reply.too_large` when the reply, its words, notes and answers together,
 	 * passes 256 KiB as JSON, as an ask may not. Refused with 403 `reply.not_a_person` for an
 	 * agent's credential: only the person answers, so an agent can't answer its own ask. Refused
 	 * with 403 `ask.denied` when the caller isn't the asker and the ask's audience doesn't let them
@@ -1874,23 +1899,27 @@ interface Asks {
 	unarchive(@path id: string, @query owner: string): Ask | NotFound | Unauthorized | Forbidden;
 
 	/**
-	 * Share one of the caller's own asks: who it is shared with beyond them, the whole workspace or
-	 * some of its groups, and whether those people may give a final answer as well as ask back.
-	 * Name the ask's `owner`, as `read` does: only the caller's own can be shared. It replaces the
-	 * audience the ask had, keeping each group once, in order. The people it reaches find it in
-	 * their inbox, read from the caller's, and those it no longer reaches lose it. Refused with 404
-	 * for an ask that isn't the caller's own, another `owner` among them; with 400
-	 * `request.invalid` for more than a hundred groups, as `Audience` allows no more (a core called
-	 * directly refuses them with 422 `audience.too_many_groups`); with 422 `audience.unknown_group`
-	 * for a group the workspace doesn't have, which the message names; with 422
-	 * `audience.hook_undecidable` for `canDecide` on an ask a hook opened, a permission prompt or a
-	 * plan's review, which only the person decides, though it may be shared for others to see; with
-	 * 403 `reply.not_a_person` for an agent's credential: only the person shares, so an agent can't
-	 * change who sees its ask; and, where the deployment asks for a recent sign-in for what moves
-	 * authority, with 403 `auth.reauthenticate` to a sign-in older than it allows, or unsaid, when the
-	 * audience would change who may give a final answer: the people it lets decide, or whether it
-	 * lets them. One that changes only who sees it is not refused for it, nor is one that leaves it
-	 * as it was. Nothing changes.
+	 * Share one of the caller's own asks: who it is shared with beyond them, the whole workspace,
+	 * some of its groups or some of its people, and whether those people may give a final answer as
+	 * well as ask back. Name the ask's `owner`, as `read` does: only the caller's own can be shared.
+	 * It replaces the audience the ask had, keeping each group and each person once, in order, and
+	 * leaving the owner out of the people. The people it reaches find it in their inbox, read from
+	 * the caller's, and those it no longer reaches lose it. Refused with 404 for an ask that isn't
+	 * the caller's own, another `owner` among them; with 400 `request.invalid` for more than a
+	 * hundred groups or a hundred people, or a person's id that is empty or longer than 256
+	 * characters, as `Audience` allows none of them (a core called directly refuses too many with
+	 * 422 `audience.too_many_groups` or `audience.too_many_people`); with 422
+	 * `audience.unknown_group` for a group the workspace doesn't have, or 422
+	 * `audience.unknown_person` for a person the deployment doesn't list in it, or whose removal
+	 * from it has begun, which the message names; with 422 `audience.hook_undecidable` for
+	 * `canDecide` on an ask a hook opened, a permission prompt or a plan's review, which only the
+	 * person decides, though it may be shared for others to see; with 403 `reply.not_a_person` for
+	 * an agent's credential: only the person shares, so an agent can't change who sees its ask; and,
+	 * where the deployment asks for a recent sign-in for what moves authority, with 403
+	 * `auth.reauthenticate` to a sign-in older than it allows, or unsaid, when the audience would
+	 * change who may give a final answer: the groups or people it lets decide, or whether it lets
+	 * them. One that changes only who sees it is not refused for it, nor is one that leaves it as it
+	 * was. Nothing changes.
 	 */
 	@route("/{id}/audience")
 	@put
@@ -1944,9 +1973,19 @@ model GroupList {
 	groups: Group[];
 }
 
-/** Everyone a group can hold. */
+/**
+ * Someone in the workspace, as `/people` lists them: who they are, and their email where the
+ * deployment has one, so two people of one name can be told apart. Only here: an `Actor` named
+ * elsewhere, as who wrote a turn, carries no email.
+ */
+model Person {
+	...Actor;
+	email?: string;
+}
+
+/** Everyone a group can hold or an ask can be shared with. */
 model PeopleList {
-	people: Actor[];
+	people: Person[];
 }
 
 /**
@@ -2001,11 +2040,14 @@ interface Groups {
 	): Group | NotFound | Forbidden | Unprocessable | Unauthorized;
 }
 
-/** Who a workspace's groups can hold. */
+/** Who a workspace's groups can hold and its asks can be shared with. */
 @route("/people")
 @useAuth(BearerAuth)
 interface People {
-	/** Everyone in the workspace a group can hold, each once, as the deployment knows them. */
+	/**
+	 * Everyone in the workspace a group can hold or an ask can be shared with, each once, as the
+	 * deployment knows them, each with their email where the deployment gives one.
+	 */
 	@get list(): PeopleList | Unauthorized;
 }
 

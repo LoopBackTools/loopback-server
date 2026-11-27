@@ -1,5 +1,5 @@
 import { inboxPath } from "@loopbacktools/contract";
-import type { Actor, Role } from "@loopbacktools/contract";
+import type { Actor, Person, Role } from "@loopbacktools/contract";
 import { Data, Effect } from "effect";
 import type { CoreRpc, Freshness } from "../rpc.ts";
 import type { Budgets } from "./budgets.ts";
@@ -301,9 +301,9 @@ export const inboxOriginOf = (value: string | undefined): string | undefined => 
 };
 
 /**
- * Who a workspace's groups can hold, which the group picker lists (`GET /api/v1/people`): the people
- * the deployment lets into that workspace, as its gate names them. The edge serves it without
- * reaching a core.
+ * Who a workspace's groups can hold and a thread can be shared with, which the pickers list
+ * (`GET /api/v1/people`): the people the deployment lets into that workspace, as its gate names
+ * them, each with their email where the gate has one. The edge serves it without reaching a core.
  */
 export interface People {
 	/**
@@ -312,10 +312,13 @@ export interface People {
 	 * many workspaces answers each caller with their own workspace's people and no one else's. A
 	 * lookup that is briefly unavailable dies with `RetryLater`, as a `cores` adapter's does.
 	 */
-	readonly list: (access: Access) => Effect.Effect<ReadonlyArray<Actor>>;
+	readonly list: (access: Access) => Effect.Effect<ReadonlyArray<Person>>;
 }
 
-/** No one: for a deployment whose gate names no one up front, whose groups can hold no one yet. */
+/**
+ * No one: for a deployment whose gate names no one up front, whose groups can hold no one yet and
+ * whose threads can be shared with no one person.
+ */
 export const NO_PEOPLE: People = { list: () => Effect.succeed([]) };
 
 /** What every deployment's environment carries. */
@@ -326,7 +329,8 @@ export interface EdgeEnv {
 /**
  * Everything that differs between deployments of the edge, each read from the environment of a
  * request: who may call, where each workspace's core is, what a plan allows, where the inbox is,
- * who a group can hold, and optionally a last check on a caller and a meter on the calls made.
+ * who a group can hold and a thread can be shared with, and optionally a last check on a caller and
+ * a meter on the calls made.
  */
 export interface EdgePorts<E extends EdgeEnv> {
 	readonly gate: (env: E) => Gate;

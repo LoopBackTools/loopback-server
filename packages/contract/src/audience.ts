@@ -39,6 +39,9 @@ export interface Shareable {
 /** An audience of no one: an ask only its owner sees, as every ask is when it opens. */
 export const UNSHARED: Audience = { workspace: false, groups: [], canDecide: false };
 
+/** The people an audience names, none when it leaves `people` out: the one way to read them. */
+export const peopleOf = (audience: Audience): ReadonlyArray<string> => audience.people ?? [];
+
 /** The principal everyone in a workspace holds. */
 export const EVERYONE = "w";
 
@@ -50,10 +53,10 @@ export const personPrincipal = (personId: string) => `u:${personId}`;
 
 /**
  * What a person may do with an ask. No one may ask back on one no agent hears (`unheard`), its asker
- * included. Otherwise the asker may do anything. Anyone it is shared with may see it and ask back,
- * and give a final answer only when its audience says `canDecide`; they may never dismiss or share
- * it. An ask a hook opened is theirs only to see: only the person answers what their own Claude Code
- * runs, and how it works next, and no one else's words reach it.
+ * included. Otherwise the asker may do anything. Anyone it is shared with, by workspace, group or
+ * name, may see it and ask back, and give a final answer only when its audience says `canDecide`;
+ * they may never dismiss or share it. An ask a hook opened is theirs only to see: only the person
+ * answers what their own Claude Code runs, and how it works next, and no one else's words reach it.
  */
 export const permissionsOf = (ask: Shareable, me: Me): Permissions => {
 	const { owner, audience, hook, unheard = false } = ask;
@@ -62,7 +65,10 @@ export const permissionsOf = (ask: Shareable, me: Me): Permissions => {
 		return { see: true, askBack: !unheard, decide: true, dismiss: true, share: true };
 	}
 
-	const sees = audience.workspace || audience.groups.some((group) => me.groups.includes(group));
+	const sees =
+		audience.workspace ||
+		audience.groups.some((group) => me.groups.includes(group)) ||
+		peopleOf(audience).includes(me.id);
 
 	return {
 		see: sees,
@@ -81,6 +87,7 @@ export const principalsOf = (ask: Pick<Shareable, "owner" | "audience">): Readon
 		personPrincipal(owner),
 		...(audience.workspace ? [EVERYONE] : []),
 		...audience.groups.map(groupPrincipal),
+		...peopleOf(audience).map(personPrincipal),
 	];
 };
 

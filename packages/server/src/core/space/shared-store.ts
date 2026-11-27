@@ -71,8 +71,16 @@ export class SharedStore extends Context.Service<
 			limit: number,
 			reader: string,
 		) => Effect.Effect<Paged<Pointer>>;
-		/** Drops every pointer of a principal, in one statement: a group's, as it is removed. */
+		/**
+		 * Drops every pointer of a principal, in one statement: a group's, as it is removed, and a
+		 * person's, as their removal from the workspace ends.
+		 */
 		readonly dropPrincipal: (principal: string) => Effect.Effect<void>;
+		/**
+		 * Every ask the principal holds a pointer to, each once, by its owner and id, in one read of
+		 * their pointers: the asks shared with a person by name, as their removal begins.
+		 */
+		readonly held: (principal: string) => Effect.Effect<ReadonlyArray<AskRef>>;
 		/**
 		 * The principals any ask of each of these people is shared with, in one read of every pointer:
 		 * by each person who shares any. No index names a pointer's owner, as one would cost a row
@@ -218,6 +226,13 @@ export class SharedStore extends Context.Service<
 				},
 				dropPrincipal: (principal) =>
 					sql`DELETE FROM shared WHERE principal = ${principal}`.pipe(Effect.asVoid, stored),
+				// By the principal, the key's first column: an ask may hold one where it was open and one
+				// where it closed.
+				held: (principal) =>
+					sql<AskRef>`
+						SELECT DISTINCT owner, ask_id AS id FROM shared WHERE principal = ${principal}
+						ORDER BY owner, ask_id
+					`.pipe(stored),
 				reaching: (owners) =>
 					sql<{ readonly owner: string; readonly principal: string }>`
 						SELECT DISTINCT owner, principal FROM shared

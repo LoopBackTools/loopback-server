@@ -1510,7 +1510,8 @@
 			"people": [
 				{
 					"id": "user_1",
-					"name": "Ada"
+					"name": "Ada",
+					"email": "ada@example.com"
 				},
 				{
 					"id": "user_2",
@@ -1533,6 +1534,9 @@
 			"groups": [
 				"grp4backnd",
 				"grp7design"
+			],
+			"people": [
+				"user_1"
 			],
 			"canDecide": true
 		}

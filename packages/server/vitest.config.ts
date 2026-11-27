@@ -91,6 +91,7 @@ export default defineConfig({
 					name: "edge-workers",
 					include: [
 						"test/edge/admit.test.ts",
+						"test/edge/audience-people.test.ts",
 						"test/edge/caching.test.ts",
 						"test/edge/core-exports.test.ts",
 						"test/edge/cors.test.ts",
@@ -102,6 +103,7 @@ export default defineConfig({
 						"test/edge/live-edge.test.ts",
 						"test/edge/mcp.test.ts",
 						"test/edge/nocore.test.ts",
+						"test/edge/notes.test.ts",
 						"test/edge/pause.test.ts",
 						"test/edge/people.test.ts",
 						"test/edge/permissions.test.ts",
@@ -127,6 +129,7 @@ export default defineConfig({
 					// The ones that need the Workers runtime run in a project of theirs.
 					exclude: [
 						"test/edge/admit.test.ts",
+						"test/edge/audience-people.test.ts",
 						"test/edge/caching.test.ts",
 						"test/edge/core-exports.test.ts",
 						"test/edge/cors.test.ts",
@@ -139,6 +142,7 @@ export default defineConfig({
 						"test/edge/live-edge.test.ts",
 						"test/edge/mcp.test.ts",
 						"test/edge/nocore.test.ts",
+						"test/edge/notes.test.ts",
 						"test/edge/pause.test.ts",
 						"test/edge/people.test.ts",
 						"test/edge/permissions.test.ts",

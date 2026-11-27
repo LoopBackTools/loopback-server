@@ -71,7 +71,10 @@ export interface LoopbackPromiseClient {
 	readonly renameGroup: (id: string, name: string) => Promise<Group>;
 	readonly removeGroup: (id: string) => Promise<void>;
 	readonly setMembers: (id: string, members: ReadonlyArray<string>) => Promise<Group>;
-	/** Everyone a group can hold: see `LoopbackApi.people`. */
+	/**
+	 * The workspace's people, with an email where the deployment gives one: see
+	 * `LoopbackApi.people`.
+	 */
 	readonly people: () => Promise<PeopleList>;
 	/** Shares one of this person's own asks: see `LoopbackApi.setAudience`. */
 	readonly setAudience: (ref: AskRef, audience: Audience) => Promise<Ask>;

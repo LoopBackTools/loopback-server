@@ -304,7 +304,7 @@ content?      Block[1..]       (review, update): the next round
 steps?        markdown         (action)
 body?         markdown         (update)
 blocking?     string ≤200      (question, review, action). Send "" to clear it.
-notes?        NoteMove[]       (review): your move on each open note
+notes?        NoteMove[]       (question, review, update): your move on each open note
 
 NoteMove
   id          string: the note, such as "n2"
@@ -404,16 +404,16 @@ than once.
 
 | Kind     | Person's move                                               | Then                                        |
 | -------- | ----------------------------------------------------------- | ------------------------------------------- |
-| question | answer every question                                       | closed                                      |
-|          | ask something back                                          | agent's move                                |
+| question | answer every question, with notes or replies if they like   | closed, every note done                     |
+|          | ask something back: words, notes, or replies on open notes  | agent's move                                |
 | review   | approve, with a comment, notes or replies if they like      | closed, every note done                     |
 |          | request changes: a comment, notes, or replies on open notes | agent's move                                |
 |          | ask something back: words, notes, or replies on open notes  | agent's move                                |
 | action   | done, with a note if they like                              | closed                                      |
 |          | can't, and why                                              | agent's move: give another way, or close it |
 |          | ask something back                                          | agent's move                                |
-| update   | read it (the inbox's Got it), with a comment if they like   | closed                                      |
-|          | ask something back                                          | agent's move                                |
+| update   | read it (Got it), with a comment, notes or replies          | closed, every note done                     |
+|          | ask something back: words, notes, or replies on open notes  | agent's move                                |
 | any      | dismiss                                                     | closed, whoever's move it was               |
 | update   | read it                                                     | closed, whoever's move it was               |
 
@@ -483,8 +483,11 @@ mode and permission prompts").
 
 ## Notes
 
-A note is the person's comment on one part of what a review shows. It replaces briefings: what the
-person wants to talk about, they point at.
+A note is the person's comment on one part of what an ask shows: a review's title, summary and
+blocks, an update's title, body and blocks, a question's context, and the agent's messages in any of
+their threads. An action takes none. It replaces briefings: what the person wants to talk about,
+they point at. Notes work the same on every kind that takes them, and go with the person's next
+reply.
 
 ### What the person sends
 
@@ -493,16 +496,21 @@ Approved          { outcome: "approved", version, comment?, notes?: NewNote[],
                     replies?: NoteReply[] }   every note is done with it, replied on or not
 ChangesRequested  { outcome: "changes_requested", version, comment?, notes?: NewNote[],
                     replies?: NoteReply[] }   at least one of the three
+Read              { outcome: "read", version, comment?, notes?: NewNote[],
+                    replies?: NoteReply[] }   every note is done with it, as with an approval
+Answered          { outcome: "answered", version, answers, comment?, notes?: NewNote[],
+                    replies?: NoteReply[] }   every note is done with it, as with an approval
 FollowUp          { outcome: "follow_up", question?, version?, notes?: NewNote[],
                     replies?: NoteReply[] }   at least one of question, notes and replies;
-                                              notes and replies on a review only, with version
+                                              notes and replies with version
 
 NewNote    { on: Anchor | TurnAnchor, text }
 NoteReply  { note: "n2", text?, resolved? }   reopen a done note by replying to it
 
 Anchor
-  block     the block, counting from 1, in the version the note is on, or "title" or "summary", the
-            review's own there, with a quote of it or nothing for the whole of it
+  block     the block, counting from 1, in the version the note is on, or a field of the ask there,
+            with a quote of it or nothing for the whole of it: "title" and "summary" on a review,
+            "title" and "body" on an update, "context" on a question
   quote?    the words selected, exactly as shown (≤1,000 characters)
   lines?    { start, end, side?: old | new, file? }: lines of a code block or diff, as the block
             numbers them; in a diff of several files, `file` names the one they are in, its path as
@@ -512,17 +520,19 @@ Anchor
   point?    { x, y }: a spot on an image or a frame of video, as fractions of its width and height
   time?     seconds into a video
 
-TurnAnchor                        on what the agent said in the thread, rather than on what the review shows
+TurnAnchor                        on what the agent said in the thread, rather than on what the ask shows
   turn      the agent's turn with the message: which entry of the thread, counting from 1
   quote?    the words selected, exactly as shown; left out for the whole message
 ```
 
 Text notes carry `quote`, line notes `lines`, and image notes `point`, plus `region` when the spot falls
 in one. Each anchor is checked against the version it names: the block exists, lines are in range,
-regions exist, and the quote appears in the block's text. One that doesn't is refused with 422
+regions exist, and the quote appears in the block's text. A field is one the ask's kind has, and
+shows: "This update has no context.", "This question has no title.", "This review has no summary."
+for one it left out; it takes a quote or nothing. One that doesn't fit is refused with 422
 `reply.invalid`. One the contract doesn't take at all, such as a block named other than by a number,
-"title" or "summary", a `turn` below 1, or a `turn` with `block` or `lines`, is refused before that
-over HTTP, with 400 `request.invalid`, as any request the contract refuses is. A `file` is refused on any block but a diff,
+"title", "summary", "body" or "context", a `turn` below 1, or a `turn` with `block` or `lines`, is
+refused before that over HTTP, with 400 `request.invalid`, as any request the contract refuses is. A `file` is refused on any block but a diff,
 and one naming no file of its diff is refused; left out, a diff's lines are numbered across the whole
 diff, as before. A diff's hunk numbers its lines only as far as its `@@` range counts them: a line
 past that, as a hunk trimmed by hand or counted short gives, and every line of changes given with no
@@ -540,16 +550,18 @@ thread the same way:
 - **with the person**: the agent replied last;
 - **done**: the agent marked it done, or the person resolved it. A reply from the person reopens it.
 
-When a review closes, every note still open is done with it: approved, dismissed, or closed by the
-agent (an expiry among them). An approval's notes are done as they are made: the agent reads them, and
-owes no move on them. Nothing is owed on a closed review, and nothing on it shows as waiting on the
-agent.
+When an ask closes, every note still open is done with it: approved, read, answered, dismissed, or
+closed by the agent (an expiry among them). The notes of an approval, a read or an answer are done as
+they are made: the agent reads them, and owes no move on them. Nothing is owed on a closed ask, and
+nothing on it shows as waiting on the agent.
 
 A question back carries notes and replies as a request for changes does, beside its words or in
-their place, and names the version they are on, refused with 409 `ask.changed` once the agent has
-replaced it. Its notes are numbered on with the rest, and it leaves the review on the agent's move,
-owing a move on every note with it. Notes and replies on a question back to any other kind of ask are
-refused with 422 `reply.invalid`, as one with no words, notes or replies is.
+their place, on a review, an update or a question, and names the version they are on, refused with
+409 `ask.changed` once the agent has replaced it. Its notes are numbered on with the rest, and it
+leaves the ask on the agent's move, owing a move on every note with it. Notes and replies on an
+action, or on a permission prompt, whose answer reaches Claude Code alone, are refused with 422
+`reply.invalid`, as a question back with no words, notes or replies is; so are a read's on an update
+no agent follows, as its comment is.
 
 A round therefore shows only what's still open. Done notes fold away, and notes from earlier rounds stay
 on the version they were made on. The inbox can try to place them in the new version by their quote.
@@ -639,6 +651,30 @@ Next: update_ask (askId "a7p2ldqx") with another way, or close_ask.
 Dismissed: question "Database and Region" (qa7mzdab). Carry on with your best judgement, or ask differently.
 ```
 
+Notes on an update or a question read the same as a review's. A read or an answer lists them after
+its header, and the agent owes no move on them; a question back on either names the version they
+are on, and owes a move on each.
+
+```
+Read: update "Migrating the sessions table" (u5d2kq7a). 2 notes:
+n1 on the body, "1.2M": of which table?
+n2 on your message "About an hour.": fine.
+Comment: thanks.
+```
+
+```
+Answered: question "Database and Region" (qa7mzdab). 1 note:
+n1 on the context, "every request": even health checks?
+Database: "Postgres" (your recommendation)
+Region: "eu-west"
+```
+
+```
+They asked back on update "Migrating the sessions table" (u5d2kq7a), version 1. 1 note:
+n1 on the body, "1.2M": of which table?
+Next: update_ask (askId "u5d2kq7a") with done or a reply on n1. You can change the body in the same call.
+```
+
 A reply from someone the person shared the ask with names them, as their gate names them, or by
 their id where it gives no name, and the person who shared it with them, so the agent never takes
 their words for the person's: a final answer after what it answers in the header line, a question
@@ -669,7 +705,8 @@ Anchors render as the agent would cite them:
 - **a spot with no region**: `on image 2 at 32% across, 60% down`;
 - **a diagram node**: `on diagram 3, node "Stripe"`;
 - **video**: `at 0:42 in video 4`;
-- **the title or the summary**: `on the title`, or `on the title, "…"` for a quote of it;
+- **a field of the ask**, its title, a review's summary, an update's body or a question's context:
+  `on the title`, `on the body`, or `on the context, "…"` for a quote of it;
 - **the agent's own message**: `on your message "…"`, the message shortened as a quote is, and then
   `, "…"` for a quote of it.
 
@@ -758,10 +795,10 @@ header alike.
 - the thread, one line per turn, a reply from someone the person shared the ask with naming them
   (`"Bo", whom Ada shared this with, asked back: …`), where the person's own reads "They asked
   back: …";
-- a review's notes: while it is open, the open ones in full and the ids of those settled; once it is
-  closed, every note in full, with no move, an approval's included, so an agent picking the thread
-  back up after compaction reads what the person wrote. What a sharee wrote on a note, its first
-  turn or a later one, is named the same way (`"Bo", whom Ada shared this with: …`), where the
+- its notes, on any kind that takes them: while it is open, the open ones in full and the ids of
+  those settled; once it is closed, every note in full, with no move, an approval's, a read's and an
+  answer's included, so an agent picking the thread back up after compaction reads what the person
+  wrote. What a sharee wrote on a note, its first turn or a later one, is named the same way (`"Bo", whom Ada shared this with: …`), where the
   person's own later turns read "They: …".
 
 ## Plan mode and permission prompts

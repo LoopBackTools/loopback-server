@@ -31,7 +31,10 @@ export interface EdgeCall {
 	readonly expiresAt: number;
 	readonly requestId: string;
 	readonly inbox: Inbox;
-	/** Who the deployment's groups can hold, in the workspace an access opens. */
+	/**
+	 * Who the deployment's groups can hold and its threads be shared with, in the workspace an
+	 * access opens.
+	 */
 	readonly people: People;
 	readonly budgets: Budgets;
 	/**

@@ -287,8 +287,9 @@ export const tokensGate = (setting: string): Gate => {
 };
 
 /**
- * Who a token-gated deployment's groups can hold: each person its `LOOPBACK_TOKENS` setting names,
- * once, in the setting's order, named by their id, as the gate names them. Their inbox's and their
+ * Who a token-gated deployment's groups can hold and its threads be shared with: each person its
+ * `LOOPBACK_TOKENS` setting names, once, in the setting's order, named by their id, as the gate
+ * names them, with no email. Their inbox's and their
  * agents' tokens are one person. The deployment has one space, which everyone's access opens, so
  * every caller is answered the same. A setting that can't be trusted answers `NotConfigured`, as
  * the gate does.

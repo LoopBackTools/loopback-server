@@ -1,5 +1,6 @@
 import type {
 	ActionInput,
+	Audience,
 	CloseAskInput,
 	Feed,
 	PermissionDeniedInput,
@@ -339,11 +340,16 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 
 	Asks_setAudience(caller: Caller, input: Parameters<InboxOperations["Asks_setAudience"]>[1]) {
 		const { workspace, groups, canDecide } = input;
+		const audience: Audience = { workspace, groups, canDecide };
+
+		if (input.people !== undefined) {
+			audience.people = input.people;
+		}
 
 		return this.#run(
 			"Asks_setAudience",
 			caller,
-			setAudience(caller, input.id, input.owner, { workspace, groups, canDecide }),
+			setAudience(caller, input.id, input.owner, audience),
 		);
 	}
 

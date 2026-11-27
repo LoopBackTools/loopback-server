@@ -878,6 +878,176 @@ describe("notes, as the agent reads them", () => {
 	});
 });
 
+/** An update showing a body and a block beside its title, as notes may be on each. */
+const shows = (thread: ReadonlyArray<Entry>): UpdateAsk => ({
+	...update(thread),
+	prompt: {
+		title: "Migrating the sessions table",
+		body: "Copying rows: 1.2M of 4M.",
+		content: [{ type: "markdown", text: "Paused once for a lock." }],
+	},
+});
+
+/** A question with a context, as notes may be on it. */
+const asks = (thread: ReadonlyArray<Entry>): QuestionAsk => {
+	const asked = question(thread);
+
+	return { ...asked, prompt: { ...asked.prompt, context: "Sessions are read on every request." } };
+};
+
+describe("notes on an update or a question, as the agent reads them", () => {
+	const onUpdate: Array<NewNote> = [
+		{ on: { block: "body", quote: "1.2M" }, text: "Of which table?" },
+		{ on: { block: "title" }, text: "Which one?" },
+	];
+
+	const onContext: Array<NewNote> = [
+		{ on: { block: "context", quote: "every request" }, text: "Even health checks?" },
+	];
+
+	const answers = [{ question: "1", selected: ["D1"] }];
+
+	it("tells of an update read with notes on its body, a block, the agent's message and its title, then its comment", () => {
+		const ask = shows([
+			human({ outcome: "follow_up", question: "How long?" }),
+			{ author: "agent", message: "About an hour.", at: AT },
+			human({
+				outcome: "read",
+				version: 1,
+				notes: [
+					{ on: { block: "body", quote: "1.2M" }, text: "Of which table?" },
+					{ on: { block: 1 }, text: "Which lock?" },
+					{ on: { turn: 2 }, text: "Fine." },
+					{ on: { block: "title", quote: "sessions" }, text: "Only that one?" },
+				],
+				comment: "Thanks.",
+			}),
+		]);
+
+		expect(last(ask).split("\n")).toEqual([
+			'Read: update "Migrating the sessions table" (u5d2kq7a). 4 notes:',
+			'n1 on the body, "1.2M": Of which table?',
+			"n2 on markdown 1: Which lock?",
+			'n3 on your message "About an hour.": Fine.',
+			'n4 on the title, "sessions": Only that one?',
+			"Comment: Thanks.",
+		]);
+	});
+
+	it("tells of a question answered with a note on its context, before the answers", () => {
+		const ask = asks([human({ outcome: "answered", version: 1, answers, notes: onContext })]);
+
+		expect(last(ask).split("\n")).toEqual([
+			'Answered: question "Q" (qa7mzdab). 1 note:',
+			'n1 on the context, "every request": Even health checks?',
+			'Question 1: "D1"',
+		]);
+	});
+
+	it("tells of a question back with notes on an update, owing an answer and a move on each, and that the body may change with them", () => {
+		const ask = {
+			...shows([
+				human({ outcome: "follow_up", question: "Why so slow?", version: 1, notes: onUpdate }),
+			]),
+			status: "awaiting_agent",
+		} as const;
+
+		expect(last(ask).split("\n")).toEqual([
+			'They asked back on update "Migrating the sessions table" (u5d2kq7a), version 1. 2 notes:',
+			'n1 on the body, "1.2M": Of which table?',
+			"n2 on the title: Which one?",
+			"Question: Why so slow?",
+			'Next: update_ask (askId "u5d2kq7a") with your answer in message, and done or a reply on n1 and n2. You can change the body in the same call.',
+		]);
+	});
+
+	it("reads an update asked back on in notes alone with its open notes and the move on each owed", () => {
+		const ask = {
+			...shows([human({ outcome: "follow_up", version: 1, notes: onUpdate })]),
+			status: "awaiting_agent",
+		} as const;
+
+		const told = renderAsk(ask, AT).split("\n");
+		expect(told.slice(told.indexOf("Thread:"))).toEqual([
+			"Thread:",
+			"18 Nov · They asked back on version 1, with notes n1 and n2.",
+			"",
+			"Open notes:",
+			'n1 on the body, "1.2M": Of which table? Your move.',
+			"n2 on the title: Which one? Your move.",
+			"",
+			'Next: update_ask (askId "u5d2kq7a") with done or a reply on n1 and n2.',
+		]);
+	});
+
+	it("reads a question asked back on with words and a note, owing the answer and the move", () => {
+		const ask = {
+			...asks([
+				human({ outcome: "follow_up", question: "Which store?", version: 1, notes: onContext }),
+			]),
+			status: "awaiting_agent",
+		} as const;
+
+		expect(renderAsk(ask, AT).split("\n").at(-1)).toBe(
+			'Next: update_ask (askId "qa7mzdab") with your answer in message, and done or a reply on n1.',
+		);
+	});
+
+	it("reads a closed update and a closed question with every note they were read or answered with in full, and no move", () => {
+		const read = shows([
+			human({ outcome: "read", version: 1, notes: onUpdate, comment: "Thanks." }),
+		]);
+
+		const told = renderAsk(read, AT).split("\n");
+		expect(told.slice(told.indexOf("Thread:"))).toEqual([
+			"Thread:",
+			"18 Nov · They read it, with notes n1 and n2. Comment: Thanks.",
+			"",
+			"Notes:",
+			'n1 on the body, "1.2M": Of which table?',
+			"n2 on the title: Which one?",
+		]);
+
+		const answered = renderAsk(
+			asks([human({ outcome: "answered", version: 1, answers, notes: onContext })]),
+			AT,
+		).split("\n");
+
+		expect(answered.slice(answered.indexOf("Thread:"))).toEqual([
+			"Thread:",
+			'18 Nov · They answered, with note n1: Question 1: "D1"',
+			"",
+			"Notes:",
+			'n1 on the context, "every request": Even health checks?',
+		]);
+	});
+
+	it("places a note on what an update showed at the version it is on, though the agent changed it since", () => {
+		const ask = shows([
+			human({ outcome: "follow_up", version: 1, notes: [{ on: { block: 1 }, text: "Which?" }] }),
+			{
+				author: "agent",
+				notes: [{ id: "n1", reply: "The users table's." }],
+				replaced: {
+					kind: "update",
+					version: 1,
+					prompt: {
+						title: "Migrating the sessions table",
+						content: [{ type: "code", code: "LOCK TABLE users", filename: "lock.sql" }],
+					},
+				},
+				at: AT,
+			},
+		]);
+
+		const told = renderAsk({ ...ask, version: 2, status: "awaiting_human" }, AT).split("\n");
+		expect(told.slice(told.indexOf("Open notes:"))).toEqual([
+			"Open notes:",
+			"n1 on lock.sql: Which? You: The users table's. Their move.",
+		]);
+	});
+});
+
 describe("what the agent is told of an update", () => {
 	it("says it was sent, naming it on one line", () => {
 		expect(describeSent(update([], "Deployed\n  to staging"))).toBe(

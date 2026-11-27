@@ -1722,6 +1722,40 @@ describe("ask_permission", () => {
 		expect(await asksIn(caller)).toHaveLength(2);
 	});
 
+	it("takes no notes, on its context or anywhere, as its answer reaches only Claude Code, and takes the answer without them", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const call = askPermission(caller, bash("pnpm test"));
+		const askId = await openedIn(caller);
+		const answers = [{ question: "1", selected: ["Deny"] }];
+
+		const noted = [
+			{ on: { block: "context" as const, quote: "pnpm test" }, text: "Not all of it." },
+		];
+
+		const refused = {
+			status: 422,
+			body: {
+				code: "reply.invalid",
+				message: "Notes aren't for a permission prompt: its question is the tool call's own.",
+			},
+		};
+
+		for (const given of [
+			{ outcome: "answered", version: 1, answers, notes: noted },
+			{ outcome: "answered", version: 1, answers, replies: [{ note: "n1", text: "And?" }] },
+			{ outcome: "follow_up", version: 1, notes: noted },
+		] satisfies Array<Reply>) {
+			// oxlint-disable-next-line no-await-in-loop -- one reply after another, each refused before the next
+			const replied = await core().Asks_reply(caller, { id: askId, owner: "owner", reply: given });
+			expect(replied, JSON.stringify(given)).toEqual(refused);
+		}
+
+		await reply(caller, askId, { outcome: "answered", version: 1, answers });
+		expect(answerOf(await call)).toBe(
+			decided({ behavior: "deny", message: "Denied in Loopback." }),
+		);
+	});
+
 	it("answers Allow as allow", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const call = askPermission(caller, bash("pnpm test"));

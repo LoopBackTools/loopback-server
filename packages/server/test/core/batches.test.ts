@@ -59,7 +59,9 @@ describe("a relayed ask", () => {
 	it("relays an ask past RELAY_ASK_BYTES by its head alone", () => {
 		const large = review(Math.ceil(1.1 * MiB));
 		expect(JSON.stringify(large).length).toBeGreaterThan(RELAY_ASK_BYTES);
-		expect(relayed(large, { ...large, hook: null, hookRequest: null }, ["g:g1"])).toEqual({
+		expect(
+			relayed(large, { ...large, hook: null, hookRequest: null, audienceEpochs: {} }, ["g:g1"]),
+		).toEqual({
 			head: {
 				id: "abcdefgh",
 				owner: "ada",
@@ -73,7 +75,9 @@ describe("a relayed ask", () => {
 			dropped: ["g:g1"],
 		});
 		const small = review(10 * KiB);
-		expect(relayed(small, { ...small, hook: null, hookRequest: null }, [])).toEqual({
+		expect(
+			relayed(small, { ...small, hook: null, hookRequest: null, audienceEpochs: {} }, []),
+		).toEqual({
 			head: {
 				id: "abcdefgh",
 				owner: "ada",
@@ -93,7 +97,7 @@ describe("a relayed ask", () => {
 		const call = { tool: "Bash", input: '{"command":"rm -rf build"}', cwd: "/w" };
 
 		const headOf = (record: Pick<AskRecord, "kind" | "hook" | "hookRequest">) => {
-			const { hook, unheard } = relayed(small, record, []).head;
+			const { hook, unheard } = relayed(small, { ...record, audienceEpochs: {} }, []).head;
 
 			return { hook, unheard };
 		};

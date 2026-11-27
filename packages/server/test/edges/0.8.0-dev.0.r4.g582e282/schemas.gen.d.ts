@@ -108,6 +108,11 @@ export declare const problemSchema: z.ZodObject<{
     message: z.ZodString;
 }, z.core.$strict>;
 export type Problem = z.infer<typeof problemSchema>;
+export declare const serverVersionSchema: z.ZodObject<{
+    revision: z.ZodInt32;
+    build: z.ZodExactOptional<z.ZodISODateTime>;
+}, z.core.$strict>;
+export type ServerVersion = z.infer<typeof serverVersionSchema>;
 export declare const feedSchema: z.ZodEnum<{
     own: "own";
     workspace: "workspace";
@@ -11587,6 +11592,12 @@ export declare const terminalAnsweredInputSchema: z.ZodObject<{
     plan: z.ZodExactOptional<z.ZodString>;
 }, z.core.$strict>;
 export type TerminalAnsweredInput = z.infer<typeof terminalAnsweredInputSchema>;
+export declare const sessionProjectInputSchema: z.ZodObject<{
+    v: z.ZodExactOptional<z.ZodInt32>;
+    session: z.ZodString;
+    project: z.ZodString;
+}, z.core.$strict>;
+export type SessionProjectInput = z.infer<typeof sessionProjectInputSchema>;
 export declare const revisionsSchema: z.ZodEnum<{
     4: "4";
 }>;
@@ -16177,6 +16188,12 @@ export declare const pausedEventSchema: z.ZodObject<{
     until: z.ZodExactOptional<z.ZodISODateTime>;
 }, z.core.$strict>;
 export type PausedEvent = z.infer<typeof pausedEventSchema>;
+export declare const versionEventSchema: z.ZodObject<{
+    type: z.ZodLiteral<"version">;
+    revision: z.ZodInt32;
+    build: z.ZodExactOptional<z.ZodISODateTime>;
+}, z.core.$strict>;
+export type VersionEvent = z.infer<typeof versionEventSchema>;
 export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
     type: z.ZodLiteral<"snapshot">;
     snapshot: z.ZodObject<{
@@ -20292,6 +20309,10 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
     type: z.ZodLiteral<"paused">;
     owner: z.ZodString;
     until: z.ZodExactOptional<z.ZodISODateTime>;
+}, z.core.$strict>, z.ZodObject<{
+    type: z.ZodLiteral<"version">;
+    revision: z.ZodInt32;
+    build: z.ZodExactOptional<z.ZodISODateTime>;
 }, z.core.$strict>]>;
 export type ServerEvent = z.infer<typeof serverEventSchema>;
 export declare const changeCommonSchema: z.ZodObject<{
@@ -26871,6 +26892,14 @@ export declare const Session_whoamiResponses: ({
     }, z.core.$strict>;
     contentTypes: string[];
 })[];
+export declare const Versions_readResponses: {
+    status: number;
+    schema: z.ZodObject<{
+        revision: z.ZodInt32;
+        build: z.ZodExactOptional<z.ZodISODateTime>;
+    }, z.core.$strict>;
+    contentTypes: string[];
+}[];
 export declare const EventTickets_issueQuery: z.ZodObject<{
     feed: z.ZodEnum<{
         own: "own";
@@ -45706,6 +45735,56 @@ export declare const permission_deniedResponses: ({
 })[];
 export declare const terminal_answeredResponse200: z.ZodString;
 export declare const terminal_answeredResponses: ({
+    status: number;
+    schema: z.ZodString;
+    contentTypes: string[];
+} | {
+    status: number;
+    schema: z.ZodObject<{
+        code: z.ZodUnion<readonly [z.ZodEnum<{
+            "ask.agent_turn": "ask.agent_turn";
+            "ask.changed": "ask.changed";
+            "ask.closed": "ask.closed";
+            "ask.denied": "ask.denied";
+            "ask.open": "ask.open";
+            "ask.paused": "ask.paused";
+            "asks.cursor_invalid": "asks.cursor_invalid";
+            "audience.hook_undecidable": "audience.hook_undecidable";
+            "audience.too_many_groups": "audience.too_many_groups";
+            "audience.unknown_group": "audience.unknown_group";
+            "auth.reauthenticate": "auth.reauthenticate";
+            "auth.unauthorized": "auth.unauthorized";
+            "content.invalid": "content.invalid";
+            "core.retry_later": "core.retry_later";
+            "events.feed_required": "events.feed_required";
+            "events.upgrade_required": "events.upgrade_required";
+            "groups.not_allowed": "groups.not_allowed";
+            "groups.too_many": "groups.too_many";
+            "groups.workspace_full": "groups.workspace_full";
+            not_found: "not_found";
+            "plugin.version_unsupported": "plugin.version_unsupported";
+            reload: "reload";
+            "reply.invalid": "reply.invalid";
+            "reply.not_a_person": "reply.not_a_person";
+            "reply.too_large": "reply.too_large";
+            "request.invalid": "request.invalid";
+            "request.not_acceptable": "request.not_acceptable";
+            "server.defect": "server.defect";
+            "server.not_configured": "server.not_configured";
+            "snooze.invalid": "snooze.invalid";
+            "upload.expired": "upload.expired";
+            "upload.incomplete": "upload.incomplete";
+            "upload.length_required": "upload.length_required";
+            "upload.not_found": "upload.not_found";
+            "upload.rejected": "upload.rejected";
+            "upload.too_large": "upload.too_large";
+        }>, z.ZodString]>;
+        message: z.ZodString;
+    }, z.core.$strict>;
+    contentTypes: string[];
+})[];
+export declare const session_projectResponse200: z.ZodString;
+export declare const session_projectResponses: ({
     status: number;
     schema: z.ZodString;
     contentTypes: string[];

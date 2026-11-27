@@ -1,17 +1,21 @@
-import type { Ask, Audience } from "@loopbacktools/contract";
+import { peopleOf } from "@loopbacktools/contract";
+import type { Ask } from "@loopbacktools/contract";
 import { Cause, Clock, Effect, Exit, Option, Result } from "effect";
 import { EVENTS } from "../../log/events.ts";
 import type { Fields } from "../../log/index.ts";
-import { standingOf } from "../domain/ask.ts";
+import { epochOf, standingOf } from "../domain/ask.ts";
 import type { AskRecord } from "../domain/ask.ts";
 import { bytesOf, firstBatch, retryAfter } from "../domain/batches.ts";
 import { StoreOwner } from "../domain/reader.ts";
 import type { Reader } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { findAsk, view } from "./asks.ts";
+import { letGo } from "./audience.ts";
 import { RelayStore } from "./outbox-store.ts";
+import type { IdentityStore, OutboxStore } from "./outbox-store.ts";
 import { Host, SpaceUnreachable, Workspace } from "./services.ts";
 import type { RelayedAsk, Waiting } from "./services.ts";
+import type { Transactions } from "./storage.ts";
 import { ThreadUnreadable } from "./store.ts";
 import type { AskStore, MarkStore } from "./store.ts";
 
@@ -19,10 +23,10 @@ import type { AskStore, MarkStore } from "./store.ts";
  * A person's store's relay of its shared asks to its workspace's store, which keeps the pointers
  * the people they are shared with find them by. A change to an ask the store's person shares, or
  * whose audience no longer reaches someone, queues the ask in the change's own transaction
- * (`relayChange`), whose last write makes the relay job due (`relayDue`), so the alarm commits with
- * the row; and the job sends each queued ask as it then stands, a batch at a time, until none is
- * left. It runs wherever the core does, whether or not its host gives the ask-events port, which it
- * is not.
+ * (`relayChange`, relay-queue.ts), whose last write makes the relay job due (`relayDue`), so the
+ * alarm commits with the row; and the job sends each queued ask as it then stands, a batch at a
+ * time, until none is left. It runs wherever the core does, whether or not its host gives the
+ * ask-events port, which it is not.
  */
 
 /** How many asks one batch to the workspace's store holds at most. */
@@ -82,74 +86,55 @@ const unanswered = (cause: Cause.Cause<unknown>) => {
 	return Result.isSuccess(defect) && defect.success instanceof SpaceUnreachable;
 };
 
-/** Whether an audience reaches anyone beyond the ask's owner. */
-const reachesBeyond = (audience: Audience) => audience.workspace || audience.groups.length > 0;
-
-/**
- * In a person's store, inside a change's transaction: queues the ask for the relay when its
- * audience reaches beyond its owner, or when the change `dropped` principals it no longer reaches,
- * so the pointers move with the change or not at all, and answers whether it queued it. The
- * workspace's store, whose asks are no one's, queues nothing. A change to an ask shared with no one
- * reads and writes nothing of the relay.
- */
-export const relayChange = (
-	record: AskRecord,
-	dropped: ReadonlyArray<string> = [],
-): Effect.Effect<boolean, never, RelayStore | Host> =>
-	Effect.gen(function* () {
-		if ((yield* Host).owner() === undefined) {
-			return false;
-		}
-
-		if (!reachesBeyond(record.audience) && dropped.length === 0) {
-			return false;
-		}
-
-		yield* (yield* RelayStore).enqueue(record.id, dropped);
-
-		return true;
-	});
-
-/**
- * Inside a change's transaction that queued an ask (`relayChange`), as its last write: the relay job
- * is due now, and the store's alarm is set for it in the same transaction (`Host.arm`), so a store
- * reset as the change commits still sends it. A change that queued nothing calls none of this, and
- * leaves the job's time, a back-off among them, as it was.
- */
-export const relayDue: Effect.Effect<void, never, Host> = Effect.gen(function* () {
-	yield* (yield* Host).arm("relay", yield* Clock.currentTimeMillis);
-});
-
 /**
  * The ask as the relay sends it: whole, or by its head alone past `RELAY_ASK_BYTES`, with whether a
  * hook opened it and whether no agent hears a question back on it, as its `record` says
- * (`standingOf`).
+ * (`standingOf`), and, when its audience names people, what each was stamped with as it was shared
+ * with them (`audienceEpochs`), which only its head carries.
  */
 export const relayed = (
 	ask: Ask,
-	record: Pick<AskRecord, "kind" | "hook" | "hookRequest">,
+	record: Pick<AskRecord, "kind" | "hook" | "hookRequest" | "audienceEpochs">,
 	dropped: ReadonlyArray<string>,
-): RelayedAsk => ({
-	head: {
+): RelayedAsk => {
+	const people = peopleOf(ask.audience);
+
+	const head = {
 		id: ask.id,
 		owner: ask.owner,
 		audience: ask.audience,
 		...standingOf(record),
 		createdAt: ask.createdAt,
 		closedAt: ask.closedAt ?? null,
-	},
-	ask: bytesOf(ask) > RELAY_ASK_BYTES ? null : ask,
-	dropped,
-});
+	};
+
+	const epochs = Object.fromEntries(
+		people.map((person) => [person, epochOf(record.audienceEpochs, person)]),
+	);
+
+	return {
+		head: people.length === 0 ? head : { ...head, epochs },
+		ask: bytesOf(ask) > RELAY_ASK_BYTES ? null : ask,
+		dropped,
+	};
+};
 
 /**
  * The relay job: reads the queued asks in order of their ids, each as it stands now, as its owner
  * reads it with no one's marks, and sends the head of them that fits a batch (`firstBatch`) to the
- * workspace's store, which tells each sharee of it as they read it. It forgets each ask it sent only at the version it sent, so a change made
- * meanwhile is sent again. It is due again at once while any ask is left, and not until asked once
- * none is. A batch the workspace's store didn't take stays queued, and is sent again 10 s on, the
- * wait doubling with each failure in a row up to five minutes. It runs as the store's own person,
- * who sees every ask.
+ * workspace's store, which tells each sharee of it as they read it. The workspace's store answers
+ * whom the batch's asks name that it set no pointer for, with the asks naming them so: someone
+ * whose removal from the workspace has begun, or someone an ask was shared with before they last
+ * left, whose stamp in it isn't how many times they have left now (`applyShares`). Before the job
+ * forgets the batch, each of those asks lets them go (`letGo`), as their removal does, so a share
+ * relayed while the removal is under way ends as one made before it, and so does one made before
+ * it whose relay lands only once it is done, whoever has joined by their id since; but only an ask
+ * that still stamps them as the batch carried it, so a share its owner made anew with them while
+ * the batch was sent stands. It forgets each ask it sent only at the version it sent, so a change
+ * made meanwhile, letting someone go among them, is sent again. It is due again at once while any
+ * ask is left, and not until asked once none is. A batch the workspace's store didn't take stays
+ * queued, and is sent again 10 s on, the wait doubling with each failure in a row up to five
+ * minutes. It runs as the store's own person, who sees every ask.
  *
  * Nothing queued stops the queue for good. An ask this code can't read (`unreadable`) is dropped
  * from it, logged; one it couldn't read for now stays, and the job backs off as for a batch not
@@ -163,7 +148,17 @@ export const relayed = (
  * wait for the store's own erasure.
  */
 export const relayJob: AlarmJob<
-	RelayStore | AskStore | MarkStore | Workspace | Host | Waiting | Reader | StoreOwner
+	| RelayStore
+	| AskStore
+	| MarkStore
+	| OutboxStore
+	| IdentityStore
+	| Transactions
+	| Workspace
+	| Host
+	| Waiting
+	| Reader
+	| StoreOwner
 > = {
 	name: "relay",
 	run: Effect.gen(function* () {
@@ -312,6 +307,22 @@ export const relayJob: AlarmJob<
 			}
 
 			streaks.delete(host);
+
+			// Before the batch is forgotten, so a job that dies letting someone go sends it again; each
+			// from those asks alone that still stamp them as the batch did.
+			const heads = new Map(batch.map(({ sent: { head } }) => [head.id, head]));
+
+			for (const { person: sharee, asks } of sent.value) {
+				const stamped = new Map(
+					asks.flatMap((id): Array<[string, number]> => {
+						const head = heads.get(id);
+
+						return head === undefined ? [] : [[id, epochOf(head.epochs ?? {}, sharee)]];
+					}),
+				);
+
+				yield* letGo(sharee, stamped);
+			}
 
 			for (const { row } of batch) {
 				yield* relay.done(row.askId, row.version);

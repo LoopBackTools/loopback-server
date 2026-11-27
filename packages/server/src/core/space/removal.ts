@@ -1,4 +1,5 @@
-import type { ServerEvent } from "@loopbacktools/contract";
+import { personPrincipal } from "@loopbacktools/contract";
+import type { AskRef, ServerEvent } from "@loopbacktools/contract";
 import { Effect } from "effect";
 import { now } from "./asks.ts";
 import { GroupStore, PeopleStore } from "./groups-store.ts";
@@ -11,37 +12,65 @@ import { TicketStore } from "./store.ts";
 
 /**
  * Removing a person from the workspace, in the workspace's store: the two ends of `removePerson`
- * (`Spaces.removePerson`), between which the core erases the person's own store and their files.
- * See docs/architecture.md, "Removing a person".
+ * (`Spaces.removePerson`), between which the core has the owner of each ask shared with them by
+ * name take them out of its audience, and erases the person's own store and their files. See
+ * docs/architecture.md, "Removing a person".
  */
 
 /**
  * Begins removing the person from the workspace, whether or not the registry holds them, as an
  * admin can put someone in a group before they ever open Loopback; and answers whether it does,
- * which is whether they have a store to erase: their files are erased either way, as their host
- * may have kept a picture of theirs. It marks them first
- * (`PeopleStore.beginRemoval`), so from then on nothing is shared from them or marked by them, no
- * one reaches their store and their store can't join the registry; then, in one transaction, drops
- * every pointer to their asks, every mark they made or that sits on their asks, and their place in
- * every group, forgets the word on whether their asks are paused, and voids every pass onto its event socket issued them and not yet spent, which no
- * gate would check again. Each person a dropped pointer reached hears `ask.removed` for it on their
- * workspace sockets, and the person's own workspace sockets are closed (`Host.regrouped`), their
- * reconnect refused here and at the gate.
+ * which is whether they have a store to erase (`registered`): their files are erased either way, as
+ * their host may have kept a picture of theirs; and the asks shared with them by name whose owners'
+ * stores must take them out of their audiences (`sharedWith`). It marks
+ * them first and counts their leaving (`PeopleStore.beginRemoval`), so from then on nothing is
+ * shared from them or marked by them, nothing is shared with them anew (the core refuses a share
+ * naming them, and a relay naming them sets no pointer of theirs and has its owner's store let them
+ * go: `sharingWith`, `applyShares`), no one reaches their store and their store can't join the
+ * registry; and no share made before it, stamped with the count they had until then, ever reaches
+ * them again, however late its relay lands, even after the removal is done and someone has joined
+ * by their id: its relay sets no pointer of theirs and has its owner's store let them go, and the
+ * owner's store shows it to no reader whose count isn't its stamp (`audienceFor`). Then, in one
+ * transaction, drops every pointer to their asks, every mark they made or that sits on their asks,
+ * and their place in every group, forgets the word on whether their asks are paused, voids every
+ * pass onto its event socket issued them and not yet spent, which no gate would check again, and
+ * reads every ask their own principal (`u:<person>`) holds a pointer to, of an owner whose store
+ * may be reached (`PeopleStore.has`): one whose own removal has begun is left out, as their asks go
+ * with them. Those pointers stay until the removal ends (`endRemoval`), so a run after one that
+ * stopped before every owner's store heard reads them again; meanwhile they show the person
+ * nothing, as their page shares them nothing and their sockets are refused. Each person a dropped
+ * pointer reached hears `ask.removed` for it on their workspace sockets, and the person's own
+ * workspace sockets are closed (`Host.regrouped`), their reconnect refused here and at the gate.
  * Safe to run again: a run after one that stopped partway finds what is left.
  */
 export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (person: string) {
-	const registered = yield* (yield* PeopleStore).beginRemoval(person, yield* now);
+	const registry = yield* PeopleStore;
+	const registered = yield* registry.beginRemoval(person, yield* now);
 	const paused = yield* pauseInForce(person);
 
-	const dropped = yield* transaction(
+	const { dropped, sharedWith } = yield* transaction(
 		Effect.gen(function* () {
-			const pointers = yield* (yield* SharedStore).dropOwner(person);
+			const shared = yield* SharedStore;
+			const pointers = yield* shared.dropOwner(person);
 			yield* (yield* SharedMarkStore).forget(person);
 			yield* (yield* GroupStore).leaveAll(person);
 			yield* (yield* TicketStore).forget(person);
 			yield* (yield* PauseWords).forget(person);
 
-			return pointers;
+			const held = yield* shared.held(personPrincipal(person));
+			const reachable = new Map<string, boolean>();
+
+			for (const { owner } of held) {
+				if (!reachable.has(owner)) {
+					reachable.set(owner, yield* registry.has(owner));
+				}
+			}
+
+			const named: ReadonlyArray<AskRef> = held.filter(
+				({ owner }) => reachable.get(owner) === true,
+			);
+
+			return { dropped: pointers, sharedWith: named };
 		}),
 	);
 
@@ -73,18 +102,40 @@ export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (person: s
 
 	yield* host.regrouped([person]);
 
-	return registered;
+	return { registered, sharedWith };
 });
 
 /**
- * Ends the person's removal, once their store and files are gone: they leave every group a change
- * made meanwhile put them back in, and then the registry, its mark going with them. If they join
- * again, their store starts empty. Safe to run again.
+ * What the core reads before it shares an ask with `people`, in one transaction: those whose
+ * removal from the workspace has begun and isn't done (`leaving`), each once, in order, with whom
+ * it shares no ask (`audience.unknown_person`), as the asks shared with them are being taken out
+ * of their audiences; and how many times each other has left the workspace (`epochs`), which the
+ * owner's store stamps the share with, so a removal that begins after this read leaves the share
+ * one made before it (`PeopleStore.sharingWith`). Safe to run again.
+ */
+export const sharingWith = Effect.fn("Space.sharingWith")(function* (
+	people: ReadonlyArray<string>,
+) {
+	return yield* (yield* PeopleStore).sharingWith(people);
+});
+
+/**
+ * Ends the person's removal, once their store and files are gone, and the asks shared with them by
+ * name have been taken out of their owners' audiences: they leave every group a change made
+ * meanwhile put them back in, every pointer of their own principal goes, those whose owners'
+ * unshares the relay hasn't carried yet among them, and then they leave the registry, its mark
+ * going with them. Their count of departures stays (`departures`). If they join again, their store
+ * starts empty and no ask shared with them before the removal began is shared with them: one the
+ * removal reached is out of its audience, and one whose relay lands only after this is stamped
+ * with a count older than theirs, so it sets no pointer of theirs and its owner's store lets them
+ * go, and that store shows it to no reader at their count meanwhile (docs/architecture.md,
+ * "Removing a person"). Safe to run again.
  */
 export const endRemoval = Effect.fn("Space.endRemoval")(function* (person: string) {
 	yield* transaction(
 		Effect.gen(function* () {
 			yield* (yield* GroupStore).leaveAll(person);
+			yield* (yield* SharedStore).dropPrincipal(personPrincipal(person));
 			yield* (yield* PeopleStore).endRemoval(person);
 		}),
 	);

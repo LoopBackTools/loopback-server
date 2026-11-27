@@ -288,14 +288,17 @@ export interface InboxOperations {
 	): Promise<Answer<200, Ask> | Refusal<401 | 403 | 404>>;
 	/**
 	 * Sets who one of the caller's own asks is shared with beyond them, its audience's fields beside
-	 * its id and owner, as the route has them; each group is kept once, in order. Refused with 404
+	 * its id and owner, as the route has them; each group and each person is kept once, in order, the
+	 * owner left out of the people, and a `people` of none left off the audience. Refused with 404
 	 * for an ask that isn't the caller's own, an `owner` other than the caller among them, and with
 	 * 422 `audience.unknown_group` for a group the workspace doesn't have,
-	 * `audience.too_many_groups` past a hundred, or `audience.hook_undecidable` for `canDecide` on
-	 * an ask a hook opened. One that would change who may give the ask a final answer, the people
-	 * it lets decide or whether it lets them, is refused with 403 `auth.reauthenticate` to a caller
-	 * whose sign-in is no longer recent enough (`Caller.freshUntil`), changing nothing. That the
-	 * caller is the person, and not one of their agents, is the edge's to check.
+	 * `audience.unknown_person` for someone whose removal from the workspace has begun,
+	 * `audience.too_many_groups` or `audience.too_many_people` past a hundred, or
+	 * `audience.hook_undecidable` for `canDecide` on an ask a hook opened. One that would change who
+	 * may give the ask a final answer, the people it lets decide or whether it lets them, is refused
+	 * with 403 `auth.reauthenticate` to a caller whose sign-in is no longer recent enough
+	 * (`Caller.freshUntil`), changing nothing. That the caller is the person, and not one of their
+	 * agents, is the edge's to check, and so is that each person named is one the deployment lists.
 	 */
 	Asks_setAudience(
 		caller: Caller,

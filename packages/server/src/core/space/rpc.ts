@@ -1,4 +1,3 @@
-import type { Me } from "@loopbacktools/contract";
 import { Data, Effect, Predicate, Schedule, Schema } from "effect";
 import type { Exit } from "effect";
 import {
@@ -24,6 +23,7 @@ import {
 	UploadNotFound,
 	UploadRejected,
 } from "../domain/errors.ts";
+import type { Reading } from "../domain/reader.ts";
 import type { StoreName } from "./names.ts";
 import { SpaceUnreachable } from "./services.ts";
 import { ThreadUnreadable } from "./store.ts";
@@ -52,10 +52,11 @@ export interface Caller {
  * What every call to a store carries beside its arguments: the code's version, who is reading, and
  * the store the caller meant. A person's store learns from it whose store it is, on its first call,
  * and refuses as a defect a call meant for anyone else's. A call by ref, which knows no name, says
- * none.
+ * none. The workspace's store reaching an owner's store for a sharee says too how many times they
+ * have left the workspace (`Reading.epoch`).
  */
 export interface CallEnvelope extends Caller {
-	readonly reader: Me;
+	readonly reader: Reading;
 	readonly store?: StoreName;
 	/**
 	 * `false` when the call may not make a person's store learn whose it is, as the workspace's store
@@ -284,6 +285,15 @@ export interface StoreStub {
 	): Promise<ExitJson>;
 }
 
+/**
+ * What a store serves over RPC, all of it: its single entry point, `call`, and `erase`, each a call
+ * the core makes of it. Its `fetch` takes a WebSocket, never a call, and its hooks are named by
+ * symbols, which no binding can name (SC-RPC-4).
+ */
+export interface StoreRpc extends StoreStub {
+	erase(): Promise<void>;
+}
+
 /** A table of operations, each an Effect a store runs. */
 type Table = Readonly<
 	Record<string, (...args: Array<never>) => Effect.Effect<unknown, unknown, unknown>>
@@ -463,7 +473,8 @@ const SAFE_TWICE = ["get", "page", "snooze", "wake", "archive", "unarchive", "fi
  * several asks for the workspace's store, and recording an upload's bytes, which answers the same
  * receipt again; an upload ticket or its claim is not. So is taking a permission prompt's decision
  * at once (`decision`): a second run finds an Allow the first took spent, and its call is put to the
- * person afresh, so an Allow is never handed over twice.
+ * person afresh, so an Allow is never handed over twice. So is taking someone who leaves out of the
+ * asks' audiences (`removeSharee`), which finds them gone.
  */
 const PERSON_SAFE_TWICE = new Set<keyof typeof personOperations>([
 	...SAFE_TWICE,
@@ -489,6 +500,7 @@ const PERSON_SAFE_TWICE = new Set<keyof typeof personOperations>([
 	"search",
 	"findMany",
 	"completeUpload",
+	"removeSharee",
 ]);
 
 /**
@@ -534,11 +546,11 @@ export const personClientByRef = (stub: () => StoreStub, envelope: CallEnvelope)
 /**
  * The client for the workspace's store. Registering a person again changes nothing, and nor does
  * answering that it serves, meeting an edge's build again, which finds it met, beginning an erasure
- * already begun, either end of a person's removal again, renaming a group again or setting its
- * members again. Making a group again makes another,
- * and removing one again finds none. Of what it serves for a sharee, reading another person's ask or
- * its file and marking it are safe twice, and so is moving the pointers a relayed batch names, which
- * are set as the batch says; a reply to another person's ask is not, as a reply never is.
+ * already begun, either end of a person's removal again, reading who is being removed, renaming a
+ * group again or setting its members again. Making a group again makes another, and removing one
+ * again finds none. Of what it serves for a sharee, reading another person's ask or its file and
+ * marking it are safe twice, and so is moving the pointers a relayed batch names, which are set as
+ * the batch says; a reply to another person's ask is not, as a reply never is.
  */
 export const spaceClient = storeClient(
 	spaceOperations,
@@ -552,6 +564,7 @@ export const spaceClient = storeClient(
 		"beginErase",
 		"beginRemoval",
 		"endRemoval",
+		"sharingWith",
 		"listGroups",
 		"renameGroup",
 		"setMembers",

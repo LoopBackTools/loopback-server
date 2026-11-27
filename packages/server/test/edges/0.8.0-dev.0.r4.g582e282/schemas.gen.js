@@ -33,6 +33,10 @@ export const problemSchema = z.strictObject({
     code: z.union([problemCodeSchema, z.string()]).describe("A stable, machine-readable reason: one of `ProblemCode`, or a deployment's own."),
     message: z.string(),
 }).describe("Why a request was refused.");
+export const serverVersionSchema = z.strictObject({
+    revision: z.int32().describe("The revision of this contract the server writes."),
+    build: z.iso.datetime({ offset: true }).exactOptional().describe("When the deploy was made. Absent where the deployment names no build."),
+}).describe("The code a deployment serves its inbox from: the revision of this contract its server writes, and\nwhen the deploy of its edge was made, as every answer names them in `Loopback-Revision` and\n`Loopback-Build`. A page from code older than either offers a reload, and one on an older revision\nreloads.");
 export const feedSchema = z.enum(SPEC_VOCABULARIES.Feed).describe("Which of an inbox's two feeds an event ticket opens: `own`, the asks the caller's agents raise,\nor `workspace`, the asks the workspace's people share with them. An inbox follows both, and\nmerges them.");
 export const eventTicketSchema = z.strictObject({
     ticket: z.string(),
@@ -462,7 +466,7 @@ export const planReviewInputSchema = z.strictObject({
     planFile: z.string().min(1).describe("`${tool_input.planFilePath}`"),
     session: z.string().min(1).describe("`${session_id}`"),
     agent: z.string().exactOptional().describe("`${agent_id}`: the subagent it is from; empty for the main agent."),
-    cwd: z.string().min(1).describe("`${cwd}`: its last part names the project."),
+    cwd: z.string().min(1).describe("`${cwd}`: its last part names the project of a session given none (`session_project`)."),
 }).describe("The plan Claude Code's plan mode would leave with, as the Loopback plugin's hook passes it on. A\nsession's plan reviews are one thread: a changed plan is the open review's next round.");
 export const permissionInputSchema = z.strictObject({
     v: z.int32().exactOptional().describe("The version of the plugin's calls."),
@@ -470,7 +474,7 @@ export const permissionInputSchema = z.strictObject({
     input: z.string().describe("`${tool_input}`: the tool's input as JSON."),
     session: z.string().min(1).describe("`${session_id}`"),
     agent: z.string().exactOptional().describe("`${agent_id}`: the subagent it is from; empty for the main agent."),
-    cwd: z.string().min(1).describe("`${cwd}`: its last part names the project, and a path in the call is shown from it. The same call from another directory asks afresh."),
+    cwd: z.string().min(1).describe("`${cwd}`: its last part names the project of a session given none (`session_project`), and a path in the call is shown from it. The same call from another directory asks afresh."),
     event: permissionEventSchema.exactOptional().describe("`${hook_event_name}`: the event the hook runs on, whose shape its decision takes. `PermissionRequest` when absent."),
 }).describe("A tool call Claude Code asks permission for, as the Loopback plugin's hook passes it on. The same\ncall from either event is one prompt: a call from `PreToolUse`, then from `PermissionRequest`,\nrejoins the one ask.");
 export const permissionDeniedInputSchema = z.strictObject({
@@ -479,7 +483,7 @@ export const permissionDeniedInputSchema = z.strictObject({
     input: z.string().describe("`${tool_input}`: the tool's input as JSON."),
     session: z.string().min(1).describe("`${session_id}`"),
     agent: z.string().exactOptional().describe("`${agent_id}`: the subagent it is from; empty for the main agent."),
-    cwd: z.string().min(1).describe("`${cwd}`: its last part names the project."),
+    cwd: z.string().min(1).describe("`${cwd}`: its last part names the project of a session given none (`session_project`)."),
     reason: z.string().describe("`${reason}`"),
 }).describe("A tool call Claude Code's auto mode blocked, as the Loopback plugin's hook passes it on: the\nperson is told of it in an update, and the same block again, while that update is unread, is\ntold once. `PermissionInput`'s fields but `cwd`, whose doc is its own, as nothing here asks, and\n`event`, as no hook event but PermissionDenied calls it, then why the classifier blocked it, such\nas `[Destructive or Unwanted Actions]`, which may be empty.");
 export const terminalAnsweredInputSchema = z.strictObject({
@@ -489,6 +493,11 @@ export const terminalAnsweredInputSchema = z.strictObject({
     agent: z.string().exactOptional().describe("For a plan or a subagent's turn: `${agent_id}`, empty for the main agent."),
     plan: z.string().exactOptional().describe("For a plan: `${tool_response.plan}`."),
 }).describe("What Claude Code's own prompt answered before the Loopback plugin's hooks did, as they pass it\non. Each close is the terminal's (`CloseOrigin`), and never an allow; with nothing to close, it\nchanges nothing.\n\n- `plan`: ExitPlanMode went ahead, so its plan was approved. The open plan review of that agent\nand session, while it shows that plan, closes \"Approved in the terminal.\".\n- `turn`: the main agent's turn ended, so every prompt in it was answered. Each of its hooks' asks\nstill open closes \"Closed when the agent's turn ended.\", but for a plan's review that owes the\nagent a reply no call has taken, which waits for its next call. A reply no call took on a\npermission prompt closed already is voided, so the same call in a later turn asks afresh. A\nsubagent's asks never close with it.\n- `subagent_turn`: the same for the subagent or teammate `agent` names. With no agent, it closes\nnothing, as it can't be told from the main agent's.");
+export const sessionProjectInputSchema = z.strictObject({
+    v: z.int32().exactOptional().describe("The version of the plugin's calls."),
+    session: z.string().min(1).describe("`${session_id}`"),
+    project: z.string().min(1).describe("The session's project, worked out by the plugin from where the session started."),
+}).describe("The project of a session's hook asks, as the Loopback plugin's mod works it out once, from where\nthe session started. A hook's call names only its working directory, which moves with the agent's\nshell, and a subagent's worktree has its own, so each hook ask of the session is named by the\nlatest project given for it instead, and by its working directory's last part while none is. A\nproject given more than 30 days ago may be forgotten.");
 export const revisionsSchema = z.enum(SPEC_VOCABULARIES.Revisions).describe("The contract's revisions, oldest first. Change the shape of any message and declare it here as a\nnew revision, marking what changed with `@added`, `@removed`, `@renamedFrom` or `@typeChangedFrom`:\nevery part of a deployment names the revision it writes, and newer code upgrades older messages.\nNever edit a revision that has shipped; `revisions/` holds each one frozen, and a test fails when\nthe contract no longer emits it unchanged. See docs/versioned-messages.md.");
 export const askKindSchema = z.enum(SPEC_VOCABULARIES.AskKind).describe("What an agent is asking for: an answer to a question, a verdict on something it produced,\nsomething done outside the inbox, or only to be read.");
 export const inboxRequestSchema = z.strictObject({
@@ -541,7 +550,12 @@ export const pausedEventSchema = z.strictObject({
     owner: z.string().describe("The person whose store holds the asks."),
     until: z.iso.datetime({ offset: true }).exactOptional().describe("When the pause ends by itself. Absent when their asks carry on."),
 }).describe("Whether someone's asks are paused changed (`Paused`): the person's own, heard on their own feed, or\nthose of whoever shares asks with them, on the workspace's.");
-export const serverEventSchema = z.union([snapshotEventSchema, askEventSchema, askRemovedEventSchema, pausedEventSchema]).describe("A frame on the event socket.");
+export const versionEventSchema = z.strictObject({
+    type: z.literal("version"),
+    revision: z.int32().describe("The revision of this contract the server writes."),
+    build: z.iso.datetime({ offset: true }).exactOptional().describe("When the deploy was made. Absent where the deployment names no build."),
+}).describe("Which code serves the inbox (`ServerVersion`), as the socket hears it: sent after the snapshot, and\nagain whenever the store meets a later edge than any it has met, as after the edge is deployed,\nwhich leaves the socket open. Its build is the latest edge's the store has met, or the store's own\nwhile it has met none. An inbox reads the build as it reads an answer's headers, and never goes\nback on what it heard: the same build again, or an earlier one, says nothing. Its revision is the\nstore's own, which a release moves before the edge, so an inbox never reloads for it: a later one\nonly has it ask the edge (`GET /api/v1/version`), whose answer says whether the page it serves is\nlater.");
+export const serverEventSchema = z.union([snapshotEventSchema, askEventSchema, askRemovedEventSchema, pausedEventSchema, versionEventSchema]).describe("A frame on the event socket.");
 export const changeCommonSchema = z.strictObject({
     id: z.string().describe("The change's own id, unique: a change handed over again is known by it."),
     seq: z.int().min(1).describe("Where it falls in the order its store made changes in: 1 for the store's first, then one more\nfor each, never used again. Changes to one ask are ordered by it, those one move made and\nwhich share an `at` among them; a batch is handed over in its order, but may be handed over\nagain, so a reader orders by it rather than by arrival. Erasing the store starts it again\nfrom 1."),
@@ -632,6 +646,7 @@ export const closedChangeSchema = z.strictObject({
 }).describe("The ask closed: by the person's reply, the `replied` change before it; by the agent, with its\nreason; by the hooks job, when nothing waited on a hook's ask for an hour; or, for a hook's ask,\nwhen Claude Code's own prompt answered it first (`terminal_answered`).");
 export const askChangeSchema = z.union([openedChangeSchema, revisedChangeSchema, repliedChangeSchema, askedBackChangeSchema, answeredChangeSchema, audienceChangeSchema, closedChangeSchema]).describe("One change to an ask, as the core hands it to its host's ask-events port.");
 export const Session_whoamiResponses = [{ status: 200, schema: whoamiSchema, contentTypes: ["application/json"] }, { status: 401, schema: problemSchema, contentTypes: ["application/json"] }];
+export const Versions_readResponses = [{ status: 200, schema: serverVersionSchema, contentTypes: ["application/json"] }];
 export const EventTickets_issueQuery = z.object({
     feed: feedSchema,
 });
@@ -757,3 +772,5 @@ export const permission_deniedResponse200 = z.string();
 export const permission_deniedResponses = [{ status: 200, schema: permission_deniedResponse200, contentTypes: ["text/plain"] }, { status: 401, schema: problemSchema, contentTypes: ["application/json", "text/plain"] }, { status: 422, schema: problemSchema, contentTypes: ["application/json", "text/plain"] }];
 export const terminal_answeredResponse200 = z.string();
 export const terminal_answeredResponses = [{ status: 200, schema: terminal_answeredResponse200, contentTypes: ["text/plain"] }, { status: 401, schema: problemSchema, contentTypes: ["application/json", "text/plain"] }, { status: 422, schema: problemSchema, contentTypes: ["application/json", "text/plain"] }];
+export const session_projectResponse200 = z.string();
+export const session_projectResponses = [{ status: 200, schema: session_projectResponse200, contentTypes: ["text/plain"] }, { status: 401, schema: problemSchema, contentTypes: ["application/json", "text/plain"] }, { status: 422, schema: problemSchema, contentTypes: ["application/json", "text/plain"] }];

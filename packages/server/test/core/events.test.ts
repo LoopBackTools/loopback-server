@@ -36,6 +36,9 @@ const ADA: Actor = { id: "ada" };
 /** Ada herself, replying from her inbox, named as her deployment's gate names her. */
 const ADA_IN_PERSON: Actor = { id: "ada", name: "Ada" };
 
+/** Ada's agent, with a credential the gate names her by, as it named her when it raised the ask. */
+const ADA_NAMED: Actor = { id: "ada", name: "Ada Lovelace" };
+
 /**
  * Holds the clock of the stores of `space` a day ahead, so the outbox a change makes due now is set a
  * day out in real time, and is handed over only when a test runs the store's alarm.
@@ -418,6 +421,63 @@ describe("the ask-events port", () => {
 		expect(made.map((change) => change.type)).toEqual(["opened", "replied", "closed"]);
 		expect(made[1]).toMatchObject({ entry: { reply: { outcome: "read" } } });
 		expect(made[2]).not.toHaveProperty("reason");
+	});
+
+	it("records a person's leaving as an unshare by the owner, named as her agent raised it, of the person alone, however recent her sign-in", async () => {
+		const recorded = await recording();
+		const { store } = recorded;
+		// Her agent's credential names her, as the gate does, so her own changes to it carry her name.
+		const asked = await run(store.open({ ...question("Ship it?"), actor: ADA_NAMED }));
+
+		const shared: Audience = {
+			workspace: false,
+			groups: ["g1"],
+			canDecide: true,
+			people: ["bo", "cy"],
+		};
+
+		await run(store.setAudience(asked.id, shared, ADA_IN_PERSON, true));
+		await run(store.removeSharee("bo", [asked.id]));
+		// Again, it finds him gone, and records nothing.
+		await run(store.removeSharee("bo", [asked.id]));
+		await drain(recorded.stub, "outbox");
+		expect((await changes(recorded)).slice(2)).toEqual([
+			expect.objectContaining({
+				type: "unshared",
+				askId: asked.id,
+				principals: ["u:bo"],
+				audience: { workspace: false, groups: ["g1"], canDecide: true, people: ["cy"] },
+				actor: ADA_NAMED,
+			}),
+		]);
+	});
+
+	it("records a share with people as its audience names them, and never what each was stamped with", async () => {
+		const recorded = await recording();
+		const { store } = recorded;
+		const asked = await run(store.open(question("Ship it?")));
+
+		const shared: Audience = {
+			workspace: false,
+			groups: [],
+			canDecide: false,
+			people: ["bo", "cy"],
+		};
+
+		// Each stamped with how many times the core read they had left, as the store keeps it.
+		await run(store.setAudience(asked.id, shared, ADA_IN_PERSON, true, { bo: 0, cy: 0 }));
+		await drain(recorded.stub, "outbox");
+		const made = await changes(recorded);
+		expect(made.slice(1)).toEqual([
+			expect.objectContaining({
+				type: "shared",
+				askId: asked.id,
+				principals: ["u:bo", "u:cy"],
+				audience: shared,
+				actor: ADA_IN_PERSON,
+			}),
+		]);
+		expect(JSON.stringify(made)).not.toMatch(/epoch/iu);
 	});
 
 	it("names shares and unshares with the principals they moved", async () => {

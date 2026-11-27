@@ -6,6 +6,7 @@ import { exports } from "cloudflare:workers";
 import { Effect, Exit } from "effect";
 import { HOOK_TTL_MS } from "../../src/core/domain/hooks.ts";
 import { POLL_INTERVALS } from "../../src/core/domain/polling.ts";
+import { runInStore } from "../../src/core/space/object.ts";
 import { personClient, personName } from "../../src/core/space/rpc.ts";
 import { Host } from "../../src/core/space/services.ts";
 import { transaction } from "../../src/core/space/storage.ts";
@@ -220,14 +221,14 @@ describe("a store's alarm", () => {
 		// A change's transaction that sets the relay's alarm and then fails, run in the store as its
 		// operations run: the alarm goes back with its rows.
 		const died = await runInDurableObject(stub, async (object) => {
-			// SAFETY: every store has a protected run, which runs an effect in the store as its
-			// operations run, with its own services.
-			// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- the test runs an effect in the store through its protected run, which no public type names; making it public would change the published Person's API, and no check could tell the store's protected run apart
+			// SAFETY: every store has a protected runner, `runInStore`, which runs an effect in the store
+			// as its operations run, with its own services.
+			// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- the test runs an effect in the store through its protected runner, which no public type names; making it public would change the published Person's API, and no check could tell the store's protected runner apart
 			const runner = object as unknown as {
-				run<A>(effect: Effect.Effect<A, never, Transactions | Host>): Promise<A>;
+				[runInStore]<A>(effect: Effect.Effect<A, never, Transactions | Host>): Promise<A>;
 			};
 
-			const exit = await runner.run(
+			const exit = await runner[runInStore](
 				Effect.exit(
 					Effect.gen(function* () {
 						const host = yield* Host;

@@ -415,7 +415,9 @@ describe("what the workspace's page reads", () => {
 			Effect.runPromise(as(BO).page("open", null, 50, BO.id)),
 		);
 
-		// One scan of `shared` for each of bo's principals, the workspace and g1, never his own.
+		// One scan of `shared` for each of bo's principals: the workspace, g1 and his own `u:bo`, which
+		// holds only what others shared with him by name, none here, and whose scan reads one row to find
+		// that out.
 		const scans = lines.filter((line) => /FROM shared\s/.test(line.sql));
 
 		const principals = scans.flatMap((line) =>
@@ -425,8 +427,8 @@ describe("what the workspace's page reads", () => {
 			),
 		);
 
-		expect(principals.toSorted()).toEqual([`g:${group.id}`, "w"].toSorted());
-		expect(scans.reduce((n, line) => n + line.rowsRead, 0)).toBeLessThanOrEqual(2 * 51);
+		expect(principals.toSorted()).toEqual([`g:${group.id}`, "u:bo", "w"].toSorted());
+		expect(scans.reduce((n, line) => n + line.rowsRead, 0)).toBeLessThanOrEqual(2 * 51 + 1);
 	});
 
 	it("reads at most four pages' rows a principal for a sharee who archived a thousand shared asks, and stops short there", async () => {

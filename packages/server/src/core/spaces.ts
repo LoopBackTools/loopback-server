@@ -83,6 +83,9 @@ const bound = <T extends Rpc.DurableObjectBranded | undefined>(
 /** Who reads through a store reached by its ref: no one, as the ref is all the caller has. */
 export const NO_READER: Me = { id: "", groups: [] };
 
+/** How many owners' stores a person's removal takes them out of the asks of at once. */
+const UNSHARING = 16;
+
 /** A workspace store's ref: its object id, 64 hex characters. */
 const SPACE_REF = /^[0-9a-f]{64}$/;
 
@@ -187,17 +190,28 @@ export interface StoreAccess {
 		alongside: (ref: string) => Effect.Effect<void>,
 	) => Effect.Effect<void>;
 	/**
-	 * Removes a person from a workspace, erasing them: the workspace's store marks their removal
-	 * as begun, drops their pointers, the marks they made and those on their asks, and their place
-	 * in groups, tells the people their shared asks reached that each is gone, and closes their
-	 * workspace sockets (`beginRemoval`); then their own store is erased, its sockets closed, its
-	 * alarm and every pending relay and outbox row with it; then `alongside` runs with its ref,
-	 * for its files; and last the registry lets them go (`endRemoval`). Each step is safe to run
-	 * again, and the mark and their place in the registry stay until the last, so a run that stops
-	 * anywhere is finished by the next. Someone the registry doesn't hold, put in a group before
-	 * they ever opened Loopback say, has the workspace's store's side of it done, and `alongside`
-	 * run with their ref, for the picture a host may have kept of theirs: no store is reached or
-	 * made for them.
+	 * Removes a person from a workspace, erasing them: the workspace's store marks their removal as
+	 * begun, counting it as their leaving, drops their pointers, the marks they made and those on
+	 * their asks, and their place in groups, tells the people their shared asks reached that each
+	 * is gone, closes their workspace sockets, and names the asks shared with them by name
+	 * (`beginRemoval`); then each of those asks' owners' stores takes them out of its audience
+	 * (`removeSharee`), called as its owner, as many at once as `UNSHARING`, every one tried before
+	 * the removal fails as the first that failed did; one erased meanwhile, as its owner was
+	 * removed, is passed over, and never made to learn whose it is. Then their own store is erased,
+	 * its sockets closed, its alarm and every pending relay and outbox row with it; then
+	 * `alongside` runs with its ref, for its files; and last the registry lets them go, taking
+	 * every pointer of their own principal with it (`endRemoval`). Each step is safe to run again,
+	 * and the mark, their place in the registry and their own pointers stay until the last, so a
+	 * run that stops anywhere is finished by the next. Meanwhile no ask is shared with them anew:
+	 * the core refuses a share naming them, and a relay naming them sets no pointer of theirs and
+	 * has its owner's store let them go. Nor does any share made before the removal began reach
+	 * them after it, however late its relay lands: it is stamped with the count they had until
+	 * then, so it sets no pointer of theirs, its owner's store lets them go, and shows it meanwhile
+	 * to no reader at their count, whoever has joined by their id. Someone the registry doesn't
+	 * hold, put in a group before they ever opened Loopback say, has the workspace's store's side
+	 * of it done and the asks shared with them taken out of their audiences, and `alongside` run
+	 * with their ref, for the picture a host may have kept of theirs: no store is reached or made
+	 * for them.
 	 */
 	readonly removePerson: (
 		space: string,
@@ -288,17 +302,19 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 			const envelope = (reader: Me, store?: CallEnvelope["store"]): CallEnvelope =>
 				store === undefined ? { ...calling, reader } : { ...calling, reader, store };
 
+			const personOf = (space: string, person: string, reader: Me, learns?: false) => {
+				const called = envelope(reader, { space, person });
+
+				return personClient(
+					() => personStub(space, person),
+					learns === false ? { ...called, learns } : called,
+				);
+			};
+
 			return Spaces.of({
 				workspace: (space, reader) =>
 					spaceClient(() => workspaceStub(space), envelope(reader, { space })),
-				person: (space, person, reader, learns) => {
-					const called = envelope(reader, { space, person });
-
-					return personClient(
-						() => personStub(space, person),
-						learns === false ? { ...called, learns } : called,
-					);
-				},
+				person: personOf,
 				// The people's stores' class is read, never a store of it: none is made.
 				ready: Effect.fn("Spaces.ready")(function* (space: string) {
 					personStores();
@@ -451,8 +467,37 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 					alongside: (ref: string) => Effect.Effect<void>,
 				) {
 					const workspace = spaceClient(() => workspaceStub(space), envelope(NO_READER, { space }));
+					const { registered, sharedWith } = yield* workspace.beginRemoval(person);
+					const byOwner = new Map<string, Array<string>>();
 
-					if (yield* workspace.beginRemoval(person)) {
+					for (const { owner, id } of sharedWith) {
+						const ids = byOwner.get(owner);
+
+						if (ids === undefined) {
+							byOwner.set(owner, [id]);
+						} else {
+							ids.push(id);
+						}
+					}
+
+					// An owner's store erased with its owner, which doesn't know whose it is, holds none.
+					const told = yield* Effect.forEach(
+						byOwner,
+						([owner, ids]) =>
+							personOf(space, owner, { id: owner, groups: [] }, false)
+								.removeSharee(person, ids)
+								.pipe(
+									Effect.catchTag("SpaceErasing", () => Effect.void),
+									Effect.exit,
+								),
+						{ concurrency: UNSHARING },
+					);
+
+					for (const exit of told) {
+						yield* exit;
+					}
+
+					if (registered) {
 						yield* callSpace(() => personStub(space, person).erase(), true);
 					}
 
