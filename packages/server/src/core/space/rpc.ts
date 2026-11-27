@@ -285,6 +285,15 @@ export interface StoreStub {
 	): Promise<ExitJson>;
 }
 
+/**
+ * What a store serves over RPC, all of it: its single entry point, `call`, and `erase`, each a call
+ * the core makes of it. Its `fetch` takes a WebSocket, never a call, and its hooks are named by
+ * symbols, which no binding can name (SC-RPC-4).
+ */
+export interface StoreRpc extends StoreStub {
+	erase(): Promise<void>;
+}
+
 /** A table of operations, each an Effect a store runs. */
 type Table = Readonly<
 	Record<string, (...args: Array<never>) => Effect.Effect<unknown, unknown, unknown>>

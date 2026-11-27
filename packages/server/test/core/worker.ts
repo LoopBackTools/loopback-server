@@ -12,6 +12,7 @@ import {
 	Space as CoreSpace,
 	withAskEvents,
 } from "../../src/core/index.ts";
+import { readyHook, groupsOfHook, clockHook } from "../../src/core/space/object.ts";
 import type { ExitJson } from "../../src/core/space/rpc.ts";
 import type { StoreNamespaces } from "../../src/core/spaces.ts";
 import { heldClock, isHeld, storeClock } from "./clock.ts";
@@ -30,14 +31,14 @@ export class Core extends CoreBase {
 
 /** The workspace's store, as the core exports it, reading the clock its workspace is held at. */
 export class Space extends CoreSpace {
-	protected override clock(): Clock.Clock {
+	protected override [clockHook](): Clock.Clock {
 		return storeClock(this.ctx);
 	}
 }
 
 /** A person's store, as the core exports it, reading the clock its workspace is held at. */
 export class Person extends CorePerson {
-	protected override clock(): Clock.Clock {
+	protected override [clockHook](): Clock.Clock {
 		return storeClock(this.ctx);
 	}
 }
@@ -62,8 +63,8 @@ export class MeteredSpace extends Space {
 export class ParkedSpace extends Space {
 	meanwhile: (() => Promise<ExitJson>) | undefined;
 
-	protected override groupsOf(person: string) {
-		return super.groupsOf(person).pipe(
+	protected override [groupsOfHook](person: string) {
+		return super[groupsOfHook](person).pipe(
 			Effect.tap(() =>
 				Effect.promise(async () => {
 					const run = this.meanwhile;
@@ -122,7 +123,7 @@ export class RecordingPerson extends withAskEvents(() => recorder) {
 	/** What the recording port has been handed, for a test to read and steer. */
 	readonly recording = recording;
 
-	protected override clock(): Clock.Clock {
+	protected override [clockHook](): Clock.Clock {
 		return storeClock(this.ctx);
 	}
 }
@@ -156,9 +157,9 @@ export class FailingAlarmPerson extends RecordingPerson {
 		this.#hold.resolve();
 	}
 
-	protected override ready() {
+	protected override [readyHook]() {
 		if (!this.#holdsNext) {
-			return super.ready();
+			return super[readyHook]();
 		}
 
 		this.#holdsNext = false;

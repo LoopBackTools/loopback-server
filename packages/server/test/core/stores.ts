@@ -12,6 +12,7 @@ import { newGroupId } from "../../src/core/domain/ids.ts";
 import { Reader, StoreOwner } from "../../src/core/domain/reader.ts";
 import type { Reading } from "../../src/core/domain/reader.ts";
 import { GroupStore } from "../../src/core/space/groups-store.ts";
+import { runInStore } from "../../src/core/space/object.ts";
 import type { StoreName } from "../../src/core/space/names.ts";
 import { personClient, personName, spaceClient } from "../../src/core/space/rpc.ts";
 import type { AskClient, CallEnvelope } from "../../src/core/space/rpc.ts";
@@ -75,17 +76,21 @@ export const inStore = <A>(
 	person: string,
 	effect: Effect.Effect<A, unknown, unknown>,
 ): Promise<A> =>
-	runInDurableObject(stub, (object) =>
-		// SAFETY: every store has a protected run, which runs an effect in the store as its operations
-		// run, with its own services.
-		// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- the test runs an effect in the store through its protected run, which no public type names; making it public would change the published stores' API, and no check could tell the store's protected run apart
-		(object as unknown as { run<B>(effect: Effect.Effect<B, unknown, unknown>): Promise<B> }).run(
+	runInDurableObject(stub, (object) => {
+		// SAFETY: every store has a protected runner, `runInStore`, which runs an effect in the store as
+		// its operations run, with its own services.
+		// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- the test runs an effect in the store through its protected runner, which no public type names; making it public would change the published stores' API, and no check could tell the store's protected runner apart
+		const store = object as unknown as {
+			[runInStore]<B>(effect: Effect.Effect<B, unknown, unknown>): Promise<B>;
+		};
+
+		return store[runInStore](
 			effect.pipe(
 				Effect.provideService(Reader, { id: person, groups: [] }),
 				Effect.provideService(StoreOwner, { person }),
 			),
-		),
-	);
+		);
+	});
 
 /**
  * Gives an ask in `person`'s store the id `to`, and when `at` is given (ms), that moment as when it

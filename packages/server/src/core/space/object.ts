@@ -36,7 +36,7 @@ import {
 	STORE_HEADER,
 	storeStub,
 } from "./rpc.ts";
-import type { CallEnvelope, ExitJson, OperationName, SpaceFailure } from "./rpc.ts";
+import type { CallEnvelope, ExitJson, OperationName, SpaceFailure, StoreRpc } from "./rpc.ts";
 import { AskNotFound, SpaceErasing, UploadNotFound } from "../domain/errors.ts";
 import { Host, Owners } from "./services.ts";
 import { SharedMarkStore, SharedStore } from "./shared-store.ts";
@@ -235,6 +235,23 @@ export interface WaitSockets<R> {
 }
 
 /**
+ * The hooks a store's kind overrides, and the runner they use, each named by a symbol rather than
+ * by text: a binding names a call by text, so no holder of a store's stub can call one, as it can
+ * call a method TypeScript calls protected, which is a method on the prototype like any other
+ * (SC-RPC-4). A kind overrides one as `protected override [readyHook]()`, and reaches the one it
+ * overrides as `super[readyHook]()`.
+ */
+export const jobsHook: unique symbol = Symbol("Store.jobs");
+export const admitHook: unique symbol = Symbol("Store.admit");
+export const readyHook: unique symbol = Symbol("Store.ready");
+export const forgetHook: unique symbol = Symbol("Store.forget");
+export const groupsOfHook: unique symbol = Symbol("Store.groupsOf");
+export const refusesInboxHook: unique symbol = Symbol("Store.refusesInbox");
+export const readingHook: unique symbol = Symbol("Store.reading");
+export const runInStore: unique symbol = Symbol("Store.run");
+export const clockHook: unique symbol = Symbol("Store.clock");
+
+/**
  * A store: what its kind keeps, the passes onto its event socket, and the inboxes watching it.
  * Everything it does is an operation of its kind, served through `call`; `fetch` only accepts
  * WebSockets: an inbox's (`Inboxes`), or a Worker's wait for the reply to an agent's turn, in a
@@ -242,7 +259,7 @@ export interface WaitSockets<R> {
  * Each kind, a person's store and the workspace's, runs the whole schema and leaves empty the
  * tables only the other uses.
  */
-export abstract class Store<R = never> extends DurableObject {
+export abstract class Store<R = never> extends DurableObject implements StoreRpc {
 	readonly #kind: StoreKind<R>;
 	#runtime: ManagedRuntime.ManagedRuntime<StoreServices | R, never>;
 	#alarm: Alarm<Runs<R>>;
@@ -274,7 +291,7 @@ export abstract class Store<R = never> extends DurableObject {
 	 * its own: a person's store names its asks' jobs, and the workspace's, which holds no asks, needs
 	 * none.
 	 */
-	protected jobs(): ReadonlyArray<AlarmJob<Runs<R>>> {
+	protected [jobsHook](): ReadonlyArray<AlarmJob<Runs<R>>> {
 		return [];
 	}
 
@@ -283,25 +300,25 @@ export abstract class Store<R = never> extends DurableObject {
 	 * whether the call may make the store learn whose it is (`learns`); a defect thrown here fails the
 	 * call, running nothing. Every call waits for it, and so does an agent's wait.
 	 */
-	protected async admit(_store: CallEnvelope["store"], _learns: boolean): Promise<void> {}
+	protected async [admitHook](_store: CallEnvelope["store"], _learns: boolean): Promise<void> {}
 
 	/**
 	 * What the store must know before it accepts a socket or runs its alarm, run in the fiber of
 	 * whatever needs it: `fetch` and `webSocketClose` run it with the rest of what they do, so what it
 	 * fails with is in their Cause, whole.
 	 */
-	protected ready(): Effect.Effect<void, never, StoreServices | R> {
+	protected [readyHook](): Effect.Effect<void, never, StoreServices | R> {
 		return Effect.void;
 	}
 
 	/** Forgets what the store knew of itself, once it is erased. */
-	protected forget(): void {}
+	protected [forgetHook](): void {}
 
 	/**
 	 * The groups a person is in, which an inbox socket opened for them holds as principals: none in
 	 * a person's store, whose sockets are its person's alone. The workspace's store keeps its groups.
 	 */
-	protected groupsOf(
+	protected [groupsOfHook](
 		_person: string,
 	): Effect.Effect<ReadonlyArray<string>, never, StoreServices | R> {
 		return Effect.succeed([]);
@@ -312,7 +329,7 @@ export abstract class Store<R = never> extends DurableObject {
 	 * person's store, which a removal erases. The workspace's store refuses someone whose removal has
 	 * begun, whose ticket may have been issued before.
 	 */
-	protected refusesInbox(_person: string): Effect.Effect<boolean, never, StoreServices | R> {
+	protected [refusesInboxHook](_person: string): Effect.Effect<boolean, never, StoreServices | R> {
 		return Effect.succeed(false);
 	}
 
@@ -321,12 +338,12 @@ export abstract class Store<R = never> extends DurableObject {
 	 * where the workspace's store says which groups a sharee is in and how many times they have left
 	 * the workspace. The workspace's store keeps its groups, and finds the reader's itself.
 	 */
-	protected reading(reader: Reading): Effect.Effect<Reading, never, StoreServices | R> {
+	protected [readingHook](reader: Reading): Effect.Effect<Reading, never, StoreServices | R> {
 		return Effect.succeed(reader);
 	}
 
 	/** Runs an effect in the store's runtime; one that fails or dies rejects with why. */
-	protected run<A, E>(effect: Effect.Effect<A, E, StoreServices | R>): Promise<A> {
+	protected [runInStore]<A, E>(effect: Effect.Effect<A, E, StoreServices | R>): Promise<A> {
 		return this.#runtime.runPromise(effect);
 	}
 
@@ -335,16 +352,16 @@ export abstract class Store<R = never> extends DurableObject {
 	 * deployed store reads the system's clock as it always has. A test's store holds one of its own,
 	 * which nothing outside that store moves. Asked each time the runtime and the alarm are built.
 	 */
-	protected clock(): Clock.Clock | undefined {
+	protected [clockHook](): Clock.Clock | undefined {
 		return undefined;
 	}
 
 	#newAlarm(): Alarm<Runs<R>> {
-		const clock = this.clock();
+		const clock = this[clockHook]();
 
 		return new Alarm(
 			this.ctx.storage,
-			() => this.jobs(),
+			() => this[jobsHook](),
 			// In the fiber running it, as a change's transaction, whose reads go through the
 			// transaction: as the store's own person, with the services the store's runtime built,
 			// which that fiber holds already.
@@ -407,7 +424,7 @@ export abstract class Store<R = never> extends DurableObject {
 			migrations,
 		).pipe(Layer.provide(sql), Layer.merge(host), Layer.merge(loggerLayer(CORE)), Layer.orDie);
 
-		const clock = this.clock();
+		const clock = this[clockHook]();
 
 		return ManagedRuntime.make(
 			clock === undefined
@@ -436,7 +453,7 @@ export abstract class Store<R = never> extends DurableObject {
 			this.#inboxes.forget();
 			const erased = this.#runtime;
 			await this.ctx.storage.deleteAll();
-			this.forget();
+			this[forgetHook]();
 			this.#runtime = this.#build();
 			this.#alarm = this.#newAlarm();
 			await this.#runtime.runPromise(Effect.void);
@@ -500,7 +517,7 @@ export abstract class Store<R = never> extends DurableObject {
 		}
 
 		try {
-			await this.admit(envelope.store, envelope.learns !== false);
+			await this[admitHook](envelope.store, envelope.learns !== false);
 		} catch (error) {
 			// A store that can't join the registry, while its workspace is erased or its person
 			// removed, refuses as itself, so the caller can tell that refusal from a fault.
@@ -521,7 +538,7 @@ export abstract class Store<R = never> extends DurableObject {
 				// The store's first entry on a wake sets the alarm its jobs need (`Alarm.wake`).
 				Effect.andThen(
 					this.#alarm.wake(),
-					Effect.flatMap(this.reading(envelope.reader), (reader) =>
+					Effect.flatMap(this[readingHook](envelope.reader), (reader) =>
 						this.#readAs(
 							Effect.flatMap(readArguments(method, args), (read) => operation(...read)),
 							reader,
@@ -624,7 +641,7 @@ export abstract class Store<R = never> extends DurableObject {
 				);
 			}
 
-			yield* this.ready();
+			yield* this[readyHook]();
 			yield* this.#alarm.wake();
 			// A wait names its store as a call does, and is admitted as one is, but never makes the store
 			// learn whose it is: it waits on an ask the store holds, which only a store that knows does.
@@ -637,8 +654,8 @@ export abstract class Store<R = never> extends DurableObject {
 
 			if (waiting === null) {
 				return yield* this.#inboxes.accept(request, redeemed, {
-					refuses: (person) => this.refusesInbox(person),
-					groupsOf: (person) => this.groupsOf(person),
+					refuses: (person) => this[refusesInboxHook](person),
+					groupsOf: (person) => this[groupsOfHook](person),
 					// Read as the socket's reader, in the groups the store found them in.
 					firstFrame: (reader) => this.#readAs(snapshot(this.#kind.page), reader),
 					paused: (reader) => this.#readAs(this.#kind.paused, reader),
@@ -672,7 +689,7 @@ export abstract class Store<R = never> extends DurableObject {
 			// SAFETY: the header is the store as the core's client wrote it into the wait's request, a
 			// call envelope's store, as JSON.
 			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the wait's store is read as the core wrote it: decoding it would refuse, in words of its own, a header `admit` reads as it came today
-			await this.admit(JSON.parse(store) as CallEnvelope["store"], false);
+			await this[admitHook](JSON.parse(store) as CallEnvelope["store"], false);
 
 			return false;
 		}).pipe(
@@ -699,7 +716,7 @@ export abstract class Store<R = never> extends DurableObject {
 		this.#alarm.fired();
 
 		const exit = await this.#runtime.runPromiseExit(
-			Effect.andThen(this.ready(), () => this.#alarm.fire()),
+			Effect.andThen(this[readyHook](), () => this.#alarm.fire()),
 		);
 
 		if (Exit.isSuccess(exit)) {
@@ -756,7 +773,7 @@ export abstract class Store<R = never> extends DurableObject {
 		await this.#enter(
 			// As the store's own person, whom `ready` finds: `#asItsOwn` reads them as it's called. Then,
 			// on a store this close woke, the alarm its jobs need is set (`Alarm.wake`).
-			Effect.andThen(this.ready(), () =>
+			Effect.andThen(this[readyHook](), () =>
 				Effect.andThen(this.#asItsOwn(waits.closed(askId)), this.#alarm.wake()),
 			),
 			CLOSING,
@@ -877,7 +894,7 @@ export class Space extends Store<
 	}
 
 	/** Reads which workspace's store this is, once a wake, when it has been recorded. */
-	protected override ready(): Effect.Effect<void, never, IdentityStore> {
+	protected override [readyHook](): Effect.Effect<void, never, IdentityStore> {
 		return Effect.gen({ self: this }, function* () {
 			if (this.#known.space !== undefined) {
 				return;
@@ -896,8 +913,11 @@ export class Space extends Store<
 	 * call meant for another store. A call by ref, which names none, is served as it comes. It
 	 * registers no one, so whether the call may make a person's store learn is no concern of it.
 	 */
-	protected override async admit(store: CallEnvelope["store"], _learns: boolean): Promise<void> {
-		await this.run(this.ready());
+	protected override async [admitHook](
+		store: CallEnvelope["store"],
+		_learns: boolean,
+	): Promise<void> {
+		await this[runInStore](this[readyHook]());
 
 		if (store === undefined) {
 			return;
@@ -905,7 +925,7 @@ export class Space extends Store<
 
 		if (this.#known.space === undefined && store.person === undefined) {
 			const { space } = store;
-			await this.run(
+			await this[runInStore](
 				Effect.gen(function* () {
 					yield* (yield* IdentityStore).record({ space });
 				}),
@@ -919,18 +939,20 @@ export class Space extends Store<
 		}
 	}
 
-	protected override forget(): void {
+	protected override [forgetHook](): void {
 		this.#known.space = undefined;
 	}
 
-	protected override groupsOf(
+	protected override [groupsOfHook](
 		person: string,
 	): Effect.Effect<ReadonlyArray<string>, never, GroupStore> {
 		return groupsIn(person);
 	}
 
 	/** Someone whose removal has begun is refused, as their reconnect is at the gate. */
-	protected override refusesInbox(person: string): Effect.Effect<boolean, never, PeopleStore> {
+	protected override [refusesInboxHook](
+		person: string,
+	): Effect.Effect<boolean, never, PeopleStore> {
 		return Effect.gen(function* () {
 			return yield* (yield* PeopleStore).removing(person);
 		});
@@ -941,7 +963,7 @@ export class Space extends Store<
 	 * from its groups as a socket's accept reads them (`groupsOf`). How many times they have left the
 	 * workspace is read where an owner's store is reached for them (`Sharee`).
 	 */
-	protected override reading(reader: Reading): Effect.Effect<Reading, never, GroupStore> {
+	protected override [readingHook](reader: Reading): Effect.Effect<Reading, never, GroupStore> {
 		return Effect.map(groupsIn(reader.id), (groups) => ({ id: reader.id, groups }));
 	}
 }

@@ -1636,6 +1636,13 @@ The three packages share one version.
   a job for later than the time the alarm holds for it keeps the sooner time, so two relays armed a
   moment apart never put the alarm off, where once every job's time was known the second moved it
   later.
+- A store, `Space` or `Person`, serves `call` and `erase` over RPC and nothing else. The hooks a
+  store's kind overrides, its jobs, admitting a call, readying, forgetting, a person's groups,
+  refusing an inbox, the reader and its clock, and the runner they use, were methods TypeScript
+  calls protected, which are on the prototype like any other, so whatever held a store's stub could
+  call each by name. Each is named by a symbol now, which a binding can't name, and none is exported
+  from `@loopbacktools/server/core`, so a deployment's subclass of either no longer overrides one;
+  none was documented.
 
 ### MCP Tasks
 

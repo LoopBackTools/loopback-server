@@ -7,7 +7,7 @@ import { outboxJob } from "./events.ts";
 import { goneJob } from "./gone.ts";
 import { hooksJob } from "./hooks.ts";
 import type { StoreName } from "./names.ts";
-import { Store } from "./object.ts";
+import { Store, admitHook, forgetHook, jobsHook, readyHook, runInStore } from "./object.ts";
 import type { Runs, Space } from "./object.ts";
 import { page } from "./operations.ts";
 import { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
@@ -140,12 +140,12 @@ export class Person extends Store<PersonServices> {
 	 * the relay of the asks its person shares to the workspace's store; and the outbox to its host's
 	 * ask-events port, which hands on the closes before it.
 	 */
-	protected override jobs(): ReadonlyArray<AlarmJob<Runs<PersonServices>>> {
-		return [...super.jobs(), goneJob, hooksJob, relayJob, outboxJob];
+	protected override [jobsHook](): ReadonlyArray<AlarmJob<Runs<PersonServices>>> {
+		return [...super[jobsHook](), goneJob, hooksJob, relayJob, outboxJob];
 	}
 
 	/** Reads whose store this is, once a wake, when it has been recorded. */
-	protected override ready(): Effect.Effect<void, never, IdentityStore> {
+	protected override [readyHook](): Effect.Effect<void, never, IdentityStore> {
 		return Effect.gen({ self: this }, function* () {
 			if (this.#known.name !== undefined) {
 				return;
@@ -167,8 +167,11 @@ export class Person extends Store<PersonServices> {
 	 * store and which the by-ref client answers as the upload being gone; an agent's wait, which waits
 	 * on an ask such a store can't hold; and the workspace's store's call for an owner.
 	 */
-	protected override async admit(store: CallEnvelope["store"], learns: boolean): Promise<void> {
-		await this.run(this.ready());
+	protected override async [admitHook](
+		store: CallEnvelope["store"],
+		learns: boolean,
+	): Promise<void> {
+		await this[runInStore](this[readyHook]());
 
 		if (this.#known.name === undefined) {
 			if (store === undefined || !learns) {
@@ -208,7 +211,7 @@ export class Person extends Store<PersonServices> {
 			this.#known.name = name;
 
 			try {
-				await this.run(
+				await this[runInStore](
 					Effect.gen(function* () {
 						const word = yield* (yield* Workspace).register(name.person);
 
@@ -234,7 +237,7 @@ export class Person extends Store<PersonServices> {
 		}
 	}
 
-	protected override forget(): void {
+	protected override [forgetHook](): void {
 		this.#known.name = undefined;
 	}
 }
