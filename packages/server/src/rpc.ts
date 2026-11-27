@@ -856,7 +856,13 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 * `TICKET_REFUSED`; a request that isn't an upgrade is answered 426; and any other path, 404.
 	 */
 	fetch(request: Request): Promise<Response>;
-	/** Deletes a space's asks, tickets and files, for a host removing a tenant. */
+	/**
+	 * Deletes a space's asks, tickets and files, for a host removing a tenant: the workspace's own
+	 * files, its picture among them, and those of each person its registry holds, whose stores it
+	 * erases. A picture the host stored for someone the registry doesn't hold, who has never made a
+	 * call, isn't reached: their removal (`removePerson`) or `removePicture` takes it, so a host that
+	 * keeps such pictures calls one for each such person first, or deletes the bucket.
+	 */
 	erase(space: string): Promise<void>;
 	/**
 	 * Removes a person from a space, for a host whose member leaves or is removed: everything their
@@ -962,9 +968,10 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 * Deletes every picture the holder has, for a host whose workspace or person took theirs away:
 	 * their other files stay. A holder with none is left as it is, so it is safe to call again. A
 	 * holder of neither kind is the host's bug, thrown as a `TypeError`. It makes no store and
-	 * registers no one, and needs no Images binding. No call of it is needed when a holder goes: a
-	 * person's removal takes their pictures with the rest of their files, and the workspace's erasure
-	 * takes its own and those of everyone whose store it erases.
+	 * registers no one, and needs no Images binding. No call of it is needed when a person goes, as
+	 * their removal (`removePerson`) takes their pictures with the rest of their files, whether or not
+	 * the workspace's registry holds them. The workspace's erasure (`erase`) takes its own and those of
+	 * the people its registry holds, and no one else's.
 	 */
 	removePicture(space: string, holder: PictureHolder): Promise<void>;
 }

@@ -869,8 +869,9 @@ export const edgeBuild = Effect.fn("Inbox.edgeBuild")(function* (space: string, 
 
 /**
  * Deletes everything a workspace holds, every person's store and its own, each with its files,
- * before the workspace's store and its registry of people go. Running it again finishes what a
- * failed run left, wherever it stopped, as the registry stays until the last.
+ * before the workspace's store and its registry of people go. A picture kept for someone the
+ * registry doesn't hold, who has no store, isn't reached: their removal takes it. Running it again
+ * finishes what a failed run left, wherever it stopped, as the registry stays until the last.
  */
 export const erase = Effect.fn("Inbox.erase")(function* (space: string) {
 	const spaces = yield* Spaces;

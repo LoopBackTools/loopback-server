@@ -1549,7 +1549,7 @@ The three packages share one version.
   files of the store that holds it: `spaces/<ref>/pictures/<id>.webp` (`pictureKey`, `picturesOf`),
   the holder being `{ kind: "workspace" }` or `{ kind: "person", person }` (`PictureHolder`), so no
   person's id, `"workspace"` included, names the workspace's picture, and the id 22 base64url
-  characters the platform picks (`isPictureId`). `CoreRpc` gains two host calls, both repeatable:
+  characters the host picks (`isPictureId`). `CoreRpc` gains two host calls, both repeatable:
   `readPicture(space, holder, id)` streams one as WebP, and answers 404 for an id not shaped like
   one, one the holder hasn't, and another holder's, so a picture's address is its key; and
   `removePicture(space, holder)` deletes the holder's pictures and nothing else. Neither makes a store
@@ -1578,7 +1578,8 @@ The three packages share one version.
   thrown as a `TypeError`.
 - `removePerson` erases the files kept under a person's ref whether or not the workspace's registry
   holds them, so a picture kept for someone who never opened Loopback goes with them. Still no store
-  is made for them.
+  is made for them. `erase` takes the workspace's own picture and those of the people its registry
+  holds, and no one else's: a picture kept for someone it doesn't hold goes with their removal.
 
 ### MCP Tasks
 

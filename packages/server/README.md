@@ -39,7 +39,8 @@ and gives that Worker no route.
 one 256 px WebP each, and uses `IMAGES` to make it from what it is handed. It needs no plan
 change: Images Free covers 5,000 unique transformations a month, and past that new transforms
 answer error 9422 until the month turns, with nothing charged, which the core refuses as 503
-`picture.limit`. One workspace stays far inside that. Without the binding, a picture upload answers
+`picture.limit`. One workspace stays far inside that. Every core bound to one account shares its
+allowance, so one workspace's uploads can spend it for all of them. Without the binding, a picture upload answers
 501 `picture.unavailable`, and reads and removals of the pictures it keeps carry on. See the
 architecture's "Pictures".
 

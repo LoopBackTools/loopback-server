@@ -90,7 +90,9 @@ people's asks can share one: outside its store an ask is named by its owner and 
   then lists the registry, erases each person's store and their files, then the workspace's files,
   and the workspace's store last, which takes the mark and the registry with it. Every step is safe
   to run again, and the mark and the registry stay until the end, so a run that stops anywhere is
-  finished by the next.
+  finished by the next. Files kept for someone the registry doesn't hold, such as a picture a host
+  stored before they ever opened Loopback, aren't reached: their removal takes them ("Removing a
+  person").
 - **Removing a person.** A host whose member leaves, or is removed, calls
   `removePerson(space, person)` once their credentials no longer let them in, and everything their
   agents raised in the workspace goes, shared asks among them. The workspace's store first marks
@@ -374,11 +376,11 @@ under the space that holds it:
 - a workspace's, at `spaces/<workspace ref>/pictures/<id>.webp`;
 - a person's, at `spaces/<person ref>/pictures/<id>.webp`, in each workspace they are in.
 
-A ref is the space's own Durable Object id (`refOf`). The id is the platform's, 128 random bits in
-base64url, so a person's copies in their workspaces share one.
+A ref is the space's own Durable Object id (`refOf`). The host picks the id, 128 random bits in
+base64url, and gives a person's copies in each of their workspaces the same one.
 
 The host calls four things on the core, each by the holder, which is
-`{ kind: "workspace" }` or `{ kind: "person", id }` (`PictureHolder`), so no person's id can be
+`{ kind: "workspace" }` or `{ kind: "person", person }` (`PictureHolder`), so no person's id can be
 taken for the workspace:
 
 - `setPicture(space, holder, id, body, length)` reads the body, checks it and stores the result
@@ -393,30 +395,34 @@ then keeps it, so a record that fails, or an answer lost on its way back, leaves
 host names where it was, beside a stray that the next keep takes away. A keep deletes only what was
 stored before its own picture under `pictures/`, never a later one that raced it, so of two keeps
 that race the later picture stays, and an id the holder has no picture at deletes nothing.
-`keepPicture` is in `REPEATABLE_CALLS`: a run that failed partway is finished by the next. The
-check is the core's own: at most 10 MB, as many bytes as `length` says,
-a JPEG, PNG, WebP, GIF, HEIC or AVIF by what `IMAGES` reads from its bytes (never SVG, which it
-doesn't resize and which can carry script), and at most 12,000 px a side and 100 MP. Then `IMAGES`
-makes it a 256 px WebP, cropped to the face for a person and to what stands out for a workspace.
-Whatever of the image's metadata `IMAGES` kept, the core walks that WebP's RIFF container and drops
-its `EXIF` and `XMP ` chunks, which can say where a photo was taken, clearing the flags for them in
-`VP8X` and fixing the RIFF size (`withoutMetadata`), and that is all that is kept: a WebP it can't
-walk whole is refused, not stored. The refusals are 413 `picture.too_large`, 415 `picture.type`, 422
-`picture.unreadable`, 422 `picture.dimensions`, 501 `picture.unavailable` when the core declares no
-`IMAGES`, and 503 `picture.limit` when the account's month of transforms is spent (Images' error
-9422). The previous picture stays through every one. `setPicture` is not in `REPEATABLE_CALLS`: its
-body is spent by the first run.
+`keepPicture` is in `REPEATABLE_CALLS`: a run that failed partway is finished by the next. The check
+is the core's own: at most 10 MB, as many bytes as `length` says, a JPEG, PNG, WebP, GIF, HEIC or
+AVIF by what `IMAGES` reads from its bytes (never SVG, which it doesn't resize and which can carry
+script), and at most 12,000 px a side and 100 MP. Then `IMAGES` makes it a 256 px WebP, cropped to
+the face for a person and to what stands out for a workspace. Whatever of the image's metadata
+`IMAGES` kept, the core walks that WebP's RIFF container and drops its `EXIF` and `XMP ` chunks,
+which can say where a photo was taken, clearing the flags for them in `VP8X` and fixing the RIFF
+size (`withoutMetadata`), and that is all that is kept: a WebP it can't walk whole is refused, not
+stored. The refusals are 413 `picture.too_large`, 415 `picture.type`, 422 `picture.unreadable`, 422
+`picture.dimensions`, 501 `picture.unavailable` when the core declares no `IMAGES`, and 503
+`picture.limit` when the account's month of transforms is spent (Images' error 9422). The previous
+picture stays through every one. `setPicture` is not in `REPEATABLE_CALLS`: its body is spent by the
+first run.
 
 Each copy is transformed by the core that stores it, from the bytes it was handed, rather than
 copied from one workspace's bucket to another's. A copy is then the same work as an upload, with
-the same checks, and a core never trusts that another's bytes are a picture it made. `IMAGES` is
-stateless, so every core can share it.
+the same checks, and a core never trusts that another's bytes are a picture it made. `IMAGES` holds
+no state, so every core can be bound to one account's Images, but they then share that account's
+transforms for the month: one workspace's uploads can spend them, and every core answers 503
+`picture.limit` until the month turns.
 
 No new erase covers pictures, as they are files under the space that holds them, and the erases
-that exist take them. Removing a person erases their files, whether or not they have a store, and
-so their picture, which a host may have kept for someone who never opened Loopback ("Removing a
-person"). Erasing a workspace erases its own files and each person's. Reads and removals need no
-`IMAGES`.
+that exist take them. Removing a person erases their files, whether or not the registry holds them,
+and so their picture, which a host may have kept for someone who never opened Loopback ("Removing a
+person"). Erasing a workspace erases its own files, its picture among them, and those of each
+person its registry holds ("The registry"). A picture kept for someone the registry doesn't hold
+isn't reached by it, so a host that keeps such pictures removes each such person before it erases
+the workspace, or deletes the bucket. Keeps, reads and removals need no `IMAGES`.
 
 ## The ports
 
