@@ -294,40 +294,47 @@ feed as `/api/v1/events?feed=`. A ticket without a feed is refused by the contra
 ## An ask's audience
 
 The asker shares an ask by setting its audience (`PUT /asks/{id}/audience?owner=`,
-`Asks_setAudience`): the whole workspace, some of its groups, some of its people by id, or no one, and whether those it
-reaches may give a final answer (`canDecide`) as well as ask back. Only the person does, with their
-own credential, and only on their own ask, which they name by its owner, themselves, and id: any
-other owner is no ask, and reaches no store. The core checks the groups with the workspace's store
-(`unknownGroups`, 422 `audience.unknown_group`) and refuses more than a hundred groups or a hundred people (422 `audience.too_many_groups`, `audience.too_many_people`); the edge checks that each person is one the deployment lists. Then it sets it in the asker's store (`setAudience`,
-`space/audience.ts`), which keeps each group and each person once, in order, leaves the owner out of the people (an owner is never their own sharee), leaves the `people` key off an audience of no one person (it is optional in the contract, so an edge from before people still reads it), and tells the asker's own inboxes. Who
-may do what with it is `permissionsOf`, in the contract, and the asker's store is the truth: every
-read of it there, by anyone, is held to it, and every ask it serves is stamped with what its reader
-may do with it (`Ask.permissions`, `toAsk`), which a front end offers its moves by. Every ask names
-who raised it and its audience, `UNSHARED` as it opens; a row that names neither can't be read, and
-is left out and logged as any row that doesn't decode is. An ask a hook opened, a permission prompt or a plan's
-review, may be shared only for others to see: `canDecide` on one is refused with 422
-`audience.hook_undecidable`, and `permissionsOf` gives anyone but its owner neither `askBack` nor
-`decide` on it, by `Shareable.hook`, which the store's record says, as only the person allows what
-their own Claude Code runs, or approves how it works next, and no one else's words reach it. No
-one, its owner included, may ask back on an update no agent follows, one telling of a call auto mode
-blocked: `permissionsOf` gives no one `askBack` on it, by `Shareable.unheard`, which the store's
-record says (`unheard`: an update that keeps a tool call in `hook_request`), and the store refuses a
-question back on it with 422 `reply.invalid` before it asks who may (`checkHeard`). A relayed ask's
-head carries `hook` and `unheard`, so the workspace's store stamps a sharee's frames as the owner's
-store stamps their reads; a head without `unheard`, from a person's store on older code during a
-deploy, is taken as one an agent hears. Whatever reaches an agent of someone else's reply names them
-(`replies.ts`).
+`Asks_setAudience`): the whole workspace, some of its groups, some of its people by id, or no one,
+and whether those it reaches may give a final answer (`canDecide`) as well as ask back. Only the
+person does, with their own credential, and only on their own ask, which they name by its owner,
+themselves, and id: any other owner is no ask, and reaches no store. The edge first checks that
+everyone it names but the caller is one the deployment's `people` port lists (422
+`audience.unknown_person`, "The ports"), as only the deployment knows who is a member. The core
+refuses more than a hundred groups or a hundred people (422 `audience.too_many_groups`,
+`audience.too_many_people`), checks the groups with the workspace's store (`unknownGroups`, 422
+`audience.unknown_group`), and refuses someone whose removal from the workspace has begun
+(`sharingWith`, 422 `audience.unknown_person`, "Stamps"). Then it sets it in the asker's store
+(`setAudience`, `space/audience.ts`), which keeps each group and each person once, in order, leaves
+the owner out of the people (an owner is never their own sharee), leaves the `people` key off an
+audience of no one person (it is optional in the contract, so an edge from before people still reads
+it), and tells the asker's own inboxes. Who may do what with it is `permissionsOf`, in the contract,
+and the asker's store is the truth: every read of it there, by anyone, is held to it, and every ask
+it serves is stamped with what its reader may do with it (`Ask.permissions`, `toAsk`), which a front
+end offers its moves by. Every ask names who raised it and its audience, `UNSHARED` as it opens; a
+row that names neither can't be read, and is left out and logged as any row that doesn't decode is.
+An ask a hook opened, a permission prompt or a plan's review, may be shared only for others to see:
+`canDecide` on one is refused with 422 `audience.hook_undecidable`, and `permissionsOf` gives anyone
+but its owner neither `askBack` nor `decide` on it, by `Shareable.hook`, which the store's record
+says, as only the person allows what their own Claude Code runs, or approves how it works next, and
+no one else's words reach it. No one, its owner included, may ask back on an update no agent
+follows, one telling of a call auto mode blocked: `permissionsOf` gives no one `askBack` on it, by
+`Shareable.unheard`, which the store's record says (`unheard`: an update that keeps a tool call in
+`hook_request`), and the store refuses a question back on it with 422 `reply.invalid` before it asks
+who may (`checkHeard`). A relayed ask's head carries `hook` and `unheard`, so the workspace's store
+stamps a sharee's frames as the owner's store stamps their reads; a head without `unheard`, from a
+person's store on older code during a deploy, is taken as one an agent hears. Whatever reaches an
+agent of someone else's reply names them (`replies.ts`).
 
 - **Pointers.** The workspace's store lists a shared ask from `shared`: one pointer for each
-  principal it reaches (`w`, `g:<group>`, `u:<person>` for a person it names; never `u:<owner>`, whose own feed has it), keyed
-  `(principal, state, at, ask_id, owner)`: `state` 0 at when it opened while open, 1 at when it
-  closed once closed, and the owner beside the id, as ids are unique only within a store. Setting a
-  pointer moves the open one to where the ask closed, or keeps one where there was none
-  (`SharedStore.set`); `can_decide` is written only when it changed. A page scans the reader's principals (`readerPrincipals`: `u:<me>`, `w` and each of their groups), so `u:<me>` holds only what others shared with them by name. Removing a group drops its
-  pointers in one statement before the group goes, and an ask that still names it gets none back:
-  `applyShares` sets no pointer for a group the workspace doesn't have. Removing a person takes
-  them out of every audience that names them, sets no `u:<person>` pointer while it is under way,
-  and drops theirs in one statement as it ends ("Removing a person"); no share made before it
+  principal it reaches (`w`, `g:<group>`, `u:<person>` for each person it names; never `u:<owner>`,
+  whose own feed has it), keyed `(principal, state, at, ask_id, owner)`: `state` 0 at when it opened
+  while open, 1 at when it closed once closed, and the owner beside the id, as ids are unique only
+  within a store. Setting a pointer moves the open one to where the ask closed, or keeps one where
+  there was none (`SharedStore.set`); `can_decide` is written only when it changed. Removing a group
+  drops its pointers in one statement before the group goes, and an ask that still names it gets
+  none back: `applyShares` sets no pointer for a group the workspace doesn't have. Removing a person
+  takes them out of every audience that names them, sets no `u:<person>` pointer while it is under
+  way, and drops theirs in one statement as it ends ("Removing a person"); no share made before it
   points at them again ("Stamps").
 - **The relay.** A person's store writes a `relay` row in the transaction of each change to a shared
   ask, or one that stopped reaching someone: setting its audience, a reply, the agent's move
@@ -389,10 +396,11 @@ deploy, is taken as one an agent hears. Whatever reaches an agent of someone els
   no pointer and is let go; and a reader from a workspace's store on older code, which has counted
   no one leaving, is at 0.
 - **The page.** The workspace's page for a reader (`sharedPage`, served as its `page` and its
-  sockets' first frame) is one scan of `shared` per principal the reader holds beyond themselves:
-  the workspace, and each group the store finds them in on every call. Each scan leaves out the
-  reader's own asks and, on the closed list, those they archived, and examines at most four pages'
-  rows (`SCAN_PAGES`), as a person's store's page does, so a page's cost is about a page per
+  sockets' first frame) is one scan of `shared` per principal the reader holds (`readerPrincipals`):
+  their own, `u:<me>`, which holds only what others shared with them by name, as no ask points at
+  its owner, the workspace, and each group the store finds them in on every call. Each scan leaves
+  out the reader's own asks and, on the closed list, those they archived, and examines at most four
+  pages' rows (`SCAN_PAGES`), as a person's store's page does, so a page's cost is about a page per
   principal, never what was archived. `mergeNewest` merges them by position, each ask once by
   `askKey`. Then each owner's asks it names are read from that owner's store as the reader
   (`findMany`), all owners at once: a stale pointer, which the owner no longer shows them, is left
@@ -499,15 +507,19 @@ every time.
   of its call. A meter that wraps the `wait` lets its `progress` throw reach the core, which is how
   the core hears its caller has gone (see below).
 - `budgets`: what a waiting agent costs. `budgetsFor("free" | "paid", overrides)` builds them.
-- `people`: who a workspace's groups can hold, which the group picker lists (`GET /api/v1/people`).
-  `list(access)` answers each person in the workspace the caller's verified `access` opens, once,
-  as the gate names them (`Actor`), so one edge serving many workspaces answers each caller with
-  their own workspace's people. A lookup that is briefly unavailable dies with `RetryLater`, as a
-  `cores` adapter's does. The edge serves it without reaching a core. `tokensPeople(setting)` lists
-  each person `LOOPBACK_TOKENS` names, in its order, `{ id, name: id }`, their inbox's and agents'
-  tokens being one person, to every caller alike, as its deployment has one space; a setting it
-  can't trust answers `NotConfigured`, as the gate does. `NO_PEOPLE` lists no one, for a gate that
-  names no one up front.
+- `people`: who a workspace's groups can hold and its asks can be shared with, which an inbox's
+  group picker and Share menu list (`GET /api/v1/people`), and which `Asks_setAudience` holds the
+  people a share names to ("An ask's audience"). `list(access)` answers each person in the workspace
+  the caller's verified `access` opens, once, as the gate names them, with their email where the
+  deployment gives one (`Person`, an `Actor` with an optional `email`), so one edge serving many
+  workspaces answers each caller with their own workspace's people. A lookup that is briefly
+  unavailable dies with `RetryLater`, as a `cores` adapter's does. The edge serves it without
+  reaching a core, and asks it for a share only when the share names someone other than the caller.
+  `tokensPeople(setting)` lists each person `LOOPBACK_TOKENS` names, in its order,
+  `{ id, name: id }` with no email, their inbox's and agents' tokens being one person, to every
+  caller alike, as its deployment has one space; a setting it can't trust answers `NotConfigured`,
+  as the gate does. `NO_PEOPLE` lists no one, for a gate that names no one up front, so a share
+  there names no one but its owner, whom the core leaves out.
 - `inbox`: `url(link)` says where a person finds a space or one of its asks, and `home(origin)`
   where their inbox opens, which `/llms.txt` tells agents. `APP_INBOX` is the inbox
   `@loopbacktools/app` serves, on the edge's own origin. `inboxAt(origin)` is the same paths on
@@ -673,16 +685,17 @@ nothing written: the whole product, without a record of its asks. The core holds
 Pipelines binding, and knows nothing of what the changes are for (counting, the permanent record).
 The workspace's store holds no asks, so it takes no port.
 
-**What it carries.** Each change is an `AskChange` (contract revision 4): its own `id`, unique,
-its `seq`, `at`, the `workspace`, the `person` whose store holds the ask, the `askId`, and the
-`actor` who made it. `seq` is where it falls in the order its store made changes in, from 1, never
-used twice: the order within one store, and so within one ask, the changes one move makes, which
-share an `at`, among them. Erasing the store starts it again from 1. The actor of a reply or a
-share is the person who made it (`by`); of an agent's or a hook's open, move or close, whose agent
-raised the ask, which is its owner. An `opened` or `revised` ask
-carries its thread empty, as every turn travels as a change of its own (RV-24), so a change is at
-most about twice an ask's 256 KiB: an `answered` entry holds the version it replaced. A person's
-reply is held to 256 KiB as an ask is, its words, notes and answers together as JSON
+**What it carries.** Each change is an `AskChange` (contract revision 4): its own `id`, unique, its
+`seq`, `at`, the `workspace`, the `person` whose store holds the ask, the `askId`, and the `actor`
+who made it. `seq` is where it falls in the order its store made changes in, from 1, never used
+twice: the order within one store, and so within one ask, the changes one move makes, which share an
+`at`, among them. Erasing the store starts it again from 1. The actor of a reply or a share is the
+person who made it (`by`); of an agent's or a hook's open, move or close, whose agent raised the
+ask, which is its owner; and of an unshare the core makes because someone the ask names left the
+workspace, its owner too, as their agent was named when it raised the ask (`raisedBy`). An `opened`
+or `revised` ask carries its thread empty, as every turn travels as a change of its own (RV-24), so
+a change is at most about twice an ask's 256 KiB: an `answered` entry holds the version it replaced.
+A person's reply is held to 256 KiB as an ask is, its words, notes and answers together as JSON
 (`checkReplySize`): one past it is refused with 422 `reply.too_large`, writing nothing, so a reply's
 change is about an ask's size at most. Each move records, in its own transaction, in this order:
 
@@ -699,14 +712,15 @@ change is about an ask's size at most. Each move records, in its own transaction
 | Claude Code's own prompt answered a hook's ask first (`terminal_answered`)                                   | `closed`, with its reason and origin `terminal`                                   |
 | The asker shares it, or unshares it (`setAudience`)                                                          | `shared` with the principals added, `unshared` with those dropped, either or both |
 | The asker changes only `canDecide` (`setAudience`)                                                           | `shared`, with no principals                                                      |
+| Someone the ask names leaves the workspace (`removeSharee`), or its relay lets them go (`letGo`)             | `unshared` of their `u:<person>` alone, by the owner                              |
 | A rejoin, a retried move or close, a plan's round on a review that moved since its call read it              | none: it writes nothing                                                           |
 | Snooze, wake, archive, unarchive; a follow or a wait; a reply handed over or taken back; a cancel; an upload | none                                                                              |
 | A turn's end voids a reply no call took on a permission prompt closed already (`terminal_answered`)          | none: nothing anyone sees changed                                                 |
 
 Only `opened` is counted: every new ask an agent or a hook opens is `opened`, and nothing else is.
 Each `shared` and `unshared` carries the ask's whole audience as it now stands (the workspace, the
-groups and `canDecide`), which is the truth from then on; its `principals` are only what moved. An
-audience set as it was records nothing.
+groups, the people and `canDecide`), which is the truth from then on; its `principals` are only what
+moved. An audience set as it was records nothing.
 
 **The outbox.** A person's store writes each change to its `outbox` table (`0020_outbox`, one row
 each, by `seq`) in the transaction of the change it describes (`recordChanges`,

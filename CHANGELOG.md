@@ -543,10 +543,6 @@ The three packages share one version.
   with their own workspace's people. `tokensPeople(setting)` lists each person `LOOPBACK_TOKENS`
   names, once, as `{ id, name: id }`, and `NO_PEOPLE` no one. Every deployment's `createEdge` now
   passes `people`.
-- Share a thread with people in the workspace, not only groups. `Asks_setAudience` at the edge
-  refuses a person the deployment's `people` port doesn't list for the caller's workspace with 422
-  `audience.unknown_person`, "This workspace has no person {ids}.", before a core is reached, and
-  asks the port only when someone is named.
 - The core's RPC gains `Groups_list`, `Groups_create`, `Groups_rename`, `Groups_remove` and
   `Groups_setMembers`. The workspace's store serves `listGroups`, `createGroup`, `renameGroup`,
   `removeGroup`, `setMembers` and `unknownGroups`; a retry runs a list, a rename and a members set
@@ -671,6 +667,77 @@ The three packages share one version.
   `applyShares`, `readTheirs`, `replyTheirs`, `fileTheirs` and `markShared`. `SCAN_PAGES` is the
   domain's (`domain/pages.ts`), and `StoreName` lives in `space/names.ts`, which imports nothing.
 
+### Sharing with people
+
+- Revision 4's `Audience` gains `people`, the ids of the people an ask is shared with by name, each
+  a `PersonId`, 1 to 256 characters, each once, at most a hundred (`LIMITS.audiencePeople`,
+  generated from the document as `audienceGroups` is), and never its owner. It is optional, and the
+  core leaves it out of an audience that names no one person, so such an audience reads as it did
+  before people. `ProblemCode` gains `audience.too_many_people` and `audience.unknown_person`, each
+  answered with 422. `PeopleList` lists `Person`, an `Actor` with an optional `email`, so two people
+  of one name can be told apart where a deployment gives one; an `Actor` named anywhere else, as who
+  wrote a turn, carries none. `AudienceChange.principals` names a person as `u:<id>`, beside `w` and
+  `g:<id>`.
+- An edge from before people refuses a share naming anyone, as its `Audience` has no `people`, so no
+  ask names a person until the edge in front of the core is this release's:
+  `test/edge/live-edge.test.ts` holds the pinned live edge to refusing one. An edge rolled back
+  after a share with someone by name answers 500 to every read holding that ask, so a release with
+  people rolls forward.
+- `PUT /asks/{id}/audience` shares an ask with some of the workspace's people, beside the workspace
+  and its groups, under the one `canDecide`. The owner's store keeps each person once, in order of
+  their ids, and leaves the owner out, as an owner is never their own sharee. The route refuses more
+  than a hundred people, or an id empty or longer than 256 characters, with 400 `request.invalid`,
+  and a core called directly refuses more than a hundred with 422 `audience.too_many_people`. The
+  core refuses someone whose removal from the workspace has begun with 422
+  `audience.unknown_person`, "This workspace has no person {ids}.", naming them; whether anyone else
+  is a member is the edge's to check (below). Letting a person decide needs a recent sign-in, as
+  letting a group does: `decidersOf` counts `u:<id>` for each person when the audience says
+  `canDecide`. An ask a hook opened is still shared only for others to see.
+- The people an ask names find it as a group's members do. `principalsOf` adds `u:<id>` for each, so
+  the relay sets a `u:<person>` pointer for them in the workspace's store, and `permissionsOf` lets
+  them see it and ask back, and give a final answer when it says `canDecide`, by name as by the
+  workspace or a group. The workspace's page scans `u:<me>`, which holds only what others shared
+  with them by name, beside `w` and the reader's groups (`readerPrincipals`), and their workspace
+  sockets, indexed by `u:<id>` already, hear its changes.
+- The edge holds a share to the workspace's people: `Asks_setAudience` reads the deployment's
+  `people` port for the caller's access and refuses anyone it doesn't list with 422
+  `audience.unknown_person`, "This workspace has no person {ids}.", naming each once, before a core
+  is reached. It asks the port only when someone other than the caller is named: the caller naming
+  themselves shares nothing, as the core leaves them out, so it is never refused, even by a
+  deployment that lists no one (`NO_PEOPLE`), which refuses everyone else. A lookup that is briefly
+  unavailable is answered as `GET /people` answers it. The port's `list(access)` answers `Person`,
+  with an `email` where the deployment gives one, which an inbox shows; `tokensPeople` gives none,
+  and `NO_PEOPLE` lists no one.
+- Someone who leaves the workspace is taken out of every ask shared with them by name.
+  `beginRemoval`, in its one transaction, reads every ask their `u:<person>` pointers name, leaving
+  out an owner whose own removal has begun, and the core has each owner's store take them out of
+  those asks' audiences (`removeSharee`), sixteen owners at once (`UNSHARING`), called as the owner
+  and never making a store learn whose it is. It is the owner's change: an `unshared` of
+  `u:<person>` alone, whose actor is the owner, named as their agent was when it raised the ask,
+  relayed and heard on the owner's inboxes as any share undone is, needing no recent sign-in and
+  made while the owner's asks are paused too. An owner's store that doesn't answer fails the removal
+  before the person's store is erased, once every other owner's has been tried, and the pointers to
+  the person stay, showing them nothing, for the next run to read again. `endRemoval` drops every
+  `u:<person>` pointer, those of an unshare the relay hasn't carried yet among them. So someone
+  invited back starts with nothing shared with them.
+- A share by name outlives no departure. The workspace's store counts each person's departures
+  (migration `0028_departures`: `departures`, and `asks.audience_epochs` in each person's store):
+  `beginRemoval` adds one, unless no share has named them since they last left, so a removal run
+  again counts nothing more. Before it sets an audience naming people, the core reads in one
+  transaction of the workspace's store (`sharingWith`) who of them is being removed, refused as
+  above, and every other one's count, which the owner's store stamps each person named anew with;
+  one named already keeps the stamp it had. The relay's head carries the stamps (`epochs`), and
+  `applyShares` sets `u:<person>` only for someone whose stamp is their count now, answering the
+  rest with the asks naming them so, and the owner's relay lets each go before it forgets the batch
+  (`letGo`), taking them out as a removal does, but only from an ask that still stamps them as the
+  batch carried it, so a share its owner made anew meanwhile stands. Every path from the workspace's
+  store to an owner's for a sharee hands on their count, and the owner's store counts them among an
+  audience's people only at their stamp (`audienceFor`), so no read, reply, file or page shows
+  anyone a share made before they last left, whoever has joined by their id since. A stamp or a
+  count that isn't there is 0. No answer, frame or recorded change carries a stamp.
+- The client's `people` answers each `Person`, and its `setAudience` takes an audience naming
+  people, as the contract's types do.
+
 ### Uploads and sockets
 
 - A file put for an upload whose store then answers that it won't record it, as one erased while
@@ -768,10 +835,10 @@ The three packages share one version.
   close by the agent or the hooks job is `closed` with its reason; a share names the principals it
   added and dropped. An `opened` or `revised` ask carries its thread empty. Marks, follows, waits,
   deliveries, cancels, uploads, rejoins and retries are no change.
-- Each `shared` and `unshared` carries the ask's whole audience as it now stands, workspace, groups
-  and `canDecide`, which is the truth from then on, and names only the principals that moved. A
-  change to `canDecide` alone is `shared` with no principals, so the record learns who may decide;
-  an audience set as it was records nothing.
+- Each `shared` and `unshared` carries the ask's whole audience as it now stands, workspace, groups,
+  people and `canDecide`, which is the truth from then on, and names only the principals that
+  moved. A change to `canDecide` alone is `shared` with no principals, so the record learns who may
+  decide; an audience set as it was records nothing.
 - A person's store writes each change to its outbox (migration `0020_outbox`, one row a change) in
   the change's own transaction, so a move refused, or one that writes nothing, records nothing.
   Its alarm's outbox job hands the outbox to the port in `seq` order, in batches of at most a

@@ -315,7 +315,10 @@ export interface People {
 	readonly list: (access: Access) => Effect.Effect<ReadonlyArray<Person>>;
 }
 
-/** No one: for a deployment whose gate names no one up front, whose groups can hold no one yet. */
+/**
+ * No one: for a deployment whose gate names no one up front, whose groups can hold no one yet and
+ * whose threads can be shared with no one person.
+ */
 export const NO_PEOPLE: People = { list: () => Effect.succeed([]) };
 
 /** What every deployment's environment carries. */
@@ -326,7 +329,8 @@ export interface EdgeEnv {
 /**
  * Everything that differs between deployments of the edge, each read from the environment of a
  * request: who may call, where each workspace's core is, what a plan allows, where the inbox is,
- * who a group can hold, and optionally a last check on a caller and a meter on the calls made.
+ * who a group can hold and a thread can be shared with, and optionally a last check on a caller and
+ * a meter on the calls made.
  */
 export interface EdgePorts<E extends EdgeEnv> {
 	readonly gate: (env: E) => Gate;

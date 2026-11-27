@@ -1,3 +1,4 @@
+import type { Ask, Person } from "@loopbacktools/contract";
 import { env } from "cloudflare:workers";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
@@ -21,6 +22,9 @@ const share = (
 		...json({ workspace: false, groups: [], canDecide: false, ...audience }, "PUT"),
 		edge,
 	});
+
+/** Someone the people port lists, by id alone. */
+const asPerson = (id: string): Person => ({ id });
 
 /** The people port, with each lookup counted in `lookups`. */
 const counting = (lookups: Array<string>): People => {
@@ -113,6 +117,45 @@ describe("sharing a thread with people", () => {
 			code: "audience.unknown_person",
 			message: "This workspace has no person priya, ada.",
 		});
+	});
+
+	it("lets the owner name themselves where the workspace lists no one, as the core leaves them out", async () => {
+		const askId = await question("Who may see this, but me?");
+		const edge = deploy({ people: () => NO_PEOPLE });
+
+		const shared = await share(askId, { people: ["owner"] }, edge);
+		expect(shared.status).toBe(200);
+		expect((await shared.json<Ask>()).audience).not.toHaveProperty("people");
+	});
+
+	it("refuses an id no person can have before asking who the workspace has", async () => {
+		const askId = await question("Who may see this, by no name?");
+		const lookups: Array<string> = [];
+		const edge = deploy({ people: () => counting(lookups) });
+
+		const refused = await Promise.all(
+			["", "p".repeat(257)].map(async (id) => {
+				const answer = await share(askId, { people: [id] }, edge);
+
+				return { status: answer.status, body: await answer.json() };
+			}),
+		);
+
+		expect(refused).toEqual([
+			{ status: 400, body: expect.objectContaining({ code: "request.invalid" }) },
+			{ status: 400, body: expect.objectContaining({ code: "request.invalid" }) },
+		]);
+		expect(lookups).toEqual([]);
+	});
+
+	it("shares with exactly a hundred people", async () => {
+		const askId = await question("Who may see this, a hundred of them?");
+		const hundred = Array.from({ length: 100 }, (_, index) => `p${String(index).padStart(3, "0")}`);
+		const edge = deploy({ people: () => ({ list: () => Effect.succeed(hundred.map(asPerson)) }) });
+
+		const shared = await share(askId, { people: hundred }, edge);
+		expect(shared.status).toBe(200);
+		expect((await shared.json<Ask>()).audience.people).toEqual(hundred);
 	});
 
 	it("doesn't ask who the workspace has when no one is named", async () => {

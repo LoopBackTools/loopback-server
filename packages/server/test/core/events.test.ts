@@ -36,6 +36,9 @@ const ADA: Actor = { id: "ada" };
 /** Ada herself, replying from her inbox, named as her deployment's gate names her. */
 const ADA_IN_PERSON: Actor = { id: "ada", name: "Ada" };
 
+/** Ada's agent, with a credential the gate names her by, as it named her when it raised the ask. */
+const ADA_NAMED: Actor = { id: "ada", name: "Ada Lovelace" };
+
 /**
  * Holds the clock of the stores of `space` a day ahead, so the outbox a change makes due now is set a
  * day out in real time, and is handed over only when a test runs the store's alarm.
@@ -420,10 +423,11 @@ describe("the ask-events port", () => {
 		expect(made[2]).not.toHaveProperty("reason");
 	});
 
-	it("records a person's leaving as an unshare by the owner, of the person alone, however recent her sign-in", async () => {
+	it("records a person's leaving as an unshare by the owner, named as her agent raised it, of the person alone, however recent her sign-in", async () => {
 		const recorded = await recording();
 		const { store } = recorded;
-		const asked = await run(store.open(question("Ship it?")));
+		// Her agent's credential names her, as the gate does, so her own changes to it carry her name.
+		const asked = await run(store.open({ ...question("Ship it?"), actor: ADA_NAMED }));
 
 		const shared: Audience = {
 			workspace: false,
@@ -443,7 +447,7 @@ describe("the ask-events port", () => {
 				askId: asked.id,
 				principals: ["u:bo"],
 				audience: { workspace: false, groups: ["g1"], canDecide: true, people: ["cy"] },
-				actor: ADA,
+				actor: ADA_NAMED,
 			}),
 		]);
 	});

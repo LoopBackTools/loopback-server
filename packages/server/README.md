@@ -59,7 +59,8 @@ export default createEdge({
 	cores: (env) => ({ of: () => rpcOf(env.CORE) }),
 	budgets: () => budgetsFor("free"),
 	inbox: () => APP_INBOX,
-	// Who a workspace's groups can hold: here, everyone `LOOPBACK_TOKENS` names.
+	// Who a workspace's groups can hold and its threads be shared with: here, everyone
+	// `LOOPBACK_TOKENS` names.
 	people: (env) => tokensPeople(env.LOOPBACK_TOKENS),
 });
 ```

@@ -47,11 +47,16 @@ const asPerson = async <R>(call: EdgeCall, refused: string, serve: (core: CoreRp
 		: { status: 403 as const, body: problem("reply.not_a_person", refused) };
 
 /**
- * Which of `named` the workspace the call's access opens doesn't list, each once, in the order they were named.
- * It asks the deployment's `people` port only when someone is named.
+ * Which of `named` the workspace the call's access opens doesn't list, each once, in the order they
+ * were named. The caller is never one: the core leaves an ask's owner out of its people, as an owner
+ * is never their own sharee, so naming themselves shares nothing, even where the deployment lists no
+ * one (`NO_PEOPLE`). It asks the deployment's `people` port only when someone else is named.
  */
 const unlisted = async (call: EdgeCall, named: ReadonlyArray<string>) => {
-	if (named.length === 0) {
+	const caller = accessOf(call).actor.id;
+	const others = named.filter((id) => id !== caller);
+
+	if (others.length === 0) {
 		return [];
 	}
 
@@ -64,7 +69,7 @@ const unlisted = async (call: EdgeCall, named: ReadonlyArray<string>) => {
 
 	const ids = new Set(listed.map((person) => person.id));
 
-	return [...new Set(named)].filter((id) => !ids.has(id));
+	return [...new Set(others)].filter((id) => !ids.has(id));
 };
 
 /**

@@ -902,7 +902,7 @@ model Audience {
 	 * The ids of the people it is shared with, each once, at most a hundred. The owner is never one.
 	 * Left out, it is shared with no one person.
 	 */
-	@maxItems(100) people?: string[];
+	@maxItems(100) people?: PersonId[];
 
 	/** Whether the people it is shared with may give a final answer, not only ask back. */
 	canDecide: boolean;
@@ -1427,8 +1427,9 @@ model ChangeCommon {
 
 	/**
 	 * Who made it: the person, for a reply or a share; for an open, a move or a close by an agent or
-	 * a hook, whose agent raised the ask, which is its owner; and its owner too for an unshare the
-	 * core made as someone it was shared with by name left the workspace.
+	 * a hook, whose agent raised the ask, which is its owner; and its owner too, named as their agent
+	 * raised it, for an unshare the core made because someone it was shared with by name left the
+	 * workspace.
 	 */
 	actor: Actor;
 }
@@ -1498,8 +1499,8 @@ model AnsweredChange {
 
 /**
  * Who the ask is shared with changed: the asker set it, or the core took someone it was shared with
- * by name out of it as they left the workspace, an `unshared` of their `u:<id>` alone, made as its
- * owner. `shared` names the principals it now reaches that it didn't, and `unshared` those it no
+ * by name out of it because they left the workspace, an `unshared` of their `u:<id>` alone, made as
+ * its owner. `shared` names the principals it now reaches that it didn't, and `unshared` those it no
  * longer reaches. One change of the audience can be both, `shared` first. A change to `canDecide`
  * alone moves no principal, and is `shared` with none. `audience` is the truth from then on, and
  * `principals` only what moved.
@@ -1507,7 +1508,9 @@ model AnsweredChange {
 model AudienceChange {
 	type: "shared" | "unshared";
 
-	/** Who the ask is shared with now, whole: the workspace, the groups and `canDecide`. */
+	/**
+	 * Who the ask is shared with now, whole: the workspace, the groups, the people and `canDecide`.
+	 */
 	audience: Audience;
 
 	/**
@@ -1867,24 +1870,25 @@ interface Asks {
 	/**
 	 * Share one of the caller's own asks: who it is shared with beyond them, the whole workspace,
 	 * some of its groups or some of its people, and whether those people may give a final answer as
-	 * well as ask back.
-	 * Name the ask's `owner`, as `read` does: only the caller's own can be shared. It replaces the
-	 * audience the ask had, keeping each group and each person once, in order, and leaving the owner out of the people. The people it reaches find it in
-	 * their inbox, read from the caller's, and those it no longer reaches lose it. Refused with 404
-	 * for an ask that isn't the caller's own, another `owner` among them; with 400
-	 * `request.invalid` for more than a hundred groups or a hundred people, as `Audience` allows no
-	 * more (a core called directly refuses them with 422 `audience.too_many_groups` or
-	 * `audience.too_many_people`); with 422 `audience.unknown_group` for a group the workspace
-	 * doesn't have, or 422 `audience.unknown_person` for a person it doesn't list, which the message
-	 * names; with 422
-	 * `audience.hook_undecidable` for `canDecide` on an ask a hook opened, a permission prompt or a
-	 * plan's review, which only the person decides, though it may be shared for others to see; with
-	 * 403 `reply.not_a_person` for an agent's credential: only the person shares, so an agent can't
-	 * change who sees its ask; and, where the deployment asks for a recent sign-in for what moves
-	 * authority, with 403 `auth.reauthenticate` to a sign-in older than it allows, or unsaid, when the
-	 * audience would change who may give a final answer: the groups or people it lets decide, or whether it
-	 * lets them. One that changes only who sees it is not refused for it, nor is one that leaves it
-	 * as it was. Nothing changes.
+	 * well as ask back. Name the ask's `owner`, as `read` does: only the caller's own can be shared.
+	 * It replaces the audience the ask had, keeping each group and each person once, in order, and
+	 * leaving the owner out of the people. The people it reaches find it in their inbox, read from
+	 * the caller's, and those it no longer reaches lose it. Refused with 404 for an ask that isn't
+	 * the caller's own, another `owner` among them; with 400 `request.invalid` for more than a
+	 * hundred groups or a hundred people, or a person's id that is empty or longer than 256
+	 * characters, as `Audience` allows none of them (a core called directly refuses too many with
+	 * 422 `audience.too_many_groups` or `audience.too_many_people`); with 422
+	 * `audience.unknown_group` for a group the workspace doesn't have, or 422
+	 * `audience.unknown_person` for a person the deployment doesn't list in it, or whose removal
+	 * from it has begun, which the message names; with 422 `audience.hook_undecidable` for
+	 * `canDecide` on an ask a hook opened, a permission prompt or a plan's review, which only the
+	 * person decides, though it may be shared for others to see; with 403 `reply.not_a_person` for
+	 * an agent's credential: only the person shares, so an agent can't change who sees its ask; and,
+	 * where the deployment asks for a recent sign-in for what moves authority, with 403
+	 * `auth.reauthenticate` to a sign-in older than it allows, or unsaid, when the audience would
+	 * change who may give a final answer: the groups or people it lets decide, or whether it lets
+	 * them. One that changes only who sees it is not refused for it, nor is one that leaves it as it
+	 * was. Nothing changes.
 	 */
 	@route("/{id}/audience")
 	@put
@@ -2005,11 +2009,14 @@ interface Groups {
 	): Group | NotFound | Forbidden | Unprocessable | Unauthorized;
 }
 
-/** Who a workspace's groups can hold. */
+/** Who a workspace's groups can hold and its asks can be shared with. */
 @route("/people")
 @useAuth(BearerAuth)
 interface People {
-	/** Everyone in the workspace a group can hold, each once, as the deployment knows them. */
+	/**
+	 * Everyone in the workspace a group can hold or an ask can be shared with, each once, as the
+	 * deployment knows them, each with their email where the deployment gives one.
+	 */
 	@get list(): PeopleList | Unauthorized;
 }
 

@@ -59,7 +59,8 @@ import { AskStore } from "./store.ts";
 
 /**
  * The principals whose holders an audience lets give the ask a final answer, beside its owner, who
- * always may: the workspace, its groups and its people when it says `canDecide`, and no one when it doesn't.
+ * always may: the workspace, its groups and its people when it says `canDecide`, and no one when it
+ * doesn't.
  */
 const decidersOf = (audience: Audience): ReadonlySet<string> =>
 	new Set(
@@ -232,11 +233,12 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
  * asks named whose people include them and of which `still` holds, as it stands in the transaction
  * that takes them out. Each is kept and written as `setAudience` keeps and writes it, everyone else
  * keeping what they were stamped with, in a transaction of its own, by the store's person, whose
- * ask it is and who is the change's actor: an `unshared` change of the leaver's principal alone,
- * and the relay that drops their pointer. Then the store's person's own inboxes hear it. Taking
- * someone out never needs a recent sign-in, whatever they could do with the ask, and is done while
- * the store is paused too, as it moves nothing an agent follows. An ask the store doesn't hold, or
- * whose audience no longer names them, is left as it is, so it is safe to run again.
+ * ask it is and who is the change's actor, named as their agent was when it raised the ask, as
+ * every change of theirs not made in person is: an `unshared` change of the leaver's principal
+ * alone, and the relay that drops their pointer. Then the store's person's own inboxes hear it.
+ * Taking someone out never needs a recent sign-in, whatever they could do with the ask, and is done
+ * while the store is paused too, as it moves nothing an agent follows. An ask the store doesn't
+ * hold, or whose audience no longer names them, is left as it is, so it is safe to run again.
  */
 const takeOut = Effect.fnUntraced(function* (
 	person: string,
@@ -244,7 +246,6 @@ const takeOut = Effect.fnUntraced(function* (
 	still: (found: AskRecord) => boolean,
 ) {
 	const owner = yield* askOwner;
-	const by: Actor = { id: owner };
 	const store = yield* AskStore;
 
 	for (const askId of new Set(askIds)) {
@@ -268,7 +269,7 @@ const takeOut = Effect.fnUntraced(function* (
 				return yield* writeAudience(
 					found.value,
 					keptAs({ ...audience, people }, owner),
-					by,
+					found.value.raisedBy,
 					at,
 					{},
 				);
@@ -744,18 +745,19 @@ interface Listed {
 /**
  * The workspace's page of a list for its reader: the asks shared with the reader, newest first.
  * They are one scan of the pointers for each principal the reader holds (`readerPrincipals`): the
- * pointers of asks shared with them by name, the workspace and each of their groups, each a page within RB-I1's bound, leaving out the reader's
- * own asks, which their own feed has, and, on the closed list, those they archived, merged so each
- * ask is kept once (`askKey`). Then each owner's asks it names are read from that owner's store,
- * all owners at once, as the reader: one a stale pointer names, which the owner no longer shows
- * them or which has moved on from this list, is left out, and the page keeps the merge's cursor, so
- * it may come back short (RV-14). An owner whose store fails as it is read has their asks left out
- * the same way, the failure logged (`leftOut`), so one store never fails everyone's page, nor the
- * inbox sockets it opens. So does an owner the registry doesn't hold, or whose removal has begun
- * (`PeopleStore.has`): their store is never called, as calling it would make it learn its name and
- * join the registry again. Each shared ask carries the reader's own marks, when the call names
- * them. A reader whose removal has begun, or in a workspace whose erasure has, is shared nothing:
- * their page is empty, and no owner's store is read for it (`readerAllowed`).
+ * pointers of asks shared with them by name, the workspace and each of their groups, each a page
+ * within RB-I1's bound, leaving out the reader's own asks, which their own feed has, and, on the
+ * closed list, those they archived, merged so each ask is kept once (`askKey`). Then each owner's
+ * asks it names are read from that owner's store, all owners at once, as the reader: one a stale
+ * pointer names, which the owner no longer shows them or which has moved on from this list, is left
+ * out, and the page keeps the merge's cursor, so it may come back short (RV-14). An owner whose
+ * store fails as it is read has their asks left out the same way, the failure logged (`leftOut`),
+ * so one store never fails everyone's page, nor the inbox sockets it opens. So does an owner the
+ * registry doesn't hold, or whose removal has begun (`PeopleStore.has`): their store is never
+ * called, as calling it would make it learn its name and join the registry again. Each shared ask
+ * carries the reader's own marks, when the call names them. A reader whose removal has begun, or in
+ * a workspace whose erasure has, is shared nothing: their page is empty, and no owner's store is
+ * read for it (`readerAllowed`).
  */
 export const sharedPage = Effect.fn("Space.sharedPage")(function* (
 	list: List,

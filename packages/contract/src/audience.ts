@@ -53,10 +53,10 @@ export const personPrincipal = (personId: string) => `u:${personId}`;
 
 /**
  * What a person may do with an ask. No one may ask back on one no agent hears (`unheard`), its asker
- * included. Otherwise the asker may do anything. Anyone it is shared with, by workspace, group or name, may see it and ask back,
- * and give a final answer only when its audience says `canDecide`; they may never dismiss or share
- * it. An ask a hook opened is theirs only to see: only the person answers what their own Claude Code
- * runs, and how it works next, and no one else's words reach it.
+ * included. Otherwise the asker may do anything. Anyone it is shared with, by workspace, group or
+ * name, may see it and ask back, and give a final answer only when its audience says `canDecide`;
+ * they may never dismiss or share it. An ask a hook opened is theirs only to see: only the person
+ * answers what their own Claude Code runs, and how it works next, and no one else's words reach it.
  */
 export const permissionsOf = (ask: Shareable, me: Me): Permissions => {
 	const { owner, audience, hook, unheard = false } = ask;

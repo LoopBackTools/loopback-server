@@ -130,12 +130,11 @@ export const relayed = (
  * relayed while the removal is under way ends as one made before it, and so does one made before
  * it whose relay lands only once it is done, whoever has joined by their id since; but only an ask
  * that still stamps them as the batch carried it, so a share its owner made anew with them while
- * the batch was sent stands. It
- * forgets each ask it sent only at the version it sent, so a change made meanwhile, letting someone
- * go among them, is sent again. It is due again at once while any ask is left, and not until asked
- * once none is. A batch the workspace's store didn't take stays queued, and is sent again 10 s on,
- * the wait doubling with each failure in a row up to five minutes. It runs as the store's own
- * person, who sees every ask.
+ * the batch was sent stands. It forgets each ask it sent only at the version it sent, so a change
+ * made meanwhile, letting someone go among them, is sent again. It is due again at once while any
+ * ask is left, and not until asked once none is. A batch the workspace's store didn't take stays
+ * queued, and is sent again 10 s on, the wait doubling with each failure in a row up to five
+ * minutes. It runs as the store's own person, who sees every ask.
  *
  * Nothing queued stops the queue for good. An ask this code can't read (`unreadable`) is dropped
  * from it, logged; one it couldn't read for now stays, and the job backs off as for a batch not

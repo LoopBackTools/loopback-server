@@ -283,11 +283,12 @@ export interface InboxOperations {
 	 * for an ask that isn't the caller's own, an `owner` other than the caller among them, and with
 	 * 422 `audience.unknown_group` for a group the workspace doesn't have,
 	 * `audience.unknown_person` for someone whose removal from the workspace has begun,
-	 * `audience.too_many_groups` or `audience.too_many_people` past a hundred, or `audience.hook_undecidable` for `canDecide` on
-	 * an ask a hook opened. One that would change who may give the ask a final answer, the people
-	 * it lets decide or whether it lets them, is refused with 403 `auth.reauthenticate` to a caller
-	 * whose sign-in is no longer recent enough (`Caller.freshUntil`), changing nothing. That the
-	 * caller is the person, and not one of their agents, is the edge's to check.
+	 * `audience.too_many_groups` or `audience.too_many_people` past a hundred, or
+	 * `audience.hook_undecidable` for `canDecide` on an ask a hook opened. One that would change who
+	 * may give the ask a final answer, the people it lets decide or whether it lets them, is refused
+	 * with 403 `auth.reauthenticate` to a caller whose sign-in is no longer recent enough
+	 * (`Caller.freshUntil`), changing nothing. That the caller is the person, and not one of their
+	 * agents, is the edge's to check, and so is that each person named is one the deployment lists.
 	 */
 	Asks_setAudience(
 		caller: Caller,
