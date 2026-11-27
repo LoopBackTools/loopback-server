@@ -365,6 +365,10 @@ The three packages share one version.
   summary or a message. Such a core leaves that review out of its lists, and serves the rest, until it is rolled
   forward; such an inbox says it can't show it until it reloads. An earlier core drops an approval's
   replies and a read's comment as it reads them, and refuses to take one.
+- `ProblemCode` gains the codes a picture is refused with: `picture.too_large` (413),
+  `picture.type` (415), `picture.unreadable` and `picture.dimensions` (422), `picture.unavailable`
+  (501), for a deployment whose core has no Images binding, and `picture.limit` (503), for one whose
+  Images transforms are spent for the month. No operation of the contract answers them yet.
 
 ### Rows an ask writes
 
@@ -1541,6 +1545,17 @@ The three packages share one version.
   a job for later than the time the alarm holds for it keeps the sooner time, so two relays armed a
   moment apart never put the alarm off, where once every job's time was known the second moved it
   later.
+- The core keeps a picture for the workspace and for each person in it, in its own `FILES`, with the
+  files of the store that holds it: `spaces/<ref>/pictures/<id>.webp` (`pictureKey`, `picturesOf`),
+  the holder being `WORKSPACE_PICTURE` or a person's id (`PictureHolder`), and the id 22 base64url
+  characters the platform picks (`isPictureId`). `CoreRpc` gains two host calls, both repeatable:
+  `readPicture(space, holder, id)` streams one as WebP, and answers 404 for an id not shaped like
+  one, one the holder hasn't, and another holder's, so a picture's address is its key; and
+  `removePicture(space, holder)` deletes the holder's pictures and nothing else. Neither makes a store
+  or registers anyone. `CoreBindings` gains an optional `IMAGES`, an Images binding.
+- `removePerson` erases the files kept under a person's ref whether or not the workspace's registry
+  holds them, so a picture kept for someone who never opened Loopback goes with them. Still no store
+  is made for them.
 
 ### MCP Tasks
 

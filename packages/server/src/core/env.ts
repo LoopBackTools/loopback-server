@@ -1,7 +1,15 @@
 /** The bindings a core Worker must declare, under these names. */
 export interface CoreBindings {
-	/** Uploaded images, under the store that holds them. */
+	/**
+	 * Uploaded images, and the workspace's picture and its people's, under the store that holds
+	 * each.
+	 */
 	readonly FILES: R2Bucket;
+	/**
+	 * Cloudflare Images, with which the core reads a picture it is handed and makes the one it keeps.
+	 * Without it, the pictures it keeps are still served and removed.
+	 */
+	readonly IMAGES?: ImagesBinding;
 	/**
 	 * Which deploy the code is from. A space still running older code than the core calling it
 	 * restarts onto the newer; without it, nothing is compared. Declare it in every deployment.

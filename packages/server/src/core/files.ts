@@ -54,6 +54,12 @@ export class Files extends Context.Service<
 		/** Deletes one file, if it is there. R2 failing it is tried again, and then a defect. */
 		readonly delete: (key: string) => Effect.Effect<void>;
 		/**
+		 * Deletes every file under `prefix`, but the one at `kept` when it names one. Running it again
+		 * finishes what a failed run left, so R2 failing it is tried again, from the start, and then a
+		 * defect.
+		 */
+		readonly deleteUnder: (prefix: string, kept?: string) => Effect.Effect<void>;
+		/**
 		 * Deletes every file a store holds, named by its ref. Running it again finishes what a failed
 		 * run left, so R2 failing it is tried again, from the start, and then a defect.
 		 */
@@ -113,6 +119,9 @@ export class Files extends Context.Service<
 					return Option.map(Option.fromNullishOr(object), (found) => found.body);
 				}),
 				delete: Effect.fn("Files.delete")((key: string) => tried(() => bucket.delete(key))),
+				deleteUnder: Effect.fn("Files.deleteUnder")((prefix: string, kept?: string) =>
+					tried(() => eraseUnder(bucket, prefix, kept)),
+				),
 				erase: Effect.fn("Files.erase")((storeRef: string) =>
 					tried(() => eraseUnder(bucket, filesOf(storeRef))),
 				),
@@ -120,16 +129,31 @@ export class Files extends Context.Service<
 		);
 }
 
-/** Deletes every file under a prefix, a page of listings at a time. */
-const eraseUnder = async (bucket: R2Bucket, prefix: string): Promise<void> => {
-	const listed = await bucket.list({ prefix, limit: 1000 });
+/**
+ * Deletes every file under a prefix but `kept`, a page of listings at a time, each listed from past
+ * the last key of the one before it: listed from the start again, a page that held only the file
+ * kept would come back for good.
+ */
+const eraseUnder = async (
+	bucket: R2Bucket,
+	prefix: string,
+	kept?: string,
+	after?: string,
+): Promise<void> => {
+	const listed = await bucket.list(
+		after === undefined ? { prefix, limit: 1000 } : { prefix, limit: 1000, startAfter: after },
+	);
 
-	if (listed.objects.length > 0) {
-		await bucket.delete(listed.objects.map(({ key }) => key));
+	const doomed = listed.objects.flatMap(({ key }) => (key === kept ? [] : [key]));
+
+	if (doomed.length > 0) {
+		await bucket.delete(doomed);
 	}
 
-	if (listed.truncated) {
-		await eraseUnder(bucket, prefix);
+	const last = listed.objects.at(-1)?.key;
+
+	if (listed.truncated && last !== undefined) {
+		await eraseUnder(bucket, prefix, kept, last);
 	}
 };
 

@@ -11,6 +11,14 @@ export { AskEvents, AskEventsUnavailable, type ChangeDraft } from "./domain/even
 
 export type { CoreBindings } from "./env.ts";
 
+/**
+ * Where the workspace's picture and each person's are kept in `FILES`, and the shape of a picture's
+ * id, which the platform picks, so a host can check one before it records it.
+ */
+export { isPictureId, pictureKey, picturesOf } from "./pictures.ts";
+
+export { type PictureHolder, WORKSPACE_PICTURE } from "../rpc.ts";
+
 export { Space } from "./space/object.ts";
 
 /**

@@ -1605,6 +1605,26 @@ enum ProblemCode {
 	uploadRejected: "upload.rejected",
 	uploadIncomplete: "upload.incomplete",
 
+	// A picture of the workspace's or a person's, which a deployment's host hands its core to store:
+	// one larger than an image may be (413), of a type it doesn't take (415), one it can't read or
+	// that ended before or ran past its length (422), and one too large a side or in pixels (422).
+	pictureTooLarge: "picture.too_large",
+	pictureType: "picture.type",
+	pictureUnreadable: "picture.unreadable",
+	pictureDimensions: "picture.dimensions",
+
+	/**
+	 * The deployment can't take pictures: its core has no Images binding. Answered with 501, and
+	 * pictures already kept are still served and removed.
+	 */
+	pictureUnavailable: "picture.unavailable",
+
+	/**
+	 * The deployment's pictures are spent for now: its Images account has made as many transforms as
+	 * it may this month. Answered with 503, storing nothing, and the picture kept before stays.
+	 */
+	pictureLimit: "picture.limit",
+
 	/**
 	 * A call of the Loopback plugin's names a version of its calls this server doesn't serve. The
 	 * refusal's `supported` lists the ones it does.

@@ -61,7 +61,8 @@ const answer = <Status extends number, Body>(status: Status, body: Body): Answer
 	body,
 });
 
-const refusal = <Status extends number>(
+/** A refusal at `status`, with a code the contract declares and what the caller is told. */
+export const refusal = <Status extends number>(
 	status: Status,
 	code: ProblemCode,
 	message: string,
@@ -879,9 +880,9 @@ export const erase = Effect.fn("Inbox.erase")(function* (space: string) {
 
 /**
  * Removes a person from a workspace, erasing everything their agents raised there, their store and
- * its files, and what the workspace's store holds of theirs, while their replies on other people's
- * asks stay. Running it again finishes what a failed run left; running it once it is done changes
- * nothing.
+ * its files, their picture, which they may have without a store, and what the workspace's store
+ * holds of theirs, while their replies on other people's asks stay. Running it again finishes what a
+ * failed run left; running it once it is done changes nothing.
  */
 export const removePerson = Effect.fn("Inbox.removePerson")(function* (
 	space: string,

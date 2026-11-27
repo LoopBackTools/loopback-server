@@ -69,6 +69,7 @@ import {
 	wake,
 	whoami,
 } from "./inbox.ts";
+import { readPicture, removePicture } from "./pictures.ts";
 import { StoreUnreachable } from "../rpc.ts";
 import type {
 	Caller,
@@ -76,6 +77,7 @@ import type {
 	InboxOperations,
 	OpenMode,
 	PauseWord,
+	PictureHolder,
 	PollIntervals,
 	Wait,
 } from "../rpc.ts";
@@ -525,5 +527,13 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 
 	edgeBuild(space: string, build: string) {
 		return this.#run("edgeBuild", space, edgeBuild(space, build));
+	}
+
+	readPicture(space: string, holder: PictureHolder, id: string) {
+		return this.#run("readPicture", space, readPicture(space, holder, id));
+	}
+
+	removePicture(space: string, holder: PictureHolder) {
+		return this.#run("removePicture", space, removePicture(space, holder));
 	}
 }

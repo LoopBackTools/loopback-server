@@ -1,9 +1,12 @@
 import type { QuestionInput } from "@loopbacktools/contract";
 import { runInDurableObject } from "cloudflare:test";
+import { env, exports } from "cloudflare:workers";
 import { Predicate } from "effect";
 import { describe, expect, it } from "vitest";
-import { CORE_CALLS, REPEATABLE_CALLS } from "../../src/rpc.ts";
-import type { Caller, CoreRpc, FileAnswer } from "../../src/rpc.ts";
+import { pictureKey } from "../../src/core/pictures.ts";
+import { personName, personRef } from "../../src/core/space/rpc.ts";
+import { CORE_CALLS, REPEATABLE_CALLS, WORKSPACE_PICTURE } from "../../src/rpc.ts";
+import type { Caller, CoreRpc, FileAnswer, PictureHolder } from "../../src/rpc.ts";
 import { issuedUpload, ok } from "./answered.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
@@ -205,6 +208,25 @@ const uploaded = async (caller: Caller) => {
 	);
 
 	return issued.uploadId;
+};
+
+/**
+ * A picture of three bytes put where a holder's would be stored, under the ref of the store that
+ * holds it, and its id: the core takes none itself yet.
+ */
+const pictured = async (space: string, holder: PictureHolder) => {
+	const id = "AAAAAAAAAAAAAAAAAAAAAA";
+
+	const ref =
+		holder === WORKSPACE_PICTURE
+			? exports.Space.idFromName(space).toString()
+			: personRef(exports.Person.idFromName(personName(space, holder)).toString());
+
+	await env.FILES.put(pictureKey(ref, id), new Uint8Array([1, 2, 3]), {
+		httpMetadata: { contentType: "image/webp" },
+	});
+
+	return id;
 };
 
 /** A group the caller makes. */
@@ -524,6 +546,30 @@ const CASES: Cases = {
 				const later = new Date(Date.now() + 60_000).toISOString();
 
 				return () => core().edgeBuild(space, later);
+			},
+		},
+	],
+	readPicture: [
+		{
+			of: "of the workspace's picture",
+			given: async (space) => {
+				const id = await pictured(space, WORKSPACE_PICTURE);
+
+				return async () => {
+					const file = await core().readPicture(space, WORKSPACE_PICTURE, id);
+
+					return file.status === 200 ? { ...file, body: await read(file.body) } : file;
+				};
+			},
+		},
+	],
+	removePicture: [
+		{
+			of: "of a person's picture",
+			given: async (space) => {
+				await pictured(space, "ada");
+
+				return () => core().removePicture(space, "ada");
 			},
 		},
 	],

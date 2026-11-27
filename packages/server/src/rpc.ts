@@ -190,12 +190,21 @@ export interface Answer<Status extends number, Body> {
 /** A refusal the contract declares, with its problem. */
 export type Refusal<Status extends number> = Answer<Status, Problem>;
 
-/** An uploaded image, streamed. */
+/** An uploaded image, or a picture, streamed. */
 export interface FileAnswer {
 	readonly status: 200;
 	readonly contentType: UploadType;
 	readonly body: ReadableStream<Uint8Array>;
 }
+
+/**
+ * Whose picture: the workspace's, as `WORKSPACE_PICTURE`, or a person's in it, by their id. Each is
+ * kept with the files of the store that holds it, so it goes when the workspace or the person does.
+ */
+export type PictureHolder = string;
+
+/** The holder of the workspace's own picture (`PictureHolder`). */
+export const WORKSPACE_PICTURE = "workspace";
 
 /**
  * The inbox's operations, named after the contract's operation ids, each taking the caller and the
@@ -850,10 +859,11 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	erase(space: string): Promise<void>;
 	/**
 	 * Removes a person from a space, for a host whose member leaves or is removed: everything their
-	 * agents raised there goes, shared asks among them, with their store, its files, their groups and
-	 * the marks they made; the people their asks were shared with see those asks go; and the sockets
-	 * they hold are closed. Their replies on other people's asks stay. Call it once their credentials
-	 * no longer let them in. Safe to call again: a call that failed partway is finished by the next.
+	 * agents raised there goes, shared asks among them, with their store, its files, their picture,
+	 * their groups and the marks they made; the people their asks were shared with see those asks go;
+	 * and the sockets they hold are closed. Their replies on other people's asks stay. Call it once
+	 * their credentials no longer let them in. Safe to call again: a call that failed partway is
+	 * finished by the next.
 	 */
 	removePerson(space: string, person: string): Promise<void>;
 	/**
@@ -895,6 +905,22 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 * later than the latest the store has met tells no one, so it is cheap and safe to call again.
 	 */
 	edgeBuild(space: string, build: string): Promise<void>;
+	/**
+	 * A holder's picture, by its id, streamed as WebP: what a host serves at the picture's address,
+	 * which anyone can type, so it is read from under the holder's own store's files alone. An id not
+	 * shaped like one the platform picks (22 base64url characters), one the holder has no picture at,
+	 * and one of another holder's, of this workspace or another, are alike answered 404. It makes no
+	 * store and registers no one, and needs no Images binding.
+	 */
+	readPicture(space: string, holder: PictureHolder, id: string): Promise<FileAnswer | Refusal<404>>;
+	/**
+	 * Deletes every picture the holder has, for a host whose workspace or person took theirs away:
+	 * their other files stay. A holder with none is left as it is, so it is safe to call again. It
+	 * makes no store and registers no one, and needs no Images binding. No call of it is needed when
+	 * a holder goes: a person's removal takes their pictures with the rest of their files, and the
+	 * workspace's erasure takes its own and those of everyone whose store it erases.
+	 */
+	removePicture(space: string, holder: PictureHolder): Promise<void>;
 }
 
 /**
@@ -930,6 +956,8 @@ export const CORE_CALLS = [
 	"revision",
 	"ready",
 	"edgeBuild",
+	"readPicture",
+	"removePicture",
 ] as const satisfies ReadonlyArray<keyof CoreRpc>;
 
 /** One of the calls `CORE_CALLS` lists. */
@@ -949,8 +977,9 @@ void everyCallListed;
  * their undoing, which their store keeps as the first run left them; renaming a group and setting
  * its members; an agent's close of its ask, which a second close finds closed as it said; the host's
  * erasure and removal of a person, which a second run finds done, and its words on their pauses,
- * which a second run leaves as the first did; the revision and readiness; and an edge's build, which
- * a second run finds met.
+ * which a second run leaves as the first did; the revision and readiness; an edge's build, which a
+ * second run finds met; and removing a holder's pictures, which a second run finds done. A
+ * picture's read is one of the reads.
  *
  * Every other call may change something the second time, or answer otherwise: a reply, which the
  * second finds answered; issuing an event ticket or an upload's, which the second issues again;
@@ -981,4 +1010,6 @@ export const REPEATABLE_CALLS: ReadonlySet<keyof CoreRpc> = new Set<keyof CoreRp
 	"revision",
 	"ready",
 	"edgeBuild",
+	"readPicture",
+	"removePicture",
 ]);
