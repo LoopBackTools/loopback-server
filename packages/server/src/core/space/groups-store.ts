@@ -7,8 +7,9 @@ import { stored } from "./storage.ts";
 /**
  * Persistence for the workspace's registry of its people's stores: each person whose store has
  * taken a call, so erasing the workspace erases theirs; whether that erasure has begun, after which
- * the registry takes no one new; and who is being removed from the workspace, whom it takes back
- * only once their removal is done. Storage failing is a defect.
+ * the registry takes no one new; who is being removed from the workspace, whom it takes back only
+ * once their removal is done; and how many times each person has left it, which every share naming
+ * them is stamped with. Storage failing is a defect.
  */
 export class PeopleStore extends Context.Service<
 	PeopleStore,
@@ -37,13 +38,34 @@ export class PeopleStore extends Context.Service<
 		 * Records that the person's removal has begun, once, whether or not they are registered, and
 		 * says whether they are: whether they have a store to erase. From then on nothing more is
 		 * written into the workspace for them or from them, and no one reaches their store, until it
-		 * is done (`endRemoval`). Beginning again says the same.
+		 * is done (`endRemoval`). It counts as their leaving (`departures`): their count goes up by
+		 * one, from 0 for someone who has never left, unless no share has named them since they last
+		 * left, so a removal begun again, or a retry of one that is done, counts nothing more, as no
+		 * share could predate it that didn't predate the last. Every share stamped with their count
+		 * before this predates their leaving. Beginning again says the same.
 		 */
 		readonly beginRemoval: (person: string, at: string) => Effect.Effect<boolean>;
 		/** Whether the person's removal has begun and isn't done. */
 		readonly removing: (person: string) => Effect.Effect<boolean>;
 		/** Those of `people` whose removal has begun and isn't done, each once, in order. */
 		readonly leaving: (people: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>;
+		/**
+		 * How many times each of `people` has left the workspace (`beginRemoval`), by their id: 0 for
+		 * someone who never has.
+		 */
+		readonly epochs: (
+			people: ReadonlyArray<string>,
+		) => Effect.Effect<Readonly<Record<string, number>>>;
+		/**
+		 * For a share naming `people`, in one transaction: those whose removal has begun and isn't
+		 * done (`leaving`), whom it may not name, and how many times each other has left (`epochs`),
+		 * for the share to be stamped with. Each other is no longer away (`departures`), so their
+		 * next removal counts once more. Safe to run again.
+		 */
+		readonly sharingWith: (people: ReadonlyArray<string>) => Effect.Effect<{
+			readonly leaving: ReadonlyArray<string>;
+			readonly epochs: Readonly<Record<string, number>>;
+		}>;
 		/** Ends the person's removal: they leave the registry, and its mark goes with them. */
 		readonly endRemoval: (person: string) => Effect.Effect<void>;
 	}
@@ -63,6 +85,37 @@ export class PeopleStore extends Context.Service<
 				sql`SELECT 1 FROM removals WHERE person = ${person}`.pipe(
 					Effect.map((rows) => rows.length > 0),
 				);
+
+			// The people travel as one JSON parameter: SQLite in a Durable Object binds at most 100.
+			const leaving = (people: ReadonlyArray<string>) =>
+				people.length === 0
+					? Effect.succeed([])
+					: sql<{ readonly person: string }>`
+							SELECT value AS person FROM json_each(${JSON.stringify(people)})
+							WHERE value IN (SELECT person FROM removals)
+							ORDER BY key
+						`.pipe(Effect.map((rows) => [...new Set(rows.map((row) => row.person))]));
+
+			const epochs = (people: ReadonlyArray<string>) =>
+				Effect.gen(function* () {
+					const named = [...new Set(people)];
+
+					const rows =
+						named.length === 0
+							? []
+							: yield* sql<{ readonly person: string; readonly epoch: number }>`
+									SELECT person, epoch FROM departures
+									WHERE person IN (SELECT value FROM json_each(${JSON.stringify(named)}))
+								`;
+
+					const counted = new Map(rows.map((row) => [row.person, row.epoch]));
+
+					const each: Readonly<Record<string, number>> = Object.fromEntries(
+						named.map((person) => [person, counted.get(person) ?? 0]),
+					);
+
+					return each;
+				});
 
 			return PeopleStore.of({
 				register: (person) =>
@@ -107,24 +160,38 @@ export class PeopleStore extends Context.Service<
 									INSERT INTO removals (person, began_at) VALUES (${person}, ${at})
 									ON CONFLICT (person) DO NOTHING
 								`;
+								// One more departure, unless they have been away since the last.
+								yield* sql`
+									INSERT INTO departures (person, epoch, away) VALUES (${person}, 1, 1)
+									ON CONFLICT (person) DO UPDATE SET epoch = epoch + 1 - away, away = 1
+								`;
 
 								return registered.length > 0;
 							}),
 						)
 						.pipe(stored),
 				removing: (person) => removing(person).pipe(stored),
-				// The people travel as one JSON parameter: SQLite in a Durable Object binds at most 100.
-				leaving: (people) =>
-					people.length === 0
-						? Effect.succeed([])
-						: sql<{ readonly person: string }>`
-								SELECT value AS person FROM json_each(${JSON.stringify(people)})
-								WHERE value IN (SELECT person FROM removals)
-								ORDER BY key
-							`.pipe(
-								Effect.map((rows) => [...new Set(rows.map((row) => row.person))]),
-								stored,
-							),
+				leaving: (people) => leaving(people).pipe(stored),
+				epochs: (people) => epochs(people).pipe(stored),
+				sharingWith: (people) =>
+					sql
+						.withTransaction(
+							Effect.gen(function* () {
+								const left = yield* leaving(people);
+								const others = [...new Set(people)].filter((person) => !left.includes(person));
+
+								if (others.length > 0) {
+									yield* sql`
+										UPDATE departures SET away = 0
+										WHERE away = 1
+											AND person IN (SELECT value FROM json_each(${JSON.stringify(others)}))
+									`;
+								}
+
+								return { leaving: left, epochs: yield* epochs(others) };
+							}),
+						)
+						.pipe(stored),
 				endRemoval: (person) =>
 					sql
 						.withTransaction(

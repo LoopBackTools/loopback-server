@@ -1,4 +1,3 @@
-import type { Me } from "@loopbacktools/contract";
 import { Data, Effect, Predicate, Schedule, Schema } from "effect";
 import type { Exit } from "effect";
 import {
@@ -24,6 +23,7 @@ import {
 	UploadNotFound,
 	UploadRejected,
 } from "../domain/errors.ts";
+import type { Reading } from "../domain/reader.ts";
 import type { StoreName } from "./names.ts";
 import { SpaceUnreachable } from "./services.ts";
 import { ThreadUnreadable } from "./store.ts";
@@ -52,10 +52,11 @@ export interface Caller {
  * What every call to a store carries beside its arguments: the code's version, who is reading, and
  * the store the caller meant. A person's store learns from it whose store it is, on its first call,
  * and refuses as a defect a call meant for anyone else's. A call by ref, which knows no name, says
- * none.
+ * none. The workspace's store reaching an owner's store for a sharee says too how many times they
+ * have left the workspace (`Reading.epoch`).
  */
 export interface CallEnvelope extends Caller {
-	readonly reader: Me;
+	readonly reader: Reading;
 	readonly store?: StoreName;
 	/**
 	 * `false` when the call may not make a person's store learn whose it is, as the workspace's store
@@ -554,7 +555,7 @@ export const spaceClient = storeClient(
 		"beginErase",
 		"beginRemoval",
 		"endRemoval",
-		"leavingPeople",
+		"sharingWith",
 		"listGroups",
 		"renameGroup",
 		"setMembers",

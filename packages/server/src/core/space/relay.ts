@@ -3,7 +3,7 @@ import type { Ask } from "@loopbacktools/contract";
 import { Cause, Clock, Effect, Exit, Option, Result } from "effect";
 import { EVENTS } from "../../log/events.ts";
 import type { Fields } from "../../log/index.ts";
-import { standingOf } from "../domain/ask.ts";
+import { epochOf, standingOf } from "../domain/ask.ts";
 import type { AskRecord } from "../domain/ask.ts";
 import { bytesOf, firstBatch, retryAfter } from "../domain/batches.ts";
 import { StoreOwner } from "../domain/reader.ts";
@@ -89,37 +89,51 @@ const unanswered = (cause: Cause.Cause<unknown>) => {
 /**
  * The ask as the relay sends it: whole, or by its head alone past `RELAY_ASK_BYTES`, with whether a
  * hook opened it and whether no agent hears a question back on it, as its `record` says
- * (`standingOf`).
+ * (`standingOf`), and, when its audience names people, what each was stamped with as it was shared
+ * with them (`audienceEpochs`), which only its head carries.
  */
 export const relayed = (
 	ask: Ask,
-	record: Pick<AskRecord, "kind" | "hook" | "hookRequest">,
+	record: Pick<AskRecord, "kind" | "hook" | "hookRequest" | "audienceEpochs">,
 	dropped: ReadonlyArray<string>,
-): RelayedAsk => ({
-	head: {
+): RelayedAsk => {
+	const people = peopleOf(ask.audience);
+
+	const head = {
 		id: ask.id,
 		owner: ask.owner,
 		audience: ask.audience,
 		...standingOf(record),
 		createdAt: ask.createdAt,
 		closedAt: ask.closedAt ?? null,
-	},
-	ask: bytesOf(ask) > RELAY_ASK_BYTES ? null : ask,
-	dropped,
-});
+	};
+
+	const epochs = Object.fromEntries(
+		people.map((person) => [person, epochOf(record.audienceEpochs, person)]),
+	);
+
+	return {
+		head: people.length === 0 ? head : { ...head, epochs },
+		ask: bytesOf(ask) > RELAY_ASK_BYTES ? null : ask,
+		dropped,
+	};
+};
 
 /**
  * The relay job: reads the queued asks in order of their ids, each as it stands now, as its owner
  * reads it with no one's marks, and sends the head of them that fits a batch (`firstBatch`) to the
  * workspace's store, which tells each sharee of it as they read it. The workspace's store answers
- * whom the batch's asks name whose removal from the workspace has begun, for whom it set no
- * pointer: before the job forgets the batch, each of its asks that names one of them lets them go
- * (`removeSharee`), as their removal does, so a share relayed while the removal is under way ends
- * as one made before it. It forgets each ask it sent only at the version it sent, so a change made
- * meanwhile, letting someone go among them, is sent again. It is due again at once while any ask is
- * left, and not until asked once none is. A batch the workspace's store didn't take stays queued,
- * and is sent again 10 s on, the wait doubling with each failure in a row up to five minutes. It
- * runs as the store's own person, who sees every ask.
+ * whom the batch's asks name that it set no pointer for, with the asks naming them so: someone
+ * whose removal from the workspace has begun, or someone an ask was shared with before they last
+ * left, whose stamp in it isn't how many times they have left now (`applyShares`). Before the job
+ * forgets the batch, each of those asks lets them go (`removeSharee`), as their removal does, so a
+ * share relayed while the removal is under way ends as one made before it, and so does one made
+ * before it whose relay lands only once it is done, whoever has joined by their id since. It
+ * forgets each ask it sent only at the version it sent, so a change made meanwhile, letting someone
+ * go among them, is sent again. It is due again at once while any ask is left, and not until asked
+ * once none is. A batch the workspace's store didn't take stays queued, and is sent again 10 s on,
+ * the wait doubling with each failure in a row up to five minutes. It runs as the store's own
+ * person, who sees every ask.
  *
  * Nothing queued stops the queue for good. An ask this code can't read (`unreadable`) is dropped
  * from it, logged; one it couldn't read for now stays, and the job backs off as for a batch not
@@ -294,13 +308,8 @@ export const relayJob: AlarmJob<
 			streaks.delete(host);
 
 			// Before the batch is forgotten, so a job that dies letting someone go sends it again.
-			for (const leaving of sent.value) {
-				yield* removeSharee(
-					leaving,
-					batch.flatMap(({ sent: { head } }) =>
-						peopleOf(head.audience).includes(leaving) ? [head.id] : [],
-					),
-				);
+			for (const { person: sharee, asks } of sent.value) {
+				yield* removeSharee(sharee, asks);
 			}
 
 			for (const { row } of batch) {

@@ -18,7 +18,7 @@ import { AskNotFound, ContentInvalid } from "../domain/errors.ts";
 import { HOOK_TTL_MS } from "../domain/hooks.ts";
 import { unpausedAfter, unpausedBefore } from "../domain/pause.ts";
 import type { Span } from "../domain/pause.ts";
-import { marksFor, Reader } from "../domain/reader.ts";
+import { marksFor, permissionsOn, Reader } from "../domain/reader.ts";
 import type { StoreOwner } from "../domain/reader.ts";
 import { outboxDue, recordChanges } from "./events.ts";
 import { PauseStore } from "./pauses.ts";
@@ -129,7 +129,13 @@ const presence = Effect.fnUntraced(function* (record: AskRecord) {
 export const shownNow = Effect.fnUntraced(function* (record: AskRecord) {
 	const owner = yield* askOwner;
 
-	return toAsk(record, [], yield* presence(record), owner, { id: owner, groups: [] });
+	return toAsk(
+		record,
+		[],
+		yield* presence(record),
+		owner,
+		permissionsOn(record, owner, { id: owner, groups: [] }),
+	);
 });
 
 /**
@@ -170,13 +176,14 @@ export const markedFor = Effect.fnUntraced(function* (ask: Ask, reader: string) 
 export const view = Effect.fnUntraced(function* (record: AskRecord, reader?: string) {
 	const person = yield* marksFor(reader);
 	const store = yield* AskStore;
+	const owner = yield* askOwner;
 
 	const ask = toAsk(
 		record,
 		yield* store.thread(record),
 		yield* presence(record),
-		yield* askOwner,
-		yield* Reader,
+		owner,
+		permissionsOn(record, owner, yield* Reader),
 	);
 
 	return person === undefined ? ask : yield* markedFor(ask, person);

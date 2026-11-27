@@ -19,7 +19,7 @@ import {
 	unknownGroups,
 } from "./groups.ts";
 import { decision, denied, hookOf, permission, plan, sessionProject, terminal } from "./hooks.ts";
-import { beginRemoval, endRemoval, leavingPeople } from "./removal.ts";
+import { beginRemoval, endRemoval, sharingWith } from "./removal.ts";
 import { unpaused } from "./pauses.ts";
 import { archive, snooze, unarchive, wake } from "./marks.ts";
 import { close, update } from "./moves.ts";
@@ -151,10 +151,11 @@ export const personOperations = {
  * What the workspace's store serves: the asks its people share with the reader, a page at a time
  * (`sharedPage`); the registry of its people's stores, the words on their pauses (`setPauses`), an
  * answer that it serves (`ready`), the build of the edge in front of it (`edgeBuild`), the mark that
- * its erasure has begun, the two ends of a person's removal and who is being removed
- * (`leavingPeople`), and its groups; the pointers its people's stores relay (`applyShares`); and, for
- * a sharee, another person's ask read, replied to, marked and its files found in that person's
- * store. Its event socket's tickets refuse someone being removed (`issueWorkspaceTicket`).
+ * its erasure has begun, the two ends of a person's removal, and who is being removed and how many
+ * times each person has left (`sharingWith`), and its groups; the pointers its people's stores relay
+ * (`applyShares`); and, for a sharee, another person's ask read, replied to, marked and its files
+ * found in that person's store. Its event socket's tickets refuse someone being removed
+ * (`issueWorkspaceTicket`).
  */
 export const spaceOperations = {
 	page: sharedPage,
@@ -167,7 +168,7 @@ export const spaceOperations = {
 	beginErase,
 	beginRemoval,
 	endRemoval,
-	leavingPeople,
+	sharingWith,
 	listGroups,
 	createGroup,
 	renameGroup,

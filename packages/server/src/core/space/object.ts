@@ -9,8 +9,10 @@ import { EVENTS } from "../../log/events.ts";
 import type { Event } from "../../log/events.ts";
 import { log, loggerLayer, SafeMessage } from "../../log/index.ts";
 import { CORE } from "../../log/server.ts";
+import { epochOf } from "../domain/ask.ts";
 import type { Paged } from "../domain/pages.ts";
 import { Reader, StoreOwner } from "../domain/reader.ts";
+import type { Reading } from "../domain/reader.ts";
 import { readArguments } from "./arguments.ts";
 import { sharedPage } from "./audience.ts";
 import { migrations } from "./migrations.ts";
@@ -317,10 +319,10 @@ export abstract class Store<R = never> extends DurableObject {
 
 	/**
 	 * Who a call's reader is, as this store reads their asks: as the call says, in a person's store,
-	 * where the workspace's store says which groups a sharee is in. The workspace's store keeps its
-	 * groups, and finds the reader's itself.
+	 * where the workspace's store says which groups a sharee is in and how many times they have left
+	 * the workspace. The workspace's store keeps both, and finds the reader's itself.
 	 */
-	protected reading(reader: Me): Effect.Effect<Me, never, StoreServices | R> {
+	protected reading(reader: Reading): Effect.Effect<Reading, never, StoreServices | R> {
 		return Effect.succeed(reader);
 	}
 
@@ -361,7 +363,7 @@ export abstract class Store<R = never> extends DurableObject {
 	 */
 	#readAs<A, E>(
 		effect: Effect.Effect<A, E, Runs<R>>,
-		reader: Me,
+		reader: Reading,
 	): Effect.Effect<A, E, StoreServices | R> {
 		return effect.pipe(
 			Effect.provideService(Reader, reader),
@@ -937,10 +939,18 @@ export class Space extends Store<
 
 	/**
 	 * The call's reader, in the groups this store finds them in now, whatever the call said, read
-	 * from its groups as a socket's accept reads them (`groupsOf`).
+	 * from its groups as a socket's accept reads them (`groupsOf`), and at how many times they have
+	 * left the workspace (`departures`), which an owner's store reached for them holds them to.
 	 */
-	protected override reading(reader: Me): Effect.Effect<Me, never, GroupStore> {
-		return Effect.map(groupsIn(reader.id), (groups) => ({ id: reader.id, groups }));
+	protected override reading(
+		reader: Reading,
+	): Effect.Effect<Reading, never, GroupStore | PeopleStore> {
+		return Effect.gen(function* () {
+			const groups = yield* groupsIn(reader.id);
+			const epochs = yield* (yield* PeopleStore).epochs([reader.id]);
+
+			return { id: reader.id, groups, epoch: epochOf(epochs, reader.id) };
+		});
 	}
 }
 

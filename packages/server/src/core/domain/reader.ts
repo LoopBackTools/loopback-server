@@ -1,7 +1,7 @@
-import { permissionsOf } from "@loopbacktools/contract";
-import type { Me, Permissions } from "@loopbacktools/contract";
+import { peopleOf, permissionsOf } from "@loopbacktools/contract";
+import type { Audience, Me, Permissions } from "@loopbacktools/contract";
 import { Context, Effect } from "effect";
-import { standingOf } from "./ask.ts";
+import { epochOf, standingOf } from "./ask.ts";
 import type { AskRecord } from "./ask.ts";
 
 /**
@@ -9,8 +9,18 @@ import type { AskRecord } from "./ask.ts";
  * reader, and a store shows it only to someone who may see it. See `permissionsOf`.
  */
 
-/** Who is reading: the call's reader, by their id and the groups they are in. */
-export class Reader extends Context.Service<Reader, Me>()("loopback/Reader") {}
+/**
+ * Who is reading, as a store reads them: their id and the groups they are in, and, when the
+ * workspace's store reaches an owner's store for them, how many times they have left the workspace
+ * (`epoch`, `departures`). The stores' own, which crosses only between them: no answer, frame or
+ * change carries it.
+ */
+export interface Reading extends Me {
+	readonly epoch?: number;
+}
+
+/** Who is reading: the call's reader (`Reading`). */
+export class Reader extends Context.Service<Reader, Reading>()("loopback/Reader") {}
 
 /** The person whose store this is, every ask's owner there; null for the workspace's store. */
 export class StoreOwner extends Context.Service<StoreOwner, { readonly person: string | null }>()(
@@ -18,12 +28,58 @@ export class StoreOwner extends Context.Service<StoreOwner, { readonly person: s
 ) {}
 
 /**
- * What the reader may do with an ask the store holds: `permissionsOf` on the store's person, as the
- * ask's owner, the ask's audience, whether a hook opened it, and whether no agent hears a question
- * back on it (`standingOf`).
+ * An ask's audience as `reader` is held to it: without them among its people when what they were
+ * stamped with as it was shared with them (`audienceEpochs`) isn't how many times they have left
+ * the workspace now (`Reading.epoch`), as when it was shared with them before they last left: that
+ * share never reaches them again, whoever joins by their id after. A reader no count comes with, as
+ * from a workspace's store on older code, which has counted no one leaving, is at 0. Only their own
+ * place in it is judged: no one else's changes what they may do.
+ */
+export const audienceFor = (
+	record: Pick<AskRecord, "audience" | "audienceEpochs">,
+	reader: Reading,
+): Audience => {
+	const { audience, audienceEpochs } = record;
+	const people = peopleOf(audience);
+
+	if (!people.includes(reader.id) || epochOf(audienceEpochs, reader.id) === (reader.epoch ?? 0)) {
+		return audience;
+	}
+
+	const others = people.filter((id) => id !== reader.id);
+
+	const held: Audience = {
+		workspace: audience.workspace,
+		groups: audience.groups,
+		canDecide: audience.canDecide,
+	};
+
+	if (others.length > 0) {
+		held.people = others;
+	}
+
+	return held;
+};
+
+/**
+ * What `reader` may do with an ask `owner`'s store holds: `permissionsOf` on its owner, its
+ * audience as the reader is held to it (`audienceFor`), whether a hook opened it, and whether no
+ * agent hears a question back on it (`standingOf`). Every read of an ask in a person's store, and
+ * every ask it serves, is held to it.
+ */
+export const permissionsOn = (
+	record: Pick<AskRecord, "audience" | "audienceEpochs" | "kind" | "hook" | "hookRequest">,
+	owner: string,
+	reader: Reading,
+): Permissions =>
+	permissionsOf({ owner, audience: audienceFor(record, reader), ...standingOf(record) }, reader);
+
+/**
+ * What the call's reader may do with an ask the store holds, the store's person its owner
+ * (`permissionsOn`).
  */
 export const permissionsFor = (
-	record: Pick<AskRecord, "audience" | "kind" | "hook" | "hookRequest">,
+	record: Pick<AskRecord, "audience" | "audienceEpochs" | "kind" | "hook" | "hookRequest">,
 ): Effect.Effect<Permissions, never, Reader | StoreOwner> =>
 	Effect.gen(function* () {
 		const reader = yield* Reader;
@@ -34,10 +90,7 @@ export const permissionsFor = (
 			return NOTHING;
 		}
 
-		return permissionsOf(
-			{ owner: person, audience: record.audience, ...standingOf(record) },
-			reader,
-		);
+		return permissionsOn(record, person, reader);
 	});
 
 /** What no one may do. */
@@ -51,7 +104,7 @@ const NOTHING: Permissions = {
 
 /** Whether the reader may see an ask the store holds: the one check every read of an ask makes. */
 export const visible = (
-	record: Pick<AskRecord, "audience" | "kind" | "hook" | "hookRequest">,
+	record: Pick<AskRecord, "audience" | "audienceEpochs" | "kind" | "hook" | "hookRequest">,
 ): Effect.Effect<boolean, never, Reader | StoreOwner> =>
 	Effect.map(permissionsFor(record), (permissions) => permissions.see);
 

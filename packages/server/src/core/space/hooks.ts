@@ -113,6 +113,7 @@ const headOf =
 			raisedBy: request.actor,
 			// Shared with no one, as every ask an agent opens.
 			audience: UNSHARED,
+			audienceEpochs: {},
 			createdAt: at,
 			updatedAt: at,
 			closedAt: null,

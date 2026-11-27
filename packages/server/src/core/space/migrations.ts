@@ -498,6 +498,32 @@ export const MIGRATIONS = {
 		// 30 days before it, so no alarm is needed for them.
 		yield* sql`CREATE INDEX IF NOT EXISTS session_projects_by_time ON session_projects (at)`;
 	}),
+	"0028_departures": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+
+		// How many times each person's removal from the workspace has counted as their leaving it
+		// (`epoch`), and whether they have stayed away since, no share naming them (`away`, 1 until one
+		// does): only the workspace's store keeps them, and only its erasure deletes one. Someone with
+		// no row has never left. Safe to run again, as is the column after it.
+		yield* sql`
+			CREATE TABLE IF NOT EXISTS departures (
+				person TEXT PRIMARY KEY,
+				epoch INTEGER NOT NULL,
+				away INTEGER NOT NULL
+			) WITHOUT ROWID
+		`;
+
+		// The count each person an ask's audience names had as it was shared with them, as JSON by
+		// their id (`audienceEpochs`): none on an ask shared with no one by name, or shared before
+		// shares were stamped.
+		const held = yield* sql<{ readonly name: string }>`
+			SELECT name FROM pragma_table_info('asks') WHERE name = 'audience_epochs'
+		`;
+
+		if (held.length === 0) {
+			yield* sql`ALTER TABLE asks ADD COLUMN audience_epochs TEXT`;
+		}
+	}),
 };
 
 /** The migrations as Effect's migrator runs them, those newer than the newest a store recorded. */

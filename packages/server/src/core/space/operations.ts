@@ -51,7 +51,7 @@ import type { OpenMode, PollIntervals } from "../../rpc.ts";
 import { boundedSnapshot } from "../domain/pages.ts";
 import type { Pause, PauseWord } from "../domain/pause.ts";
 import type { Paged } from "../domain/pages.ts";
-import { marksFor, permissionsFor, Reader, StoreOwner } from "../domain/reader.ts";
+import { marksFor, permissionsFor, permissionsOn, Reader, StoreOwner } from "../domain/reader.ts";
 import {
 	announce,
 	askClock,
@@ -186,7 +186,13 @@ const views = Effect.fnUntraced(function* (records: ReadonlyArray<AskRecord>, re
 			? []
 			: [
 					marked(
-						toAsk(record, thread, presenceOf(waiting, record, at), owner, me),
+						toAsk(
+							record,
+							thread,
+							presenceOf(waiting, record, at),
+							owner,
+							permissionsOn(record, owner, me),
+						),
 						marks.get(record.id),
 					),
 				];
@@ -338,6 +344,7 @@ export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 			raisedBy: request.actor,
 			// Shared with no one until its asker says otherwise.
 			audience: UNSHARED,
+			audienceEpochs: {},
 			createdAt: at,
 			updatedAt: at,
 			closedAt: null,

@@ -190,24 +190,27 @@ export interface StoreAccess {
 		alongside: (ref: string) => Effect.Effect<void>,
 	) => Effect.Effect<void>;
 	/**
-	 * Removes a person from a workspace, erasing them: the workspace's store marks their removal
-	 * as begun, drops their pointers, the marks they made and those on their asks, and their place
-	 * in groups, tells the people their shared asks reached that each is gone, closes their
-	 * workspace sockets, and names the asks shared with them by name (`beginRemoval`); then each
-	 * of those asks' owners' stores takes them out of its audience (`removeSharee`), called as its
-	 * owner, as many at once as `UNSHARING`, every one tried before the removal fails as the first
-	 * that failed did; one erased meanwhile, as its owner was removed, is passed over, and never
-	 * made to learn whose it is. Then their own store is erased, its sockets closed, its alarm
-	 * and every pending relay and outbox row with it; then `alongside` runs with its ref, for its
-	 * files; and last the registry lets them go, taking every pointer of their own principal with
-	 * it (`endRemoval`). Each step is safe to run again, and the mark, their place in the registry
-	 * and their own pointers stay until the last, so a run that stops anywhere is finished by the
-	 * next. Meanwhile no ask is shared with them anew: the core refuses a share naming them, and a
-	 * relay naming them sets no pointer of theirs and has its owner's store let them go. A share
-	 * made before the removal began whose relay lands only after it ends is the one it doesn't
-	 * reach. Someone the registry doesn't hold, put in a group before they ever opened Loopback
-	 * say, has the workspace's store's side of it done and the asks shared with them taken out of
-	 * their audiences, and no store or files: none is reached or made for them.
+	 * Removes a person from a workspace, erasing them: the workspace's store marks their removal as
+	 * begun, counting it as their leaving, drops their pointers, the marks they made and those on
+	 * their asks, and their place in groups, tells the people their shared asks reached that each
+	 * is gone, closes their workspace sockets, and names the asks shared with them by name
+	 * (`beginRemoval`); then each of those asks' owners' stores takes them out of its audience
+	 * (`removeSharee`), called as its owner, as many at once as `UNSHARING`, every one tried before
+	 * the removal fails as the first that failed did; one erased meanwhile, as its owner was
+	 * removed, is passed over, and never made to learn whose it is. Then their own store is erased,
+	 * its sockets closed, its alarm and every pending relay and outbox row with it; then
+	 * `alongside` runs with its ref, for its files; and last the registry lets them go, taking
+	 * every pointer of their own principal with it (`endRemoval`). Each step is safe to run again,
+	 * and the mark, their place in the registry and their own pointers stay until the last, so a
+	 * run that stops anywhere is finished by the next. Meanwhile no ask is shared with them anew:
+	 * the core refuses a share naming them, and a relay naming them sets no pointer of theirs and
+	 * has its owner's store let them go. Nor does any share made before the removal began reach
+	 * them after it, however late its relay lands: it is stamped with the count they had until
+	 * then, so it sets no pointer of theirs, its owner's store lets them go, and shows it meanwhile
+	 * to no reader at their count, whoever has joined by their id. Someone the registry doesn't
+	 * hold, put in a group before they ever opened Loopback say, has the workspace's store's side
+	 * of it done and the asks shared with them taken out of their audiences, and no store or files:
+	 * none is reached or made for them.
 	 */
 	readonly removePerson: (
 		space: string,

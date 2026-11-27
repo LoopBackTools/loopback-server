@@ -55,6 +55,8 @@ interface AskRow {
 	readonly client: string | null;
 	readonly raisedBy: string | null;
 	readonly audience: string | null;
+	/** What each person the audience names was stamped with, as JSON by their id. */
+	readonly audienceEpochs: string | null;
 	readonly createdAt: string;
 	readonly updatedAt: string;
 	readonly closedAt: string | null;
@@ -118,6 +120,12 @@ const parsed = <A>(schema: Schema.Codec<A, unknown>, json: string): Result.Resul
 type Parsed = Omit<AskRow, "prompt"> & { readonly prompt: Schema.Json };
 
 /**
+ * What each person a stored ask's audience names was stamped with as it was shared with them
+ * (`AskRecord.audienceEpochs`), by their id: a count of their departures, never served.
+ */
+const Epochs = Schema.Record(Schema.String, Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)));
+
+/**
  * Who raised a stored ask and who its asker shares it with, read by the contract's own schemas of
  * those fields of an ask: every ask names both, so a row missing either can't be read.
  */
@@ -159,6 +167,8 @@ const recordOf = (row: Parsed): Result.Result<AskRecord, string> =>
 			// of it, which reads the groups as a fresh array.
 			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the record holds the contract's published types, whose arrays are mutable where the schema's are readonly; no check narrows readonly to mutable, and typing either side the other's way would change the contract's published types
 			audience: named.audience as Audience,
+			// None on an ask shared with no one by name, or before shares were stamped.
+			audienceEpochs: row.audienceEpochs === null ? {} : yield* parsed(Epochs, row.audienceEpochs),
 			createdAt: row.createdAt,
 			updatedAt: row.updatedAt,
 			closedAt: row.closedAt,
@@ -441,10 +451,15 @@ export class AskStore extends Context.Service<
 		 */
 		readonly touchBack: (id: string) => Effect.Effect<void>;
 		/**
-		 * Sets who the ask is shared with beyond its owner. It is no turn of the ask, so when it last
-		 * changed (`updated_at`) stays as it was, as a person's marks leave it.
+		 * Sets who the ask is shared with beyond its owner, and what each person it names was stamped
+		 * with (`epochs`): none kept for an audience that names no one person. It is no turn of the
+		 * ask, so when it last changed (`updated_at`) stays as it was, as a person's marks leave it.
 		 */
-		readonly setAudience: (id: string, audience: Audience) => Effect.Effect<void>;
+		readonly setAudience: (
+			id: string,
+			audience: Audience,
+			epochs: Readonly<Record<string, number>>,
+		) => Effect.Effect<void>;
 		/**
 		 * Every open ask a hook opened, with its key, which begins with whose turn it is of, which hook
 		 * opened it, as stored, and when an agent last waited on it, the longest unwaited first.
@@ -591,7 +606,8 @@ export class AskStore extends Context.Service<
 			// Rows from a later revision are left out by every query, never read.
 			const columns = sql.literal(`
 				id, kind, key, status, prompt, version, blocking, project, client,
-				raised_by AS raisedBy, audience, created_at AS createdAt, updated_at AS updatedAt,
+				raised_by AS raisedBy, audience, audience_epochs AS audienceEpochs,
+				created_at AS createdAt, updated_at AS updatedAt,
 				closed_at AS closedAt, last_waited_at AS lastWaitedAt, left_at AS leftAt, hook,
 				hook_request AS hookRequest, revision
 			`);
@@ -841,10 +857,12 @@ export class AskStore extends Context.Service<
 				touchBack: (id) =>
 					sql`UPDATE asks SET left_at = NULL WHERE id = ${id}`.pipe(Effect.asVoid, stored),
 
-				setAudience: (id, audience) =>
+				setAudience: (id, audience, epochs) =>
 					sql`
 						UPDATE asks
-						SET audience = ${JSON.stringify(audience)}, revision = MAX(revision, ${REVISION})
+						SET audience = ${JSON.stringify(audience)},
+							audience_epochs = ${Object.keys(epochs).length === 0 ? null : JSON.stringify(epochs)},
+							revision = MAX(revision, ${REVISION})
 						WHERE id = ${id}
 					`.pipe(Effect.asVoid, stored),
 

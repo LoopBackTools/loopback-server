@@ -20,6 +20,7 @@ import type {
 	Entry,
 	Me,
 	PermissionRequest,
+	Permissions,
 	Question,
 	QuestionInput,
 	QuestionPrompt,
@@ -73,6 +74,13 @@ interface AskHead {
 	readonly raisedBy: Actor;
 	/** Who its asker shares it with beyond themselves: `UNSHARED` as it opens. */
 	readonly audience: Audience;
+	/**
+	 * What each person `audience` names was stamped with as it was shared with them, by their id:
+	 * how many times they had left the workspace by then (`departures`). One shared it before they
+	 * last left may no longer see it as one of its people (`audienceFor`). The stores' own: no
+	 * answer, frame or change carries it.
+	 */
+	readonly audienceEpochs: Readonly<Record<string, number>>;
 	readonly createdAt: string;
 	readonly updatedAt: string;
 	readonly closedAt: string | null;
@@ -106,6 +114,10 @@ interface AskHead {
  */
 export const unheard = (record: Pick<AskRecord, "kind" | "hookRequest">): boolean =>
 	record.kind === "update" && record.hookRequest !== null;
+
+/** What `person` was stamped with in `epochs`, a share's stamps by person: 0 for none. */
+export const epochOf = (epochs: Readonly<Record<string, number>>, person: string): number =>
+	(Object.hasOwn(epochs, person) ? epochs[person] : undefined) ?? 0;
 
 /**
  * What who may do with an ask reads of its record, beside its owner and audience (`Shareable`):
@@ -549,15 +561,16 @@ export interface Presence {
 }
 
 /**
- * The ask in its wire shape, as `reader` reads it, their marks aside: stamped with what they may do
- * with it (`permissionsOf`). `owner` is the person whose store holds it, which it names.
+ * The ask in its wire shape, as its reader reads it, their marks aside: stamped with what they may
+ * do with it (`permissions`, from `permissionsOn`). `owner` is the person whose store holds it,
+ * which it names.
  */
 export const toAsk = (
 	record: AskRecord,
 	thread: ReadonlyArray<EntryRecord>,
 	presence: Presence,
 	owner: string,
-	reader: Me,
+	permissions: Permissions,
 ): Ask => {
 	// Each part in the order the wire shape has always held them, those it lacks left out.
 	const opened = { id: record.id, status: record.status, version: record.version };
@@ -583,7 +596,7 @@ export const toAsk = (
 		raisedBy,
 		owner,
 		audience,
-		permissions: permissionsOf({ owner, audience, ...standingOf(record) }, reader),
+		permissions,
 	};
 
 	const common: AskCommon =

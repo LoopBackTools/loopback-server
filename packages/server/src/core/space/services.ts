@@ -23,6 +23,7 @@ import type {
 	UploadNotFound,
 } from "../domain/errors.ts";
 import type { KeptWord } from "../domain/pause.ts";
+import type { Reading } from "../domain/reader.ts";
 
 /** What every store's operations need from the object that hosts them. */
 export class Host extends Context.Service<
@@ -149,12 +150,16 @@ export interface RelayedAsk {
 	 * whether a hook opened it and whether no agent hears a question back on it, which what its
 	 * sharees may do with it reads (`permissionsOf`), and which the ask's wire shape may not show.
 	 * A store still on a build before `unheard`, as one is during a deploy, sends a head without it:
-	 * left out, an agent hears it, as `permissionsOf` reads it.
+	 * left out, an agent hears it, as `permissionsOf` reads it. And what each person its audience
+	 * names was stamped with (`epochs`, `AskRecord.audienceEpochs`), left out when it names no one
+	 * person: a store on a build before stamps sends none, and everyone it names is taken as
+	 * stamped 0.
 	 */
 	readonly head: {
 		readonly id: string;
 		readonly owner: string;
 		readonly audience: Audience;
+		readonly epochs?: Readonly<Record<string, number>>;
 		readonly hook: boolean;
 		readonly unheard?: boolean;
 		readonly createdAt: string;
@@ -167,6 +172,16 @@ export interface RelayedAsk {
 	readonly ask: Ask | null;
 	/** The principals it was dropped from since the last relay. */
 	readonly dropped: ReadonlyArray<string>;
+}
+
+/**
+ * Someone the asks of a relayed batch name, for whom the workspace's store set no pointer, as their
+ * removal has begun or the share predates their leaving, and those asks of the batch, for the relay
+ * to take them out of (`removeSharee`).
+ */
+export interface LetGo {
+	readonly person: string;
+	readonly asks: ReadonlyArray<string>;
 }
 
 /**
@@ -212,13 +227,14 @@ export class Workspace extends Context.Service<
 		readonly register: (person: string) => Effect.Effect<KeptWord | null, SpaceErasing>;
 		/**
 		 * Moves the pointers of the person's asks named to where each now stands, and answers whom they
-		 * name whose removal from the workspace has begun, for whom it set no pointer. Safe to send
-		 * again. Refused once the workspace's erasure has begun.
+		 * name that it set no pointer for, being removed or shared them before they last left, each
+		 * with the asks naming them so. Safe to send again. Refused once the workspace's erasure has
+		 * begun.
 		 */
 		readonly applyShares: (
 			person: string,
 			asks: ReadonlyArray<RelayedAsk>,
-		) => Effect.Effect<ReadonlyArray<string>, SpaceErasing>;
+		) => Effect.Effect<ReadonlyArray<LetGo>, SpaceErasing>;
 	}
 >()("loopback/Workspace") {}
 
@@ -253,10 +269,14 @@ export interface OwnerStore {
 	readonly findUpload: (uploadId: string) => Effect.Effect<UploadReceipt, UploadNotFound>;
 }
 
-/** How the workspace's store reaches its people's stores: each by its person, read as `reader`. */
+/**
+ * How the workspace's store reaches its people's stores: each by its person, read as `reader`, with
+ * how many times the reader has left the workspace (`Reading.epoch`), which the owner's store holds
+ * them to.
+ */
 export class Owners extends Context.Service<
 	Owners,
 	{
-		readonly of: (person: string, reader: Me) => OwnerStore;
+		readonly of: (person: string, reader: Reading) => OwnerStore;
 	}
 >()("loopback/Owners") {}

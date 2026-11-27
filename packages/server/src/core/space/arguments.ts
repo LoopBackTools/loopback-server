@@ -35,15 +35,22 @@ const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const GroupName = GroupInput.fields.name;
 
 /**
+ * How many times each person has left the workspace, by their id: what a share naming them is
+ * stamped with (`AskRecord.audienceEpochs`).
+ */
+const Epochs = Schema.Record(Id, Count);
+
+/**
  * An ask as a person's store relays it to the workspace's store (`RelayedAsk`). A store still on a
  * build before `unheard` sends heads without it while a deploy reaches every store: left out, an
- * agent hears it.
+ * agent hears it. One on a build before stamps sends no `epochs`: everyone it names is stamped 0.
  */
 const RelayedAsk = Schema.Struct({
 	head: Schema.Struct({
 		id: Id,
 		owner: Id,
 		audience: Audience,
+		epochs: Schema.optionalKey(Epochs),
 		hook: Schema.Boolean,
 		unheard: Schema.optionalKey(Schema.Boolean),
 		createdAt: Schema.String,
@@ -153,14 +160,15 @@ const taking = {
 	beginErase: Schema.Tuple([]),
 	beginRemoval: Schema.Tuple([Id]),
 	endRemoval: Schema.Tuple([Id]),
-	leavingPeople: Schema.Tuple([Schema.Array(Id)]),
+	sharingWith: Schema.Tuple([Schema.Array(Id)]),
 	listGroups: Schema.Tuple([]),
 	createGroup: Schema.Tuple([GroupName]),
 	renameGroup: Schema.Tuple([Id, GroupName]),
 	removeGroup: Schema.Tuple([Id]),
 	setMembers: Schema.Tuple([Id, GroupMembers.fields.members]),
 	unknownGroups: Schema.Tuple([Schema.Array(Id)]),
-	setAudience: Schema.Tuple([Id, Audience, Actor, Schema.Boolean]),
+	// A core on a build before stamps names no counts: everyone the share names anew is stamped 0.
+	setAudience: Schema.Tuple([Id, Audience, Actor, Schema.Boolean, Schema.optional(Epochs)]),
 	removeSharee: Schema.Tuple([Id, Schema.Array(Id)]),
 	findMany: Schema.Tuple([Schema.Array(Id)]),
 	applyShares: Schema.Tuple([Id, Schema.Array(RelayedAsk)]),

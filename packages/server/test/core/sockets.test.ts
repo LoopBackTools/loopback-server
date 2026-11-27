@@ -1225,8 +1225,8 @@ describe("a workspace socket being opened", () => {
 		const standing = await readAsAda(current);
 		await Effect.runPromise(
 			spaceClientFor(space, { id: "ada", groups: [] }).applyShares("ada", [
-				relayed(older, { ...older, hook: null, hookRequest: null }, []),
-				relayed(standing, { ...standing, hook: null, hookRequest: null }, []),
+				relayed(older, { ...older, hook: null, hookRequest: null, audienceEpochs: {} }, []),
+				relayed(standing, { ...standing, hook: null, hookRequest: null, audienceEpochs: {} }, []),
 			]),
 		);
 		expect(bos.accepting()).toBe(true);
@@ -1396,7 +1396,9 @@ describe("a workspace socket being opened", () => {
 		await Effect.runPromise(
 			spaceClientFor(space, { id: "ada", groups: [] }).applyShares(
 				"ada",
-				large.map((each) => relayed(each, { ...each, hook: null, hookRequest: null }, [])),
+				large.map((each) =>
+					relayed(each, { ...each, hook: null, hookRequest: null, audienceEpochs: {} }, []),
+				),
 			),
 		);
 		expect(bos.accepting()).toBe(true);

@@ -448,6 +448,34 @@ describe("the ask-events port", () => {
 		]);
 	});
 
+	it("records a share with people as its audience names them, and never what each was stamped with", async () => {
+		const recorded = await recording();
+		const { store } = recorded;
+		const asked = await run(store.open(question("Ship it?")));
+
+		const shared: Audience = {
+			workspace: false,
+			groups: [],
+			canDecide: false,
+			people: ["bo", "cy"],
+		};
+
+		// Each stamped with how many times the core read they had left, as the store keeps it.
+		await run(store.setAudience(asked.id, shared, ADA_IN_PERSON, true, { bo: 0, cy: 0 }));
+		await drain(recorded.stub, "outbox");
+		const made = await changes(recorded);
+		expect(made.slice(1)).toEqual([
+			expect.objectContaining({
+				type: "shared",
+				askId: asked.id,
+				principals: ["u:bo", "u:cy"],
+				audience: shared,
+				actor: ADA_IN_PERSON,
+			}),
+		]);
+		expect(JSON.stringify(made)).not.toMatch(/epoch/iu);
+	});
+
 	it("names shares and unshares with the principals they moved", async () => {
 		const recorded = await recording();
 		const { store } = recorded;

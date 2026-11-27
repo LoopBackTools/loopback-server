@@ -808,21 +808,21 @@ describe("presence", () => {
 				const followed = yield* space.open({ actor: OWNER, kind: "review", input: copy });
 
 				// As code before this kept them: no `left_at`, a task's following of one stored ahead, and no
-				// backfill owed. Its newest migration was 0025, so neither 0026 nor 0027 is on record: the
+				// backfill owed. Its newest migration was 0025, so none from 0026 on is on record: the
 				// migrator runs only those above the newest it has run.
 				yield* Effect.promise(() =>
 					runInDurableObject(stub, (_object, state) => {
 						state.storage.sql.exec("DROP TABLE session_projects");
-						state.storage.sql.exec(
-							"DELETE FROM effect_sql_migrations WHERE name = 'session_projects'",
-						);
 						state.storage.sql.exec("ALTER TABLE asks DROP COLUMN left_at");
 						state.storage.sql.exec(
 							"UPDATE asks SET followed_until = ? WHERE id = ?",
 							new Date(Date.now() + 60_000).toISOString(),
 							followed.id,
 						);
-						state.storage.sql.exec("DELETE FROM effect_sql_migrations WHERE name = 'left_at'");
+						// Owed again from 0026 on, 0027 and every one after it with it.
+						state.storage.sql.exec(
+							"DELETE FROM effect_sql_migrations WHERE migration_id >= (SELECT migration_id FROM effect_sql_migrations WHERE name = 'left_at')",
+						);
 						// It ran search's backfill at its start long since, and struck it off.
 						state.storage.sql.exec("DELETE FROM owed_backfills WHERE name = 'ask_text'");
 					}),

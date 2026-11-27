@@ -49,6 +49,7 @@ const question = (id: string): AskRecord => ({
 	client: null,
 	raisedBy: { id: "ada" },
 	audience: UNSHARED,
+	audienceEpochs: {},
 	createdAt: AT,
 	updatedAt: AT,
 	closedAt: null,

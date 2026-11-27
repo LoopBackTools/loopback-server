@@ -22,16 +22,20 @@ import { TicketStore } from "./store.ts";
  * admin can put someone in a group before they ever open Loopback; and answers whether it does,
  * which is whether they have a store and files to erase (`registered`), and the asks shared with
  * them by name whose owners' stores must take them out of their audiences (`sharedWith`). It marks
- * them first (`PeopleStore.beginRemoval`), so from then on nothing is shared from them or marked by
- * them, nothing is shared with them anew (the core refuses a share naming them, and a relay naming
- * them sets no pointer of theirs and has its owner's store let them go: `leavingPeople`,
- * `applyShares`), no one reaches their store and their store can't join the registry; then, in one
+ * them first and counts their leaving (`PeopleStore.beginRemoval`), so from then on nothing is
+ * shared from them or marked by them, nothing is shared with them anew (the core refuses a share
+ * naming them, and a relay naming them sets no pointer of theirs and has its owner's store let them
+ * go: `sharingWith`, `applyShares`), no one reaches their store and their store can't join the
+ * registry; and no share made before it, stamped with the count they had until then, ever reaches
+ * them again, however late its relay lands, even after the removal is done and someone has joined
+ * by their id: its relay sets no pointer of theirs and has its owner's store let them go, and the
+ * owner's store shows it to no reader whose count isn't its stamp (`audienceFor`). Then, in one
  * transaction, drops every pointer to their asks, every mark they made or that sits on their asks,
  * and their place in every group, forgets the word on whether their asks are paused, voids every
  * pass onto its event socket issued them and not yet spent, which no gate would check again, and
  * reads every ask their own principal (`u:<person>`) holds a pointer to, of an owner whose store
- * may be reached (`PeopleStore.has`): one whose own removal has begun is left out, as their asks
- * go with them. Those pointers stay until the removal ends (`endRemoval`), so a run after one that
+ * may be reached (`PeopleStore.has`): one whose own removal has begun is left out, as their asks go
+ * with them. Those pointers stay until the removal ends (`endRemoval`), so a run after one that
  * stopped before every owner's store heard reads them again; meanwhile they show the person
  * nothing, as their page shares them nothing and their sockets are refused. Each person a dropped
  * pointer reached hears `ask.removed` for it on their workspace sockets, and the person's own
@@ -101,14 +105,17 @@ export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (person: s
 });
 
 /**
- * Those of `people` whose removal from the workspace has begun and isn't done, each once, in
- * order: the core shares no ask with them (`audience.unknown_person`), as the asks shared with
- * them are being taken out of their audiences.
+ * What the core reads before it shares an ask with `people`, in one transaction: those whose
+ * removal from the workspace has begun and isn't done (`leaving`), each once, in order, with whom
+ * it shares no ask (`audience.unknown_person`), as the asks shared with them are being taken out
+ * of their audiences; and how many times each other has left the workspace (`epochs`), which the
+ * owner's store stamps the share with, so a removal that begins after this read leaves the share
+ * one made before it (`PeopleStore.sharingWith`). Safe to run again.
  */
-export const leavingPeople = Effect.fn("Space.leavingPeople")(function* (
+export const sharingWith = Effect.fn("Space.sharingWith")(function* (
 	people: ReadonlyArray<string>,
 ) {
-	return yield* (yield* PeopleStore).leaving(people);
+	return yield* (yield* PeopleStore).sharingWith(people);
 });
 
 /**
@@ -116,10 +123,12 @@ export const leavingPeople = Effect.fn("Space.leavingPeople")(function* (
  * name have been taken out of their owners' audiences: they leave every group a change made
  * meanwhile put them back in, every pointer of their own principal goes, those whose owners'
  * unshares the relay hasn't carried yet among them, and then they leave the registry, its mark
- * going with them. If they join again, their store starts empty and no ask the removal reached is
- * shared with them. It can't reach one shared before the removal began whose relay lands only
- * after this: that lands as a share with someone joining, which is all they are by then
- * (docs/architecture.md, "Removing a person"). Safe to run again.
+ * going with them. Their count of departures stays (`departures`). If they join again, their store
+ * starts empty and no ask shared with them before the removal began is shared with them: one the
+ * removal reached is out of its audience, and one whose relay lands only after this is stamped
+ * with a count older than theirs, so it sets no pointer of theirs and its owner's store lets them
+ * go, and that store shows it to no reader at their count meanwhile (docs/architecture.md,
+ * "Removing a person"). Safe to run again.
  */
 export const endRemoval = Effect.fn("Space.endRemoval")(function* (person: string) {
 	yield* transaction(

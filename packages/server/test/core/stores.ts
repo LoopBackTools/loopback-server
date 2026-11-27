@@ -10,6 +10,7 @@ import { env, exports } from "cloudflare:workers";
 import { Effect, Layer } from "effect";
 import { newGroupId } from "../../src/core/domain/ids.ts";
 import { Reader, StoreOwner } from "../../src/core/domain/reader.ts";
+import type { Reading } from "../../src/core/domain/reader.ts";
 import { GroupStore } from "../../src/core/space/groups-store.ts";
 import type { StoreName } from "../../src/core/space/names.ts";
 import { personClient, personName, spaceClient } from "../../src/core/space/rpc.ts";
@@ -18,7 +19,7 @@ import type { AskClient, CallEnvelope } from "../../src/core/space/rpc.ts";
 /** A reader in no group, for a call that reads nothing of anyone's. */
 const ANYONE: Me = { id: "anyone", groups: [] };
 
-const envelope = (reader: Me, store: StoreName): CallEnvelope => ({
+const envelope = (reader: Reading, store: StoreName): CallEnvelope => ({
 	revision: REVISION,
 	reader,
 	store,
@@ -38,11 +39,14 @@ export const personStores = () => env.PERSON_STORES;
 /** The workspace's own store: its registry, its groups and the pointers to its people's asks. */
 export const workspaceStub = (space: string) => exports.Space.getByName(space);
 
-/** A person's store, called as the core Worker calls it: by default, as that person. */
+/**
+ * A person's store, called as the core Worker calls it: by default, as that person; or as the
+ * workspace's store calls it for a sharee, with how many times they have left (`Reading.epoch`).
+ */
 export const personClientFor = (
 	space: string,
 	person: string,
-	reader: Me = { id: person, groups: [] },
+	reader: Reading = { id: person, groups: [] },
 ) => personClient(() => personStub(space, person), envelope(reader, { space, person }));
 
 /** The workspace's store, called as the core Worker calls it. */
