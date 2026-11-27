@@ -10,7 +10,19 @@
 // named by a symbol, which a call can't name as it names a method by text, or the function
 // `Object.prototype` has under the same name; nor `constructor` or `dup`; and an entrypoint or a
 // Durable Object serves neither `fetch` nor `connect`, which a binding reaches as a request and a
-// socket, nor `alarm` and the three `webSocket*` handlers, which only the platform calls.
+// socket, nor `alarm` and the three `webSocket*` handlers, which only the platform calls. An object
+// default export serves every own property, the platform's handlers among them, to any binding to
+// the Worker's default entrypoint, each called with the Worker's own env and ctx after its argument.
+//
+// What these list is the names a call can start with. Two things reach past them:
+// - A path. A caller can name a path through a served member (`stub.member.inner()`), and the runtime
+//   walks it where the member's value is a plain object or a function, whose own properties are then
+//   served, an `RpcTarget`, which serves by the rule above, or a stub or a `Fetcher`, which serves
+//   what it reaches (worker-rpc.c++, the `METHOD_PATH` walk). So a served member, a getter above
+//   all, must never hand back `env`, a binding or an object of functions.
+// - A constructor that returns a Proxy. The runtime looks a name up on the instance it gets, so a
+//   Proxy's trap answers names no prototype has; `served` reads the prototype chain alone and can't
+//   see those. None of the core's classes returns one.
 
 /** Names nothing serves: the class's constructor, and the stub's own duplicate. */
 const NEVER = new Set(["constructor", "dup"]);
@@ -54,6 +66,15 @@ export const served = (entrypoint: { readonly prototype: object }): ReadonlyArra
 
 	return [...names].toSorted(byName);
 };
+
+/**
+ * What a binding to a Worker's default entrypoint can call on its object default export: every own
+ * property but those an entrypoint never serves; sorted.
+ */
+export const servedByDefault = (handler: ExportedHandler<never>): ReadonlyArray<string> =>
+	Object.getOwnPropertyNames(handler)
+		.filter((name) => !NEVER.has(name) && !NOT_ON_AN_ENTRYPOINT.has(name))
+		.toSorted(byName);
 
 /**
  * The names of a view's calls, sorted: a record naming each, so the compiler holds the list to the

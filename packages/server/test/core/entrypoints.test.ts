@@ -4,16 +4,77 @@
 // and `erase`. A helper added as a method, TypeScript-private or protected or not, fails here; the
 // hooks a store's kind overrides are named by symbols, which no binding can name (SC-RPC-4).
 import { describe, expect, it } from "vitest";
-import { AskEvents, Core, Person, Space, withAskEvents } from "../../src/core/index.ts";
+import {
+	admitHook,
+	AskEvents,
+	clockHook,
+	Core,
+	forgetHook,
+	groupsOfHook,
+	jobsHook,
+	Person,
+	readingHook,
+	readyHook,
+	refusesInboxHook,
+	runInStore,
+	Space,
+	withAskEvents,
+} from "../../src/core/index.ts";
+import { Store } from "../../src/core/space/object.ts";
 import type { StoreRpc } from "../../src/core/space/rpc.ts";
 import type { CoreRpc } from "../../src/rpc.ts";
 import { Effect, Layer } from "effect";
 import { callsOf, served } from "./served.ts";
 
+/** The store hooks the core exports, each a symbol. */
+const HOOKS = [
+	admitHook,
+	clockHook,
+	forgetHook,
+	groupsOfHook,
+	jobsHook,
+	readingHook,
+	readyHook,
+	refusesInboxHook,
+	runInStore,
+];
+
 /** An ask-events port that takes every batch, for a deployment's person's store. */
 const events = Layer.succeed(AskEvents, AskEvents.of({ publish: () => Effect.void }));
 
 describe("the core's entrypoints", () => {
+	it("are these alone, each pinned below, beside the core's other exports: a new export fails here until it is", async () => {
+		const exported = await import("../../src/core/index.ts");
+
+		expect(Object.keys(exported).toSorted((a, b) => a.localeCompare(b))).toEqual([
+			"admitHook",
+			"AskEvents",
+			"AskEventsUnavailable",
+			"clockHook",
+			"Core",
+			"forgetHook",
+			"groupsOfHook",
+			"isStoreLocation",
+			"jobsHook",
+			"Person",
+			"readingHook",
+			"readyHook",
+			"refusesInboxHook",
+			"runInStore",
+			"Space",
+			"STORE_LOCATIONS",
+			"withAskEvents",
+		]);
+	});
+
+	it("name each store hook by a symbol a deployment can override it by, which no binding can name (SC-RPC-4)", () => {
+		for (const hook of HOOKS) {
+			expect(Object.getOwnPropertySymbols(Store.prototype), String(hook)).toContain(hook);
+			expect(hook in Space.prototype, String(hook)).toBe(true);
+			expect(hook in Person.prototype, String(hook)).toBe(true);
+		}
+	});
+
 	it("serve an edge the core's calls, and nothing more", () => {
 		// `fetch` is a request, an inbox's socket, never a call.
 		expect(served(Core)).toEqual(

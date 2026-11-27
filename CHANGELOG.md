@@ -1640,9 +1640,11 @@ The three packages share one version.
   store's kind overrides, its jobs, admitting a call, readying, forgetting, a person's groups,
   refusing an inbox, the reader and its clock, and the runner they use, were methods TypeScript
   calls protected, which are on the prototype like any other, so whatever held a store's stub could
-  call each by name. Each is named by a symbol now, which a binding can't name, and none is exported
-  from `@loopbacktools/server/core`, so a deployment's subclass of either no longer overrides one;
-  none was documented.
+  call each by name. Each is named by a symbol now, which a binding can't name, exported from
+  `@loopbacktools/server/core` (`jobsHook`, `admitHook`, `readyHook`, `forgetHook`, `groupsOfHook`,
+  `refusesInboxHook`, `readingHook`, `clockHook` and `runInStore`), so a deployment's subclass of either
+  overrides one as `protected override [readyHook]()` where it overrode the protected method, and
+  calls the one it overrides as `super[readyHook]()`.
 
 ### MCP Tasks
 

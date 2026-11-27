@@ -680,7 +680,7 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 	}
 
 	/**
-	 * Admits a wait as a call is admitted (`admit`), for the store its request names, `store`, as the
+	 * Admits a wait as a call is admitted (`[admitHook]`), for the store its request names, `store`, as the
 	 * core's client wrote it, never making the store learn whose it is: true when the store refuses it
 	 * as `SpaceErasing`. Anything else that fails is a defect of the socket's.
 	 */
@@ -688,7 +688,7 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 		return Effect.promise(async () => {
 			// SAFETY: the header is the store as the core's client wrote it into the wait's request, a
 			// call envelope's store, as JSON.
-			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the wait's store is read as the core wrote it: decoding it would refuse, in words of its own, a header `admit` reads as it came today
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the wait's store is read as the core wrote it: decoding it would refuse, in words of its own, a header `[admitHook]` reads as it came today
 			await this[admitHook](JSON.parse(store) as CallEnvelope["store"], false);
 
 			return false;
@@ -771,7 +771,7 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 		}
 
 		await this.#enter(
-			// As the store's own person, whom `ready` finds: `#asItsOwn` reads them as it's called. Then,
+			// As the store's own person, whom `[readyHook]` finds: `#asItsOwn` reads them as it's called. Then,
 			// on a store this close woke, the alarm its jobs need is set (`Alarm.wake`).
 			Effect.andThen(this[readyHook](), () =>
 				Effect.andThen(this.#asItsOwn(waits.closed(askId)), this.#alarm.wake()),
@@ -960,7 +960,7 @@ export class Space extends Store<
 
 	/**
 	 * The call's reader, in the groups this store finds them in now, whatever the call said, read
-	 * from its groups as a socket's accept reads them (`groupsOf`). How many times they have left the
+	 * from its groups as a socket's accept reads them (`[groupsOfHook]`). How many times they have left the
 	 * workspace is read where an owner's store is reached for them (`Sharee`).
 	 */
 	protected override [readingHook](reader: Reading): Effect.Effect<Reading, never, GroupStore> {

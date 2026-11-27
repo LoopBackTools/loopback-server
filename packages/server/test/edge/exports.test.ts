@@ -5,13 +5,14 @@ import { appOf } from "../../src/edge/http.ts";
 import {
 	ASKING_OPERATIONS,
 	budgetsFor,
+	createEdge,
 	isEdgePath,
 	OPENING_OPERATIONS,
 	TASK_OPERATIONS,
 	WORKER_FIRST,
 } from "../../src/edge/index.ts";
 import type { Admit } from "../../src/edge/index.ts";
-import { TEST_BUDGETS } from "./deployment.ts";
+import { PORTS, TEST_BUDGETS } from "./deployment.ts";
 import {
 	api,
 	BASE,
@@ -28,6 +29,7 @@ import {
 	withoutMeta,
 } from "./helpers.ts";
 import { ok } from "../core/answered.ts";
+import { servedByDefault } from "../core/served.ts";
 import manifest from "../../package.json" with { type: "json" };
 
 /**
@@ -58,6 +60,14 @@ const filled = (route: string) => route.replaceAll(/:[^/]+/g, "x");
  */
 const takes = (pattern: string, path: string) =>
 	pattern.endsWith("/*") ? path.startsWith(pattern.slice(0, -1)) : path === pattern;
+
+describe("the Worker a deployment exports", () => {
+	// `export default createEdge(ports)`: an object whose `fetch` is a request, not a call, so a binding
+	// to the deployment's default entrypoint reaches no call of the edge's (served.ts, SC-RPC-1).
+	it("serves no call from its default export", () => {
+		expect(servedByDefault(createEdge(PORTS))).toEqual([]);
+	});
+});
 
 describe("the edge's paths", () => {
 	it("take every route the edge serves, as the worker-first patterns and as isEdgePath read them", () => {
