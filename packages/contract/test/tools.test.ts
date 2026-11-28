@@ -5,7 +5,9 @@ import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import type { Tool } from "@modelcontextprotocol/server";
 import { compile, NodeHost } from "@typespec/compiler";
 import type { Diagnostic } from "@typespec/compiler";
+import { Predicate } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { narrowListing } from "../src/listing.ts";
 
 /**
  * Agents' tools are generated from the contract's `Agent` operations by `typespec-http-mcp`, which
@@ -47,6 +49,15 @@ interface ToolDeps {
 /** The generated `registerTools`, as it registers the tools on a server. */
 type RegisterTools = (server: McpServer, handlersFor: () => object, deps: ToolDeps) => void;
 
+/** A tool as the edge lists it: its input schema narrowed. */
+const listedAsTheEdgeDoes = (tool: Tool): Tool => {
+	// SAFETY: narrowing a tool's input schema changes values in it, never its shape.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- narrowListing hands back what it was given, as unknown
+	const inputSchema = narrowListing(tool.inputSchema) as Tool["inputSchema"];
+
+	return { ...tool, inputSchema };
+};
+
 /** The tools a server lists once the generated `registerTools` has registered them. */
 const listTools = async (registerTools: RegisterTools): Promise<Array<Tool>> => {
 	const handler = createMcpHandler(() => {
@@ -69,7 +80,45 @@ const listTools = async (registerTools: RegisterTools): Promise<Array<Tool>> => 
 	const { tools } = await client.listTools();
 	await client.close();
 
-	return tools;
+	// As the edge lists them (`standInFor`): each diagram block's syntax narrowed to Mermaid.
+	return tools.map(listedAsTheEdgeDoes);
+};
+
+/** What the spec says a diagram block is (§5.2). */
+const DIAGRAM_DOC =
+	"A Mermaid diagram, as its source, which the inbox draws. A note on a node names its id. In a review\nthe person can edit it, and their edits come back as its new source.";
+
+interface ListedBlock {
+	readonly description?: string;
+	readonly properties: { readonly syntax?: unknown };
+}
+
+/** Every diagram block in a listed input schema, wherever it sits. */
+// oxlint-disable-next-line anti-slop/no-object-parameters, quality/no-object-parameters -- conflict: the walk takes any node of a JSON Schema, an object or an array, as Object.values hands it on, and no declared type takes every one
+const diagramBlocksOf = (node: object | undefined): Array<ListedBlock> => {
+	if (node === undefined) {
+		return [];
+	}
+
+	const here: Array<ListedBlock> = [];
+
+	if (
+		"properties" in node &&
+		Predicate.isObject(node.properties) &&
+		JSON.stringify(node.properties["type"]) === '{"type":"string","const":"diagram"}'
+	) {
+		// SAFETY: a schema whose `type` property is the diagram's const is a diagram block.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- narrowed by the check above, which `in` can't carry into the type
+		const block = node as ListedBlock;
+		here.push(block);
+	}
+
+	return [
+		...here,
+		...Object.values(node).flatMap((child) =>
+			Predicate.isObjectOrArray(child) ? diagramBlocksOf(child) : [],
+		),
+	];
 };
 
 beforeAll(async () => {
@@ -113,6 +162,26 @@ describe("the agent's tools, generated from the contract", () => {
 	it("are the reviewed listing, tools.r4.json, word for word, but for the hiding the edge adds", () => {
 		const unhidden = snapshot.map(({ _meta: _hidden, ...tool }) => tool);
 		expect(listed).toEqual(unhidden);
+	});
+
+	it("describe each diagram block as the spec says, and list its syntax as Mermaid alone", () => {
+		const blocks = ["request_review", "send_update", "update_ask"].flatMap((name) =>
+			diagramBlocksOf(listed.find((tool) => tool.name === name)?.inputSchema),
+		);
+
+		expect(blocks).toHaveLength(3);
+
+		for (const block of blocks) {
+			expect(block.description).toBe(DIAGRAM_DOC);
+			expect(block.properties.syntax).toEqual({ type: "string", const: "mermaid" });
+		}
+	});
+
+	it("give `project` no description in the four tools that take it", () => {
+		for (const name of ["ask_question", "request_review", "request_action", "send_update"]) {
+			const tool = listed.find((each) => each.name === name);
+			expect(tool?.inputSchema.properties?.project, name).toEqual({ type: "string", minLength: 1 });
+		}
 	});
 
 	it("answer every call in text, and publish no output schema", () => {

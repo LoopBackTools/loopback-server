@@ -1,5 +1,6 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
+import { Schema } from "effect";
 import type { Node } from "typescript/ast";
 import {
 	isBindingElement,
@@ -16,6 +17,14 @@ import {
 } from "typescript/ast/is";
 import { API } from "typescript/sync";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+	AgentRead,
+	Approved,
+	Ask,
+	ChangesRequested,
+	FollowUp,
+	ReviewInput,
+} from "../src/schema.ts";
 
 /**
  * The contract owns the wire: the event socket's subprotocols, the refusal of a path nothing serves,
@@ -185,5 +194,128 @@ describe("the wire", () => {
 
 	it("is written outside the contract only where each exception says, and each is still there", () => {
 		expect(hits.filter((hit) => hit in SANCTIONED)).toEqual(Object.keys(SANCTIONED));
+	});
+});
+
+const edited = [{ block: 1, source: "flowchart LR\n  a --> b" }];
+
+/** A verdict as a reader built before `diagrams` holds it: the fields it had, and no more. */
+const before = Schema.Struct({ outcome: Schema.String, version: Schema.Number });
+
+describe("the diagrams a verdict carries", () => {
+	const verdicts = [
+		["approved", Approved, { outcome: "approved", version: 1, diagrams: edited }],
+		[
+			"changes_requested",
+			ChangesRequested,
+			{ outcome: "changes_requested", version: 1, diagrams: edited },
+		],
+		["follow_up", FollowUp, { outcome: "follow_up", version: 1, diagrams: edited }],
+	] as const;
+
+	it.each(verdicts)("on %s round-trip", (_, schema, message) => {
+		const decoded = Schema.decodeUnknownSync(schema)(message, { onExcessProperty: "error" });
+		expect(decoded).toEqual(message);
+		expect(Schema.encodeSync(schema)(decoded)).toEqual(message);
+	});
+
+	it.each(verdicts)(
+		"on %s are dropped by a reader built without the field",
+		(_, _schema, message) => {
+			const decoded = Schema.decodeUnknownSync(before)(message);
+			expect(decoded).not.toHaveProperty("diagrams");
+			expect(decoded).toMatchObject({ version: 1 });
+		},
+	);
+
+	it("must each name a block and a source", () => {
+		for (const bad of [
+			{ source: "a" },
+			{ block: 1 },
+			{ block: 1, source: "" },
+			{ block: 0, source: "a" },
+		]) {
+			expect(() =>
+				Schema.decodeUnknownSync(ChangesRequested)({
+					outcome: "changes_requested",
+					version: 1,
+					diagrams: [bad],
+				}),
+			).toThrow();
+		}
+	});
+});
+
+describe("what read_ask answers while people edit", () => {
+	const ask = {
+		kind: "review",
+		id: "ask_1",
+		status: "awaiting_human",
+		version: 1,
+		waiting: true,
+		project: "loopback",
+		raisedBy: { id: "ada" },
+		owner: "ada",
+		audience: { workspace: false, groups: [], canDecide: false },
+		permissions: { see: true, askBack: true, decide: true, dismiss: true, share: true },
+		plan: false,
+		prompt: {
+			title: "Flow",
+			content: [{ type: "diagram", syntax: "mermaid", source: "flowchart LR" }],
+		},
+		thread: [],
+		createdAt: "2026-10-30T09:00:00.000Z",
+		updatedAt: "2026-10-30T09:01:00.000Z",
+	};
+
+	it("carries the working diagrams, each at its revision, and round-trips", () => {
+		const read = {
+			ask,
+			working: [{ block: 1, rev: 4, source: "flowchart LR\n  a --> b" }],
+			message: "Review.",
+		};
+
+		expect(Schema.decodeUnknownSync(AgentRead)(read, { onExcessProperty: "error" })).toEqual(read);
+	});
+
+	it("is dropped of the field by a reader built without it", () => {
+		const { working: _, ...older } = AgentRead.fields;
+		const read = { ask, working: [{ block: 1, rev: 4, source: "a" }], message: "Review." };
+		expect(Schema.decodeUnknownSync(Schema.Struct(older))(read)).not.toHaveProperty("working");
+	});
+});
+
+describe("a dot diagram, which r4 took and still takes", () => {
+	const dot = { type: "diagram", syntax: "dot", source: "digraph { a -> b }" };
+
+	it("decodes and round-trips in a review's input", () => {
+		const input = { title: "Graph", content: [dot], project: "loopback" };
+		const decoded = Schema.decodeUnknownSync(ReviewInput)(input, { onExcessProperty: "error" });
+		expect(decoded).toEqual(input);
+		expect(Schema.encodeSync(ReviewInput)(decoded)).toEqual(input);
+	});
+
+	it("decodes and round-trips in an ask that holds it", () => {
+		const ask = {
+			kind: "review",
+			id: "ask_1",
+			status: "awaiting_human",
+			version: 1,
+			waiting: true,
+			project: "loopback",
+			raisedBy: { id: "ada" },
+			owner: "ada",
+			audience: { workspace: false, groups: [], canDecide: false },
+			permissions: { see: true, askBack: true, decide: true, dismiss: true, share: true },
+			plan: false,
+			prompt: { title: "Graph", content: [dot] },
+			thread: [],
+			createdAt: "2026-10-30T09:00:00.000Z",
+			updatedAt: "2026-10-30T09:01:00.000Z",
+		};
+
+		const decoded = Schema.decodeUnknownSync(Ask)(ask, { onExcessProperty: "error" });
+		expect(decoded).toEqual(ask);
+		expect(Schema.encodeSync(Ask)(decoded)).toEqual(ask);
 	});
 });

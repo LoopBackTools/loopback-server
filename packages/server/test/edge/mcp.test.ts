@@ -1,3 +1,4 @@
+import { narrowListing } from "@loopbacktools/contract";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import type { StandardSchemaWithJSON } from "@modelcontextprotocol/server";
@@ -178,9 +179,16 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 
 		expect(expected).toHaveLength(15);
 		const client = await connectHere();
+
+		// What the SDK would list, but for each diagram's syntax, which the edge lists as Mermaid alone.
+		const narrowed = expected.map((tool) => ({
+			...tool,
+			inputSchema: narrowListing(tool.inputSchema),
+		}));
+
 		// The first listing may be the one that converts; the second is answered from what it kept.
-		expect(unhidden((await client.listTools()).tools)).toEqual(expected);
-		expect(unhidden((await client.listTools()).tools)).toEqual(expected);
+		expect(unhidden((await client.listTools()).tools)).toEqual(narrowed);
+		expect(unhidden((await client.listTools()).tools)).toEqual(narrowed);
 		await client.close();
 	});
 
@@ -252,6 +260,38 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		expect(toldIn(await answer)).toBe(
 			`Approved: review "${title}" (${ask.id}), round 1.\nComment: Ship it`,
 		);
+		await client.close();
+	});
+
+	it("lists a diagram's syntax as Mermaid alone, though a dot diagram is still taken as its source", async () => {
+		const client = await connectHere();
+		const { tools } = await client.listTools();
+		const review = tools.find((tool) => tool.name === "request_review");
+		expect(JSON.stringify(review?.inputSchema)).toContain(
+			'"syntax":{"type":"string","const":"mermaid"}',
+		);
+		expect(JSON.stringify(review?.inputSchema)).not.toContain('"dot"');
+
+		const title = `Graph (${mode}) ${crypto.randomUUID()}`;
+		const source = "digraph { a -> b }";
+
+		const pending = client.callTool({
+			name: "request_review",
+			arguments: {
+				title,
+				content: [{ type: "diagram", syntax: "dot", source }],
+				project: "edge-test",
+			},
+		});
+
+		const ask = await opened((open) => open.kind === "review" && open.prompt.title === title);
+		const read = await client.callTool({ name: "read_ask", arguments: { askId: ask.id } });
+		expect(read.isError).toBeFalsy();
+		expect(toldIn(read)).toContain("diagram 1 (dot):");
+		expect(toldIn(read)).toContain(source);
+
+		await reply(ask.id, { outcome: "approved", version: 1 });
+		expect(toldIn(await pending)).toBe(`Approved: review "${title}" (${ask.id}), round 1.`);
 		await client.close();
 	});
 
@@ -918,7 +958,9 @@ describe("the tools' schemas, as the server is handed them", () => {
 					for (const io of ["input", "output"] as const) {
 						for (const target of ["draft-2020-12", "draft-07"] as const) {
 							const json = standIn["~standard"].jsonSchema[io]({ target });
-							expect(json).toEqual(original["~standard"].jsonSchema[io]({ target }));
+							// The input is listed narrowed (`narrowListing`); the output is as it is.
+							const whole = original["~standard"].jsonSchema[io]({ target });
+							expect(json).toEqual(io === "input" ? narrowListing(whole) : whole);
 							expect(deeplyFrozen(json), `${name}'s ${key} ${io} ${target}`).toBe(true);
 							// Kept, for the next server to be handed the same.
 							expect(standIn["~standard"].jsonSchema[io]({ target })).toBe(json);

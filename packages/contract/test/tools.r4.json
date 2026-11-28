@@ -134,8 +134,7 @@
 					},
 					"project": {
 						"type": "string",
-						"minLength": 1,
-						"description": "The name of the folder your repository is checked out in (the main checkout's, from a worktree)."
+						"minLength": 1
 					}
 				},
 				"required": ["questions", "project"],
@@ -318,8 +317,7 @@
 					},
 					"project": {
 						"type": "string",
-						"minLength": 1,
-						"description": "The name of the folder your repository is checked out in (the main checkout's, from a worktree)."
+						"minLength": 1
 					}
 				},
 				"required": ["title", "project"],
@@ -512,7 +510,7 @@
 										},
 										"syntax": {
 											"type": "string",
-											"enum": ["mermaid", "dot"]
+											"const": "mermaid"
 										},
 										"source": {
 											"type": "string",
@@ -524,7 +522,7 @@
 									},
 									"required": ["type", "syntax", "source"],
 									"additionalProperties": false,
-									"description": "A diagram, as its source, which the inbox draws. A note on a node names its id in the source."
+									"description": "A Mermaid diagram, as its source, which the inbox draws. A note on a node names its id. In a review\nthe person can edit it, and their edits come back as its new source."
 								}
 							],
 							"description": "One piece of what is shown to the person."
@@ -542,8 +540,7 @@
 					},
 					"project": {
 						"type": "string",
-						"minLength": 1,
-						"description": "The name of the folder your repository is checked out in (the main checkout's, from a worktree)."
+						"minLength": 1
 					}
 				},
 				"required": ["title", "content", "project"],
@@ -827,7 +824,7 @@
 										},
 										"syntax": {
 											"type": "string",
-											"enum": ["mermaid", "dot"]
+											"const": "mermaid"
 										},
 										"source": {
 											"type": "string",
@@ -839,7 +836,7 @@
 									},
 									"required": ["type", "syntax", "source"],
 									"additionalProperties": false,
-									"description": "A diagram, as its source, which the inbox draws. A note on a node names its id in the source."
+									"description": "A Mermaid diagram, as its source, which the inbox draws. A note on a node names its id. In a review\nthe person can edit it, and their edits come back as its new source."
 								}
 							],
 							"description": "One piece of what is shown to the person."
@@ -847,8 +844,7 @@
 					},
 					"project": {
 						"type": "string",
-						"minLength": 1,
-						"description": "The name of the folder your repository is checked out in (the main checkout's, from a worktree)."
+						"minLength": 1
 					}
 				},
 				"required": ["title", "project"],
@@ -1191,7 +1187,7 @@
 										},
 										"syntax": {
 											"type": "string",
-											"enum": ["mermaid", "dot"]
+											"const": "mermaid"
 										},
 										"source": {
 											"type": "string",
@@ -1203,7 +1199,7 @@
 									},
 									"required": ["type", "syntax", "source"],
 									"additionalProperties": false,
-									"description": "A diagram, as its source, which the inbox draws. A note on a node names its id in the source."
+									"description": "A Mermaid diagram, as its source, which the inbox draws. A note on a node names its id. In a review\nthe person can edit it, and their edits come back as its new source."
 								}
 							],
 							"description": "One piece of what is shown to the person."

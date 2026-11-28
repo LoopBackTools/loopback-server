@@ -20,15 +20,15 @@ import type { Edge } from "./helpers.ts";
 /**
  * The most the tools an agent reads may weigh in the serialised `tools/list`, in bytes. The plugin's
  * own tools are listed too, but Claude keeps them from the model (`HIDDEN_OPERATIONS`), so no
- * conversation holds them, and nothing here counts them. The rest weigh 23,939 bytes, which leaves
- * 61, a clause. Raising it is a reviewed change.
+ * conversation holds them, and nothing here counts them. The rest weigh 23,694 bytes, which leaves
+ * 306, a sentence. Raising it is a reviewed change.
  */
 const TOOLS_BUDGET_BYTES = 24_000;
 
 /**
  * The most the whole `tools/list` may weigh, in bytes, the plugin's hidden tools and all, as a client
  * that doesn't honour the hiding shows its model every one: what it weighed, 26,264, and a tenth
- * more, rounded up to a kilobyte of 1,000 bytes. It weighs 27,271. Raising it is a reviewed change.
+ * more, rounded up to a kilobyte of 1,000 bytes. It weighs 27,026. Raising it is a reviewed change.
  */
 const LIST_BUDGET_BYTES = 29_000;
 

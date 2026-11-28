@@ -175,7 +175,10 @@ model VideoBlock {
 	caption?: string;
 }
 
-/** A diagram, as its source, which the inbox draws. A note on a node names its id in the source. */
+/**
+ * A Mermaid diagram, as its source, which the inbox draws. A note on a node names its id. In a review
+ * the person can edit it, and their edits come back as its new source.
+ */
 model DiagramBlock {
 	type: "diagram";
 	syntax: "mermaid" | "dot";
@@ -236,7 +239,6 @@ model QuestionInput {
 	/** What you can't carry on with until they answer, if anything is. */
 	@maxLength(200) blocking?: string;
 
-	/** The name of the folder your repository is checked out in (the main checkout's, from a worktree). */
 	@minLength(1) project: string;
 }
 
@@ -260,7 +262,6 @@ model ReviewInput {
 	/** What you can't carry on with until they answer, if anything is. */
 	@maxLength(200) blocking?: string;
 
-	/** The name of the folder your repository is checked out in (the main checkout's, from a worktree). */
 	@minLength(1) project: string;
 }
 
@@ -278,7 +279,6 @@ model ActionInput {
 	/** What you can't carry on with until they answer, if anything is. */
 	@maxLength(200) blocking?: string;
 
-	/** The name of the folder your repository is checked out in (the main checkout's, from a worktree). */
 	@minLength(1) project: string;
 }
 
@@ -297,7 +297,6 @@ model UpdateInput {
 	/** Anything to show beside it, in order. */
 	content?: Block[];
 
-	/** The name of the folder your repository is checked out in (the main checkout's, from a worktree). */
 	@minLength(1) project: string;
 }
 
@@ -554,8 +553,8 @@ model QuestionAnswer {
 }
 
 /**
- * A review approved, with a comment, notes and replies on notes already made if they like. The agent
- * reads them, and owes no move: the review is closed, with every note done.
+ * A review approved, with a comment, notes, replies on notes already made and the diagrams they edited,
+ * if they like. The agent reads them, and owes no move: the review is closed, with every note done.
  */
 model Approved {
 	outcome: "approved";
@@ -569,6 +568,9 @@ model Approved {
 	notes?: NewNote[];
 	replies?: NoteReply[];
 
+	/** The diagrams they edited, each as they left it: approved as edited. */
+	diagrams?: EditedDiagram[];
+
 	/**
 	 * For a plan only: the mode Claude Code works in from here on, which the plan-mode hook sets for
 	 * the session. Left out, it works as it did before plan mode.
@@ -577,8 +579,9 @@ model Approved {
 }
 
 /**
- * A review sent back: a comment on the whole, new notes, or replies on notes already made, at least
- * one of the three. The move is the agent's then: its next round, and a move on every note with it.
+ * A review sent back: a comment on the whole, new notes, replies on notes already made, or edited
+ * diagrams, at least one of the four. The move is the agent's then: its next round, and a move on
+ * every note with it.
  */
 model ChangesRequested {
 	outcome: "changes_requested";
@@ -591,6 +594,21 @@ model ChangesRequested {
 
 	notes?: NewNote[];
 	replies?: NoteReply[];
+
+	/** The diagrams they edited, each as they left it. */
+	diagrams?: EditedDiagram[];
+}
+
+/**
+ * A diagram of the review as it was left: the edits, made on its drawing or in its source, as its whole
+ * Mermaid source. Where each box of a box-and-arrow diagram is, is in the source's front matter, under
+ * `positions`.
+ */
+model EditedDiagram {
+	/** The diagram's block, counting from 1, in the version the reply is on. */
+	block: BlockNumber;
+
+	@minLength(1) source: string;
 }
 
 /**
@@ -650,10 +668,13 @@ model Anchor {
 	/** The words selected, exactly as shown. */
 	@minLength(1) @maxLength(1000) quote?: string;
 
-	/** Lines of a code block or a diff, as the block numbers them. */
+	/**
+	 * Lines of a code block, a diff or a diagram's source, as the block numbers them; a diagram's in the
+	 * reply's edited source too.
+	 */
 	lines?: LineRange;
 
-	/** A region's id, or a diagram node's id. */
+	/** A region's id, or a diagram node's id, one the reply's edits add included. */
 	@minLength(1) @maxLength(100) region?: string;
 
 	/** A spot on an image or a frame of video. */
@@ -664,8 +685,8 @@ model Anchor {
 }
 
 /**
- * Lines of a code block or a diff, as the block numbers them, from `start` to `end`. In a diff of
- * several files, each numbers its own lines, so a note names the file they are in.
+ * Lines of a code block, a diff or a diagram's source, as the block numbers them, from `start` to
+ * `end`. In a diff of several files, each numbers its own lines, so a note names the file they are in.
  */
 model LineRange {
 	@minValue(1) start: int32;
@@ -734,10 +755,10 @@ model Read {
 }
 
 /**
- * A question asked back before deciding: words, new notes, or replies on notes already made, at least
- * one of the three. Notes and replies are on a review, an update or a question, as a request for
- * changes carries them, and name the version they are on. The ask stays open until the agent answers,
- * and moves on every note with it.
+ * A question asked back before deciding: words, new notes, replies on notes already made, or edited
+ * diagrams, at least one of the four. Notes and replies are on a review, an update or a question, and
+ * diagrams on a review only, as a request for changes carries them, and name the version they are on.
+ * The ask stays open until the agent answers, and moves on every note with it.
  */
 model FollowUp {
 	outcome: "follow_up";
@@ -746,13 +767,16 @@ model FollowUp {
 	@minLength(1) question?: string;
 
 	/**
-	 * The version of the ask the notes and replies are on: a review's round. Required with them. One on
-	 * an older version is refused with 409 `ask.changed`.
+	 * The version of the ask the notes, replies and diagrams are on: a review's round. Required with
+	 * them. One on an older version is refused with 409 `ask.changed`.
 	 */
 	@minValue(1) version?: int32;
 
 	notes?: NewNote[];
 	replies?: NoteReply[];
+
+	/** The diagrams they edited, each as they left it. */
+	diagrams?: EditedDiagram[];
 }
 
 /** Declined without an answer. */
@@ -1153,8 +1177,29 @@ union SearchAnswer {
 model AgentRead {
 	ask: Ask;
 
+	/**
+	 * The review's diagrams as people are editing them now, in the thread's room, before a reply
+	 * carries them: each whose working source differs from the version's. Left out when none does.
+	 */
+	working?: WorkingDiagram[];
+
 	/** The ask in full, in plain text, as an MCP client is answered. */
 	message: string;
+}
+
+/**
+ * A diagram of a review as people are editing it now: its working source in the thread's room, at the
+ * room's revision of it. Not a reply: it may change, or go, before one is sent.
+ */
+model WorkingDiagram {
+	/** The diagram's block, counting from 1, in the version the ask is at. */
+	block: BlockNumber;
+
+	/** The room's revision of the source: how many edits it has ordered on this version. */
+	@minValue(1) rev: int32;
+
+	/** The whole working source, `positions` included. */
+	@minLength(1) source: string;
 }
 
 /** What `read_ask` answers: the ask as JSON over HTTP, or in full as text to an MCP client. */
@@ -1854,8 +1899,10 @@ interface Asks {
 	 * reply but a question back and `dismissed`. Each new note is on a part that version shows: of a
 	 * block, a field the ask has (a review's title or summary, an update's title or body, a
 	 * question's context), or a message of the agent's; and each reply is on a note the ask has,
-	 * once, with words or resolved. An action and a permission prompt take no notes. Refused with
-	 * 422 `reply.too_large` when the reply, its words, notes and answers together,
+	 * once, with words or resolved. Edited diagrams go with a review's verdict or a
+	 * question back on it, each naming a diagram block of the version the reply names, and only from
+	 * someone who may decide. An action and a permission prompt take no notes. Refused with
+	 * 422 `reply.too_large` when the reply, its words, notes, answers and diagrams together,
 	 * passes 256 KiB as JSON, as an ask may not. Refused with 403 `reply.not_a_person` for an
 	 * agent's credential: only the person answers, so an agent can't answer its own ask. Refused
 	 * with 403 `ask.denied` when the caller isn't the asker and the ask's audience doesn't let them

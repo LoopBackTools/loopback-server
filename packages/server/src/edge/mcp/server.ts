@@ -7,7 +7,7 @@ import type {
 	StandardSchemaWithJSON,
 	ToolCallback,
 } from "@modelcontextprotocol/server";
-import { agentRefusal } from "@loopbacktools/contract";
+import { agentRefusal, narrowListing } from "@loopbacktools/contract";
 import type { Refused } from "@loopbacktools/contract";
 import { z } from "zod";
 import { Predicate } from "effect";
@@ -173,18 +173,36 @@ const standInFor = <S extends StandardSchemaWithJSON | undefined>(tool: string, 
 
 	const converted = new Map<string, Converted>();
 
+	// What a tool lists of its input is narrowed (`narrowListing`): a diagram's syntax is Mermaid
+	// alone. What validates the arguments is the schema itself, which still takes dot.
+	const listed = (io: keyof Converter, options: ConversionOptions): Converted => {
+		const json = schema["~standard"].jsonSchema[io](options);
+
+		if (io !== "input") {
+			return json;
+		}
+
+		const narrowed = narrowListing(json);
+
+		if (!Predicate.isObject(narrowed)) {
+			throw new TypeError(`The JSON Schema of ${tool}'s input is not an object.`);
+		}
+
+		return narrowed;
+	};
+
 	const convert =
 		(io: keyof Converter) =>
 		(options: ConversionOptions): Converted => {
 			if (options.libraryOptions !== undefined) {
-				return schema["~standard"].jsonSchema[io](options);
+				return listed(io, options);
 			}
 
 			const key = `${io} ${options.target}`;
 			let json = converted.get(key);
 
 			if (json === undefined) {
-				json = frozen(schema["~standard"].jsonSchema[io](options));
+				json = frozen(listed(io, options));
 				converted.set(key, json);
 			}
 
