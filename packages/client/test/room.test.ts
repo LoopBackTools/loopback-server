@@ -100,9 +100,25 @@ const pastAReconnect = () =>
 		setTimeout(resolve, 1200);
 	});
 
-/** A room the test joins as Sam, holding one document at `at` unless `revs` says otherwise. */
-const join = (fetch: typeof globalThis.fetch, revs = () => [{ at }]): RoomConnection =>
-	clientOf(fetch).room(thread, { revs });
+/** Every room a test joined, which each test's end closes. */
+const joined: Array<RoomConnection> = [];
+
+/**
+ * A room the test joins as Sam, holding one document at `at` unless `revs` says otherwise: kept, so
+ * a test that fails before it closes its room leaves none reconnecting into the tests after it.
+ */
+const join = (fetch: typeof globalThis.fetch, revs = () => [{ at }]): RoomConnection => {
+	const room = clientOf(fetch).room(thread, { revs });
+	joined.push(room);
+
+	return room;
+};
+
+afterEach(() => {
+	for (const room of joined.splice(0)) {
+		room.close();
+	}
+});
 
 describe("a thread's room", () => {
 	it("asks for a pass into the thread's room, opens the event socket with it, and once admitted says hello with the documents it holds", async () => {

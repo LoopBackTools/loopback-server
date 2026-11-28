@@ -157,6 +157,38 @@ describe("the server's entry points", () => {
 	});
 });
 
+/** The names a line of `export { ... } from "@loopbacktools/server/core"` exports, in order. */
+const coreWorkerOf = (text: string) =>
+	(/export \{ ([\w, ]+) \} from "@loopbacktools\/server\/core"/.exec(text)?.[1] ?? "")
+		.split(", ")
+		.filter((name) => name !== "");
+
+describe("the core Worker the server's README writes", () => {
+	it("exports every class the core's own entry point says a core Worker exports, and declares each Durable Object", () => {
+		const readme = read("packages/server/README.md");
+		const index = read("packages/server/src/core/index.ts");
+		const exported = coreWorkerOf(readme);
+		const objects = exported.filter((name) => name !== "Core");
+
+		expect(exported.toSorted()).toEqual(coreWorkerOf(index).toSorted());
+		expect(exported).toContain("Room");
+
+		for (const name of exported) {
+			expect(index, name).toMatch(new RegExp(`^export \\{[^}]*\\b${name}\\b[^}]*\\}`, "m"));
+		}
+
+		const declared = /Declare ((?:`\w+`(?:, | and )?)+) as SQLite Durable Objects/.exec(
+			readme.replaceAll(/\s+/g, " "),
+		)?.[1];
+
+		const named = [...(declared ?? "").matchAll(/`(\w+)`/g)].flatMap(([, name]) =>
+			name === undefined ? [] : [name],
+		);
+
+		expect(named.toSorted()).toEqual(objects.toSorted());
+	});
+});
+
 describe("the contract's entry points", () => {
 	it("are each named in its README", () => {
 		const readme = read("packages/contract/README.md");

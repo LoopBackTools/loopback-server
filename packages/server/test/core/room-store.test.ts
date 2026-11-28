@@ -504,6 +504,25 @@ describe("a thread's room as access changes", () => {
 		expect(await bo.closed).toBe(4001);
 	});
 
+	it("closes the room socket of each member of a group the thread was shared with as the group is removed, and not the owner's", async () => {
+		const { space, ada } = fresh();
+		const askId = await review(ada);
+		const group = await sharedWithBosGroup(space, ada, askId);
+		const owner = await adaEnters(ada, askId);
+		const bo = await enter(await boTicket(space, askId));
+		let ownerClosed = false;
+		void owner.closed.then(() => {
+			ownerClosed = true;
+		});
+
+		expect(await run(spaceClientFor(space, AS_ADA).removeGroup(group))).toBe(true);
+
+		expect(await bo.closed).toBe(4001);
+		await settled(owner);
+		expect(ownerClosed).toBe(false);
+		owner.socket.close();
+	});
+
 	it("admits no one with a pass issued before they left the group the thread was shared with", async () => {
 		const { space, ada } = fresh();
 		const askId = await review(ada);
