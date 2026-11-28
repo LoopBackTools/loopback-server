@@ -762,3 +762,72 @@ describe("update_ask after the person edited a diagram", () => {
 		);
 	});
 });
+
+describe("read_ask once the person edited a diagram", () => {
+	it("ends with each diagram as approved, after an approval with edits", async () => {
+		const caller = callerIn(crypto.randomUUID());
+
+		const opened = await started(
+			core().requestReview(caller, board, undefined, undefined, undefined),
+		);
+
+		await reply(caller, opened.askId, {
+			outcome: "approved",
+			version: 1,
+			diagrams: [{ block: 1, source: EDITED }],
+		});
+
+		const shown = await shownTo(caller, opened.askId);
+
+		expect(shown).toContain(": approved with 2 edits.\n");
+		expect(shown.split("\n\n").at(-1)).toBe(
+			`Diagram 1 as they left it, approved as edited:\n\`\`\`mermaid\n${EDITED.trimEnd()}\n\`\`\``,
+		);
+	});
+
+	it("counts a note's lines in the source the person left, and refuses a line only the version has", async () => {
+		const caller = callerIn(crypto.randomUUID());
+
+		const opened = await started(
+			core().requestReview(caller, board, undefined, undefined, undefined),
+		);
+
+		await reply(caller, opened.askId, {
+			outcome: "changes_requested",
+			version: 1,
+			notes: [{ on: { block: 1, lines: { start: 3, end: 3 } }, text: "Why here?" }],
+			diagrams: [{ block: 1, source: EDITED }],
+		});
+
+		// Line 3 of the source they left is a positions line; the version's is a box.
+		expect(await shownTo(caller, opened.askId)).toContain(
+			"Open notes:\nn1 on diagram 1, line 3 `stripe: [0, 170]`: Why here? Your move.",
+		);
+
+		// The same review again, in a space of its own, so it is a new ask and not this one rejoined.
+		const elsewhere = callerIn(crypto.randomUUID());
+
+		const other = await started(
+			core().requestReview(elsewhere, board, undefined, undefined, undefined),
+		);
+
+		// Their source lost board 1's last line: it has 5, where the version has 6.
+		const trimmed = `${BOARD.split("\n").slice(0, -1).join("\n")}\n`;
+
+		expect(
+			await core().Asks_reply(elsewhere, {
+				id: other.askId,
+				owner: "owner",
+				reply: {
+					outcome: "changes_requested",
+					version: 1,
+					notes: [{ on: { block: 1, lines: { start: 6, end: 6 } }, text: "And this?" }],
+					diagrams: [{ block: 1, source: trimmed }],
+				},
+			}),
+		).toEqual({
+			status: 422,
+			body: { code: "reply.invalid", message: "Block 1 has lines 1 to 5." },
+		});
+	});
+});

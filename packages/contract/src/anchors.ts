@@ -2,6 +2,7 @@ import type {
 	Anchor,
 	Block,
 	CodeBlock,
+	DiagramBlock,
 	DiffBlock,
 	Entry,
 	ImageBlock,
@@ -1114,11 +1115,24 @@ export const diffSide = (
 	return diffFiles(block.diff, block.filename).find((file) => file.path === lines.file)?.[side];
 };
 
-/** The first line a note's lines are on, as the block shows it, if the block has it. */
-export const firstLine = (block: CodeBlock | DiffBlock, lines: LineRange): string | undefined =>
-	block.type === "code"
-		? codeLines(block.code)[lines.start - codeLineRange(block)[0]]
-		: diffSide(block, lines)?.get(lines.start);
+/**
+ * The first line a note's lines are on, as the block shows it, if the block has it: a diagram's from
+ * the source its lines are counted in (`linedSource`), the edited one where a person left one.
+ */
+export const firstLine = (
+	block: CodeBlock | DiffBlock | DiagramBlock,
+	lines: LineRange,
+	edited?: string,
+): string | undefined => {
+	switch (block.type) {
+		case "code":
+			return codeLines(block.code)[lines.start - codeLineRange(block)[0]];
+		case "diff":
+			return diffSide(block, lines)?.get(lines.start);
+		case "diagram":
+			return codeLines(linedSource(block, edited))[lines.start - 1];
+	}
+};
 
 /**
  * The region a spot on an image falls in: the smallest that holds it, when the image gives the
@@ -1162,23 +1176,15 @@ export const namesNode = (source: string, id: string): boolean =>
  * The edited source a diagram's anchors may also name: only a Mermaid diagram's, since a dot
  * diagram can't be edited. Undefined for dot, or where no one has edited.
  */
-const editedFor = (
-	block: Extract<Block, { type: "diagram" }>,
-	edited: string | undefined,
-): string | undefined => (block.syntax === "mermaid" ? edited : undefined);
+const editedFor = (block: DiagramBlock, edited: string | undefined): string | undefined =>
+	block.syntax === "mermaid" ? edited : undefined;
 
 /**
- * How many lines a diagram's source has: the most of its own and, for a Mermaid diagram, of the
- * edited source people have left.
+ * The source a note's lines on a diagram are counted in: the one the person had in front of them,
+ * the edited source of a Mermaid diagram where they left one, and otherwise the version's.
  */
-const diagramLines = (
-	block: Extract<Block, { type: "diagram" }>,
-	edited: string | undefined,
-): number => {
-	const left = editedFor(block, edited);
-
-	return Math.max(codeLines(block.source).length, left === undefined ? 0 : codeLines(left).length);
-};
+const linedSource = (block: DiagramBlock, edited: string | undefined): string =>
+	editedFor(block, edited) ?? block.source;
 
 /** A block's kind as a sentence names it: "markdown", "code", "a diff", "an image". */
 export const kindOf = (type: string): string =>
@@ -1198,7 +1204,8 @@ const fraction = (value: number): boolean => Number.isFinite(value) && value >= 
  * Each is checked against the block: the quote appears in what it shows, the lines are lines it
  * numbers, or the file of a diff they name numbers, the region or node is one it names, and the spot
  * lies on it. A diagram's lines are lines of its source. `edited` is the source people working on a
- * Mermaid diagram have left: lines and nodes it adds are taken too. A dot diagram never uses it.
+ * Mermaid diagram have left: its lines are the ones counted (`linedSource`), and nodes it adds are
+ * taken too. A dot diagram never uses it.
  */
 export const anchorProblem = (block: Block, anchor: Anchor, edited?: string): string | null => {
 	const { block: number, quote, lines, region, point, time } = anchor;
@@ -1237,7 +1244,9 @@ export const anchorProblem = (block: Block, anchor: Anchor, edited?: string): st
 			}
 
 			const [first, last] =
-				block.type === "code" ? codeLineRange(block) : ([1, diagramLines(block, edited)] as const);
+				block.type === "code"
+					? codeLineRange(block)
+					: ([1, codeLines(linedSource(block, edited)).length] as const);
 
 			if (lines.start < first || lines.end > last) {
 				return `Block ${number} has lines ${first} to ${last}.`;

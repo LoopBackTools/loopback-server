@@ -11,7 +11,6 @@ import type {
 	ReviewAsk,
 	UpdateAsk,
 } from "@loopbacktools/contract";
-import { diagramEdits, diagramText } from "@loopbacktools/contract";
 import { describe, expect, it } from "vitest";
 import frozen from "../../../contract/revisions/4.examples.json" with { type: "json" };
 import {
@@ -1250,29 +1249,75 @@ describe("a person's edited diagrams, as the agent reads them", () => {
 			}),
 		]);
 
-		expect(last(ask).split("\n").slice(0, 2)).toEqual([
-			'Changes requested: review "Webhook retries: proposed architecture" (k3v9q2xa), round 1. 1 note, 2 edits:',
-			"n1 on diagram 1, line 25 `dead_letters --> alert_on_call`: and page them",
-		]);
+		expect(last(ask)).toBe(
+			[
+				'Changes requested: review "Webhook retries: proposed architecture" (k3v9q2xa), round 1. 1 note, 2 edits:',
+				"n1 on diagram 1, line 25 `dead_letters --> alert_on_call`: and page them",
+				"Diagram 1:",
+				DIFF_FENCE,
+				`Diagram 1 as they left it, ${AS_LEFT}`,
+				SOURCE_FENCE,
+				'Next: update_ask (askId "k3v9q2xa") with the next round: diagram 1 as they left it, with your changes, its positions kept, and done or a reply on n1.',
+			].join("\n"),
+		);
 	});
 
-	it("quotes a note on lines both sources have from the version's, and one on a node it names as the version's", () => {
+	it("counts a note's lines in the source the reply carries for its diagram, and quotes the line from it", () => {
 		const ask = board([
 			human({
 				outcome: "changes_requested",
 				version: 1,
 				notes: [
-					{ on: { block: 1, lines: { start: 8, end: 8 } }, text: "why POST?" },
+					{ on: { block: 1, lines: { start: 8, end: 8 } }, text: "why there?" },
 					{ on: { block: 1, region: "stripe" }, text: "which account?" },
 				],
 				diagrams: [{ block: 1, source: EDITED }],
 			}),
 		]);
 
-		expect(last(ask).split("\n").slice(1, 3)).toEqual([
-			"n1 on diagram 1, line 8 `stripe -->|POST| webhooks`: why POST?",
-			'n2 on diagram 1, node "stripe": which account?',
+		// Line 8 of the source they left is a positions line, though the version's is an arrow.
+		expect(last(ask)).toBe(
+			[
+				'Changes requested: review "Webhook retries: proposed architecture" (k3v9q2xa), round 1. 2 notes, 2 edits:',
+				"n1 on diagram 1, line 8 `dead_letters: [750, 350]`: why there?",
+				'n2 on diagram 1, node "stripe": which account?',
+				"Diagram 1:",
+				DIFF_FENCE,
+				`Diagram 1 as they left it, ${AS_LEFT}`,
+				SOURCE_FENCE,
+				'Next: update_ask (askId "k3v9q2xa") with the next round: diagram 1 as they left it, with your changes, its positions kept, and done or a reply on n1 and n2.',
+			].join("\n"),
+		);
+	});
+
+	it("counts a note's lines in the version's source where the reply carries none for its diagram", () => {
+		const ask = board([], `${BOARD}\n`, [
+			{ type: "diagram", syntax: "mermaid", source: "flowchart TD\n  a --> b\n" },
 		]);
+
+		const asked = {
+			...ask,
+			thread: [
+				human({
+					outcome: "changes_requested",
+					version: 1,
+					notes: [{ on: { block: 1, lines: { start: 8, end: 8 } }, text: "why POST?" }],
+					diagrams: [{ block: 2, source: "flowchart TD\n  a --> b\n  b --> c\n" }],
+				}),
+			],
+		};
+
+		expect(last(asked)).toBe(
+			[
+				'Changes requested: review "Webhook retries: proposed architecture" (k3v9q2xa), round 1. 1 note, 1 edit:',
+				"n1 on diagram 1, line 8 `stripe -->|POST| webhooks`: why POST?",
+				"Diagram 2:",
+				"```diff\n@@ line 3 @@\n+  b --> c\n```",
+				`Diagram 2 as they left it, ${AS_LEFT}`,
+				"```mermaid\nflowchart TD\n  a --> b\n  b --> c\n```",
+				'Next: update_ask (askId "k3v9q2xa") with the next round: diagram 2 as they left it, with your changes, its positions kept, and done or a reply on n1.',
+			].join("\n"),
+		);
 	});
 
 	it("tells edits, a note on an added node and a comment, the comment after the sources", () => {
@@ -1354,18 +1399,23 @@ describe("a person's edited diagrams, as the agent reads them", () => {
 	});
 
 	it("reads the changed lines as an upper bound past 1,000, as diagramText writes them", () => {
-		const before = `${BOARD}\n`;
 		const after = `${Array.from({ length: 1200 }, (_, index) => `  q${index} --> r${index}`).join("\n")}\n`;
-		const edits = diagramEdits(before, after);
 
 		const ask = board([
 			human({ outcome: "approved", version: 1, diagrams: [{ block: 1, source: after }] }),
 		]);
 
-		const told = last({ ...ask, status: "closed" });
-
-		expect(diagramText(edits)).toMatch(/^\d+ lines changed; the whole source is below\.$/);
-		expect(told).toContain(`round 1. ${edits.count} edits:\nDiagram 1:\n${diagramText(edits)}\n`);
+		// No line is shared, so board 1's 13 lines removed and the 1,200 added are one hunk: 1,213
+		// lines changed, and 1,200 edits, its larger side.
+		expect(last({ ...ask, status: "closed" })).toBe(
+			[
+				'Approved: review "Webhook retries: proposed architecture" (k3v9q2xa), round 1. 1200 edits:',
+				"Diagram 1:",
+				"1213 lines changed; the whole source is below.",
+				"Diagram 1 as they left it, approved as edited:",
+				`\`\`\`mermaid\n${after.trimEnd()}\n\`\`\``,
+			].join("\n"),
+		);
 	});
 
 	it("tells moves only, where the version had positions, with no edit counted", () => {
@@ -1391,7 +1441,7 @@ describe("a person's edited diagrams, as the agent reads them", () => {
 		);
 	});
 
-	it("says a diagram laid out only, nothing it says changed, for one diagram", () => {
+	it("says a diagram laid out only, nothing it says changed, for one diagram, naming it one way", () => {
 		const ask = board([
 			human({
 				outcome: "changes_requested",
@@ -1405,7 +1455,7 @@ describe("a person's edited diagrams, as the agent reads them", () => {
 			[
 				'Changes requested: review "Webhook retries: proposed architecture" (k3v9q2xa), round 1.',
 				"The diagram: laid out only. Nothing it says changed. Keep its positions when you send it again.",
-				`Diagram 1 as they left it, ${AS_LEFT}`,
+				`The diagram as they left it, ${AS_LEFT}`,
 				`\`\`\`mermaid\n${placed("[250, 170]").trimEnd()}\n\`\`\``,
 				"Comment: Tidy the words.",
 				'Next: update_ask (askId "k3v9q2xa") with the next round: diagram 1 as they left it, with your changes, its positions kept.',
@@ -1413,10 +1463,10 @@ describe("a person's edited diagrams, as the agent reads them", () => {
 		);
 	});
 
-	it("names a diagram laid out only by its number where the review has more than one", () => {
-		const ask = board([], `${BOARD}\n`, [
-			{ type: "diagram", syntax: "mermaid", source: "flowchart TD\n  a\n" },
-		]);
+	it("names each of two diagrams laid out only by its number", () => {
+		const second = "flowchart TD\n  a\n";
+		const laidOut = "---\npositions:\n  a: [0, 0]\n---\nflowchart TD\n  a\n";
+		const ask = board([], `${BOARD}\n`, [{ type: "diagram", syntax: "mermaid", source: second }]);
 
 		const asked = {
 			...ask,
@@ -1425,14 +1475,77 @@ describe("a person's edited diagrams, as the agent reads them", () => {
 					outcome: "changes_requested",
 					version: 1,
 					comment: "Tidy.",
-					diagrams: [{ block: 1, source: placed("[250, 170]") }],
+					diagrams: [
+						{ block: 1, source: placed("[250, 170]") },
+						{ block: 2, source: laidOut },
+					],
 				}),
 			],
 		};
 
-		expect(last(asked).split("\n").slice(1, 2)).toEqual([
-			"Diagram 1: laid out only. Nothing it says changed. Keep its positions when you send it again.",
+		expect(last(asked)).toBe(
+			[
+				'Changes requested: review "Webhook retries: proposed architecture" (k3v9q2xa), round 1.',
+				"Diagram 1: laid out only. Nothing it says changed. Keep its positions when you send it again.",
+				"Diagram 2: laid out only. Nothing it says changed. Keep its positions when you send it again.",
+				`Diagram 1 as they left it, ${AS_LEFT}`,
+				`\`\`\`mermaid\n${placed("[250, 170]").trimEnd()}\n\`\`\``,
+				`Diagram 2 as they left it, ${AS_LEFT}`,
+				`\`\`\`mermaid\n${laidOut.trimEnd()}\n\`\`\``,
+				"Comment: Tidy.",
+				'Next: update_ask (askId "k3v9q2xa") with the next round: diagrams 1 and 2 as they left them, with your changes, their positions kept.',
+			].join("\n"),
+		);
+	});
+
+	// A reply that only lays a diagram out or moves its boxes says nothing to change: with a note and
+	// no comment, no round is owed. Its source is still told, and the laid-out line says to keep it.
+	it("owes no round for a diagram only laid out or moved, beside a note and no comment", () => {
+		const note = { on: { block: 1, region: "webhooks" }, text: "Rename it." } as const;
+
+		const laidOut = board([
+			human({
+				outcome: "changes_requested",
+				version: 1,
+				notes: [note],
+				diagrams: [{ block: 1, source: placed("[250, 170]") }],
+			}),
 		]);
+
+		expect(last(laidOut)).toBe(
+			[
+				'Changes requested: review "Webhook retries: proposed architecture" (k3v9q2xa), round 1. 1 note:',
+				'n1 on diagram 1, node "webhooks": Rename it.',
+				"The diagram: laid out only. Nothing it says changed. Keep its positions when you send it again.",
+				`The diagram as they left it, ${AS_LEFT}`,
+				`\`\`\`mermaid\n${placed("[250, 170]").trimEnd()}\n\`\`\``,
+				'Next: update_ask (askId "k3v9q2xa"), with done or a reply on n1.',
+			].join("\n"),
+		);
+
+		const moved = board(
+			[
+				human({
+					outcome: "changes_requested",
+					version: 1,
+					notes: [note],
+					diagrams: [{ block: 1, source: placed("[250, 200]") }],
+				}),
+			],
+			placed("[250, 170]"),
+		);
+
+		expect(last(moved)).toBe(
+			[
+				'Changes requested: review "Webhook retries: proposed architecture" (k3v9q2xa), round 1. 1 note:',
+				'n1 on diagram 1, node "webhooks": Rename it.',
+				"Diagram 1:",
+				"Moved: webhooks.",
+				`Diagram 1 as they left it, ${AS_LEFT}`,
+				`\`\`\`mermaid\n${placed("[250, 200]").trimEnd()}\n\`\`\``,
+				'Next: update_ask (askId "k3v9q2xa"), with done or a reply on n1.',
+			].join("\n"),
+		);
 	});
 
 	it("reads a turn with edits as asked for changes on round 1, with 2 edits", () => {
@@ -1477,6 +1590,95 @@ describe("a person's edited diagrams, as the agent reads them", () => {
 				AT,
 			),
 		).not.toContain("as they left it");
+	});
+
+	/** Board 1 as read_ask shows the version: its source as the agent sent it. */
+	const shownBoard = ["diagram 1 (mermaid):", `\`\`\`mermaid\n${BOARD}\n\`\`\``].join("\n");
+
+	it("ends read_ask after an approval with edits with each diagram as approved", () => {
+		const ask = {
+			...board([
+				human({ outcome: "approved", version: 1, diagrams: [{ block: 1, source: EDITED }] }),
+			]),
+			status: "closed" as const,
+		};
+
+		expect(renderAsk(ask, AT)).toBe(
+			[
+				'review "Webhook retries: proposed architecture" (k3v9q2xa) · loopback · version 1\nOpened 18 Nov; closed 18 Nov: approved with 2 edits.',
+				shownBoard,
+				"Thread:\n18 Nov · They approved round 1, with 2 edits.",
+				`Diagram 1 as they left it, approved as edited:\n${SOURCE_FENCE}`,
+			].join("\n\n"),
+		);
+	});
+
+	it("reads a question back with a note and edits, and ends with the diagram as they left it", () => {
+		const ask = board([
+			human({
+				outcome: "follow_up",
+				version: 1,
+				question: "Is this right?",
+				notes: [
+					{
+						on: { block: 1, region: "alert_on_call" },
+						text: "PagerDuty, not Slack, for this one?",
+					},
+				],
+				diagrams: [{ block: 1, source: EDITED }],
+			}),
+		]);
+
+		expect(renderAsk(ask, AT)).toBe(
+			[
+				'review "Webhook retries: proposed architecture" (k3v9q2xa) · loopback · version 1\nOpened 18 Nov; open, your move.',
+				shownBoard,
+				"Thread:\n18 Nov · They asked back on round 1, with note n1, and 2 edits: Is this right?",
+				'Open notes:\nn1 on diagram 1, node "alert_on_call", which they added: PagerDuty, not Slack, for this one? Your move.',
+				'Next: update_ask (askId "k3v9q2xa") with your answer in message, and done or a reply on n1.',
+				`Diagram 1 as they left it, ${AS_LEFT}\n${SOURCE_FENCE}`,
+			].join("\n\n"),
+		);
+	});
+
+	it("reads each reply's edits as its own, two replies in one read", () => {
+		// Round 2 is board 1 as they left it, and their question back on it adds one more arrow.
+		const again = `${EDITED}  alert_on_call --> stripe\n`;
+
+		const ask: ReviewAsk = {
+			...board(
+				[
+					human({
+						outcome: "changes_requested",
+						version: 1,
+						diagrams: [{ block: 1, source: EDITED }],
+					}),
+					{
+						author: "agent",
+						replaced: { kind: "review", version: 1, prompt: board([]).prompt },
+						at: AT,
+					},
+					human({
+						outcome: "follow_up",
+						version: 2,
+						question: "And back?",
+						diagrams: [{ block: 1, source: again }],
+					}),
+				],
+				EDITED,
+			),
+			version: 2,
+		};
+
+		expect(
+			renderAsk(ask, AT)
+				.split("\n")
+				.filter((line) => line.startsWith("18 Nov · ")),
+		).toEqual([
+			"18 Nov · They asked for changes on round 1, with 2 edits.",
+			"18 Nov · You made version 2.",
+			"18 Nov · They asked back on round 2, with 1 edit: And back?",
+		]);
 	});
 
 	it("says in search lines that an approval carried edits", () => {

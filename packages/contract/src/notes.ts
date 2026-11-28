@@ -392,9 +392,10 @@ const sentDiagrams = (
  * diagram; so does a question back: words, a note, a reply on a note, or an edit to a diagram. An
  * edit is a changed line of the diagram's source; positions alone, boxes only moved, are not one.
  * Each new note has words, on a block that version shows, anchored to a part of it the block has
- * (for a diagram sent back, of the version's source or the one sent), on a field of the ask it has
- * (a review's title or summary, an update's title or body, a question's context), or on a message
- * of the agent's in the thread. Each reply names a note the ask has, once, with words or resolved.
+ * (for a diagram sent back, lines of the source sent, and a node of it or of the version's), on a
+ * field of the ask it has (a review's title or summary, an update's title or body, a question's
+ * context), or on a message of the agent's in the thread. Each reply names a note the ask has,
+ * once, with words or resolved.
  */
 export const verdictProblem = (
 	shown: Notable,

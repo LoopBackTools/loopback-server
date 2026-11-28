@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { anchorProblem, diffFiles, firstLine, headProblem, plainText } from "../src/index.ts";
-import type { Block, DiffBlock } from "../src/index.ts";
+import type { Block, DiagramBlock, DiffBlock } from "../src/index.ts";
 
 /**
  * What a note is on: a passage, lines, a region or a spot of one block of a review, as the person
@@ -401,7 +401,7 @@ describe("anchorProblem", () => {
 		);
 	});
 
-	it("takes a diagram's lines, from its source or from the edited source of a Mermaid one", () => {
+	it("counts a diagram's lines in its source, or in the edited source of a Mermaid one when there is one", () => {
 		const diagram: Block = {
 			type: "diagram",
 			syntax: "mermaid",
@@ -413,7 +413,11 @@ describe("anchorProblem", () => {
 
 		expect(anchorProblem(diagram, { block: 1, lines: { start: 1, end: 3 } })).toBeNull();
 		expect(anchorProblem(diagram, { block: 1, lines: { start: 3, end: 3 } }, edited)).toBeNull();
-		expect(anchorProblem(diagram, { block: 1, lines: { start: 1, end: 3 } }, "x")).toBeNull();
+		// The person numbers the source they left, so a line only the version has isn't one of theirs.
+		expect(anchorProblem(diagram, { block: 1, lines: { start: 1, end: 1 } }, "x")).toBeNull();
+		expect(anchorProblem(diagram, { block: 1, lines: { start: 1, end: 3 } }, "x")).toBe(
+			"Block 1 has lines 1 to 1.",
+		);
 		expect(anchorProblem(diagram, { block: 1, lines: { start: 4, end: 5 } }, edited)).toBeNull();
 		expect(anchorProblem(diagram, { block: 1, lines: { start: 4, end: 4 } })).toBe(
 			"Block 1 has lines 1 to 3.",
@@ -434,6 +438,23 @@ describe("anchorProblem", () => {
 		expect(
 			anchorProblem(markdown("Prose."), { block: 1, lines: { start: 1, end: 1 } }, edited),
 		).toBe("Lines are for code and diffs, and block 1 is markdown.");
+	});
+
+	it("gives a diagram's first noted line from the source its lines are counted in", () => {
+		const diagram: DiagramBlock = {
+			type: "diagram",
+			syntax: "mermaid",
+			source: "flowchart LR\r\n  a --> b\r\n",
+		};
+
+		const edited = "---\npositions:\n  a: [0, 0]\n---\nflowchart LR\n  a --> b\n";
+		const dot: DiagramBlock = { type: "diagram", syntax: "dot", source: "digraph {\n  a -> b\n}" };
+
+		expect(firstLine(diagram, { start: 2, end: 2 })).toBe("  a --> b");
+		expect(firstLine(diagram, { start: 3, end: 3 })).toBeUndefined();
+		expect(firstLine(diagram, { start: 2, end: 2 }, edited)).toBe("positions:");
+		expect(firstLine(diagram, { start: 6, end: 6 }, edited)).toBe("  a --> b");
+		expect(firstLine(dot, { start: 2, end: 2 }, edited)).toBe("  a -> b");
 	});
 
 	it("takes a node only the edited source of a Mermaid diagram names", () => {
