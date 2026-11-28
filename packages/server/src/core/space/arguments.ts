@@ -19,6 +19,7 @@ import {
 } from "@loopbacktools/contract/schema";
 import { Effect, Result, Schema } from "effect";
 import { Pause, PauseWord } from "../domain/pause.ts";
+import { PEER_NAME_MAX } from "../domain/room.ts";
 import { read } from "./read.ts";
 import type { Operations } from "./tables.ts";
 
@@ -33,6 +34,9 @@ const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
 /** How many of a kind of frame a second, as a room relays them: a positive, finite number. */
 const Hz = Schema.Finite.check(Schema.isGreaterThan(0));
+
+/** The name someone goes by in a room: what fits whom it admits into a socket's attachment. */
+const PeerName = Schema.String.check(Schema.isMaxCodePoints(PEER_NAME_MAX));
 
 /** A group's name, within the contract's limits. */
 const GroupName = GroupInput.fields.name;
@@ -180,8 +184,8 @@ const taking = {
 	fileTheirs: Schema.Tuple([Id, Id]),
 	markShared: Schema.Tuple([Id, Id, Mark]),
 	// A thread's room, the name its reader goes by there, and the rate their presence is held to.
-	roomTicket: Schema.Tuple([Id, Schema.String, Hz]),
-	roomTicketTheirs: Schema.Tuple([Id, Id, Schema.String, Hz]),
+	roomTicket: Schema.Tuple([Id, PeerName, Hz]),
+	roomTicketTheirs: Schema.Tuple([Id, Id, PeerName, Hz]),
 	leaveRooms: Schema.Tuple([Schema.Array(Id), Schema.Array(Id)]),
 };
 

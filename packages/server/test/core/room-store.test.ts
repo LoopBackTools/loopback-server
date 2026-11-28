@@ -10,6 +10,7 @@ import { buildOf } from "../../src/core/space/rpc.ts";
 import { RECONNECT_ONTO_NEW_CODE } from "../../src/core/space/sockets.ts";
 import { eventsUpgrade } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
+import { callerFor } from "./caller.ts";
 import { holdWorkspace, releaseWorkspace } from "./clock.ts";
 import { HZ, listen, settled } from "./room-helpers.ts";
 import {
@@ -429,6 +430,55 @@ describe("a thread's room, as its owner's store holds it", () => {
 		await run(ada.setAudience(askId, UNSHARED, ADA, true));
 
 		expect((await upgradeWith(ticket)).status).toBe(401);
+	});
+
+	it("admits someone whose gate gives a name too long for the room, under its first 100 characters", async () => {
+		const { space, ada } = fresh();
+		const askId = await review(ada);
+		// Each a pair of UTF-16 units, so cutting units rather than characters would show 50.
+		const name = "\u{1D49C}".repeat(20_000);
+
+		const issued = await core().RoomTickets_issue(
+			{ ...callerFor("ada", space), actor: { id: "ada", name } },
+			{ id: askId, owner: "ada", hz: HZ },
+		);
+
+		if (issued.status !== 201) {
+			throw new Error(`No pass: ${issued.status}`);
+		}
+
+		const [storeRef = "", secret = ""] = issued.body.ticket.split(".");
+		const response = await upgradeWith({ storeRef, secret });
+		expect(response.status).toBe(101);
+		const { webSocket } = response;
+
+		if (webSocket === null) {
+			throw new Error("No socket.");
+		}
+
+		const socket = listen(webSocket);
+		const admitted = await socket.heard((frame) => frame.t === "admitted");
+		expect(peersOf(admitted).map((peer) => peer.name)).toEqual(["\u{1D49C}".repeat(100)]);
+		webSocket.close();
+	});
+
+	it("refuses a pass for a name longer than a room shows, as its store reads its arguments", async () => {
+		const { space, ada } = fresh();
+		const askId = await review(ada);
+		await shareWithBo(space, ada, askId, false);
+		const workspace = spaceClientFor(space, { id: "bo", groups: [] });
+
+		expect(
+			Exit.isFailure(await Effect.runPromiseExit(ada.roomTicket(askId, "a".repeat(101), HZ))),
+		).toBe(true);
+		expect(
+			Exit.isFailure(
+				await Effect.runPromiseExit(workspace.roomTicketTheirs("ada", askId, "b".repeat(101), HZ)),
+			),
+		).toBe(true);
+		expect(
+			Exit.isSuccess(await Effect.runPromiseExit(ada.roomTicket(askId, "a".repeat(100), HZ))),
+		).toBe(true);
 	});
 
 	it("hands the room none of the upgrade's own headers, an admit among them", async () => {
