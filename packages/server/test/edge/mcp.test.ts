@@ -932,7 +932,8 @@ describe("the tools' schemas, as the server is handed them", () => {
 			expect(given.mock.calls.length).toBeGreaterThanOrEqual(7);
 			expect(registered.mock.calls).toHaveLength(given.mock.calls.length);
 			let checked = 0;
-			const reviewListings: Array<string> = [];
+			// Each listing of a tool whose input carries a diagram block, by tool and draft.
+			const diagramListings = new Map<string, Array<{ target: string; listed: string }>>();
 
 			for (const [index, [name, config]] of given.mock.calls.entries()) {
 				for (const key of ["inputSchema", "outputSchema"] as const) {
@@ -963,10 +964,12 @@ describe("the tools' schemas, as the server is handed them", () => {
 							const whole = original["~standard"].jsonSchema[io]({ target });
 							expect(json).toEqual(io === "input" ? narrowListing(whole) : whole);
 
-							// The narrowing itself, not only its match with narrowListing: no listing of a review's
-							// input, in either draft, offers dot.
-							if (io === "input" && name === "request_review") {
-								reviewListings.push(JSON.stringify(json));
+							// The narrowing itself, not only its match with narrowListing: no listing of any tool
+							// whose input carries a diagram block, in either draft, offers dot.
+							if (io === "input" && JSON.stringify(whole).includes('"diagram"')) {
+								const listings = diagramListings.get(name) ?? [];
+								listings.push({ target, listed: JSON.stringify(json) });
+								diagramListings.set(name, listings);
 							}
 
 							expect(deeplyFrozen(json), `${name}'s ${key} ${io} ${target}`).toBe(true);
@@ -1026,12 +1029,24 @@ describe("the tools' schemas, as the server is handed them", () => {
 			// Each registration's input, and nothing else: no tool publishes an output schema, since every
 			// tool answers in text.
 			expect(checked).toBe(given.mock.calls.length);
-			// Both drafts of a review's input were listed, and neither offers dot.
-			expect(reviewListings.length).toBeGreaterThanOrEqual(2);
+			// Every tool whose input carries a diagram block was listed in both drafts, and no listing of
+			// any of them offers dot.
+			expect([...diagramListings.keys()]).toEqual(
+				expect.arrayContaining(["request_review", "send_update", "update_ask"]),
+			);
 
-			for (const listing of reviewListings) {
-				expect(listing).not.toContain('"dot"');
+			for (const [name, listings] of diagramListings) {
+				expect(listings.length, name).toBeGreaterThanOrEqual(2);
+				expect(new Set(listings.map((listing) => listing.target)), name).toEqual(
+					new Set(["draft-07", "draft-2020-12"]),
+				);
 			}
+
+			expect(
+				[...diagramListings].flatMap(([name, listings]) =>
+					listings.some((listing) => listing.listed.includes('"dot"')) ? [name] : [],
+				),
+			).toEqual([]);
 		} finally {
 			vi.restoreAllMocks();
 		}

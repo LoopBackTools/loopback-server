@@ -9,11 +9,17 @@ import { narrowListing } from "../src/listing.ts";
 const both = { type: "string", enum: ["mermaid", "dot"] };
 const mermaid = { type: "string", const: "mermaid" };
 
-/** A `syntax` as a schema lists it. */
+/** A `syntax` as a schema lists it, in any spelling a converter might write. */
 interface Syntax {
-	readonly type: string;
+	readonly type?: string;
 	readonly enum?: ReadonlyArray<string>;
 	readonly const?: string;
+	readonly anyOf?: ReadonlyArray<Syntax>;
+	readonly oneOf?: ReadonlyArray<Syntax>;
+	readonly not?: Syntax;
+	readonly $ref?: string;
+	readonly default?: string;
+	readonly description?: string;
 }
 
 const diagram = (syntax: Syntax) => ({
@@ -65,6 +71,63 @@ describe("narrowListing", () => {
 		expect(JSON.stringify(narrowListing(spelled))).not.toContain('"dot"');
 	});
 
+	it("reads an anyOf or a oneOf of consts as the set of their consts", () => {
+		const anyOf = {
+			anyOf: [
+				{ type: "string", const: "mermaid" },
+				{ type: "string", const: "dot" },
+			],
+		};
+
+		const oneOf = { type: "string", oneOf: [{ const: "dot" }, { enum: ["mermaid"] }] };
+
+		expect(narrowListing(diagram(anyOf))).toEqual(diagram(mermaid));
+		expect(narrowListing(diagram(oneOf))).toEqual(diagram(mermaid));
+
+		const block = diagram(both);
+
+		const typed = {
+			...block,
+			properties: { ...block.properties, type: { anyOf: [{ type: "string", const: "diagram" }] } },
+		};
+
+		expect(narrowListing(typed)).toEqual({
+			...typed,
+			properties: { ...typed.properties, syntax: mermaid },
+		});
+
+		const alone = diagram({ anyOf: [{ type: "string", const: "mermaid" }] });
+
+		expect(JSON.stringify(narrowListing(alone))).toBe(JSON.stringify(alone));
+	});
+
+	it("narrows a diagram block's syntax in any shape it doesn't read, so no listing offers dot", () => {
+		const unread: ReadonlyArray<Syntax> = [
+			{ type: "string" },
+			{ $ref: "#/$defs/Syntax" },
+			{ type: "string", enum: ["dot"] },
+			{ type: "string", enum: ["mermaid", "dot"], not: { const: "x" } },
+			{ type: "string", const: "mermaid", default: "dot" },
+			{ anyOf: [{ const: "mermaid" }, { type: "string" }] },
+			{ type: "integer", const: "mermaid" },
+		];
+
+		for (const syntax of unread) {
+			expect(narrowListing(diagram(syntax)), JSON.stringify(syntax)).toEqual(diagram(mermaid));
+		}
+
+		// A block whose type it can't read is taken as a diagram's, if it has a syntax.
+		const untyped = {
+			type: "object",
+			properties: { type: { type: "string", pattern: "^diagram$" }, syntax: both },
+		};
+
+		expect(narrowListing(untyped)).toEqual({
+			...untyped,
+			properties: { ...untyped.properties, syntax: mermaid },
+		});
+	});
+
 	it("does so wherever the block is: in arrays, unions and nested properties", () => {
 		expect(narrowListing(wrapped(diagram(both)))).toEqual(wrapped(diagram(mermaid)));
 	});
@@ -79,9 +142,13 @@ describe("narrowListing", () => {
 		expect(JSON.stringify(narrowListing({ enum: ["mermaid", "dot"] }))).toBe(
 			JSON.stringify({ enum: ["mermaid", "dot"] }),
 		);
+
+		const typeless = { type: "object", properties: { syntax: both } };
+
+		expect(JSON.stringify(narrowListing(typeless))).toBe(JSON.stringify(typeless));
 	});
 
-	it("leaves a diagram block whose syntax is not the pair alone", () => {
+	it("leaves a diagram block whose syntax is Mermaid alone as it is", () => {
 		const only = diagram({ type: "string", enum: ["mermaid"] });
 		expect(JSON.stringify(narrowListing(only))).toBe(JSON.stringify(only));
 	});
