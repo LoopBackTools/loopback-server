@@ -32,45 +32,28 @@ import {
 	Whoami,
 } from "@loopbacktools/contract/schema";
 import type { Feed } from "@loopbacktools/contract/schema";
-import { decodeServerFrame } from "@loopbacktools/contract/room";
-import type { ClientFrame, Hello, Peer, ServerFrame, SourceAt } from "@loopbacktools/contract/room";
 import {
 	Clock,
 	Context,
-	Data,
 	Deferred,
-	Duration,
 	Effect,
 	Exit,
-	Fiber,
 	Layer,
 	Option,
 	Predicate,
 	PubSub,
 	Queue,
-	Result,
-	Schedule,
 	Schema,
 	Stream,
 	SubscriptionRef,
 } from "effect";
 import { applyEvent, initialInbox, mergeInboxes } from "./inbox.ts";
+import { ApiError } from "./errors.ts";
+import { roomOver } from "./room.ts";
+import type { RoomConnection, RoomOptions } from "./room.ts";
+import { reconnecting, SocketClosed } from "./socket.ts";
 import type { FeedEvent, InboxState, PagedAsks } from "./inbox.ts";
 import type { Types } from "effect";
-
-/**
- * A request Loopback refused, or one that never reached it (`status` 0). `retryAfter` is how long,
- * in milliseconds, the response's `Retry-After` asked the caller to wait before trying again, as
- * delta-seconds or an HTTP-date (0 for a date already past), and at most a minute. It is absent
- * when the response sent none or one that doesn't parse, and on an error that never reached
- * Loopback.
- */
-export class ApiError extends Schema.TaggedError<ApiError>()("ApiError", {
-	status: Schema.Number,
-	code: Schema.String,
-	message: Schema.String,
-	retryAfter: Schema.optionalKey(Schema.Number),
-}) {}
 
 /** The longest a `Retry-After` is taken to ask for, so a bad one can't stall a page. */
 const RETRY_AFTER_MAX_MS = 60_000;
@@ -190,36 +173,8 @@ export interface LoopbackConfig {
 /** How often the socket sends a keep-alive ping. */
 const PING_MS = 25_000;
 
-/** Reconnects back off from half a second to ten, with jitter. */
-const BACKOFF: Schedule.Schedule<unknown, SocketClosed | ApiError> = Schedule.min([
-	Schedule.exponential("500 millis"),
-	Schedule.spaced("10 seconds"),
-]).pipe(Schedule.jittered);
-
-/**
- * A socket's reconnects, a feed's or a room's: the backoff, but never sooner than a refused ticket's
- * `retryAfter`, the wait Loopback asked for, as while its core is on its way.
- */
-const RECONNECT = Schedule.modifyDelay(BACKOFF, ({ input, duration }) =>
-	Effect.succeed(
-		Predicate.isTagged(input, "ApiError") && input.retryAfter !== undefined
-			? Duration.max(duration, Duration.millis(input.retryAfter))
-			: duration,
-	),
-);
-
-/** The close code of a socket closed as it should be: a room's once its thread has closed. */
-const NORMAL_CLOSURE = 1000;
-
 /** The close code a browser reports for a connection lost, and this client for a socket's error. */
 const ABNORMAL_CLOSURE = 1006;
-
-/**
- * The statuses a room's ticket is refused with that no wait would change: 403 for a credential
- * that isn't the person's, 404 for a thread they may not see, or no longer may, and 409 for a
- * thread that has closed, or a client the server no longer serves.
- */
-const LASTING_REFUSALS: ReadonlySet<number> = new Set([403, 404, 409]);
 
 /**
  * Whether Loopback has been updated under this client, so that reloading the page would bring its
@@ -268,59 +223,6 @@ const measured = (revision: number | undefined, build: string | null | undefined
  */
 const heard = (response: Response): Update =>
 	measured(readRevision(response.headers.get(REVISION_HEADER)), response.headers.get(BUILD_HEADER));
-
-/** What a room asks of the caller's documents each time it connects. */
-export interface RoomOptions {
-	/**
-	 * Each document the caller holds, at the revision it holds it at: read on every connect, and
-	 * sent in `hello`, from which the room catches each document up. One that throws is reported as
-	 * a watcher's throw is, and that hello names no document.
-	 */
-	readonly revs: () => ReadonlyArray<{ readonly at: SourceAt }>;
-}
-
-/**
- * Where a room connection stands. `connecting` until the room admits it, and again from when its
- * socket closes until the room admits it anew; `open` while it is admitted. `ended` for good:
- * `closed` by the caller, `finished` once the room closed it as its thread closed, or `refused` with
- * the `ApiError` a ticket was refused with that no wait would change: a 404 once the person may no
- * longer see the thread, a 409 for a thread closed, a 403 for a credential that isn't the person's.
- */
-export type RoomState =
-	| { readonly status: "connecting" }
-	| { readonly status: "open" }
-	| { readonly status: "ended"; readonly reason: "closed" | "finished" }
-	| { readonly status: "ended"; readonly reason: "refused"; readonly error: ApiError };
-
-/** A connection to a thread's room. */
-export interface RoomConnection {
-	/**
-	 * The id the room gave the socket it admitted this connection on, while it is admitted: each
-	 * reconnect is given a new one, so every id this connection has held is its own.
-	 */
-	readonly client: () => string | undefined;
-	/** Whom the room admitted this connection as, the person's id, once it has. */
-	readonly you: () => string | undefined;
-	/** Who is in the room, as the latest `admitted` or `peers` frame said. */
-	readonly peers: () => ReadonlyArray<Peer>;
-	/** Where the connection stands. */
-	readonly state: () => RoomState;
-	/** Calls `fn` with each frame of type `t` the room sends, until the function it answers is called. */
-	on<T extends ServerFrame["t"]>(
-		t: T,
-		fn: (frame: Extract<ServerFrame, { t: T }>) => void,
-	): () => void;
-	/** Calls `fn` with each state the connection moves to, until the function it answers is called. */
-	onState(fn: (state: RoomState) => void): () => void;
-	/**
-	 * Sends a frame to the room while it is admitted, and drops it otherwise: nothing is kept for a
-	 * reconnect. An edit the room never heard is the caller's to send again, once it says `behind` or
-	 * once a reconnect's `hello` has caught the document up.
-	 */
-	send(frame: ClientFrame): void;
-	/** Leaves the room: closes the socket, and connects no more. */
-	close(): void;
-}
 
 export interface LoopbackApi {
 	/**
@@ -461,66 +363,25 @@ export interface LoopbackApi {
 	 * Joins a thread's room, named as `ask` names it: who else is reading it, and their pointers,
 	 * selections and edits, as the room relays them. Only the person joins one, with their own
 	 * credential. It connects at once, with a ticket from `POST /asks/{id}/room?owner=`, and once the
-	 * room admits it, sends `hello` with what `revs` says then. Its socket reconnects as a feed's does,
-	 * each time with a fresh ticket: backing off, never sooner than a refused ticket's `retryAfter`,
-	 * after any close but the room's 1000 at the thread's close, as after the 4001 a change to the
-	 * person's access closes it with, the 1012 a deploy does, and the 1008 the room closes a socket
-	 * with whose pointers, selections and hellos come too fast (`admitted.hz`). It ends then, on `close`, and
-	 * when a ticket is refused as no wait would change (`RoomState`). It knows nothing of the
-	 * documents: the caller's own copy of each rebases on what it hears. An `edited` can come twice
-	 * around a connect, as the room relays it and again in the replay `hello` asked for, so the caller
-	 * applies one only when its `at.rev` is one past the revision it holds of that document
-	 * (`at.rev === mine + 1`).
+	 * room admits it, sends `hello` with what `revs` says then. Its socket reconnects as a feed's
+	 * does, each time with a fresh ticket: backing off, never sooner than a refused ticket's
+	 * `retryAfter`, after any close but the room's 1000 at the thread's close, as after the 4001 a
+	 * change to the person's access closes it with, the 1012 a deploy does, and the 1008 the room
+	 * closes a socket with whose pointers, selections and hellos come too fast (`admitted.hz`). It
+	 * ends then, on `close`, and when a ticket is refused as no wait would change (`RoomState`). It
+	 * knows nothing of the documents: the caller's own copy of each rebases on what it hears. An
+	 * `edited` can come twice around a connect, as the room relays it and again in the replay
+	 * `hello` asked for, so the caller applies one only when its `at.rev` is one past the revision
+	 * it holds of that document (`at.rev === mine + 1`).
+	 *
+	 * What a function of the caller's throws, a watcher of `on` or `onState` or `revs`, never stops
+	 * the connection or the other watchers: it is reported as the platform reports an uncaught
+	 * error, through `reportError` where there is one, and else thrown again from a microtask of its
+	 * own, which on Node ends the process, as an EventTarget listener's throw does. A `revs` that
+	 * throws has that `hello` name no document.
 	 */
 	readonly room: (thread: AskRef, options: RoomOptions) => RoomConnection;
 }
-
-/** A socket's frames, a feed's or a room's, reconnecting for as long as the stream runs (RECONNECT). */
-const reconnecting = <A>(socket: Stream.Stream<A, SocketClosed | ApiError>) =>
-	socket.pipe(
-		Stream.retry(RECONNECT),
-		Stream.catch(() => Stream.empty),
-	);
-
-/** The platform's way to report an error no caller catches, where it has one: a page's and a Worker's. */
-const platform: { readonly reportError?: (cause: unknown) => void } = globalThis;
-
-/**
- * Reports what a caller's function threw as the platform reports an uncaught error: through
- * `reportError` where it has one, and else thrown again from a microtask of its own.
- */
-const reportUncaught = (cause: unknown) => {
-	if (platform.reportError === undefined) {
-		queueMicrotask(() => {
-			throw cause;
-		});
-
-		return;
-	}
-
-	platform.reportError(cause);
-};
-
-/**
- * Calls a caller's function with `value`, reporting what it throws (`reportUncaught`), so a throw
- * never reaches the room's fiber, its socket's handler, or the callers after it.
- */
-const tell = <A>(fn: (value: A) => void, value: A) => {
-	try {
-		fn(value);
-	} catch (error) {
-		reportUncaught(error);
-	}
-};
-
-/** Whether a room's frame is of type `t`. */
-const isFrameOf = <T extends ServerFrame["t"]>(
-	frame: ServerFrame,
-	t: T,
-): frame is Extract<ServerFrame, { t: T }> => frame.t === t;
-
-/** A socket that closed, or never opened: it never leaves the client, which reconnects. */
-class SocketClosed extends Data.TaggedError("SocketClosed") {}
 
 /** A page `more` loaded, and the cursor it was loaded from. */
 interface LoadedPage {
@@ -906,154 +767,7 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 			}
 		});
 
-	const room: LoopbackApi["room"] = (thread, { revs }) => {
-		/**
-		 * The documents the caller's `revs` says it holds now, by their place, as a hello names them:
-		 * none when it throws, which is reported as a watcher's throw is (`reportUncaught`), so the
-		 * connection is admitted all the same, and the caller can say its own hello once it can.
-		 */
-		const held = (): Hello["docs"] => {
-			try {
-				return revs().map(({ at }) => ({ at }));
-			} catch (error) {
-				reportUncaught(error);
-
-				return [];
-			}
-		};
-
-		const hearing = new Set<(frame: ServerFrame) => void>();
-		const watching = new Set<(state: RoomState) => void>();
-		let state: RoomState = { status: "connecting" };
-		/** The socket the room admitted this connection on, and the id it gave it, while it is admitted. */
-		let admitted: { readonly socket: WebSocket; readonly client: string } | undefined;
-		let you: string | undefined;
-		let peers: ReadonlyArray<Peer> = [];
-
-		/** Moves the connection to `next`, telling every watcher, unless it is there or has ended. */
-		const become = (next: RoomState) => {
-			if (state.status === "ended" || state.status === next.status) {
-				return;
-			}
-
-			state = next;
-
-			for (const watch of watching) {
-				tell(watch, next);
-			}
-		};
-
-		/**
-		 * One connection to the room. It emits once each time the room admits it, so the backoff
-		 * starts over (`Stream.retry`), and ends when the room closes it with 1000, its thread having
-		 * closed, or when a ticket is refused as no wait would change. Any other close, or a refusal a
-		 * wait may change, fails it, and it reconnects.
-		 */
-		const joining = Stream.callback<void, SocketClosed | ApiError>(
-			Effect.fnUntraced(function* (queue) {
-				const closed = yield* ticketedSocket(askPath(thread, "/room"), (data, socket) => {
-					// A frame this client can't read, as one from a later room may be, is passed over.
-					const frame = decodeServerFrame(data);
-
-					if (frame === undefined || state.status === "ended") {
-						return;
-					}
-
-					if (frame.t === "admitted") {
-						admitted = { socket, client: frame.client };
-						you = frame.you;
-						const hello: Hello = { v: 1, t: "hello", docs: held() };
-						socket.send(JSON.stringify(hello));
-						Queue.offerUnsafe(queue, undefined);
-					}
-
-					if (frame.t === "admitted" || frame.t === "peers") {
-						peers = frame.peers;
-					}
-
-					if (frame.t === "admitted") {
-						become({ status: "open" });
-					}
-
-					for (const hear of hearing) {
-						tell(hear, frame);
-					}
-				}).pipe(
-					Effect.ensuring(
-						Effect.sync(() => {
-							admitted = undefined;
-						}),
-					),
-					Effect.result,
-				);
-
-				if (Result.isFailure(closed)) {
-					const { failure } = closed;
-
-					if (!Predicate.isTagged(failure, "ApiError") || !LASTING_REFUSALS.has(failure.status)) {
-						// Retried, and never sooner than the refusal's `retryAfter` (RECONNECT).
-						return yield* Effect.fail(failure);
-					}
-
-					become({ status: "ended", reason: "refused", error: failure });
-					Queue.endUnsafe(queue);
-
-					return;
-				}
-
-				if (closed.success === NORMAL_CLOSURE) {
-					become({ status: "ended", reason: "finished" });
-					Queue.endUnsafe(queue);
-
-					return;
-				}
-
-				become({ status: "connecting" });
-
-				return yield* new SocketClosed();
-			}),
-		);
-
-		const running = Effect.runFork(Stream.runDrain(reconnecting(joining)));
-
-		return {
-			client: () => admitted?.client,
-			you: () => you,
-			peers: () => peers,
-			state: () => state,
-			on: (t, fn) => {
-				const hear = (frame: ServerFrame) => {
-					if (isFrameOf(frame, t)) {
-						fn(frame);
-					}
-				};
-
-				hearing.add(hear);
-
-				return () => {
-					hearing.delete(hear);
-				};
-			},
-			onState: (fn) => {
-				watching.add(fn);
-
-				return () => {
-					watching.delete(fn);
-				};
-			},
-			send: (frame) => {
-				if (admitted?.socket.readyState === socketClass().OPEN) {
-					admitted.socket.send(JSON.stringify(frame));
-				}
-			},
-			// Closed before anyone is told, so nothing a watcher does keeps the socket up.
-			close: () => {
-				admitted = undefined;
-				Effect.runFork(Fiber.interrupt(running));
-				become({ status: "ended", reason: "closed" });
-			},
-		};
-	};
+	const room = roomOver({ ticketedSocket, askPath, socketClass });
 
 	return {
 		baseUrl: base,

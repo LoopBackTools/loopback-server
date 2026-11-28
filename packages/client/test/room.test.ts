@@ -375,7 +375,9 @@ describe("a thread's room", () => {
 	});
 });
 
-/** What the platform is given to report from now, as a page's `reportError` takes an uncaught error. */
+/**
+ * What the platform is given to report from now, as a page's `reportError` takes an uncaught error.
+ */
 const reporting = () => {
 	const reported: Array<string> = [];
 
