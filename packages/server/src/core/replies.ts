@@ -1,11 +1,14 @@
 import {
 	contentAt,
+	diagramEdits,
+	diagramText,
 	findNote,
 	firstLine,
 	foldNotes,
 	hasWords,
 	isHeadField,
 	listNotes,
+	namesNode,
 	notedBy,
 	noteId,
 	questionKey,
@@ -22,7 +25,9 @@ import type {
 	Block,
 	CantDo,
 	ChangesRequested,
+	DiagramEdits,
 	Done,
+	EditedDiagram,
 	Entry,
 	FollowUp,
 	Noted,
@@ -227,6 +232,27 @@ const clock = (seconds: number): string => {
 	return hours > 0 ? `${hours}:${String(minutes).padStart(2, "0")}:${ss}` : `${minutes}:${ss}`;
 };
 
+/** The lines of a source, without the one that ends it. */
+const linesOf = (source: string): Array<string> => source.replace(/\r?\n$/, "").split(/\r?\n/);
+
+/**
+ * The line `at` of a diagram, 1-based: the version's own where it has one, else the edited source's
+ * the person left, where only that has it.
+ */
+const diagramLine = (
+	source: string,
+	edited: string | undefined,
+	at: number,
+): string | undefined => {
+	const own = linesOf(source);
+
+	return at <= own.length
+		? own[at - 1]
+		: edited === undefined
+			? undefined
+			: linesOf(edited)[at - 1];
+};
+
 /** A line of code as a note names it: trimmed, and no more than its first 60 characters. */
 const codeLine = (line: string): string => Array.from(line.trim()).slice(0, 60).join("");
 
@@ -239,12 +265,15 @@ const codeLine = (line: string): string => Array.from(line.trim()).slice(0, 60).
  * or a moment of a video.
  * On the agent's own message, the message as it is quoted, and the words of it; on a field of the ask,
  * its title, a review's summary, an update's body or a question's context, the field, and the words of
- * it. `content` is what the version the note is on shows, and `thread` the ask's.
+ * it. `content` is what the version the note is on shows, and `thread` the ask's. `edited` is the
+ * source the person left of each diagram they edited, by its block: a node only it names reads as
+ * one they added, and lines only it has are quoted from it.
  */
 const placeOf = (
 	thread: ReadonlyArray<Entry>,
 	content: ReadonlyArray<Block>,
 	on: Anchor | TurnAnchor,
+	edited: ReadonlyMap<number, string> = new Map(),
 ): string => {
 	if ("turn" in on) {
 		const said = `on your message ${quoted(oneLine(saidAt(thread, on.turn) ?? ""))}`;
@@ -281,11 +310,19 @@ const placeOf = (
 		return `on ${file === undefined ? "" : `${file} `}${quoted(quote)}`;
 	}
 
-	if (on.lines !== undefined && (block.type === "code" || block.type === "diff")) {
+	if (
+		on.lines !== undefined &&
+		(block.type === "code" || block.type === "diff" || block.type === "diagram")
+	) {
 		const { start, end } = on.lines;
 		const span = start === end ? `${start}` : `${start}-${end}`;
 		const lines = start === end ? "line" : "lines";
-		const first = firstLine(block, on.lines);
+
+		const first =
+			block.type === "diagram"
+				? diagramLine(block.source, edited.get(on.block), start)
+				: firstLine(block, on.lines);
+
 		const code = first === undefined ? "" : ` \`${codeLine(first)}\``;
 		// A diff of several files: the file the lines are in, which the note names.
 		const inFile = (block.type === "diff" ? on.lines.file : undefined) ?? file;
@@ -298,7 +335,12 @@ const placeOf = (
 	}
 
 	if (block.type === "diagram" && on.region !== undefined) {
-		return `on ${numbered}, node ${quoted(on.region)}`;
+		const left = edited.get(on.block);
+
+		const added =
+			!namesNode(block.source, on.region) && left !== undefined && namesNode(left, on.region);
+
+		return `on ${numbered}, node ${quoted(on.region)}${added ? ", which they added" : ""}`;
 	}
 
 	if (block.type === "image") {
@@ -349,9 +391,123 @@ const answerOnPlan = (review: Ask): string =>
 const notedBack = (reply: FollowUp): Noted | undefined => {
 	const noted = notedBy(reply);
 
-	return noted === undefined || (noted.notes.length === 0 && noted.replies.length === 0)
+	return noted === undefined ||
+		(noted.notes.length === 0 && noted.replies.length === 0 && (reply.diagrams ?? []).length === 0)
 		? undefined
 		: noted;
+};
+
+/** The diagrams a reply carries, edited by the person: a verdict's or a question back's. */
+const diagramsOf = (reply: Reply): ReadonlyArray<EditedDiagram> =>
+	reply.outcome === "approved" ||
+	reply.outcome === "changes_requested" ||
+	reply.outcome === "follow_up"
+		? (reply.diagrams ?? [])
+		: [];
+
+/** A diagram the person edited: its block, the source they left, and how it differs from the version's. */
+interface Edited {
+	readonly block: number;
+	readonly source: string;
+	readonly edits: DiagramEdits;
+}
+
+/**
+ * The diagrams a reply on `version` of a review edited, in block order, each against that version's
+ * source. None for any ask but a review, and none for a block that isn't a diagram of it.
+ */
+const editedIn = (
+	ask: Ask,
+	version: number | undefined,
+	diagrams: ReadonlyArray<EditedDiagram>,
+): ReadonlyArray<Edited> => {
+	if (ask.kind !== "review" || version === undefined) {
+		return [];
+	}
+
+	const blocks = blocksAt(ask, version);
+
+	return diagrams
+		.flatMap((one) => {
+			const block = blocks[one.block - 1];
+
+			return block?.type === "diagram"
+				? [
+						{
+							block: one.block,
+							source: one.source,
+							edits: diagramEdits(block.source, one.source),
+						},
+					]
+				: [];
+		})
+		.toSorted((a, b) => a.block - b.block);
+};
+
+/** What a reply at a review edited (`editedIn`), on the version it names. */
+const editedBy = (ask: Ask, reply: Reply | undefined): ReadonlyArray<Edited> =>
+	reply === undefined
+		? []
+		: editedIn(ask, "version" in reply ? reply.version : undefined, diagramsOf(reply));
+
+/** How many edits the diagrams carry: a changed statement is one, and a move none. */
+const editsIn = (edited: ReadonlyArray<Edited>): number =>
+	edited.reduce((sum, one) => sum + one.edits.count, 0);
+
+/** The sources the person left, by block. */
+const sourcesOf = (edited: ReadonlyArray<Edited>): ReadonlyMap<number, string> =>
+	new Map(edited.map((one) => [one.block, one.source]));
+
+/** What the agent is told a diagram that was only laid out says, naming it by `who`. */
+const laidOut = (who: string): string =>
+	`${who}: laid out only. Nothing it says changed. Keep its positions when you send it again.`;
+
+/**
+ * What the agent is told of each edited diagram: `Diagram N:` and its changes (`diagramText`), or,
+ * for one whose only change is positions written for it, that it was laid out only, as "The diagram"
+ * where the review has one diagram. Then each one's whole source, with where they put each box under
+ * positions, or, after an approval, as approved.
+ */
+const diagramsText = (
+	review: ReviewAsk,
+	version: number | undefined,
+	edited: ReadonlyArray<Edited>,
+	approved: boolean,
+): Array<string> => {
+	const only =
+		version !== undefined &&
+		blocksAt(review, version).filter((block) => block.type === "diagram").length === 1;
+
+	return [
+		...edited.flatMap((one) => {
+			const told = diagramText(one.edits);
+
+			return told === ""
+				? [laidOut(only ? "The diagram" : `Diagram ${one.block}`)]
+				: [`Diagram ${one.block}:`, told];
+		}),
+		...edited.flatMap((one) => leftText(one, approved)),
+	];
+};
+
+/** One edited diagram's whole source, under the line that says what it is. */
+const leftText = (one: Edited, approved: boolean): Array<string> => [
+	`Diagram ${one.block} as they left it, ${approved ? "approved as edited" : "with where they put each box under positions"}:`,
+	fenced(one.source, "mermaid"),
+];
+
+/**
+ * What the agent may send of the diagrams edited, as the next round: "diagram 1 as they left it,
+ * with your changes", and which positions it keeps.
+ */
+const sendable = (edited: ReadonlyArray<Edited>) => {
+	const blocks = listed(edited.map((one) => String(one.block)));
+	const many = edited.length > 1;
+
+	return {
+		what: `${many ? "diagrams" : "diagram"} ${blocks} as they left ${many ? "them" : "it"}, with your changes`,
+		kept: many ? "their positions kept" : "its positions kept",
+	};
 };
 
 /** What a verdict, a read or an answer says on an ask's notes, as each of them says (`notedBy`). */
@@ -404,16 +560,23 @@ const askedBackOnNotes = (
 	reply: FollowUp,
 	noted: Noted,
 ): string => {
-	const { listing, lines } = notedLines(ask, seq, noted);
+	const edited = editedBy(ask, reply);
+	const { listing, lines } = notedLines(ask, seq, noted, false, edited);
 	const { owed } = foldNotes(ask.thread.slice(0, seq));
 	const worded = hasWords(reply.question);
 	const move = answerOnNotes(ask, worded, owed);
+	const sent = sendable(edited);
 
 	return [
 		`${whoDid(ask, by)} asked back on ${named(ask)}, ${versionOf(ask)} ${noted.version}.${listing}`,
 		...lines,
+		...(ask.kind === "review" ? diagramsText(ask, noted.version, edited, false) : []),
 		...(worded ? [`Question: ${reply.question ?? ""}`] : []),
-		isPlan(ask) ? move : `${move} You can change ${changeable(ask)} in the same call.`,
+		isPlan(ask)
+			? move
+			: edited.length > 0
+				? `${move} You can send ${sent.what}, as the next round in the same call.`
+				: `${move} You can change ${changeable(ask)} in the same call.`,
 	].join("\n");
 };
 
@@ -422,9 +585,17 @@ const askedBackOnNotes = (
  * in it, a line for each by its note's number: each new note where it is, on the version the reply
  * named, and each reply on a note already made, as what it answers; and how many of each, as a
  * header counts them ("2 new notes, 1 reply"). A reply that closes the ask, an approval, a read or an
- * answer, `settles` every note, so its words on a done one don't reopen it.
+ * answer, `settles` every note, so its words on a done one don't reopen it. The edits of the diagrams
+ * the reply carries (`edited`) are counted in the header, "1 note, 2 edits:", and the notes on them
+ * are placed against the sources it left.
  */
-const notedLines = (ask: NotedAsk, seq: number, noted: Noted, settles = false) => {
+const notedLines = (
+	ask: NotedAsk,
+	seq: number,
+	noted: Noted,
+	settles = false,
+	edited: ReadonlyArray<Edited> = [],
+) => {
 	const before = foldNotes(ask.thread.slice(0, seq - 1));
 	const content = blocksAt(ask, noted.version);
 	const { notes: made, replies } = noted;
@@ -434,7 +605,7 @@ const notedLines = (ask: NotedAsk, seq: number, noted: Noted, settles = false) =
 
 		return [
 			order,
-			`${noteId(order)} ${placeOf(ask.thread, content, note.on)}: ${note.text}`,
+			`${noteId(order)} ${placeOf(ask.thread, content, note.on, sourcesOf(edited))}: ${note.text}`,
 		] as const;
 	});
 
@@ -461,12 +632,35 @@ const notedLines = (ask: NotedAsk, seq: number, noted: Noted, settles = false) =
 			? []
 			: [counted(made.length, earlier ? "new note" : "note", earlier ? "new notes" : "notes")]),
 		...(replies.length === 0 ? [] : [counted(replies.length, "reply", "replies")]),
+		...(editsIn(edited) === 0 ? [] : [counted(editsIn(edited), "edit", "edits")]),
 	];
 
 	return {
 		listing: counts.length === 0 ? "" : ` ${counts.join(", ")}:`,
 		lines: lines.toSorted(([a], [b]) => a - b).map(([, line]) => line),
 	};
+};
+
+/**
+ * What the agent owes after a request for changes, said after "update_ask (askId ...)": the next
+ * round when the person commented, edited a diagram or left nothing to settle, with the diagrams
+ * they edited to send as they left them, and a move on every note with the agent (`owed`). With
+ * `always`, the next round whatever the person said.
+ */
+const nextRound = (
+	owed: ReadonlyArray<string>,
+	comment: string | undefined,
+	edited: ReadonlyArray<Edited>,
+	always = false,
+): string => {
+	const round = always || hasWords(comment) || owed.length === 0 || editsIn(edited) > 0;
+	const owes = owed.length === 0 ? "" : `done or a reply on ${listNotes(owed)}`;
+	const sent = sendable(edited);
+	const diagrams = edited.length === 0 ? "" : `: ${sent.what}, ${sent.kept}`;
+
+	return round
+		? ` with the next round${diagrams}${owes === "" ? "" : `, and ${owes}`}`
+		: `, with ${owes}`;
 };
 
 /**
@@ -481,11 +675,14 @@ const verdictOn = (
 	verdict: Approved | ChangesRequested,
 	by: string,
 ): string => {
+	const edited = editedBy(review, verdict);
+
 	const { listing, lines } = notedLines(
 		review,
 		seq,
 		notedIn(verdict),
 		verdict.outcome === "approved",
+		edited,
 	);
 
 	const said = verdict.outcome === "approved" ? "Approved" : "Changes requested";
@@ -493,6 +690,7 @@ const verdictOn = (
 	const text = [
 		`${said}: ${named(review)}, round ${verdict.version}${by}.${listing}`,
 		...lines,
+		...diagramsText(review, verdict.version, edited, verdict.outcome === "approved"),
 		...(hasWords(verdict.comment) ? [`Comment: ${verdict.comment}`] : []),
 	];
 
@@ -506,14 +704,10 @@ const verdictOn = (
 		return [...text, revisePlan(owed)].join("\n");
 	}
 
-	const round = hasWords(verdict.comment) || owed.length === 0;
-	const owes = owed.length === 0 ? "" : `done or a reply on ${listNotes(owed)}`;
-
-	const move = round
-		? ` with the next round${owes === "" ? "" : `, and ${owes}`}`
-		: `, with ${owes}`;
-
-	return [...text, `Next: update_ask (askId "${review.id}")${move}.`].join("\n");
+	return [
+		...text,
+		`Next: update_ask (askId "${review.id}")${nextRound(owed, verdict.comment, edited)}.`,
+	].join("\n");
 };
 
 /**
@@ -859,8 +1053,12 @@ const finalWords = (ask: Ask, seq: number, reply: Reply): string | undefined => 
 			return stood.kind === "question" ? choicesOf(stood, reply) : "answered";
 		}
 
-		case "approved":
-			return "approved";
+		case "approved": {
+			const edits = editsIn(editedBy(asItStood(ask, seq), reply));
+
+			return edits === 0 ? "approved" : `approved with ${counted(edits, "edit", "edits")}`;
+		}
+
 		case "changes_requested":
 			return "changes requested";
 		case "done":
@@ -1051,9 +1249,9 @@ const sentence = (text: string): string => (/[.!?…"')\]`]$/.test(text) ? text 
 /**
  * What a reply at thread entry `seq` said on the ask's notes, as its thread line says it after what
  * it did: ", with notes n1 and n2, and a reply on n3", or nothing for a reply that said nothing on
- * them.
+ * them, and how many edits it made to diagrams: ", with 2 edits".
  */
-const withNotes = (ask: Ask, seq: number, noted: Noted): string => {
+const withNotes = (ask: Ask, seq: number, noted: Noted, edits = 0): string => {
 	const before = foldNotes(ask.thread.slice(0, seq - 1)).notes.length;
 	const made = noted.notes.map((_, index) => noteId(before + index));
 	const replies = noted.replies.map((item) => item.note);
@@ -1063,6 +1261,7 @@ const withNotes = (ask: Ask, seq: number, noted: Noted): string => {
 		...(replies.length === 0
 			? []
 			: [`${replies.length === 1 ? "a reply" : "replies"} on ${listNotes(replies)}`]),
+		...(edits === 0 ? [] : [counted(edits, "edit", "edits")]),
 	];
 
 	return about.length === 0 ? "" : `, with ${about.join(", and ")}`;
@@ -1126,12 +1325,16 @@ const turnText = (ask: Ask, seq: number): string => {
 
 		case "approved":
 		case "changes_requested": {
+			// A review's rounds, where the reply edited its diagrams.
+			const edited = editedBy(ask, reply);
+			const round = edited.length === 0 ? "version" : versionOf(ask);
+
 			const said =
 				reply.outcome === "approved"
-					? `${they} approved version ${reply.version}`
-					: `${they} asked for changes on version ${reply.version}`;
+					? `${they} approved ${round} ${reply.version}`
+					: `${they} asked for changes on ${round} ${reply.version}`;
 
-			return `${said}${withNotes(ask, seq, notedIn(reply))}.${comment}`;
+			return `${said}${withNotes(ask, seq, notedIn(reply), editsIn(edited))}.${comment}`;
 		}
 
 		case "done":
@@ -1147,7 +1350,10 @@ const turnText = (ask: Ask, seq: number): string => {
 				return `${they} asked back: ${reply.question ?? ""}`;
 			}
 
-			const said = `${they} asked back on version ${noted.version}${withNotes(ask, seq, noted)}`;
+			const edited = editedBy(ask, reply);
+			const round = edited.length === 0 ? "version" : versionOf(ask);
+
+			const said = `${they} asked back on ${round} ${noted.version}${withNotes(ask, seq, noted, editsIn(edited))}`;
 
 			return hasWords(reply.question) ? `${said}: ${reply.question ?? ""}` : `${said}.`;
 		}
@@ -1155,6 +1361,25 @@ const turnText = (ask: Ask, seq: number): string => {
 		case "dismissed":
 			return `${they} dismissed it.`;
 	}
+};
+
+/**
+ * The reply that made a note: the person's first reply after which the thread holds that many
+ * notes. Its diagrams are the sources the note is placed against.
+ */
+const madeIn = (ask: NotedAsk, note: NoteNode): Reply | undefined => {
+	const order = foldNotes(ask.thread).notes.findIndex((each) => each.id === note.id);
+
+	for (const [index, entry] of ask.thread.entries()) {
+		if (
+			entry.author === "human" &&
+			foldNotes(ask.thread.slice(0, index + 1)).notes.length > order
+		) {
+			return entry.reply;
+		}
+	}
+
+	return undefined;
 };
 
 /**
@@ -1188,7 +1413,14 @@ const noteText = (ask: NotedAsk, note: NoteNode): string => {
 	const move =
 		ask.status === "closed" ? [] : [note.state === "with_agent" ? "Your move." : "Their move."];
 
-	return `${note.id} ${placeOf(ask.thread, blocksAt(ask, note.version), note.on)}: ${[...said, ...move].join(" ")}`;
+	const where = placeOf(
+		ask.thread,
+		blocksAt(ask, note.version),
+		note.on,
+		sourcesOf(editedBy(ask, madeIn(ask, note))),
+	);
+
+	return `${note.id} ${where}: ${[...said, ...move].join(" ")}`;
 };
 
 /**
@@ -1247,9 +1479,7 @@ const nextFor = (ask: Ask): Array<Array<string>> => {
 				return [[revisePlan(owed)]];
 			}
 
-			const notes = owed.length === 0 ? "" : `, and done or a reply on ${listNotes(owed)}`;
-
-			return [[`${move} with the next round${notes}.`]];
+			return [[`${move}${nextRound(owed, reply.comment, editedBy(ask, reply), true)}.`]];
 		}
 
 		default:
@@ -1271,6 +1501,21 @@ const dismissed = (ask: Ask): boolean => {
 	const last = ask.thread.at(-1);
 
 	return ask.status === "closed" && last?.author === "human" && last.reply.outcome === "dismissed";
+};
+
+/**
+ * The diagrams the person edited in the reply the agent owes a move on, each as they left it, so the
+ * agent can send them again after its context was cut: nothing once it has moved, or for an ask
+ * that is closed.
+ */
+const owedDiagrams = (ask: Ask): Array<Array<string>> => {
+	const asked = ask.thread.findLast((entry) => entry.author === "human");
+
+	if (ask.status !== "awaiting_agent" || asked?.author !== "human") {
+		return [];
+	}
+
+	return editedBy(ask, asked.reply).map((one) => leftText(one, false));
 };
 
 /**
@@ -1307,6 +1552,7 @@ export const renderAsk = (ask: Ask, now: string, hook: Hook | null = null): stri
 		...(thread.length === 0 ? [] : [["Thread:", ...thread]]),
 		...notesText(ask),
 		...nextFor(ask),
+		...owedDiagrams(ask),
 		...(hook === "permission" && dismissed(ask) ? [[`They dismissed it ${IN_THE_TERMINAL}`]] : []),
 	]
 		.map((lines) => lines.join("\n"))

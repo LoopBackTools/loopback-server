@@ -648,3 +648,117 @@ describe("a move that doesn't fit", () => {
 		).toEqual(invalid('Questions 1 and 2 share the header "Database". Give each its own.'));
 	});
 });
+
+/** Board 1 as the agent sends it (spec 5.3). */
+const BOARD = [
+	"flowchart LR",
+	'  stripe["Stripe<br>Outside"]',
+	'  webhooks["webhooks<br>Worker"]',
+	'  dead_letters["DEAD_LETTERS<br>R2 bucket"]',
+	"  stripe -->|POST| webhooks",
+	"  webhooks -->|after 6 attempts| dead_letters",
+].join("\n");
+
+/** Board 1 as a person edited and laid it out: a box and an arrow added, positions written. */
+const EDITED = [
+	"---",
+	"positions:",
+	"  stripe: [0, 170]",
+	"  webhooks: [250, 170]",
+	"  dead_letters: [750, 350]",
+	"  alert_on_call: [500, 350]",
+	"---",
+	BOARD,
+	'  alert_on_call["Alert on-call<br>Slack #billing-ops"]',
+	"  dead_letters --> alert_on_call",
+	"",
+].join("\n");
+
+const AS_LEFT = "Diagram 1 as they left it, with where they put each box under positions:";
+
+const board: ReviewInput = {
+	title: "Webhook retries: proposed architecture",
+	content: [{ type: "diagram", syntax: "mermaid", source: `${BOARD}\n` }],
+	project: "billing-api",
+};
+
+/** What an agent reads of an ask with read_ask. */
+const shownTo = async (caller: Caller, askId: string): Promise<string> => {
+	const shown = await core().readAsk(caller, { askId });
+
+	if (shown.outcome !== "read") {
+		throw new Error(JSON.stringify(shown));
+	}
+
+	return shown.message;
+};
+
+describe("update_ask after the person edited a diagram", () => {
+	it("takes the next round as they left it, and stops repeating their sources once it is sent", async () => {
+		const caller = callerIn(crypto.randomUUID());
+
+		const opened = await started(
+			core().requestReview(caller, board, undefined, undefined, undefined),
+		);
+
+		await reply(caller, opened.askId, {
+			outcome: "changes_requested",
+			version: 1,
+			comment: "Page someone.",
+			diagrams: [{ block: 1, source: EDITED }],
+		});
+
+		// While the next round is owed, read_ask carries their source to the end.
+		const owed = await shownTo(caller, opened.askId);
+
+		expect(owed).toContain(
+			"· They asked for changes on round 1, with 2 edits. Comment: Page someone.",
+		);
+		expect(owed.endsWith(`\n\n${AS_LEFT}\n\`\`\`mermaid\n${EDITED.trimEnd()}\n\`\`\``)).toBe(true);
+
+		const next = [{ type: "diagram", syntax: "mermaid", source: EDITED }] as const;
+		expect(
+			await core().updateAsk(caller, { askId: opened.askId, content: [...next] }),
+		).toMatchObject({
+			outcome: "started",
+		});
+
+		const moved = await shownTo(caller, opened.askId);
+
+		expect(moved).toContain("diagram 1 (mermaid):");
+		expect(moved).not.toContain("as they left it");
+		expect(await read(caller, opened.askId)).toMatchObject({
+			version: 2,
+			prompt: { content: next },
+		});
+	});
+
+	it("keeps a note from round 1 on a node the next round keeps, still read as a node they added", async () => {
+		const caller = callerIn(crypto.randomUUID());
+
+		const opened = await started(
+			core().requestReview(caller, board, undefined, undefined, undefined),
+		);
+
+		await reply(caller, opened.askId, {
+			outcome: "changes_requested",
+			version: 1,
+			notes: [{ on: { block: 1, region: "alert_on_call" }, text: "Who is paged?" }],
+			diagrams: [{ block: 1, source: EDITED }],
+		});
+
+		const note = 'n1 on diagram 1, node "alert_on_call", which they added: Who is paged?';
+		expect(await shownTo(caller, opened.askId)).toContain(`Open notes:\n${note} Your move.`);
+
+		const next = [{ type: "diagram", syntax: "mermaid", source: EDITED }] as const;
+		await core().updateAsk(caller, {
+			askId: opened.askId,
+			content: [...next],
+			notes: [{ id: "n1", reply: "The on-call engineer." }],
+		});
+
+		expect(await shownTo(caller, opened.askId)).toContain(
+			`Open notes:\n${note} You: The on-call engineer. Their move.`,
+		);
+	});
+});

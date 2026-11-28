@@ -11,6 +11,7 @@ import type {
 	ReviewAsk,
 	UpdateAsk,
 } from "@loopbacktools/contract";
+import { diagramEdits, diagramText } from "@loopbacktools/contract";
 import { describe, expect, it } from "vitest";
 import frozen from "../../../contract/revisions/4.examples.json" with { type: "json" };
 import {
@@ -19,6 +20,7 @@ import {
 	describeSent,
 	noReplyYet,
 	renderAsk,
+	renderSearch,
 	shorten,
 } from "../../src/core/replies.ts";
 
@@ -1085,5 +1087,409 @@ describe("noReplyYet", () => {
 				"Next: ask_question again with the same arguments, to keep waiting. It rejoins this ask.",
 			].join("\n"),
 		);
+	});
+});
+
+/** Board 1's source, as the agent sends it (spec 5.3). */
+const BOARD = [
+	"flowchart LR",
+	'  stripe["Stripe<br>Outside"]',
+	'  webhooks["webhooks<br>Worker"]',
+	'  ledger[("LEDGER<br>D1 database")]',
+	'  retries["RETRIES<br>Queue · 2s → 64s"]',
+	'  retrier["retrier<br>Worker"]',
+	'  dead_letters["DEAD_LETTERS<br>R2 bucket"]',
+	"  stripe -->|POST| webhooks",
+	"  webhooks -->|apply| ledger",
+	"  webhooks -->|on failure| retries",
+	"  retries --> retrier",
+	"  retrier -.->|retry apply| ledger",
+	"  retrier -->|after 6 attempts| dead_letters",
+].join("\n");
+
+/** Board 1 edited, as the person left it (spec 5.4's 692 bytes), its positions lines written. */
+const EDITED = `${[
+	"---",
+	"positions:",
+	"  stripe: [0, 170]",
+	"  webhooks: [250, 170]",
+	"  ledger: [500, 0]",
+	"  retries: [500, 170]",
+	"  retrier: [750, 170]",
+	"  dead_letters: [750, 350]",
+	"  alert_on_call: [500, 350]",
+	"---",
+	"flowchart LR",
+	'  stripe["Stripe<br>Outside"]',
+	'  webhooks["webhooks<br>Worker"]',
+	'  ledger[("LEDGER<br>D1 database")]',
+	'  retries["RETRIES<br>Queue · 2s → 64s"]',
+	'  retrier["retrier<br>Worker"]',
+	'  dead_letters["DEAD_LETTERS<br>R2 bucket"]',
+	'  alert_on_call["Alert on-call<br>Slack #billing-ops"]',
+	"  stripe -->|POST| webhooks",
+	"  webhooks -->|apply| ledger",
+	"  webhooks -->|on failure| retries",
+	"  retries --> retrier",
+	"  retrier -.->|retry apply| ledger",
+	"  retrier -->|after 6 attempts| dead_letters",
+	"  dead_letters --> alert_on_call",
+].join("\n")}\n`;
+
+/** The golden's source fence: the edited source in a `mermaid` fence. */
+const SOURCE_FENCE = `\`\`\`mermaid\n${EDITED.trimEnd()}\n\`\`\``;
+
+/** The golden's diff fence. */
+const DIFF_FENCE = [
+	"```diff",
+	"@@ line 18 @@",
+	'+  alert_on_call["Alert on-call<br>Slack #billing-ops"]',
+	"@@ line 25 @@",
+	"+  dead_letters --> alert_on_call",
+	"```",
+].join("\n");
+
+const AS_LEFT = "with where they put each box under positions:";
+
+/** Board 1 as the agent sends it, laid out already: the positions the person then moves. */
+const placed = (webhooks: string): string =>
+	["---", "positions:", "  stripe: [0, 170]", `  webhooks: ${webhooks}`, "---", BOARD].join("\n") +
+	"\n";
+
+/** A review of board 1 at round 1, on the agent's move once the thread's last reply landed. */
+const board = (
+	thread: ReadonlyArray<Entry>,
+	source: string = `${BOARD}\n`,
+	more: ReadonlyArray<Block> = [],
+): ReviewAsk => ({
+	...review(thread, "Webhook retries: proposed architecture"),
+	id: "k3v9q2xa",
+	status: "awaiting_agent",
+	prompt: {
+		title: "Webhook retries: proposed architecture",
+		content: [{ type: "diagram", syntax: "mermaid", source }, ...more],
+	},
+});
+
+describe("a person's edited diagrams, as the agent reads them", () => {
+	it("tells changes requested on board 1 with its two edits alone, as spec 5.4 gives it", () => {
+		const ask = board([
+			human({
+				outcome: "changes_requested",
+				version: 1,
+				diagrams: [{ block: 1, source: EDITED }],
+			}),
+		]);
+
+		expect(last(ask)).toBe(
+			[
+				'Changes requested: review "Webhook retries: proposed architecture" (k3v9q2xa), round 1. 2 edits:',
+				"Diagram 1:",
+				DIFF_FENCE,
+				`Diagram 1 as they left it, ${AS_LEFT}`,
+				SOURCE_FENCE,
+				'Next: update_ask (askId "k3v9q2xa") with the next round: diagram 1 as they left it, with your changes, its positions kept.',
+			].join("\n"),
+		);
+	});
+
+	it("tells an approval with edits, closing the review with no Next line", () => {
+		const ask = {
+			...board([
+				human({ outcome: "approved", version: 1, diagrams: [{ block: 1, source: EDITED }] }),
+			]),
+			status: "closed" as const,
+		};
+
+		expect(last(ask)).toBe(
+			[
+				'Approved: review "Webhook retries: proposed architecture" (k3v9q2xa), round 1. 2 edits:',
+				"Diagram 1:",
+				DIFF_FENCE,
+				"Diagram 1 as they left it, approved as edited:",
+				SOURCE_FENCE,
+			].join("\n"),
+		);
+	});
+
+	it("tells a question back with a note on the node they added, and what may go in the same call", () => {
+		const ask = board([
+			human({
+				outcome: "follow_up",
+				version: 1,
+				notes: [
+					{
+						on: { block: 1, region: "alert_on_call" },
+						text: "PagerDuty, not Slack, for this one?",
+					},
+				],
+				diagrams: [{ block: 1, source: EDITED }],
+			}),
+		]);
+
+		expect(last(ask)).toBe(
+			[
+				'They asked back on review "Webhook retries: proposed architecture" (k3v9q2xa), round 1. 1 note, 2 edits:',
+				'n1 on diagram 1, node "alert_on_call", which they added: PagerDuty, not Slack, for this one?',
+				"Diagram 1:",
+				DIFF_FENCE,
+				`Diagram 1 as they left it, ${AS_LEFT}`,
+				SOURCE_FENCE,
+				'Next: update_ask (askId "k3v9q2xa") with done or a reply on n1. You can send diagram 1 as they left it, with your changes, as the next round in the same call.',
+			].join("\n"),
+		);
+	});
+
+	it("quotes a note on the lines of an added arrow from the edited source", () => {
+		const ask = board([
+			human({
+				outcome: "changes_requested",
+				version: 1,
+				notes: [{ on: { block: 1, lines: { start: 25, end: 25 } }, text: "and page them" }],
+				diagrams: [{ block: 1, source: EDITED }],
+			}),
+		]);
+
+		expect(last(ask).split("\n").slice(0, 2)).toEqual([
+			'Changes requested: review "Webhook retries: proposed architecture" (k3v9q2xa), round 1. 1 note, 2 edits:',
+			"n1 on diagram 1, line 25 `dead_letters --> alert_on_call`: and page them",
+		]);
+	});
+
+	it("quotes a note on lines both sources have from the version's, and one on a node it names as the version's", () => {
+		const ask = board([
+			human({
+				outcome: "changes_requested",
+				version: 1,
+				notes: [
+					{ on: { block: 1, lines: { start: 8, end: 8 } }, text: "why POST?" },
+					{ on: { block: 1, region: "stripe" }, text: "which account?" },
+				],
+				diagrams: [{ block: 1, source: EDITED }],
+			}),
+		]);
+
+		expect(last(ask).split("\n").slice(1, 3)).toEqual([
+			"n1 on diagram 1, line 8 `stripe -->|POST| webhooks`: why POST?",
+			'n2 on diagram 1, node "stripe": which account?',
+		]);
+	});
+
+	it("tells edits, a note on an added node and a comment, the comment after the sources", () => {
+		const ask = board([
+			human({
+				outcome: "changes_requested",
+				version: 1,
+				comment: "Page someone.",
+				notes: [{ on: { block: 1, region: "alert_on_call" }, text: "Who is on call?" }],
+				diagrams: [{ block: 1, source: EDITED }],
+			}),
+		]);
+
+		expect(last(ask)).toBe(
+			[
+				'Changes requested: review "Webhook retries: proposed architecture" (k3v9q2xa), round 1. 1 note, 2 edits:',
+				'n1 on diagram 1, node "alert_on_call", which they added: Who is on call?',
+				"Diagram 1:",
+				DIFF_FENCE,
+				`Diagram 1 as they left it, ${AS_LEFT}`,
+				SOURCE_FENCE,
+				"Comment: Page someone.",
+				'Next: update_ask (askId "k3v9q2xa") with the next round: diagram 1 as they left it, with your changes, its positions kept, and done or a reply on n1.',
+			].join("\n"),
+		);
+	});
+
+	it("tells each of two edited diagrams, in block order, as diagrams 1 and 2", () => {
+		const second = "flowchart TD\n  a --> b\n";
+		const ask = board([], `${BOARD}\n`, [{ type: "diagram", syntax: "mermaid", source: second }]);
+
+		const asked = {
+			...ask,
+			thread: [
+				human({
+					outcome: "changes_requested",
+					version: 1,
+					diagrams: [
+						{ block: 2, source: "flowchart TD\n  a --> b\n  b --> c\n" },
+						{ block: 1, source: EDITED },
+					],
+				}),
+			],
+		};
+
+		expect(last(asked)).toBe(
+			[
+				'Changes requested: review "Webhook retries: proposed architecture" (k3v9q2xa), round 1. 3 edits:',
+				"Diagram 1:",
+				DIFF_FENCE,
+				"Diagram 2:",
+				"```diff\n@@ line 3 @@\n+  b --> c\n```",
+				`Diagram 1 as they left it, ${AS_LEFT}`,
+				SOURCE_FENCE,
+				`Diagram 2 as they left it, ${AS_LEFT}`,
+				"```mermaid\nflowchart TD\n  a --> b\n  b --> c\n```",
+				'Next: update_ask (askId "k3v9q2xa") with the next round: diagrams 1 and 2 as they left them, with your changes, their positions kept.',
+			].join("\n"),
+		);
+	});
+
+	it("gives a diff past 40 lines as a count, and the whole source below", () => {
+		const long = `${BOARD}\n${Array.from({ length: 41 }, (_, index) => `  s${index} --> t${index}`).join("\n")}\n`;
+
+		const ask = board([
+			human({ outcome: "changes_requested", version: 1, diagrams: [{ block: 1, source: long }] }),
+		]);
+
+		expect(last(ask)).toBe(
+			[
+				'Changes requested: review "Webhook retries: proposed architecture" (k3v9q2xa), round 1. 41 edits:',
+				"Diagram 1:",
+				"41 lines changed; the whole source is below.",
+				`Diagram 1 as they left it, ${AS_LEFT}`,
+				`\`\`\`mermaid\n${long.trimEnd()}\n\`\`\``,
+				'Next: update_ask (askId "k3v9q2xa") with the next round: diagram 1 as they left it, with your changes, its positions kept.',
+			].join("\n"),
+		);
+	});
+
+	it("reads the changed lines as an upper bound past 1,000, as diagramText writes them", () => {
+		const before = `${BOARD}\n`;
+		const after = `${Array.from({ length: 1200 }, (_, index) => `  q${index} --> r${index}`).join("\n")}\n`;
+		const edits = diagramEdits(before, after);
+
+		const ask = board([
+			human({ outcome: "approved", version: 1, diagrams: [{ block: 1, source: after }] }),
+		]);
+
+		const told = last({ ...ask, status: "closed" });
+
+		expect(diagramText(edits)).toMatch(/^\d+ lines changed; the whole source is below\.$/);
+		expect(told).toContain(`round 1. ${edits.count} edits:\nDiagram 1:\n${diagramText(edits)}\n`);
+	});
+
+	it("tells moves only, where the version had positions, with no edit counted", () => {
+		const ask = board(
+			[
+				human({
+					outcome: "approved",
+					version: 1,
+					diagrams: [{ block: 1, source: placed("[250, 200]") }],
+				}),
+			],
+			placed("[250, 170]"),
+		);
+
+		expect(last({ ...ask, status: "closed" })).toBe(
+			[
+				'Approved: review "Webhook retries: proposed architecture" (k3v9q2xa), round 1.',
+				"Diagram 1:",
+				"Moved: webhooks.",
+				"Diagram 1 as they left it, approved as edited:",
+				`\`\`\`mermaid\n${placed("[250, 200]").trimEnd()}\n\`\`\``,
+			].join("\n"),
+		);
+	});
+
+	it("says a diagram laid out only, nothing it says changed, for one diagram", () => {
+		const ask = board([
+			human({
+				outcome: "changes_requested",
+				version: 1,
+				comment: "Tidy the words.",
+				diagrams: [{ block: 1, source: placed("[250, 170]") }],
+			}),
+		]);
+
+		expect(last(ask)).toBe(
+			[
+				'Changes requested: review "Webhook retries: proposed architecture" (k3v9q2xa), round 1.',
+				"The diagram: laid out only. Nothing it says changed. Keep its positions when you send it again.",
+				`Diagram 1 as they left it, ${AS_LEFT}`,
+				`\`\`\`mermaid\n${placed("[250, 170]").trimEnd()}\n\`\`\``,
+				"Comment: Tidy the words.",
+				'Next: update_ask (askId "k3v9q2xa") with the next round: diagram 1 as they left it, with your changes, its positions kept.',
+			].join("\n"),
+		);
+	});
+
+	it("names a diagram laid out only by its number where the review has more than one", () => {
+		const ask = board([], `${BOARD}\n`, [
+			{ type: "diagram", syntax: "mermaid", source: "flowchart TD\n  a\n" },
+		]);
+
+		const asked = {
+			...ask,
+			thread: [
+				human({
+					outcome: "changes_requested",
+					version: 1,
+					comment: "Tidy.",
+					diagrams: [{ block: 1, source: placed("[250, 170]") }],
+				}),
+			],
+		};
+
+		expect(last(asked).split("\n").slice(1, 2)).toEqual([
+			"Diagram 1: laid out only. Nothing it says changed. Keep its positions when you send it again.",
+		]);
+	});
+
+	it("reads a turn with edits as asked for changes on round 1, with 2 edits", () => {
+		const ask = board([
+			human({
+				outcome: "changes_requested",
+				version: 1,
+				diagrams: [{ block: 1, source: EDITED }],
+			}),
+		]);
+
+		expect(renderAsk(ask, AT)).toContain("· They asked for changes on round 1, with 2 edits.\n");
+	});
+
+	it("ends read_ask with each diagram as they left it while the agent owes the next round", () => {
+		const ask = board([
+			human({
+				outcome: "changes_requested",
+				version: 1,
+				diagrams: [{ block: 1, source: EDITED }],
+			}),
+		]);
+
+		expect(
+			renderAsk(ask, AT).endsWith(
+				[
+					'Next: update_ask (askId "k3v9q2xa") with the next round: diagram 1 as they left it, with your changes, its positions kept.',
+					"",
+					`Diagram 1 as they left it, ${AS_LEFT}`,
+					SOURCE_FENCE,
+				].join("\n"),
+			),
+		).toBe(true);
+		// Once the agent has moved, nothing is owed and nothing is repeated.
+		expect(
+			renderAsk(
+				{
+					...ask,
+					status: "awaiting_human",
+					thread: [...ask.thread, { author: "agent", message: "Done.", at: AT }],
+				},
+				AT,
+			),
+		).not.toContain("as they left it");
+	});
+
+	it("says in search lines that an approval carried edits", () => {
+		const ask = {
+			...board([
+				human({ outcome: "approved", version: 1, diagrams: [{ block: 1, source: EDITED }] }),
+			]),
+			status: "closed" as const,
+		};
+
+		expect(renderSearch([ask], AT)).toContain("approved with 2 edits");
+		expect(
+			renderSearch([{ ...ask, thread: [human({ outcome: "approved", version: 1 })] }], AT),
+		).not.toContain("with 2 edits");
 	});
 });

@@ -1152,7 +1152,7 @@ export const regionAt = (block: ImageBlock, spot: Spot): Region | undefined => {
 };
 
 /** Whether a diagram's source names a node: the id as a whole word in it. */
-const namesNode = (source: string, id: string): boolean =>
+export const namesNode = (source: string, id: string): boolean =>
 	new RegExp(
 		`(?<![\\p{L}\\p{N}_])${id.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)}(?![\\p{L}\\p{N}_])`,
 		"u",
