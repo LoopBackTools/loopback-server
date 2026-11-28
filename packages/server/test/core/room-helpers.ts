@@ -79,7 +79,10 @@ export const SENTINEL = 999;
  * frames in order, so the answer to a hello for a document it doesn't hold comes after theirs. (A
  * ping's pong doesn't: the platform answers it apart from the room's handler.)
  */
-export const settled = async (socket: { readonly socket: WebSocket; readonly heard: ReturnType<typeof listen>["heard"] }) => {
+export const settled = async (socket: {
+	readonly socket: WebSocket;
+	readonly heard: ReturnType<typeof listen>["heard"];
+}) => {
 	socket.socket.send(
 		JSON.stringify({ v: 1, t: "hello", docs: [{ at: { version: 1, block: SENTINEL, rev: 0 } }] }),
 	);

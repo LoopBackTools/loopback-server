@@ -250,7 +250,12 @@ export class Room extends DurableObject {
 			this.#tell(this.#peers(), server);
 		} catch (error) {
 			// A socket that can't be told is closed on its own; the room carries on.
-			write.warn(EVENTS.roomTellFailed, "A room couldn't tell a new socket who is in it", {}, error);
+			write.warn(
+				EVENTS.roomTellFailed,
+				"A room couldn't tell a new socket who is in it",
+				{},
+				error,
+			);
 		}
 
 		return new Response(null, { status: 101, webSocket: client });
@@ -370,7 +375,16 @@ export class Room extends DurableObject {
 			.toArray()
 			.flatMap((row): Array<Peer> =>
 				Predicate.isString(row.id) && Predicate.isString(row.name) && Predicate.isNumber(row.tone)
-					? [{ id: row.id, name: row.name, kind: "agent", tone: row.tone, canEdit: false, clients: [] }]
+					? [
+							{
+								id: row.id,
+								name: row.name,
+								kind: "agent",
+								tone: row.tone,
+								canEdit: false,
+								clients: [],
+							},
+						]
 					: [],
 			);
 
@@ -409,7 +423,13 @@ export class Room extends DurableObject {
 	}
 
 	/** Seeds each document at revision 0 where the room holds none, and leaves the others as they are. */
-	open(docs: ReadonlyArray<{ readonly version: number; readonly block: number; readonly source: string }>): void {
+	open(
+		docs: ReadonlyArray<{
+			readonly version: number;
+			readonly block: number;
+			readonly source: string;
+		}>,
+	): void {
 		for (const each of docs) {
 			this.ctx.storage.sql.exec(
 				"INSERT OR IGNORE INTO documents (doc, version, block, rev, source) VALUES (?, ?, ?, 0, ?)",
@@ -425,7 +445,10 @@ export class Room extends DurableObject {
 	 * Starts a new round: every other version's documents go, these are seeded at revision 0, and
 	 * every socket is sent each one's source.
 	 */
-	reset(version: number, docs: ReadonlyArray<{ readonly block: number; readonly source: string }>): void {
+	reset(
+		version: number,
+		docs: ReadonlyArray<{ readonly block: number; readonly source: string }>,
+	): void {
 		const { sql } = this.ctx.storage;
 
 		sql.exec("DELETE FROM documents");
@@ -460,7 +483,11 @@ export class Room extends DurableObject {
 			.exec("SELECT rev, source FROM documents WHERE doc = ?", docId(key))
 			.toArray();
 
-		if (found === undefined || !Predicate.isNumber(found.rev) || !Predicate.isString(found.source)) {
+		if (
+			found === undefined ||
+			!Predicate.isNumber(found.rev) ||
+			!Predicate.isString(found.source)
+		) {
 			return undefined;
 		}
 
@@ -484,7 +511,12 @@ export class Room extends DurableObject {
 			const missed = at.rev < held.rev ? this.#since(at) : undefined;
 
 			if (missed === undefined) {
-				this.#send(socket, { v: 1, t: "source", at: { ...at, rev: held.rev }, source: held.source });
+				this.#send(socket, {
+					v: 1,
+					t: "source",
+					at: { ...at, rev: held.rev },
+					source: held.source,
+				});
 				continue;
 			}
 
@@ -500,7 +532,11 @@ export class Room extends DurableObject {
 	 */
 	#since(at: SourceAt): Array<Omit<Edited, "v" | "t">> | undefined {
 		const rows = this.ctx.storage.sql
-			.exec("SELECT rev, by, client, says, changes FROM updates WHERE doc = ? AND rev > ? ORDER BY rev", docId(at), at.rev)
+			.exec(
+				"SELECT rev, by, client, says, changes FROM updates WHERE doc = ? AND rev > ? ORDER BY rev",
+				docId(at),
+				at.rev,
+			)
 			.toArray();
 
 		const out: Array<Omit<Edited, "v" | "t">> = [];
@@ -518,7 +554,13 @@ export class Room extends DurableObject {
 				return undefined;
 			}
 
-			out.push({ at: { ...at, rev: row.rev }, changes, says: row.says, by: row.by, client: row.client });
+			out.push({
+				at: { ...at, rev: row.rev },
+				changes,
+				says: row.says,
+				by: row.by,
+				client: row.client,
+			});
 		}
 
 		const [first] = out;
@@ -568,7 +610,12 @@ export class Room extends DurableObject {
 		this.ctx.storage.transactionSync(() => {
 			const { sql } = this.ctx.storage;
 
-			sql.exec("UPDATE documents SET rev = ?, source = ? WHERE doc = ?", rev, applied.source, docId(at));
+			sql.exec(
+				"UPDATE documents SET rev = ?, source = ? WHERE doc = ?",
+				rev,
+				applied.source,
+				docId(at),
+			);
 			sql.exec(
 				"INSERT INTO updates (doc, rev, by, client, says, changes) VALUES (?, ?, ?, ?, ?, ?)",
 				docId(at),
@@ -595,7 +642,10 @@ export class Room extends DurableObject {
 	}
 
 	#isFrozen(version: number): boolean {
-		return this.ctx.storage.sql.exec("SELECT 1 FROM frozen WHERE version = ?", version).toArray().length > 0;
+		return (
+			this.ctx.storage.sql.exec("SELECT 1 FROM frozen WHERE version = ?", version).toArray()
+				.length > 0
+		);
 	}
 
 	/** Once a verdict is in, edits to the version are refused `stale` until `reset` starts the next round. */
@@ -609,9 +659,16 @@ export class Room extends DurableObject {
 
 		if (waiting) {
 			const [held] = sql.exec("SELECT tone FROM agents WHERE id = ?", peer.id).toArray();
-			const tone = held !== undefined && Predicate.isNumber(held.tone) ? held.tone : this.#toneFor(peer.id);
 
-			sql.exec("INSERT OR REPLACE INTO agents (id, name, tone) VALUES (?, ?, ?)", peer.id, peer.name, tone);
+			const tone =
+				held !== undefined && Predicate.isNumber(held.tone) ? held.tone : this.#toneFor(peer.id);
+
+			sql.exec(
+				"INSERT OR REPLACE INTO agents (id, name, tone) VALUES (?, ?, ?)",
+				peer.id,
+				peer.name,
+				tone,
+			);
 		} else {
 			sql.exec("DELETE FROM agents WHERE id = ?", peer.id);
 		}
@@ -625,7 +682,12 @@ export class Room extends DurableObject {
 			try {
 				socket.close(ACCESS_CHANGED, "Your access to this room changed.");
 			} catch (error) {
-				write.warn(EVENTS.roomTellFailed, "A room couldn't close a socket whose access changed", {}, error);
+				write.warn(
+					EVENTS.roomTellFailed,
+					"A room couldn't close a socket whose access changed",
+					{},
+					error,
+				);
 			}
 		}
 
@@ -655,7 +717,12 @@ export class Room extends DurableObject {
 			try {
 				socket.close(1000, "This round is finished.");
 			} catch (error) {
-				write.warn(EVENTS.roomTellFailed, "A room couldn't close a socket as it finished", {}, error);
+				write.warn(
+					EVENTS.roomTellFailed,
+					"A room couldn't close a socket as it finished",
+					{},
+					error,
+				);
 			}
 		}
 
