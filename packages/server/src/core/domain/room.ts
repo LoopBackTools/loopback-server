@@ -13,6 +13,16 @@ export const RING_SIZE = 200;
 export const ADMIT_HEADER = "x-loopback-room-admit";
 
 /**
+ * The most code points the name a person goes by in a room may hold: as many as the shipped gates
+ * show (`NAME_MAX`, src/names.ts, which the core can't import), and few enough that whom a room
+ * admits fits a socket's attachment, which holds at most 16 KiB.
+ */
+export const PEER_NAME_MAX = 100;
+
+/** The name a person goes by in a room: the one they gave, cut to `PEER_NAME_MAX` code points. */
+export const peerName = (name: string): string => Array.from(name).slice(0, PEER_NAME_MAX).join("");
+
+/**
  * Whom a room's parent admits: a person, by their id and name, whether they may edit, their epoch,
  * and how many pointer frames, and as many selection frames, the room relays from their socket a
  * second (`hz`, the deployment's `Budgets.roomHz`).

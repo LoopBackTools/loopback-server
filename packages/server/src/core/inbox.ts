@@ -40,6 +40,7 @@ import type {
 	Refusal,
 } from "../rpc.ts";
 import { mergeNewest } from "./domain/pages.ts";
+import { peerName } from "./domain/room.ts";
 import { routeOf } from "./domain/route.ts";
 import { searchTerms } from "./domain/search.ts";
 import { MAX_GROUPS_PER_PERSON, MAX_GROUPS_PER_WORKSPACE } from "./space/groups.ts";
@@ -314,9 +315,11 @@ export const issueTicket = Effect.fn("Inbox.issueTicket")(
 
 /**
  * A ticket into the room of the thread `owner` holds, for the caller, by the name they go by there:
- * their actor's, or their id when the gate gave none; the room holds their pointers and selections
- * to `hz` a second, as the edge budgets them. The store that holds the thread issues it, and
- * spends it as the socket opens, onto the room: the caller's own for their own thread, and for
+ * their actor's, or their id when the gate gave none, cut to as many characters as a room shows
+ * (`peerName`), as a deployment's own gate may give more than whom a room admits can hold; the room
+ * holds their pointers and selections to `hz` a second, as the edge budgets them. The store that
+ * holds the thread issues it, and spends it as the socket opens, onto the room: the caller's own
+ * for their own thread, and for
  * another person's that person's store, reached through the workspace's (`holderOf`), each of which
  * issues one only to someone who may see the thread, and to anyone else answers that there is no
  * such thread. A closed thread has no room. Refused with 401, as a read is, once the caller's
@@ -325,7 +328,7 @@ export const issueTicket = Effect.fn("Inbox.issueTicket")(
 export const issueRoomTicket = Effect.fn("Inbox.issueRoomTicket")(
 	function* (caller: Caller, id: string, owner: string, hz: number) {
 		const holder = yield* holderOf(caller, owner);
-		const name = caller.actor.name ?? caller.actor.id;
+		const name = peerName(caller.actor.name ?? caller.actor.id);
 
 		const issued =
 			holder.to === "theirs"

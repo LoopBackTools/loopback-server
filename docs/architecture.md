@@ -314,16 +314,18 @@ and nothing routes to it by a ref of its own.
   (`room`) and whom it admits: their name, the groups and departures they were read with, and the
   rate their presence is held to (`hz`, below). Its
   owner asks their own store; a sharee asks through the workspace's store (`roomTicketTheirs`), which
-  reads them in their groups, as `readTheirs` does, and asks for one only once it holds an open
-  pointer to the thread under one of their principals, so every room socket of theirs is one its
-  pointers find as their access changes; until the relay lands, their inbox doesn't list the thread
-  either. The socket opens as a feed's does, at
+  reads them in their groups, as `readTheirs` does, and asks for one only once it holds a pointer to
+  the thread under one of their principals, so every room socket of theirs is one its pointers find
+  as their access changes; until the relay lands, their inbox doesn't list the thread either. A
+  pointer to a closed thread is asked about too, so a sharee is told it is closed (409), as its owner
+  is, and not that there is no thread. The socket opens as a feed's does, at
   `CORE_EVENTS_PATH`, and the store that issued the pass spends it. It reads their access again,
   against the thread as it stands, so a pass issued before a change admits only what they may do now:
   they must see the thread, and may edit only if they may decide it. Making the room ready and handing
   it the socket wait on the room, and the store takes other calls meanwhile, so the admission notes,
   before it reads their access, how often the room and their access to it have moved (counted in
-  memory, as the inbox counts regroups), and once the room holds the socket catches up with what moved:
+  memory while an admission to the room is in flight, and dropped once none is), and once the room
+  holds the socket catches up with what moved:
   a thread closed meanwhile has its room finished, a new version starts it afresh, and a change to
   what they may do closes their socket with 4001. The thread is marked live before anything is asked
   of its room, so whatever lands meanwhile reaches it.
@@ -337,17 +339,28 @@ and nothing routes to it by a ref of its own.
   the version (`freeze`), and an agent's wait on the thread lists the agent among its peers until its
   last wait ends. Closing the thread, by any reply that closes it, the agent's close or an expiry,
   finishes the room (its sockets closed with 1000) and deletes it, and the thread is marked no longer
-  live. The store's erasure finishes every room still live before its storage goes. A call to a room
+  live. The store's erasure finishes every room still live before its storage goes, each on its own;
+  one it can't finish, or rooms it can't list, are logged (`core.rooms_unfinished`), and the store is
+  erased all the same. A call to a room
   that fails is logged (`core.room_unmoved`) and the thread's change stands; the next socket admitted
-  brings the room back to the thread's version.
+  brings the room back to the thread's version. One that closes someone's sockets, or finishes the
+  room, leaves what it owes on the thread's flag (2, a close of every socket but the owner's; 3, the
+  room's finish and deletion), in the same transaction as the store's alarm is set for it, and the
+  alarm pays it (`roomsJob`), backing off from 10 s to five minutes until it lands. The flag is
+  cleared only once the room is deleted.
 - **A change in someone's access closes their room sockets with 4001,** as for feed sockets, and each
   reconnects with a fresh pass, admitted with what they may now do, or refused. Who changed is known
   where the change is made. As the owner changes a thread's audience, or takes out someone who is
   leaving, the owner's store closes the sockets of those it no longer names, or of everyone but the
   owner when it lost a group or the workspace, or changed who may decide it. As a group changes, or
   a removal begins, the workspace's store has the owner's store of each thread still open shared with
-  them by its pointers close their sockets and void their unspent passes (`leaveRooms`): a group
-  change logs an owner's store that doesn't answer (`core.rooms_unreached`). A removal reaches the
+  them by its pointers close their sockets and void their unspent passes (`leaveRooms`). A group
+  change names only those it took out, as being put in a group takes nothing from anyone, and owes
+  each owner's store a leave, kept in `room_leaves` in the change's own transaction: the change never
+  waits on an owner's store, and the workspace's store's alarm delivers each leave (`leavesJob`),
+  logging an owner's store that doesn't answer (`core.rooms_unreached`) and trying it again, backing
+  off from 10 s to five minutes, until it does. A pass issued before the change admits its holder
+  until the leave lands, which then closes their socket. A removal reaches the
   owners' stores last, once its own side is done, which never waits on one: every one is tried, and
   then it fails as the first that failed did, to be run again. Its mark keeps the groups the person
   was in as it began, so the run after finds the threads they had by a group, though they have left

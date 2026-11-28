@@ -529,7 +529,12 @@ export const MIGRATIONS = {
 
 		// Whether the thread's room is live (`Rooms`): 1 from when its first socket was admitted, a
 		// facet of the store's named by the thread, until the thread closed and the room was finished
-		// and deleted. Only a person's store sets it. Code before this neither reads nor writes it.
+		// and deleted; 2 while it is live and owed a close of every socket but the owner's, as a call to
+		// close someone's failed; and 3 while it is owed its finish, as finishing it or deleting it
+		// failed as the thread closed. The store's alarm pays what is owed (`roomsJob`), and its
+		// erasure finishes every room above 0. Only a person's store sets it. Code before this neither
+		// reads nor writes it: rolled back, a room live or owed keeps the sockets it holds until each
+		// closes, and its storage until the store is erased, whose `deleteAll` erases its facets.
 		const asks = yield* sql<{ readonly name: string }>`
 			SELECT name FROM pragma_table_info('asks') WHERE name = 'room_live'
 		`;
@@ -537,6 +542,10 @@ export const MIGRATIONS = {
 		if (asks.length === 0) {
 			yield* sql`ALTER TABLE asks ADD COLUMN room_live INTEGER NOT NULL DEFAULT 0`;
 		}
+
+		// The threads whose rooms are owed something, which the store's alarm reads as it wakes and
+		// pays (`roomsJob`): it holds those alone, so no other write to a thread writes it.
+		yield* sql`CREATE INDEX IF NOT EXISTS asks_room_owed ON asks (room_live) WHERE room_live >= 2`;
 
 		// What a pass is onto (`kind`): an inbox's event socket (`events`, every pass code before this
 		// issued), or a thread's room (`room`), with the thread (`ask_id`) and who it admits there
@@ -579,6 +588,21 @@ export const MIGRATIONS = {
 		if (removals.length === 0) {
 			yield* sql`ALTER TABLE removals ADD COLUMN groups TEXT`;
 		}
+
+		// The leaves a group change owes the owners' stores of the threads still open shared with the
+		// group (`RoomLeaves`): one row for each owner, its people and its threads as JSON, written in
+		// the change's own transaction and kept until that owner's store has closed those people's
+		// sockets in those threads' rooms (`leavesJob`). Only the workspace's store holds any. Safe to
+		// run again. Rolled back, code before this reads none of it: a leave still owed is never
+		// delivered, and the people it names keep their room sockets until each closes.
+		yield* sql`
+			CREATE TABLE IF NOT EXISTS room_leaves (
+				id INTEGER PRIMARY KEY,
+				owner TEXT NOT NULL,
+				people TEXT NOT NULL,
+				ask_ids TEXT NOT NULL
+			)
+		`;
 	}),
 };
 

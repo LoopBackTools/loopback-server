@@ -87,10 +87,16 @@ export const EVENTS = {
 	 */
 	roomUnmoved: "core.room_unmoved",
 	/**
-	 * The workspace's store couldn't have an owner's store close someone's room sockets as their
-	 * access changed, as the owner's store never answered: an error, as their sockets stay open.
+	 * The workspace's store couldn't have an owner's store close the room sockets of people a group
+	 * change moved, as the owner's store never answered: a warning, and the leave is kept and
+	 * delivered again (`leavesJob`).
 	 */
 	roomsUnreached: "core.rooms_unreached",
+	/**
+	 * A store couldn't finish its threads' rooms as it was erased, as its storage failed: an error,
+	 * and the store is erased all the same, its storage taking its rooms' with it.
+	 */
+	roomsUnfinished: "core.rooms_unfinished",
 
 	// The edge, as every deployment serves it.
 	/** A request died, rather than failing with a declared error, and was answered with an incident. */

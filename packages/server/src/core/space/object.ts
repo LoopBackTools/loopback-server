@@ -17,11 +17,12 @@ import { sharedPage } from "./audience.ts";
 import { migrations } from "./migrations.ts";
 import { Alarm } from "./alarm.ts";
 import type { AlarmJob } from "./alarm.ts";
-import { GroupStore, PeopleStore } from "./groups-store.ts";
+import { GroupStore, PeopleStore, RoomLeaves } from "./groups-store.ts";
 import { snapshot } from "./operations.ts";
 import { IdentityStore } from "./outbox-store.ts";
 import { pausedShared } from "./paused-feed.ts";
 import { PauseWords } from "./pauses.ts";
+import { leavesJob } from "./rooms.ts";
 import {
 	buildOf,
 	encodeExit,
@@ -458,11 +459,12 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 
 	/**
 	 * Deletes everything the store holds and closes the inboxes watching it, and first finishes and
-	 * deletes each of its threads' rooms still live, closing their sockets. It carries on as an
-	 * empty store, knowing nothing of itself: its schema is applied afresh before it takes another
-	 * request. An agent waiting on an ask it held has its wait socket closed, and when it reconnects is
-	 * refused as `SpaceErasing` while the store can't learn whose it is, as while its person's
-	 * removal is under way, or finds the ask gone.
+	 * deletes each of its threads' rooms still live, closing their sockets. Finishing them failing,
+	 * as its storage can, is logged, and the store is erased all the same: its storage takes its rooms'
+	 * with it. It carries on as an empty store, knowing nothing of itself: its schema is applied afresh
+	 * before it takes another request. An agent waiting on an ask it held has its wait socket closed,
+	 * and when it reconnects is refused as `SpaceErasing` while the store can't learn whose it is, as
+	 * while its person's removal is under way, or finds the ask gone.
 	 */
 	async erase(): Promise<void> {
 		await this.ctx.blockConcurrencyWhile(async () => {
@@ -470,7 +472,16 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 			const rooms = this.#kind.rooms;
 
 			if (rooms !== undefined) {
-				await this.#runtime.runPromise(rooms.erase);
+				const finished = await this.#runtime.runPromiseExit(rooms.erase);
+
+				if (Exit.isFailure(finished)) {
+					write.error(
+						EVENTS.roomsUnfinished,
+						"A store couldn't finish its rooms as it was erased, so its storage takes them",
+						{},
+						finished.cause,
+					);
+				}
 			}
 
 			for (const socket of this.ctx.getWebSockets()) {
@@ -916,7 +927,8 @@ const ownersOf = (ctx: DurableObjectState, env: unknown, known: KnownSpace) =>
  * and the pointers to the asks its people share, by which it lists them for each reader and reaches
  * them in their stores. It holds no asks of its own, so it runs with every store's services and its
  * own alone, none of a person's store's (`PersonServices`): it takes no agent's wait, and its alarm
- * runs no job. Its ref is its object id.
+ * runs one job, which delivers the leaves its group changes owe the owners' stores (`leavesJob`).
+ * Its ref is its object id.
  *
  * It learns its name from its first call by name, as a person's store does, and records it, which
  * every later wake reads: its sockets, opened by ref, need it to reach its people's stores. It
@@ -924,7 +936,7 @@ const ownersOf = (ctx: DurableObjectState, env: unknown, known: KnownSpace) =>
  * runs nothing. It finds each call's reader's groups itself (RV-28).
  */
 export class Space extends Store<
-	PeopleStore | PauseWords | GroupStore | SharedStore | SharedMarkStore | Owners
+	PeopleStore | PauseWords | GroupStore | SharedStore | SharedMarkStore | RoomLeaves | Owners
 > {
 	readonly #known: KnownSpace;
 
@@ -939,6 +951,7 @@ export class Space extends Store<
 				GroupStore.layer,
 				SharedStore.layer,
 				SharedMarkStore.layer,
+				RoomLeaves.layer,
 				ownersOf(ctx, env, known),
 			),
 			ref: ctx.id.toString(),
@@ -947,6 +960,17 @@ export class Space extends Store<
 			paused: pausedShared,
 		});
 		this.#known = known;
+	}
+
+	/** What its groups need of the alarm: the leaves their changes owe the owners' stores. */
+	protected override [jobsHook](): ReadonlyArray<
+		AlarmJob<
+			Runs<
+				PeopleStore | PauseWords | GroupStore | SharedStore | SharedMarkStore | RoomLeaves | Owners
+			>
+		>
+	> {
+		return [...super[jobsHook](), leavesJob];
 	}
 
 	/** Reads which workspace's store this is, once a wake, when it has been recorded. */

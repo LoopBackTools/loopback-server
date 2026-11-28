@@ -273,7 +273,8 @@ const heard = (response: Response): Update =>
 export interface RoomOptions {
 	/**
 	 * Each document the caller holds, at the revision it holds it at: read on every connect, and
-	 * sent in `hello`, from which the room catches each document up.
+	 * sent in `hello`, from which the room catches each document up. One that throws is reported as
+	 * a watcher's throw is, and that hello names no document.
 	 */
 	readonly revs: () => ReadonlyArray<{ readonly at: SourceAt }>;
 }
@@ -906,6 +907,21 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 		});
 
 	const room: LoopbackApi["room"] = (thread, { revs }) => {
+		/**
+		 * The documents the caller's `revs` says it holds now, by their place, as a hello names them:
+		 * none when it throws, which is reported as a watcher's throw is (`reportUncaught`), so the
+		 * connection is admitted all the same, and the caller can say its own hello once it can.
+		 */
+		const held = (): Hello["docs"] => {
+			try {
+				return revs().map(({ at }) => ({ at }));
+			} catch (error) {
+				reportUncaught(error);
+
+				return [];
+			}
+		};
+
 		const hearing = new Set<(frame: ServerFrame) => void>();
 		const watching = new Set<(state: RoomState) => void>();
 		let state: RoomState = { status: "connecting" };
@@ -946,7 +962,7 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 					if (frame.t === "admitted") {
 						admitted = { socket, client: frame.client };
 						you = frame.you;
-						const hello: Hello = { v: 1, t: "hello", docs: revs().map(({ at }) => ({ at })) };
+						const hello: Hello = { v: 1, t: "hello", docs: held() };
 						socket.send(JSON.stringify(hello));
 						Queue.offerUnsafe(queue, undefined);
 					}

@@ -13,7 +13,8 @@ import {
 	Space as CoreSpace,
 	withAskEvents,
 } from "../../src/core/index.ts";
-import { readyHook, groupsOfHook, clockHook } from "../../src/core/space/object.ts";
+import { readyHook, groupsOfHook, clockHook, runInStore } from "../../src/core/space/object.ts";
+import { Rooms } from "../../src/core/space/rooms.ts";
 import { encodeExit } from "../../src/core/space/rpc.ts";
 import type { CallEnvelope, ExitJson, OperationName } from "../../src/core/space/rpc.ts";
 import { SpaceUnreachable } from "../../src/core/space/services.ts";
@@ -56,11 +57,103 @@ export const answerLeavingRooms = (space: string): void => {
 	leavingRefused.delete(space);
 };
 
+/** The workspaces whose people's stores hold each call to close someone's room sockets, until let go. */
+const leavingHeld = new Set<string>();
+
+/**
+ * Has every person's store of `space` hold each call to close someone's room sockets (`leaveRooms`)
+ * until the answer is called, as a store slow to answer does.
+ */
+export const holdLeavingRooms = (space: string): (() => void) => {
+	leavingHeld.add(space);
+
+	return () => {
+		leavingHeld.delete(space);
+	};
+};
+
+/** A call on a room here that a test can have fail, or the deletion of a room by its store. */
+type RoomCall = "drop" | "dropAllBut" | "finish" | "remove";
+
+/** The room calls that fail the next time they are made, once each. */
+const roomCallsFailing = new Set<RoomCall>();
+
+/**
+ * Has the next of each call named fail once: a room's `drop`, `dropAllBut` or `finish`, or a store's
+ * deletion of a room (`remove`), as a call to a room can.
+ */
+export const failNextRoomCall = (...calls: ReadonlyArray<RoomCall>): void => {
+	for (const call of calls) {
+		roomCallsFailing.add(call);
+	}
+};
+
+/** Throws, once, if a test had the next `call` fail. */
+const failingRoomCall = (call: RoomCall): void => {
+	if (roomCallsFailing.delete(call)) {
+		throw new Error(`This room's ${call} failed.`);
+	}
+};
+
+/**
+ * The statements on the rooms' flags (`room_live`) a person's store here fails while a test has them
+ * fail: those that read or write them on the asks, as the rooms do, and no migration, which reads
+ * the table's columns and makes its index; or the writes alone.
+ */
+const ROOM_BOOKKEEPING = {
+	all: (query: string) =>
+		query.includes("room_live") && (query.includes("FROM asks") || query.includes("UPDATE asks")),
+	writes: (query: string) => query.includes("UPDATE asks SET room_live"),
+} as const;
+
+/** Which statements on the rooms' flags fail now, or none. */
+let roomBookkeepingFailing: ((query: string) => boolean) | undefined;
+
+/**
+ * Has every statement a person's store here runs on its rooms' flags fail, or every write of them,
+ * as storage can, until the answer is called.
+ */
+export const failRoomBookkeeping = (which: keyof typeof ROOM_BOOKKEEPING = "all"): (() => void) => {
+	roomBookkeepingFailing = ROOM_BOOKKEEPING[which];
+
+	return () => {
+		roomBookkeepingFailing = undefined;
+	};
+};
+
 /**
  * A person's store, as the core exports it, reading the clock its workspace is held at, and
- * answering no call to close someone's room sockets in a workspace a test refuses them in.
+ * answering no call to close someone's room sockets in a workspace a test refuses them in. A room's
+ * deletion fails where a test has it fail (`failNextRoomCall`), and so does each statement on the
+ * rooms' flags while a test has them fail (`failRoomBookkeeping`).
  */
 export class Person extends CorePerson {
+	constructor(ctx: DurableObjectState, env: Env) {
+		const facets = ctx.facets;
+		const remove = facets.delete.bind(facets);
+		Object.assign(facets, {
+			delete: (name: string) => {
+				failingRoomCall("remove");
+				remove(name);
+			},
+		});
+
+		// Installed before the store's own constructor, whose runtime captures `sql.exec`.
+		const sql = ctx.storage.sql;
+		const exec = sql.exec.bind<SqlStorage["exec"]>(sql);
+		Object.assign(sql, {
+			exec: (query: string, ...bindings: Array<SqlStorageValue>) => {
+				if (roomBookkeepingFailing?.(query) === true) {
+					throw new Error("This store's storage failed.");
+				}
+
+				return exec(query, ...bindings);
+			},
+		});
+
+		super(ctx, env);
+	}
+
 	protected override [clockHook](): Clock.Clock {
 		return storeClock(this.ctx);
 	}
@@ -70,8 +163,14 @@ export class Person extends CorePerson {
 		args: ReadonlyArray<unknown>,
 		envelope: CallEnvelope,
 	): Promise<ExitJson> {
+		const space = envelope.store?.space ?? "";
+
+		if (method === "leaveRooms") {
+			await until(() => !leavingHeld.has(space));
+		}
+
 		// As its caller finds a store that never answered once its tries are spent.
-		if (method === "leaveRooms" && leavingRefused.has(envelope.store?.space ?? "")) {
+		if (method === "leaveRooms" && leavingRefused.has(space)) {
 			return encodeExit(
 				Exit.die(new SpaceUnreachable({ cause: new Error("This store didn't answer.") })),
 			);
@@ -80,6 +179,21 @@ export class Person extends CorePerson {
 		return super.call(method, args, envelope);
 	}
 }
+
+/** How many counts of its rooms' moves a person's store holds in memory now (`Rooms.counted`). */
+export const roomCountsIn = (store: CorePerson): Promise<number> => {
+	// SAFETY: every store has a protected runner, which runs an effect in its runtime, with its services.
+	// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- the test reads the store's rooms through its protected runner, which no public type names; making it public would change the published Person's API, and no check could tell the store's protected method apart
+	const runner = store as unknown as {
+		[runInStore]<A>(effect: Effect.Effect<A, never, Rooms>): Promise<A>;
+	};
+
+	return runner[runInStore](
+		Effect.gen(function* () {
+			return (yield* Rooms).counted();
+		}),
+	);
+};
 
 /** A space whose SQL is metered from its first statement, for tests of the rows a call reads. */
 export class MeteredSpace extends Space {
@@ -306,6 +420,25 @@ export const holdNextRoomOpen = () => {
 	};
 };
 
+let dropHeld: OpenHold | undefined;
+
+/**
+ * Holds the next room's close of every socket but one (`dropAllBut`) once it has closed them, until
+ * the test lets go: where the store waits on the room's answer, for a change to land meanwhile.
+ * Answers when the hold is reached, and what lets it go.
+ */
+export const holdNextRoomDrop = () => {
+	const hold: OpenHold = { reached: false, released: false };
+	dropHeld = hold;
+
+	return {
+		reached: until(() => hold.reached),
+		release: () => {
+			hold.released = true;
+		},
+	};
+};
+
 /** Whether the next room's first seeding fails, as a call to a room can. */
 let openFails = false;
 
@@ -351,6 +484,30 @@ export class Room extends CoreRoom {
 	override agent(peer: Parameters<CoreRoom["agent"]>[0], waiting: boolean): void {
 		roomAgents.push({ id: peer.id, waiting });
 		super.agent(peer, waiting);
+	}
+
+	override drop(personId: string): void {
+		failingRoomCall("drop");
+		super.drop(personId);
+	}
+
+	// oxlint-disable-next-line typescript/no-misused-promises -- the room's close of every socket but one is called over RPC, which awaits whatever it answers: this one waits on a test's hold once it has closed them, which the base's synchronous close never does
+	override async dropAllBut(keep: string): Promise<void> {
+		failingRoomCall("dropAllBut");
+		super.dropAllBut(keep);
+		const hold = dropHeld;
+		dropHeld = undefined;
+
+		if (hold !== undefined) {
+			hold.reached = true;
+			await until(() => hold.released);
+		}
+	}
+
+	override finish(): ReturnType<CoreRoom["finish"]> {
+		failingRoomCall("finish");
+
+		return super.finish();
 	}
 
 	/**

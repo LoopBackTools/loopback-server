@@ -443,3 +443,94 @@ export class GroupStore extends Context.Service<
 
 	static readonly layer = Layer.effect(GroupStore, GroupStore.make(newGroupId));
 }
+
+/** One owner's store's leave a group change owes: the people whose sockets close, on its threads. */
+export interface RoomLeave {
+	readonly owner: string;
+	readonly people: ReadonlyArray<string>;
+	readonly askIds: ReadonlyArray<string>;
+}
+
+const decodeIds = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
+
+/**
+ * Persistence for the leaves the workspace's group changes owe the owners' stores of the threads
+ * shared with a group (`room_leaves`): each written in the change's own transaction, one row for
+ * each owner, and kept until that owner's store has closed the room sockets it names (`leavesJob`).
+ * Storage failing is a defect.
+ */
+export class RoomLeaves extends Context.Service<
+	RoomLeaves,
+	{
+		/** Keeps the leaves a change owes. */
+		readonly owe: (leaves: ReadonlyArray<RoomLeave>) => Effect.Effect<void>;
+		/**
+		 * The oldest `limit` leaves owed, each by the id it is kept under, leaving out any this code
+		 * can't read, which it forgets.
+		 */
+		readonly next: (
+			limit: number,
+		) => Effect.Effect<ReadonlyArray<RoomLeave & { readonly id: number }>>;
+		/** Forgets a leave, once its owner's store has taken it. */
+		readonly done: (id: number) => Effect.Effect<void>;
+		/** Whether any leave is owed. */
+		readonly owing: Effect.Effect<boolean>;
+	}
+>()("loopback/RoomLeaves") {
+	static readonly layer = Layer.effect(
+		RoomLeaves,
+		Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+
+			return RoomLeaves.of({
+				owe: (leaves) =>
+					Effect.forEach(
+						leaves,
+						(leave) =>
+							sql`
+								INSERT INTO room_leaves (owner, people, ask_ids)
+								VALUES (${leave.owner}, ${JSON.stringify(leave.people)}, ${JSON.stringify(leave.askIds)})
+							`,
+						{ discard: true },
+					).pipe(stored),
+				next: (limit) =>
+					Effect.gen(function* () {
+						const rows = yield* sql<{
+							readonly id: number;
+							readonly owner: string;
+							readonly people: string;
+							readonly askIds: string;
+						}>`
+							SELECT id, owner, people, ask_ids AS askIds FROM room_leaves ORDER BY id LIMIT ${limit}
+						`;
+
+						const read: Array<RoomLeave & { readonly id: number }> = [];
+
+						for (const row of rows) {
+							const leaving = decodeIds(row.people);
+							const askIds = decodeIds(row.askIds);
+
+							if (Option.isNone(leaving) || Option.isNone(askIds)) {
+								yield* sql`DELETE FROM room_leaves WHERE id = ${row.id}`;
+								continue;
+							}
+
+							read.push({
+								id: row.id,
+								owner: row.owner,
+								people: leaving.value,
+								askIds: askIds.value,
+							});
+						}
+
+						return read;
+					}).pipe(stored),
+				done: (id) => sql`DELETE FROM room_leaves WHERE id = ${id}`.pipe(Effect.asVoid, stored),
+				owing: sql`SELECT 1 FROM room_leaves LIMIT 1`.pipe(
+					Effect.map((rows) => rows.length > 0),
+					stored,
+				),
+			});
+		}),
+	);
+}
