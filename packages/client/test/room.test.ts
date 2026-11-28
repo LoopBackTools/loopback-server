@@ -379,6 +379,35 @@ describe("a thread's room, with a caller's function that throws", () => {
 		room.close();
 	});
 
+	it("is admitted though the caller's `revs` throws, saying a hello that names no document, and reports the throw", async () => {
+		FakeSocket.opened.length = 0;
+		const reported = reporting();
+		const { fetch } = roomServer();
+		let asked = 0;
+
+		const room = join(fetch, () => {
+			asked += 1;
+
+			if (asked === 1) {
+				throw new Error("revs bug");
+			}
+
+			return [{ at }];
+		});
+
+		const heard: Array<ServerFrame> = [];
+		room.on("admitted", (frame) => heard.push(frame));
+		const first = await opened(0);
+		admit(first, "c1", [sam, bo]);
+
+		expect(room.state()).toEqual({ status: "open" });
+		expect(sentOn(first)).toEqual([hello()]);
+		expect(heard.map((frame) => frame.t)).toEqual(["admitted"]);
+		expect(room.peers()).toEqual([sam, bo]);
+		expect(reported).toEqual(["revs bug"]);
+		room.close();
+	});
+
 	it("closes its socket and connects no more when closed, though a watcher throws as it ends", async () => {
 		FakeSocket.opened.length = 0;
 		const reported = reporting();
