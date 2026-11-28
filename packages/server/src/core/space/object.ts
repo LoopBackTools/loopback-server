@@ -897,9 +897,9 @@ const ownersOf = (ctx: DurableObjectState, env: unknown, known: KnownSpace) =>
 						owner
 							.findUpload(uploadId)
 							.pipe(Effect.catchTag("SpaceErasing", () => Effect.fail(new UploadNotFound()))),
-					roomTicket: (askId, name) =>
+					roomTicket: (askId, name, hz) =>
 						owner
-							.roomTicket(askId, name)
+							.roomTicket(askId, name, hz)
 							.pipe(Effect.catchTag("SpaceErasing", () => Effect.fail(new AskNotFound({ askId })))),
 					// A store that doesn't know whose it is holds no room.
 					leaveRooms: (people, askIds) =>

@@ -155,10 +155,14 @@ export const HANDLERS = {
 	},
 	// Only the person joins a thread's room, where they may edit what their verdict carries: an
 	// agent's credential is refused, as its agent is in the room by its own wait on the thread. The
-	// ticket names its workspace, as a feed's does.
+	// pass carries the rate the deployment's plan holds a room socket's presence to, and the ticket
+	// names its workspace, as a feed's does.
 	RoomTickets_issue: (call, input) =>
 		asPerson(call, ROOM_JOINING, async (core) => {
-			const issued = await core.RoomTickets_issue(call.caller, input);
+			const issued = await core.RoomTickets_issue(call.caller, {
+				...input,
+				hz: call.budgets.roomHz,
+			});
 
 			if (issued.status !== 201) {
 				return issued;

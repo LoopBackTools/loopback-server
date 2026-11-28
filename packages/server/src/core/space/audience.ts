@@ -587,7 +587,7 @@ export const readTheirs = Effect.fn("Space.readTheirs")(function* (owner: string
 
 /**
  * A pass onto the room of another person's thread for the call's reader, by the name they go by
- * there, issued by its owner's store, which reads them in the groups this store found them in and at
+ * there and at the rate the room holds their presence to (`hz`), issued by its owner's store, which reads them in the groups this store found them in and at
  * how many times they have left the workspace (`asSharee`), as `readTheirs` does: one they may not
  * see is no thread (`AskNotFound`), as is one of someone the workspace's registry doesn't hold
  * (`registered`), and a closed one has no room (`AskClosed`). So is one this store holds no open
@@ -602,6 +602,7 @@ export const roomTicketTheirs = Effect.fn("Space.roomTicketTheirs")(function* (
 	owner: string,
 	askId: string,
 	name: string,
+	hz: number,
 ) {
 	yield* readerAllowed;
 
@@ -615,7 +616,7 @@ export const roomTicketTheirs = Effect.fn("Space.roomTicketTheirs")(function* (
 		return yield* new AskNotFound({ askId });
 	}
 
-	return yield* (yield* Owners).of(owner, reader).roomTicket(askId, name);
+	return yield* (yield* Owners).of(owner, reader).roomTicket(askId, name, hz);
 });
 
 /**

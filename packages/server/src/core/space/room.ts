@@ -6,8 +6,17 @@ import { SqlClient } from "effect/sql";
 import { EVENTS } from "../../log/events.ts";
 import { log } from "../../log/index.ts";
 import { CORE } from "../../log/server.ts";
-import { ADMIT_HEADER, applyChanges, docId, RING_SIZE } from "../domain/room.ts";
-import type { AdmitPeer } from "../domain/room.ts";
+import {
+	ADMIT_HEADER,
+	applyChanges,
+	counted,
+	docId,
+	flooded,
+	fullBucket,
+	RING_SIZE,
+	takeToken,
+} from "../domain/room.ts";
+import type { AdmitPeer, Bucket, Window } from "../domain/room.ts";
 import { decodeClientFrame, PALETTE_SIZE } from "@loopbacktools/contract/room";
 import type {
 	Change,
@@ -38,6 +47,23 @@ const write = log(CORE);
 /** The close code of a socket whose holder's access to the room changed: it reconnects and is admitted anew. */
 export const ACCESS_CHANGED = 4001;
 
+/**
+ * The close code of a socket whose pointers and selections in one second came to more than
+ * `FLOOD_FACTOR` times its rate: a policy violation. It reconnects as from any other close.
+ */
+export const TOO_MANY_FRAMES = 1008;
+
+/**
+ * A socket's presence budgets: a bucket for each of pointers and selections, and the window its
+ * flood is counted in. Kept in the room's memory alone, never stored: a room that wakes from
+ * hibernation starts each socket's afresh.
+ */
+interface Rate {
+	pointer: Bucket;
+	select: Bucket;
+	window: Window | undefined;
+}
+
 /** What a socket keeps through hibernation: who it is for, which of their clients it is, and its tone. */
 interface Attached extends AdmitPeer {
 	readonly client: string;
@@ -56,7 +82,11 @@ const isAdmit = (value: unknown): value is AdmitPeer =>
 	"canEdit" in value &&
 	Predicate.isBoolean(value.canEdit) &&
 	"epoch" in value &&
-	Predicate.isNumber(value.epoch);
+	Predicate.isNumber(value.epoch) &&
+	"hz" in value &&
+	Predicate.isNumber(value.hz) &&
+	Number.isFinite(value.hz) &&
+	value.hz > 0;
 
 const admitOf = (request: Request): AdmitPeer | undefined => {
 	const header = request.headers.get(ADMIT_HEADER);
@@ -177,6 +207,8 @@ const byTone = (x: Peer, y: Peer) => x.tone - y.tone || x.id.localeCompare(y.id)
 
 export class Room extends DurableObject {
 	readonly #build: string | undefined;
+	/** Each socket's presence budgets, as it sends its pointers and selections. */
+	readonly #rates = new WeakMap<WebSocket, Rate>();
 
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the env a deployment's stores take as unknown: a narrower type would refuse a subclass that passes it on
 	constructor(ctx: DurableObjectState, env: unknown) {
@@ -242,6 +274,7 @@ export class Room extends DurableObject {
 				client: attachment.client,
 				you: attachment.id,
 				peers: this.#peers(),
+				hz: attachment.hz,
 			});
 			this.#tell(this.#peers(), server);
 		} catch (error) {
@@ -287,10 +320,16 @@ export class Room extends DurableObject {
 					this.#send(socket, { v: 1, t: "refused", reason: "invalid" });
 					break;
 				case "pointer":
-					this.#relay(socket, pointerOut(frame, attached.id, attached.client));
+					if (this.#withinRate(socket, attached, "pointer")) {
+						this.#relay(socket, pointerOut(frame, attached.id, attached.client));
+					}
+
 					break;
 				case "select":
-					this.#relay(socket, selectOut(frame, attached.id, attached.client));
+					if (this.#withinRate(socket, attached, "select")) {
+						this.#relay(socket, selectOut(frame, attached.id, attached.client));
+					}
+
 					break;
 				case "hello":
 					this.#catchUp(socket, frame);
@@ -325,6 +364,38 @@ export class Room extends DurableObject {
 
 	override webSocketError(socket: WebSocket): void {
 		this.webSocketClose(socket, 1011, "error");
+	}
+
+	/**
+	 * Whether a socket's pointer or selection is relayed. Each is counted in the socket's window, and
+	 * a socket whose window holds more than `FLOOD_FACTOR` times its rate is closed with 1008; one
+	 * within it is relayed if its kind's bucket holds a token, and else dropped. Edits are neither
+	 * counted nor dropped: a canvas that reconnects sends every edit it holds back to back, and an
+	 * edit dropped would stall the order the room keeps.
+	 */
+	#withinRate(socket: WebSocket, attached: Attached, kind: "pointer" | "select"): boolean {
+		const now = Date.now();
+		const { hz } = attached;
+
+		const rate = this.#rates.get(socket) ?? {
+			pointer: fullBucket(hz, now),
+			select: fullBucket(hz, now),
+			window: undefined,
+		};
+
+		this.#rates.set(socket, rate);
+		rate.window = counted(rate.window, now);
+
+		if (flooded(rate.window, hz)) {
+			socket.close(TOO_MANY_FRAMES, "This socket sent too many frames.");
+
+			return false;
+		}
+
+		const took = takeToken(rate[kind], hz, now);
+		rate[kind] = took.bucket;
+
+		return took.taken;
 	}
 
 	/** Whether a socket was accepted by code from before this room's: it reconnects onto this code. */

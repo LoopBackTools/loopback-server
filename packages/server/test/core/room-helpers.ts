@@ -18,12 +18,16 @@ export const stubOf = (name: string) => rooms.get(rooms.idFromName(name));
 let counter = 0;
 export const freshRoom = () => stubOf(`room-${(counter += 1)}-${crypto.randomUUID()}`);
 
-export const admit = (id: string, canEdit = true): AdmitPeer => ({
+/** The rate a test's sockets are admitted at unless it says another: Free's. */
+export const HZ = 10;
+
+export const admit = (id: string, canEdit = true, hz = HZ): AdmitPeer => ({
 	id,
 	name: id.toUpperCase(),
 	kind: "person",
 	canEdit,
 	epoch: 1,
+	hz,
 });
 
 export const AT = { block: 0, version: 1, rev: 0 } as const;

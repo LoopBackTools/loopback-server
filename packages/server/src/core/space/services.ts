@@ -268,12 +268,13 @@ export interface OwnerStore {
 	/** An upload's type and size, if the reader may see an ask that shows it. */
 	readonly findUpload: (uploadId: string) => Effect.Effect<UploadReceipt, UploadNotFound>;
 	/**
-	 * A pass onto the thread's room for the reader, by the name they go by there, if they may see
-	 * the thread and it is open (`roomTicket`).
+	 * A pass onto the thread's room for the reader, by the name they go by there and at the rate the
+	 * room holds their presence to, if they may see the thread and it is open (`roomTicket`).
 	 */
 	readonly roomTicket: (
 		askId: string,
 		name: string,
+		hz: number,
 	) => Effect.Effect<IssuedTicket, AskNotFound | AskClosed>;
 	/**
 	 * Closes the room sockets each of `people` holds on the threads named, and voids their passes

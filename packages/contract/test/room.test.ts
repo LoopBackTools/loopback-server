@@ -157,6 +157,22 @@ describe("decodeServerFrame", () => {
 		});
 	});
 
+	it("decodes an admission with the rate its socket's pointers and selections are held to, and one without", () => {
+		const admitted = { t: "admitted", client: "c1", you: "sam", peers: [peer], hz: 20 };
+
+		expect(decodeServerFrame(frame(admitted))).toEqual({ v: 1, ...admitted });
+		expect(decodeServerFrame(frame({ ...admitted, hz: undefined }))).toEqual({
+			v: 1,
+			t: "admitted",
+			client: "c1",
+			you: "sam",
+			peers: [peer],
+		});
+		expect(decodeServerFrame(frame({ ...admitted, hz: 0 }))).toBeUndefined();
+		expect(decodeServerFrame(frame({ ...admitted, hz: -1 }))).toBeUndefined();
+		expect(decodeServerFrame(frame({ ...admitted, hz: "fast" }))).toBeUndefined();
+	});
+
 	it("decodes a pointer, one that has gone and a selection, each with who sent it", () => {
 		const pointer = {
 			t: "pointer",

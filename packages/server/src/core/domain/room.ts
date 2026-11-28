@@ -12,14 +12,73 @@ export const RING_SIZE = 200;
  */
 export const ADMIT_HEADER = "x-loopback-room-admit";
 
-/** Whom a room's parent admits: a person, by their id and name, whether they may edit, and their epoch. */
+/**
+ * Whom a room's parent admits: a person, by their id and name, whether they may edit, their epoch,
+ * and how many pointer frames, and as many selection frames, the room relays from their socket a
+ * second (`hz`, the deployment's `Budgets.roomHz`).
+ */
 export interface AdmitPeer {
 	readonly id: string;
 	readonly name: string;
 	readonly kind: "person";
 	readonly canEdit: boolean;
 	readonly epoch: number;
+	readonly hz: number;
 }
+
+/**
+ * A socket's budget of one kind of presence frame, pointers or selections: a bucket that holds `hz`
+ * tokens, a second's worth, and refills at `hz` a second, continuously. A room keeps it in memory
+ * alone, never stored.
+ */
+export interface Bucket {
+	readonly tokens: number;
+	/** When it was last read, in ms since the epoch. */
+	readonly at: number;
+}
+
+/** A full bucket, as of `now`: a socket's, as it is admitted. */
+export const fullBucket = (hz: number, now: number): Bucket => ({ tokens: hz, at: now });
+
+/**
+ * Takes a token from a bucket as of `now`, once it has refilled for the time since it was last read:
+ * the bucket after, and whether it held one to take. A frame it held none for is dropped.
+ */
+export const takeToken = (
+	bucket: Bucket,
+	hz: number,
+	now: number,
+): { readonly bucket: Bucket; readonly taken: boolean } => {
+	const tokens = Math.min(hz, bucket.tokens + (Math.max(0, now - bucket.at) * hz) / 1000);
+
+	return tokens >= 1
+		? { bucket: { tokens: tokens - 1, at: now }, taken: true }
+		: { bucket: { tokens, at: now }, taken: false };
+};
+
+/** How many times its rate a socket's pointers and selections may come to in one window. */
+export const FLOOD_FACTOR = 4;
+
+/**
+ * A socket's fixed window of the pointer and selection frames it sent: when it opened, and how many
+ * it has counted. Kept in memory alone, as a bucket is.
+ */
+export interface Window {
+	readonly opened: number;
+	readonly count: number;
+}
+
+/**
+ * Counts a frame as of `now`: the first opens a window, and the first a second or more after the
+ * window opened opens the next.
+ */
+export const counted = (window: Window | undefined, now: number): Window =>
+	window === undefined || now - window.opened >= 1000
+		? { opened: now, count: 1 }
+		: { opened: window.opened, count: window.count + 1 };
+
+/** Whether a window has counted more frames than `FLOOD_FACTOR` times the socket's rate. */
+export const flooded = (window: Window, hz: number): boolean => window.count > FLOOD_FACTOR * hz;
 
 /** Which working source: one block of one version of a thread. */
 export interface DocKey {

@@ -314,7 +314,8 @@ export const issueTicket = Effect.fn("Inbox.issueTicket")(
 
 /**
  * A ticket into the room of the thread `owner` holds, for the caller, by the name they go by there:
- * their actor's, or their id when the gate gave none. The store that holds the thread issues it, and
+ * their actor's, or their id when the gate gave none; the room holds their pointers and selections
+ * to `hz` a second, as the edge budgets them. The store that holds the thread issues it, and
  * spends it as the socket opens, onto the room: the caller's own for their own thread, and for
  * another person's that person's store, reached through the workspace's (`holderOf`), each of which
  * issues one only to someone who may see the thread, and to anyone else answers that there is no
@@ -322,14 +323,14 @@ export const issueTicket = Effect.fn("Inbox.issueTicket")(
  * removal or the workspace's erasure has begun.
  */
 export const issueRoomTicket = Effect.fn("Inbox.issueRoomTicket")(
-	function* (caller: Caller, id: string, owner: string) {
+	function* (caller: Caller, id: string, owner: string, hz: number) {
 		const holder = yield* holderOf(caller, owner);
 		const name = caller.actor.name ?? caller.actor.id;
 
 		const issued =
 			holder.to === "theirs"
-				? yield* holder.workspace.roomTicketTheirs(holder.owner, id, name)
-				: yield* holder.store.roomTicket(id, name);
+				? yield* holder.workspace.roomTicketTheirs(holder.owner, id, name, hz)
+				: yield* holder.store.roomTicket(id, name, hz);
 
 		return answer(201, {
 			ticket: ticketOf(issued.storeRef, issued.secret),

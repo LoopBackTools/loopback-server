@@ -308,7 +308,11 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 	}
 
 	RoomTickets_issue(caller: Caller, input: Parameters<InboxOperations["RoomTickets_issue"]>[1]) {
-		return this.#run("RoomTickets_issue", caller, issueRoomTicket(caller, input.id, input.owner));
+		return this.#run(
+			"RoomTickets_issue",
+			caller,
+			issueRoomTicket(caller, input.id, input.owner, input.hz),
+		);
 	}
 
 	Snapshots_read(caller: Caller, _input: Record<string, never>) {

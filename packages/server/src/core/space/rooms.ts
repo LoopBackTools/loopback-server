@@ -342,7 +342,7 @@ export const admitRoom = Effect.fnUntraced(function* (
 	}
 
 	const record = found.value;
-	const { name, groups, epoch } = pass.admit;
+	const { name, groups, epoch, hz } = pass.admit;
 
 	const reader: Reading =
 		epoch === undefined ? { id: person, groups } : { id: person, groups, epoch };
@@ -359,6 +359,7 @@ export const admitRoom = Effect.fnUntraced(function* (
 		kind: "person",
 		canEdit: may.decide,
 		epoch: epoch ?? 0,
+		hz,
 	};
 
 	const handed = yield* Effect.gen(function* () {

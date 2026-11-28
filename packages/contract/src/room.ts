@@ -166,6 +166,13 @@ export interface Admitted {
 	readonly client: string;
 	readonly you: string;
 	readonly peers: ReadonlyArray<Peer>;
+	/**
+	 * How many pointer frames, and as many selection frames, the room relays from this socket each
+	 * second: the canvas throttles each to it. The room drops what comes faster, and closes with 1008
+	 * a socket whose pointers and selections in one second come to more than four times it. Optional,
+	 * so a client reads an admission that doesn't say it.
+	 */
+	readonly hz?: number;
 }
 
 export interface Peers {
@@ -223,6 +230,7 @@ const AdmittedSchema: Schema.Codec<Admitted> = Schema.Struct({
 	client: Schema.String,
 	you: Schema.String,
 	peers: Schema.Array(PeerSchema),
+	hz: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThan(0))),
 });
 
 const PeersSchema: Schema.Codec<Peers> = Schema.Struct({

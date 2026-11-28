@@ -9,7 +9,7 @@ import type { Room } from "../../src/core/space/room.ts";
 import { eventsUpgrade } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { holdWorkspace, releaseWorkspace } from "./clock.ts";
-import { listen, settled } from "./room-helpers.ts";
+import { HZ, listen, settled } from "./room-helpers.ts";
 import {
 	answerLeavingRooms,
 	holdNextRoomOpen,
@@ -93,11 +93,12 @@ const enter = async (ticket: { readonly storeRef: string; readonly secret: strin
 type Entered = Awaited<ReturnType<typeof enter>>;
 
 /** Ada's own room socket on her thread. */
-const adaEnters = async (ada: Ada, askId: string) => enter(await run(ada.roomTicket(askId, "Ada")));
+const adaEnters = async (ada: Ada, askId: string) =>
+	enter(await run(ada.roomTicket(askId, "Ada", HZ)));
 
-/** Bo's room socket on ada's thread, his ticket asked for through the workspace's store. */
-const boTicket = (space: string, askId: string) =>
-	run(spaceClientFor(space, { id: "bo", groups: [] }).roomTicketTheirs("ada", askId, "Bo"));
+/** Bo's room socket on ada's thread, his ticket asked for through the workspace's store, at `hz`. */
+const boTicket = (space: string, askId: string, hz = HZ) =>
+	run(spaceClientFor(space, { id: "bo", groups: [] }).roomTicketTheirs("ada", askId, "Bo", hz));
 
 const peersOf = (frame: ServerFrame): ReadonlyArray<Peer> =>
 	frame.t === "peers" || frame.t === "admitted" ? frame.peers : [];
@@ -197,6 +198,7 @@ describe("a thread's room, as its owner's store holds it", () => {
 		const socket = await adaEnters(ada, askId);
 
 		expect(socket.admitted.you).toBe("ada");
+		expect(socket.admitted.hz).toBe(HZ);
 		expect(socket.admitted.peers).toEqual([
 			{
 				id: "ada",
@@ -303,6 +305,17 @@ describe("a thread's room, as its owner's store holds it", () => {
 		bo.socket.close();
 	});
 
+	it("holds a sharee's presence to the rate their pass was issued at, through the workspace's store", async () => {
+		const { space, ada } = fresh();
+		const askId = await review(ada);
+		await shareWithBo(space, ada, askId, false);
+
+		const bo = await enter(await boTicket(space, askId, 20));
+
+		expect(bo.admitted.hz).toBe(20);
+		bo.socket.close();
+	});
+
 	it("lets a sharee the thread lets decide edit", async () => {
 		const { space, ada } = fresh();
 		const askId = await review(ada);
@@ -321,7 +334,7 @@ describe("a thread's room, as its owner's store holds it", () => {
 
 		const refused = await run(
 			Effect.flip(
-				spaceClientFor(space, { id: "cy", groups: [] }).roomTicketTheirs("ada", askId, "Cy"),
+				spaceClientFor(space, { id: "cy", groups: [] }).roomTicketTheirs("ada", askId, "Cy", HZ),
 			),
 		);
 
@@ -339,7 +352,7 @@ describe("a thread's room, as its owner's store holds it", () => {
 
 			const early = await run(
 				Effect.flip(
-					spaceClientFor(space, { id: "bo", groups: [] }).roomTicketTheirs("ada", askId, "Bo"),
+					spaceClientFor(space, { id: "bo", groups: [] }).roomTicketTheirs("ada", askId, "Bo", HZ),
 				),
 			);
 
@@ -365,7 +378,7 @@ describe("a thread's room, as its owner's store holds it", () => {
 
 			const refused = await run(
 				Effect.flip(
-					spaceClientFor(space, { id: "bo", groups: [] }).roomTicketTheirs("ada", askId, "Bo"),
+					spaceClientFor(space, { id: "bo", groups: [] }).roomTicketTheirs("ada", askId, "Bo", HZ),
 				),
 			);
 
@@ -686,7 +699,7 @@ describe("a thread's room as the thread moves", () => {
 	it("starts afresh a room the agent posts a new version to while a socket is admitted", async () => {
 		const { ada } = fresh();
 		const askId = await review(ada);
-		const ticket = await run(ada.roomTicket(askId, "Ada"));
+		const ticket = await run(ada.roomTicket(askId, "Ada", HZ));
 		const hold = holdNextRoomOpen();
 		const entering = enter(ticket);
 		await hold.reached;
@@ -719,7 +732,7 @@ describe("a thread's room as the thread moves", () => {
 	it("finishes the room of a thread its agent closes while a socket is admitted", async () => {
 		const { ada, stub } = fresh();
 		const askId = await review(ada);
-		const ticket = await run(ada.roomTicket(askId, "Ada"));
+		const ticket = await run(ada.roomTicket(askId, "Ada", HZ));
 		const hold = holdNextRoomOpen();
 		const entering = upgradeWith(ticket);
 		await hold.reached;
@@ -747,7 +760,7 @@ describe("a thread's room as the thread moves", () => {
 		expect(await socket.closed).toBe(1000);
 		expect(await liveIn(stub, askId)).toBe(0);
 		expect(await heldIn(stub, askId)).toEqual([]);
-		expect((await run(Effect.flip(ada.roomTicket(askId, "Ada"))))._tag).toBe("AskClosed");
+		expect((await run(Effect.flip(ada.roomTicket(askId, "Ada", HZ))))._tag).toBe("AskClosed");
 	});
 
 	it("finishes the room as a reply closes the thread", async () => {

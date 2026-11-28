@@ -1278,13 +1278,17 @@ export const issueWorkspaceTicket = Effect.fn("Space.issueWorkspaceTicket")(func
  * Issues the call's reader a one-time pass onto the thread's room, as `issueTicket` does, by the name
  * they go by there (`name`), kept with the thread and the reader as the store read them, in their
  * groups and at their departures (`RoomPass`), so their access is read again as it is spent
- * (`admitRoom`). Only someone who may see the thread is issued one: the store finds it only for a
+ * (`admitRoom`), and with the rate the room holds their pointers and selections to (`hz`). Only someone who may see the thread is issued one: the store finds it only for a
  * reader who may (`visible`), and to anyone else it is no thread (`AskNotFound`), as every read of
  * it is. A closed thread has no room (`AskClosed`). Its owner asks their own store; someone it is
  * shared with asks through the workspace's store, which reads them in their groups and at their
  * departures (`roomTicketTheirs`). Not safe to run twice: a second run issues another.
  */
-export const roomTicket = Effect.fn("Space.roomTicket")(function* (askId: string, name: string) {
+export const roomTicket = Effect.fn("Space.roomTicket")(function* (
+	askId: string,
+	name: string,
+	hz: number,
+) {
 	const reader = yield* Reader;
 	const found = yield* findAsk(askId);
 
@@ -1301,7 +1305,7 @@ export const roomTicket = Effect.fn("Space.roomTicket")(function* (askId: string
 
 	const room: RoomPass = {
 		askId: found.id,
-		admit: epoch === undefined ? { name, groups } : { name, groups, epoch },
+		admit: epoch === undefined ? { name, groups, hz } : { name, groups, epoch, hz },
 	};
 
 	return yield* keepTicket(yield* drawTicket, id, room);

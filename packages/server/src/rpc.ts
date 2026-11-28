@@ -232,11 +232,14 @@ export interface InboxOperations {
 	 * feed's ticket is, by the name they go by (their actor's, or their id when the gate gave none).
 	 * `owner` names the thread's store, as for `Asks_read`. A thread they may not see is no thread,
 	 * 404, and a closed one has no room, 409 `ask.closed`. Refused with 401 as `Asks_read` is. That
-	 * the caller is the person, and not one of their agents, is the edge's to check.
+	 * the caller is the person, and not one of their agents, is the edge's to check. `hz` is how many
+	 * pointer frames, and as many selection frames, the room relays from the socket a second, the
+	 * edge's `Budgets.roomHz`: the pass carries it into the room, which says it in `admitted`. The
+	 * route's input has no `hz`: the edge adds it.
 	 */
 	RoomTickets_issue(
 		caller: Caller,
-		input: { readonly id: string; readonly owner: string },
+		input: { readonly id: string; readonly owner: string; readonly hz: number },
 	): Promise<Answer<201, EventTicket> | Refusal<401 | 404 | 409>>;
 	/**
 	 * The caller's first frame's lists. Refused with 401, as every call below that reaches the

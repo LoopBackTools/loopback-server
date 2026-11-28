@@ -31,6 +31,9 @@ import type { Operations } from "./tables.ts";
 const Id = Schema.String;
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
+/** How many of a kind of frame a second, as a room relays them: a positive, finite number. */
+const Hz = Schema.Finite.check(Schema.isGreaterThan(0));
+
 /** A group's name, within the contract's limits. */
 const GroupName = GroupInput.fields.name;
 
@@ -176,9 +179,9 @@ const taking = {
 	replyTheirs: Schema.Tuple([Id, Id, Reply, Actor]),
 	fileTheirs: Schema.Tuple([Id, Id]),
 	markShared: Schema.Tuple([Id, Id, Mark]),
-	// A thread's room, and the name its reader goes by there.
-	roomTicket: Schema.Tuple([Id, Schema.String]),
-	roomTicketTheirs: Schema.Tuple([Id, Id, Schema.String]),
+	// A thread's room, the name its reader goes by there, and the rate their presence is held to.
+	roomTicket: Schema.Tuple([Id, Schema.String, Hz]),
+	roomTicketTheirs: Schema.Tuple([Id, Id, Schema.String, Hz]),
 	leaveRooms: Schema.Tuple([Schema.Array(Id), Schema.Array(Id)]),
 };
 

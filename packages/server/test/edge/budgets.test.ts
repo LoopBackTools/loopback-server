@@ -17,6 +17,18 @@ describe("the Workers plan a deployment runs on", () => {
 		expect(() => budgetsFor("paid", { holdMs: MAX_HOLD_MS + 1 })).toThrow("holdMs");
 	});
 
+	it("relays 20 pointer and 20 selection frames a second from each room socket on Paid, and 10 on Free, as a deployment may say otherwise", () => {
+		expect(PLANS.paid.roomHz).toBe(20);
+		expect(PLANS.free.roomHz).toBe(10);
+		expect(budgetsFor("free", { roomHz: 30 })).toEqual({ ...PLANS.free, roomHz: 30 });
+	});
+
+	it.each([0, -1, Number.NaN, Infinity])("refuses a room rate of %s frames a second", (roomHz) => {
+		expect(() => budgetsFor("paid", { roomHz })).toThrow(
+			"Loopback's roomHz budget must be a positive, finite number of frames a second.",
+		);
+	});
+
 	it("holds a task's check 30 s on either plan, under the 60 s a client waits for an answer's first byte", () => {
 		expect(PLANS.free.holdMs).toBe(30_000);
 		expect(PLANS.paid.holdMs).toBe(30_000);

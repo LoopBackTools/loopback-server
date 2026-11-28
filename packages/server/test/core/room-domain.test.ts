@@ -1,7 +1,14 @@
 import { describe, expect, it } from "@effect/vitest";
 import { MAX_ASK_BYTES } from "../../src/core/domain/ask.ts";
 import { MAX_EDIT_INSERT_BYTES } from "@loopbacktools/contract/room";
-import { applyChanges } from "../../src/core/domain/room.ts";
+import {
+	applyChanges,
+	counted,
+	flooded,
+	fullBucket,
+	takeToken,
+} from "../../src/core/domain/room.ts";
+import type { Bucket } from "../../src/core/domain/room.ts";
 
 describe("applyChanges", () => {
 	it("replaces a range", () => {
@@ -60,5 +67,72 @@ describe("applyChanges", () => {
 			ok: false,
 			reason: "too-large",
 		});
+	});
+});
+
+/** Takes a token at each of `times`, from `bucket`: whether each was taken, and the bucket after. */
+const takenAt = (bucket: Bucket, hz: number, times: ReadonlyArray<number>) => {
+	let held = bucket;
+	const taken: Array<boolean> = [];
+
+	for (const now of times) {
+		const took = takeToken(held, hz, now);
+		held = took.bucket;
+		taken.push(took.taken);
+	}
+
+	return { taken, bucket: held };
+};
+
+describe("a socket's bucket of one kind of presence frame", () => {
+	it("holds a second's worth, and takes nothing past it", () => {
+		const burst = takenAt(
+			fullBucket(10, 0),
+			10,
+			Array.from({ length: 11 }, () => 0),
+		);
+
+		expect(burst.taken).toEqual([...Array.from({ length: 10 }, () => true), false]);
+	});
+
+	it("refills at its rate, continuously", () => {
+		const empty = takenAt(
+			fullBucket(10, 0),
+			10,
+			Array.from({ length: 10 }, () => 0),
+		).bucket;
+
+		expect(takenAt(empty, 10, [50, 100, 150, 250]).taken).toEqual([false, true, false, true]);
+	});
+
+	it("never drops a frame of a client that sends at its rate", () => {
+		const steady = Array.from({ length: 100 }, (_each, nth) => nth * 50);
+
+		expect(takenAt(fullBucket(20, 0), 20, steady).taken.every(Boolean)).toBe(true);
+	});
+
+	it("holds no more than a second's worth however long it waits", () => {
+		const later = Array.from({ length: 21 }, () => 60_000);
+
+		expect(takenAt(fullBucket(20, 0), 20, later).taken.filter(Boolean)).toHaveLength(20);
+	});
+});
+
+describe("a socket's window of pointer and selection frames", () => {
+	it("opens at the first frame, counts each until a second after it, and opens anew from then", () => {
+		const first = counted(undefined, 1000);
+		const second = counted(first, 1999);
+		const next = counted(second, 2000);
+
+		expect([first, second, next]).toEqual([
+			{ opened: 1000, count: 1 },
+			{ opened: 1000, count: 2 },
+			{ opened: 2000, count: 1 },
+		]);
+	});
+
+	it("is a flood past four times the rate", () => {
+		expect(flooded({ opened: 0, count: 40 }, 10)).toBe(false);
+		expect(flooded({ opened: 0, count: 41 }, 10)).toBe(true);
 	});
 });

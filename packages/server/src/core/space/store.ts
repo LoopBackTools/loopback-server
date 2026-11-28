@@ -1343,13 +1343,16 @@ export class MarkStore extends Context.Service<
 
 /**
  * Who a pass onto a thread's room admits there, beside whom it was issued to: the name they go by
- * in it, and the groups and departures they were read with as it was issued (`Reading`), which
- * their access is read with again as the pass is spent.
+ * in it, the groups and departures they were read with as it was issued (`Reading`), which their
+ * access is read with again as the pass is spent, and how many pointer frames, and as many
+ * selection frames, the room relays from their socket a second (`hz`), as the edge that asked for
+ * the pass budgets it (`Budgets.roomHz`).
  */
 const RoomAdmit = Schema.Struct({
 	name: Schema.String,
 	groups: Schema.Array(Schema.String),
 	epoch: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+	hz: Schema.Finite.check(Schema.isGreaterThan(0)),
 });
 
 export type RoomAdmit = typeof RoomAdmit.Type;

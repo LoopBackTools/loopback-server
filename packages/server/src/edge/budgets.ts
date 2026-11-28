@@ -1,7 +1,10 @@
 /** Which Workers plan a deployment runs on: Free holds each request to 10 ms of CPU. */
 export type WorkersPlan = "free" | "paid";
 
-/** What a deployment spends on an agent that waits. Free and Paid differ only in these. */
+/**
+ * What a deployment spends on an agent that waits, and on the people in a thread's room. Free and
+ * Paid differ only in these.
+ */
 export interface Budgets {
 	/**
 	 * How long one blocking call waits for a reply before it answers "no reply yet: call again",
@@ -16,6 +19,16 @@ export interface Budgets {
 	 * A client gives up on a request after 60 s without its answer's first byte.
 	 */
 	readonly holdMs: number;
+	/**
+	 * How many pointer frames, and as many selection frames, a thread's room relays from each of its
+	 * sockets a second. Each kind's bucket holds a second's worth and refills as it goes; a frame past
+	 * it is dropped, and a socket whose pointers and selections in one second come to more than four
+	 * times it is closed with 1008. The edge carries it on each pass it issues into a room, and the
+	 * room's `admitted` frame says it (`hz`), so the canvas throttles to it. A room's edits are never
+	 * held to it. Each relayed frame is a message the room sends each other socket in it, which the
+	 * platform bills.
+	 */
+	readonly roomHz: number;
 }
 
 /**
@@ -38,8 +51,8 @@ export const MAX_HOLD_MS = 50_000;
  * reports the budgets its plan gives, or checks its own against them.
  */
 export const PLANS: Readonly<Record<WorkersPlan, Budgets>> = {
-	paid: { waitMs: Infinity, keepAliveMs: 25_000, holdMs: 30_000 },
-	free: { waitMs: 600_000, keepAliveMs: 25_000, holdMs: 30_000 },
+	paid: { waitMs: Infinity, keepAliveMs: 25_000, holdMs: 30_000, roomHz: 20 },
+	free: { waitMs: 600_000, keepAliveMs: 25_000, holdMs: 30_000, roomHz: 10 },
 };
 
 const positive = (name: string, value: number) => {
@@ -54,6 +67,13 @@ export const budgetsFor = (plan: WorkersPlan, overrides: Partial<Budgets> = {}):
 	positive("waitMs", budgets.waitMs);
 	positive("keepAliveMs", budgets.keepAliveMs);
 	positive("holdMs", budgets.holdMs);
+
+	// Carried to the room as JSON, which has no Infinity.
+	if (!(budgets.roomHz > 0) || !Number.isFinite(budgets.roomHz)) {
+		throw new Error(
+			"Loopback's roomHz budget must be a positive, finite number of frames a second.",
+		);
+	}
 
 	if (budgets.keepAliveMs > MAX_KEEP_ALIVE_MS) {
 		throw new Error(

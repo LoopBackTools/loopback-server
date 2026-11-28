@@ -2,7 +2,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { Peer, ServerFrame } from "@loopbacktools/contract/room";
 import { ADMIT_HEADER } from "../../src/core/domain/room.ts";
-import { admit, AT, freshRoom, open, settled } from "./room-helpers.ts";
+import { admit, AT, freshRoom, HZ, open, settled } from "./room-helpers.ts";
 
 /**
  * A room relays its peers' pointers and selections and keeps who is in it from its sockets alone.
@@ -33,6 +33,13 @@ describe("a room's admission", () => {
 			},
 		]);
 		expect(a.frames[0]?.t).toBe("admitted");
+	});
+
+	it("tells an admitted socket the rate its pointers and selections are held to, as its admit says", async () => {
+		const room = freshRoom();
+
+		expect((await open(room, admit("ann"))).admitted.hz).toBe(HZ);
+		expect((await open(room, admit("bob", true, 20))).admitted.hz).toBe(20);
 	});
 
 	it("gives a second person the next tone, and tells the first", async () => {
@@ -250,5 +257,125 @@ describe("a room as its sockets close", () => {
 			{ name: "frozen", rows: 0 },
 			{ name: "updates", rows: 0 },
 		]);
+	});
+});
+
+/** When a socket closes: with what code, and why. */
+const closingWhy = (socket: WebSocket) =>
+	new Promise<{ readonly code: number; readonly reason: string }>((resolve) => {
+		socket.addEventListener("close", (event) =>
+			resolve({ code: event.code, reason: event.reason }),
+		);
+	});
+
+const pointerAt = (x: number) => JSON.stringify({ v: 1, t: "pointer", at: AT, x, y: 0 });
+
+const selecting = (id: string) =>
+	JSON.stringify({ v: 1, t: "select", at: AT, targets: [{ kind: "box", id }] });
+
+const relayed = (frames: ReadonlyArray<ServerFrame>, t: "pointer" | "select") =>
+	frames.filter((frame) => frame.t === t);
+
+describe("a room's frame rate", () => {
+	it("relays a second's worth of a socket's pointers at once and drops the rest, while its selections still relay, and relays its pointers again once they refill", async () => {
+		const room = freshRoom();
+		const a = await open(room, admit("ann"));
+		const b = await open(room, admit("bob"));
+
+		for (let x = 0; x < 2 * HZ; x += 1) {
+			a.socket.send(pointerAt(x));
+		}
+
+		for (let nth = 0; nth < HZ; nth += 1) {
+			a.socket.send(selecting(`box-${nth}`));
+		}
+
+		await settled(a);
+		await settled(b);
+
+		const burst = relayed(b.frames, "pointer").map((frame) =>
+			frame.t === "pointer" && "x" in frame ? frame.x : -1,
+		);
+
+		// A second's worth at once, and no more than the little the bucket refilled as they came.
+		expect(burst.slice(0, HZ)).toEqual(Array.from({ length: HZ }, (_each, x) => x));
+		expect(burst.length).toBeLessThanOrEqual(HZ + 1);
+		expect(relayed(b.frames, "select")).toHaveLength(HZ);
+
+		// Three tenths of a second refill three pointers' worth at 10 a second.
+		await new Promise((resolve) => {
+			setTimeout(resolve, 300);
+		});
+		a.frames.length = 0;
+		b.frames.length = 0;
+		a.socket.send(pointerAt(100));
+		a.socket.send(pointerAt(101));
+		await settled(a);
+		await settled(b);
+
+		expect(
+			relayed(b.frames, "pointer").map((frame) =>
+				frame.t === "pointer" && "x" in frame ? frame.x : -1,
+			),
+		).toEqual([100, 101]);
+	});
+
+	it("applies 200 edits sent back to back after its pointers ran out, and keeps the socket open", async () => {
+		const room = freshRoom();
+		await room.open([{ version: AT.version, block: AT.block, source: "" }]);
+		const a = await open(room, admit("ann"));
+		const b = await open(room, admit("bob"));
+		let closed = false;
+		void closingWhy(a.socket).then(() => {
+			closed = true;
+		});
+
+		for (let x = 0; x < 2 * HZ; x += 1) {
+			a.socket.send(pointerAt(x));
+		}
+
+		for (let rev = 0; rev < 200; rev += 1) {
+			a.socket.send(
+				JSON.stringify({
+					v: 1,
+					t: "edit",
+					at: { ...AT, rev },
+					changes: [{ from: rev, to: rev, insert: "x" }],
+					says: "typed",
+				}),
+			);
+		}
+
+		await b.heard((frame) => frame.t === "edited" && frame.at.rev === 200);
+		await settled(a);
+
+		expect(await room.documents()).toEqual([
+			{ version: AT.version, block: AT.block, rev: 200, source: "x".repeat(200) },
+		]);
+		expect(closed).toBe(false);
+	});
+
+	it("closes with 1008 a socket whose pointers and selections in one second come to more than four times its rate, and no other", async () => {
+		const room = freshRoom();
+		const a = await open(room, admit("ann"));
+		const b = await open(room, admit("bob"));
+		const why = closingWhy(a.socket);
+		let bClosed = false;
+		void closingWhy(b.socket).then(() => {
+			bClosed = true;
+		});
+
+		for (let nth = 0; nth < 2 * HZ; nth += 1) {
+			a.socket.send(pointerAt(nth));
+			a.socket.send(selecting(`box-${nth}`));
+		}
+
+		await settled(a);
+		a.socket.send(pointerAt(4 * HZ));
+
+		expect(await why).toEqual({ code: 1008, reason: "This socket sent too many frames." });
+		await b.heard((frame) => frame.t === "peers" && frame.peers.length === 1);
+		await settled(b);
+		expect(bClosed).toBe(false);
 	});
 });

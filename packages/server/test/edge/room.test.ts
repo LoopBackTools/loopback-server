@@ -1,9 +1,10 @@
 import { EVENTS_PROTOCOL, TICKET_PROTOCOL_PREFIX } from "@loopbacktools/contract";
 import type { Peer, ServerFrame } from "@loopbacktools/contract/room";
 import { describe, expect, it } from "vitest";
-import { unwrapTicket } from "../../src/edge/index.ts";
+import { budgetsFor, unwrapTicket } from "../../src/edge/index.ts";
 import { drain, personStub } from "../core/stores.ts";
-import { api, BASE, fetchEdge, json, question, reply, TOKENS } from "./helpers.ts";
+import { api, BASE, deploy, fetchEdge, json, question, reply, TOKENS } from "./helpers.ts";
+import type { Edge } from "./helpers.ts";
 
 /**
  * A thread's room is opened from the edge: an inbox asks for a pass into it
@@ -13,9 +14,20 @@ import { api, BASE, fetchEdge, json, question, reply, TOKENS } from "./helpers.t
  * closed thread has no room, and an agent's credential is refused before the core hears of it.
  */
 
-/** Asks for a pass into the room of the thread `askId`, held by `owner`, with `token`. */
-const roomTicket = (askId: string, owner: string, token: string = TOKENS.owner.inbox) =>
-	api(`/asks/${askId}/room?owner=${owner}`, { method: "POST", token });
+/**
+ * Asks for a pass into the room of the thread `askId`, held by `owner`, with `token`, of the test
+ * Worker's edge unless another is given.
+ */
+const roomTicket = (
+	askId: string,
+	owner: string,
+	token: string = TOKENS.owner.inbox,
+	edge?: Edge,
+) =>
+	api(
+		`/asks/${askId}/room?owner=${owner}`,
+		edge === undefined ? { method: "POST", token } : { method: "POST", token, edge },
+	);
 
 /** The pass a response issued: a 201, carrying the ticket and when it runs out. */
 const issuedBy = async (response: Response) => {
@@ -25,11 +37,13 @@ const issuedBy = async (response: Response) => {
 	return issued;
 };
 
-/** The event socket's upgrade, offering `protocols`, as a browser offers them. */
-const upgrade = (protocols: string) =>
-	fetchEdge(`${BASE}/events`, {
-		headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": protocols },
-	});
+/** The event socket's upgrade, offering `protocols`, as a browser offers them, through `edge` if given. */
+const upgrade = (protocols: string, edge?: Edge) =>
+	fetchEdge(
+		`${BASE}/events`,
+		{ headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": protocols } },
+		edge,
+	);
 
 /** What a browser offers with a pass: the event socket's own subprotocol, and the pass beside it. */
 const offering = (ticket: string) => `${EVENTS_PROTOCOL}, ${TICKET_PROTOCOL_PREFIX}${ticket}`;
@@ -72,8 +86,8 @@ const listen = (socket: WebSocket) => {
  * Opens the event socket with a room's pass, as a browser does: the socket answers with the
  * subprotocol it was offered, as a browser needs it to, and the room's first frame admits it.
  */
-const enter = async (ticket: string) => {
-	const response = await upgrade(offering(ticket));
+const enter = async (ticket: string, edge?: Edge) => {
+	const response = await upgrade(offering(ticket), edge);
 	expect(response.status).toBe(101);
 	expect(response.headers.get("Sec-WebSocket-Protocol")).toBe(EVENTS_PROTOCOL);
 	const { webSocket } = response;
@@ -166,5 +180,65 @@ describe("a thread's room, from the edge", () => {
 			code: "reply.not_a_person",
 			message: "Only the person can join a thread's room: this credential is an agent's.",
 		});
+	});
+});
+
+/** When a socket closes, and with what code. */
+const closing = (socket: WebSocket) =>
+	new Promise<number>((resolve) => {
+		socket.addEventListener("close", (event) => resolve(event.code));
+	});
+
+/** Sends `count` pointers on a room socket back to back. */
+const pointers = (socket: WebSocket, count: number) => {
+	for (let x = 0; x < count; x += 1) {
+		socket.send(
+			JSON.stringify({ v: 1, t: "pointer", at: { block: 1, version: 1, rev: 0 }, x, y: 0 }),
+		);
+	}
+};
+
+/** Waits until the room has handled what the socket sent before: its answer to a hello for a block it doesn't hold. */
+const settledOn = async (entered: Awaited<ReturnType<typeof enter>>) => {
+	entered.socket.send(
+		JSON.stringify({ v: 1, t: "hello", docs: [{ at: { version: 1, block: 999, rev: 0 } }] }),
+	);
+	await entered.heard((frame) => frame.t === "refused" && frame.at?.block === 999);
+};
+
+describe("a thread's room's frame rate, as the edge's budgets say it", () => {
+	it("holds a room socket to Free's 10 pointer frames a second: past four times that in one second, it is closed with 1008", async () => {
+		const askId = await question("Pointing fast on Free?");
+		const owner = await enter((await issuedBy(await roomTicket(askId, "owner"))).ticket);
+		const closed = closing(owner.socket);
+
+		expect(owner.admitted).toMatchObject({ t: "admitted", hz: 10 });
+		pointers(owner.socket, 41);
+
+		expect(await closed).toBe(1008);
+	});
+
+	it("holds a room socket to Paid's 20 pointer frames a second: 41 at once leave it open, and past 80 it is closed with 1008", async () => {
+		const edge = deploy({ budgets: () => budgetsFor("paid") });
+		const askId = await question("Pointing fast on Paid?");
+
+		const owner = await enter(
+			(await issuedBy(await roomTicket(askId, "owner", TOKENS.owner.inbox, edge))).ticket,
+			edge,
+		);
+
+		const closed = closing(owner.socket);
+		let closedYet = false;
+		void closed.then(() => {
+			closedYet = true;
+		});
+
+		expect(owner.admitted).toMatchObject({ t: "admitted", hz: 20 });
+		pointers(owner.socket, 41);
+		await settledOn(owner);
+		expect(closedYet).toBe(false);
+		pointers(owner.socket, 40);
+
+		expect(await closed).toBe(1008);
 	});
 });
