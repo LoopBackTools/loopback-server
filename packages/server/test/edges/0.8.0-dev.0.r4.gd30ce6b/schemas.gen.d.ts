@@ -37,7 +37,9 @@ export declare const problemCodeSchema: z.ZodEnum<{
     "asks.cursor_invalid": "asks.cursor_invalid";
     "audience.hook_undecidable": "audience.hook_undecidable";
     "audience.too_many_groups": "audience.too_many_groups";
+    "audience.too_many_people": "audience.too_many_people";
     "audience.unknown_group": "audience.unknown_group";
+    "audience.unknown_person": "audience.unknown_person";
     "auth.reauthenticate": "auth.reauthenticate";
     "auth.unauthorized": "auth.unauthorized";
     "content.invalid": "content.invalid";
@@ -77,7 +79,9 @@ export declare const problemSchema: z.ZodObject<{
         "asks.cursor_invalid": "asks.cursor_invalid";
         "audience.hook_undecidable": "audience.hook_undecidable";
         "audience.too_many_groups": "audience.too_many_groups";
+        "audience.too_many_people": "audience.too_many_people";
         "audience.unknown_group": "audience.unknown_group";
+        "audience.unknown_person": "audience.unknown_person";
         "auth.reauthenticate": "auth.reauthenticate";
         "auth.unauthorized": "auth.unauthorized";
         "content.invalid": "content.invalid";
@@ -180,6 +184,7 @@ export type AskStatus = z.infer<typeof askStatusSchema>;
 export declare const audienceSchema: z.ZodObject<{
     workspace: z.ZodBoolean;
     groups: z.ZodArray<z.ZodString>;
+    people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
     canDecide: z.ZodBoolean;
 }, z.core.$strict>;
 export type Audience = z.infer<typeof audienceSchema>;
@@ -197,17 +202,6 @@ export declare const questionAnswerSchema: z.ZodObject<{
     text: z.ZodExactOptional<z.ZodString>;
 }, z.core.$strict>;
 export type QuestionAnswer = z.infer<typeof questionAnswerSchema>;
-export declare const answeredSchema: z.ZodObject<{
-    outcome: z.ZodLiteral<"answered">;
-    version: z.ZodInt32;
-    answers: z.ZodArray<z.ZodObject<{
-        question: z.ZodString;
-        selected: z.ZodArray<z.ZodString>;
-        text: z.ZodExactOptional<z.ZodString>;
-    }, z.core.$strict>>;
-    comment: z.ZodExactOptional<z.ZodString>;
-}, z.core.$strict>;
-export type Answered = z.infer<typeof answeredSchema>;
 export declare const lineRangeSchema: z.ZodObject<{
     start: z.ZodInt32;
     end: z.ZodInt32;
@@ -224,7 +218,7 @@ export declare const spotSchema: z.ZodObject<{
 }, z.core.$strict>;
 export type Spot = z.infer<typeof spotSchema>;
 export declare const anchorSchema: z.ZodObject<{
-    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
     quote: z.ZodExactOptional<z.ZodString>;
     lines: z.ZodExactOptional<z.ZodObject<{
         start: z.ZodInt32;
@@ -250,7 +244,7 @@ export declare const turnAnchorSchema: z.ZodObject<{
 export type TurnAnchor = z.infer<typeof turnAnchorSchema>;
 export declare const newNoteSchema: z.ZodObject<{
     on: z.ZodUnion<readonly [z.ZodObject<{
-        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
         quote: z.ZodExactOptional<z.ZodString>;
         lines: z.ZodExactOptional<z.ZodObject<{
             start: z.ZodInt32;
@@ -280,6 +274,47 @@ export declare const noteReplySchema: z.ZodObject<{
     resolved: z.ZodExactOptional<z.ZodBoolean>;
 }, z.core.$strict>;
 export type NoteReply = z.infer<typeof noteReplySchema>;
+export declare const answeredSchema: z.ZodObject<{
+    outcome: z.ZodLiteral<"answered">;
+    version: z.ZodInt32;
+    answers: z.ZodArray<z.ZodObject<{
+        question: z.ZodString;
+        selected: z.ZodArray<z.ZodString>;
+        text: z.ZodExactOptional<z.ZodString>;
+    }, z.core.$strict>>;
+    comment: z.ZodExactOptional<z.ZodString>;
+    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+        on: z.ZodUnion<readonly [z.ZodObject<{
+            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+            quote: z.ZodExactOptional<z.ZodString>;
+            lines: z.ZodExactOptional<z.ZodObject<{
+                start: z.ZodInt32;
+                end: z.ZodInt32;
+                side: z.ZodExactOptional<z.ZodEnum<{
+                    new: "new";
+                    old: "old";
+                }>>;
+                file: z.ZodExactOptional<z.ZodString>;
+            }, z.core.$strict>>;
+            region: z.ZodExactOptional<z.ZodString>;
+            point: z.ZodExactOptional<z.ZodObject<{
+                x: z.ZodNumber;
+                y: z.ZodNumber;
+            }, z.core.$strict>>;
+            time: z.ZodExactOptional<z.ZodNumber>;
+        }, z.core.$strict>, z.ZodObject<{
+            turn: z.ZodInt32;
+            quote: z.ZodExactOptional<z.ZodString>;
+        }, z.core.$strict>]>;
+        text: z.ZodString;
+    }, z.core.$strict>>>;
+    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+        note: z.ZodString;
+        text: z.ZodExactOptional<z.ZodString>;
+        resolved: z.ZodExactOptional<z.ZodBoolean>;
+    }, z.core.$strict>>>;
+}, z.core.$strict>;
+export type Answered = z.infer<typeof answeredSchema>;
 export declare const permissionModeSchema: z.ZodEnum<{
     acceptEdits: "acceptEdits";
     auto: "auto";
@@ -292,7 +327,7 @@ export declare const approvedSchema: z.ZodObject<{
     comment: z.ZodExactOptional<z.ZodString>;
     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
         on: z.ZodUnion<readonly [z.ZodObject<{
-            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
             quote: z.ZodExactOptional<z.ZodString>;
             lines: z.ZodExactOptional<z.ZodObject<{
                 start: z.ZodInt32;
@@ -333,7 +368,7 @@ export declare const changesRequestedSchema: z.ZodObject<{
     comment: z.ZodExactOptional<z.ZodString>;
     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
         on: z.ZodUnion<readonly [z.ZodObject<{
-            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
             quote: z.ZodExactOptional<z.ZodString>;
             lines: z.ZodExactOptional<z.ZodObject<{
                 start: z.ZodInt32;
@@ -379,6 +414,36 @@ export declare const readSchema: z.ZodObject<{
     outcome: z.ZodLiteral<"read">;
     version: z.ZodInt32;
     comment: z.ZodExactOptional<z.ZodString>;
+    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+        on: z.ZodUnion<readonly [z.ZodObject<{
+            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+            quote: z.ZodExactOptional<z.ZodString>;
+            lines: z.ZodExactOptional<z.ZodObject<{
+                start: z.ZodInt32;
+                end: z.ZodInt32;
+                side: z.ZodExactOptional<z.ZodEnum<{
+                    new: "new";
+                    old: "old";
+                }>>;
+                file: z.ZodExactOptional<z.ZodString>;
+            }, z.core.$strict>>;
+            region: z.ZodExactOptional<z.ZodString>;
+            point: z.ZodExactOptional<z.ZodObject<{
+                x: z.ZodNumber;
+                y: z.ZodNumber;
+            }, z.core.$strict>>;
+            time: z.ZodExactOptional<z.ZodNumber>;
+        }, z.core.$strict>, z.ZodObject<{
+            turn: z.ZodInt32;
+            quote: z.ZodExactOptional<z.ZodString>;
+        }, z.core.$strict>]>;
+        text: z.ZodString;
+    }, z.core.$strict>>>;
+    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+        note: z.ZodString;
+        text: z.ZodExactOptional<z.ZodString>;
+        resolved: z.ZodExactOptional<z.ZodBoolean>;
+    }, z.core.$strict>>>;
 }, z.core.$strict>;
 export type Read = z.infer<typeof readSchema>;
 export declare const followUpSchema: z.ZodObject<{
@@ -387,7 +452,7 @@ export declare const followUpSchema: z.ZodObject<{
     version: z.ZodExactOptional<z.ZodInt32>;
     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
         on: z.ZodUnion<readonly [z.ZodObject<{
-            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
             quote: z.ZodExactOptional<z.ZodString>;
             lines: z.ZodExactOptional<z.ZodObject<{
                 start: z.ZodInt32;
@@ -430,13 +495,43 @@ export declare const replySchema: z.ZodUnion<readonly [z.ZodObject<{
         text: z.ZodExactOptional<z.ZodString>;
     }, z.core.$strict>>;
     comment: z.ZodExactOptional<z.ZodString>;
+    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+        on: z.ZodUnion<readonly [z.ZodObject<{
+            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+            quote: z.ZodExactOptional<z.ZodString>;
+            lines: z.ZodExactOptional<z.ZodObject<{
+                start: z.ZodInt32;
+                end: z.ZodInt32;
+                side: z.ZodExactOptional<z.ZodEnum<{
+                    new: "new";
+                    old: "old";
+                }>>;
+                file: z.ZodExactOptional<z.ZodString>;
+            }, z.core.$strict>>;
+            region: z.ZodExactOptional<z.ZodString>;
+            point: z.ZodExactOptional<z.ZodObject<{
+                x: z.ZodNumber;
+                y: z.ZodNumber;
+            }, z.core.$strict>>;
+            time: z.ZodExactOptional<z.ZodNumber>;
+        }, z.core.$strict>, z.ZodObject<{
+            turn: z.ZodInt32;
+            quote: z.ZodExactOptional<z.ZodString>;
+        }, z.core.$strict>]>;
+        text: z.ZodString;
+    }, z.core.$strict>>>;
+    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+        note: z.ZodString;
+        text: z.ZodExactOptional<z.ZodString>;
+        resolved: z.ZodExactOptional<z.ZodBoolean>;
+    }, z.core.$strict>>>;
 }, z.core.$strict>, z.ZodObject<{
     outcome: z.ZodLiteral<"approved">;
     version: z.ZodInt32;
     comment: z.ZodExactOptional<z.ZodString>;
     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
         on: z.ZodUnion<readonly [z.ZodObject<{
-            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
             quote: z.ZodExactOptional<z.ZodString>;
             lines: z.ZodExactOptional<z.ZodObject<{
                 start: z.ZodInt32;
@@ -475,7 +570,7 @@ export declare const replySchema: z.ZodUnion<readonly [z.ZodObject<{
     comment: z.ZodExactOptional<z.ZodString>;
     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
         on: z.ZodUnion<readonly [z.ZodObject<{
-            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
             quote: z.ZodExactOptional<z.ZodString>;
             lines: z.ZodExactOptional<z.ZodObject<{
                 start: z.ZodInt32;
@@ -515,13 +610,43 @@ export declare const replySchema: z.ZodUnion<readonly [z.ZodObject<{
     outcome: z.ZodLiteral<"read">;
     version: z.ZodInt32;
     comment: z.ZodExactOptional<z.ZodString>;
+    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+        on: z.ZodUnion<readonly [z.ZodObject<{
+            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+            quote: z.ZodExactOptional<z.ZodString>;
+            lines: z.ZodExactOptional<z.ZodObject<{
+                start: z.ZodInt32;
+                end: z.ZodInt32;
+                side: z.ZodExactOptional<z.ZodEnum<{
+                    new: "new";
+                    old: "old";
+                }>>;
+                file: z.ZodExactOptional<z.ZodString>;
+            }, z.core.$strict>>;
+            region: z.ZodExactOptional<z.ZodString>;
+            point: z.ZodExactOptional<z.ZodObject<{
+                x: z.ZodNumber;
+                y: z.ZodNumber;
+            }, z.core.$strict>>;
+            time: z.ZodExactOptional<z.ZodNumber>;
+        }, z.core.$strict>, z.ZodObject<{
+            turn: z.ZodInt32;
+            quote: z.ZodExactOptional<z.ZodString>;
+        }, z.core.$strict>]>;
+        text: z.ZodString;
+    }, z.core.$strict>>>;
+    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+        note: z.ZodString;
+        text: z.ZodExactOptional<z.ZodString>;
+        resolved: z.ZodExactOptional<z.ZodBoolean>;
+    }, z.core.$strict>>>;
 }, z.core.$strict>, z.ZodObject<{
     outcome: z.ZodLiteral<"follow_up">;
     question: z.ZodExactOptional<z.ZodString>;
     version: z.ZodExactOptional<z.ZodInt32>;
     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
         on: z.ZodUnion<readonly [z.ZodObject<{
-            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
             quote: z.ZodExactOptional<z.ZodString>;
             lines: z.ZodExactOptional<z.ZodObject<{
                 start: z.ZodInt32;
@@ -564,13 +689,43 @@ export declare const humanEntrySchema: z.ZodObject<{
             text: z.ZodExactOptional<z.ZodString>;
         }, z.core.$strict>>;
         comment: z.ZodExactOptional<z.ZodString>;
+        notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+            on: z.ZodUnion<readonly [z.ZodObject<{
+                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                quote: z.ZodExactOptional<z.ZodString>;
+                lines: z.ZodExactOptional<z.ZodObject<{
+                    start: z.ZodInt32;
+                    end: z.ZodInt32;
+                    side: z.ZodExactOptional<z.ZodEnum<{
+                        new: "new";
+                        old: "old";
+                    }>>;
+                    file: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>>;
+                region: z.ZodExactOptional<z.ZodString>;
+                point: z.ZodExactOptional<z.ZodObject<{
+                    x: z.ZodNumber;
+                    y: z.ZodNumber;
+                }, z.core.$strict>>;
+                time: z.ZodExactOptional<z.ZodNumber>;
+            }, z.core.$strict>, z.ZodObject<{
+                turn: z.ZodInt32;
+                quote: z.ZodExactOptional<z.ZodString>;
+            }, z.core.$strict>]>;
+            text: z.ZodString;
+        }, z.core.$strict>>>;
+        replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+            note: z.ZodString;
+            text: z.ZodExactOptional<z.ZodString>;
+            resolved: z.ZodExactOptional<z.ZodBoolean>;
+        }, z.core.$strict>>>;
     }, z.core.$strict>, z.ZodObject<{
         outcome: z.ZodLiteral<"approved">;
         version: z.ZodInt32;
         comment: z.ZodExactOptional<z.ZodString>;
         notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
             on: z.ZodUnion<readonly [z.ZodObject<{
-                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                 quote: z.ZodExactOptional<z.ZodString>;
                 lines: z.ZodExactOptional<z.ZodObject<{
                     start: z.ZodInt32;
@@ -609,7 +764,7 @@ export declare const humanEntrySchema: z.ZodObject<{
         comment: z.ZodExactOptional<z.ZodString>;
         notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
             on: z.ZodUnion<readonly [z.ZodObject<{
-                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                 quote: z.ZodExactOptional<z.ZodString>;
                 lines: z.ZodExactOptional<z.ZodObject<{
                     start: z.ZodInt32;
@@ -649,13 +804,43 @@ export declare const humanEntrySchema: z.ZodObject<{
         outcome: z.ZodLiteral<"read">;
         version: z.ZodInt32;
         comment: z.ZodExactOptional<z.ZodString>;
+        notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+            on: z.ZodUnion<readonly [z.ZodObject<{
+                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                quote: z.ZodExactOptional<z.ZodString>;
+                lines: z.ZodExactOptional<z.ZodObject<{
+                    start: z.ZodInt32;
+                    end: z.ZodInt32;
+                    side: z.ZodExactOptional<z.ZodEnum<{
+                        new: "new";
+                        old: "old";
+                    }>>;
+                    file: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>>;
+                region: z.ZodExactOptional<z.ZodString>;
+                point: z.ZodExactOptional<z.ZodObject<{
+                    x: z.ZodNumber;
+                    y: z.ZodNumber;
+                }, z.core.$strict>>;
+                time: z.ZodExactOptional<z.ZodNumber>;
+            }, z.core.$strict>, z.ZodObject<{
+                turn: z.ZodInt32;
+                quote: z.ZodExactOptional<z.ZodString>;
+            }, z.core.$strict>]>;
+            text: z.ZodString;
+        }, z.core.$strict>>>;
+        replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+            note: z.ZodString;
+            text: z.ZodExactOptional<z.ZodString>;
+            resolved: z.ZodExactOptional<z.ZodBoolean>;
+        }, z.core.$strict>>>;
     }, z.core.$strict>, z.ZodObject<{
         outcome: z.ZodLiteral<"follow_up">;
         question: z.ZodExactOptional<z.ZodString>;
         version: z.ZodExactOptional<z.ZodInt32>;
         notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
             on: z.ZodUnion<readonly [z.ZodObject<{
-                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                 quote: z.ZodExactOptional<z.ZodString>;
                 lines: z.ZodExactOptional<z.ZodObject<{
                     start: z.ZodInt32;
@@ -1304,13 +1489,43 @@ export declare const entrySchema: z.ZodUnion<readonly [z.ZodObject<{
             text: z.ZodExactOptional<z.ZodString>;
         }, z.core.$strict>>;
         comment: z.ZodExactOptional<z.ZodString>;
+        notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+            on: z.ZodUnion<readonly [z.ZodObject<{
+                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                quote: z.ZodExactOptional<z.ZodString>;
+                lines: z.ZodExactOptional<z.ZodObject<{
+                    start: z.ZodInt32;
+                    end: z.ZodInt32;
+                    side: z.ZodExactOptional<z.ZodEnum<{
+                        new: "new";
+                        old: "old";
+                    }>>;
+                    file: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>>;
+                region: z.ZodExactOptional<z.ZodString>;
+                point: z.ZodExactOptional<z.ZodObject<{
+                    x: z.ZodNumber;
+                    y: z.ZodNumber;
+                }, z.core.$strict>>;
+                time: z.ZodExactOptional<z.ZodNumber>;
+            }, z.core.$strict>, z.ZodObject<{
+                turn: z.ZodInt32;
+                quote: z.ZodExactOptional<z.ZodString>;
+            }, z.core.$strict>]>;
+            text: z.ZodString;
+        }, z.core.$strict>>>;
+        replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+            note: z.ZodString;
+            text: z.ZodExactOptional<z.ZodString>;
+            resolved: z.ZodExactOptional<z.ZodBoolean>;
+        }, z.core.$strict>>>;
     }, z.core.$strict>, z.ZodObject<{
         outcome: z.ZodLiteral<"approved">;
         version: z.ZodInt32;
         comment: z.ZodExactOptional<z.ZodString>;
         notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
             on: z.ZodUnion<readonly [z.ZodObject<{
-                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                 quote: z.ZodExactOptional<z.ZodString>;
                 lines: z.ZodExactOptional<z.ZodObject<{
                     start: z.ZodInt32;
@@ -1349,7 +1564,7 @@ export declare const entrySchema: z.ZodUnion<readonly [z.ZodObject<{
         comment: z.ZodExactOptional<z.ZodString>;
         notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
             on: z.ZodUnion<readonly [z.ZodObject<{
-                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                 quote: z.ZodExactOptional<z.ZodString>;
                 lines: z.ZodExactOptional<z.ZodObject<{
                     start: z.ZodInt32;
@@ -1389,13 +1604,43 @@ export declare const entrySchema: z.ZodUnion<readonly [z.ZodObject<{
         outcome: z.ZodLiteral<"read">;
         version: z.ZodInt32;
         comment: z.ZodExactOptional<z.ZodString>;
+        notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+            on: z.ZodUnion<readonly [z.ZodObject<{
+                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                quote: z.ZodExactOptional<z.ZodString>;
+                lines: z.ZodExactOptional<z.ZodObject<{
+                    start: z.ZodInt32;
+                    end: z.ZodInt32;
+                    side: z.ZodExactOptional<z.ZodEnum<{
+                        new: "new";
+                        old: "old";
+                    }>>;
+                    file: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>>;
+                region: z.ZodExactOptional<z.ZodString>;
+                point: z.ZodExactOptional<z.ZodObject<{
+                    x: z.ZodNumber;
+                    y: z.ZodNumber;
+                }, z.core.$strict>>;
+                time: z.ZodExactOptional<z.ZodNumber>;
+            }, z.core.$strict>, z.ZodObject<{
+                turn: z.ZodInt32;
+                quote: z.ZodExactOptional<z.ZodString>;
+            }, z.core.$strict>]>;
+            text: z.ZodString;
+        }, z.core.$strict>>>;
+        replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+            note: z.ZodString;
+            text: z.ZodExactOptional<z.ZodString>;
+            resolved: z.ZodExactOptional<z.ZodBoolean>;
+        }, z.core.$strict>>>;
     }, z.core.$strict>, z.ZodObject<{
         outcome: z.ZodLiteral<"follow_up">;
         question: z.ZodExactOptional<z.ZodString>;
         version: z.ZodExactOptional<z.ZodInt32>;
         notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
             on: z.ZodUnion<readonly [z.ZodObject<{
-                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                 quote: z.ZodExactOptional<z.ZodString>;
                 lines: z.ZodExactOptional<z.ZodObject<{
                     start: z.ZodInt32;
@@ -1614,6 +1859,7 @@ export declare const questionAskSchema: z.ZodObject<{
     audience: z.ZodObject<{
         workspace: z.ZodBoolean;
         groups: z.ZodArray<z.ZodString>;
+        people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
         canDecide: z.ZodBoolean;
     }, z.core.$strict>;
     permissions: z.ZodObject<{
@@ -1634,13 +1880,43 @@ export declare const questionAskSchema: z.ZodObject<{
                 text: z.ZodExactOptional<z.ZodString>;
             }, z.core.$strict>>;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"approved">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -1679,7 +1955,7 @@ export declare const questionAskSchema: z.ZodObject<{
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -1719,13 +1995,43 @@ export declare const questionAskSchema: z.ZodObject<{
             outcome: z.ZodLiteral<"read">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"follow_up">;
             question: z.ZodExactOptional<z.ZodString>;
             version: z.ZodExactOptional<z.ZodInt32>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -1973,6 +2279,7 @@ export declare const reviewAskSchema: z.ZodObject<{
     audience: z.ZodObject<{
         workspace: z.ZodBoolean;
         groups: z.ZodArray<z.ZodString>;
+        people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
         canDecide: z.ZodBoolean;
     }, z.core.$strict>;
     permissions: z.ZodObject<{
@@ -1993,13 +2300,43 @@ export declare const reviewAskSchema: z.ZodObject<{
                 text: z.ZodExactOptional<z.ZodString>;
             }, z.core.$strict>>;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"approved">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -2038,7 +2375,7 @@ export declare const reviewAskSchema: z.ZodObject<{
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -2078,13 +2415,43 @@ export declare const reviewAskSchema: z.ZodObject<{
             outcome: z.ZodLiteral<"read">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"follow_up">;
             question: z.ZodExactOptional<z.ZodString>;
             version: z.ZodExactOptional<z.ZodInt32>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -2290,6 +2657,7 @@ export declare const actionAskSchema: z.ZodObject<{
     audience: z.ZodObject<{
         workspace: z.ZodBoolean;
         groups: z.ZodArray<z.ZodString>;
+        people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
         canDecide: z.ZodBoolean;
     }, z.core.$strict>;
     permissions: z.ZodObject<{
@@ -2310,13 +2678,43 @@ export declare const actionAskSchema: z.ZodObject<{
                 text: z.ZodExactOptional<z.ZodString>;
             }, z.core.$strict>>;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"approved">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -2355,7 +2753,7 @@ export declare const actionAskSchema: z.ZodObject<{
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -2395,13 +2793,43 @@ export declare const actionAskSchema: z.ZodObject<{
             outcome: z.ZodLiteral<"read">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"follow_up">;
             question: z.ZodExactOptional<z.ZodString>;
             version: z.ZodExactOptional<z.ZodInt32>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -2649,6 +3077,7 @@ export declare const updateAskSchema: z.ZodObject<{
     audience: z.ZodObject<{
         workspace: z.ZodBoolean;
         groups: z.ZodArray<z.ZodString>;
+        people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
         canDecide: z.ZodBoolean;
     }, z.core.$strict>;
     permissions: z.ZodObject<{
@@ -2669,13 +3098,43 @@ export declare const updateAskSchema: z.ZodObject<{
                 text: z.ZodExactOptional<z.ZodString>;
             }, z.core.$strict>>;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"approved">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -2714,7 +3173,7 @@ export declare const updateAskSchema: z.ZodObject<{
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -2754,13 +3213,43 @@ export declare const updateAskSchema: z.ZodObject<{
             outcome: z.ZodLiteral<"read">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"follow_up">;
             question: z.ZodExactOptional<z.ZodString>;
             version: z.ZodExactOptional<z.ZodInt32>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -2985,6 +3474,7 @@ export declare const askSchema: z.ZodUnion<readonly [z.ZodObject<{
     audience: z.ZodObject<{
         workspace: z.ZodBoolean;
         groups: z.ZodArray<z.ZodString>;
+        people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
         canDecide: z.ZodBoolean;
     }, z.core.$strict>;
     permissions: z.ZodObject<{
@@ -3005,13 +3495,43 @@ export declare const askSchema: z.ZodUnion<readonly [z.ZodObject<{
                 text: z.ZodExactOptional<z.ZodString>;
             }, z.core.$strict>>;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"approved">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -3050,7 +3570,7 @@ export declare const askSchema: z.ZodUnion<readonly [z.ZodObject<{
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -3090,13 +3610,43 @@ export declare const askSchema: z.ZodUnion<readonly [z.ZodObject<{
             outcome: z.ZodLiteral<"read">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"follow_up">;
             question: z.ZodExactOptional<z.ZodString>;
             version: z.ZodExactOptional<z.ZodInt32>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -3342,6 +3892,7 @@ export declare const askSchema: z.ZodUnion<readonly [z.ZodObject<{
     audience: z.ZodObject<{
         workspace: z.ZodBoolean;
         groups: z.ZodArray<z.ZodString>;
+        people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
         canDecide: z.ZodBoolean;
     }, z.core.$strict>;
     permissions: z.ZodObject<{
@@ -3362,13 +3913,43 @@ export declare const askSchema: z.ZodUnion<readonly [z.ZodObject<{
                 text: z.ZodExactOptional<z.ZodString>;
             }, z.core.$strict>>;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"approved">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -3407,7 +3988,7 @@ export declare const askSchema: z.ZodUnion<readonly [z.ZodObject<{
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -3447,13 +4028,43 @@ export declare const askSchema: z.ZodUnion<readonly [z.ZodObject<{
             outcome: z.ZodLiteral<"read">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"follow_up">;
             question: z.ZodExactOptional<z.ZodString>;
             version: z.ZodExactOptional<z.ZodInt32>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -3657,6 +4268,7 @@ export declare const askSchema: z.ZodUnion<readonly [z.ZodObject<{
     audience: z.ZodObject<{
         workspace: z.ZodBoolean;
         groups: z.ZodArray<z.ZodString>;
+        people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
         canDecide: z.ZodBoolean;
     }, z.core.$strict>;
     permissions: z.ZodObject<{
@@ -3677,13 +4289,43 @@ export declare const askSchema: z.ZodUnion<readonly [z.ZodObject<{
                 text: z.ZodExactOptional<z.ZodString>;
             }, z.core.$strict>>;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"approved">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -3722,7 +4364,7 @@ export declare const askSchema: z.ZodUnion<readonly [z.ZodObject<{
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -3762,13 +4404,43 @@ export declare const askSchema: z.ZodUnion<readonly [z.ZodObject<{
             outcome: z.ZodLiteral<"read">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"follow_up">;
             question: z.ZodExactOptional<z.ZodString>;
             version: z.ZodExactOptional<z.ZodInt32>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -4014,6 +4686,7 @@ export declare const askSchema: z.ZodUnion<readonly [z.ZodObject<{
     audience: z.ZodObject<{
         workspace: z.ZodBoolean;
         groups: z.ZodArray<z.ZodString>;
+        people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
         canDecide: z.ZodBoolean;
     }, z.core.$strict>;
     permissions: z.ZodObject<{
@@ -4034,13 +4707,43 @@ export declare const askSchema: z.ZodUnion<readonly [z.ZodObject<{
                 text: z.ZodExactOptional<z.ZodString>;
             }, z.core.$strict>>;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"approved">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -4079,7 +4782,7 @@ export declare const askSchema: z.ZodUnion<readonly [z.ZodObject<{
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -4119,13 +4822,43 @@ export declare const askSchema: z.ZodUnion<readonly [z.ZodObject<{
             outcome: z.ZodLiteral<"read">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"follow_up">;
             question: z.ZodExactOptional<z.ZodString>;
             version: z.ZodExactOptional<z.ZodInt32>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -4351,6 +5084,7 @@ export declare const snapshotSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -4371,13 +5105,43 @@ export declare const snapshotSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -4416,7 +5180,7 @@ export declare const snapshotSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -4456,13 +5220,43 @@ export declare const snapshotSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -4708,6 +5502,7 @@ export declare const snapshotSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -4728,13 +5523,43 @@ export declare const snapshotSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -4773,7 +5598,7 @@ export declare const snapshotSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -4813,13 +5638,43 @@ export declare const snapshotSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -5023,6 +5878,7 @@ export declare const snapshotSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -5043,13 +5899,43 @@ export declare const snapshotSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -5088,7 +5974,7 @@ export declare const snapshotSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -5128,13 +6014,43 @@ export declare const snapshotSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -5380,6 +6296,7 @@ export declare const snapshotSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -5400,13 +6317,43 @@ export declare const snapshotSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -5445,7 +6392,7 @@ export declare const snapshotSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -5485,13 +6432,43 @@ export declare const snapshotSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -5715,6 +6692,7 @@ export declare const snapshotSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -5735,13 +6713,43 @@ export declare const snapshotSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -5780,7 +6788,7 @@ export declare const snapshotSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -5820,13 +6828,43 @@ export declare const snapshotSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -6072,6 +7110,7 @@ export declare const snapshotSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -6092,13 +7131,43 @@ export declare const snapshotSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -6137,7 +7206,7 @@ export declare const snapshotSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -6177,13 +7246,43 @@ export declare const snapshotSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -6387,6 +7486,7 @@ export declare const snapshotSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -6407,13 +7507,43 @@ export declare const snapshotSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -6452,7 +7582,7 @@ export declare const snapshotSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -6492,13 +7622,43 @@ export declare const snapshotSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -6744,6 +7904,7 @@ export declare const snapshotSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -6764,13 +7925,43 @@ export declare const snapshotSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -6809,7 +8000,7 @@ export declare const snapshotSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -6849,13 +8040,43 @@ export declare const snapshotSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -7084,6 +8305,7 @@ export declare const askPageSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -7104,13 +8326,43 @@ export declare const askPageSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -7149,7 +8401,7 @@ export declare const askPageSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -7189,13 +8441,43 @@ export declare const askPageSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -7441,6 +8723,7 @@ export declare const askPageSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -7461,13 +8744,43 @@ export declare const askPageSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -7506,7 +8819,7 @@ export declare const askPageSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -7546,13 +8859,43 @@ export declare const askPageSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -7756,6 +9099,7 @@ export declare const askPageSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -7776,13 +9120,43 @@ export declare const askPageSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -7821,7 +9195,7 @@ export declare const askPageSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -7861,13 +9235,43 @@ export declare const askPageSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -8113,6 +9517,7 @@ export declare const askPageSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -8133,13 +9538,43 @@ export declare const askPageSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -8178,7 +9613,7 @@ export declare const askPageSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -8218,13 +9653,43 @@ export declare const askPageSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -8432,10 +9897,17 @@ export declare const groupMembersSchema: z.ZodObject<{
     members: z.ZodArray<z.ZodString>;
 }, z.core.$strict>;
 export type GroupMembers = z.infer<typeof groupMembersSchema>;
+export declare const personSchema: z.ZodObject<{
+    id: z.ZodString;
+    name: z.ZodExactOptional<z.ZodString>;
+    email: z.ZodExactOptional<z.ZodString>;
+}, z.core.$strict>;
+export type Person = z.infer<typeof personSchema>;
 export declare const peopleListSchema: z.ZodObject<{
     people: z.ZodArray<z.ZodObject<{
         id: z.ZodString;
         name: z.ZodExactOptional<z.ZodString>;
+        email: z.ZodExactOptional<z.ZodString>;
     }, z.core.$strict>>;
 }, z.core.$strict>;
 export type PeopleList = z.infer<typeof peopleListSchema>;
@@ -8489,13 +9961,43 @@ export declare const agentReplySchema: z.ZodObject<{
             text: z.ZodExactOptional<z.ZodString>;
         }, z.core.$strict>>;
         comment: z.ZodExactOptional<z.ZodString>;
+        notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+            on: z.ZodUnion<readonly [z.ZodObject<{
+                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                quote: z.ZodExactOptional<z.ZodString>;
+                lines: z.ZodExactOptional<z.ZodObject<{
+                    start: z.ZodInt32;
+                    end: z.ZodInt32;
+                    side: z.ZodExactOptional<z.ZodEnum<{
+                        new: "new";
+                        old: "old";
+                    }>>;
+                    file: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>>;
+                region: z.ZodExactOptional<z.ZodString>;
+                point: z.ZodExactOptional<z.ZodObject<{
+                    x: z.ZodNumber;
+                    y: z.ZodNumber;
+                }, z.core.$strict>>;
+                time: z.ZodExactOptional<z.ZodNumber>;
+            }, z.core.$strict>, z.ZodObject<{
+                turn: z.ZodInt32;
+                quote: z.ZodExactOptional<z.ZodString>;
+            }, z.core.$strict>]>;
+            text: z.ZodString;
+        }, z.core.$strict>>>;
+        replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+            note: z.ZodString;
+            text: z.ZodExactOptional<z.ZodString>;
+            resolved: z.ZodExactOptional<z.ZodBoolean>;
+        }, z.core.$strict>>>;
     }, z.core.$strict>, z.ZodObject<{
         outcome: z.ZodLiteral<"approved">;
         version: z.ZodInt32;
         comment: z.ZodExactOptional<z.ZodString>;
         notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
             on: z.ZodUnion<readonly [z.ZodObject<{
-                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                 quote: z.ZodExactOptional<z.ZodString>;
                 lines: z.ZodExactOptional<z.ZodObject<{
                     start: z.ZodInt32;
@@ -8534,7 +10036,7 @@ export declare const agentReplySchema: z.ZodObject<{
         comment: z.ZodExactOptional<z.ZodString>;
         notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
             on: z.ZodUnion<readonly [z.ZodObject<{
-                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                 quote: z.ZodExactOptional<z.ZodString>;
                 lines: z.ZodExactOptional<z.ZodObject<{
                     start: z.ZodInt32;
@@ -8574,13 +10076,43 @@ export declare const agentReplySchema: z.ZodObject<{
         outcome: z.ZodLiteral<"read">;
         version: z.ZodInt32;
         comment: z.ZodExactOptional<z.ZodString>;
+        notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+            on: z.ZodUnion<readonly [z.ZodObject<{
+                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                quote: z.ZodExactOptional<z.ZodString>;
+                lines: z.ZodExactOptional<z.ZodObject<{
+                    start: z.ZodInt32;
+                    end: z.ZodInt32;
+                    side: z.ZodExactOptional<z.ZodEnum<{
+                        new: "new";
+                        old: "old";
+                    }>>;
+                    file: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>>;
+                region: z.ZodExactOptional<z.ZodString>;
+                point: z.ZodExactOptional<z.ZodObject<{
+                    x: z.ZodNumber;
+                    y: z.ZodNumber;
+                }, z.core.$strict>>;
+                time: z.ZodExactOptional<z.ZodNumber>;
+            }, z.core.$strict>, z.ZodObject<{
+                turn: z.ZodInt32;
+                quote: z.ZodExactOptional<z.ZodString>;
+            }, z.core.$strict>]>;
+            text: z.ZodString;
+        }, z.core.$strict>>>;
+        replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+            note: z.ZodString;
+            text: z.ZodExactOptional<z.ZodString>;
+            resolved: z.ZodExactOptional<z.ZodBoolean>;
+        }, z.core.$strict>>>;
     }, z.core.$strict>, z.ZodObject<{
         outcome: z.ZodLiteral<"follow_up">;
         question: z.ZodExactOptional<z.ZodString>;
         version: z.ZodExactOptional<z.ZodInt32>;
         notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
             on: z.ZodUnion<readonly [z.ZodObject<{
-                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                 quote: z.ZodExactOptional<z.ZodString>;
                 lines: z.ZodExactOptional<z.ZodObject<{
                     start: z.ZodInt32;
@@ -8835,6 +10367,7 @@ export declare const agentSearchSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -8855,13 +10388,43 @@ export declare const agentSearchSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -8900,7 +10463,7 @@ export declare const agentSearchSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -8940,13 +10503,43 @@ export declare const agentSearchSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -9192,6 +10785,7 @@ export declare const agentSearchSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -9212,13 +10806,43 @@ export declare const agentSearchSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -9257,7 +10881,7 @@ export declare const agentSearchSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -9297,13 +10921,43 @@ export declare const agentSearchSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -9507,6 +11161,7 @@ export declare const agentSearchSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -9527,13 +11182,43 @@ export declare const agentSearchSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -9572,7 +11257,7 @@ export declare const agentSearchSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -9612,13 +11297,43 @@ export declare const agentSearchSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -9864,6 +11579,7 @@ export declare const agentSearchSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -9884,13 +11600,43 @@ export declare const agentSearchSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -9929,7 +11675,7 @@ export declare const agentSearchSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -9969,13 +11715,43 @@ export declare const agentSearchSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -10203,6 +11979,7 @@ export declare const agentReadSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -10223,13 +12000,43 @@ export declare const agentReadSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -10268,7 +12075,7 @@ export declare const agentReadSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -10308,13 +12115,43 @@ export declare const agentReadSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -10560,6 +12397,7 @@ export declare const agentReadSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -10580,13 +12418,43 @@ export declare const agentReadSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -10625,7 +12493,7 @@ export declare const agentReadSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -10665,13 +12533,43 @@ export declare const agentReadSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -10875,6 +12773,7 @@ export declare const agentReadSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -10895,13 +12794,43 @@ export declare const agentReadSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -10940,7 +12869,7 @@ export declare const agentReadSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -10980,13 +12909,43 @@ export declare const agentReadSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -11232,6 +13191,7 @@ export declare const agentReadSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -11252,13 +13212,43 @@ export declare const agentReadSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -11297,7 +13287,7 @@ export declare const agentReadSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -11337,13 +13327,43 @@ export declare const agentReadSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -11634,6 +13654,7 @@ export declare const askCommonSchema: z.ZodObject<{
     audience: z.ZodObject<{
         workspace: z.ZodBoolean;
         groups: z.ZodArray<z.ZodString>;
+        people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
         canDecide: z.ZodBoolean;
     }, z.core.$strict>;
     permissions: z.ZodObject<{
@@ -11654,13 +13675,43 @@ export declare const askCommonSchema: z.ZodObject<{
                 text: z.ZodExactOptional<z.ZodString>;
             }, z.core.$strict>>;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"approved">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -11699,7 +13750,7 @@ export declare const askCommonSchema: z.ZodObject<{
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -11739,13 +13790,43 @@ export declare const askCommonSchema: z.ZodObject<{
             outcome: z.ZodLiteral<"read">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"follow_up">;
             question: z.ZodExactOptional<z.ZodString>;
             version: z.ZodExactOptional<z.ZodInt32>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -11936,13 +14017,43 @@ export declare const toolReplySchema: z.ZodObject<{
             text: z.ZodExactOptional<z.ZodString>;
         }, z.core.$strict>>;
         comment: z.ZodExactOptional<z.ZodString>;
+        notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+            on: z.ZodUnion<readonly [z.ZodObject<{
+                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                quote: z.ZodExactOptional<z.ZodString>;
+                lines: z.ZodExactOptional<z.ZodObject<{
+                    start: z.ZodInt32;
+                    end: z.ZodInt32;
+                    side: z.ZodExactOptional<z.ZodEnum<{
+                        new: "new";
+                        old: "old";
+                    }>>;
+                    file: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>>;
+                region: z.ZodExactOptional<z.ZodString>;
+                point: z.ZodExactOptional<z.ZodObject<{
+                    x: z.ZodNumber;
+                    y: z.ZodNumber;
+                }, z.core.$strict>>;
+                time: z.ZodExactOptional<z.ZodNumber>;
+            }, z.core.$strict>, z.ZodObject<{
+                turn: z.ZodInt32;
+                quote: z.ZodExactOptional<z.ZodString>;
+            }, z.core.$strict>]>;
+            text: z.ZodString;
+        }, z.core.$strict>>>;
+        replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+            note: z.ZodString;
+            text: z.ZodExactOptional<z.ZodString>;
+            resolved: z.ZodExactOptional<z.ZodBoolean>;
+        }, z.core.$strict>>>;
     }, z.core.$strict>, z.ZodObject<{
         outcome: z.ZodLiteral<"approved">;
         version: z.ZodInt32;
         comment: z.ZodExactOptional<z.ZodString>;
         notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
             on: z.ZodUnion<readonly [z.ZodObject<{
-                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                 quote: z.ZodExactOptional<z.ZodString>;
                 lines: z.ZodExactOptional<z.ZodObject<{
                     start: z.ZodInt32;
@@ -11981,7 +14092,7 @@ export declare const toolReplySchema: z.ZodObject<{
         comment: z.ZodExactOptional<z.ZodString>;
         notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
             on: z.ZodUnion<readonly [z.ZodObject<{
-                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                 quote: z.ZodExactOptional<z.ZodString>;
                 lines: z.ZodExactOptional<z.ZodObject<{
                     start: z.ZodInt32;
@@ -12021,13 +14132,43 @@ export declare const toolReplySchema: z.ZodObject<{
         outcome: z.ZodLiteral<"read">;
         version: z.ZodInt32;
         comment: z.ZodExactOptional<z.ZodString>;
+        notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+            on: z.ZodUnion<readonly [z.ZodObject<{
+                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                quote: z.ZodExactOptional<z.ZodString>;
+                lines: z.ZodExactOptional<z.ZodObject<{
+                    start: z.ZodInt32;
+                    end: z.ZodInt32;
+                    side: z.ZodExactOptional<z.ZodEnum<{
+                        new: "new";
+                        old: "old";
+                    }>>;
+                    file: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>>;
+                region: z.ZodExactOptional<z.ZodString>;
+                point: z.ZodExactOptional<z.ZodObject<{
+                    x: z.ZodNumber;
+                    y: z.ZodNumber;
+                }, z.core.$strict>>;
+                time: z.ZodExactOptional<z.ZodNumber>;
+            }, z.core.$strict>, z.ZodObject<{
+                turn: z.ZodInt32;
+                quote: z.ZodExactOptional<z.ZodString>;
+            }, z.core.$strict>]>;
+            text: z.ZodString;
+        }, z.core.$strict>>>;
+        replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+            note: z.ZodString;
+            text: z.ZodExactOptional<z.ZodString>;
+            resolved: z.ZodExactOptional<z.ZodBoolean>;
+        }, z.core.$strict>>>;
     }, z.core.$strict>, z.ZodObject<{
         outcome: z.ZodLiteral<"follow_up">;
         question: z.ZodExactOptional<z.ZodString>;
         version: z.ZodExactOptional<z.ZodInt32>;
         notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
             on: z.ZodUnion<readonly [z.ZodObject<{
-                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                 quote: z.ZodExactOptional<z.ZodString>;
                 lines: z.ZodExactOptional<z.ZodObject<{
                     start: z.ZodInt32;
@@ -12113,6 +14254,7 @@ export declare const snapshotEventSchema: z.ZodObject<{
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -12133,13 +14275,43 @@ export declare const snapshotEventSchema: z.ZodObject<{
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -12178,7 +14350,7 @@ export declare const snapshotEventSchema: z.ZodObject<{
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -12218,13 +14390,43 @@ export declare const snapshotEventSchema: z.ZodObject<{
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -12470,6 +14672,7 @@ export declare const snapshotEventSchema: z.ZodObject<{
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -12490,13 +14693,43 @@ export declare const snapshotEventSchema: z.ZodObject<{
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -12535,7 +14768,7 @@ export declare const snapshotEventSchema: z.ZodObject<{
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -12575,13 +14808,43 @@ export declare const snapshotEventSchema: z.ZodObject<{
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -12785,6 +15048,7 @@ export declare const snapshotEventSchema: z.ZodObject<{
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -12805,13 +15069,43 @@ export declare const snapshotEventSchema: z.ZodObject<{
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -12850,7 +15144,7 @@ export declare const snapshotEventSchema: z.ZodObject<{
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -12890,13 +15184,43 @@ export declare const snapshotEventSchema: z.ZodObject<{
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -13142,6 +15466,7 @@ export declare const snapshotEventSchema: z.ZodObject<{
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -13162,13 +15487,43 @@ export declare const snapshotEventSchema: z.ZodObject<{
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -13207,7 +15562,7 @@ export declare const snapshotEventSchema: z.ZodObject<{
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -13247,13 +15602,43 @@ export declare const snapshotEventSchema: z.ZodObject<{
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -13477,6 +15862,7 @@ export declare const snapshotEventSchema: z.ZodObject<{
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -13497,13 +15883,43 @@ export declare const snapshotEventSchema: z.ZodObject<{
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -13542,7 +15958,7 @@ export declare const snapshotEventSchema: z.ZodObject<{
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -13582,13 +15998,43 @@ export declare const snapshotEventSchema: z.ZodObject<{
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -13834,6 +16280,7 @@ export declare const snapshotEventSchema: z.ZodObject<{
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -13854,13 +16301,43 @@ export declare const snapshotEventSchema: z.ZodObject<{
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -13899,7 +16376,7 @@ export declare const snapshotEventSchema: z.ZodObject<{
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -13939,13 +16416,43 @@ export declare const snapshotEventSchema: z.ZodObject<{
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -14149,6 +16656,7 @@ export declare const snapshotEventSchema: z.ZodObject<{
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -14169,13 +16677,43 @@ export declare const snapshotEventSchema: z.ZodObject<{
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -14214,7 +16752,7 @@ export declare const snapshotEventSchema: z.ZodObject<{
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -14254,13 +16792,43 @@ export declare const snapshotEventSchema: z.ZodObject<{
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -14506,6 +17074,7 @@ export declare const snapshotEventSchema: z.ZodObject<{
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -14526,13 +17095,43 @@ export declare const snapshotEventSchema: z.ZodObject<{
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -14571,7 +17170,7 @@ export declare const snapshotEventSchema: z.ZodObject<{
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -14611,13 +17210,43 @@ export declare const snapshotEventSchema: z.ZodObject<{
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -14855,6 +17484,7 @@ export declare const askEventSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -14875,13 +17505,43 @@ export declare const askEventSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -14920,7 +17580,7 @@ export declare const askEventSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -14960,13 +17620,43 @@ export declare const askEventSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -15212,6 +17902,7 @@ export declare const askEventSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -15232,13 +17923,43 @@ export declare const askEventSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -15277,7 +17998,7 @@ export declare const askEventSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -15317,13 +18038,43 @@ export declare const askEventSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -15527,6 +18278,7 @@ export declare const askEventSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -15547,13 +18299,43 @@ export declare const askEventSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -15592,7 +18374,7 @@ export declare const askEventSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -15632,13 +18414,43 @@ export declare const askEventSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -15884,6 +18696,7 @@ export declare const askEventSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -15904,13 +18717,43 @@ export declare const askEventSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -15949,7 +18792,7 @@ export declare const askEventSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -15989,13 +18832,43 @@ export declare const askEventSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -16242,6 +19115,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -16262,13 +19136,43 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -16307,7 +19211,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -16347,13 +19251,43 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -16599,6 +19533,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -16619,13 +19554,43 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -16664,7 +19629,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -16704,13 +19669,43 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -16914,6 +19909,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -16934,13 +19930,43 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -16979,7 +20005,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -17019,13 +20045,43 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -17271,6 +20327,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -17291,13 +20348,43 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -17336,7 +20423,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -17376,13 +20463,43 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -17606,6 +20723,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -17626,13 +20744,43 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -17671,7 +20819,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -17711,13 +20859,43 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -17963,6 +21141,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -17983,13 +21162,43 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -18028,7 +21237,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -18068,13 +21277,43 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -18278,6 +21517,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -18298,13 +21538,43 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -18343,7 +21613,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -18383,13 +21653,43 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -18635,6 +21935,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -18655,13 +21956,43 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -18700,7 +22031,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -18740,13 +22071,43 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -18982,6 +22343,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -19002,13 +22364,43 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -19047,7 +22439,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -19087,13 +22479,43 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -19339,6 +22761,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -19359,13 +22782,43 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -19404,7 +22857,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -19444,13 +22897,43 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -19654,6 +23137,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -19674,13 +23158,43 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -19719,7 +23233,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -19759,13 +23273,43 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -20011,6 +23555,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -20031,13 +23576,43 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -20076,7 +23651,7 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -20116,13 +23691,43 @@ export declare const serverEventSchema: z.ZodUnion<readonly [z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -20375,6 +23980,7 @@ export declare const openedChangeSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -20395,13 +24001,43 @@ export declare const openedChangeSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -20440,7 +24076,7 @@ export declare const openedChangeSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -20480,13 +24116,43 @@ export declare const openedChangeSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -20732,6 +24398,7 @@ export declare const openedChangeSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -20752,13 +24419,43 @@ export declare const openedChangeSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -20797,7 +24494,7 @@ export declare const openedChangeSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -20837,13 +24534,43 @@ export declare const openedChangeSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -21047,6 +24774,7 @@ export declare const openedChangeSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -21067,13 +24795,43 @@ export declare const openedChangeSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -21112,7 +24870,7 @@ export declare const openedChangeSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -21152,13 +24910,43 @@ export declare const openedChangeSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -21404,6 +25192,7 @@ export declare const openedChangeSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -21424,13 +25213,43 @@ export declare const openedChangeSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -21469,7 +25288,7 @@ export declare const openedChangeSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -21509,13 +25328,43 @@ export declare const openedChangeSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -21753,6 +25602,7 @@ export declare const revisedChangeSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -21773,13 +25623,43 @@ export declare const revisedChangeSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -21818,7 +25698,7 @@ export declare const revisedChangeSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -21858,13 +25738,43 @@ export declare const revisedChangeSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -22110,6 +26020,7 @@ export declare const revisedChangeSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -22130,13 +26041,43 @@ export declare const revisedChangeSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -22175,7 +26116,7 @@ export declare const revisedChangeSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -22215,13 +26156,43 @@ export declare const revisedChangeSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -22425,6 +26396,7 @@ export declare const revisedChangeSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -22445,13 +26417,43 @@ export declare const revisedChangeSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -22490,7 +26492,7 @@ export declare const revisedChangeSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -22530,13 +26532,43 @@ export declare const revisedChangeSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -22782,6 +26814,7 @@ export declare const revisedChangeSchema: z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -22802,13 +26835,43 @@ export declare const revisedChangeSchema: z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -22847,7 +26910,7 @@ export declare const revisedChangeSchema: z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -22887,13 +26950,43 @@ export declare const revisedChangeSchema: z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -23097,13 +27190,43 @@ export declare const repliedChangeSchema: z.ZodObject<{
                 text: z.ZodExactOptional<z.ZodString>;
             }, z.core.$strict>>;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"approved">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -23142,7 +27265,7 @@ export declare const repliedChangeSchema: z.ZodObject<{
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -23182,13 +27305,43 @@ export declare const repliedChangeSchema: z.ZodObject<{
             outcome: z.ZodLiteral<"read">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"follow_up">;
             question: z.ZodExactOptional<z.ZodString>;
             version: z.ZodExactOptional<z.ZodInt32>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -23250,13 +27403,43 @@ export declare const askedBackChangeSchema: z.ZodObject<{
                 text: z.ZodExactOptional<z.ZodString>;
             }, z.core.$strict>>;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"approved">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -23295,7 +27478,7 @@ export declare const askedBackChangeSchema: z.ZodObject<{
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -23335,13 +27518,43 @@ export declare const askedBackChangeSchema: z.ZodObject<{
             outcome: z.ZodLiteral<"read">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"follow_up">;
             question: z.ZodExactOptional<z.ZodString>;
             version: z.ZodExactOptional<z.ZodInt32>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -23549,6 +27762,7 @@ export declare const audienceChangeSchema: z.ZodObject<{
     audience: z.ZodObject<{
         workspace: z.ZodBoolean;
         groups: z.ZodArray<z.ZodString>;
+        people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
         canDecide: z.ZodBoolean;
     }, z.core.$strict>;
     principals: z.ZodArray<z.ZodString>;
@@ -23631,6 +27845,7 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -23651,13 +27866,43 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -23696,7 +27941,7 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -23736,13 +27981,43 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -23988,6 +28263,7 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -24008,13 +28284,43 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -24053,7 +28359,7 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -24093,13 +28399,43 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -24303,6 +28639,7 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -24323,13 +28660,43 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -24368,7 +28735,7 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -24408,13 +28775,43 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -24660,6 +29057,7 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -24680,13 +29078,43 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -24725,7 +29153,7 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -24765,13 +29193,43 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -25007,6 +29465,7 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -25027,13 +29486,43 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -25072,7 +29561,7 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -25112,13 +29601,43 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -25364,6 +29883,7 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -25384,13 +29904,43 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -25429,7 +29979,7 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -25469,13 +30019,43 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -25679,6 +30259,7 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -25699,13 +30280,43 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -25744,7 +30355,7 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -25784,13 +30395,43 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -26036,6 +30677,7 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -26056,13 +30698,43 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -26101,7 +30773,7 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -26141,13 +30813,43 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -26349,13 +31051,43 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
                 text: z.ZodExactOptional<z.ZodString>;
             }, z.core.$strict>>;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"approved">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -26394,7 +31126,7 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -26434,13 +31166,43 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
             outcome: z.ZodLiteral<"read">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"follow_up">;
             question: z.ZodExactOptional<z.ZodString>;
             version: z.ZodExactOptional<z.ZodInt32>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -26500,13 +31262,43 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
                 text: z.ZodExactOptional<z.ZodString>;
             }, z.core.$strict>>;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"approved">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -26545,7 +31337,7 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -26585,13 +31377,43 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
             outcome: z.ZodLiteral<"read">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"follow_up">;
             question: z.ZodExactOptional<z.ZodString>;
             version: z.ZodExactOptional<z.ZodInt32>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -26795,6 +31617,7 @@ export declare const askChangeSchema: z.ZodUnion<readonly [z.ZodObject<{
     audience: z.ZodObject<{
         workspace: z.ZodBoolean;
         groups: z.ZodArray<z.ZodString>;
+        people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
         canDecide: z.ZodBoolean;
     }, z.core.$strict>;
     principals: z.ZodArray<z.ZodString>;
@@ -26860,7 +31683,9 @@ export declare const Session_whoamiResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -26926,7 +31751,9 @@ export declare const EventTickets_issueResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -27006,6 +31833,7 @@ export declare const Snapshots_readResponses: ({
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -27026,13 +31854,43 @@ export declare const Snapshots_readResponses: ({
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -27071,7 +31929,7 @@ export declare const Snapshots_readResponses: ({
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -27111,13 +31969,43 @@ export declare const Snapshots_readResponses: ({
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -27363,6 +32251,7 @@ export declare const Snapshots_readResponses: ({
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -27383,13 +32272,43 @@ export declare const Snapshots_readResponses: ({
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -27428,7 +32347,7 @@ export declare const Snapshots_readResponses: ({
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -27468,13 +32387,43 @@ export declare const Snapshots_readResponses: ({
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -27678,6 +32627,7 @@ export declare const Snapshots_readResponses: ({
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -27698,13 +32648,43 @@ export declare const Snapshots_readResponses: ({
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -27743,7 +32723,7 @@ export declare const Snapshots_readResponses: ({
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -27783,13 +32763,43 @@ export declare const Snapshots_readResponses: ({
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -28035,6 +33045,7 @@ export declare const Snapshots_readResponses: ({
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -28055,13 +33066,43 @@ export declare const Snapshots_readResponses: ({
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -28100,7 +33141,7 @@ export declare const Snapshots_readResponses: ({
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -28140,13 +33181,43 @@ export declare const Snapshots_readResponses: ({
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -28370,6 +33441,7 @@ export declare const Snapshots_readResponses: ({
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -28390,13 +33462,43 @@ export declare const Snapshots_readResponses: ({
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -28435,7 +33537,7 @@ export declare const Snapshots_readResponses: ({
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -28475,13 +33577,43 @@ export declare const Snapshots_readResponses: ({
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -28727,6 +33859,7 @@ export declare const Snapshots_readResponses: ({
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -28747,13 +33880,43 @@ export declare const Snapshots_readResponses: ({
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -28792,7 +33955,7 @@ export declare const Snapshots_readResponses: ({
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -28832,13 +33995,43 @@ export declare const Snapshots_readResponses: ({
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -29042,6 +34235,7 @@ export declare const Snapshots_readResponses: ({
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -29062,13 +34256,43 @@ export declare const Snapshots_readResponses: ({
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -29107,7 +34331,7 @@ export declare const Snapshots_readResponses: ({
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -29147,13 +34371,43 @@ export declare const Snapshots_readResponses: ({
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -29399,6 +34653,7 @@ export declare const Snapshots_readResponses: ({
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -29419,13 +34674,43 @@ export declare const Snapshots_readResponses: ({
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -29464,7 +34749,7 @@ export declare const Snapshots_readResponses: ({
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -29504,13 +34789,43 @@ export declare const Snapshots_readResponses: ({
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -29706,7 +35021,9 @@ export declare const Snapshots_readResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -29793,6 +35110,7 @@ export declare const Asks_listResponses: ({
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -29813,13 +35131,43 @@ export declare const Asks_listResponses: ({
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -29858,7 +35206,7 @@ export declare const Asks_listResponses: ({
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -29898,13 +35246,43 @@ export declare const Asks_listResponses: ({
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -30150,6 +35528,7 @@ export declare const Asks_listResponses: ({
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -30170,13 +35549,43 @@ export declare const Asks_listResponses: ({
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -30215,7 +35624,7 @@ export declare const Asks_listResponses: ({
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -30255,13 +35664,43 @@ export declare const Asks_listResponses: ({
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -30465,6 +35904,7 @@ export declare const Asks_listResponses: ({
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -30485,13 +35925,43 @@ export declare const Asks_listResponses: ({
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -30530,7 +36000,7 @@ export declare const Asks_listResponses: ({
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -30570,13 +36040,43 @@ export declare const Asks_listResponses: ({
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -30822,6 +36322,7 @@ export declare const Asks_listResponses: ({
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -30842,13 +36343,43 @@ export declare const Asks_listResponses: ({
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -30887,7 +36418,7 @@ export declare const Asks_listResponses: ({
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -30927,13 +36458,43 @@ export declare const Asks_listResponses: ({
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -31128,7 +36689,9 @@ export declare const Asks_listResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -31213,6 +36776,7 @@ export declare const Asks_readResponses: ({
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -31233,13 +36797,43 @@ export declare const Asks_readResponses: ({
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -31278,7 +36872,7 @@ export declare const Asks_readResponses: ({
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -31318,13 +36912,43 @@ export declare const Asks_readResponses: ({
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -31570,6 +37194,7 @@ export declare const Asks_readResponses: ({
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -31590,13 +37215,43 @@ export declare const Asks_readResponses: ({
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -31635,7 +37290,7 @@ export declare const Asks_readResponses: ({
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -31675,13 +37330,43 @@ export declare const Asks_readResponses: ({
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -31885,6 +37570,7 @@ export declare const Asks_readResponses: ({
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -31905,13 +37591,43 @@ export declare const Asks_readResponses: ({
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -31950,7 +37666,7 @@ export declare const Asks_readResponses: ({
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -31990,13 +37706,43 @@ export declare const Asks_readResponses: ({
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -32242,6 +37988,7 @@ export declare const Asks_readResponses: ({
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -32262,13 +38009,43 @@ export declare const Asks_readResponses: ({
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -32307,7 +38084,7 @@ export declare const Asks_readResponses: ({
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -32347,13 +38124,43 @@ export declare const Asks_readResponses: ({
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -32546,7 +38353,9 @@ export declare const Asks_readResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -32631,6 +38440,7 @@ export declare const Asks_replyResponses: ({
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -32651,13 +38461,43 @@ export declare const Asks_replyResponses: ({
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -32696,7 +38536,7 @@ export declare const Asks_replyResponses: ({
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -32736,13 +38576,43 @@ export declare const Asks_replyResponses: ({
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -32988,6 +38858,7 @@ export declare const Asks_replyResponses: ({
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -33008,13 +38879,43 @@ export declare const Asks_replyResponses: ({
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -33053,7 +38954,7 @@ export declare const Asks_replyResponses: ({
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -33093,13 +38994,43 @@ export declare const Asks_replyResponses: ({
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -33303,6 +39234,7 @@ export declare const Asks_replyResponses: ({
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -33323,13 +39255,43 @@ export declare const Asks_replyResponses: ({
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -33368,7 +39330,7 @@ export declare const Asks_replyResponses: ({
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -33408,13 +39370,43 @@ export declare const Asks_replyResponses: ({
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -33660,6 +39652,7 @@ export declare const Asks_replyResponses: ({
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -33680,13 +39673,43 @@ export declare const Asks_replyResponses: ({
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -33725,7 +39748,7 @@ export declare const Asks_replyResponses: ({
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -33765,13 +39788,43 @@ export declare const Asks_replyResponses: ({
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -33964,7 +40017,9 @@ export declare const Asks_replyResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -34049,6 +40104,7 @@ export declare const Asks_snoozeResponses: ({
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -34069,13 +40125,43 @@ export declare const Asks_snoozeResponses: ({
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -34114,7 +40200,7 @@ export declare const Asks_snoozeResponses: ({
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -34154,13 +40240,43 @@ export declare const Asks_snoozeResponses: ({
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -34406,6 +40522,7 @@ export declare const Asks_snoozeResponses: ({
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -34426,13 +40543,43 @@ export declare const Asks_snoozeResponses: ({
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -34471,7 +40618,7 @@ export declare const Asks_snoozeResponses: ({
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -34511,13 +40658,43 @@ export declare const Asks_snoozeResponses: ({
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -34721,6 +40898,7 @@ export declare const Asks_snoozeResponses: ({
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -34741,13 +40919,43 @@ export declare const Asks_snoozeResponses: ({
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -34786,7 +40994,7 @@ export declare const Asks_snoozeResponses: ({
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -34826,13 +41034,43 @@ export declare const Asks_snoozeResponses: ({
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -35078,6 +41316,7 @@ export declare const Asks_snoozeResponses: ({
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -35098,13 +41337,43 @@ export declare const Asks_snoozeResponses: ({
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -35143,7 +41412,7 @@ export declare const Asks_snoozeResponses: ({
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -35183,13 +41452,43 @@ export declare const Asks_snoozeResponses: ({
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -35382,7 +41681,9 @@ export declare const Asks_snoozeResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -35467,6 +41768,7 @@ export declare const Asks_wakeResponses: ({
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -35487,13 +41789,43 @@ export declare const Asks_wakeResponses: ({
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -35532,7 +41864,7 @@ export declare const Asks_wakeResponses: ({
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -35572,13 +41904,43 @@ export declare const Asks_wakeResponses: ({
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -35824,6 +42186,7 @@ export declare const Asks_wakeResponses: ({
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -35844,13 +42207,43 @@ export declare const Asks_wakeResponses: ({
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -35889,7 +42282,7 @@ export declare const Asks_wakeResponses: ({
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -35929,13 +42322,43 @@ export declare const Asks_wakeResponses: ({
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -36139,6 +42562,7 @@ export declare const Asks_wakeResponses: ({
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -36159,13 +42583,43 @@ export declare const Asks_wakeResponses: ({
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -36204,7 +42658,7 @@ export declare const Asks_wakeResponses: ({
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -36244,13 +42698,43 @@ export declare const Asks_wakeResponses: ({
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -36496,6 +42980,7 @@ export declare const Asks_wakeResponses: ({
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -36516,13 +43001,43 @@ export declare const Asks_wakeResponses: ({
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -36561,7 +43076,7 @@ export declare const Asks_wakeResponses: ({
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -36601,13 +43116,43 @@ export declare const Asks_wakeResponses: ({
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -36800,7 +43345,9 @@ export declare const Asks_wakeResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -36885,6 +43432,7 @@ export declare const Asks_archiveResponses: ({
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -36905,13 +43453,43 @@ export declare const Asks_archiveResponses: ({
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -36950,7 +43528,7 @@ export declare const Asks_archiveResponses: ({
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -36990,13 +43568,43 @@ export declare const Asks_archiveResponses: ({
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -37242,6 +43850,7 @@ export declare const Asks_archiveResponses: ({
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -37262,13 +43871,43 @@ export declare const Asks_archiveResponses: ({
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -37307,7 +43946,7 @@ export declare const Asks_archiveResponses: ({
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -37347,13 +43986,43 @@ export declare const Asks_archiveResponses: ({
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -37557,6 +44226,7 @@ export declare const Asks_archiveResponses: ({
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -37577,13 +44247,43 @@ export declare const Asks_archiveResponses: ({
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -37622,7 +44322,7 @@ export declare const Asks_archiveResponses: ({
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -37662,13 +44362,43 @@ export declare const Asks_archiveResponses: ({
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -37914,6 +44644,7 @@ export declare const Asks_archiveResponses: ({
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -37934,13 +44665,43 @@ export declare const Asks_archiveResponses: ({
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -37979,7 +44740,7 @@ export declare const Asks_archiveResponses: ({
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -38019,13 +44780,43 @@ export declare const Asks_archiveResponses: ({
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -38218,7 +45009,9 @@ export declare const Asks_archiveResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -38303,6 +45096,7 @@ export declare const Asks_unarchiveResponses: ({
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -38323,13 +45117,43 @@ export declare const Asks_unarchiveResponses: ({
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -38368,7 +45192,7 @@ export declare const Asks_unarchiveResponses: ({
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -38408,13 +45232,43 @@ export declare const Asks_unarchiveResponses: ({
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -38660,6 +45514,7 @@ export declare const Asks_unarchiveResponses: ({
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -38680,13 +45535,43 @@ export declare const Asks_unarchiveResponses: ({
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -38725,7 +45610,7 @@ export declare const Asks_unarchiveResponses: ({
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -38765,13 +45650,43 @@ export declare const Asks_unarchiveResponses: ({
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -38975,6 +45890,7 @@ export declare const Asks_unarchiveResponses: ({
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -38995,13 +45911,43 @@ export declare const Asks_unarchiveResponses: ({
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -39040,7 +45986,7 @@ export declare const Asks_unarchiveResponses: ({
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -39080,13 +46026,43 @@ export declare const Asks_unarchiveResponses: ({
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -39332,6 +46308,7 @@ export declare const Asks_unarchiveResponses: ({
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -39352,13 +46329,43 @@ export declare const Asks_unarchiveResponses: ({
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -39397,7 +46404,7 @@ export declare const Asks_unarchiveResponses: ({
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -39437,13 +46444,43 @@ export declare const Asks_unarchiveResponses: ({
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -39636,7 +46673,9 @@ export declare const Asks_unarchiveResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -39721,6 +46760,7 @@ export declare const Asks_setAudienceResponses: ({
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -39741,13 +46781,43 @@ export declare const Asks_setAudienceResponses: ({
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -39786,7 +46856,7 @@ export declare const Asks_setAudienceResponses: ({
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -39826,13 +46896,43 @@ export declare const Asks_setAudienceResponses: ({
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -40078,6 +47178,7 @@ export declare const Asks_setAudienceResponses: ({
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -40098,13 +47199,43 @@ export declare const Asks_setAudienceResponses: ({
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -40143,7 +47274,7 @@ export declare const Asks_setAudienceResponses: ({
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -40183,13 +47314,43 @@ export declare const Asks_setAudienceResponses: ({
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -40393,6 +47554,7 @@ export declare const Asks_setAudienceResponses: ({
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -40413,13 +47575,43 @@ export declare const Asks_setAudienceResponses: ({
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -40458,7 +47650,7 @@ export declare const Asks_setAudienceResponses: ({
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -40498,13 +47690,43 @@ export declare const Asks_setAudienceResponses: ({
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -40750,6 +47972,7 @@ export declare const Asks_setAudienceResponses: ({
         audience: z.ZodObject<{
             workspace: z.ZodBoolean;
             groups: z.ZodArray<z.ZodString>;
+            people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
             canDecide: z.ZodBoolean;
         }, z.core.$strict>;
         permissions: z.ZodObject<{
@@ -40770,13 +47993,43 @@ export declare const Asks_setAudienceResponses: ({
                     text: z.ZodExactOptional<z.ZodString>;
                 }, z.core.$strict>>;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"approved">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -40815,7 +48068,7 @@ export declare const Asks_setAudienceResponses: ({
                 comment: z.ZodExactOptional<z.ZodString>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -40855,13 +48108,43 @@ export declare const Asks_setAudienceResponses: ({
                 outcome: z.ZodLiteral<"read">;
                 version: z.ZodInt32;
                 comment: z.ZodExactOptional<z.ZodString>;
+                notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    on: z.ZodUnion<readonly [z.ZodObject<{
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                        lines: z.ZodExactOptional<z.ZodObject<{
+                            start: z.ZodInt32;
+                            end: z.ZodInt32;
+                            side: z.ZodExactOptional<z.ZodEnum<{
+                                new: "new";
+                                old: "old";
+                            }>>;
+                            file: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>>;
+                        region: z.ZodExactOptional<z.ZodString>;
+                        point: z.ZodExactOptional<z.ZodObject<{
+                            x: z.ZodNumber;
+                            y: z.ZodNumber;
+                        }, z.core.$strict>>;
+                        time: z.ZodExactOptional<z.ZodNumber>;
+                    }, z.core.$strict>, z.ZodObject<{
+                        turn: z.ZodInt32;
+                        quote: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>]>;
+                    text: z.ZodString;
+                }, z.core.$strict>>>;
+                replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                    note: z.ZodString;
+                    text: z.ZodExactOptional<z.ZodString>;
+                    resolved: z.ZodExactOptional<z.ZodBoolean>;
+                }, z.core.$strict>>>;
             }, z.core.$strict>, z.ZodObject<{
                 outcome: z.ZodLiteral<"follow_up">;
                 question: z.ZodExactOptional<z.ZodString>;
                 version: z.ZodExactOptional<z.ZodInt32>;
                 notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                     on: z.ZodUnion<readonly [z.ZodObject<{
-                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                        block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                         quote: z.ZodExactOptional<z.ZodString>;
                         lines: z.ZodExactOptional<z.ZodObject<{
                             start: z.ZodInt32;
@@ -41054,7 +48337,9 @@ export declare const Asks_setAudienceResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -41110,7 +48395,9 @@ export declare const Files_readResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -41165,7 +48452,9 @@ export declare const Groups_listResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -41218,7 +48507,9 @@ export declare const Groups_createResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -41274,7 +48565,9 @@ export declare const Groups_renameResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -41326,7 +48619,9 @@ export declare const Groups_removeResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -41382,7 +48677,9 @@ export declare const Groups_setMembersResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -41420,6 +48717,7 @@ export declare const People_listResponses: ({
         people: z.ZodArray<z.ZodObject<{
             id: z.ZodString;
             name: z.ZodExactOptional<z.ZodString>;
+            email: z.ZodExactOptional<z.ZodString>;
         }, z.core.$strict>>;
     }, z.core.$strict>;
     contentTypes: string[];
@@ -41436,7 +48734,9 @@ export declare const People_listResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -41505,7 +48805,9 @@ export declare const Uploads_storeResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -41550,13 +48852,43 @@ export declare const ask_questionResponses: ({
                 text: z.ZodExactOptional<z.ZodString>;
             }, z.core.$strict>>;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"approved">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -41595,7 +48927,7 @@ export declare const ask_questionResponses: ({
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -41635,13 +48967,43 @@ export declare const ask_questionResponses: ({
             outcome: z.ZodLiteral<"read">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"follow_up">;
             question: z.ZodExactOptional<z.ZodString>;
             version: z.ZodExactOptional<z.ZodInt32>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -41688,7 +49050,9 @@ export declare const ask_questionResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -41733,13 +49097,43 @@ export declare const request_reviewResponses: ({
                 text: z.ZodExactOptional<z.ZodString>;
             }, z.core.$strict>>;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"approved">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -41778,7 +49172,7 @@ export declare const request_reviewResponses: ({
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -41818,13 +49212,43 @@ export declare const request_reviewResponses: ({
             outcome: z.ZodLiteral<"read">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"follow_up">;
             question: z.ZodExactOptional<z.ZodString>;
             version: z.ZodExactOptional<z.ZodInt32>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -41871,7 +49295,9 @@ export declare const request_reviewResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -41916,13 +49342,43 @@ export declare const request_actionResponses: ({
                 text: z.ZodExactOptional<z.ZodString>;
             }, z.core.$strict>>;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"approved">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -41961,7 +49417,7 @@ export declare const request_actionResponses: ({
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -42001,13 +49457,43 @@ export declare const request_actionResponses: ({
             outcome: z.ZodLiteral<"read">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"follow_up">;
             question: z.ZodExactOptional<z.ZodString>;
             version: z.ZodExactOptional<z.ZodInt32>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -42054,7 +49540,9 @@ export declare const request_actionResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -42099,13 +49587,43 @@ export declare const send_updateResponses: ({
                 text: z.ZodExactOptional<z.ZodString>;
             }, z.core.$strict>>;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"approved">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -42144,7 +49662,7 @@ export declare const send_updateResponses: ({
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -42184,13 +49702,43 @@ export declare const send_updateResponses: ({
             outcome: z.ZodLiteral<"read">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"follow_up">;
             question: z.ZodExactOptional<z.ZodString>;
             version: z.ZodExactOptional<z.ZodInt32>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -42237,7 +49785,9 @@ export declare const send_updateResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -42282,13 +49832,43 @@ export declare const update_askResponses: ({
                 text: z.ZodExactOptional<z.ZodString>;
             }, z.core.$strict>>;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"approved">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -42327,7 +49907,7 @@ export declare const update_askResponses: ({
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -42367,13 +49947,43 @@ export declare const update_askResponses: ({
             outcome: z.ZodLiteral<"read">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"follow_up">;
             question: z.ZodExactOptional<z.ZodString>;
             version: z.ZodExactOptional<z.ZodInt32>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -42420,7 +50030,9 @@ export declare const update_askResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -42465,13 +50077,43 @@ export declare const close_askResponses: ({
                 text: z.ZodExactOptional<z.ZodString>;
             }, z.core.$strict>>;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"approved">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -42510,7 +50152,7 @@ export declare const close_askResponses: ({
             comment: z.ZodExactOptional<z.ZodString>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -42550,13 +50192,43 @@ export declare const close_askResponses: ({
             outcome: z.ZodLiteral<"read">;
             version: z.ZodInt32;
             comment: z.ZodExactOptional<z.ZodString>;
+            notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                on: z.ZodUnion<readonly [z.ZodObject<{
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                    lines: z.ZodExactOptional<z.ZodObject<{
+                        start: z.ZodInt32;
+                        end: z.ZodInt32;
+                        side: z.ZodExactOptional<z.ZodEnum<{
+                            new: "new";
+                            old: "old";
+                        }>>;
+                        file: z.ZodExactOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                    region: z.ZodExactOptional<z.ZodString>;
+                    point: z.ZodExactOptional<z.ZodObject<{
+                        x: z.ZodNumber;
+                        y: z.ZodNumber;
+                    }, z.core.$strict>>;
+                    time: z.ZodExactOptional<z.ZodNumber>;
+                }, z.core.$strict>, z.ZodObject<{
+                    turn: z.ZodInt32;
+                    quote: z.ZodExactOptional<z.ZodString>;
+                }, z.core.$strict>]>;
+                text: z.ZodString;
+            }, z.core.$strict>>>;
+            replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                note: z.ZodString;
+                text: z.ZodExactOptional<z.ZodString>;
+                resolved: z.ZodExactOptional<z.ZodBoolean>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>, z.ZodObject<{
             outcome: z.ZodLiteral<"follow_up">;
             question: z.ZodExactOptional<z.ZodString>;
             version: z.ZodExactOptional<z.ZodInt32>;
             notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                 on: z.ZodUnion<readonly [z.ZodObject<{
-                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                    block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                     quote: z.ZodExactOptional<z.ZodString>;
                     lines: z.ZodExactOptional<z.ZodObject<{
                         start: z.ZodInt32;
@@ -42603,7 +50275,9 @@ export declare const close_askResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -42689,6 +50363,7 @@ export declare const search_asksResponses: ({
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -42709,13 +50384,43 @@ export declare const search_asksResponses: ({
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -42754,7 +50459,7 @@ export declare const search_asksResponses: ({
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -42794,13 +50499,43 @@ export declare const search_asksResponses: ({
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -43046,6 +50781,7 @@ export declare const search_asksResponses: ({
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -43066,13 +50802,43 @@ export declare const search_asksResponses: ({
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -43111,7 +50877,7 @@ export declare const search_asksResponses: ({
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -43151,13 +50917,43 @@ export declare const search_asksResponses: ({
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -43361,6 +51157,7 @@ export declare const search_asksResponses: ({
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -43381,13 +51178,43 @@ export declare const search_asksResponses: ({
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -43426,7 +51253,7 @@ export declare const search_asksResponses: ({
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -43466,13 +51293,43 @@ export declare const search_asksResponses: ({
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -43718,6 +51575,7 @@ export declare const search_asksResponses: ({
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -43738,13 +51596,43 @@ export declare const search_asksResponses: ({
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -43783,7 +51671,7 @@ export declare const search_asksResponses: ({
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -43823,13 +51711,43 @@ export declare const search_asksResponses: ({
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -44024,7 +51942,9 @@ export declare const search_asksResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -44107,6 +52027,7 @@ export declare const read_askResponses: ({
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -44127,13 +52048,43 @@ export declare const read_askResponses: ({
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -44172,7 +52123,7 @@ export declare const read_askResponses: ({
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -44212,13 +52163,43 @@ export declare const read_askResponses: ({
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -44464,6 +52445,7 @@ export declare const read_askResponses: ({
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -44484,13 +52466,43 @@ export declare const read_askResponses: ({
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -44529,7 +52541,7 @@ export declare const read_askResponses: ({
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -44569,13 +52581,43 @@ export declare const read_askResponses: ({
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -44779,6 +52821,7 @@ export declare const read_askResponses: ({
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -44799,13 +52842,43 @@ export declare const read_askResponses: ({
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -44844,7 +52917,7 @@ export declare const read_askResponses: ({
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -44884,13 +52957,43 @@ export declare const read_askResponses: ({
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -45136,6 +53239,7 @@ export declare const read_askResponses: ({
             audience: z.ZodObject<{
                 workspace: z.ZodBoolean;
                 groups: z.ZodArray<z.ZodString>;
+                people: z.ZodExactOptional<z.ZodArray<z.ZodString>>;
                 canDecide: z.ZodBoolean;
             }, z.core.$strict>;
             permissions: z.ZodObject<{
@@ -45156,13 +53260,43 @@ export declare const read_askResponses: ({
                         text: z.ZodExactOptional<z.ZodString>;
                     }, z.core.$strict>>;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"approved">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -45201,7 +53335,7 @@ export declare const read_askResponses: ({
                     comment: z.ZodExactOptional<z.ZodString>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -45241,13 +53375,43 @@ export declare const read_askResponses: ({
                     outcome: z.ZodLiteral<"read">;
                     version: z.ZodInt32;
                     comment: z.ZodExactOptional<z.ZodString>;
+                    notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        on: z.ZodUnion<readonly [z.ZodObject<{
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                            lines: z.ZodExactOptional<z.ZodObject<{
+                                start: z.ZodInt32;
+                                end: z.ZodInt32;
+                                side: z.ZodExactOptional<z.ZodEnum<{
+                                    new: "new";
+                                    old: "old";
+                                }>>;
+                                file: z.ZodExactOptional<z.ZodString>;
+                            }, z.core.$strict>>;
+                            region: z.ZodExactOptional<z.ZodString>;
+                            point: z.ZodExactOptional<z.ZodObject<{
+                                x: z.ZodNumber;
+                                y: z.ZodNumber;
+                            }, z.core.$strict>>;
+                            time: z.ZodExactOptional<z.ZodNumber>;
+                        }, z.core.$strict>, z.ZodObject<{
+                            turn: z.ZodInt32;
+                            quote: z.ZodExactOptional<z.ZodString>;
+                        }, z.core.$strict>]>;
+                        text: z.ZodString;
+                    }, z.core.$strict>>>;
+                    replies: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+                        note: z.ZodString;
+                        text: z.ZodExactOptional<z.ZodString>;
+                        resolved: z.ZodExactOptional<z.ZodBoolean>;
+                    }, z.core.$strict>>>;
                 }, z.core.$strict>, z.ZodObject<{
                     outcome: z.ZodLiteral<"follow_up">;
                     question: z.ZodExactOptional<z.ZodString>;
                     version: z.ZodExactOptional<z.ZodInt32>;
                     notes: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
                         on: z.ZodUnion<readonly [z.ZodObject<{
-                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">]>;
+                            block: z.ZodUnion<readonly [z.ZodInt32, z.ZodLiteral<"title">, z.ZodLiteral<"summary">, z.ZodLiteral<"body">, z.ZodLiteral<"context">]>;
                             quote: z.ZodExactOptional<z.ZodString>;
                             lines: z.ZodExactOptional<z.ZodObject<{
                                 start: z.ZodInt32;
@@ -45442,7 +53606,9 @@ export declare const read_askResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -45496,7 +53662,9 @@ export declare const open_inboxResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -45551,7 +53719,9 @@ export declare const create_uploadResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -45601,7 +53771,9 @@ export declare const review_planResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -45651,7 +53823,9 @@ export declare const ask_permissionResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -45701,7 +53875,9 @@ export declare const permission_deniedResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -45751,7 +53927,9 @@ export declare const terminal_answeredResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";
@@ -45801,7 +53979,9 @@ export declare const session_projectResponses: ({
             "asks.cursor_invalid": "asks.cursor_invalid";
             "audience.hook_undecidable": "audience.hook_undecidable";
             "audience.too_many_groups": "audience.too_many_groups";
+            "audience.too_many_people": "audience.too_many_people";
             "audience.unknown_group": "audience.unknown_group";
+            "audience.unknown_person": "audience.unknown_person";
             "auth.reauthenticate": "auth.reauthenticate";
             "auth.unauthorized": "auth.unauthorized";
             "content.invalid": "content.invalid";

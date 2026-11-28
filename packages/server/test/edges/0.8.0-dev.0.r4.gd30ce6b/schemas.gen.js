@@ -69,6 +69,7 @@ export const askStatusSchema = z.enum(SPEC_VOCABULARIES.AskStatus).describe("Whe
 export const audienceSchema = z.strictObject({
     workspace: z.boolean().describe("Everyone in the workspace."),
     groups: z.array(z.string()).max(100).describe("The ids of the groups it is shared with, each once, at most a hundred."),
+    people: z.array(z.string().min(1).max(256).describe("A person's id, as the deployment's gate names them and `/people` lists them.")).max(100).exactOptional().describe("The ids of the people it is shared with, each once, at most a hundred. The owner is never one.\nLeft out, it is shared with no one person."),
     canDecide: z.boolean().describe("Whether the people it is shared with may give a final answer, not only ask back."),
 }).describe("Who an ask is shared with, beyond the person who asked.");
 export const permissionsSchema = z.strictObject({
@@ -83,12 +84,6 @@ export const questionAnswerSchema = z.strictObject({
     selected: z.array(z.string()).describe("The labels of the choices picked."),
     text: z.string().exactOptional(),
 }).describe("The answer to one question: the choices picked, words of their own, or both.");
-export const answeredSchema = z.strictObject({
-    outcome: z.literal("answered"),
-    version: z.int32().min(1).describe("The version of the ask answered. An answer to an older one is refused with 409 `ask.changed`."),
-    answers: z.array(questionAnswerSchema).min(1).max(6).describe("One answer for each question."),
-    comment: z.string().exactOptional().describe("A word on the answers as a whole."),
-}).describe("Answers to a question ask, one for each of its questions, given together. Every question needs a\nchoice or words of their own.");
 export const lineRangeSchema = z.strictObject({
     start: z.int32().min(1),
     end: z.int32().min(1),
@@ -100,26 +95,34 @@ export const spotSchema = z.strictObject({
     y: z.number().min(0).max(1),
 }).describe("A spot on an image or a frame of video, as fractions of its width and height.");
 export const anchorSchema = z.strictObject({
-    block: z.union([z.int32().min(1).describe("A block of what is shown, counting from 1."), z.literal("title"), z.literal("summary")]).describe("The block, counting from 1, in the version the note is on; or the review's `title` or its `summary`\nthere, which a note is on whole or by a `quote` of it."),
+    block: z.union([z.int32().min(1).describe("A block of what is shown, counting from 1."), z.literal("title"), z.literal("summary"), z.literal("body"), z.literal("context")]).describe("The block, counting from 1, in the version the note is on; or a field of the ask there, which a\nnote is on whole or by a `quote` of it: a review's `title` or `summary`, an update's `title` or\n`body`, or a question's `context`."),
     quote: z.string().min(1).max(1000).exactOptional().describe("The words selected, exactly as shown."),
     lines: lineRangeSchema.exactOptional().describe("Lines of a code block or a diff, as the block numbers them."),
     region: z.string().min(1).max(100).exactOptional().describe("A region's id, or a diagram node's id."),
     point: spotSchema.exactOptional().describe("A spot on an image or a frame of video."),
     time: z.number().min(0).exactOptional().describe("Seconds into a video."),
-}).describe("What a note is on: one block of the version the note is on, and the part of it pointed at. Text\nnotes carry `quote`, line notes `lines`, and image notes `point`, plus `region` when the spot falls\nin one. A note on the whole block carries none of them.");
+}).describe("What a note is on: one block of the version the note is on, and the part of it pointed at, or one\nfield of what the ask shows beside its blocks. Text notes carry `quote`, line notes `lines`, and\nimage notes `point`, plus `region` when the spot falls in one. A note on the whole block carries\nnone of them.");
 export const turnAnchorSchema = z.strictObject({
     turn: z.int32().min(1).describe("The agent's turn with the message: which entry of the thread it is, counting from 1."),
     quote: z.string().min(1).max(1000).exactOptional().describe("The words selected, exactly as shown."),
-}).describe("What a note is on, when it is on what the agent said in the review's thread: the whole of one of its\nmessages, or a `quote` of it.");
+}).describe("What a note is on, when it is on what the agent said in the ask's thread: the whole of one of its\nmessages, or a `quote` of it.");
 export const newNoteSchema = z.strictObject({
     on: z.union([anchorSchema, turnAnchorSchema]),
     text: z.string().min(1),
-}).describe("A note the person leaves on one part of what a review shows. The server numbers notes `n1`, `n2`,\n\u2026 within the ask, in the order they arrive, and folds where each stands from the thread.");
+}).describe("A note the person leaves on one part of what an ask shows: a review, an update or a question. The\nserver numbers notes `n1`, `n2`, \u2026 within the ask, in the order they arrive, and folds where each\nstands from the thread.");
 export const noteReplySchema = z.strictObject({
     note: z.string().min(1).describe("The note, such as `n2`."),
     text: z.string().exactOptional(),
     resolved: z.boolean().exactOptional().describe("Whether they are done with the note."),
-}).describe("The person on a note already made: words, resolved, or both. Words on a done note reopen it, but in\nan approval, which closes the review with every note done.");
+}).describe("The person on a note already made: words, resolved, or both. Words on a done note reopen it, but in\na reply that closes the ask with every note done: an approval, a read or an answer.");
+export const answeredSchema = z.strictObject({
+    outcome: z.literal("answered"),
+    version: z.int32().min(1).describe("The version of the ask answered. An answer to an older one is refused with 409 `ask.changed`."),
+    answers: z.array(questionAnswerSchema).min(1).max(6).describe("One answer for each question."),
+    comment: z.string().exactOptional().describe("A word on the answers as a whole."),
+    notes: z.array(newNoteSchema).exactOptional(),
+    replies: z.array(noteReplySchema).exactOptional(),
+}).describe("Answers to a question ask, one for each of its questions, given together. Every question needs a\nchoice or words of their own. Notes and replies on notes already made may go with them, as with an\napproval: the agent reads them, and owes no move, as the question is closed with every note done.");
 export const permissionModeSchema = z.enum(["default", "acceptEdits", "auto"]).describe("The mode Claude Code works in once the person approves its plan: asking before each edit and\ncommand, as by default; accepting edits; or deciding for itself, as `auto` does.");
 export const approvedSchema = z.strictObject({
     outcome: z.literal("approved"),
@@ -149,15 +152,17 @@ export const cantDoSchema = z.strictObject({
 export const readSchema = z.strictObject({
     outcome: z.literal("read"),
     version: z.int32().min(1).describe("The version of the update read. One on an older version is refused with 409 `ask.changed`."),
-    comment: z.string().exactOptional().describe("What they have to say to it, heard as the read is. One on an update no agent follows is refused\nwith 422 `reply.invalid`."),
-}).describe("An update read. The agent owes no move: the update is closed, and only a task following it, as a\nclient with Tasks follows `send_update`, hears of it. It may be given on the agent's move too, as a\ndismissal may: after a question back, it closes the update, and the answer the agent owed is refused\nas on any update read.");
+    comment: z.string().exactOptional().describe("What they have to say to it, heard as the read is."),
+    notes: z.array(newNoteSchema).exactOptional(),
+    replies: z.array(noteReplySchema).exactOptional(),
+}).describe("An update read, with a comment, notes and replies on notes already made if they like. The agent\nowes no move: the update is closed, with every note done, and only a task following it, as a client\nwith Tasks follows `send_update`, hears of it. A comment, notes or replies on an update no agent\nfollows are refused with 422 `reply.invalid`. It may be given on the agent's move too, as a\ndismissal may: after a question back, it closes the update, and the answer the agent owed is refused\nas on any update read.");
 export const followUpSchema = z.strictObject({
     outcome: z.literal("follow_up"),
     question: z.string().min(1).exactOptional().describe("What they ask, in words. Left out when their notes or replies say it."),
-    version: z.int32().min(1).exactOptional().describe("The version of the review the notes and replies are on: its round. Required with them. One on an\nolder version is refused with 409 `ask.changed`."),
+    version: z.int32().min(1).exactOptional().describe("The version of the ask the notes and replies are on: a review's round. Required with them. One on\nan older version is refused with 409 `ask.changed`."),
     notes: z.array(newNoteSchema).exactOptional(),
     replies: z.array(noteReplySchema).exactOptional(),
-}).describe("A question asked back before deciding: words, new notes, or replies on notes already made, at least\none of the three. Notes and replies are on a review only, as a request for changes carries them, and\nname the version they are on. The ask stays open until the agent answers, and moves on every note\nwith it.");
+}).describe("A question asked back before deciding: words, new notes, or replies on notes already made, at least\none of the three. Notes and replies are on a review, an update or a question, as a request for\nchanges carries them, and name the version they are on. The ask stays open until the agent answers,\nand moves on every note with it.");
 export const dismissedSchema = z.strictObject({
     outcome: z.literal("dismissed"),
 }).describe("Declined without an answer.");
@@ -172,7 +177,7 @@ export const noteMoveSchema = z.strictObject({
     id: z.string().min(1).describe("The note, such as `n2`."),
     done: z.literal(true).exactOptional().describe("You dealt with it, so it drops away."),
     reply: z.string().min(1).exactOptional().describe("Your reply on it, as markdown, to keep talking about it."),
-}).describe("Your move on one open note of a review: exactly one of `done` or `reply`.");
+}).describe("Your move on one open note: exactly one of `done` or `reply`.");
 export const revisedQuestionSchema = z.strictObject({
     kind: z.literal("question"),
     version: z.int32().min(1),
@@ -262,7 +267,7 @@ export const agentEntrySchema = z.strictObject({
     closed: z.string().exactOptional().describe("Why the ask closed, when this move closed it: the agent's reason, or for a hook's ask closed\nwith no one's decision, \"Expired: nothing waited on it for an hour.\", \"Approved in the\nterminal.\" or \"Closed when the agent's turn ended.\". Who closed it is `origin`'s to say: an\nagent may word its reason as it likes."),
     origin: closeOriginSchema.exactOptional().describe("Who closed the ask, when this move closed it."),
     at: z.iso.datetime({ offset: true }),
-}).describe("A move the agent made: an answer to what the person asked back, a change to what the ask shows, a\nmove on a review's notes, or a close.");
+}).describe("A move the agent made: an answer to what the person asked back, a change to what the ask shows, a\nmove on its notes, or a close.");
 export const entrySchema = z.union([humanEntrySchema, agentEntrySchema]).describe("One turn in an ask's thread after it was opened.");
 export const questionAskSchema = z.strictObject({
     kind: z.literal("question"),
@@ -383,9 +388,14 @@ export const groupInputSchema = z.strictObject({
 export const groupMembersSchema = z.strictObject({
     members: z.array(z.string().min(1).max(256).describe("A person's id, as the deployment's gate names them and `/people` lists them.")).max(1000),
 }).describe("Everyone in a group: who it holds from now on.");
+export const personSchema = z.strictObject({
+    id: z.string().describe("Stable within the deployment, as its gate names them."),
+    name: z.string().exactOptional().describe("How to show them, when the gate knows."),
+    email: z.string().exactOptional(),
+}).describe("Someone in the workspace, as `/people` lists them: who they are, and their email where the\ndeployment has one, so two people of one name can be told apart. Only here: an `Actor` named\nelsewhere, as who wrote a turn, carries no email.");
 export const peopleListSchema = z.strictObject({
-    people: z.array(actorSchema),
-}).describe("Everyone a group can hold.");
+    people: z.array(personSchema),
+}).describe("Everyone a group can hold or an ask can be shared with.");
 export const uploadTypeSchema = z.enum(["image/png", "image/jpeg", "image/webp", "image/gif", "video/mp4", "video/webm"]).describe("What an agent may upload to show in an ask: an image up to 10 MB, or a video up to 50 MB.");
 export const uploadReceiptSchema = z.strictObject({
     uploadId: z.string(),
@@ -433,7 +443,7 @@ export const updateAskInputSchema = z.strictObject({
     steps: z.string().exactOptional().describe("For an action: how to do it, as markdown, replacing the steps."),
     body: z.string().exactOptional().describe("For an update: more, as markdown, replacing what it said."),
     blocking: z.string().max(200).exactOptional().describe("For a question, a review or an action: what you can't carry on with until they answer. Send \"\" to clear it."),
-    notes: z.array(noteMoveSchema).exactOptional().describe("For a review: your move on each open note. After changes were requested, each note they wrote needs one."),
+    notes: z.array(noteMoveSchema).exactOptional().describe("For a question, a review or an update: your move on each open note. Each note they leave with you needs one."),
 }).describe("Your next move on an ask you opened: an answer to what the person asked back, a change to what it\nshows, or both. Each field after `message` is for the kinds of ask it names; a change to what an\nask shows makes its next version. All of it together may be at most 256 KiB.");
 export const closeAskInputSchema = z.strictObject({
     askId: z.string().min(1),
@@ -563,7 +573,7 @@ export const changeCommonSchema = z.strictObject({
     workspace: z.string().describe("The workspace whose ask it is."),
     person: z.string().describe("The person whose store holds the ask: its owner."),
     askId: z.string().describe("The ask, by its id in its owner's store."),
-    actor: actorSchema.describe("Who made it: the person, for a reply or a share; for an open, a move or a close by an agent or\na hook, whose agent raised the ask, which is its owner."),
+    actor: actorSchema.describe("Who made it: the person, for a reply or a share; for an open, a move or a close by an agent or\na hook, whose agent raised the ask, which is its owner; and its owner too, named as their agent\nraised it, for an unshare the core made because someone it was shared with by name left the\nworkspace."),
 }).describe("What every change to an ask carries, whatever its type: what the core hands its host's ask-events\nport, one change for each thing that happened to the ask, in the order they happened.");
 export const openedChangeSchema = z.strictObject({
     type: z.literal("opened"),
@@ -574,7 +584,7 @@ export const openedChangeSchema = z.strictObject({
     workspace: z.string().describe("The workspace whose ask it is."),
     person: z.string().describe("The person whose store holds the ask: its owner."),
     askId: z.string().describe("The ask, by its id in its owner's store."),
-    actor: actorSchema.describe("Who made it: the person, for a reply or a share; for an open, a move or a close by an agent or\na hook, whose agent raised the ask, which is its owner."),
+    actor: actorSchema.describe("Who made it: the person, for a reply or a share; for an open, a move or a close by an agent or\na hook, whose agent raised the ask, which is its owner; and its owner too, named as their agent\nraised it, for an unshare the core made because someone it was shared with by name left the\nworkspace."),
 }).describe("An ask opened: a question, a review, an action or an update an agent raised, or a hook's plan or\npermission prompt. A call that rejoins an ask it, or a retry of it, opened is no change. `ask` is\nthe ask as it opened, as its owner reads it, with no one's marks and its thread empty: every turn\nafter travels as a change of its own.");
 export const revisedChangeSchema = z.strictObject({
     type: z.literal("revised"),
@@ -585,7 +595,7 @@ export const revisedChangeSchema = z.strictObject({
     workspace: z.string().describe("The workspace whose ask it is."),
     person: z.string().describe("The person whose store holds the ask: its owner."),
     askId: z.string().describe("The ask, by its id in its owner's store."),
-    actor: actorSchema.describe("Who made it: the person, for a reply or a share; for an open, a move or a close by an agent or\na hook, whose agent raised the ask, which is its owner."),
+    actor: actorSchema.describe("Who made it: the person, for a reply or a share; for an open, a move or a close by an agent or\na hook, whose agent raised the ask, which is its owner; and its owner too, named as their agent\nraised it, for an unshare the core made because someone it was shared with by name left the\nworkspace."),
 }).describe("The agent's move made the ask's next version: the `answered` change before it holds the move, and\nthe version it replaced. `ask` is the ask as it now shows, at its new version, as its owner reads\nit, with no one's marks and its thread empty: every turn travels as a change of its own.");
 export const repliedChangeSchema = z.strictObject({
     type: z.literal("replied"),
@@ -596,7 +606,7 @@ export const repliedChangeSchema = z.strictObject({
     workspace: z.string().describe("The workspace whose ask it is."),
     person: z.string().describe("The person whose store holds the ask: its owner."),
     askId: z.string().describe("The ask, by its id in its owner's store."),
-    actor: actorSchema.describe("Who made it: the person, for a reply or a share; for an open, a move or a close by an agent or\na hook, whose agent raised the ask, which is its owner."),
+    actor: actorSchema.describe("Who made it: the person, for a reply or a share; for an open, a move or a close by an agent or\na hook, whose agent raised the ask, which is its owner; and its owner too, named as their agent\nraised it, for an unshare the core made because someone it was shared with by name left the\nworkspace."),
 }).describe("The person replied with anything but a question back: an answer, an approval, changes asked for,\ndone, can't do, read or dismissed, as the ask's thread keeps it (`entry`). One that closes the ask\nis followed by `closed`.");
 export const askedBackChangeSchema = z.strictObject({
     type: z.literal("asked_back"),
@@ -607,7 +617,7 @@ export const askedBackChangeSchema = z.strictObject({
     workspace: z.string().describe("The workspace whose ask it is."),
     person: z.string().describe("The person whose store holds the ask: its owner."),
     askId: z.string().describe("The ask, by its id in its owner's store."),
-    actor: actorSchema.describe("Who made it: the person, for a reply or a share; for an open, a move or a close by an agent or\na hook, whose agent raised the ask, which is its owner."),
+    actor: actorSchema.describe("Who made it: the person, for a reply or a share; for an open, a move or a close by an agent or\na hook, whose agent raised the ask, which is its owner; and its owner too, named as their agent\nraised it, for an unshare the core made because someone it was shared with by name left the\nworkspace."),
 }).describe("The person asked a question back before deciding, as the ask's thread keeps it (`entry`): the move\nis the agent's.");
 export const answeredChangeSchema = z.strictObject({
     type: z.literal("answered"),
@@ -618,20 +628,20 @@ export const answeredChangeSchema = z.strictObject({
     workspace: z.string().describe("The workspace whose ask it is."),
     person: z.string().describe("The person whose store holds the ask: its owner."),
     askId: z.string().describe("The ask, by its id in its owner's store."),
-    actor: actorSchema.describe("Who made it: the person, for a reply or a share; for an open, a move or a close by an agent or\na hook, whose agent raised the ask, which is its owner."),
+    actor: actorSchema.describe("Who made it: the person, for a reply or a share; for an open, a move or a close by an agent or\na hook, whose agent raised the ask, which is its owner; and its owner too, named as their agent\nraised it, for an unshare the core made because someone it was shared with by name left the\nworkspace."),
 }).describe("The agent's move, or a hook's next round of a plan: an answer, a message, a move on notes, or a\nchange to what the ask shows, as the ask's thread keeps it (`entry`), with the version it replaced\nwhen it made a new one, which `revised` follows. A retry of a move already made is no change.");
 export const audienceChangeSchema = z.strictObject({
     type: z.enum(["shared", "unshared"]),
-    audience: audienceSchema.describe("Who the ask is shared with now, whole: the workspace, the groups and `canDecide`."),
-    principals: z.array(z.string()).describe("The principals it reached or stopped reaching: `w` for the whole workspace, `g:<id>` for a\ngroup. None when only `canDecide` changed."),
+    audience: audienceSchema.describe("Who the ask is shared with now, whole: the workspace, the groups, the people and `canDecide`."),
+    principals: z.array(z.string()).describe("The principals it reached or stopped reaching: `w` for the whole workspace, `g:<id>` for a\ngroup, `u:<id>` for a person. None when only `canDecide` changed."),
     id: z.string().describe("The change's own id, unique: a change handed over again is known by it."),
     seq: z.int().min(1).describe("Where it falls in the order its store made changes in: 1 for the store's first, then one more\nfor each, never used again. Changes to one ask are ordered by it, those one move made and\nwhich share an `at` among them; a batch is handed over in its order, but may be handed over\nagain, so a reader orders by it rather than by arrival. Erasing the store starts it again\nfrom 1."),
     at: z.iso.datetime({ offset: true }).describe("When it happened."),
     workspace: z.string().describe("The workspace whose ask it is."),
     person: z.string().describe("The person whose store holds the ask: its owner."),
     askId: z.string().describe("The ask, by its id in its owner's store."),
-    actor: actorSchema.describe("Who made it: the person, for a reply or a share; for an open, a move or a close by an agent or\na hook, whose agent raised the ask, which is its owner."),
-}).describe("The asker changed who the ask is shared with: `shared` names the principals it now reaches that it\ndidn't, and `unshared` those it no longer reaches. One change of the audience can be both, `shared`\nfirst. A change to `canDecide` alone moves no principal, and is `shared` with none. `audience` is\nthe truth from then on, and `principals` only what moved.");
+    actor: actorSchema.describe("Who made it: the person, for a reply or a share; for an open, a move or a close by an agent or\na hook, whose agent raised the ask, which is its owner; and its owner too, named as their agent\nraised it, for an unshare the core made because someone it was shared with by name left the\nworkspace."),
+}).describe("Who the ask is shared with changed: the asker set it, or the core took someone it was shared with\nby name out of it because they left the workspace, an `unshared` of their `u:<id>` alone, made as\nits owner. `shared` names the principals it now reaches that it didn't, and `unshared` those it no\nlonger reaches. One change of the audience can be both, `shared` first. A change to `canDecide`\nalone moves no principal, and is `shared` with none. `audience` is the truth from then on, and\n`principals` only what moved.");
 export const closedChangeSchema = z.strictObject({
     type: z.literal("closed"),
     reason: z.string().exactOptional().describe("Why it closed (`AgentEntry.closed`); none when the person's reply closed it."),
@@ -642,7 +652,7 @@ export const closedChangeSchema = z.strictObject({
     workspace: z.string().describe("The workspace whose ask it is."),
     person: z.string().describe("The person whose store holds the ask: its owner."),
     askId: z.string().describe("The ask, by its id in its owner's store."),
-    actor: actorSchema.describe("Who made it: the person, for a reply or a share; for an open, a move or a close by an agent or\na hook, whose agent raised the ask, which is its owner."),
+    actor: actorSchema.describe("Who made it: the person, for a reply or a share; for an open, a move or a close by an agent or\na hook, whose agent raised the ask, which is its owner; and its owner too, named as their agent\nraised it, for an unshare the core made because someone it was shared with by name left the\nworkspace."),
 }).describe("The ask closed: by the person's reply, the `replied` change before it; by the agent, with its\nreason; by the hooks job, when nothing waited on a hook's ask for an hour; or, for a hook's ask,\nwhen Claude Code's own prompt answered it first (`terminal_answered`).");
 export const askChangeSchema = z.union([openedChangeSchema, revisedChangeSchema, repliedChangeSchema, askedBackChangeSchema, answeredChangeSchema, audienceChangeSchema, closedChangeSchema]).describe("One change to an ask, as the core hands it to its host's ask-events port.");
 export const Session_whoamiResponses = [{ status: 200, schema: whoamiSchema, contentTypes: ["application/json"] }, { status: 401, schema: problemSchema, contentTypes: ["application/json"] }];

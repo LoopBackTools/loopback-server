@@ -1,4 +1,9 @@
-import { BUILD_HEADER, RELOAD_CODE, REVISION_HEADER } from "@loopbacktools/contract";
+import {
+	BUILD_HEADER,
+	RECONNECT_ONTO_NEW_CODE,
+	RELOAD_CODE,
+	REVISION_HEADER,
+} from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import type { Ask } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "vitest";
@@ -754,6 +759,43 @@ describe("an update to Loopback under the client", () => {
 		await until(() => client.update.getSnapshot() === "required");
 		expect(versions()).toBe(2);
 		expect(heard).toEqual(["none", "available", "required"]);
+		stop();
+		following();
+	});
+
+	// A store moved onto other code closes the sockets older code accepted with 1012, "Loopback was
+	// updated." (rehearsal run 5, 2026-11-28). The edge may not be deployed yet, as with a frame naming
+	// a later revision, so the client asks it at once, before it reconnects, and offers the reload
+	// only where the edge's answer says its page is later.
+	it("asks the edge at once when a store closes its socket for new code, and no other close", async () => {
+		FakeSocket.opened.length = 0;
+		const server = serving({ build: BUILD });
+
+		const client = createLoopbackClient({
+			baseUrl: "https://lb.test",
+			fetch: server.fetch,
+			WebSocket: fakeSockets,
+		});
+
+		const paths = () => server.calls.map((call) => new URL(call.url).pathname);
+		const following = client.inbox.subscribe(() => undefined);
+		const stop = client.update.subscribe(() => undefined);
+		await until(() => FakeSocket.opened.length === 2);
+		const [first, second] = FakeSocket.opened;
+		first?.receive({ type: "snapshot", snapshot: { open: [], recent: [] } });
+		second?.receive({ type: "snapshot", snapshot: { open: [], recent: [] } });
+
+		// Another close is the socket's alone: the client reconnects, and asks the edge nothing.
+		first?.drop(1006);
+		await until(() => FakeSocket.opened.length === 3);
+		expect(paths()).not.toContain("/api/v1/version");
+
+		// The edge is deployed; the store's close says so first.
+		Object.assign(server.version, { build: LATER });
+		const before = server.calls.length;
+		second?.drop(RECONNECT_ONTO_NEW_CODE, "Loopback was updated.");
+		await until(() => client.update.getSnapshot() === "available");
+		expect(paths().slice(before)[0]).toBe("/api/v1/version");
 		stop();
 		following();
 	});
