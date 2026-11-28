@@ -159,6 +159,8 @@ const strip = (source: string): Stripped => {
 /**
  * The source less its `positions` lines, and less a front matter they leave empty. Each line kept
  * keeps its own line end, so a source with no positions comes back as it was.
+ * Line ends are kept in the source and ignored in the count (`diagramEdits`), so sources that differ
+ * only in them give different output here, and no edit there.
  */
 export const withoutPositions = (source: string): string => strip(source).pieces.join("");
 
@@ -193,6 +195,9 @@ export interface DiagramEdits {
  * The edits that make `before` into `after`, each source taken without its positions, line by line
  * as `lineDiff` takes them. A hunk's `line` is its first line in `after` as shown, positions
  * included; for a hunk that only removes, the line that now follows the removal.
+ * Line ends are kept in the source and ignored in the count: sources that differ only in them, or
+ * in whether the last line ends, have no hunks. Past 1,000 changed lines `count` is an upper bound,
+ * the changed region's larger side (`lineDiff`).
  */
 export const diagramEdits = (before: string, after: string): DiagramEdits => {
 	const was = strip(before);

@@ -142,10 +142,47 @@ describe("narrowListing", () => {
 		expect(JSON.stringify(narrowListing({ enum: ["mermaid", "dot"] }))).toBe(
 			JSON.stringify({ enum: ["mermaid", "dot"] }),
 		);
+	});
 
+	it("narrows a syntax with no type beside it, as only a diagram block has a syntax", () => {
 		const typeless = { type: "object", properties: { syntax: both } };
 
-		expect(JSON.stringify(narrowListing(typeless))).toBe(JSON.stringify(typeless));
+		expect(narrowListing(typeless)).toEqual({ type: "object", properties: { syntax: mermaid } });
+
+		const split = {
+			allOf: [
+				{ type: "object", properties: { type: { const: "diagram" } } },
+				{ type: "object", properties: { syntax: both } },
+			],
+		};
+
+		expect(narrowListing(split)).toEqual({
+			allOf: [split.allOf[0], { type: "object", properties: { syntax: mermaid } }],
+		});
+
+		const patterned = {
+			type: "object",
+			patternProperties: { "^type$": { const: "diagram" } },
+			properties: { syntax: both },
+		};
+
+		expect(narrowListing(patterned)).toEqual({
+			...patterned,
+			properties: { syntax: mermaid },
+		});
+
+		const conditional = {
+			type: "object",
+			if: { properties: { type: { const: "diagram" } } },
+			// oxlint-disable-next-line unicorn/no-thenable -- JSON Schema's own keyword, in a schema that is never awaited
+			then: { properties: { syntax: both } },
+		};
+
+		expect(narrowListing(conditional)).toEqual({
+			...conditional,
+			// oxlint-disable-next-line unicorn/no-thenable -- JSON Schema's own keyword, in a schema that is never awaited
+			then: { properties: { syntax: mermaid } },
+		});
 	});
 
 	it("leaves a diagram block whose syntax is Mermaid alone as it is", () => {

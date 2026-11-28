@@ -326,6 +326,9 @@ const noteProblem = (
 		: anchorProblem(block, on, edited.get(on.block));
 };
 
+/** A source with its line ends as `\n` and no final newline, so sources that differ only there match. */
+const withLfEnds = (source: string): string => source.replaceAll("\r\n", "\n").replace(/\n$/, "");
+
 /** A diagram a person sent back, beside the version's source it was edited from. */
 interface SentDiagram {
 	readonly block: number;
@@ -336,7 +339,8 @@ interface SentDiagram {
 /**
  * The diagrams a person sent back, each beside the version's source it was edited from, or why
  * they don't fit what a review showed: each is a block of the version, a Mermaid diagram (the
- * server never parses it, and dot can't be edited), named once, and not as the agent sent it. Only
+ * server never parses it, and dot can't be edited), named once, and not as the agent sent it (a source that differs only in its line ends or its
+ * final newline is as it was sent). Only
  * a review's diagrams are edited.
  */
 const sentDiagrams = (
@@ -368,7 +372,7 @@ const sentDiagrams = (
 			return { problem: `Diagram ${one.block} is in the reply twice.` };
 		}
 
-		if (one.source === block.source) {
+		if (withLfEnds(one.source) === withLfEnds(block.source)) {
 			return { problem: `Diagram ${one.block} is as the agent sent it: leave it out.` };
 		}
 

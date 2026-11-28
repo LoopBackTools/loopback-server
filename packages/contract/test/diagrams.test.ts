@@ -221,6 +221,18 @@ describe("diagramEdits", () => {
 		expect(diagramEdits(rest, moved).moved).toEqual([]);
 	});
 
+	it("pins the minimal diff it picks where lines repeat, and so the count", () => {
+		// The shared head and tail come off first: `p, x` to `x, x` is one hunk
+		// replacing `p`, not two.
+		expect(diagramEdits("p\nx\n", "x\nx\n")).toEqual({
+			hunks: [{ line: 1, removed: ["p"], added: ["x"] }],
+			count: 1,
+			moved: [],
+		});
+		// `b, c, a, a` to `a, c, a` takes the last `a` as shared, so three lines change.
+		expect(diagramEdits("b\nc\na\na\n", "a\nc\na\n").count).toBe(3);
+	});
+
 	it("tells board 1 to board 1 edited as two hunks, at lines 18 and 25", () => {
 		const result = diagramEdits(BOARD, EDITED);
 

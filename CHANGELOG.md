@@ -938,6 +938,10 @@ The three packages share one version.
 - The relay and the outbox share one back-off (`retryAfter`, in `domain/batches.ts`) and one
   measure of a batch's bytes (`bytesOf`, in `@loopbacktools/contract`'s `sizes.ts`, beside
   `MAX_ASK_BYTES`), which the inbox measures a reply with too.
+- A diagram's diff (`lineDiff`, `diagramEdits`) takes the lines both sources share first and last
+  off before it searches, and past 1,000 changed lines gives one hunk. Where lines repeat it can
+  choose a different minimal diff than before, so `count` can differ from earlier builds on such
+  edits (`p, x` to `x, x` is now one change, where it was two).
 - Every change carries `seq`, where it falls in the order its store made changes in: from 1, never
   used twice, so a reader orders the changes to one ask, those one move made at one `at` among
   them, however often a batch is handed over. The outbox keeps the last change the port took as

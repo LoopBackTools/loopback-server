@@ -89,11 +89,13 @@ const allowsExactly = (schema: unknown, wanted: ReadonlyArray<string>): boolean 
 
 /**
  * Whether an object schema may be a diagram block's: its `type` property allows `"diagram"`, or is a
- * shape `valuesOf` can't read, so a block in one is taken as a diagram's.
+ * shape `valuesOf` can't read, so a block in one is taken as a diagram's. With no `type` property
+ * beside the `syntax` it may be one too (`type` in another `allOf` member, under `patternProperties`,
+ * or in an `if`), as only a diagram block has a `syntax`.
  */
 const mayBeDiagram = (properties: JsonObject): boolean => {
 	if (!("type" in properties)) {
-		return false;
+		return true;
 	}
 
 	const values = valuesOf(properties["type"]);

@@ -651,6 +651,26 @@ describe("verdictProblem, a verdict's edited diagrams", () => {
 		);
 	});
 
+	it("takes a diagram that differs only in its line ends or its final newline as unchanged", () => {
+		const words = "Diagram 1 is as the agent sent it: leave it out.";
+
+		for (const source of [
+			board.replaceAll("\n", "\r\n"),
+			board.slice(0, -1),
+			board.replaceAll("\n", "\r\n").slice(0, -2),
+			`${board}\n`.replace(/\n\n$/, "\r\n"),
+		]) {
+			expect(verdictProblem(review, [], sent({ block: 1, source })), JSON.stringify(source)).toBe(
+				words,
+			);
+		}
+
+		// A change in a line's words is still an edit, whatever its line ends.
+		expect(
+			verdictProblem(review, [], sent({ block: 1, source: edited.replaceAll("\n", "\r\n") })),
+		).toBeNull();
+	});
+
 	it("refuses diagrams on an update's or a question's follow-up", () => {
 		const follow = { outcome: "follow_up", version: 1, question: "Why?" } as const;
 		const diagrams = [{ block: 1, source: edited }];
