@@ -357,11 +357,16 @@ and nothing routes to it by a ref of its own.
   keeps it on the socket and says it in `admitted.hz`, so the canvas throttles to it. Each socket's
   pointers and its selections each have a bucket of a second's worth, refilling as it goes, in the
   room's memory alone: a frame with no token is dropped, never relayed. A pointer that has gone
-  takes none, as one dropped would leave the others drawing a pointer no one holds. A socket whose
-  pointers and selections in one window of a second, from the first it counts, come to more than
-  four times its rate is closed with 1008. Edits are neither dropped nor counted: dropping one would
-  stall the order the room keeps, and a canvas that reconnects sends every edit it holds back to
-  back. A `hello` names at most 200 documents, and the room answers each once.
+  takes none, as one dropped would leave the others drawing a pointer no one holds, and nor does a
+  hello. A socket whose pointers, selections and hellos in one window of a second, from the first it
+  counts, come to more than four times its rate is closed with 1008. Edits are neither dropped nor
+  counted: dropping one would stall the order the room keeps, and a canvas that reconnects sends
+  every edit it holds back to back. A `hello` names at most 200 documents, and the room answers each
+  once; it is counted toward the 1008 close, as each one ahead of the room draws a whole source,
+  though a client says one as it is admitted and a canvas may say another to catch up. Whatever
+  reaches the room from a socket it has closed, with 4001, 1008, 1012 or 1000, is heard no more: the
+  room marks the socket's attachment as it closes it (`closeFromRoom`), so a client that never
+  answers the close edits nothing with what it may no longer do.
 - **The client joins a room with `room(ask, { revs })`** (`packages/client/src/client.ts`), on the
   socket a feed's is opened on (`ticketedSocket`) and with its reconnects (`RECONNECT`), each with a
   fresh pass. Once admitted it says `hello` with what `revs()` says then, on every reconnect too, and

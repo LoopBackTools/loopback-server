@@ -875,14 +875,18 @@ The three packages share one version.
   on it is in, and is finished as its thread closes, its sockets closed with 1000. The agent waiting
   on the thread is listed among its peers while it waits. A room socket is closed with 4001 when its
   holder's access to the thread changes, to be admitted anew with what they may now do, or refused;
-  with 1012, on its next frame, when an earlier build accepted it; and with 1008 when its pointers
-  and selections in one second come to more than four times its rate. Peers, pointers and selections are
-  never stored.
+  with 1012, on its next frame, when an earlier build accepted it; and with 1008 when its pointers,
+  selections and hellos in one second come to more than four times its rate. A frame that reaches
+  the room from a socket it has closed, as from a client that never answers the close, is heard no
+  more: no edit of it is applied and nothing of it relayed. Peers, pointers and selections are never
+  stored.
 - A room's frame rate: `Budgets.roomHz`, 20 on Paid and 10 on Free, which `budgetsFor` takes as an
   override and holds to a positive, finite number. Each room socket's pointers and its selections
   each have a bucket of a second's worth that refills as it goes, and a frame past it is dropped,
-  never relayed, but for a pointer that has gone, which takes no token; edits are never held to it.
-  The room's `admitted` frame says it, as `hz`, optional in the schema, so a canvas throttles to it.
+  never relayed, but for a pointer that has gone, which takes no token. A hello takes none either,
+  but counts toward the 1008 close, as each one ahead of the room draws a whole source. Edits are
+  never held to it. The room's `admitted` frame says it, as `hz`, optional in the schema, so a
+  canvas throttles to it.
 - The log gains `core.room_frame_failed`, `core.room_send_failed`, `core.room_tell_failed`,
   `core.room_admit_unreadable`, `core.room_unmoved` and `core.rooms_unreached`.
 - For a host: `removePerson` now fails, to be run again, when an owner's store can't close the

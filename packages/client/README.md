@@ -306,8 +306,8 @@ document (`at.rev === mine + 1`), and pass over any other.
 `admitted.hz` is how many pointer frames, and as many selection frames, the room relays from the
 connection a second: 20 on Workers Paid and 10 on Free, unless the deployment says otherwise.
 Throttle each to it. The room drops what comes faster, but for a pointer that has gone, and closes
-the socket with 1008 once its pointers and selections in one second come to more than four times it;
-the client reconnects from that as from any other close. Edits are never held to it.
+the socket with 1008 once its pointers, selections and hellos in one second come to more than four
+times it; the client reconnects from that as from any other close. Edits are never held to it.
 
 ## Effect
 

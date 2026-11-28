@@ -37,7 +37,10 @@ const issuedBy = async (response: Response) => {
 	return issued;
 };
 
-/** The event socket's upgrade, offering `protocols`, as a browser offers them, through `edge` if given. */
+/**
+ * The event socket's upgrade, offering `protocols`, as a browser offers them, through `edge` if
+ * given.
+ */
 const upgrade = (protocols: string, edge?: Edge) =>
 	fetchEdge(
 		`${BASE}/events`,
@@ -198,7 +201,10 @@ const pointers = (socket: WebSocket, count: number) => {
 	}
 };
 
-/** Waits until the room has handled what the socket sent before: its answer to a hello for a block it doesn't hold. */
+/**
+ * Waits until the room has handled what the socket sent before: its answer to a hello for a block
+ * it doesn't hold.
+ */
 const settledOn = async (entered: Awaited<ReturnType<typeof enter>>) => {
 	entered.socket.send(
 		JSON.stringify({ v: 1, t: "hello", docs: [{ at: { version: 1, block: 999, rev: 0 } }] }),

@@ -41,8 +41,8 @@ export interface Bucket {
 export const fullBucket = (hz: number, now: number): Bucket => ({ tokens: hz, at: now });
 
 /**
- * Takes a token from a bucket as of `now`, once it has refilled for the time since it was last read:
- * the bucket after, and whether it held one to take. A frame it held none for is dropped.
+ * Takes a token from a bucket as of `now`, once it has refilled for the time since it was last
+ * read: the bucket after, and whether it held one to take. A frame it held none for is dropped.
  */
 export const takeToken = (
 	bucket: Bucket,
@@ -56,12 +56,12 @@ export const takeToken = (
 		: { bucket: { tokens, at: now }, taken: false };
 };
 
-/** How many times its rate a socket's pointers and selections may come to in one window. */
+/** How many times its rate a socket's pointers, selections and hellos may come to in one window. */
 export const FLOOD_FACTOR = 4;
 
 /**
- * A socket's fixed window of the pointer and selection frames it sent: when it opened, and how many
- * it has counted. Kept in memory alone, as a bucket is.
+ * A socket's fixed window of the pointer, selection and hello frames it sent: when it opened, and
+ * how many it has counted. Kept in memory alone, as a bucket is.
  */
 export interface Window {
 	readonly opened: number;
@@ -110,10 +110,10 @@ const splitsPair = (source: string, offset: number): boolean =>
 /**
  * Applies an edit's changes to a source. Every offset reads against the original source, so the
  * changes must be in order and not overlap. Refuses as `invalid` an edit that would bring in text
- * that isn't well formed: an insert that isn't, or an offset between the halves of a surrogate pair.
- * A source seeded with a lone surrogate still takes edits elsewhere: only what an edit brings in is
- * judged. Refuses as `too-large` one that inserts more than `MAX_EDIT_INSERT_BYTES` or leaves a
- * source over `MAX_ASK_BYTES`.
+ * that isn't well formed: an insert that isn't, or an offset between the halves of a surrogate
+ * pair. A source seeded with a lone surrogate still takes edits elsewhere: only what an edit brings
+ * in is judged. Refuses as `too-large` one that inserts more than `MAX_EDIT_INSERT_BYTES` or leaves
+ * a source over `MAX_ASK_BYTES`.
  */
 export const applyChanges = (source: string, changes: ReadonlyArray<Change>): Applied => {
 	let end = 0;

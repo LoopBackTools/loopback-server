@@ -22,8 +22,8 @@ export interface Budgets {
 	/**
 	 * How many pointer frames, and as many selection frames, a thread's room relays from each of its
 	 * sockets a second. Each kind's bucket holds a second's worth and refills as it goes; a frame past
-	 * it is dropped, and a socket whose pointers and selections in one second come to more than four
-	 * times it is closed with 1008. The edge carries it on each pass it issues into a room, and the
+	 * it is dropped, and a socket whose pointers, selections and hellos in one second come to more
+	 * than four times it is closed with 1008. The edge carries it on each pass it issues into a room, and the
 	 * room's `admitted` frame says it (`hz`), so the canvas throttles to it. A room's edits are never
 	 * held to it. Each relayed frame is a message the room sends each other socket in it, which the
 	 * platform bills.

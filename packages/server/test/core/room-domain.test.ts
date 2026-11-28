@@ -103,7 +103,9 @@ describe("applyChanges", () => {
 	});
 });
 
-/** Takes a token at each of `times`, from `bucket`: whether each was taken, and the bucket after. */
+/**
+ * Takes a token at each of `times`, from `bucket`: whether each was taken, and the bucket after.
+ */
 const takenAt = (bucket: Bucket, hz: number, times: ReadonlyArray<number>) => {
 	let held = bucket;
 	const taken: Array<boolean> = [];

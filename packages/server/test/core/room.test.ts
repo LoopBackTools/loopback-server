@@ -384,6 +384,34 @@ describe("a room's frame rate", () => {
 		expect(await why).toEqual({ code: 1008, reason: "This socket sent too many frames." });
 	});
 
+	it("answers every hello of a burst past its rate, as a hello takes no token, and closes with 1008 a socket whose hellos in one second come to more than four times its rate", async () => {
+		const room = freshRoom();
+		await room.open([{ version: AT.version, block: AT.block, source: "a --> b" }]);
+		// Someone who may only see the thread: each hello ahead of the room draws the whole source.
+		const a = await open(room, admit("ann", false));
+		const why = closingWhy(a.socket);
+		const ahead = JSON.stringify({ v: 1, t: "hello", docs: [{ at: { ...AT, rev: 5 } }] });
+		const sources = () => a.frames.filter((frame) => frame.t === "source").length;
+
+		// One hello after admission catches the socket up, as it always did.
+		a.socket.send(ahead);
+		await expect.poll(sources).toBe(1);
+
+		// More than a second's worth are each answered: a hello has no bucket, and a canvas may resync.
+		for (let nth = 1; nth < 2 * HZ; nth += 1) {
+			a.socket.send(ahead);
+		}
+
+		await expect.poll(sources).toBe(2 * HZ);
+
+		for (let nth = 2 * HZ; nth <= 4 * HZ; nth += 1) {
+			a.socket.send(ahead);
+		}
+
+		expect(await why).toEqual({ code: 1008, reason: "This socket sent too many frames." });
+		expect(sources()).toBe(4 * HZ);
+	});
+
 	it("applies 200 edits sent back to back after its pointers ran out, and keeps the socket open", async () => {
 		const room = freshRoom();
 		await room.open([{ version: AT.version, block: AT.block, source: "" }]);
@@ -434,7 +462,6 @@ describe("a room's frame rate", () => {
 			a.socket.send(selecting(`box-${nth}`));
 		}
 
-		await settled(a);
 		a.socket.send(pointerAt(4 * HZ));
 
 		expect(await why).toEqual({ code: 1008, reason: "This socket sent too many frames." });

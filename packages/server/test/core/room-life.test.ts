@@ -2,6 +2,7 @@ import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 import type { Peer, ServerFrame } from "@loopbacktools/contract/room";
+import type { Room } from "../../src/core/space/room.ts";
 import { RING_SIZE } from "../../src/core/domain/room.ts";
 import { RECONNECT_ONTO_NEW_CODE } from "../../src/core/space/sockets.ts";
 import { buildOf } from "../../src/core/space/rpc.ts";
@@ -172,6 +173,84 @@ describe("a room as access changes", () => {
 
 		expect(warned).toEqual([]);
 	});
+});
+
+/** An earlier build than the room's, a minute before it. */
+const earlierBuild = () => new Date(Date.parse(buildOf(env) ?? "") - 60_000).toISOString();
+
+/** Each close the room starts on ann's socket, run in the room, with the code she hears. */
+const CLOSES: ReadonlyArray<
+	readonly [string, number, boolean, (room: Room, ann: WebSocket) => void]
+> = [
+	["drops her", 4001, true, (room) => room.drop("ann")],
+	["drops all but bob", 4001, true, (room) => room.dropAllBut("bob")],
+	["finishes", 1000, false, (room) => void room.finish()],
+	[
+		"closes her for a flood",
+		1008,
+		true,
+		(room, ann) => {
+			for (let x = 0; x <= 40; x += 1) {
+				room.webSocketMessage(ann, JSON.stringify({ v: 1, t: "pointer", at: AT, x, y: 0 }));
+			}
+		},
+	],
+	[
+		"closes her as from an earlier build",
+		RECONNECT_ONTO_NEW_CODE,
+		true,
+		(room, ann) => {
+			// SAFETY: a test rewrites the attachment the room wrote, keeping its shape.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- read as written by the room
+			const held = ann.deserializeAttachment() as object;
+			ann.serializeAttachment({ ...held, build: earlierBuild() });
+			room.webSocketMessage(ann, JSON.stringify({ v: 1, t: "pointer", at: AT, x: 1, y: 1 }));
+		},
+	],
+];
+
+describe("a room once it has closed a socket", () => {
+	// A frame that reaches the room after it closed the socket, as from a client that never answers
+	// the close: the test hands it to the room's own handler, in the room, with that socket, as the
+	// platform would.
+	it.each(CLOSES)(
+		"hears no edit or pointer from ann's socket once it %s",
+		async (_name, code, bobStays, closes) => {
+			const room = await seeded();
+			const a = await open(room, admit("ann"));
+			const b = await open(room, admit("bob"));
+			const closed = closing(a.socket);
+
+			await runInDurableObject(room, (instance, state) => {
+				const [ann] = state.getWebSockets("peer:ann");
+
+				if (ann === undefined) {
+					throw new Error("No socket of ann's.");
+				}
+
+				closes(instance, ann);
+				instance.webSocketMessage(ann, edit(0));
+				instance.webSocketMessage(
+					ann,
+					JSON.stringify({ v: 1, t: "pointer", at: AT, x: 999, y: 999 }),
+				);
+			});
+
+			expect(await closed).toBe(code);
+
+			// Bob, still in the room unless it finished, has heard everything it relayed by then.
+			if (bobStays) {
+				await settled(b);
+			}
+
+			expect(b.frames.filter((frame) => frame.t === "edited")).toEqual([]);
+			expect(
+				b.frames.filter((frame) => frame.t === "pointer" && "x" in frame && frame.x === 999),
+			).toEqual([]);
+
+			expect(await room.documents()).toEqual([{ version: 1, block: 0, rev: 0, source: SEED }]);
+		},
+	);
 });
 
 describe("a room across code and wakes", () => {

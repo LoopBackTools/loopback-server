@@ -101,7 +101,9 @@ type Entered = Awaited<ReturnType<typeof enter>>;
 const adaEnters = async (ada: Ada, askId: string) =>
 	enter(await run(ada.roomTicket(askId, "Ada", HZ)));
 
-/** Bo's room socket on ada's thread, his ticket asked for through the workspace's store, at `hz`. */
+/**
+ * Bo's room socket on ada's thread, his ticket asked for through the workspace's store, at `hz`.
+ */
 const boTicket = (space: string, askId: string, hz = HZ) =>
 	run(spaceClientFor(space, { id: "bo", groups: [] }).roomTicketTheirs("ada", askId, "Bo", hz));
 

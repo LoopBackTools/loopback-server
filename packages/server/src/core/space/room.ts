@@ -48,7 +48,7 @@ const write = log(CORE);
 export const ACCESS_CHANGED = 4001;
 
 /**
- * The close code of a socket whose pointers and selections in one second came to more than
+ * The close code of a socket whose pointers, selections and hellos in one second came to more than
  * `FLOOD_FACTOR` times its rate: a policy violation. It reconnects as from any other close.
  */
 export const TOO_MANY_FRAMES = 1008;
@@ -69,6 +69,12 @@ interface Attached extends AdmitPeer {
 	readonly client: string;
 	readonly tone: number;
 	readonly build: string | undefined;
+	/**
+	 * Set as the room closes the socket (`closeFromRoom`): a frame that reaches the room after, as
+	 * from a client that never answers the close, is heard no more. Kept with the attachment, so it
+	 * holds through hibernation.
+	 */
+	readonly closed?: true;
 }
 
 const isAdmit = (value: unknown): value is AdmitPeer =>
@@ -112,6 +118,26 @@ const attachedOf = (socket: WebSocket): Attached | undefined => {
 	const attached = socket.deserializeAttachment() as Attached | null;
 
 	return attached ?? undefined;
+};
+
+/**
+ * Closes a socket the room ends, marked closed first (`Attached.closed`), so whatever its client
+ * sends after, as one that never answers the close with what it still may do, is heard no more. A
+ * socket the room closed already is left as it is.
+ */
+const closeFromRoom = (socket: WebSocket, code: number, reason: string): void => {
+	const attached = attachedOf(socket);
+
+	if (attached?.closed === true) {
+		return;
+	}
+
+	if (attached !== undefined) {
+		const closed: Attached = { ...attached, closed: true };
+		socket.serializeAttachment(closed);
+	}
+
+	socket.close(code, reason);
 };
 
 type Writable<T> = { -readonly [K in keyof T]: T[K] };
@@ -203,8 +229,8 @@ const changesOf = (text: string): ReadonlyArray<Change> | undefined => {
 };
 
 /**
- * A person's or an agent's place in a list of peers: by tone, then by id, which no two hold. Several
- * hold one tone once more are in the room than the palette has slots (`PALETTE_SIZE`).
+ * A person's or an agent's place in a list of peers: by tone, then by id, which no two hold.
+ * Several hold one tone once more are in the room than the palette has slots (`PALETTE_SIZE`).
  */
 const byTone = (x: Peer, y: Peer) => x.tone - y.tone || x.id.localeCompare(y.id);
 
@@ -306,12 +332,13 @@ export class Room extends DurableObject {
 		try {
 			const attached = attachedOf(socket);
 
-			if (attached === undefined) {
+			// None from a socket the room has closed: its holder may no longer do what it was admitted for.
+			if (attached === undefined || attached.closed === true) {
 				return;
 			}
 
 			if (this.#older(attached)) {
-				socket.close(RECONNECT_ONTO_NEW_CODE, "Loopback was updated.");
+				closeFromRoom(socket, RECONNECT_ONTO_NEW_CODE, "Loopback was updated.");
 
 				return;
 			}
@@ -335,7 +362,10 @@ export class Room extends DurableObject {
 
 					break;
 				case "hello":
-					this.#catchUp(socket, frame);
+					if (this.#withinRate(socket, attached, "hello")) {
+						this.#catchUp(socket, frame);
+					}
+
 					break;
 				case "edit":
 					this.#edit(socket, attached, frame);
@@ -370,15 +400,22 @@ export class Room extends DurableObject {
 	}
 
 	/**
-	 * Whether a socket's pointer or selection is relayed. Each is counted in the socket's window, and
-	 * a socket whose window holds more than `FLOOD_FACTOR` times its rate is closed with 1008; one
-	 * within it is relayed if its kind's bucket holds a token, and else dropped. A pointer that has
-	 * gone takes no token, and is relayed whenever its socket isn't flooding: dropped, it would leave
-	 * the others drawing a pointer no one holds. Edits are neither counted nor dropped: a canvas that
-	 * reconnects sends every edit it holds back to back, and an edit dropped would stall the order
-	 * the room keeps.
+	 * Whether a socket's pointer, selection or hello is heard. Each is counted in the socket's window,
+	 * and a socket whose window holds more than `FLOOD_FACTOR` times its rate is closed with 1008; a
+	 * pointer or a selection within it is relayed if its kind's bucket holds a token, and else
+	 * dropped. A pointer that has gone takes no token, and is relayed whenever its socket isn't
+	 * flooding: dropped, it would leave the others drawing a pointer no one holds. Nor does a hello,
+	 * which is answered whenever its socket isn't flooding: a client says one as it is admitted, and
+	 * a canvas may say another to catch up, but each hello ahead of the room draws a whole source, so
+	 * a socket that says many floods. Edits are neither counted nor dropped: a canvas that reconnects
+	 * sends every edit it holds back to back, and an edit dropped would stall the order the room
+	 * keeps.
 	 */
-	#withinRate(socket: WebSocket, attached: Attached, kind: "pointer" | "select" | "gone"): boolean {
+	#withinRate(
+		socket: WebSocket,
+		attached: Attached,
+		kind: "pointer" | "select" | "gone" | "hello",
+	): boolean {
 		const now = Date.now();
 		const { hz } = attached;
 
@@ -392,12 +429,12 @@ export class Room extends DurableObject {
 		rate.window = counted(rate.window, now);
 
 		if (flooded(rate.window, hz)) {
-			socket.close(TOO_MANY_FRAMES, "This socket sent too many frames.");
+			closeFromRoom(socket, TOO_MANY_FRAMES, "This socket sent too many frames.");
 
 			return false;
 		}
 
-		if (kind === "gone") {
+		if (kind === "gone" || kind === "hello") {
 			return true;
 		}
 
@@ -787,7 +824,7 @@ export class Room extends DurableObject {
 	drop(personId: string): void {
 		for (const socket of this.ctx.getWebSockets(`peer:${personId}`)) {
 			try {
-				socket.close(ACCESS_CHANGED, "Your access to this room changed.");
+				closeFromRoom(socket, ACCESS_CHANGED, "Your access to this room changed.");
 			} catch (error) {
 				write.warn(
 					EVENTS.roomTellFailed,
@@ -813,7 +850,7 @@ export class Room extends DurableObject {
 			}
 
 			try {
-				socket.close(ACCESS_CHANGED, "Your access to this room changed.");
+				closeFromRoom(socket, ACCESS_CHANGED, "Your access to this room changed.");
 			} catch (error) {
 				write.warn(
 					EVENTS.roomTellFailed,
@@ -848,7 +885,7 @@ export class Room extends DurableObject {
 
 		for (const socket of this.ctx.getWebSockets()) {
 			try {
-				socket.close(1000, "This round is finished.");
+				closeFromRoom(socket, 1000, "This round is finished.");
 			} catch (error) {
 				write.warn(
 					EVENTS.roomTellFailed,

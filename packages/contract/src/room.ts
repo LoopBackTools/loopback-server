@@ -177,8 +177,8 @@ export interface Admitted {
 	/**
 	 * How many pointer frames, and as many selection frames, the room relays from this socket each
 	 * second: the canvas throttles each to it. The room drops what comes faster, and closes with 1008
-	 * a socket whose pointers and selections in one second come to more than four times it. Optional,
-	 * so a client reads an admission that doesn't say it.
+	 * a socket whose pointers, selections and hellos in one second come to more than four times it.
+	 * Optional, so a client reads an admission that doesn't say it.
 	 */
 	readonly hz?: number;
 }
