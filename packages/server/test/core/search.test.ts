@@ -1,4 +1,4 @@
-import { UNSHARED } from "@loopbacktools/contract";
+import { positionOf, UNSHARED } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import type {
 	Actor,
@@ -7,8 +7,10 @@ import type {
 	Entry,
 	QuestionAsk,
 	QuestionInput,
+	QuestionPrompt,
 	Reply,
 	ReviewAsk,
+	ReviewPrompt,
 } from "@loopbacktools/contract";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
@@ -105,6 +107,64 @@ const exec = (caller: Caller, query: string, ...bindings: Array<SqlStorageValue>
 	runInDurableObject(stubOf(caller), (_, state) =>
 		state.storage.sql.exec(query, ...bindings).toArray(),
 	);
+
+/** An ask as `storedPastTheDecodes` writes it: its kind and prompt, and the one reply it closed on. */
+type Stored =
+	| { readonly kind: "question"; readonly prompt: QuestionPrompt; readonly reply: Reply }
+	| { readonly kind: "review"; readonly prompt: ReviewPrompt; readonly reply: Reply };
+
+/**
+ * Writes more asks than one search decodes straight into the caller's own store, in one transaction:
+ * `stored`, closed on its reply, again and again, each a minute after the one before. Their ids,
+ * oldest first, which sort as they were made.
+ */
+const storedPastTheDecodes = async (
+	caller: Caller,
+	stored: Stored,
+): Promise<ReadonlyArray<string>> => {
+	await core().Snapshots_read(caller, {});
+	const count = SEARCH_DECODES_AT_MOST + 50;
+	const base = Date.now() - count * 60_000;
+
+	const ids = Array.from(
+		{ length: count },
+		(_, index) => `d${index.toString(36).padStart(7, "0")}`,
+	);
+
+	await runInDurableObject(stubOf(caller), (_object, state) => {
+		state.storage.transactionSync(() => {
+			for (const [index, id] of ids.entries()) {
+				const at = new Date(base + index * 60_000).toISOString();
+
+				state.storage.sql.exec(
+					`INSERT INTO asks (id, kind, key, status, prompt, raised_by, audience, created_at,
+						updated_at, closed_at, revision, state, sort_at)
+					 VALUES (?, ?, ?, 'closed', ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+					id,
+					stored.kind,
+					crypto.randomUUID(),
+					JSON.stringify(stored.prompt),
+					JSON.stringify({ id: caller.actor.id }),
+					JSON.stringify(UNSHARED),
+					at,
+					at,
+					at,
+					REVISION,
+					Date.parse(at),
+				);
+
+				state.storage.sql.exec(
+					"INSERT INTO entries (ask_id, seq, author, body, delivered_at, revision) VALUES (?, 1, 'human', ?, NULL, ?)",
+					id,
+					JSON.stringify({ author: "human", at, reply: stored.reply }),
+					REVISION,
+				);
+			}
+		});
+	});
+
+	return ids;
+};
 
 describe("searchTerms", () => {
 	it("splits words where the contract does, each folded to lower case with its accents dropped", () => {
@@ -694,40 +754,12 @@ describe("searching", () => {
 
 	it("decodes at most as many asks as one search decodes, and says where it stopped", async () => {
 		const caller = fresh();
-		await core().Snapshots_read(caller, {});
-		// Asks whose stored thread holds "dismissed", as every dismissal's does, though nothing they say does.
-		const base = Date.now() - (SEARCH_DECODES_AT_MOST + 50) * 60_000;
 
-		await runInDurableObject(stubOf(caller), (_object, state) => {
-			state.storage.transactionSync(() => {
-				for (let index = 0; index < SEARCH_DECODES_AT_MOST + 50; index++) {
-					const id = `d${index.toString(36).padStart(7, "0")}`;
-					const at = new Date(base + index * 60_000).toISOString();
-					state.storage.sql.exec(
-						`INSERT INTO asks (id, kind, key, status, prompt, raised_by, audience, created_at,
-							updated_at, closed_at, revision, state, sort_at)
-						 VALUES (?, 'question', ?, 'closed', ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
-						id,
-						crypto.randomUUID(),
-						JSON.stringify({
-							questions: [{ question: "Which?", options: [{ label: "A" }, { label: "B" }] }],
-						}),
-						JSON.stringify({ id: caller.actor.id }),
-						JSON.stringify(UNSHARED),
-						at,
-						at,
-						at,
-						REVISION,
-						Date.parse(at),
-					);
-					state.storage.sql.exec(
-						"INSERT INTO entries (ask_id, seq, author, body, delivered_at, revision) VALUES (?, 1, 'human', ?, NULL, ?)",
-						id,
-						JSON.stringify({ author: "human", at, reply: { outcome: "dismissed" } }),
-						REVISION,
-					);
-				}
-			});
+		// Asks whose stored thread holds "dismissed", as every dismissal's does, though nothing they say does.
+		await storedPastTheDecodes(caller, {
+			kind: "question",
+			prompt: { questions: [{ question: "Which?", options: [{ label: "A" }, { label: "B" }] }] },
+			reply: { outcome: "dismissed" },
 		});
 
 		const page = await list(caller, { query: "dismissed" });
@@ -738,84 +770,58 @@ describe("searching", () => {
 		);
 	}, 60_000);
 
-	it("reads a diagram's source and finds nothing in it: a word only in an edited one, or in a dot one, costs a decode", async () => {
-		// A word the stored text holds in a diagram's source and nowhere a search reads: an edited
-		// diagram in an approval, and a dot diagram a review shows.
-		const edited = {
-			prompt: {
-				title: "Board",
-				content: [{ type: "diagram", syntax: "mermaid", source: "flowchart LR\n  a --> b\n" }],
+	// A word the stored text holds in a diagram's source and nowhere a search reads: an edited diagram
+	// in an approval, and a dot diagram a review shows.
+	it.each<readonly [string, Stored]>([
+		[
+			"an edited diagram's",
+			{
+				kind: "review",
+				prompt: {
+					title: "Board",
+					content: [{ type: "diagram", syntax: "mermaid", source: "flowchart LR\n  a --> b\n" }],
+				},
+				reply: {
+					outcome: "approved",
+					version: 1,
+					diagrams: [{ block: 1, source: "flowchart LR\n  a --> b\n  b --> zanzibar\n" }],
+				},
 			},
-			reply: {
-				outcome: "approved",
-				version: 1,
-				diagrams: [{ block: 1, source: "flowchart LR\n  a --> b\n  b --> zanzibar\n" }],
+		],
+		[
+			"a dot diagram's",
+			{
+				kind: "review",
+				prompt: {
+					title: "Board",
+					content: [{ type: "diagram", syntax: "dot", source: "digraph { a -> zanzibar }" }],
+				},
+				reply: { outcome: "approved", version: 1 },
 			},
-		};
-
-		const dot = {
-			prompt: {
-				title: "Board",
-				content: [{ type: "diagram", syntax: "dot", source: "digraph { a -> zanzibar }" }],
-			},
-			reply: { outcome: "approved", version: 1 },
-		};
-
-		for (const [name, stored] of [
-			["an edited diagram's", edited],
-			["a dot diagram's", dot],
-		] as const) {
+		],
+	])(
+		"reads %s source and finds nothing in it, each ask a decode toward the bound",
+		async (_source, stored) => {
 			const caller = fresh();
-			// oxlint-disable-next-line no-await-in-loop -- each stored is tried in a space of its own, one after the other, as the writes of one are heavy
-			await core().Snapshots_read(caller, {});
-			const base = Date.now() - (SEARCH_DECODES_AT_MOST + 50) * 60_000;
-
-			// oxlint-disable-next-line no-await-in-loop -- each stored is tried in a space of its own, one after the other, as the writes of one are heavy
-			await runInDurableObject(stubOf(caller), (_object, state) => {
-				state.storage.transactionSync(() => {
-					for (let index = 0; index < SEARCH_DECODES_AT_MOST + 50; index++) {
-						const id = `d${index.toString(36).padStart(7, "0")}`;
-						const at = new Date(base + index * 60_000).toISOString();
-
-						state.storage.sql.exec(
-							`INSERT INTO asks (id, kind, key, status, prompt, raised_by, audience, created_at,
-								updated_at, closed_at, revision, state, sort_at)
-							 VALUES (?, 'review', ?, 'closed', ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
-							id,
-							crypto.randomUUID(),
-							JSON.stringify(stored.prompt),
-							JSON.stringify({ id: caller.actor.id }),
-							JSON.stringify(UNSHARED),
-							at,
-							at,
-							at,
-							REVISION,
-							Date.parse(at),
-						);
-
-						state.storage.sql.exec(
-							"INSERT INTO entries (ask_id, seq, author, body, delivered_at, revision) VALUES (?, 1, 'human', ?, NULL, ?)",
-							id,
-							JSON.stringify({ author: "human", at, reply: stored.reply }),
-							REVISION,
-						);
-					}
-				});
-			});
-
-			// oxlint-disable-next-line no-await-in-loop -- each stored is tried in a space of its own, one after the other, as the writes of one are heavy
+			const ids = await storedPastTheDecodes(caller, stored);
 			const page = await list(caller, { query: "zanzibar" });
 
 			// Nothing is found, though the stored text holds the word in each...
-			expect(page.items, name).toEqual([]);
-			// ...and every ask was decoded to learn that, so the search stops at the bound.
-			expect(page.nextBefore, name).toMatch(/^\d+_.+$/);
-			// oxlint-disable-next-line no-await-in-loop -- each stored is tried in a space of its own, one after the other, as the writes of one are heavy
-			expect((await search(caller, { query: "zanzibar" })).message, name).toBe(
-				"No asks match as far as one search reads, from the newest.",
+			expect(page.items).toEqual([]);
+			// ...and every ask was decoded to learn that, newest first: the page stops at the last one
+			// it decoded, so the asks from the newest down to it are the decodes, as many as one search
+			// makes.
+			const last = positionOf(page.nextBefore ?? "")?.id;
+			expect(ids.filter((id) => last !== undefined && id >= last)).toHaveLength(
+				SEARCH_DECODES_AT_MOST,
 			);
-		}
-	}, 60_000);
+			// The next page decodes the rest, and finds nothing in them either.
+			const rest = await list(caller, { query: "zanzibar", before: page.nextBefore ?? "" });
+			expect(rest.items).toEqual([]);
+			expect(rest).not.toHaveProperty("nextBefore");
+		},
+		60_000,
+	);
 
 	// Twenty thousand asks are written into the store at once; reading them takes about a second.
 	it("reads at most the newest twenty thousand asks, and says where it stopped", async () => {
