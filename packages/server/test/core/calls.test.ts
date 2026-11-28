@@ -630,6 +630,17 @@ const CASES: Cases = {
 			},
 		},
 	],
+	RoomTickets_issue: [
+		{
+			of: "onto the room of the caller's own thread, which the second issues another pass onto",
+			given: async (space) => {
+				const ada = adaIn(space);
+				const id = await asked(ada, "Talk it over in the room?");
+
+				return () => core().RoomTickets_issue(ada, { id, owner: "ada", hz: 10 });
+			},
+		},
+	],
 	createUpload: [
 		{
 			of: "of an image, which the second issues another ticket for",
