@@ -282,10 +282,12 @@ holds it at, so the room catches each one up. It knows nothing of the documents:
 of each rebases on the edits it hears.
 
 ```ts
-const at = { block: 0, version: 1, rev: 0 };
+// Blocks number from 1, as a thread's notes number them.
+const at = { block: 1, version: 1, rev: 0 };
 const room = loopback.room(ask, { revs: () => [{ at }] });
 const stop = room.on("pointer", (pointer) => console.log(`${pointer.by} moved`));
-room.send({ v: 1, t: "pointer", at, x: 120, y: 80 });
+// Sent once the room has admitted the connection: what is sent before is dropped.
+room.on("admitted", () => room.send({ v: 1, t: "pointer", at, x: 120, y: 80 }));
 ```
 
 `room.client()` is the id the room gave the connection's socket, a new one after each reconnect, so
@@ -296,6 +298,16 @@ every id it has held is the page's own. `room.peers()` is who is in the room, as
 shared with the person. `room.onState(fn)` hears each move. It reconnects as the inbox's sockets do,
 with a fresh pass each time, and says `hello` again. A frame sent while it is away is dropped, never
 kept: an edit the room never heard is the page's to send again.
+
+An `edited` can come twice around a connect: as the room relays it, and again in the replay its
+`hello` asked for. Apply one only when its `at.rev` is one past the revision the page holds of that
+document (`at.rev === mine + 1`), and pass over any other.
+
+`admitted.hz` is how many pointer frames, and as many selection frames, the room relays from the
+connection a second: 20 on Workers Paid and 10 on Free, unless the deployment says otherwise.
+Throttle each to it. The room drops what comes faster, and closes the socket with 1008 once its
+pointers and selections in one second come to more than four times it; the client reconnects from
+that as from any other close. Edits are never held to it.
 
 ## Effect
 

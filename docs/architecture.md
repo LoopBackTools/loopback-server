@@ -311,7 +311,8 @@ and nothing routes to it by a ref of its own.
   thread the caller may not see is no thread (404), and a closed one has no room (409 `ask.closed`).
 - **A pass onto a room is an event ticket.** The store issues it (`roomTicket`) only to someone who
   may see the thread, kept by its hash for its minute in `event_tickets` with the thread, its kind
-  (`room`) and whom it admits: their name, and the groups and departures they were read with. Its
+  (`room`) and whom it admits: their name, the groups and departures they were read with, and the
+  rate their presence is held to (`hz`, below). Its
   owner asks their own store; a sharee asks through the workspace's store (`roomTicketTheirs`), which
   reads them in their groups, as `readTheirs` does, and asks for one only once it holds an open
   pointer to the thread under one of their principals, so every room socket of theirs is one its
@@ -351,12 +352,21 @@ and nothing routes to it by a ref of its own.
   then it fails as the first that failed did, to be run again. Its mark keeps the groups the person
   was in as it began, so the run after finds the threads they had by a group, though they have left
   them by then.
+- **A room holds each socket's presence to the plan's rate,** `Budgets.roomHz`: 20 frames a second
+  on Paid and 10 on Free. The edge adds it to `RoomTickets_issue`, the pass carries it, and the room
+  keeps it on the socket and says it in `admitted.hz`, so the canvas throttles to it. Each socket's
+  pointers and its selections each have a bucket of a second's worth, refilling as it goes, in the
+  room's memory alone: a frame with no token is dropped, never relayed. A socket whose pointers and
+  selections in one window of a second, from the first it counts, come to more than four times its
+  rate is closed with 1008. Edits are neither dropped nor counted: dropping one would stall the
+  order the room keeps, and a canvas that reconnects sends every edit it holds back to back. A
+  `hello` names at most 200 documents, and the room answers each once.
 - **The client joins a room with `room(ask, { revs })`** (`packages/client/src/client.ts`), on the
   socket a feed's is opened on (`ticketedSocket`) and with its reconnects (`RECONNECT`), each with a
   fresh pass. Once admitted it says `hello` with what `revs()` says then, on every reconnect too, and
   it drops what it is given to send while it is away. It reconnects after any close but the room's
-  1000, a 4001 and a 1012 among them, and ends at a 1000, on `close()`, or when a pass is refused with
-  403, 404 or 409, which no wait would change: its `state()` says which.
+  1000, a 4001, a 1012 and a 1008 among them, and ends at a 1000, on `close()`, or when a pass is
+  refused with 403, 404 or 409, which no wait would change: its `state()` says which.
 
 ## An ask's audience
 
@@ -631,7 +641,9 @@ every time.
   ask-events port's ("The ask-events port"): every ask opened is an `opened` change, whatever came
   of its call. A meter that wraps the `wait` lets its `progress` throw reach the core, which is how
   the core hears its caller has gone (see below).
-- `budgets`: what a waiting agent costs. `budgetsFor("free" | "paid", overrides)` builds them.
+- `budgets`: what a waiting agent costs, and how many pointer and selection frames a thread's room
+  relays from each socket a second (`roomHz`, "A thread's room"). `budgetsFor("free" | "paid",
+  overrides)` builds them.
 - `people`: who a workspace's groups can hold and its asks can be shared with, which an inbox's
   group picker and Share menu list (`GET /api/v1/people`), and which `Asks_setAudience` holds the
   people a share names to ("An ask's audience"). `list(access)` answers each person in the workspace

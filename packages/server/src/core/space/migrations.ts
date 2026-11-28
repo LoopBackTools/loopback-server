@@ -540,8 +540,17 @@ export const MIGRATIONS = {
 
 		// What a pass is onto (`kind`): an inbox's event socket (`events`, every pass code before this
 		// issued), or a thread's room (`room`), with the thread (`ask_id`) and who it admits there
-		// (`admit`, as JSON: the name they go by, and the groups and departures they were read with).
-		// Safe to run again: each column is added once.
+		// (`admit`, as JSON: the name they go by, the groups and departures they were read with, and the
+		// rate their presence is held to). Safe to run again: each column is added once.
+		//
+		// Rolled back, code before this reads none of these, so it spends a room's pass still unspent
+		// as an inbox's: on the owner's store, which issued it, it opens that store's feed to whom the
+		// pass names, read as them in no group. A feed only tells, and this one tells them only of that
+		// store's threads shared with the workspace or with them by name, which the workspace's feed
+		// tells them of already; the owner's own pass opens their own feed. A pass lasts a minute and
+		// is issued only to someone who may see its thread then, so a rollback finds few. The one thing
+		// it may tell that the workspace's feed wouldn't is a share by name made before they last left
+		// the workspace that their removal didn't take out, as that code reads them at no departures.
 		const tickets = yield* sql<{ readonly name: string }>`
 			SELECT name FROM pragma_table_info('event_tickets')
 		`;

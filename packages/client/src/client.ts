@@ -463,9 +463,13 @@ export interface LoopbackApi {
 	 * room admits it, sends `hello` with what `revs` says then. Its socket reconnects as a feed's does,
 	 * each time with a fresh ticket: backing off, never sooner than a refused ticket's `retryAfter`,
 	 * after any close but the room's 1000 at the thread's close, as after the 4001 a change to the
-	 * person's access closes it with, and the 1012 a deploy does. It ends then, on `close`, and when a
-	 * ticket is refused as no wait would change (`RoomState`). It knows nothing of the documents: the
-	 * caller's own copy of each rebases on what it hears.
+	 * person's access closes it with, the 1012 a deploy does, and the 1008 the room closes a socket
+	 * with whose pointers and selections come too fast (`admitted.hz`). It ends then, on `close`, and
+	 * when a ticket is refused as no wait would change (`RoomState`). It knows nothing of the
+	 * documents: the caller's own copy of each rebases on what it hears. An `edited` can come twice
+	 * around a connect, as the room relays it and again in the replay `hello` asked for, so the caller
+	 * applies one only when its `at.rev` is one past the revision it holds of that document
+	 * (`at.rev === mine + 1`).
 	 */
 	readonly room: (thread: AskRef, options: RoomOptions) => RoomConnection;
 }

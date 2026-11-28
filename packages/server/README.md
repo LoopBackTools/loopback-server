@@ -25,10 +25,10 @@ for how the pieces fit.
 A whole core Worker is one line:
 
 ```ts
-export { Core, Person, Space } from "@loopbacktools/server/core";
+export { Core, Person, Room, Space } from "@loopbacktools/server/core";
 ```
 
-Declare `Space` and `Person` as SQLite Durable Objects, bind `FILES` to an R2 bucket, and declare
+Declare `Space`, `Person` and `Room` as SQLite Durable Objects, bind `FILES` to an R2 bucket, and declare
 `CF_VERSION_METADATA`. Bind `IMAGES` to take pictures: it is optional. Set `LOOPBACK_STORE_LOCATION` to a location hint, such as `weur`, to have
 every store made there. It has no default export, so no route or `workers.dev` address reaches it:
 an edge calls it through a service binding that names its `Core` entrypoint. A deployment that

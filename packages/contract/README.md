@@ -13,6 +13,10 @@ for each edge to compile its routes and tools from, and what is generated from i
   definition, and `REVISION`, the revision they read. Decode what you receive with these, never cast
   it. Each union a release can grow ends in an `unknown` member, so a message from a newer revision
   keeps what it can show ([versioned messages](../../docs/versioned-messages.md)).
+- `@loopbacktools/contract/room`: the frames of a thread's room, which the event socket carries once
+  a room's pass opens it, written here beside the definition rather than generated from it: their
+  types, `decodeClientFrame` and `decodeServerFrame`, and the room's limits (`MAX_FRAME_BYTES`,
+  `MAX_EDIT_INSERT_BYTES`, `PALETTE_SIZE`).
 
 `@loopbacktools/server/edge` builds its routes and tools from this definition, so a deployment
 compiles none of it. To compile the definition yourself, put `import "@loopbacktools/contract";` in

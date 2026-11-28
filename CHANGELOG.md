@@ -846,6 +846,56 @@ The three packages share one version.
   is for the call: one that doesn't know, erased with its person or its workspace, refuses it as
   `SpaceErasing` too, and the upload's PUT answers 404 "No such upload.", where it used to end in a 500.
 
+### A thread's room
+
+- An open thread has a room, where the people reading it see each other's pointers and selections
+  and edit its diagrams together. The contract gains `./room`
+  (`@loopbacktools/contract/room`): the frames a room hears (`Hello`, `PointerIn`, `SelectIn`,
+  `EditIn`, `ClientFrame`) and sends (`Admitted`, `Peers`, `PointerOut`, `SelectOut`, `Edited`,
+  `SourceOut`, `Refused`, `ServerFrame`), with `Peer`, `SourceAt`, `Target` and `Change`;
+  `decodeClientFrame`, which answers `{ t: "invalid" }` for a frame past `MAX_FRAME_BYTES` (64 KiB),
+  not JSON, or not one it knows, and `decodeServerFrame`, which answers `undefined` for one it can't
+  read, as one from a later room may be; `PALETTE_SIZE`, the eight tones a peer may hold; and
+  `MAX_EDIT_INSERT_BYTES`, the most one edit inserts (32 KiB of UTF-8). Every frame carries `v: 1`. A
+  `hello` names at most 200 documents, and the room answers each once.
+- `POST /asks/{id}/room?owner=` (`RoomTickets.issue`, revision 4, additive) issues a one-time pass
+  into a thread's room, an `EventTicket`, offered on the event socket as a feed's is: 201, 401 as a
+  read is, 403 `reply.not_a_person` for an agent's credential, as only the person joins a room, 404
+  for a thread the caller may not see, and 409 `ask.closed` for a closed one, which has no room. The
+  core serves it as `RoomTickets_issue`, whose input carries `hz` beside `id` and `owner`, the rate
+  the edge's budgets hold the room socket to; the route's input is unchanged.
+- The server exports `Room`, a room's Durable Object, run as a facet of the thread's owner's store.
+  Every deployment's core Worker exports it and declares it as a SQLite Durable Object, beside
+  `Space` and `Person`: without it, every room socket is answered 500.
+- Migration `0029_rooms`: `asks.room_live` in each person's store, `event_tickets.kind`, `ask_id`
+  and `admit`, and `removals.groups`. Rolled back, code before it spends a room's unspent pass as an
+  inbox's on the owner's store (see the migration's note).
+- A room is seeded with the diagrams of the version its thread is at, at revision 0, as its first
+  socket is admitted; it starts afresh on the agent's next version, freezes a version once a verdict
+  on it is in, and is finished as its thread closes, its sockets closed with 1000. The agent waiting
+  on the thread is listed among its peers while it waits. A room socket is closed with 4001 when its
+  holder's access to the thread changes, to be admitted anew with what they may now do, or refused;
+  with 1012, on its next frame, when an earlier build accepted it; and with 1008 when its pointers
+  and selections in one second come to more than four times its rate. Peers, pointers and selections are
+  never stored.
+- A room's frame rate: `Budgets.roomHz`, 20 on Paid and 10 on Free, which `budgetsFor` takes as an
+  override and holds to a positive, finite number. Each room socket's pointers and its selections
+  each have a bucket of a second's worth that refills as it goes, and a frame past it is dropped,
+  never relayed; edits are never held to it. The room's `admitted` frame says it, as `hz`, optional
+  in the schema, so a canvas throttles to it.
+- The log gains `core.room_frame_failed`, `core.room_send_failed`, `core.room_tell_failed`,
+  `core.room_admit_unreadable`, `core.room_unmoved` and `core.rooms_unreached`.
+- For a host: `removePerson` now fails, to be run again, when an owner's store can't close the
+  person's room sockets, once every other owner's has been tried and the removal's own side is done;
+  and a change to a group reaches the stores of the owners whose threads are shared with it, which
+  close the room sockets of those whose access it changed and void their unspent passes.
+- The client gains `room(thread, { revs })`, on the Effect client and the promise client alike,
+  answering a `RoomConnection`: who is in the room, each frame by its type, and where the
+  connection stands (`RoomState`). It says `hello` with what `revs()` (`RoomOptions`) says each time
+  it is admitted, reconnects with a fresh pass after any close but the room's 1000, and ends when a
+  pass is refused with 403, 404 or 409. It re-exports the room's frame types. An `edited` can come
+  twice around a connect, so a page applies one only when its `at.rev` is one past its own.
+
 ### The ask-events port
 
 - Every change to an ask goes out through one port its host gives the people's stores: a deployment
