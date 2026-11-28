@@ -1651,8 +1651,9 @@ enum ProblemCode {
 	/**
 	 * The holder's picture changed after the host read it: a keep naming the picture the host read
 	 * as the holder's found another newer, as one a person took while a copy of theirs was on its
-	 * way. Answered with 409, deleting nothing, naming the newest picture the holder has, and the
-	 * picture not kept stays beside the others until a later keep deletes it.
+	 * way. Answered with 409, deleting nothing, naming the newest picture stored since the one held,
+	 * apart from the one kept and those the host vouched for as its own, and the picture not kept
+	 * stays beside the others until a later keep deletes it.
 	 */
 	pictureChanged: "picture.changed",
 

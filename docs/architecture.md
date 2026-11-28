@@ -448,8 +448,9 @@ taken for the workspace:
 
 - `setPicture(space, holder, id, body, length)` reads the body, checks it and stores the result
   beside the holder's other pictures.
-- `keepPicture(space, holder, id, held?)` deletes the holder's pictures stored before that one,
-  and with `held` only if that is still the newest they have apart from it.
+- `keepPicture(space, holder, id, held?, own?)` deletes the holder's pictures stored before that
+  one, and with `held` only if that is still the newest they have apart from it and the host's own
+  strays it names in `own`.
 - `readPicture(space, holder, id)` streams it back, from under that holder's files alone, so an
   id typed into another holder's address is a 404.
 - `removePicture(space, holder)` deletes the holder's pictures.
@@ -467,10 +468,15 @@ just took; the copy stays beside it until a later keep. One stored the same mill
 counts as newer. The keep decides by one listing and deletes only the keys that listing showed, the
 picture held last: R2 has no conditional delete, so a picture whose put commits after that listing
 is never deleted for it, whatever time R2 stamps it with, and a run that fails partway leaves `held`
-for the next to decide by. A picture stored since and never kept refuses every keep naming that
-`held`, so a host converges by keeping again with `newest` as `held` when it knows it for a stray of
-its own, never for a picture the person took. A person's own upload passes no `held`: it is the
-newest by definition.
+for the next to decide by. A picture stored since and never kept, as a refused copy or another
+copy on its way, refuses every keep naming that `held`, so the host vouches for its own: it keeps
+again with the same `held`, adding `newest` to `own` when it is a stray of its own, and stops when it
+isn't, as that is a picture the person took. `held` stays the anchor, so what was stored since it
+counts whatever is vouched for, and the loop ends, as the strays are finite. Holding `newest` in
+place of `held` would count a picture she took between the two as older, and delete it. Of two
+copies that race, one that compares before the other is stored keeps and the other is refused
+naming it, or both are refused naming each other, and neither is deleted. A person's own upload
+passes no `held`: it is the newest by definition.
 `keepPicture` is in `REPEATABLE_CALLS`: a run that failed partway is finished by the next, and a
 compare-and-keep run again finds `held` gone with the rest and keeps again. The check
 is the core's own: at most 10 MB, as many bytes as `length` says, a JPEG, PNG, WebP, GIF, HEIC or

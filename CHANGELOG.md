@@ -1684,12 +1684,15 @@ The three packages share one version.
   began a copy, or `null` for none: the keep then happens only if that is still the newest picture
   they have apart from the one kept, and is otherwise refused as 409 `picture.changed`, which
   `ProblemCode` gains, deleting nothing (`PictureChanged`): its `newest` is the id of the newest
-  picture they have apart from the one kept, which a host can keep again holding once it knows it
-  for a stray of its own. So a copy of a person's picture into one of their workspaces never
-  deletes a picture they took there while it was on its way. One stored the same millisecond as
-  `held` counts as newer. The keep decides by one listing and deletes only what it showed, the
-  picture held last. It answers `undefined` when it keeps, as it did. Without `held` it is as it
-  was. A `held` neither `null` nor shaped like an id is the host's bug, thrown as a `TypeError`.
+  picture stored since `held`, apart from the one kept and those in `own`, an optional array of the
+  host's own strays, copies it stored and never kept, which don't count as changed. A host converges
+  by keeping again with the same `held`, adding `newest` to `own` when it is a stray of its own, and
+  stopping when it isn't. So a copy of a person's picture into one of their workspaces never deletes
+  a picture they took there while it was on its way. One stored the same millisecond as `held`
+  counts as newer. The keep decides by one listing and deletes only what it showed, the picture held
+  last. It answers `undefined` when it keeps, as it did. Without `held` it is as it was. A `held`
+  neither `null` nor shaped like an id, an `own` that isn't an array of ids, and an `own` beside no
+  `held` are the host's bug, thrown as a `TypeError`.
 - `removePerson` erases the files kept under a person's ref whether or not the workspace's registry
   holds them, so a picture kept for someone who never opened Loopback goes with them. Still no store
   is made for them. `erase` takes the workspace's own picture and those of the people its registry

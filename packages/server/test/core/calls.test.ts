@@ -610,6 +610,19 @@ const CASES: Cases = {
 			},
 		},
 		{
+			of: "of a copy, vouching for a stray of the host's own stored since the one it read as held",
+			given: async (space) => {
+				const ada: PictureHolder = { kind: "person", person: "ada" };
+				const held = await pictured(space, ada);
+				await pastPicture(space, ada, held);
+				const stray = await pictured(space, ada, "DDDDDDDDDDDDDDDDDDDDDD");
+				await pastPicture(space, ada, stray);
+				const id = await pictured(space, ada, "BBBBBBBBBBBBBBBBBBBBBB");
+
+				return () => core().keepPicture(space, ada, id, held, [stray]);
+			},
+		},
+		{
 			of: "of a copy, refused as the person took a picture since the one the host read as held",
 			given: async (space) => {
 				const ada: PictureHolder = { kind: "person", person: "ada" };

@@ -69,12 +69,15 @@ export class Files extends Context.Service<
 		readonly deleteBefore: (prefix: string, kept: string) => Effect.Effect<void>;
 		/**
 		 * Deletes the files under `prefix` uploaded before the one at `kept`, as `deleteBefore` does,
-		 * if `held` is still the newest there but `kept`. Otherwise it deletes nothing and answers the
-		 * key of the newest file there but `kept` and `held`, as one uploaded since `held` was:
+		 * if `held` is still the newest there but `kept` and those the caller vouches for as its own
+		 * (`own`). Otherwise it deletes nothing and answers the key of the newest file there but those,
+		 * one uploaded since `held` was:
 		 * - with `held` there, any file uploaded after it, or the same millisecond, as R2 can't say
 		 *   which came first;
 		 * - with `held` null, not there, or `kept` itself, any file there at all.
-		 * So no file uploaded after `held` is deleted for `kept`, whether before `kept` or after.
+		 * So no file uploaded after `held` is deleted for `kept`, whether before `kept` or after, but
+		 * one vouched for, which is deleted as any other is, if uploaded before `kept`. `held` is the
+		 * anchor whatever is vouched for, so what was uploaded since it never stops counting.
 		 *
 		 * One listing decides, and the delete takes only the keys that listing judged, never listing
 		 * again: R2 has no conditional delete, so no listing and delete are one step, and a put whose
@@ -87,6 +90,7 @@ export class Files extends Context.Service<
 			prefix: string,
 			kept: string,
 			held: string | null,
+			own: ReadonlyArray<string>,
 		) => Effect.Effect<Option.Option<string>>;
 		/**
 		 * Deletes every file a store holds, named by its ref. Running it again finishes what a failed
@@ -164,16 +168,20 @@ export class Files extends Context.Service<
 					}),
 				),
 				deleteBeforeIfHeld: Effect.fn("Files.deleteBeforeIfHeld")(
-					(prefix: string, kept: string, held: string | null) =>
+					(prefix: string, kept: string, held: string | null, own: ReadonlyArray<string>) =>
 						tried(async () => {
 							const listed = await listedUnder(bucket, prefix);
 							const holding = held === kept ? undefined : listed.find(({ key }) => key === held);
 							const since = holding?.uploaded.getTime() ?? Number.NEGATIVE_INFINITY;
+							const vouched = new Set(own);
 
 							const newest = newestOf(
 								listed.filter(
 									({ key, uploaded }) =>
-										key !== kept && key !== held && uploaded.getTime() >= since,
+										key !== kept &&
+										key !== held &&
+										!vouched.has(key) &&
+										uploaded.getTime() >= since,
 								),
 							);
 

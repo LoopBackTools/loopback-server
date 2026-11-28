@@ -191,8 +191,9 @@ export interface Answer<Status extends number, Body> {
 export type Refusal<Status extends number> = Answer<Status, Problem>;
 
 /**
- * A keep refused as 409 `picture.changed` (`CoreRpc.keepPicture`), naming `newest`, the id of the
- * newest picture the holder has apart from the one kept: one stored since the picture the host held.
+ * A keep refused as 409 `picture.changed` (`CoreRpc.keepPicture`), naming `newest`: the id of the
+ * newest picture stored since the one the host held, apart from the one kept and those it vouched
+ * for as its own.
  */
 export type PictureChanged = Answer<409, Problem & { readonly newest: string }>;
 
@@ -966,19 +967,27 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 * `held` makes it a compare-and-keep, for a host that copies a picture into a workspace from
 	 * another: it passes the id of the picture it read as the holder's when it began, or `null` for
 	 * none. The keep then happens only if that is still the newest picture the holder has apart from
-	 * `id`. Otherwise one was stored since, as a picture the person took while the copy was on its
-	 * way, and it is refused as 409 `picture.changed` (`PictureChanged`), deleting nothing, naming in
-	 * `newest` the id of the newest they have apart from `id`: the copy stays beside the others, as a
-	 * picture whose id the host failed to record does, until a later keep deletes it. A picture stored
-	 * the same millisecond as `held` counts as one stored since, and so does any picture when `held`
-	 * is `null`, `id` itself or gone.
+	 * `id` and `own`, the host's own strays it vouches for. Otherwise one was stored since, as a
+	 * picture the person took while the copy was on its way, and it is refused as 409
+	 * `picture.changed` (`PictureChanged`), deleting nothing, naming in `newest` the newest of those:
+	 * the copy stays beside the others, as a picture whose id the host failed to record does, until a
+	 * later keep deletes it. A picture stored the same millisecond as `held` counts as one stored
+	 * since, and so does any picture when `held` is `null`, `id` itself or gone.
 	 *
-	 * A picture stored since and never kept, as a refused copy, a stray whose id the host failed to
-	 * record, or another copy on its way, refuses every later keep naming that `held`, so a fresh copy
-	 * is refused as this one was. `newest` is how a host converges instead: keeping again with it as
-	 * `held` once it knows it for a stray of its own, never for a picture the person took, which that
-	 * keep would delete. Two copies that race into one workspace are each refused naming the other,
-	 * and neither is deleted.
+	 * `own` names the host's own strays: copies it stored and never kept, and pictures whose ids it
+	 * failed to record. Each refuses every keep naming that `held` until the host vouches for it, so
+	 * a fresh copy would be refused as this one was. A host converges instead by keeping again with
+	 * the same `held`, adding `newest` to `own` when it is a stray of its own, and stopping when it
+	 * isn't, as that is a picture the person took. `held` stays the anchor throughout: what was stored
+	 * since it counts whatever is vouched for, so no keep deletes a picture the person took after it,
+	 * and as the strays are finite the loop ends, two of them stored the same millisecond included.
+	 * Never hold `newest` in place of what the host read: a picture the person took between the two
+	 * would then count as older, and the keep would delete it. A stray vouched for is deleted as any
+	 * other picture is, when it was stored before `id`.
+	 *
+	 * Of two copies that race into one workspace, naming the same `held`, one that compares before
+	 * the other's is stored keeps, and the other is refused naming it; both stored before either
+	 * compares are each refused naming the other. The race deletes neither copy.
 	 *
 	 * The keep decides by one listing of the holder's pictures and deletes only what that listing
 	 * showed, the picture held last, so a picture that lands after it is never deleted for it. A
@@ -986,13 +995,15 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 * kept copy's `held` is gone with the rest stored before it, a second run finds nothing else and
 	 * keeps again, so it is safe to call again too. Without `held` the keep always happens, as for a
 	 * person's own upload, the newest by definition. A `held` that is neither `null` nor shaped like an
-	 * id is the host's bug, thrown as a `TypeError`.
+	 * id, an `own` that isn't an array of ids, and an `own` beside no `held` are the host's bug,
+	 * thrown as a `TypeError`.
 	 */
 	keepPicture(
 		space: string,
 		holder: PictureHolder,
 		id: string,
 		held?: string | null,
+		own?: ReadonlyArray<string>,
 	): Promise<PictureChanged | undefined>;
 	/**
 	 * A holder's picture, by its id, streamed as WebP: what a host serves at the picture's address,

@@ -560,10 +560,16 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		);
 	}
 
-	keepPicture(space: string, holder: PictureHolder, id: string, held?: string | null) {
-		checkKeep(holder, id, held);
+	keepPicture(
+		space: string,
+		holder: PictureHolder,
+		id: string,
+		held?: string | null,
+		own?: ReadonlyArray<string>,
+	) {
+		checkKeep(holder, id, held, own);
 
-		return this.#run("keepPicture", space, keepPicture(space, holder, id, held));
+		return this.#run("keepPicture", space, keepPicture(space, holder, id, held, own));
 	}
 
 	readPicture(space: string, holder: PictureHolder, id: string) {

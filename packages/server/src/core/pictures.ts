@@ -91,12 +91,44 @@ const heldBug = (held: string | null | undefined) => {
 };
 
 /**
- * Throws, as the host's bug, a `TypeError`, a keep no host should send: one for a holder that isn't
- * one (`holderBug`), of an id not shaped like one, or naming as held what is neither none nor an id
- * (`heldBug`), before anything of anyone's is removed for it.
+ * What is wrong with the pictures a host vouches for as its own strays, when it names them other than
+ * as ids in an array, or beside no picture it holds, which leaves nothing for them to stand beside:
+ * the host's bug. It is read, not trusted, as RPC hands over whatever the host sent.
  */
-export const checkKeep = (holder: PictureHolder, id: string, held?: string | null): void => {
-	const bug = holderBug(holder) ?? idBug(id) ?? heldBug(held);
+const ownBug = (held: string | null | undefined, own: ReadonlyArray<string> | undefined) => {
+	const sent: unknown = own;
+
+	if (sent === undefined) {
+		return undefined;
+	}
+
+	if (
+		!Array.isArray(sent) ||
+		!sent.every((each) => Predicate.isString(each) && isPictureId(each))
+	) {
+		return new TypeError(
+			"The pictures a keep names as its own are ids of 22 base64url characters, in an array.",
+		);
+	}
+
+	return held === undefined
+		? new TypeError("A keep names pictures as its own only beside the one it holds.")
+		: undefined;
+};
+
+/**
+ * Throws, as the host's bug, a `TypeError`, a keep no host should send: one for a holder that isn't
+ * one (`holderBug`), of an id not shaped like one, naming as held what is neither none nor an id
+ * (`heldBug`), or naming its own strays other than as ids, or beside nothing held (`ownBug`), before
+ * anything of anyone's is removed for it.
+ */
+export const checkKeep = (
+	holder: PictureHolder,
+	id: string,
+	held?: string | null,
+	own?: ReadonlyArray<string>,
+): void => {
+	const bug = holderBug(holder) ?? idBug(id) ?? heldBug(held) ?? ownBug(held, own);
 
 	if (bug !== undefined) {
 		throw bug;
@@ -172,14 +204,16 @@ const idOf = (ref: string, key: string) => key.slice(picturesOf(ref).length).rep
  * millisecond, and never with none; the next keep deletes whichever of them is left before it.
  *
  * With `held`, the picture the host read as the holder's, or `null` for none, it goes ahead only if
- * that is still the newest they have apart from `id` (`Files.deleteBeforeIfHeld`), and otherwise
- * deletes nothing and answers the id of the newest: a picture stored after the host read it is one
- * taken since, which no keep of another may delete. Without it, it always goes ahead.
+ * that is still the newest they have apart from `id` and `own`, the host's own strays it vouches for
+ * (`Files.deleteBeforeIfHeld`), and otherwise deletes nothing and answers the id of the newest of
+ * the rest: a picture stored after the host read it is one taken since, which no keep of another may
+ * delete. Without it, it always goes ahead.
  */
 export const keep = Effect.fn("Pictures.keep")(function* (
 	ref: string,
 	id: string,
 	held?: string | null,
+	own: ReadonlyArray<string> = [],
 ) {
 	const files = yield* Files;
 
@@ -193,6 +227,7 @@ export const keep = Effect.fn("Pictures.keep")(function* (
 		picturesOf(ref),
 		pictureKey(ref, id),
 		held === null ? null : pictureKey(ref, held),
+		own.map((stray) => pictureKey(ref, stray)),
 	);
 
 	return Option.map(newest, (key) => idOf(ref, key));
@@ -248,16 +283,17 @@ const changed = (newest: string): PictureChanged => {
  * Keeps one of a holder's pictures, by its id (`CoreRpc.keepPicture`): deletes every picture they
  * have that was stored before it, which a host does once it has recorded the id, so until then the
  * picture it named before is still there to serve. Naming the picture it read as `held`, the host
- * has it refused as 409 `picture.changed`, deleting nothing, once the holder has a newer one, which
- * the refusal names.
+ * has it refused as 409 `picture.changed`, deleting nothing, once the holder has a newer one but the
+ * strays it vouches for as its own (`own`), and the refusal names the newest of them.
  */
 export const keepPicture = Effect.fn("Pictures.keepPicture")(function* (
 	space: string,
 	holder: PictureHolder,
 	id: string,
 	held?: string | null,
+	own?: ReadonlyArray<string>,
 ) {
-	const newest = yield* keep(refOf(yield* Spaces, space, holder), id, held);
+	const newest = yield* keep(refOf(yield* Spaces, space, holder), id, held, own);
 
 	return Option.match(newest, { onNone: () => undefined, onSome: changed });
 });
