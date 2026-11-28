@@ -730,7 +730,8 @@ describe("the person's reply on a review", () => {
 			status: 422,
 			body: {
 				code: "reply.invalid",
-				message: "Say what to change: a comment, a note, or a reply on a note.",
+				message:
+					"Say what to change: a comment, a note, a reply on a note, or an edit to a diagram.",
 			},
 		});
 		expect(
@@ -861,10 +862,10 @@ describe("a question back with notes", () => {
 			core().Asks_reply(caller, { id: askId, owner: "owner", reply: given });
 
 		expect(await asked({ outcome: "follow_up" })).toEqual(
-			refused("Say what to ask: words, a note, or a reply on a note."),
+			refused("Say what to ask: words, a note, a reply on a note, or an edit to a diagram."),
 		);
 		expect(await asked({ outcome: "follow_up", question: "   ", notes: [], replies: [] })).toEqual(
-			refused("Say what to ask: words, a note, or a reply on a note."),
+			refused("Say what to ask: words, a note, a reply on a note, or an edit to a diagram."),
 		);
 		expect(await asked({ outcome: "follow_up", notes: [note] })).toEqual(
 			refused("Name the version the notes are on."),
@@ -956,7 +957,7 @@ describe("a question back with notes", () => {
 			refused("Notes are for questions, reviews and updates, and this thread is an action."),
 		);
 		expect(await toAction({ outcome: "follow_up" })).toEqual(
-			refused("Say what to ask: words, a note, or a reply on a note."),
+			refused("Say what to ask: words, a note, a reply on a note, or an edit to a diagram."),
 		);
 		expect(await toAction({ outcome: "follow_up", question: "Which key?" })).toMatchObject({
 			status: 200,

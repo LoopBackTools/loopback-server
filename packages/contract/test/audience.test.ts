@@ -186,6 +186,14 @@ describe("who may do what with an ask", () => {
 			).map((reply) => neededFor(reply)),
 		).toEqual(["askBack", "dismiss", "decide", "decide", "decide", "decide", "decide", "decide"]));
 
+	it("needs decide for a follow-up that carries diagrams, and askBack for one that doesn't", () => {
+		expect(
+			neededFor({ outcome: "follow_up", version: 1, diagrams: [{ block: 1, source: "x" }] }),
+		).toBe("decide");
+		expect(neededFor({ outcome: "follow_up", version: 1, diagrams: [] })).toBe("askBack");
+		expect(neededFor({ outcome: "follow_up", question: "Why?" })).toBe("askBack");
+	});
+
 	it("needs the right permission for each reply", () => {
 		const sharee = { see: true, askBack: true, decide: false, dismiss: false, share: false };
 		expect(allows(sharee, { outcome: "follow_up", question: "Why?" })).toBe(true);

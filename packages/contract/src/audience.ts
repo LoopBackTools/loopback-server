@@ -99,13 +99,14 @@ export const readerPrincipals = (me: Me): ReadonlyArray<string> => [
 ];
 
 /**
- * The permission a reply needs: asking back needs `askBack`, dismissing needs `dismiss`, and every
- * other outcome is a final answer and needs `decide`.
+ * The permission a reply needs: asking back needs `askBack`, unless it carries edited diagrams, which
+ * is a say in the work and needs `decide`; dismissing needs `dismiss`, and every other outcome is a
+ * final answer and needs `decide`.
  */
 export const neededFor = (reply: Reply): "askBack" | "decide" | "dismiss" => {
 	switch (reply.outcome) {
 		case "follow_up":
-			return "askBack";
+			return (reply.diagrams?.length ?? 0) > 0 ? "decide" : "askBack";
 		case "dismissed":
 			return "dismiss";
 		default:

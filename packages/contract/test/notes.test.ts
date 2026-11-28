@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { foldNotes, movesProblem, verdictProblem } from "../src/index.ts";
-import type { Entry, NewNote, NoteMove, NoteReply, Reply } from "../src/index.ts";
+import type { Block, Entry, NewNote, NoteMove, NoteReply, Reply } from "../src/index.ts";
 
 /**
  * Where every note of an ask stands, folded from its thread, never stored: the server checks
@@ -289,14 +289,14 @@ describe("verdictProblem", () => {
 		const shown = { kind: "review", prompt: { title: "Pricing", content: [block] } } as const;
 
 		expect(verdictProblem(shown, [], asked)).toBe(
-			"Say what to ask: words, a note, or a reply on a note.",
+			"Say what to ask: words, a note, a reply on a note, or an edit to a diagram.",
 		);
 		expect(
 			verdictProblem(shown, [], {
 				...asked,
 				question: " ",
 			}),
-		).toBe("Say what to ask: words, a note, or a reply on a note.");
+		).toBe("Say what to ask: words, a note, a reply on a note, or an edit to a diagram.");
 		expect(
 			verdictProblem(shown, [], {
 				...asked,
@@ -584,6 +584,101 @@ describe("movesProblem", () => {
 				],
 				true,
 			),
+		).toBeNull();
+	});
+});
+
+describe("verdictProblem, a verdict's edited diagrams", () => {
+	const board = "flowchart LR\n  a --> b\n";
+	const edited = "flowchart LR\n  a --> b\n  b --> c\n";
+	const placed = "---\npositions:\n  a: [0, 0]\n---\nflowchart LR\n  a --> b\n";
+
+	const blocks: ReadonlyArray<Block> = [
+		{ type: "diagram", syntax: "mermaid", source: board },
+		{ type: "code", code: "const a = 1;" },
+		{ type: "diagram", syntax: "dot", source: "digraph { a -> b }" },
+	];
+
+	const review = { kind: "review", prompt: { title: "Retries", content: blocks } } as const;
+	const asked = { outcome: "changes_requested", version: 1 } as const;
+
+	const sent = (...diagrams: ReadonlyArray<{ block: number; source: string }>) => ({
+		...asked,
+		diagrams: [...diagrams],
+	});
+
+	it("refuses a block the version doesn't have, one that isn't a diagram, and a dot diagram", () => {
+		expect(verdictProblem(review, [], sent({ block: 4, source: edited }))).toBe(
+			"This review has no block 4.",
+		);
+		expect(verdictProblem(review, [], sent({ block: 2, source: edited }))).toBe(
+			"Block 2 is code, not a diagram.",
+		);
+		expect(verdictProblem(review, [], sent({ block: 3, source: "digraph { a -> c }" }))).toBe(
+			"Block 3 is a dot diagram, which can't be edited.",
+		);
+	});
+
+	it("refuses a diagram sent twice, and one as the agent sent it", () => {
+		expect(
+			verdictProblem(review, [], sent({ block: 1, source: edited }, { block: 1, source: placed })),
+		).toBe("Diagram 1 is in the reply twice.");
+		expect(verdictProblem(review, [], sent({ block: 1, source: board }))).toBe(
+			"Diagram 1 is as the agent sent it: leave it out.",
+		);
+	});
+
+	it("refuses diagrams on an update's or a question's follow-up", () => {
+		const follow = { outcome: "follow_up", version: 1, question: "Why?" } as const;
+		const diagrams = [{ block: 1, source: edited }];
+		const update = { kind: "update", prompt: { title: "Done", content: blocks } } as const;
+		const question = { kind: "question", prompt: { context: "Which?" } } as const;
+
+		expect(verdictProblem(update, [], { ...follow, diagrams })).toBe(
+			"Diagrams are edited on a review.",
+		);
+		expect(verdictProblem(question, [], { ...follow, diagrams })).toBe(
+			"Diagrams are edited on a review.",
+		);
+		expect(verdictProblem(review, [], { ...follow, diagrams })).toBeNull();
+	});
+
+	it("takes an edit as saying something, and positions alone as saying nothing", () => {
+		const follow = { outcome: "follow_up", version: 1 } as const;
+
+		expect(verdictProblem(review, [], sent({ block: 1, source: edited }))).toBeNull();
+		expect(
+			verdictProblem(review, [], { ...follow, diagrams: [{ block: 1, source: edited }] }),
+		).toBeNull();
+
+		expect(verdictProblem(review, [], sent({ block: 1, source: placed }))).toBe(
+			"Say what to change: a comment, a note, a reply on a note, or an edit to a diagram.",
+		);
+		expect(
+			verdictProblem(review, [], { ...follow, diagrams: [{ block: 1, source: placed }] }),
+		).toBe("Say what to ask: words, a note, a reply on a note, or an edit to a diagram.");
+		expect(
+			verdictProblem(review, [], {
+				outcome: "approved",
+				version: 1,
+				diagrams: [{ block: 1, source: placed }],
+			}),
+		).toBeNull();
+	});
+
+	it("checks a note's anchor against the block's edited source", () => {
+		const onC: NewNote = { on: { block: 1, region: "c" }, text: "name it" };
+		const onLine: NewNote = { on: { block: 1, lines: { start: 3, end: 3 } }, text: "why" };
+
+		expect(verdictProblem(review, [], { ...asked, notes: [onC] })).toBe('Block 1 has no node "c".');
+		expect(
+			verdictProblem(review, [], { ...sent({ block: 1, source: edited }), notes: [onC] }),
+		).toBeNull();
+		expect(verdictProblem(review, [], { ...asked, notes: [onLine] })).toBe(
+			"Block 1 has lines 1 to 2.",
+		);
+		expect(
+			verdictProblem(review, [], { ...sent({ block: 1, source: edited }), notes: [onLine] }),
 		).toBeNull();
 	});
 });

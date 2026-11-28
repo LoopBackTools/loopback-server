@@ -1181,7 +1181,7 @@ const diagramLines = (
 };
 
 /** A block's kind as a sentence names it: "markdown", "code", "a diff", "an image". */
-const kindOf = (type: string): string =>
+export const kindOf = (type: string): string =>
 	type === "markdown" || type === "code"
 		? type
 		: /^[aeiou]/.test(type)
