@@ -21,6 +21,7 @@ import type {
 	Audience,
 	Block,
 	Entry,
+	FollowUp,
 	Me,
 	PermissionRequest,
 	Permissions,
@@ -713,11 +714,8 @@ export const NO_AGENT_HEARS = "No agent hears replies on this update.";
 const onNotes = (reply: Pick<Answered, "notes" | "replies">): boolean =>
 	(reply.notes ?? []).length > 0 || (reply.replies ?? []).length > 0;
 
-/**
- * Whether a reply carries diagrams a person edited: only a review's verdict or question back does.
- */
-const onDiagrams = (reply: Reply): boolean =>
-	"diagrams" in reply && (reply.diagrams ?? []).length > 0;
+/** Whether a question back carries diagrams a person edited, as one on a review may. */
+const onDiagrams = (reply: FollowUp): boolean => (reply.diagrams ?? []).length > 0;
 
 /**
  * Refuses words no agent would hear: a question back, or a read that says something, in a comment,

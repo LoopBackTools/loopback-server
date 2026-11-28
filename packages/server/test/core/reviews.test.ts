@@ -1347,7 +1347,7 @@ describe("a person's edited diagrams on their reply", () => {
 		]);
 	});
 
-	it("refuses an action's reply with diagrams as the review's words say", async () => {
+	it("refuses an action's reply with diagrams as the review's words say, and one with notes too for its notes", async () => {
 		const caller = callerIn(crypto.randomUUID());
 
 		const action = await started(
@@ -1360,18 +1360,23 @@ describe("a person's edited diagrams on their reply", () => {
 			),
 		);
 
+		const asked = (given: Reply) =>
+			core().Asks_reply(caller, { id: action.askId, owner: "owner", reply: given });
+
+		const withDiagram: Reply = {
+			outcome: "follow_up",
+			question: "Which keys?",
+			version: 1,
+			diagrams: [{ block: 1, source: EDITED }],
+		};
+
+		expect(await asked(withDiagram)).toEqual(refused("Diagrams are edited on a review."));
+		// Notes are refused before diagrams: an action takes neither, and its notes are said first.
 		expect(
-			await core().Asks_reply(caller, {
-				id: action.askId,
-				owner: "owner",
-				reply: {
-					outcome: "follow_up",
-					question: "Which keys?",
-					version: 1,
-					diagrams: [{ block: 1, source: EDITED }],
-				},
-			}),
-		).toEqual(refused("Diagrams are edited on a review."));
+			await asked({ ...withDiagram, notes: [{ on: { block: "title" }, text: "Which ones?" }] }),
+		).toEqual(
+			refused("Notes are for questions, reviews and updates, and this thread is an action."),
+		);
 		expect((await read(caller, action.askId)).thread).toHaveLength(0);
 	});
 
