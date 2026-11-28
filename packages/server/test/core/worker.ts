@@ -73,14 +73,14 @@ export const holdLeavingRooms = (space: string): (() => void) => {
 };
 
 /** A call on a room here that a test can have fail, or the deletion of a room by its store. */
-type RoomCall = "drop" | "dropAllBut" | "finish" | "remove";
+type RoomCall = "drop" | "dropAllBut" | "finish" | "remove" | "reset";
 
 /** The room calls that fail the next time they are made, once each. */
 const roomCallsFailing = new Set<RoomCall>();
 
 /**
- * Has the next of each call named fail once: a room's `drop`, `dropAllBut` or `finish`, or a store's
- * deletion of a room (`remove`), as a call to a room can.
+ * Has the next of each call named fail once: a room's `drop`, `dropAllBut`, `finish` or `reset`, or
+ * a store's deletion of a room (`remove`), as a call to a room can.
  */
 export const failNextRoomCall = (...calls: ReadonlyArray<RoomCall>): void => {
 	for (const call of calls) {
@@ -447,10 +447,16 @@ export const failNextRoomOpen = (): void => {
 /** Each call a room here was made to list an agent among its peers, or no longer, in order. */
 export const roomAgents: Array<{ readonly id: string; readonly waiting: boolean }> = [];
 
+/** Each round a room here was started afresh on (`reset`), in order: its version and its blocks. */
+export const roomResets: Array<{
+	readonly version: number;
+	readonly blocks: ReadonlyArray<number>;
+}> = [];
+
 /**
- * A live presence room, as the core exports it, noting the headers of each upgrade it is handed and
- * each agent it is told of, and seeded only once a test lets go of a hold it put on it, or failing
- * once where a test has it fail.
+ * A live presence room, as the core exports it, noting the headers of each upgrade it is handed,
+ * each agent it is told of and each round it is started afresh on, and seeded only once a test lets
+ * go of a hold it put on it, or failing once where a test has it fail.
  */
 export class Room extends CoreRoom {
 	override async fetch(request: Request): Promise<Response> {
@@ -481,6 +487,12 @@ export class Room extends CoreRoom {
 	override agent(peer: Parameters<CoreRoom["agent"]>[0], waiting: boolean): void {
 		roomAgents.push({ id: peer.id, waiting });
 		super.agent(peer, waiting);
+	}
+
+	override reset(version: number, docs: Parameters<CoreRoom["reset"]>[1]): void {
+		failingRoomCall("reset");
+		roomResets.push({ version, blocks: docs.map((doc) => doc.block) });
+		super.reset(version, docs);
 	}
 
 	override drop(personId: string): void {

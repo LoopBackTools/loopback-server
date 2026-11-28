@@ -1,5 +1,12 @@
 import { UNSHARED } from "@loopbacktools/contract";
-import type { Audience, Block, ReviewInput } from "@loopbacktools/contract";
+import type {
+	Audience,
+	Block,
+	PermissionInput,
+	PlanReviewInput,
+	ReviewInput,
+	TerminalAnsweredInput,
+} from "@loopbacktools/contract";
 import type { Peer, ServerFrame } from "@loopbacktools/contract/room";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -24,6 +31,7 @@ import {
 	refuseLeavingRooms,
 	roomAgents,
 	roomCountsIn,
+	roomResets,
 	roomUpgrades,
 } from "./worker.ts";
 import type { Room } from "./worker.ts";
@@ -202,6 +210,26 @@ const asksIn = (stub: ReturnType<typeof personStub>) =>
 	);
 
 const DAY = 24 * 60 * 60_000;
+
+/** A plan Claude Code's plan mode would leave with, from its hook, in ada's session. */
+const planned = (plan: string): PlanReviewInput => ({
+	plan,
+	planFile: "/rooms/plan.md",
+	session: "session-1",
+	cwd: "/rooms",
+});
+
+/** A permission prompt, as the plugin's hook passes it on from ada's main agent. */
+const PROMPT: PermissionInput = {
+	tool: "Bash",
+	input: JSON.stringify({ command: "pnpm test", description: "Run the tests" }),
+	session: "session-1",
+	agent: "",
+	cwd: "/rooms",
+};
+
+/** The end of that agent's turn, as its Stop hook sends it. */
+const TURN_ENDED: TerminalAnsweredInput = { event: "turn", session: PROMPT.session };
 
 /**
  * How soon a group change's leave closes the room socket of someone it took out, when every owner's
@@ -551,6 +579,47 @@ describe("a thread's room as access changes", () => {
 		owner.socket.close();
 	});
 
+	it("closes the room socket of a sharee their removal from the workspace takes out of the thread's audience", async () => {
+		const { space, ada } = fresh();
+		const askId = await review(ada);
+		await shareWithBo(space, ada, askId, false);
+		const bo = await enter(await boTicket(space, askId));
+
+		await run(ada.removeSharee("bo", [askId]));
+
+		expect(await closedWithin(bo.closed)).toBe(4001);
+	});
+
+	it("closes the room socket of a sharee the owner's relay lets go, as the workspace's store points them at nothing once their removal began", async () => {
+		const { space, ada } = fresh();
+		const askId = await review(ada);
+		await shareWithBo(space, ada, askId, false);
+		const bo = await enter(await boTicket(space, askId));
+		// The removal's own close of his room sockets never reaches ada's store.
+		refuseLeavingRooms(space);
+
+		try {
+			expect(
+				Exit.isFailure(
+					await Effect.runPromiseExit(spaceClientFor(space, AS_ADA).beginRemoval("bo")),
+				),
+			).toBe(true);
+		} finally {
+			answerLeavingRooms(space);
+		}
+
+		expect(await closedWithin(bo.closed, 500)).toBe("open");
+		await run(
+			ada.update({
+				askId,
+				content: [{ type: "markdown", text: "Read this first." }, diagram(SOURCE_B)],
+			}),
+		);
+		await drain(personStub(space, "ada"), "relay");
+
+		expect(await closedWithin(bo.closed)).toBe(4001);
+	});
+
 	it("closes the room socket of a sharee the owner unshares once her store's alarm has run, when the room's drop failed", async () => {
 		const { space, ada, stub } = fresh();
 		const askId = await review(ada);
@@ -770,6 +839,18 @@ describe("a thread's room as access changes", () => {
 		expect(await bo.closed).toBe(4001);
 	});
 
+	it("closes the room socket of someone a thread is shared with by the workspace as their removal begins", async () => {
+		const { space, ada } = fresh();
+		const askId = await review(ada);
+		await run(ada.setAudience(askId, { workspace: true, groups: [], canDecide: false }, ADA, true));
+		await drain(personStub(space, "ada"), "relay");
+		const bo = await enter(await boTicket(space, askId));
+
+		await run(spaceClientFor(space, AS_ADA).beginRemoval("bo"));
+
+		expect(await closedWithin(bo.closed)).toBe(4001);
+	});
+
 	it("takes a removal's own side whole though an owner's store doesn't answer, and closes their room socket as it runs again", async () => {
 		const { space, ada } = fresh();
 		const askId = await review(ada);
@@ -938,7 +1019,7 @@ describe("a thread's room as the thread moves", () => {
 		socket.socket.close();
 	});
 
-	it("lists the agent waiting on the thread once a room whose first seeding failed is next joined", async () => {
+	it("seeds the thread's diagrams, and lists the agent waiting on it, once a room whose first seeding failed is next joined", async () => {
 		const { ada, stub } = fresh();
 		const askId = await review(ada);
 
@@ -950,9 +1031,14 @@ describe("a thread's room as the thread moves", () => {
 		failNextRoomOpen();
 
 		expect((await upgradeWith(await run(ada.roomTicket(askId, "Ada", HZ)))).status).not.toBe(101);
+		expect(await heldIn(stub, askId)).toEqual([]);
 
 		const socket = await adaEnters(ada, askId);
 
+		expect(await heldIn(stub, askId)).toEqual([
+			{ version: 1, block: 2, rev: 0, source: SOURCE_A },
+			{ version: 1, block: 3, rev: 0, source: SOURCE_B },
+		]);
 		expect(
 			peersOf(socket.admitted)
 				.map((peer) => peer.kind)
@@ -960,6 +1046,28 @@ describe("a thread's room as the thread moves", () => {
 		).toEqual(["agent", "person"]);
 		socket.socket.close();
 		waited.webSocket?.close();
+	});
+
+	it("starts afresh, as someone is next admitted, a room left on the version before, as the call starting the new version's round failed", async () => {
+		const { ada, stub } = fresh();
+		const askId = await review(ada);
+		const first = await adaEnters(ada, askId);
+		const next = `${SOURCE_A}\n  b --> c`;
+		failNextRoomCall("reset");
+
+		await run(
+			ada.update({
+				askId,
+				content: [{ type: "markdown", text: "Read this first." }, diagram(next)],
+			}),
+		);
+
+		expect((await heldIn(stub, askId)).map((doc) => doc.version)).toEqual([1, 1]);
+		const second = await adaEnters(ada, askId);
+
+		expect(await heldIn(stub, askId)).toEqual([{ version: 2, block: 2, rev: 0, source: next }]);
+		first.socket.close();
+		second.socket.close();
 	});
 
 	it("starts the room afresh on the agent's next version, from its diagrams", async () => {
@@ -983,6 +1091,18 @@ describe("a thread's room as the thread moves", () => {
 			at: { version: 2, block: 2, rev: 0 },
 			source: next,
 		});
+		socket.socket.close();
+	});
+
+	it("starts the room afresh on a plan's next round from the hook, from its diagrams", async () => {
+		const { ada } = fresh();
+		const askId = (await run(ada.plan({ actor: ADA, input: planned("# Plan\n\n1. Do it.") }))).id;
+		const socket = await adaEnters(ada, askId);
+		const before = roomResets.length;
+
+		await run(ada.plan({ actor: ADA, input: planned("# Plan\n\n1. Do it, tested.") }));
+
+		expect(roomResets.slice(before)).toEqual([{ version: 2, blocks: [] }]);
 		socket.socket.close();
 	});
 
@@ -1066,11 +1186,14 @@ describe("a thread's room as the thread moves", () => {
 		await run(ada.close(askId, "Not needed now."));
 		hold.release();
 		const response = await entering;
+		const socket = response.status === 101 ? response.webSocket : null;
+		socket?.accept();
 
-		// The room deleted under the admission, as the close finished it, fails the call the admission
-		// waited on, and the pass admits no one.
-		expect(response.status).toBe(401);
-
+		// The room is deleted under the admission, as the close finished it: whether the pass admits
+		// no one, as here, or the socket is handed over first, none stays open in the finished room.
+		expect(["refused", 1000]).toContain(
+			socket === null ? "refused" : await closedWithin(closing(socket)),
+		);
 		expect(await liveIn(stub, askId)).toBe(0);
 		expect(await heldIn(stub, askId)).toEqual([]);
 	});
@@ -1135,6 +1258,43 @@ describe("a thread's room as the thread moves", () => {
 		await run(ada.reply(askId, { outcome: "approved", version: 1 }, ADA));
 
 		expect(await socket.closed).toBe(1000);
+		expect(await liveIn(stub, askId)).toBe(0);
+		expect(await heldIn(stub, askId)).toEqual([]);
+	});
+
+	it("finishes the room as the store's gone job closes a thread whose agent went", async () => {
+		const { space, ada, stub } = fresh();
+		const start = Date.now() + DAY;
+		holdWorkspace(space, start);
+
+		try {
+			const askId = await review(ada);
+			const socket = await adaEnters(ada, askId);
+			await run(
+				ada.reply(askId, { outcome: "changes_requested", version: 1, comment: "Tighten it." }, ADA),
+			);
+
+			holdWorkspace(space, start + 2 * 60 * 60_000);
+			await runDurableObjectAlarm(stub);
+
+			expect((await run(ada.get(askId))).status).toBe("closed");
+			expect(await closedWithin(socket.closed)).toBe(1000);
+			expect(await liveIn(stub, askId)).toBe(0);
+			expect(await heldIn(stub, askId)).toEqual([]);
+		} finally {
+			releaseWorkspace(space);
+		}
+	});
+
+	it("finishes the room as the end of the agent's turn in the terminal closes its permission prompt", async () => {
+		const { ada, stub } = fresh();
+		const askId = (await run(ada.permission({ actor: ADA, input: PROMPT }))).id;
+		const socket = await adaEnters(ada, askId);
+
+		await run(ada.terminal({ actor: ADA, input: TURN_ENDED }));
+
+		expect((await run(ada.get(askId))).status).toBe("closed");
+		expect(await closedWithin(socket.closed)).toBe(1000);
 		expect(await liveIn(stub, askId)).toBe(0);
 		expect(await heldIn(stub, askId)).toEqual([]);
 	});
