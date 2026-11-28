@@ -247,13 +247,15 @@ const codeLine = (line: string): string => Array.from(line.trim()).slice(0, 60).
  * it. `content` is what the version the note is on shows, and `thread` the ask's. `edited` is the
  * source the person left of each diagram they edited, by its block: a node only it names reads as
  * one they added, and a note's lines are counted in it, and quoted from it, as the person numbered
- * the source in front of them (`firstLine`).
+ * the source in front of them (`firstLine`). `lone` is the block of a diagram the message names "the
+ * diagram" (`namedLone`), in the place of "diagram N".
  */
 const placeOf = (
 	thread: ReadonlyArray<Entry>,
 	content: ReadonlyArray<Block>,
 	on: Anchor | TurnAnchor,
 	edited: ReadonlyMap<number, string> = new Map(),
+	lone?: number,
 ): string => {
 	if ("turn" in on) {
 		const said = `on your message ${quoted(oneLine(saidAt(thread, on.turn) ?? ""))}`;
@@ -273,7 +275,7 @@ const placeOf = (
 		return `on block ${on.block}`;
 	}
 
-	const numbered = `${block.type} ${on.block}`;
+	const numbered = on.block === lone ? `the ${block.type}` : `${block.type} ${on.block}`;
 
 	const file =
 		block.type === "image" || block.type === "video" || block.type === "diagram"
@@ -462,6 +464,30 @@ const sourcesOf = (edited: ReadonlyArray<Edited>): ReadonlyMap<number, string> =
 const laidOut = (who: string): string =>
 	`${who}: laid out only. Nothing it says changed. Keep its positions when you send it again.`;
 
+/** Whether a review's `version` shows exactly one diagram. */
+const isOnlyDiagram = (review: ReviewAsk, version: number | undefined): boolean =>
+	version !== undefined &&
+	blocksAt(review, version).filter((block) => block.type === "diagram").length === 1;
+
+/**
+ * Whether the message names its diagram "the diagram": the review's only diagram, edited, and laid
+ * out only (`diagramText` says nothing of it). Every line of the message then names it so.
+ */
+const namedLone = (
+	ask: Ask,
+	version: number | undefined,
+	edited: ReadonlyArray<Edited>,
+): boolean => {
+	const [one] = edited;
+
+	return (
+		ask.kind === "review" &&
+		isOnlyDiagram(ask, version) &&
+		one !== undefined &&
+		diagramText(one.edits) === ""
+	);
+};
+
 /**
  * What the agent is told of each edited diagram: `Diagram N:` and its changes (`diagramText`), or,
  * for one whose only change is positions written for it, that it was laid out only. Then each one's
@@ -475,9 +501,7 @@ const diagramsText = (
 	edited: ReadonlyArray<Edited>,
 	approved: boolean,
 ): Array<string> => {
-	const only =
-		version !== undefined &&
-		blocksAt(review, version).filter((block) => block.type === "diagram").length === 1;
+	const only = isOnlyDiagram(review, version);
 
 	const told = edited.map((one) => {
 		const changes = diagramText(one.edits);
@@ -507,12 +531,13 @@ const leftText = (name: string, source: string, approved: boolean): Array<string
  * What the agent may send of the diagrams edited, as the next round: "diagram 1 as they left it,
  * with your changes", and which positions it keeps.
  */
-const sendable = (edited: ReadonlyArray<Edited>) => {
+const sendable = (edited: ReadonlyArray<Edited>, lone: boolean) => {
 	const blocks = listed(edited.map((one) => String(one.block)));
 	const many = edited.length > 1;
+	const which = lone ? "the diagram" : `${many ? "diagrams" : "diagram"} ${blocks}`;
 
 	return {
-		what: `${many ? "diagrams" : "diagram"} ${blocks} as they left ${many ? "them" : "it"}, with your changes`,
+		what: `${which} as they left ${many ? "them" : "it"}, with your changes`,
 		kept: many ? "their positions kept" : "its positions kept",
 	};
 };
@@ -572,7 +597,7 @@ const askedBackOnNotes = (
 	const { owed } = foldNotes(ask.thread.slice(0, seq));
 	const worded = hasWords(reply.question);
 	const move = answerOnNotes(ask, worded, owed);
-	const sent = sendable(edited);
+	const sent = sendable(edited, namedLone(ask, noted.version, edited));
 
 	return [
 		`${whoDid(ask, by)} asked back on ${named(ask)}, ${versionOf(ask)} ${noted.version}.${listing}`,
@@ -606,6 +631,7 @@ const notedLines = (
 	const before = foldNotes(ask.thread.slice(0, seq - 1));
 	const content = blocksAt(ask, noted.version);
 	const sources = sourcesOf(edited);
+	const lone = namedLone(ask, noted.version, edited) ? edited[0]?.block : undefined;
 	const edits = editsIn(edited);
 	const { notes: made, replies } = noted;
 
@@ -614,7 +640,7 @@ const notedLines = (
 
 		return [
 			order,
-			`${noteId(order)} ${placeOf(ask.thread, content, note.on, sources)}: ${note.text}`,
+			`${noteId(order)} ${placeOf(ask.thread, content, note.on, sources, lone)}: ${note.text}`,
 		] as const;
 	});
 
@@ -660,11 +686,12 @@ const nextRound = (
 	owed: ReadonlyArray<string>,
 	comment: string | undefined,
 	edited: ReadonlyArray<Edited>,
+	lone: boolean,
 	always = false,
 ): string => {
 	const round = always || hasWords(comment) || owed.length === 0 || editsIn(edited) > 0;
 	const owes = owed.length === 0 ? "" : `done or a reply on ${listNotes(owed)}`;
-	const sent = sendable(edited);
+	const sent = sendable(edited, lone);
 	const diagrams = edited.length === 0 ? "" : `: ${sent.what}, ${sent.kept}`;
 
 	return round
@@ -715,7 +742,7 @@ const verdictOn = (
 
 	return [
 		...text,
-		`Next: update_ask (askId "${review.id}")${nextRound(owed, verdict.comment, edited)}.`,
+		`Next: update_ask (askId "${review.id}")${nextRound(owed, verdict.comment, edited, namedLone(review, verdict.version, edited))}.`,
 	].join("\n");
 };
 
@@ -1407,6 +1434,7 @@ const noteText = (
 	note: NoteNode,
 	made: ReadonlyMap<string, Reply>,
 	edits: EditsOf,
+	lone?: number,
 ): string => {
 	const [first, ...since] = note.turns;
 
@@ -1438,6 +1466,7 @@ const noteText = (
 		blocksAt(ask, note.version),
 		note.on,
 		sourcesOf(edits(made.get(note.id))),
+		lone,
 	);
 
 	return `${note.id} ${where}: ${[...said, ...move].join(" ")}`;
@@ -1456,7 +1485,8 @@ const notesText = (ask: Ask, edits: EditsOf): Array<Array<string>> => {
 
 	const { notes } = foldNotes(ask.thread);
 	const made = madeBy(ask.thread);
-	const lineOf = (note: NoteNode) => noteText(ask, note, made, edits);
+	const lone = loneOf(ask, edits);
+	const lineOf = (note: NoteNode) => noteText(ask, note, made, edits, lone);
 
 	if (ask.status === "closed") {
 		return notes.length === 0 ? [] : [["Notes:", ...notes.map(lineOf)]];
@@ -1501,7 +1531,10 @@ const nextFor = (ask: Ask, edits: EditsOf): Array<Array<string>> => {
 				return [[revisePlan(owed)]];
 			}
 
-			return [[`${move}${nextRound(owed, reply.comment, edits(reply), true)}.`]];
+			const edited = edits(reply);
+			const lone = namedLone(ask, reply.version, edited);
+
+			return [[`${move}${nextRound(owed, reply.comment, edited, lone, true)}.`]];
 		}
 
 		default:
@@ -1525,6 +1558,19 @@ const dismissed = (ask: Ask): boolean => {
 	return ask.status === "closed" && last?.author === "human" && last.reply.outcome === "dismissed";
 };
 
+/** The block of the diagram the person's last reply edited, when `read_ask` names it "the diagram". */
+const loneOf = (ask: Ask, edits: EditsOf): number | undefined => {
+	const asked = ask.thread.findLast((entry) => entry.author === "human");
+
+	if (asked?.author !== "human" || !("version" in asked.reply)) {
+		return undefined;
+	}
+
+	const edited = edits(asked.reply);
+
+	return namedLone(ask, asked.reply.version, edited) ? edited[0]?.block : undefined;
+};
+
 /**
  * The diagrams the person edited in their last reply, each with its whole source, so the agent can
  * read them again after its context was cut: while it owes a move on that reply, each as they left
@@ -1542,7 +1588,13 @@ const leftDiagrams = (ask: Ask, edits: EditsOf): Array<Array<string>> => {
 	const approved = ask.status === "closed" && last === asked && asked.reply.outcome === "approved";
 
 	return ask.status === "awaiting_agent" || approved
-		? edits(asked.reply).map((one) => leftText(`Diagram ${one.block}`, one.source, approved))
+		? edits(asked.reply).map((one) =>
+				leftText(
+					one.block === loneOf(ask, edits) ? "The diagram" : `Diagram ${one.block}`,
+					one.source,
+					approved,
+				),
+			)
 		: [];
 };
 

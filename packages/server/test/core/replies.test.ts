@@ -1458,9 +1458,41 @@ describe("a person's edited diagrams, as the agent reads them", () => {
 				`The diagram as they left it, ${AS_LEFT}`,
 				`\`\`\`mermaid\n${placed("[250, 170]").trimEnd()}\n\`\`\``,
 				"Comment: Tidy the words.",
-				'Next: update_ask (askId "k3v9q2xa") with the next round: diagram 1 as they left it, with your changes, its positions kept.',
+				'Next: update_ask (askId "k3v9q2xa") with the next round: the diagram as they left it, with your changes, its positions kept.',
 			].join("\n"),
 		);
+	});
+
+	it("names a lone laid-out diagram one way through a message: its note, its lines, its sources and Next", () => {
+		const ask = board([
+			human({
+				outcome: "changes_requested",
+				version: 1,
+				comment: "Tidy the words.",
+				notes: [{ on: { block: 1, lines: { start: 13, end: 13 } }, text: "why POST?" }],
+				diagrams: [{ block: 1, source: placed("[250, 170]") }],
+			}),
+		]);
+
+		const fence = `\`\`\`mermaid\n${placed("[250, 170]").trimEnd()}\n\`\`\``;
+
+		expect(last(ask)).toBe(
+			[
+				'Changes requested: review "Webhook retries: proposed architecture" (k3v9q2xa), round 1. 1 note:',
+				"n1 on the diagram, line 13 `stripe -->|POST| webhooks`: why POST?",
+				"The diagram: laid out only. Nothing it says changed. Keep its positions when you send it again.",
+				`The diagram as they left it, ${AS_LEFT}`,
+				fence,
+				"Comment: Tidy the words.",
+				'Next: update_ask (askId "k3v9q2xa") with the next round: the diagram as they left it, with your changes, its positions kept, and done or a reply on n1.',
+			].join("\n"),
+		);
+
+		const read = renderAsk(ask, AT);
+
+		expect(read).toContain("n1 on the diagram, line 13 `stripe -->|POST| webhooks`: why POST?");
+		expect(read.endsWith(`\n\nThe diagram as they left it, ${AS_LEFT}\n${fence}`)).toBe(true);
+		expect(read).not.toContain("Diagram 1");
 	});
 
 	it("names each of two diagrams laid out only by its number", () => {
@@ -1515,7 +1547,7 @@ describe("a person's edited diagrams, as the agent reads them", () => {
 		expect(last(laidOut)).toBe(
 			[
 				'Changes requested: review "Webhook retries: proposed architecture" (k3v9q2xa), round 1. 1 note:',
-				'n1 on diagram 1, node "webhooks": Rename it.',
+				'n1 on the diagram, node "webhooks": Rename it.',
 				"The diagram: laid out only. Nothing it says changed. Keep its positions when you send it again.",
 				`The diagram as they left it, ${AS_LEFT}`,
 				`\`\`\`mermaid\n${placed("[250, 170]").trimEnd()}\n\`\`\``,

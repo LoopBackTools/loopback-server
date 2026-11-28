@@ -670,7 +670,7 @@ model Anchor {
 
 	/**
 	 * Lines of a code block, a diff or a diagram's source, as the block numbers them; a diagram's in the
-	 * reply's edited source too.
+	 * reply's edited source when the reply edits that diagram.
 	 */
 	lines?: LineRange;
 
