@@ -31,9 +31,12 @@ export class FakeSocket extends EventTarget {
 		this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(frame) }));
 	}
 
-	drop() {
+	/** Closes from the server's side, with `code` where the server gave one, as a browser reports it. */
+	drop(code?: number, reason = "") {
 		this.readyState = 3;
-		this.dispatchEvent(new Event("close"));
+		this.dispatchEvent(
+			code === undefined ? new Event("close") : new CloseEvent("close", { code, reason }),
+		);
 	}
 }
 
