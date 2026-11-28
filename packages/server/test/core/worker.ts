@@ -80,9 +80,36 @@ const failingRoomCall = (call: RoomCall): void => {
 };
 
 /**
+ * The statements on the rooms' flags (`room_live`) a person's store here fails while a test has them
+ * fail: those that read or write them on the asks, as the rooms do, and no migration, which reads
+ * the table's columns and makes its index; or the writes alone.
+ */
+const ROOM_BOOKKEEPING = {
+	all: (query: string) =>
+		query.includes("room_live") && (query.includes("FROM asks") || query.includes("UPDATE asks")),
+	writes: (query: string) => query.includes("UPDATE asks SET room_live"),
+} as const;
+
+/** Which statements on the rooms' flags fail now, or none. */
+let roomBookkeepingFailing: ((query: string) => boolean) | undefined;
+
+/**
+ * Has every statement a person's store here runs on its rooms' flags fail, or every write of them,
+ * as storage can, until the answer is called.
+ */
+export const failRoomBookkeeping = (which: keyof typeof ROOM_BOOKKEEPING = "all"): (() => void) => {
+	roomBookkeepingFailing = ROOM_BOOKKEEPING[which];
+
+	return () => {
+		roomBookkeepingFailing = undefined;
+	};
+};
+
+/**
  * A person's store, as the core exports it, reading the clock its workspace is held at, and
  * answering no call to close someone's room sockets in a workspace a test refuses them in. A room's
- * deletion fails where a test has it fail (`failNextRoomCall`).
+ * deletion fails where a test has it fail (`failNextRoomCall`), and so does each statement on the
+ * rooms' flags while a test has them fail (`failRoomBookkeeping`).
  */
 export class Person extends CorePerson {
 	constructor(ctx: DurableObjectState, env: Env) {
@@ -92,6 +119,19 @@ export class Person extends CorePerson {
 			delete: (name: string) => {
 				failingRoomCall("remove");
 				remove(name);
+			},
+		});
+
+		// Installed before the store's own constructor, whose runtime captures `sql.exec`.
+		const sql = ctx.storage.sql;
+		const exec = sql.exec.bind<SqlStorage["exec"]>(sql);
+		Object.assign(sql, {
+			exec: (query: string, ...bindings: Array<SqlStorageValue>) => {
+				if (roomBookkeepingFailing?.(query) === true) {
+					throw new Error("This store's storage failed.");
+				}
+
+				return exec(query, ...bindings);
 			},
 		});
 

@@ -458,11 +458,12 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 
 	/**
 	 * Deletes everything the store holds and closes the inboxes watching it, and first finishes and
-	 * deletes each of its threads' rooms still live, closing their sockets. It carries on as an
-	 * empty store, knowing nothing of itself: its schema is applied afresh before it takes another
-	 * request. An agent waiting on an ask it held has its wait socket closed, and when it reconnects is
-	 * refused as `SpaceErasing` while the store can't learn whose it is, as while its person's
-	 * removal is under way, or finds the ask gone.
+	 * deletes each of its threads' rooms still live, closing their sockets. Finishing them failing,
+	 * as its storage can, is logged, and the store is erased all the same: its storage takes its rooms'
+	 * with it. It carries on as an empty store, knowing nothing of itself: its schema is applied afresh
+	 * before it takes another request. An agent waiting on an ask it held has its wait socket closed,
+	 * and when it reconnects is refused as `SpaceErasing` while the store can't learn whose it is, as
+	 * while its person's removal is under way, or finds the ask gone.
 	 */
 	async erase(): Promise<void> {
 		await this.ctx.blockConcurrencyWhile(async () => {
@@ -470,7 +471,16 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 			const rooms = this.#kind.rooms;
 
 			if (rooms !== undefined) {
-				await this.#runtime.runPromise(rooms.erase);
+				const finished = await this.#runtime.runPromiseExit(rooms.erase);
+
+				if (Exit.isFailure(finished)) {
+					write.error(
+						EVENTS.roomsUnfinished,
+						"A store couldn't finish its rooms as it was erased, so its storage takes them",
+						{},
+						finished.cause,
+					);
+				}
 			}
 
 			for (const socket of this.ctx.getWebSockets()) {

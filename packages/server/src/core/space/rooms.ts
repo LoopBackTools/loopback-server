@@ -626,10 +626,22 @@ export const roomClosed = Effect.fnUntraced(function* (askId: string) {
 
 /**
  * Every live room of the store's, finished and deleted, as the store's erasure ends them before its
- * storage goes: a room's sockets are its own, which the store's closing of its own leaves open.
+ * storage goes: a room's sockets are its own, which the store's closing of its own leaves open. Each
+ * is finished on its own: one that fails, as its flag can't be written, is logged, and the rest are
+ * finished all the same.
  */
 export const finishEveryRoom = Effect.gen(function* () {
-	yield* Effect.forEach(yield* (yield* Rooms).liveOf(), finishing, { discard: true });
+	yield* Effect.forEach(
+		yield* (yield* Rooms).liveOf(),
+		(askId) =>
+			finishing(askId).pipe(
+				Effect.catchCause((cause) =>
+					Effect.logWarning("A thread's room couldn't be finished as its store was erased", cause),
+				),
+				Effect.annotateLogs({ event: EVENTS.roomUnmoved, "loopback.ask.id": askId }),
+			),
+		{ discard: true },
+	);
 });
 
 /** The name of the store's alarm job that pays what its rooms are owed (`roomsJob`). */

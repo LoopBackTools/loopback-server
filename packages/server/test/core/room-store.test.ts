@@ -16,6 +16,7 @@ import {
 	answerLeavingRooms,
 	failNextRoomCall,
 	failNextRoomOpen,
+	failRoomBookkeeping,
 	holdNextRoomDrop,
 	holdNextRoomOpen,
 	refuseLeavingRooms,
@@ -989,5 +990,47 @@ describe("a thread's room as the thread moves", () => {
 
 		expect(await socket.closed).toBe(1000);
 		expect(await heldIn(stub, askId)).toEqual([]);
+	});
+
+	it("erases the store though its rooms' bookkeeping fails", async () => {
+		const { ada, stub } = fresh();
+		const askId = await review(ada);
+		const socket = await adaEnters(ada, askId);
+		const restore = failRoomBookkeeping();
+
+		const erased = await stub.erase().then(
+			() => "erased",
+			() => "refused",
+		);
+
+		restore();
+		expect.soft(erased).toBe("erased");
+
+		const asks = await runInDurableObject(
+			stub,
+			(_object, state) =>
+				state.storage.sql.exec<{ n: number }>("SELECT count(*) AS n FROM asks").one().n,
+		);
+
+		expect(asks).toBe(0);
+
+		socket.socket.close();
+	});
+
+	it("finishes every room as the store is erased, though one's flag can't be cleared", async () => {
+		const { ada, stub } = fresh();
+		const first = await adaEnters(ada, await review(ada));
+		const second = await adaEnters(ada, await review(ada, { ...REVIEWING, title: "The other" }));
+		const restore = failRoomBookkeeping("writes");
+
+		try {
+			await stub.erase();
+		} finally {
+			restore();
+		}
+
+		expect([await closedWithin(first.closed), await closedWithin(second.closed)]).toEqual([
+			1000, 1000,
+		]);
 	});
 });

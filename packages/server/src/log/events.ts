@@ -91,6 +91,11 @@ export const EVENTS = {
 	 * access changed, as the owner's store never answered: an error, as their sockets stay open.
 	 */
 	roomsUnreached: "core.rooms_unreached",
+	/**
+	 * A store couldn't finish its threads' rooms as it was erased, as its storage failed: an error,
+	 * and the store is erased all the same, its storage taking its rooms' with it.
+	 */
+	roomsUnfinished: "core.rooms_unfinished",
 
 	// The edge, as every deployment serves it.
 	/** A request died, rather than failing with a declared error, and was answered with an incident. */
