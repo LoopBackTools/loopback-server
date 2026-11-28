@@ -265,34 +265,79 @@ describe("a thread's room", () => {
 		room.close();
 	}, 10_000);
 
-	it("ends, asking for no more passes, once one is refused as no thread: the person may no longer see it", async () => {
+	it.each([
+		[401, "auth.unauthorized"],
+		[429, "rate_limited"],
+	])(
+		"after a 4001, asks for a fresh pass again once one is refused with %i, never sooner than it asks",
+		async (status, code) => {
+			FakeSocket.opened.length = 0;
+			const { asked, fetch } = roomServer([undefined, refusal(status, code, 2)]);
+			const room = join(fetch);
+			const first = await opened(0);
+			admit(first, "c1");
+			first.closeWith(4001);
+			await expect.poll(() => asked).toHaveLength(2);
+			expect(room.state()).toEqual({ status: "connecting" });
+
+			const second = await opened(1);
+			expect(asked).toHaveLength(3);
+			expect(second.protocols).toEqual(["loopback.v1", "loopback.ticket.none.pass2"]);
+			expect((asked[2] ?? 0) - (asked[1] ?? 0)).toBeGreaterThanOrEqual(1950);
+			admit(second, "c2");
+			expect(room.state()).toEqual({ status: "open" });
+			room.close();
+		},
+		10_000,
+	);
+
+	it("reconnects with a fresh pass when the room closes with 1001, as it goes away", async () => {
 		FakeSocket.opened.length = 0;
-		const { asked, fetch } = roomServer([undefined, refusal(404, "not_found")]);
+		const { calls, fetch } = roomServer();
 		const room = join(fetch);
-		const states: Array<string> = [];
-		room.onState((state) => states.push(state.status));
 		const first = await opened(0);
 		admit(first, "c1");
-		first.closeWith(4001);
-		await expect.poll(() => room.state().status).toBe("ended");
-		const state = room.state();
-
-		expect(state).toMatchObject({
-			status: "ended",
-			reason: "refused",
-			error: { status: 404, code: "not_found" },
-		});
-
-		expect(state.status === "ended" && state.reason === "refused" && state.error).toBeInstanceOf(
-			ApiError,
-		);
-
-		expect(states).toEqual(["open", "connecting", "ended"]);
-		expect(room.client()).toBeUndefined();
-		await pastAReconnect();
-		expect(asked).toHaveLength(2);
-		expect(FakeSocket.opened).toHaveLength(1);
+		first.closeWith(1001);
+		await expect.poll(() => room.state()).toEqual({ status: "connecting" });
+		const second = await opened(1);
+		expect(calls).toHaveLength(2);
+		admit(second, "c2");
+		expect(room.state()).toEqual({ status: "open" });
+		expect(sentOn(second)).toEqual([hello(3)]);
+		room.close();
 	});
+
+	it.each([
+		[403, "reply.not_a_person", "the credential isn't the person's"],
+		[404, "not_found", "no thread: the person may no longer see it"],
+		[409, "ask.closed", "a closed thread: it has no room"],
+	])(
+		"ends, asking for no more passes, once one is refused with %i %s, for %s",
+		async (status, code) => {
+			FakeSocket.opened.length = 0;
+			const { asked, fetch } = roomServer([undefined, refusal(status, code)]);
+			const room = join(fetch);
+			const states: Array<string> = [];
+			room.onState((state) => states.push(state.status));
+			const first = await opened(0);
+			admit(first, "c1");
+			first.closeWith(4001);
+			await expect.poll(() => room.state().status).toBe("ended");
+			const state = room.state();
+
+			expect(state).toMatchObject({ status: "ended", reason: "refused", error: { status, code } });
+
+			expect(state.status === "ended" && state.reason === "refused" && state.error).toBeInstanceOf(
+				ApiError,
+			);
+
+			expect(states).toEqual(["open", "connecting", "ended"]);
+			expect(room.client()).toBeUndefined();
+			await pastAReconnect();
+			expect(asked).toHaveLength(2);
+			expect(FakeSocket.opened).toHaveLength(1);
+		},
+	);
 
 	it("ends when the room closes with 1000, as its thread has closed, and doesn't reconnect", async () => {
 		FakeSocket.opened.length = 0;
