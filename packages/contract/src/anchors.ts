@@ -1159,17 +1159,26 @@ const namesNode = (source: string, id: string): boolean =>
 	).test(source);
 
 /**
+ * The edited source a diagram's anchors may also name: only a Mermaid diagram's, since a dot
+ * diagram can't be edited. Undefined for dot, or where no one has edited.
+ */
+const editedFor = (
+	block: Extract<Block, { type: "diagram" }>,
+	edited: string | undefined,
+): string | undefined => (block.syntax === "mermaid" ? edited : undefined);
+
+/**
  * How many lines a diagram's source has: the most of its own and, for a Mermaid diagram, of the
  * edited source people have left.
  */
 const diagramLines = (
 	block: Extract<Block, { type: "diagram" }>,
 	edited: string | undefined,
-): number =>
-	Math.max(
-		codeLines(block.source).length,
-		block.syntax === "mermaid" && edited !== undefined ? codeLines(edited).length : 0,
-	);
+): number => {
+	const left = editedFor(block, edited);
+
+	return Math.max(codeLines(block.source).length, left === undefined ? 0 : codeLines(left).length);
+};
 
 /** A block's kind as a sentence names it: "markdown", "code", "a diff", "an image". */
 const kindOf = (type: string): string =>
@@ -1258,10 +1267,9 @@ export const anchorProblem = (block: Block, anchor: Anchor, edited?: string): st
 				return `Block ${number} has no region "${region}".`;
 			}
 		} else if (block.type === "diagram") {
-			if (
-				!namesNode(block.source, region) &&
-				!(block.syntax === "mermaid" && edited !== undefined && namesNode(edited, region))
-			) {
+			const left = editedFor(block, edited);
+
+			if (!namesNode(block.source, region) && !(left !== undefined && namesNode(left, region))) {
 				return `Block ${number} has no node "${region}".`;
 			}
 		} else {
