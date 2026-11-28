@@ -1,110 +1,14 @@
 import { runInDurableObject } from "cloudflare:test";
-import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import type { Peer, ServerFrame } from "../../src/core/domain/room-frames.ts";
 import { ADMIT_HEADER } from "../../src/core/space/room.ts";
-import type { AdmitPeer } from "../../src/core/space/room.ts";
+import { admit, AT, freshRoom, open } from "./room-helpers.ts";
 
 /**
  * A room relays its peers' pointers and selections and keeps who is in it from its sockets alone.
  * Each socket here is opened as the room's parent will open one: a request with the admit header
  * and an upgrade, through the room's stub.
  */
-
-const stubOf = (name: string) => env.ROOMS.get(env.ROOMS.idFromName(name));
-
-let counter = 0;
-const freshRoom = () => stubOf(`room-${(counter += 1)}-${crypto.randomUUID()}`);
-
-const admit = (id: string, canEdit = true): AdmitPeer => ({
-	id,
-	name: id.toUpperCase(),
-	kind: "person",
-	canEdit,
-	epoch: 1,
-});
-
-const AT = { block: 0, version: 1, rev: 0 } as const;
-
-/** A socket's frames, and a wait for each. */
-const listen = (socket: WebSocket) => {
-	const frames: Array<ServerFrame> = [];
-	const waiting = new Set<() => void>();
-
-	socket.addEventListener("message", (event) => {
-		if (event.data === "pong") {
-			return;
-		}
-
-		frames.push(JSON.parse(String(event.data)));
-
-		for (const wake of waiting) {
-			wake();
-		}
-	});
-	socket.accept();
-
-	const heard = (matches: (frame: ServerFrame) => boolean) =>
-		new Promise<ServerFrame>((resolve, reject) => {
-			const check = () => {
-				const found = frames.find(matches);
-
-				if (found !== undefined) {
-					waiting.delete(check);
-					clearTimeout(timer);
-					resolve(found);
-				}
-			};
-
-			const timer = setTimeout(() => {
-				waiting.delete(check);
-				reject(new Error(`No such frame came: ${JSON.stringify(frames)}`));
-			}, 2000);
-
-			waiting.add(check);
-			check();
-		});
-
-	/** Waits until all the room had sent this socket has come: it answers a ping after what it sent. */
-	const caughtUp = () =>
-		new Promise<void>((resolve, reject) => {
-			const timer = setTimeout(() => reject(new Error("No pong came.")), 5000);
-
-			const onMessage = (event: MessageEvent) => {
-				if (event.data === "pong") {
-					clearTimeout(timer);
-					socket.removeEventListener("message", onMessage);
-					resolve();
-				}
-			};
-
-			socket.addEventListener("message", onMessage);
-			socket.send("ping");
-		});
-
-	return { frames, heard, caughtUp, socket };
-};
-
-const open = async (room: ReturnType<typeof freshRoom>, who: AdmitPeer) => {
-	const response = await room.fetch("https://room/", {
-		headers: { Upgrade: "websocket", [ADMIT_HEADER]: JSON.stringify(who) },
-	});
-
-	const { webSocket } = response;
-
-	if (webSocket === null) {
-		throw new Error(`Not upgraded: ${response.status}`);
-	}
-
-	const opened = listen(webSocket);
-	const admitted = await opened.heard((frame) => frame.t === "admitted");
-
-	if (admitted.t !== "admitted") {
-		throw new Error("unreachable");
-	}
-
-	return { ...opened, admitted };
-};
 
 const peersOf = (frame: ServerFrame): ReadonlyArray<Peer> =>
 	frame.t === "peers" || frame.t === "admitted" ? frame.peers : [];

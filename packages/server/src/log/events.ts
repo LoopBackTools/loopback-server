@@ -73,6 +73,15 @@ export const EVENTS = {
 	/** That an agent started or stopped following an ask couldn't be told to its inboxes. */
 	followingUnannounced: "core.following_unannounced",
 
+	/** A room couldn't read or answer a client's frame, which is its sender's alone: an error. */
+	roomFrameFailed: "core.room_frame_failed",
+	/** A room couldn't send a frame to a socket, which is closing: a warning. */
+	roomSendFailed: "core.room_send_failed",
+	/** A room couldn't tell the others who is in it, or close a socket that left: a warning. */
+	roomTellFailed: "core.room_tell_failed",
+	/** A room's caller sent an admit it can't read, so the room answered 403: a warning. */
+	roomAdmitUnreadable: "core.room_admit_unreadable",
+
 	// The edge, as every deployment serves it.
 	/** A request died, rather than failing with a declared error, and was answered with an incident. */
 	requestDied: "edge.request_died",
