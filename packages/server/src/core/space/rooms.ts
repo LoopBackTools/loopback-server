@@ -225,7 +225,7 @@ const judgedAt = (version: number, thread: ReadonlyArray<EntryRecord>): boolean 
 			entry.reply.version === version,
 	);
 
-/** A version judged takes no edit in its room (`freeze`), as when its verdict came before the room. */
+/** A version judged takes no edit in its room (`freeze`), even one judged before the room opened. */
 const frozenIfJudged = Effect.fnUntraced(function* (record: AskRecord) {
 	if (judgedAt(record.version, yield* (yield* AskStore).thread(record))) {
 		const room = (yield* Rooms).of(record.id);

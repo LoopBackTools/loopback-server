@@ -63,6 +63,7 @@ describe("the core's entrypoints", () => {
 			"readingHook",
 			"readyHook",
 			"refusesInboxHook",
+			"Room",
 			"runInStore",
 			"Space",
 			"STORE_LOCATIONS",
