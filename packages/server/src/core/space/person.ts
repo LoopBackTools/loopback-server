@@ -14,6 +14,9 @@ import { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
 import { pausedOwn } from "./paused-feed.ts";
 import { PauseStore } from "./pauses.ts";
 import { relayJob } from "./relay.ts";
+import type { Room } from "./room.ts";
+import { admitRoom, finishEveryRoom, roomName, Rooms } from "./rooms.ts";
+import type { Facets } from "./rooms.ts";
 import { SessionProjects } from "./sessions.ts";
 import { buildOf, locationOf, personRef, spaceClient, storeStub } from "./rpc.ts";
 import type { CallEnvelope } from "./rpc.ts";
@@ -70,11 +73,40 @@ const workspaceOf = (ctx: DurableObjectState, env: unknown, known: Known) => {
 };
 
 /**
+ * The Worker's `Room` class, which each of a person's store's threads' rooms is made of, as the
+ * runtime binds every Durable Object class a Worker exports. A Worker that exports none can make no
+ * room: that is thrown, saying so, as a room is first made.
+ */
+const roomClassOf = (ctx: DurableObjectState): LoopbackDurableObjectClass<Room> => {
+	// SAFETY: a deployment's Worker exports the room's class as Room, as the core's does, and the
+	// runtime binds each Durable Object class a Worker exports in its ctx.exports, or none for one it
+	// doesn't export.
+	const { Room: room } = ctx.exports as { readonly Room?: LoopbackDurableObjectClass<Room> };
+
+	if (room === undefined) {
+		throw new Error("This Worker exports no Room class, which a thread's room is made of.");
+	}
+
+	return room;
+};
+
+/**
+ * How a person's store reaches its threads' rooms: each a facet of it, named by its thread, of the
+ * Worker's `Room` class, which is read as a room is first made, never as the store starts.
+ */
+const facetsOf = (ctx: DurableObjectState): Facets => ({
+	of: (askId) => ctx.facets.get<Room>(roomName(askId), () => ({ class: roomClassOf(ctx) })),
+	remove: (askId) => {
+		ctx.facets.delete(roomName(askId));
+	},
+});
+
+/**
  * What only a person's store holds, beyond what every store does: its asks and their threads, its
  * person's marks on them, their uploads, its relay of the asks its person shares to the workspace's
  * store, its outbox to its host's ask-events port, its pauses, the projects of its agents' sessions,
- * the agents waiting on its asks, and the workspace's store it reaches. The workspace's store has
- * none of them.
+ * the agents waiting on its asks, its threads' rooms, and the workspace's store it reaches. The
+ * workspace's store has none of them.
  */
 export type PersonServices =
 	| AskStore
@@ -85,12 +117,14 @@ export type PersonServices =
 	| PauseStore
 	| SessionProjects
 	| Waiting
+	| Rooms
 	| Workspace;
 
 /**
  * One person's store in one workspace, named `[workspace, person]` (`personName`): the asks their
- * agents raise, with the threads, uploads, waits and inbox sockets on them. Every ask it holds
- * names the person as its owner. Its ref is `p` and its object id.
+ * agents raise, with the threads, uploads, waits and inbox sockets on them, and each live thread's
+ * room, a facet of the store (`rooms.ts`). Every ask it holds names the person as its owner. Its ref
+ * is `p` and its object id.
  *
  * It learns whose store it is from its first call, which names it: it registers itself with the
  * workspace's store, so erasing the workspace erases it, and then records its name, which every
@@ -118,6 +152,7 @@ export class Person extends Store<PersonServices> {
 			PauseStore.layer,
 			SessionProjects.layer,
 			waits.layer,
+			Rooms.layer(facetsOf(ctx)),
 			workspaceOf(ctx, env, known),
 		);
 
@@ -129,6 +164,7 @@ export class Person extends Store<PersonServices> {
 			page,
 			paused: pausedOwn,
 			waits,
+			rooms: { admit: admitRoom, erase: finishEveryRoom },
 		});
 		this.#known = known;
 	}

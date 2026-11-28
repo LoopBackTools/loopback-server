@@ -478,7 +478,8 @@ type Open =
 	| "findUpload"
 	| "findMany"
 	| "claimUpload"
-	| "completeUpload";
+	| "completeUpload"
+	| "roomTicket";
 
 /** Every other operation of a person's store, called on `askId` as the person `reader` would. */
 const guarded = (askId: string, reader: string) =>
@@ -532,6 +533,7 @@ const guarded = (askId: string, reader: string) =>
 				true,
 			),
 		removeSharee: (store) => store.removeSharee("cy", [askId]),
+		leaveRooms: (store) => store.leaveRooms(["cy"], [askId]),
 	}) satisfies {
 		readonly [K in Exclude<keyof typeof personOperations, Open>]: (
 			store: PersonClient,
@@ -551,6 +553,7 @@ describe("a person's store", () => {
 			"findMany",
 			"claimUpload",
 			"completeUpload",
+			"roomTicket",
 		]);
 
 		// Read from the table, so an operation added to it later is called here too.

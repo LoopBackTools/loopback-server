@@ -52,10 +52,10 @@ threads, at most the newest 20,000, and writes nothing (`docs/agent-tools.md`, "
 agent waits on an ask is read from the sockets open on it, and written nothing for either (see "Whether
 an agent waits").
 
-| Store                        | Named                             | Ref                 | Holds                                                                                                   |
-| ---------------------------- | --------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------- |
-| `Person` (`space/person.ts`) | `JSON.stringify([space, person])` | `p` + its object id | the asks that person's agents raise, their threads, uploads, waits and inbox sockets                    |
-| `Space` (`space/object.ts`)  | the space                         | its object id       | no asks: the registry of its people's stores, its groups, and the pointers to the asks its people share |
+| Store                        | Named                             | Ref                 | Holds                                                                                                                            |
+| ---------------------------- | --------------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `Person` (`space/person.ts`) | `JSON.stringify([space, person])` | `p` + its object id | the asks that person's agents raise, their threads, uploads, waits and inbox sockets, and each live thread's room, a facet of it |
+| `Space` (`space/object.ts`)  | the space                         | its object id       | no asks: the registry of its people's stores, its groups, and the pointers to the asks its people share                          |
 
 Every ask in a person's store names that person as its `owner` and carries its `audience`, which is
 `UNSHARED` when it opens. Ask ids are eight characters, unique only within their store, so two
@@ -293,6 +293,44 @@ feed as `/api/v1/events?feed=`. A ticket without a feed is refused by the contra
   and a page that no longer carries on from where its list does is let go when it lands. An
   `ask.removed` frame drops the ask it names, by its owner and id, from the feed's lists and from
   every loaded page.
+
+### A thread's room
+
+Each live thread has a room (`Room`, `space/room.ts`): its peers and their pointers, relayed and never
+stored, and the working source of each diagram of the version the thread is at. It is a facet of the
+thread's owner's store, named `room:<askId>` (`space/rooms.ts`), so nothing but that store reaches it,
+and nothing routes to it by a ref of its own.
+
+- **A pass onto a room is an event ticket.** The store issues it (`roomTicket`) only to someone who
+  may see the thread, kept by its hash for its minute in `event_tickets` with the thread, its kind
+  (`room`) and whom it admits: their name, and the groups and departures they were read with. Its
+  owner asks their own store; a sharee asks through the workspace's store (`roomTicketTheirs`), which
+  reads them in their groups, as `readTheirs` does. The socket opens as a feed's does, at
+  `CORE_EVENTS_PATH`, and the store that issued the pass spends it. It reads their access again,
+  against the thread as it stands, so a pass issued before a change admits only what they may do now:
+  they must see the thread, and may edit only if they may decide it.
+- **The store hands the room the upgrade as a request of its own:** the upgrade's `Upgrade` and
+  `Sec-WebSocket-*` headers, and whom it admits (`x-loopback-room-admit`), so no header of a client's
+  reaches the room.
+- **The store drives the room as the thread moves; the room never reads the thread.** Before its
+  first socket, the room is seeded with the current version's diagrams at revision 0, whatever kind
+  of thread it is, and the thread is marked live (`room_live`, on the thread: nothing else lists the
+  rooms). A new version starts it afresh (`reset`), a verdict, any reply but a question back, freezes
+  the version (`freeze`), and an agent's wait on the thread lists the agent among its peers until its
+  last wait ends. Closing the thread, by any reply that closes it, the agent's close or an expiry,
+  finishes the room (its sockets closed with 1000) and deletes it, and the thread is marked no longer
+  live. The store's erasure finishes every room still live before its storage goes. A call to a room
+  that fails is logged (`core.room_unmoved`) and the thread's change stands; the next socket admitted
+  brings the room back to the thread's version.
+- **A change in someone's access closes their room sockets with 4001,** as for feed sockets, and each
+  reconnects with a fresh pass, admitted with what they may now do, or refused. Who changed is known
+  where the change is made. As the owner changes a thread's audience, or takes out someone who is
+  leaving, the owner's store closes the sockets of those it no longer names, or of everyone but the
+  owner when it lost a group or the workspace, or changed who may decide it. As a group changes, or
+  a removal begins, the workspace's store has the owner's store of each thread still open shared with
+  them by its pointers close their sockets and void their unspent passes (`leaveRooms`): a group
+  change logs an owner's store that doesn't answer (`core.rooms_unreached`), and a removal fails, to
+  be run again.
 
 ## An ask's audience
 

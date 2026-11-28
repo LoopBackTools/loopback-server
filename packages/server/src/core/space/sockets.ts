@@ -159,28 +159,30 @@ const sendQuietly = (socket: WebSocket, frame: string) => {
 };
 
 /**
- * An inbox socket upgrade refused for its ticket: none, unknown here, spent or expired, as the core
- * refuses one it can't read.
+ * A socket upgrade refused for its ticket: none, unknown here, spent or expired, or one that admits
+ * no one now, as the core refuses one it can't read.
  */
-const ticketRefused = () => Response.json(TICKET_REFUSED, { status: 401 });
+export const ticketRefused = () => Response.json(TICKET_REFUSED, { status: 401 });
 
 /**
- * Spends the event ticket an inbox's socket upgrade carries, `?ticket=`, in the store that issued
- * it: who it was issued to, or none for no ticket, one this store did not issue, one already spent
- * and one past its minute. A store spends it before anything else it does with the upgrade, so a
- * ticket it then refuses, as a store restarting onto newer code refuses one, is spent all the same.
+ * Spends the event ticket a socket upgrade carries, `?ticket=`, in the store that issued it: who it
+ * was issued to, and, for a pass onto one of the store's threads' rooms, that room; or none for no
+ * ticket, one this store did not issue, one already spent and one past its minute. A store spends
+ * it before anything else it does with the upgrade, so a ticket it then refuses, as a store
+ * restarting onto newer code refuses one, is spent all the same.
  */
 export const spendTicket = (
 	request: Request,
-): Effect.Effect<string | undefined, never, TicketStore> => {
+): Effect.Effect<
+	Effect.Success<ReturnType<typeof redeemTicket>> | undefined,
+	never,
+	TicketStore
+> => {
 	const secret = new URL(request.url).searchParams.get("ticket");
 
 	return secret === null
 		? Effect.succeed(undefined)
-		: redeemTicket(secret).pipe(
-				Effect.map(({ actorId }): string | undefined => actorId),
-				Effect.catchTag("TicketInvalid", () => Effect.succeed(undefined)),
-			);
+		: redeemTicket(secret).pipe(Effect.catchTag("TicketInvalid", () => Effect.succeed(undefined)));
 };
 
 /** The close code an inbox reconnects after when the space is now on other code: Service Restart. */

@@ -18,6 +18,7 @@ import { Clock, Effect, Option } from "effect";
 import { EVENTS } from "../../log/events.ts";
 import {
 	actionPrompt,
+	askClosed,
 	choiceImages,
 	checkHeard,
 	checkReply,
@@ -80,11 +81,13 @@ import { PeopleStore } from "./groups-store.ts";
 import { tellOwn, tellShared } from "./paused-feed.ts";
 import { movable, PauseStore, PauseWords } from "./pauses.ts";
 import { relayChange, relayDue } from "./relay-queue.ts";
+import { roomClosed, roomJudged, roomWaited } from "./rooms.ts";
 import { Host, Waiting } from "./services.ts";
+import type { IssuedTicket } from "./services.ts";
 import { SharedStore } from "./shared-store.ts";
 import { transaction } from "./storage.ts";
 import { AskStore, MarkStore, TicketStore, UploadStore } from "./store.ts";
-import type { SearchRequest } from "./store.ts";
+import type { RoomPass, SearchRequest } from "./store.ts";
 
 /** How long an upload ticket stays usable. */
 export const UPLOAD_TTL_MS = 15 * 60 * 1000;
@@ -464,6 +467,9 @@ export const startWaiting = Effect.fn("Space.startWaiting")(function* (
 		yield* announceFollowing(askId);
 	}
 
+	// Its agent is listed in its room, if the room is live: again for each wait, as two may open at once.
+	yield* roomWaited(record, true);
+
 	return ready;
 });
 
@@ -492,6 +498,11 @@ export const stopWaiting = Effect.fn("Space.stopWaiting")(
 
 		if (gone) {
 			yield* announceFollowing(askId);
+		}
+
+		// Its last wait ended: its agent is no longer listed in its room.
+		if (waiting.waiters(askId) === 0) {
+			yield* roomWaited(record, false);
 		}
 	},
 	Effect.catchTag("AskNotFound", () => Effect.void),
@@ -949,6 +960,14 @@ export const reply = Effect.fn("Space.reply")(function* (askId: string, answer: 
 		yield* dueGone;
 	}
 
+	// A reply that closes the thread finishes its room; any other but a question back is a verdict on
+	// its version, which takes no more edits.
+	if (status === "closed") {
+		yield* roomClosed(askId);
+	} else if (answer.outcome !== "follow_up") {
+		yield* roomJudged(askId, record.version);
+	}
+
 	const ask = yield* view({
 		...record,
 		status,
@@ -1196,13 +1215,6 @@ export const findUpload = Effect.fn("Space.findUpload")(function* (uploadId: str
 	return receipt;
 });
 
-/** A one-time pass onto a store's event socket, for the actor named; `storeRef` is its ref. */
-export interface IssuedTicket {
-	readonly storeRef: string;
-	readonly secret: string;
-	readonly expiresAt: string;
-}
-
 /** A one-time pass onto the event socket, drawn, and the hash it is kept by. */
 const drawTicket = Effect.gen(function* () {
 	const host = yield* Host;
@@ -1217,12 +1229,19 @@ const drawTicket = Effect.gen(function* () {
 	return { issued, at, hash: yield* sha256(issued.secret) };
 });
 
-/** Keeps a pass drawn for `actorId`, forgetting those expired before it was. */
-const keepTicket = ({ at, hash, issued }: Effect.Success<typeof drawTicket>, actorId: string) =>
+/**
+ * Keeps a pass drawn for `actorId`, onto the event socket or, given `room`, that room, forgetting
+ * those expired before it was.
+ */
+const keepTicket = (
+	{ at, hash, issued }: Effect.Success<typeof drawTicket>,
+	actorId: string,
+	room?: RoomPass,
+) =>
 	Effect.gen(function* () {
 		const tickets = yield* TicketStore;
 		yield* tickets.purge(at);
-		yield* tickets.insert(hash, actorId, issued.expiresAt);
+		yield* tickets.insert(hash, actorId, issued.expiresAt, room);
 
 		return issued;
 	});
@@ -1256,8 +1275,41 @@ export const issueWorkspaceTicket = Effect.fn("Space.issueWorkspaceTicket")(func
 });
 
 /**
- * Spends an event ticket, as the store that issued it opens its socket: who it was issued to, or
- * `TicketInvalid` when it is unknown here, used or expired.
+ * Issues the call's reader a one-time pass onto the thread's room, as `issueTicket` does, by the name
+ * they go by there (`name`), kept with the thread and the reader as the store read them, in their
+ * groups and at their departures (`RoomPass`), so their access is read again as it is spent
+ * (`admitRoom`). Only someone who may see the thread is issued one: the store finds it only for a
+ * reader who may (`visible`), and to anyone else it is no thread (`AskNotFound`), as every read of
+ * it is. A closed thread has no room (`AskClosed`). Its owner asks their own store; someone it is
+ * shared with asks through the workspace's store, which reads them in their groups and at their
+ * departures (`roomTicketTheirs`). Not safe to run twice: a second run issues another.
+ */
+export const roomTicket = Effect.fn("Space.roomTicket")(function* (askId: string, name: string) {
+	const reader = yield* Reader;
+	const found = yield* findAsk(askId);
+
+	if (found.status === "closed") {
+		const thread = yield* (yield* AskStore).thread(found);
+
+		return yield* askClosed(
+			found,
+			thread.map((row) => row.entry),
+		);
+	}
+
+	const { id, groups, epoch } = reader;
+
+	const room: RoomPass = {
+		askId: found.id,
+		admit: epoch === undefined ? { name, groups } : { name, groups, epoch },
+	};
+
+	return yield* keepTicket(yield* drawTicket, id, room);
+});
+
+/**
+ * Spends an event ticket, as the store that issued it opens its socket: who it was issued to, and
+ * the room it is onto, for a room's, or `TicketInvalid` when it is unknown here, used or expired.
  */
 export const redeemTicket = Effect.fn("Space.redeemTicket")(function* (ticketSecret: string) {
 	const tickets = yield* TicketStore;
@@ -1268,7 +1320,12 @@ export const redeemTicket = Effect.fn("Space.redeemTicket")(function* (ticketSec
 		return yield* new TicketInvalid();
 	}
 
-	return { actorId: taken.value.actorId };
+	const { actorId, room } = taken.value;
+
+	const redeemed: { readonly actorId: string; readonly room?: RoomPass } =
+		room === undefined ? { actorId } : { actorId, room };
+
+	return redeemed;
 });
 
 /**

@@ -474,7 +474,9 @@ const SAFE_TWICE = ["get", "page", "snooze", "wake", "archive", "unarchive", "fi
  * receipt again; an upload ticket or its claim is not. So is taking a permission prompt's decision
  * at once (`decision`): a second run finds an Allow the first took spent, and its call is put to the
  * person afresh, so an Allow is never handed over twice. So is taking someone who leaves out of the
- * asks' audiences (`removeSharee`), which finds them gone.
+ * asks' audiences (`removeSharee`), which finds them gone, and closing the room sockets of those whose
+ * access changed (`leaveRooms`), which finds none. A pass onto a thread's room is not: a second run
+ * issues another.
  */
 const PERSON_SAFE_TWICE = new Set<keyof typeof personOperations>([
 	...SAFE_TWICE,
@@ -501,6 +503,7 @@ const PERSON_SAFE_TWICE = new Set<keyof typeof personOperations>([
 	"findMany",
 	"completeUpload",
 	"removeSharee",
+	"leaveRooms",
 ]);
 
 /**
@@ -550,7 +553,8 @@ export const personClientByRef = (stub: () => StoreStub, envelope: CallEnvelope)
  * group again or setting its members again. Making a group again makes another, and removing one
  * again finds none. Of what it serves for a sharee, reading another person's ask or its file and
  * marking it are safe twice, and so is moving the pointers a relayed batch names, which are set as
- * the batch says; a reply to another person's ask is not, as a reply never is.
+ * the batch says; a reply to another person's ask is not, as a reply never is, nor is a pass onto
+ * its room, as a second run issues another.
  */
 export const spaceClient = storeClient(
 	spaceOperations,

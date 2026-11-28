@@ -38,6 +38,7 @@ import {
 } from "./asks.ts";
 import { outboxDue, recordChanges } from "./events.ts";
 import { relayChange, relayDue } from "./relay-queue.ts";
+import { roomClosed, roomRevised } from "./rooms.ts";
 import { Waiting } from "./services.ts";
 import { transaction } from "./storage.ts";
 import { AskStore, UploadStore } from "./store.ts";
@@ -201,7 +202,7 @@ const moveOn = Effect.fnUntraced(function* <E>(
 	const uploads = yield* UploadStore;
 	const at = yield* now;
 
-	const { record, turn, handsBack, made } = yield* transaction(
+	const { record, turn, handsBack, made, revised } = yield* transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(input.askId);
 			const hooked = by === "agent" ? hookFieldsProblem(found.hook, input) : undefined;
@@ -216,7 +217,7 @@ const moveOn = Effect.fnUntraced(function* <E>(
 			const repeated = by === "agent" ? yield* repeats(found, thread, input) : undefined;
 
 			if (repeated !== undefined) {
-				return { record: found, ...repeated, made: false };
+				return { record: found, ...repeated, made: false, revised: false };
 			}
 
 			if (found.status === "closed") {
@@ -343,9 +344,20 @@ const moveOn = Effect.fnUntraced(function* <E>(
 
 			yield* outboxDue;
 
-			return { record: updated, turn: kept?.seq ?? 0, handsBack: theirsNext, made: true };
+			return {
+				record: updated,
+				turn: kept?.seq ?? 0,
+				handsBack: theirsNext,
+				made: true,
+				revised: changed,
+			};
 		}),
 	);
+
+	// A new version starts its thread's room afresh, from what it shows.
+	if (revised) {
+		yield* roomRevised(record);
+	}
 
 	// Off its agent's move, the ask no longer comes due for the gone job.
 	if (made && handsBack && record.hook === null) {
@@ -582,6 +594,8 @@ const closing = Effect.fnUntraced(function* (
 
 	if (made) {
 		yield* (yield* Waiting).wake(askId);
+		// Closed, its thread's room is finished.
+		yield* roomClosed(askId);
 	}
 
 	if (awaited && still === undefined) {

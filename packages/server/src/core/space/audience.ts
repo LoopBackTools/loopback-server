@@ -41,6 +41,7 @@ import { outboxDue, recordChanges } from "./events.ts";
 import { GroupStore, PeopleStore } from "./groups-store.ts";
 import { relayChange, relayDue } from "./relay-queue.ts";
 import { pauseInForce, tellShared } from "./paused-feed.ts";
+import { roomReshared } from "./rooms.ts";
 import { Host, Owners, SpaceUnreachable } from "./services.ts";
 import type { LetGo, Mark, RelayedAsk } from "./services.ts";
 import { SharedMarkStore, SharedStore } from "./shared-store.ts";
@@ -206,7 +207,7 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
 	const kept = keptAs(audience, yield* askOwner);
 	const at = yield* now;
 
-	const record = yield* transaction(
+	const { before, record } = yield* transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(askId);
 
@@ -218,10 +219,12 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
 				return yield* new SignInStale({ askId: found.id });
 			}
 
-			return yield* writeAudience(found, kept, by, at, epochs);
+			return { before: found.audience, record: yield* writeAudience(found, kept, by, at, epochs) };
 		}),
 	);
 
+	// Whoever it took anything from has their sockets in its room closed, to be admitted anew.
+	yield* roomReshared(record.id, before, record.audience);
 	const ask = yield* view(record);
 	yield* announce("ask.updated", ask, record);
 
@@ -251,7 +254,7 @@ const takeOut = Effect.fnUntraced(function* (
 	for (const askId of new Set(askIds)) {
 		const at = yield* now;
 
-		const record = yield* transaction(
+		const taken = yield* transaction(
 			Effect.gen(function* () {
 				const found = yield* store.find(askId);
 
@@ -266,17 +269,22 @@ const takeOut = Effect.fnUntraced(function* (
 				const { audience } = found.value;
 				const people = peopleOf(audience).filter((id) => id !== person);
 
-				return yield* writeAudience(
+				const record = yield* writeAudience(
 					found.value,
 					keptAs({ ...audience, people }, owner),
 					found.value.raisedBy,
 					at,
 					{},
 				);
+
+				return { before: audience, record };
 			}),
 		);
 
-		if (record !== undefined) {
+		if (taken !== undefined) {
+			const { before, record } = taken;
+			// They have their sockets in its room closed, and are refused if they come back.
+			yield* roomReshared(record.id, before, record.audience);
 			yield* announce("ask.updated", yield* view(record), record);
 		}
 	}
@@ -575,6 +583,29 @@ export const readTheirs = Effect.fn("Space.readTheirs")(function* (owner: string
 	const ask = yield* (yield* Owners).of(owner, reader).get(askId);
 
 	return yield* theirMarks(ask, reader.id);
+});
+
+/**
+ * A pass onto the room of another person's thread for the call's reader, by the name they go by
+ * there, issued by its owner's store, which reads them in the groups this store found them in and at
+ * how many times they have left the workspace (`asSharee`), as `readTheirs` does: one they may not
+ * see is no thread (`AskNotFound`), as is one of someone the workspace's registry doesn't hold
+ * (`registered`), and a closed one has no room (`AskClosed`). Refused as `SpaceErasing` once the
+ * workspace's erasure has begun, or the reader's removal (`readerAllowed`). Not safe to run twice:
+ * a second run issues another.
+ */
+export const roomTicketTheirs = Effect.fn("Space.roomTicketTheirs")(function* (
+	owner: string,
+	askId: string,
+	name: string,
+) {
+	yield* readerAllowed;
+
+	if (!(yield* registered(owner))) {
+		return yield* new AskNotFound({ askId });
+	}
+
+	return yield* (yield* Owners).of(owner, yield* asSharee).roomTicket(askId, name);
 });
 
 /**

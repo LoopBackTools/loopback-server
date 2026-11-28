@@ -13,6 +13,7 @@ import { findAsk, view } from "./asks.ts";
 import { letGo } from "./audience.ts";
 import { RelayStore } from "./outbox-store.ts";
 import type { IdentityStore, OutboxStore } from "./outbox-store.ts";
+import type { Rooms } from "./rooms.ts";
 import { Host, SpaceUnreachable, Workspace } from "./services.ts";
 import type { RelayedAsk, Waiting } from "./services.ts";
 import type { Transactions } from "./storage.ts";
@@ -157,6 +158,7 @@ export const relayJob: AlarmJob<
 	| Workspace
 	| Host
 	| Waiting
+	| Rooms
 	| Reader
 	| StoreOwner
 > = {

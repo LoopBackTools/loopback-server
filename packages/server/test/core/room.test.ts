@@ -1,7 +1,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { Peer, ServerFrame } from "@loopbacktools/contract/room";
-import { ADMIT_HEADER } from "../../src/core/space/room.ts";
+import { ADMIT_HEADER } from "../../src/core/domain/room.ts";
 import { admit, AT, freshRoom, open, settled } from "./room-helpers.ts";
 
 /**

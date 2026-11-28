@@ -5,7 +5,8 @@ import { SqlClient } from "effect/sql";
 import { EVENTS } from "../../log/events.ts";
 import { log } from "../../log/index.ts";
 import { CORE } from "../../log/server.ts";
-import { applyChanges, docId, RING_SIZE } from "../domain/room.ts";
+import { ADMIT_HEADER, applyChanges, docId, RING_SIZE } from "../domain/room.ts";
+import type { AdmitPeer } from "../domain/room.ts";
 import { decodeClientFrame, PALETTE_SIZE } from "@loopbacktools/contract/room";
 import type {
 	Change,
@@ -28,25 +29,13 @@ const write = log(CORE);
 
 /**
  * A live presence room: who is in it, and where their pointers and selections are, relayed to
- * everyone else as it comes. It will be a facet of a person's store; presence is never stored. Every
- * peer is read from the sockets it holds (`peers`), so a room that wakes from hibernation knows who
- * is in it without a word kept anywhere.
+ * everyone else as it comes. Each is a facet of its thread's owner's store, which alone reaches it
+ * (`rooms.ts`); presence is never stored. Every peer is read from the sockets it holds (`peers`),
+ * so a room that wakes from hibernation knows who is in it without a word kept anywhere.
  */
-
-/** The header the room's trusted caller sets, on a request it builds itself, to say who it admits. */
-export const ADMIT_HEADER = "x-loopback-room-admit";
 
 /** The close code of a socket whose holder's access to the room changed: it reconnects and is admitted anew. */
 export const ACCESS_CHANGED = 4001;
-
-/** Who the room's caller admits: a person, and whether they may edit. */
-export interface AdmitPeer {
-	readonly id: string;
-	readonly name: string;
-	readonly kind: "person";
-	readonly canEdit: boolean;
-	readonly epoch: number;
-}
 
 /** What a socket keeps through hibernation: who it is for, which of their clients it is, and its tone. */
 interface Attached extends AdmitPeer {
@@ -679,6 +668,32 @@ export class Room extends DurableObject {
 	/** Closes every socket a person holds: their access changed, and they reconnect and are admitted anew. */
 	drop(personId: string): void {
 		for (const socket of this.ctx.getWebSockets(`peer:${personId}`)) {
+			try {
+				socket.close(ACCESS_CHANGED, "Your access to this room changed.");
+			} catch (error) {
+				write.warn(
+					EVENTS.roomTellFailed,
+					"A room couldn't close a socket whose access changed",
+					{},
+					error,
+				);
+			}
+		}
+
+		this.#tell(this.#peers());
+	}
+
+	/**
+	 * Closes every socket but those `keep` holds: who else may do what here changed in a way the
+	 * room's parent can't name one by one, as a group the thread was shared with was taken off it.
+	 * Each reconnects and is admitted anew, or refused.
+	 */
+	dropAllBut(keep: string): void {
+		for (const socket of this.ctx.getWebSockets()) {
+			if (attachedOf(socket)?.id === keep) {
+				continue;
+			}
+
 			try {
 				socket.close(ACCESS_CHANGED, "Your access to this room changed.");
 			} catch (error) {

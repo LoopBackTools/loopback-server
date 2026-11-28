@@ -267,6 +267,33 @@ export interface OwnerStore {
 	readonly pausedOn: (askId: string) => Effect.Effect<boolean, AskNotFound>;
 	/** An upload's type and size, if the reader may see an ask that shows it. */
 	readonly findUpload: (uploadId: string) => Effect.Effect<UploadReceipt, UploadNotFound>;
+	/**
+	 * A pass onto the thread's room for the reader, by the name they go by there, if they may see
+	 * the thread and it is open (`roomTicket`).
+	 */
+	readonly roomTicket: (
+		askId: string,
+		name: string,
+	) => Effect.Effect<IssuedTicket, AskNotFound | AskClosed>;
+	/**
+	 * Closes the room sockets each of `people` holds on the threads named, and voids their passes
+	 * onto those rooms, as their access to them changed (`leaveRooms`): called as the store's own
+	 * person. Answers null, as JSON can.
+	 */
+	readonly leaveRooms: (
+		people: ReadonlyArray<string>,
+		askIds: ReadonlyArray<string>,
+	) => Effect.Effect<null>;
+}
+
+/**
+ * A one-time pass onto a store's event socket or one of its threads' rooms, for the actor named;
+ * `storeRef` is the ref of the store that issued it, which alone spends it.
+ */
+export interface IssuedTicket {
+	readonly storeRef: string;
+	readonly secret: string;
+	readonly expiresAt: string;
 }
 
 /**

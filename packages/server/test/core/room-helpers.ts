@@ -1,7 +1,8 @@
 import { env } from "cloudflare:workers";
 import type { ServerFrame } from "@loopbacktools/contract/room";
-import { ADMIT_HEADER } from "../../src/core/space/room.ts";
-import type { AdmitPeer, Room } from "../../src/core/space/room.ts";
+import { ADMIT_HEADER } from "../../src/core/domain/room.ts";
+import type { AdmitPeer } from "../../src/core/domain/room.ts";
+import type { Room } from "../../src/core/space/room.ts";
 
 /**
  * What the room tests share: a fresh room, a socket opened as the room's parent will open one (a

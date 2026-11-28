@@ -46,6 +46,7 @@ import { transaction } from "./storage.ts";
 import { TAKE_BACK_WINDOW_MS, takeReply } from "./operations.ts";
 import type { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
 import { PauseStore } from "./pauses.ts";
+import type { Rooms } from "./rooms.ts";
 import type { Host } from "./services.ts";
 import { Waiting } from "./services.ts";
 import { SessionProjects } from "./sessions.ts";
@@ -678,6 +679,7 @@ export const hooksJob: AlarmJob<
 	| PauseStore
 	| Host
 	| Waiting
+	| Rooms
 	| Transactions
 	| Reader
 	| StoreOwner

@@ -524,6 +524,42 @@ export const MIGRATIONS = {
 			yield* sql`ALTER TABLE asks ADD COLUMN audience_epochs TEXT`;
 		}
 	}),
+	"0029_rooms": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+
+		// Whether the thread's room is live (`Rooms`): 1 from when its first socket was admitted, a
+		// facet of the store's named by the thread, until the thread closed and the room was finished
+		// and deleted. Only a person's store sets it. Code before this neither reads nor writes it.
+		const asks = yield* sql<{ readonly name: string }>`
+			SELECT name FROM pragma_table_info('asks') WHERE name = 'room_live'
+		`;
+
+		if (asks.length === 0) {
+			yield* sql`ALTER TABLE asks ADD COLUMN room_live INTEGER NOT NULL DEFAULT 0`;
+		}
+
+		// What a pass is onto (`kind`): an inbox's event socket (`events`, every pass code before this
+		// issued), or a thread's room (`room`), with the thread (`ask_id`) and who it admits there
+		// (`admit`, as JSON: the name they go by, and the groups and departures they were read with).
+		// Safe to run again: each column is added once.
+		const tickets = yield* sql<{ readonly name: string }>`
+			SELECT name FROM pragma_table_info('event_tickets')
+		`;
+
+		const has = new Set(tickets.map(({ name }) => name));
+
+		if (!has.has("kind")) {
+			yield* sql`ALTER TABLE event_tickets ADD COLUMN kind TEXT NOT NULL DEFAULT 'events'`;
+		}
+
+		if (!has.has("ask_id")) {
+			yield* sql`ALTER TABLE event_tickets ADD COLUMN ask_id TEXT`;
+		}
+
+		if (!has.has("admit")) {
+			yield* sql`ALTER TABLE event_tickets ADD COLUMN admit TEXT`;
+		}
+	}),
 };
 
 /** The migrations as Effect's migrator runs them, those newer than the newest a store recorded. */

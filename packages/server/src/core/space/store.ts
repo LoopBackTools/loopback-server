@@ -1341,19 +1341,91 @@ export class MarkStore extends Context.Service<
 	);
 }
 
+/**
+ * Who a pass onto a thread's room admits there, beside whom it was issued to: the name they go by
+ * in it, and the groups and departures they were read with as it was issued (`Reading`), which
+ * their access is read with again as the pass is spent.
+ */
+const RoomAdmit = Schema.Struct({
+	name: Schema.String,
+	groups: Schema.Array(Schema.String),
+	epoch: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+});
+
+export type RoomAdmit = typeof RoomAdmit.Type;
+
+/** A pass onto a thread's room: the thread, by its id, and who it admits there. */
+export interface RoomPass {
+	readonly askId: string;
+	readonly admit: RoomAdmit;
+}
+
+/** An event ticket as it was kept: whom it was issued to, until when, and, for a room's, the room. */
+export interface KeptTicket {
+	readonly actorId: string;
+	readonly expiresAt: string;
+	readonly room?: RoomPass;
+}
+
+/**
+ * A kept ticket as this code reads it: an inbox's, or a room's whose thread and admit it can read.
+ * Any other, of a kind it doesn't know or a room's it can't read, is none, so no pass ever opens a
+ * socket of another kind than it was issued for.
+ */
+const keptTicket = (row: {
+	readonly actorId: string;
+	readonly expiresAt: string;
+	readonly kind: string;
+	readonly askId: string | null;
+	readonly admit: string | null;
+}): Option.Option<KeptTicket> => {
+	const { actorId, expiresAt } = row;
+
+	if (row.kind === "events") {
+		return Option.some({ actorId, expiresAt });
+	}
+
+	if (row.kind !== "room" || row.askId === null || row.admit === null) {
+		return Option.none();
+	}
+
+	const { askId } = row;
+
+	return Option.map(Result.getSuccess(parsed(RoomAdmit, row.admit)), (admit) => ({
+		actorId,
+		expiresAt,
+		room: { askId, admit },
+	}));
+};
+
 /** Persistence for event tickets, kept only by their hash. */
 export class TicketStore extends Context.Service<
 	TicketStore,
 	{
-		readonly insert: (tokenHash: string, actorId: string, expiresAt: string) => Effect.Effect<void>;
-		/** Removes the ticket and gives back who it was for and until when; none if it is unknown. */
-		readonly take: (
+		/** Keeps a pass for `actorId`: onto the store's inbox socket, or, given `room`, that room. */
+		readonly insert: (
 			tokenHash: string,
-		) => Effect.Effect<Option.Option<{ readonly actorId: string; readonly expiresAt: string }>>;
+			actorId: string,
+			expiresAt: string,
+			room?: RoomPass,
+		) => Effect.Effect<void>;
+		/**
+		 * Removes the ticket and gives back who it was for, until when and, for a room's, the room;
+		 * none if it is unknown, or of a kind this code can't read (`keptTicket`).
+		 */
+		readonly take: (tokenHash: string) => Effect.Effect<Option.Option<KeptTicket>>;
 		/** Forgets tickets that expired before `at`. */
 		readonly purge: (at: string) => Effect.Effect<void>;
 		/** Voids every ticket issued to `actorId` and not yet spent. */
 		readonly forget: (actorId: string) => Effect.Effect<void>;
+		/**
+		 * Voids every pass onto the rooms of the threads named issued to one of `people` and not yet
+		 * spent: their access changed, and the next pass they are issued says what it is now.
+		 */
+		readonly forgetRooms: (
+			people: ReadonlyArray<string>,
+			askIds: ReadonlyArray<string>,
+		) => Effect.Effect<void>;
 	}
 >()("loopback/TicketStore") {
 	static readonly layer = Layer.effect(
@@ -1362,24 +1434,48 @@ export class TicketStore extends Context.Service<
 			const sql = yield* SqlClient.SqlClient;
 
 			return TicketStore.of({
-				insert: (tokenHash, actorId, expiresAt) =>
-					sql`INSERT INTO event_tickets ${sql.insert({
-						token_hash: tokenHash,
-						actor_id: actorId,
-						expires_at: expiresAt,
-					})}`.pipe(Effect.asVoid, stored),
+				insert: (tokenHash, actorId, expiresAt, room) =>
+					sql`INSERT INTO event_tickets ${sql.insert(
+						room === undefined
+							? { token_hash: tokenHash, actor_id: actorId, expires_at: expiresAt }
+							: {
+									token_hash: tokenHash,
+									actor_id: actorId,
+									expires_at: expiresAt,
+									kind: "room",
+									ask_id: room.askId,
+									admit: JSON.stringify(room.admit),
+								},
+					)}`.pipe(Effect.asVoid, stored),
 				take: (tokenHash) =>
-					sql<{ readonly actorId: string; readonly expiresAt: string }>`
+					sql<{
+						readonly actorId: string;
+						readonly expiresAt: string;
+						readonly kind: string;
+						readonly askId: string | null;
+						readonly admit: string | null;
+					}>`
 						DELETE FROM event_tickets WHERE token_hash = ${tokenHash}
-						RETURNING actor_id AS actorId, expires_at AS expiresAt
+						RETURNING actor_id AS actorId, expires_at AS expiresAt, kind, ask_id AS askId, admit
 					`.pipe(
-						Effect.map((rows) => Option.fromNullishOr(rows[0])),
+						Effect.map((rows) => {
+							const [row] = rows;
+
+							return row === undefined ? Option.none() : keptTicket(row);
+						}),
 						stored,
 					),
 				purge: (at) =>
 					sql`DELETE FROM event_tickets WHERE expires_at < ${at}`.pipe(Effect.asVoid, stored),
 				forget: (actorId) =>
 					sql`DELETE FROM event_tickets WHERE actor_id = ${actorId}`.pipe(Effect.asVoid, stored),
+				forgetRooms: (people, askIds) =>
+					sql`
+						DELETE FROM event_tickets
+						WHERE kind = 'room'
+							AND actor_id IN (SELECT value FROM json_each(${JSON.stringify(people)}))
+							AND ask_id IN (SELECT value FROM json_each(${JSON.stringify(askIds)}))
+					`.pipe(Effect.asVoid, stored),
 			});
 		}),
 	);

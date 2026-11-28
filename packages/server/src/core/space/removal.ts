@@ -1,10 +1,11 @@
-import { personPrincipal } from "@loopbacktools/contract";
+import { EVERYONE, groupPrincipal, personPrincipal } from "@loopbacktools/contract";
 import type { AskRef, ServerEvent } from "@loopbacktools/contract";
 import { Effect } from "effect";
 import { now } from "./asks.ts";
 import { GroupStore, PeopleStore } from "./groups-store.ts";
 import { pauseInForce, tellShared } from "./paused-feed.ts";
 import { PauseWords } from "./pauses.ts";
+import { leaveRoomsOf, openSharedWith } from "./rooms.ts";
 import { Host } from "./services.ts";
 import { SharedMarkStore, SharedStore } from "./shared-store.ts";
 import { transaction } from "./storage.ts";
@@ -41,12 +42,24 @@ import { TicketStore } from "./store.ts";
  * nothing, as their page shares them nothing and their sockets are refused. Each person a dropped
  * pointer reached hears `ask.removed` for it on their workspace sockets, and the person's own
  * workspace sockets are closed (`Host.regrouped`), their reconnect refused here and at the gate.
- * Safe to run again: a run after one that stopped partway finds what is left.
+ * Before any of that, once they are marked, the owners' stores of the threads still open they may
+ * see, shared with them by name, by a group they are in or with the whole workspace, close their
+ * sockets in those threads' rooms and void their passes onto them (`leaveRoomsOf`); no pass is
+ * issued them after the mark (`readerAllowed`). An owner's store that never answers fails the
+ * removal, every one tried, and the run after it closes them again. Safe to run again: a run after
+ * one that stopped partway finds what is left.
  */
 export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (person: string) {
 	const registry = yield* PeopleStore;
 	const registered = yield* registry.beginRemoval(person, yield* now);
 	const paused = yield* pauseInForce(person);
+
+	// Before they leave their groups, which say which threads they may be in the rooms of by a group.
+	const groups = yield* (yield* GroupStore).groupsOf(person);
+	yield* leaveRoomsOf(
+		[person],
+		yield* openSharedWith([personPrincipal(person), EVERYONE, ...groups.map(groupPrincipal)]),
+	);
 
 	const { dropped, sharedWith } = yield* transaction(
 		Effect.gen(function* () {

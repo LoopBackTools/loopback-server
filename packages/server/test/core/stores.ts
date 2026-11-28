@@ -13,6 +13,7 @@ import { Reader, StoreOwner } from "../../src/core/domain/reader.ts";
 import type { Reading } from "../../src/core/domain/reader.ts";
 import { GroupStore } from "../../src/core/space/groups-store.ts";
 import { runInStore } from "../../src/core/space/object.ts";
+import { Rooms } from "../../src/core/space/rooms.ts";
 import type { StoreName } from "../../src/core/space/names.ts";
 import { personClient, personName, spaceClient } from "../../src/core/space/rpc.ts";
 import type { AskClient, CallEnvelope } from "../../src/core/space/rpc.ts";
@@ -24,6 +25,18 @@ const envelope = (reader: Reading, store: StoreName): CallEnvelope => ({
 	revision: REVISION,
 	reader,
 	store,
+});
+
+/**
+ * A person's store's rooms, for a test that runs the store's operations with services it builds
+ * itself: kept over the store's SQL, and reaching no room, as no thread such a test runs has one
+ * live. One that reached a room would be a fault, thrown.
+ */
+export const roomless = Rooms.layer({
+	of: () => {
+		throw new Error("A test's own services reached a room, which they hold none of.");
+	},
+	remove: () => undefined,
 });
 
 /** The store of `person`'s asks in the workspace `space`. */

@@ -6,6 +6,21 @@ import { MAX_ASK_BYTES } from "./ask.ts";
 /** How many recent updates the room keeps of each document, for a client that reconnects to catch up from. */
 export const RING_SIZE = 200;
 
+/**
+ * The header a room's parent, its thread's owner's store, sets on the upgrade it builds itself to
+ * say whom the room admits: no client's header ever reaches the room.
+ */
+export const ADMIT_HEADER = "x-loopback-room-admit";
+
+/** Whom a room's parent admits: a person, by their id and name, whether they may edit, and their epoch. */
+export interface AdmitPeer {
+	readonly id: string;
+	readonly name: string;
+	readonly kind: "person";
+	readonly canEdit: boolean;
+	readonly epoch: number;
+}
+
 /** Which working source: one block of one version of a thread. */
 export interface DocKey {
 	readonly version: number;

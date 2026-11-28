@@ -176,6 +176,10 @@ const taking = {
 	replyTheirs: Schema.Tuple([Id, Id, Reply, Actor]),
 	fileTheirs: Schema.Tuple([Id, Id]),
 	markShared: Schema.Tuple([Id, Id, Mark]),
+	// A thread's room, and the name its reader goes by there.
+	roomTicket: Schema.Tuple([Id, Schema.String]),
+	roomTicketTheirs: Schema.Tuple([Id, Id, Schema.String]),
+	leaveRooms: Schema.Tuple([Schema.Array(Id), Schema.Array(Id)]),
 };
 
 /** Each operation whose schema refuses something the operation itself accepts. */

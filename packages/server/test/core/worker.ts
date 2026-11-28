@@ -9,6 +9,7 @@ import {
 	AskEventsUnavailable,
 	Core as CoreBase,
 	Person as CorePerson,
+	Room as CoreRoom,
 	Space as CoreSpace,
 	withAskEvents,
 } from "../../src/core/index.ts";
@@ -226,4 +227,17 @@ export class HeldKeepsCore extends Core {
 	}
 }
 
-export { Room } from "../../src/core/space/room.ts";
+/**
+ * The names of the headers of each upgrade a room here was handed, in the order it was handed them:
+ * what a test reads to see that no header of a client's reaches a room through its store.
+ */
+export const roomUpgrades: Array<ReadonlyArray<string>> = [];
+
+/** A live presence room, as the core exports it, noting the headers of each upgrade it is handed. */
+export class Room extends CoreRoom {
+	override async fetch(request: Request): Promise<Response> {
+		roomUpgrades.push([...request.headers.keys()].toSorted());
+
+		return super.fetch(request);
+	}
+}

@@ -54,6 +54,7 @@ import {
 	personStores,
 	personStub,
 	renameAsk,
+	roomless,
 	spaceClientFor,
 	workspaceStub,
 } from "./stores.ts";
@@ -245,6 +246,7 @@ const relayServices = (
 		OutboxStore.layer,
 		IdentityStore.layer,
 		Transactions.layer,
+		roomless,
 	).pipe(
 		Layer.provide(SqliteClient.layer({ storage: state.storage })),
 		Layer.merge(Layer.succeed(Host, host)),

@@ -40,9 +40,10 @@ import type { CallEnvelope, ExitJson, OperationName, SpaceFailure, StoreRpc } fr
 import { AskNotFound, SpaceErasing, UploadNotFound } from "../domain/errors.ts";
 import { Host, Owners } from "./services.ts";
 import { SharedMarkStore, SharedStore } from "./shared-store.ts";
-import { attachmentOf, Inboxes, spendTicket } from "./sockets.ts";
+import { attachmentOf, Inboxes, spendTicket, ticketRefused } from "./sockets.ts";
 import { Transactions } from "./storage.ts";
 import { TicketStore } from "./store.ts";
+import type { RoomPass } from "./store.ts";
 import { spaceOperations } from "./tables.ts";
 import { WAIT_PATH } from "./waits.ts";
 
@@ -220,6 +221,28 @@ export interface StoreKind<R> {
 	 * asks, has none, and answers a wait as it answers one on an ask it doesn't hold.
 	 */
 	readonly waits?: WaitSockets<R>;
+	/**
+	 * How it admits a socket to one of its threads' rooms, each a facet of it, and ends them as it is
+	 * erased: a person's store does (`rooms.ts`). The workspace's store, which holds no threads,
+	 * issues no pass onto a room, and refuses one as it refuses any pass it didn't issue.
+	 */
+	readonly rooms?: RoomSockets<R>;
+}
+
+/** How a kind of store keeps its threads' rooms (`StoreKind.rooms`). */
+export interface RoomSockets<R> {
+	/**
+	 * Admits a socket to the room a pass the store issued and has spent is onto, for `person`, whom
+	 * it was issued to, as the store's own person: the room's answer, or none for a pass that admits
+	 * no one now, which the store refuses.
+	 */
+	readonly admit: (
+		request: Request,
+		person: string,
+		pass: RoomPass,
+	) => Effect.Effect<Response | undefined, never, Runs<R>>;
+	/** Finishes and deletes every live room, before the store's storage is erased. */
+	readonly erase: Effect.Effect<void, never, StoreServices | R>;
 }
 
 /** How a kind of store keeps the waits of the agents blocked on its asks (`StoreKind.waits`). */
@@ -434,7 +457,8 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 	}
 
 	/**
-	 * Deletes everything the store holds and closes the inboxes watching it. It carries on as an
+	 * Deletes everything the store holds and closes the inboxes watching it, and first finishes and
+	 * deletes each of its threads' rooms still live, closing their sockets. It carries on as an
 	 * empty store, knowing nothing of itself: its schema is applied afresh before it takes another
 	 * request. An agent waiting on an ask it held has its wait socket closed, and when it reconnects is
 	 * refused as `SpaceErasing` while the store can't learn whose it is, as while its person's
@@ -442,6 +466,13 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 	 */
 	async erase(): Promise<void> {
 		await this.ctx.blockConcurrencyWhile(async () => {
+			// Its rooms' sockets are theirs, and close as each room finishes, before its storage goes.
+			const rooms = this.#kind.rooms;
+
+			if (rooms !== undefined) {
+				await this.#runtime.runPromise(rooms.erase);
+			}
+
 			for (const socket of this.ctx.getWebSockets()) {
 				try {
 					socket.close(1000, "The space was erased.");
@@ -584,8 +615,10 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 
 	/**
 	 * Accepts a WebSocket: an inbox's event socket, opened with a ticket this store issued and sent
-	 * the store as its reader sees it (`Inboxes`), or, in a person's store, an agent's wait on one
-	 * turn of an ask (`/wait/<askId>/<afterSeq>`), which is only ever sent the reply frame (`Waits`).
+	 * the store as its reader sees it (`Inboxes`); or, in a person's store, a socket onto one of its
+	 * threads' rooms, opened with a pass onto it this store issued, and handed to the room
+	 * (`StoreKind.rooms`), or an agent's wait on one turn of an ask (`/wait/<askId>/<afterSeq>`),
+	 * which is only ever sent the reply frame (`Waits`).
 	 * Nothing it fails with leaves it: it runs as one of the store's entry points (`#enter`), which
 	 * logs what failed, once, and answers with what says nothing of it, which the core hands on as it
 	 * hands on any refusal of a socket. A failure the platform says may be tried again
@@ -652,8 +685,22 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 				return new Response("This store is being erased.", { status: ERASING_STATUS });
 			}
 
+			// A pass onto one of its threads' rooms opens that room, as the store's own person reads it.
+			if (waiting === null && redeemed?.room !== undefined) {
+				const rooms = this.#kind.rooms;
+
+				if (rooms === undefined) {
+					return ticketRefused();
+				}
+
+				return (
+					(yield* this.#asItsOwn(rooms.admit(request, redeemed.actorId, redeemed.room))) ??
+					ticketRefused()
+				);
+			}
+
 			if (waiting === null) {
-				return yield* this.#inboxes.accept(request, redeemed, {
+				return yield* this.#inboxes.accept(request, redeemed?.actorId, {
 					refuses: (person) => this[refusesInboxHook](person),
 					groupsOf: (person) => this[groupsOfHook](person),
 					// Read as the socket's reader, in the groups the store found them in.
@@ -850,6 +897,15 @@ const ownersOf = (ctx: DurableObjectState, env: unknown, known: KnownSpace) =>
 						owner
 							.findUpload(uploadId)
 							.pipe(Effect.catchTag("SpaceErasing", () => Effect.fail(new UploadNotFound()))),
+					roomTicket: (askId, name) =>
+						owner
+							.roomTicket(askId, name)
+							.pipe(Effect.catchTag("SpaceErasing", () => Effect.fail(new AskNotFound({ askId })))),
+					// A store that doesn't know whose it is holds no room.
+					leaveRooms: (people, askIds) =>
+						owner
+							.leaveRooms(people, askIds)
+							.pipe(Effect.catchTag("SpaceErasing", () => Effect.succeed(null))),
 				};
 			},
 		}),

@@ -24,6 +24,7 @@ import { closeUnlessOwed } from "../../src/core/space/moves.ts";
 import { get, open, reply as replyIn, takeReply } from "../../src/core/space/operations.ts";
 import { IdentityStore, OutboxStore, RelayStore } from "../../src/core/space/outbox-store.ts";
 import { PauseStore } from "../../src/core/space/pauses.ts";
+import type { Rooms } from "../../src/core/space/rooms.ts";
 import { Host, noLeases, Waiting } from "../../src/core/space/services.ts";
 import { SessionProjects } from "../../src/core/space/sessions.ts";
 import { Transactions } from "../../src/core/space/storage.ts";
@@ -32,7 +33,7 @@ import type { AskOutcome, Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { holdWorkspace } from "./clock.ts";
-import { personClientFor, personStores, personStub } from "./stores.ts";
+import { personClientFor, personStores, personStub, roomless } from "./stores.ts";
 import { ok } from "./answered.ts";
 import type { Json, JsonObject } from "../json.ts";
 
@@ -145,6 +146,7 @@ type InSpace =
 	| Transactions
 	| Host
 	| Waiting
+	| Rooms
 	| Reader
 	| StoreOwner;
 
@@ -200,6 +202,7 @@ const inSpace = <A, E>(
 			SessionProjects.layer,
 			host,
 			agents,
+			roomless,
 			Layer.succeed(Reader, { id: caller.actor.id, groups: [] }),
 			Layer.succeed(StoreOwner, { person: caller.actor.id }),
 		);

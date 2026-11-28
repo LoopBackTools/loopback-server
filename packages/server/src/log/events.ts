@@ -81,6 +81,16 @@ export const EVENTS = {
 	roomTellFailed: "core.room_tell_failed",
 	/** A room's caller sent an admit it can't read, so the room answered 403: a warning. */
 	roomAdmitUnreadable: "core.room_admit_unreadable",
+	/**
+	 * A store couldn't move a thread's room on as the thread moved, or close someone's sockets in it as
+	 * their access changed: the change to the thread stands, and the room is behind it. A warning.
+	 */
+	roomUnmoved: "core.room_unmoved",
+	/**
+	 * The workspace's store couldn't have an owner's store close someone's room sockets as their
+	 * access changed, as the owner's store never answered: an error, as their sockets stay open.
+	 */
+	roomsUnreached: "core.rooms_unreached",
 
 	// The edge, as every deployment serves it.
 	/** A request died, rather than failing with a declared error, and was answered with an incident. */
