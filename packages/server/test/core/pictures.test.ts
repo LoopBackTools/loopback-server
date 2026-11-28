@@ -1,6 +1,11 @@
 import { listDurableObjectIds } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { PICTURE_LIMIT_WORDS, PICTURE_TYPE_NAMES, PICTURE_TYPES } from "@loopbacktools/contract";
+import {
+	IMAGE_MAX_BYTES,
+	PICTURE_LIMIT_WORDS,
+	PICTURE_TYPE_NAMES,
+	PICTURE_TYPES,
+} from "@loopbacktools/contract";
 import { Effect } from "effect";
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import { CallDied } from "../../src/core/core.ts";
@@ -533,7 +538,6 @@ const imagesCore = () => rpcOf(env.IMAGES_CORE);
 const heldKeepsCore = () => rpcOf(env.HELD_KEEPS_CORE);
 
 /** The most a picture may be, by its length: 10 MB. */
-const TEN_MB = 10 * 1024 * 1024;
 
 /**
  * A body as a host streams one to the core, of a copy of the bytes: a byte stream takes the buffer
@@ -797,6 +801,23 @@ describe("storing a holder's picture, through Images", () => {
 		expect(images.made).toHaveLength(each.length);
 	});
 
+	it("refuses a type Images reads that is not in the contract's list, whatever the list holds, with the list's words", async () => {
+		const space = crypto.randomUUID();
+		const listed = PICTURE_TYPES.map(({ type }) => type);
+
+		for (const [type, bytes] of [
+			["image/svg+xml", SVG],
+			["image/tiff", TIFF],
+		] as const) {
+			expect(listed).not.toContain(type);
+			// oxlint-disable-next-line no-await-in-loop -- each refusal is read on its own
+			expect((await stored(space, WORKSPACE, bytes)).answer).toEqual({
+				status: 415,
+				body: { code: "picture.type", message: `A picture must be a ${PICTURE_TYPE_NAMES} image.` },
+			});
+		}
+	});
+
 	it("refuses SVG, and any type Images reads that isn't one of those, as 415 picture.type, from the bytes alone, storing nothing", async () => {
 		const space = crypto.randomUUID();
 
@@ -822,8 +843,10 @@ describe("storing a holder's picture, through Images", () => {
 	it("refuses a length over 10 MB as 413 picture.too_large without reading a byte, and takes 10 MB", async () => {
 		const space = crypto.randomUUID();
 
+		expect(IMAGE_MAX_BYTES).toBe(10 * 1024 * 1024);
+
 		expect(
-			await imagesCore().setPicture(space, WORKSPACE, newId(), unsent(), TEN_MB + 1),
+			await imagesCore().setPicture(space, WORKSPACE, newId(), unsent(), IMAGE_MAX_BYTES + 1),
 		).toMatchObject({
 			status: 413,
 			body: {
@@ -834,7 +857,9 @@ describe("storing a holder's picture, through Images", () => {
 		expect(images.read).toEqual([]);
 		expect(await picturesIn(space, WORKSPACE)).toEqual([]);
 
-		expect((await stored(space, WORKSPACE, png(800, 600, TEN_MB))).answer.status).toBe(201);
+		expect((await stored(space, WORKSPACE, png(800, 600, IMAGE_MAX_BYTES))).answer.status).toBe(
+			201,
+		);
 	});
 
 	it("refuses a body shorter or longer than its length as 422 picture.unreadable, before Images reads it, keeping the picture before", async () => {
