@@ -1,0 +1,181 @@
+import { Result, Schema } from "effect";
+
+import type { Change } from "./room.ts";
+import { MAX_FRAME_BYTES } from "./room.ts";
+
+/** The colours of the canvas's presence palette: a peer's tone is a slot from 0 to 7. */
+export const PALETTE_SIZE = 8;
+
+/** The most a pointer's `saying` or an edit's `says` may hold, in characters. */
+const MAX_WORDS = 140;
+
+/** The most targets one selection may name. */
+const MAX_TARGETS = 200;
+
+const Whole = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+const Words = Schema.String.check(Schema.isMaxLength(MAX_WORDS));
+
+/** Which source an act is on: a diagram block of a version, at a revision of its working source. */
+const SourceAtSchema = Schema.Struct({ block: Whole, version: Whole, rev: Whole });
+
+export interface SourceAt {
+	readonly block: number;
+	readonly version: number;
+	readonly rev: number;
+}
+
+/**
+ * What a pointer or a selection is on, by what the statement map says a statement declares, never
+ * by line alone: lines move under someone else's edit, ids don't.
+ */
+const TargetSchema = Schema.Union([
+	Schema.Struct({ kind: Schema.Literal("box"), id: Schema.String }),
+	Schema.Struct({ kind: Schema.Literal("group"), id: Schema.String }),
+	Schema.Struct({ kind: Schema.Literal("arrow"), from: Schema.String, to: Schema.String, nth: Whole }),
+	Schema.Struct({ kind: Schema.Literal("column"), id: Schema.String }),
+	Schema.Struct({ kind: Schema.Literal("row"), nth: Whole }),
+	Schema.Struct({ kind: Schema.Literal("task"), id: Schema.String }),
+	Schema.Struct({ kind: Schema.Literal("cell"), row: Whole, column: Schema.String }),
+	Schema.Struct({ kind: Schema.Literal("lines"), start: Whole, end: Whole }),
+]);
+
+export type Target = typeof TargetSchema.Type;
+
+/** One replacement: offsets are whole numbers, the only ones `applyChanges` can be trusted with. */
+const ChangeSchema: Schema.Codec<Change> = Schema.Struct({
+	from: Whole,
+	to: Whole,
+	insert: Schema.String,
+});
+
+const HelloSchema = Schema.Struct({
+	v: Schema.Literal(1),
+	t: Schema.Literal("hello"),
+	docs: Schema.Array(Schema.Struct({ at: SourceAtSchema })),
+});
+
+// The gone frame is tried first: a struct ignores keys it doesn't name, so the other would take it.
+const PointerSchema = Schema.Union([
+	Schema.Struct({
+		v: Schema.Literal(1),
+		t: Schema.Literal("pointer"),
+		at: SourceAtSchema,
+		gone: Schema.Literal(true),
+	}),
+	Schema.Struct({
+		v: Schema.Literal(1),
+		t: Schema.Literal("pointer"),
+		at: SourceAtSchema,
+		x: Schema.optionalKey(Schema.Finite),
+		y: Schema.optionalKey(Schema.Finite),
+		over: Schema.optionalKey(Schema.Struct({ target: TargetSchema, x: Schema.Finite, y: Schema.Finite })),
+		dragging: Schema.optionalKey(Schema.Boolean),
+		saying: Schema.optionalKey(Words),
+	}),
+]);
+
+const SelectSchema = Schema.Struct({
+	v: Schema.Literal(1),
+	t: Schema.Literal("select"),
+	at: SourceAtSchema,
+	targets: Schema.Array(TargetSchema).check(Schema.isMaxLength(MAX_TARGETS)),
+	caret: Schema.optionalKey(Whole),
+});
+
+const EditSchema = Schema.Struct({
+	v: Schema.Literal(1),
+	t: Schema.Literal("edit"),
+	at: SourceAtSchema,
+	changes: Schema.Array(ChangeSchema),
+	says: Words,
+});
+
+const ClientFrameSchema = Schema.Union([HelloSchema, PointerSchema, SelectSchema, EditSchema]);
+
+export type Hello = typeof HelloSchema.Type;
+
+export type PointerIn = typeof PointerSchema.Type;
+
+export type SelectIn = typeof SelectSchema.Type;
+
+export type EditIn = typeof EditSchema.Type;
+
+export type ClientFrame = typeof ClientFrameSchema.Type;
+
+const decodeFrame = Schema.decodeUnknownResult(ClientFrameSchema);
+
+const byteLength = (text: string): number => new TextEncoder().encode(text).length;
+
+/** What a client sent, or `invalid`: too large, not JSON, not a frame this room knows. */
+export const decodeClientFrame = (text: string): ClientFrame | { readonly t: "invalid" } => {
+	if (byteLength(text) > MAX_FRAME_BYTES) {
+		return { t: "invalid" };
+	}
+
+	let json: unknown;
+
+	try {
+		json = JSON.parse(text);
+	} catch {
+		return { t: "invalid" };
+	}
+
+	const decoded = decodeFrame(json);
+
+	return Result.isSuccess(decoded) ? decoded.success : { t: "invalid" };
+};
+
+/** Someone in the room, as the room admitted them. */
+export interface Peer {
+	readonly id: string;
+	readonly name: string;
+	readonly kind: "person" | "agent";
+	readonly tone: number;
+	readonly canEdit: boolean;
+	readonly clients: ReadonlyArray<string>;
+}
+
+export interface Admitted {
+	readonly v: 1;
+	readonly t: "admitted";
+	readonly client: string;
+	readonly you: string;
+	readonly peers: ReadonlyArray<Peer>;
+}
+
+export interface Peers {
+	readonly v: 1;
+	readonly t: "peers";
+	readonly peers: ReadonlyArray<Peer>;
+}
+
+export type PointerOut = PointerIn & { readonly by: string; readonly client: string };
+
+export type SelectOut = SelectIn & { readonly by: string; readonly client: string };
+
+export interface Edited {
+	readonly v: 1;
+	readonly t: "edited";
+	readonly at: SourceAt;
+	readonly changes: ReadonlyArray<Change>;
+	readonly says: string;
+	readonly by: string;
+	readonly client: string;
+}
+
+export interface SourceOut {
+	readonly v: 1;
+	readonly t: "source";
+	readonly at: SourceAt;
+	readonly source: string;
+}
+
+export interface Refused {
+	readonly v: 1;
+	readonly t: "refused";
+	readonly at?: SourceAt;
+	readonly reason: "cannot-edit" | "behind" | "stale" | "too-large" | "invalid";
+	readonly rev?: number;
+}
+
+export type ServerFrame = Admitted | Peers | PointerOut | SelectOut | Edited | SourceOut | Refused;
