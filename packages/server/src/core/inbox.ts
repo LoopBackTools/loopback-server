@@ -313,6 +313,39 @@ export const issueTicket = Effect.fn("Inbox.issueTicket")(
 );
 
 /**
+ * A ticket into the room of the thread `owner` holds, for the caller, by the name they go by there:
+ * their actor's, or their id when the gate gave none. The store that holds the thread issues it, and
+ * spends it as the socket opens, onto the room: the caller's own for their own thread, and for
+ * another person's that person's store, reached through the workspace's (`holderOf`), each of which
+ * issues one only to someone who may see the thread, and to anyone else answers that there is no
+ * such thread. A closed thread has no room. Refused with 401, as a read is, once the caller's
+ * removal or the workspace's erasure has begun.
+ */
+export const issueRoomTicket = Effect.fn("Inbox.issueRoomTicket")(
+	function* (caller: Caller, id: string, owner: string) {
+		const holder = yield* holderOf(caller, owner);
+		const name = caller.actor.name ?? caller.actor.id;
+
+		const issued =
+			holder.to === "theirs"
+				? yield* holder.workspace.roomTicketTheirs(holder.owner, id, name)
+				: yield* holder.store.roomTicket(id, name);
+
+		return answer(201, {
+			ticket: ticketOf(issued.storeRef, issued.secret),
+			expiresAt: issued.expiresAt,
+		});
+	},
+	(effect, _caller, id) =>
+		Effect.catchTags(effect, {
+			AskNotFound: () => notFound(`No thread ${id}.`),
+			AskClosed: () =>
+				Effect.succeed(refusal(409, "ask.closed", "This thread is closed, so it has no room.")),
+			SpaceErasing: unauthorized,
+		}),
+);
+
+/**
  * What an inbox starts from: the newest open asks and the most recently closed, of the caller's own
  * and the workspace's merged, and where each list carries on.
  */

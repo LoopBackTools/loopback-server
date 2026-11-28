@@ -501,6 +501,7 @@ describe("the core, through its binding", () => {
 			"Groups_remove",
 			"Groups_rename",
 			"Groups_setMembers",
+			"RoomTickets_issue",
 			"Session_whoami",
 			"Snapshots_read",
 			"Uploads_store",

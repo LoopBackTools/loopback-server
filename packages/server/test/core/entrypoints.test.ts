@@ -98,6 +98,7 @@ describe("the core's entrypoints", () => {
 				Groups_remove: true,
 				Groups_rename: true,
 				Groups_setMembers: true,
+				RoomTickets_issue: true,
 				Session_whoami: true,
 				Snapshots_read: true,
 				Uploads_store: true,

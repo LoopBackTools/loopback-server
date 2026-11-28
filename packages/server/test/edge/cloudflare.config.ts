@@ -52,6 +52,8 @@ export default defineConfig({
 			Person: exports.durableObject({ storage: "sqlite" }),
 			// A person's store whose one operation answers what JSON can't carry.
 			UnencodablePerson: exports.durableObject({ storage: "sqlite" }),
+			// Each live thread's room, a facet of its owner's store.
+			Room: exports.durableObject({ storage: "sqlite" }),
 		},
 	},
 });

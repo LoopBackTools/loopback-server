@@ -50,6 +50,7 @@ import {
 	createGroup,
 	edgeBuild,
 	erase,
+	issueRoomTicket,
 	issueTicket,
 	list,
 	listGroups,
@@ -304,6 +305,10 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 
 	EventTickets_issue(caller: Caller, input: { readonly feed: Feed }) {
 		return this.#run("EventTickets_issue", caller, issueTicket(caller, input.feed));
+	}
+
+	RoomTickets_issue(caller: Caller, input: Parameters<InboxOperations["RoomTickets_issue"]>[1]) {
+		return this.#run("RoomTickets_issue", caller, issueRoomTicket(caller, input.id, input.owner));
 	}
 
 	Snapshots_read(caller: Caller, _input: Record<string, never>) {

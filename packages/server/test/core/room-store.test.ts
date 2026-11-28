@@ -353,6 +353,28 @@ describe("a thread's room, as its owner's store holds it", () => {
 		}
 	});
 
+	it("issues no pass from the owner's store to someone it no longer lets see the thread, though the workspace's store still points them at it", async () => {
+		const { space, ada } = fresh();
+		const askId = await review(ada);
+		await shareWithBo(space, ada, askId, false);
+		// The unshare's relay is due a day out, so the workspace's store still points bo at the thread.
+		holdWorkspace(space, Date.now() + DAY);
+
+		try {
+			await run(ada.setAudience(askId, UNSHARED, ADA, true));
+
+			const refused = await run(
+				Effect.flip(
+					spaceClientFor(space, { id: "bo", groups: [] }).roomTicketTheirs("ada", askId, "Bo"),
+				),
+			);
+
+			expect(refused._tag).toBe("AskNotFound");
+		} finally {
+			releaseWorkspace(space);
+		}
+	});
+
 	it("admits no one their ticket names once they may no longer see the thread", async () => {
 		const { space, ada } = fresh();
 		const askId = await review(ada);

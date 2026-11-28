@@ -1766,6 +1766,24 @@ interface EventTickets {
 	} | Unauthorized;
 }
 
+@route("/asks/{id}/room")
+@useAuth(BearerAuth)
+interface RoomTickets {
+	/**
+	 * A one-time pass into a thread's room, where the people reading it see who else is there and
+	 * edit its diagrams together. Offer it on the event socket, `/api/v1/events`, as any event ticket
+	 * is offered, and the socket opens onto the room. Name the thread's `owner`, as `Asks.read`
+	 * does. Only someone who may see the thread is issued one, and they may edit there only if they
+	 * may give it a final answer. Refused with 404 for a thread the caller may not see, as for one
+	 * there is none of; with 409 `ask.closed` for a closed thread, which has no room; and with 403
+	 * `reply.not_a_person` for an agent's credential: only the person joins a thread's room.
+	 */
+	@post issue(@path id: string, @query owner: string): {
+		@statusCode statusCode: 201;
+		@body body: EventTicket;
+	} | NotFound | Conflict | Unauthorized | Forbidden;
+}
+
 @route("/snapshot")
 @useAuth(BearerAuth)
 interface Snapshots {

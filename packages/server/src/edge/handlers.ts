@@ -34,12 +34,16 @@ const CHANGING_GROUPS = "Only the person can change groups: this credential is a
 /** What it is told when it tries to set an ask's audience. */
 const AUDIENCE_SETTING = "Only the person can share an ask: this credential is an agent's.";
 
+/** What it is told when it asks for a pass into a thread's room. */
+const ROOM_JOINING = "Only the person can join a thread's room: this credential is an agent's.";
+
 /**
  * Runs what only the person may do, for a caller let in with the person's own credential: answering
- * an ask, snoozing it, archiving it or setting its audience, and changing the workspace's groups.
- * Any other is refused with 403 `reply.not_a_person` and `refused`, which says what it may not do,
- * before the core hears of it: an agent holding its own credential can't answer its own ask,
- * approving its own plan or permission, nor change who sees what.
+ * an ask, snoozing it, archiving it or setting its audience, joining its room, and changing the
+ * workspace's groups. Any other is refused with 403 `reply.not_a_person` and `refused`, which says
+ * what it may not do, before the core hears of it: an agent holding its own credential can't answer
+ * its own ask, approving its own plan or permission, edit in its room as the person, nor change who
+ * sees what.
  */
 const asPerson = async <R>(call: EdgeCall, refused: string, serve: (core: CoreRpc) => Promise<R>) =>
 	accessOf(call).as === "person"
@@ -149,6 +153,22 @@ export const HANDLERS = {
 			body: { ...issued.body, ticket: wrapTicket(access.workspace, issued.body.ticket) },
 		};
 	},
+	// Only the person joins a thread's room, where they may edit what their verdict carries: an
+	// agent's credential is refused, as its agent is in the room by its own wait on the thread. The
+	// ticket names its workspace, as a feed's does.
+	RoomTickets_issue: (call, input) =>
+		asPerson(call, ROOM_JOINING, async (core) => {
+			const issued = await core.RoomTickets_issue(call.caller, input);
+
+			if (issued.status !== 201) {
+				return issued;
+			}
+
+			return {
+				...issued,
+				body: { ...issued.body, ticket: wrapTicket(accessOf(call).workspace, issued.body.ticket) },
+			};
+		}),
 	Snapshots_read: async (call, input) => (await coreOf(call)).Snapshots_read(call.caller, input),
 	Asks_list: async (call, input) => (await coreOf(call)).Asks_list(call.caller, input),
 	Asks_read: async (call, input) => (await coreOf(call)).Asks_read(call.caller, input),

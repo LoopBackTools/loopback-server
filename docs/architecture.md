@@ -194,6 +194,7 @@ Which store each call reaches, routed in the core Worker's entrypoint (`core/inb
 | `Asks_read`, `Asks_reply`, `Files_read`, the marks | by `owner` (`routeOf`): the caller's own id reaches their store; none, the workspace's; anyone else's, the workspace's store, which reaches that person's store as the caller |
 | `Asks_setAudience`                                 | the caller's own, its groups checked in the workspace's first                                                                                                                 |
 | `EventTickets_issue`, the event socket             | by `feed`: `own`, the caller's own; `workspace`, the workspace's                                                                                                              |
+| `RoomTickets_issue`, a room's socket               | by `owner`, as `Asks_read`; the room is the owner's store's, which issues the pass, through the workspace's store for a sharee                                                |
 | `Uploads_store`, a ticketed socket                 | the store its address or ticket names by ref                                                                                                                                  |
 
 An inbox link to an ask names
@@ -301,6 +302,13 @@ stored, and the working source of each diagram of the version the thread is at. 
 thread's owner's store, named `room:<askId>` (`space/rooms.ts`), so nothing but that store reaches it,
 and nothing routes to it by a ref of its own.
 
+- **An inbox asks for a pass at `POST /asks/{id}/room?owner=`** (`RoomTickets_issue`), naming the
+  thread's owner as a read does, and offers it on the event socket as it offers a feed's, as
+  `loopback.ticket.<ticket>` beside `loopback.v1`. The edge wraps it with its workspace, as a feed's,
+  and the room answers the upgrade with `loopback.v1`, as a feed's store does, so a browser that
+  offered it takes the socket. Only the person is issued one: an agent's credential is refused with
+  403 `reply.not_a_person` before the core hears of it, as an agent is in the room by its own wait. A
+  thread the caller may not see is no thread (404), and a closed one has no room (409 `ask.closed`).
 - **A pass onto a room is an event ticket.** The store issues it (`roomTicket`) only to someone who
   may see the thread, kept by its hash for its minute in `event_tickets` with the thread, its kind
   (`room`) and whom it admits: their name, and the groups and departures they were read with. Its

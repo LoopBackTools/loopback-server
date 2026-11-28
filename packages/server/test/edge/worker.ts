@@ -32,7 +32,7 @@ import { PORTS } from "./deployment.ts";
 
 export default createEdge(PORTS);
 
-export { Core } from "../../src/core/index.ts";
+export { Core, Room } from "../../src/core/index.ts";
 
 /**
  * What a store a test steers unreachable rejects a call with, as the platform rejects a call to an

@@ -1,4 +1,5 @@
 import { SqliteClient } from "@effect/sql-sqlite-do";
+import { EVENTS_PROTOCOL } from "@loopbacktools/contract";
 import { DurableObject } from "cloudflare:workers";
 import { Effect, Layer, ManagedRuntime, Predicate } from "effect";
 import { SqlClient } from "effect/sql";
@@ -204,6 +205,12 @@ export class Room extends DurableObject {
 		);
 	}
 
+	/**
+	 * Admits a socket its parent store hands over, for whom the store's admit header names. The
+	 * socket is the event socket a client opened with a room's pass, so it answers with that socket's
+	 * subprotocol, `EVENTS_PROTOCOL`, when the upgrade offers it, as a browser that offers one needs
+	 * the answer to name it.
+	 */
 	override async fetch(request: Request): Promise<Response> {
 		const admit = admitOf(request);
 
@@ -247,7 +254,16 @@ export class Room extends DurableObject {
 			);
 		}
 
-		return new Response(null, { status: 101, webSocket: client });
+		const offered = (request.headers.get("Sec-WebSocket-Protocol") ?? "")
+			.split(",")
+			.map((protocol) => protocol.trim());
+
+		return new Response(
+			null,
+			offered.includes(EVENTS_PROTOCOL)
+				? { status: 101, webSocket: client, headers: { "Sec-WebSocket-Protocol": EVENTS_PROTOCOL } }
+				: { status: 101, webSocket: client },
+		);
 	}
 
 	override webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): void {

@@ -228,6 +228,17 @@ export interface InboxOperations {
 		input: { readonly feed: Feed },
 	): Promise<Answer<201, EventTicket> | Refusal<401>>;
 	/**
+	 * A one-time pass into the room of a thread the caller may see, offered on the event socket as a
+	 * feed's ticket is, by the name they go by (their actor's, or their id when the gate gave none).
+	 * `owner` names the thread's store, as for `Asks_read`. A thread they may not see is no thread,
+	 * 404, and a closed one has no room, 409 `ask.closed`. Refused with 401 as `Asks_read` is. That
+	 * the caller is the person, and not one of their agents, is the edge's to check.
+	 */
+	RoomTickets_issue(
+		caller: Caller,
+		input: { readonly id: string; readonly owner: string },
+	): Promise<Answer<201, EventTicket> | Refusal<401 | 404 | 409>>;
+	/**
 	 * The caller's first frame's lists. Refused with 401, as every call below that reaches the
 	 * caller's own store is, once their store can no longer be reached: their removal from the
 	 * workspace, or its erasure, is under way and the store can't join the registry again.
@@ -365,6 +376,7 @@ export type Operation = keyof InboxOperations;
 export const OPERATIONS = [
 	"Session_whoami",
 	"EventTickets_issue",
+	"RoomTickets_issue",
 	"Snapshots_read",
 	"Asks_list",
 	"Asks_read",
@@ -399,6 +411,7 @@ void everyOperationListed;
 export const operationsOf = (core: InboxOperations): InboxOperations => ({
 	Session_whoami: (caller, input) => core.Session_whoami(caller, input),
 	EventTickets_issue: (caller, input) => core.EventTickets_issue(caller, input),
+	RoomTickets_issue: (caller, input) => core.RoomTickets_issue(caller, input),
 	Snapshots_read: (caller, input) => core.Snapshots_read(caller, input),
 	Asks_list: (caller, input) => core.Asks_list(caller, input),
 	Asks_read: (caller, input) => core.Asks_read(caller, input),

@@ -566,6 +566,12 @@ describe("an agent's credential", () => {
 		message: "Only the person can share an ask: this credential is an agent's.",
 	};
 
+	/** What an agent's credential is told when it asks for a pass into a thread's room. */
+	const NOT_A_PERSON_FOR_ROOM = {
+		code: "reply.not_a_person",
+		message: "Only the person can join a thread's room: this credential is an agent's.",
+	};
+
 	/**
 	 * Who may call each of the inbox's operations: only the person, or the person and their agents.
 	 * Every operation is here, or this doesn't compile, so a new one is classified before it ships.
@@ -573,6 +579,8 @@ describe("an agent's credential", () => {
 	const WHO_MAY = {
 		Session_whoami: "either",
 		EventTickets_issue: "either",
+		// Joining a thread's room lets its holder edit there as the person: the person's alone.
+		RoomTickets_issue: "person",
 		Snapshots_read: "either",
 		Asks_list: "either",
 		Asks_read: "either",
@@ -598,6 +606,7 @@ describe("an agent's credential", () => {
 	const REQUESTS = {
 		Session_whoami: () => [`${BASE}/whoami`, {}],
 		EventTickets_issue: () => [`${BASE}/events/tickets?feed=own`, { method: "POST" }],
+		RoomTickets_issue: ({ open }) => [`${BASE}/asks/${open}/room?owner=owner`, { method: "POST" }],
 		Snapshots_read: () => [`${BASE}/snapshot`, {}],
 		Asks_list: () => [`${BASE}/asks?open=true`, {}],
 		Asks_read: ({ open }) => [`${BASE}/asks/${open}?owner=owner`, {}],
@@ -648,6 +657,7 @@ describe("an agent's credential", () => {
 		expect((await reply(closed, { outcome: "dismissed" })).status).toBe(200);
 		const personOnly = OPERATIONS.filter((operation) => WHO_MAY[operation] === "person");
 		expect(personOnly).toEqual([
+			"RoomTickets_issue",
 			"Asks_reply",
 			"Asks_snooze",
 			"Asks_wake",
@@ -688,7 +698,9 @@ describe("an agent's credential", () => {
 								? NOT_A_PERSON_FOR_GROUPS
 								: operation === "Asks_setAudience"
 									? NOT_A_PERSON_FOR_AUDIENCE
-									: NOT_A_PERSON,
+									: operation === "RoomTickets_issue"
+										? NOT_A_PERSON_FOR_ROOM
+										: NOT_A_PERSON,
 							reachedCore: false,
 						}
 					: { operation, refused: false },
