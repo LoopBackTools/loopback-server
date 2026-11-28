@@ -314,10 +314,11 @@ and nothing routes to it by a ref of its own.
   (`room`) and whom it admits: their name, the groups and departures they were read with, and the
   rate their presence is held to (`hz`, below). Its
   owner asks their own store; a sharee asks through the workspace's store (`roomTicketTheirs`), which
-  reads them in their groups, as `readTheirs` does, and asks for one only once it holds an open
-  pointer to the thread under one of their principals, so every room socket of theirs is one its
-  pointers find as their access changes; until the relay lands, their inbox doesn't list the thread
-  either. The socket opens as a feed's does, at
+  reads them in their groups, as `readTheirs` does, and asks for one only once it holds a pointer to
+  the thread under one of their principals, so every room socket of theirs is one its pointers find
+  as their access changes; until the relay lands, their inbox doesn't list the thread either. A
+  pointer to a closed thread is asked about too, so a sharee is told it is closed (409), as its owner
+  is, and not that there is no thread. The socket opens as a feed's does, at
   `CORE_EVENTS_PATH`, and the store that issued the pass spends it. It reads their access again,
   against the thread as it stands, so a pass issued before a change admits only what they may do now:
   they must see the thread, and may edit only if they may decide it. Making the room ready and handing

@@ -174,6 +174,26 @@ describe("a thread's room, from the edge", () => {
 		});
 	});
 
+	it("refuses someone a closed thread is shared with a pass into its room, as it has none, and not as no thread", async () => {
+		const askId = await question("Closed before the sharee joins?");
+
+		const shared = await api(
+			`/asks/${askId}/audience?owner=owner`,
+			json({ workspace: false, groups: [], people: ["ada"], canDecide: false }, "PUT"),
+		);
+
+		expect(shared.status).toBe(200);
+		expect((await reply(askId, { outcome: "dismissed" })).status).toBe(200);
+		await drain(personStub("default", "owner"), "relay");
+		const refused = await roomTicket(askId, "owner", TOKENS.ada.inbox);
+		expect(refused.status).toBe(409);
+
+		expect(await refused.json()).toEqual({
+			code: "ask.closed",
+			message: "This thread is closed, so it has no room.",
+		});
+	});
+
 	it("refuses an agent's credential, as only the person joins a thread's room", async () => {
 		const askId = await question("Joined by an agent?");
 		const refused = await roomTicket(askId, "owner", TOKENS.owner.agents);
