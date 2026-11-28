@@ -203,6 +203,13 @@ const asksIn = (stub: ReturnType<typeof personStub>) =>
 
 const DAY = 24 * 60 * 60_000;
 
+/**
+ * How soon a group change's leave closes the room socket of someone it took out, when every owner's
+ * store answers: the change sets the workspace's store's alarm for its own moment, so the code adds
+ * no wait, and this is the platform's alarm and the calls it makes, with room for a loaded machine.
+ */
+const LEAVE_LANDS_WITHIN_MS = 2000;
+
 /** A person's workspace inbox socket, opened with a ticket the workspace's store issued them. */
 const workspaceSocket = async (space: string, person: string) => {
 	const ticket = await run(spaceClientFor(space, { id: person, groups: [] }).issueTicket(person));
@@ -629,7 +636,7 @@ describe("a thread's room as access changes", () => {
 		again.socket.close();
 	});
 
-	it("closes a sharee's room socket when they leave the group it was shared with", async () => {
+	it("closes a sharee's room socket within 2 s of their leaving the group it was shared with, as the workspace's store's alarm delivers the leave at once", async () => {
 		const { space, ada } = fresh();
 		const askId = await review(ada);
 		const group = await sharedWithBosGroup(space, ada, askId);
@@ -637,7 +644,7 @@ describe("a thread's room as access changes", () => {
 
 		await run(spaceClientFor(space, AS_ADA).setMembers(group, []));
 
-		expect(await bo.closed).toBe(4001);
+		expect(await closedWithin(bo.closed, LEAVE_LANDS_WITHIN_MS)).toBe(4001);
 	});
 
 	it("leaves open the room socket of someone added to a group the thread is shared with", async () => {
@@ -662,7 +669,7 @@ describe("a thread's room as access changes", () => {
 		bo.socket.close();
 	});
 
-	it("closes the room socket of someone who leaves a group once the workspace's store's alarm has run, when the owner's store didn't answer", async () => {
+	it("closes the room socket of someone who leaves a group once the workspace's store's alarm has run, when the owner's store didn't answer, trying it again 10 s on", async () => {
 		const { space, ada } = fresh();
 		const askId = await review(ada);
 		const group = await sharedWithBosGroup(space, ada, askId);
@@ -679,6 +686,9 @@ describe("a thread's room as access changes", () => {
 			answerLeavingRooms(space);
 		}
 
+		expect(
+			await runInDurableObject(workspaceStub(space), (_object, state) => state.storage.getAlarm()),
+		).toBe(at + 10_000);
 		holdWorkspace(space, at + 60_000);
 
 		try {
