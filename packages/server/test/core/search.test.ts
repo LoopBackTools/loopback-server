@@ -738,6 +738,85 @@ describe("searching", () => {
 		);
 	}, 60_000);
 
+	it("reads a diagram's source and finds nothing in it: a word only in an edited one, or in a dot one, costs a decode", async () => {
+		// A word the stored text holds in a diagram's source and nowhere a search reads: an edited
+		// diagram in an approval, and a dot diagram a review shows.
+		const edited = {
+			prompt: {
+				title: "Board",
+				content: [{ type: "diagram", syntax: "mermaid", source: "flowchart LR\n  a --> b\n" }],
+			},
+			reply: {
+				outcome: "approved",
+				version: 1,
+				diagrams: [{ block: 1, source: "flowchart LR\n  a --> b\n  b --> zanzibar\n" }],
+			},
+		};
+
+		const dot = {
+			prompt: {
+				title: "Board",
+				content: [{ type: "diagram", syntax: "dot", source: "digraph { a -> zanzibar }" }],
+			},
+			reply: { outcome: "approved", version: 1 },
+		};
+
+		for (const [name, stored] of [
+			["an edited diagram's", edited],
+			["a dot diagram's", dot],
+		] as const) {
+			const caller = fresh();
+			// oxlint-disable-next-line no-await-in-loop -- each stored is tried in a space of its own, one after the other, as the writes of one are heavy
+			await core().Snapshots_read(caller, {});
+			const base = Date.now() - (SEARCH_DECODES_AT_MOST + 50) * 60_000;
+
+			// oxlint-disable-next-line no-await-in-loop -- each stored is tried in a space of its own, one after the other, as the writes of one are heavy
+			await runInDurableObject(stubOf(caller), (_object, state) => {
+				state.storage.transactionSync(() => {
+					for (let index = 0; index < SEARCH_DECODES_AT_MOST + 50; index++) {
+						const id = `d${index.toString(36).padStart(7, "0")}`;
+						const at = new Date(base + index * 60_000).toISOString();
+
+						state.storage.sql.exec(
+							`INSERT INTO asks (id, kind, key, status, prompt, raised_by, audience, created_at,
+								updated_at, closed_at, revision, state, sort_at)
+							 VALUES (?, 'review', ?, 'closed', ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+							id,
+							crypto.randomUUID(),
+							JSON.stringify(stored.prompt),
+							JSON.stringify({ id: caller.actor.id }),
+							JSON.stringify(UNSHARED),
+							at,
+							at,
+							at,
+							REVISION,
+							Date.parse(at),
+						);
+
+						state.storage.sql.exec(
+							"INSERT INTO entries (ask_id, seq, author, body, delivered_at, revision) VALUES (?, 1, 'human', ?, NULL, ?)",
+							id,
+							JSON.stringify({ author: "human", at, reply: stored.reply }),
+							REVISION,
+						);
+					}
+				});
+			});
+
+			// oxlint-disable-next-line no-await-in-loop -- each stored is tried in a space of its own, one after the other, as the writes of one are heavy
+			const page = await list(caller, { query: "zanzibar" });
+
+			// Nothing is found, though the stored text holds the word in each...
+			expect(page.items, name).toEqual([]);
+			// ...and every ask was decoded to learn that, so the search stops at the bound.
+			expect(page.nextBefore, name).toMatch(/^\d+_.+$/);
+			// oxlint-disable-next-line no-await-in-loop -- each stored is tried in a space of its own, one after the other, as the writes of one are heavy
+			expect((await search(caller, { query: "zanzibar" })).message, name).toBe(
+				"No asks match as far as one search reads, from the newest.",
+			);
+		}
+	}, 60_000);
+
 	// Twenty thousand asks are written into the store at once; reading them takes about a second.
 	it("reads at most the newest twenty thousand asks, and says where it stopped", async () => {
 		const caller = fresh();
