@@ -32,6 +32,7 @@ describe("applyChanges", () => {
 	});
 
 	it.each([
+		["from a negative offset", [{ from: -1, to: 0, insert: "" }]],
 		["past the end", [{ from: 0, to: 4, insert: "" }]],
 		["backwards", [{ from: 2, to: 1, insert: "" }]],
 		[
@@ -96,6 +97,15 @@ describe("applyChanges", () => {
 
 	it("caps the whole source", () => {
 		const source = "a".repeat(MAX_ASK_BYTES);
+		expect(applyChanges(source, [{ from: 0, to: 0, insert: "a" }])).toEqual({
+			ok: false,
+			reason: "too-large",
+		});
+	});
+
+	it("caps the whole source in UTF-8 bytes: one of accented letters that fills the cap takes no more", () => {
+		const source = "é".repeat(MAX_ASK_BYTES / 2);
+		expect(applyChanges(source, [{ from: 0, to: 1, insert: "ab" }]).ok).toBe(true);
 		expect(applyChanges(source, [{ from: 0, to: 0, insert: "a" }])).toEqual({
 			ok: false,
 			reason: "too-large",

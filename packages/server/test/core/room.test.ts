@@ -59,6 +59,28 @@ describe("a room's admission", () => {
 		]);
 	});
 
+	it("gives someone who comes in once another has left the lowest tone no one holds", async () => {
+		const room = freshRoom();
+		const a = await open(room, admit("ann"));
+		const b = await open(room, admit("bob"));
+		await open(room, admit("cy"));
+
+		b.socket.close(1000, "bye");
+		await a.heard(
+			(frame) =>
+				frame.t === "peers" &&
+				frame.peers.length === 2 &&
+				frame.peers.every((peer) => peer.id !== "bob"),
+		);
+		const d = await open(room, admit("dee"));
+
+		expect(peersOf(d.admitted).map((peer) => [peer.id, peer.tone])).toEqual([
+			["ann", 0],
+			["dee", 1],
+			["cy", 2],
+		]);
+	});
+
 	it("keeps one peer, with two clients, for a person's two sockets", async () => {
 		const room = freshRoom();
 		const a1 = await open(room, admit("ann"));
@@ -167,6 +189,63 @@ describe("a room's relay", () => {
 
 		await settled(a);
 		expect(a.frames.some((frame) => frame.t === "select")).toBe(false);
+	});
+
+	it("relays what a pointer is over and whether it drags, as sent", async () => {
+		const room = freshRoom();
+		const a = await open(room, admit("ann"));
+		const b = await open(room, admit("bob"));
+		const over = { target: { kind: "arrow", from: "a", to: "b", nth: 1 }, x: 0.25, y: 0.75 };
+		const dragging = { v: 1, t: "pointer", at: AT, x: 3, y: 4, over, dragging: true };
+		const dropped = { ...dragging, x: 5, dragging: false };
+
+		a.socket.send(JSON.stringify(dragging));
+		a.socket.send(JSON.stringify(dropped));
+		await settled(a);
+		await settled(b);
+
+		expect(b.frames.filter((frame) => frame.t === "pointer")).toEqual([
+			{ ...dragging, by: "ann", client: a.admitted.client },
+			{ ...dropped, by: "ann", client: a.admitted.client },
+		]);
+	});
+
+	it("relays a selection with no caret with none", async () => {
+		const room = freshRoom();
+		const a = await open(room, admit("ann"));
+		const b = await open(room, admit("bob"));
+
+		a.socket.send(
+			JSON.stringify({ v: 1, t: "select", at: AT, targets: [{ kind: "box", id: "x" }] }),
+		);
+
+		expect(await b.heard((frame) => frame.t === "select")).toEqual({
+			v: 1,
+			t: "select",
+			at: AT,
+			targets: [{ kind: "box", id: "x" }],
+			by: "ann",
+			client: a.admitted.client,
+		});
+	});
+
+	it("refuses a binary message as invalid, though it holds a pointer, and relays it to no one", async () => {
+		const room = freshRoom();
+		const a = await open(room, admit("ann"));
+		const b = await open(room, admit("bob"));
+
+		a.socket.send(
+			new TextEncoder().encode(JSON.stringify({ v: 1, t: "pointer", at: AT, x: 1, y: 2 })),
+		);
+
+		expect(await a.heard((frame) => frame.t === "refused")).toEqual({
+			v: 1,
+			t: "refused",
+			reason: "invalid",
+		});
+		await settled(a);
+		await settled(b);
+		expect(b.frames.some((frame) => frame.t === "pointer")).toBe(false);
 	});
 
 	it("relays a pointer that has gone", async () => {

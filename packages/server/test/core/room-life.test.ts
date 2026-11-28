@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Peer, ServerFrame } from "@loopbacktools/contract/room";
 import type { Room } from "../../src/core/space/room.ts";
 import { RING_SIZE } from "../../src/core/domain/room.ts";
+import { EVENTS } from "../../src/log/events.ts";
 import { RECONNECT_ONTO_NEW_CODE } from "../../src/core/space/sockets.ts";
 import { buildOf } from "../../src/core/space/rpc.ts";
 import { admit, AT, freshRoom, open, SENTINEL, settled } from "./room-helpers.ts";
@@ -151,6 +152,27 @@ describe("a room as access changes", () => {
 		expect(peersOf(told).map((peer) => peer.id)).toEqual(["p2"]);
 		await settled(p2);
 		expect(p2Closed).toBe(false);
+	});
+
+	it("leaves the person it drops out of the first peers frame after, though their client hasn't answered the close, and warns of nothing", async () => {
+		const room = freshRoom();
+		await open(room, admit("ann"));
+		const b = await open(room, admit("bob"));
+		expect(b.admitted.peers).toHaveLength(2);
+		await settled(b);
+		const before = b.frames.length;
+
+		const warned = await warnedWhile(async () => {
+			// In the room, so the drop's own peers frame goes out before ann's client can answer the close.
+			await runInDurableObject(room, (instance) => {
+				instance.drop("ann");
+			});
+			await b.heard((frame) => frame.t === "peers" && b.frames.indexOf(frame) >= before);
+		});
+
+		const first = b.frames.slice(before).find((frame) => frame.t === "peers");
+		expect(first === undefined ? [] : peersOf(first).map((peer) => peer.id)).toEqual(["bob"]);
+		expect(warned).not.toContain(EVENTS.roomSendFailed);
 	});
 
 	it("warns of nothing as the sockets it closed close, nor as a socket its client closed does", async () => {
@@ -323,13 +345,19 @@ describe("a room across code and wakes", () => {
 		expect(docs).toEqual([{ version: 1, block: 0, rev: 2, source: `yx${SEED}` }]);
 	});
 
-	it("keeps an agent through a wake", async () => {
+	it("keeps an agent through a wake, with its tone", async () => {
 		const room = freshRoom();
+		const a = await open(room, admit("ann"));
 		await room.agent({ id: "a1", name: "Claude Code" }, true);
+		const told = await a.heard((frame) => peersOf(frame).some((peer) => peer.id === "a1"));
+		expect(peersOf(told).map((peer) => `${peer.id}:${peer.tone}`)).toEqual(["ann:0", "a1:1"]);
+		const left = closing(a.socket);
+		a.socket.close(1000, "bye");
+		await left;
 		await evictDurableObject(room);
 
-		const a = await open(room, admit("ann"));
-		expect(a.admitted.peers.map((peer) => peer.id)).toContain("a1");
+		const b = await open(room, admit("bob"));
+		expect(b.admitted.peers.map((peer) => `${peer.id}:${peer.tone}`)).toEqual(["bob:0", "a1:1"]);
 	});
 });
 
@@ -391,6 +419,27 @@ describe("a room's frozen round", () => {
 		a.socket.send(edit(0, 2));
 		await a.heard((frame) => frame.t === "edited" && frame.at.version === 2);
 		expect(a.frames.filter(noSentinel).some((frame) => frame.t === "edited")).toBe(true);
+	});
+
+	it("leaves a frozen version frozen as it is seeded again", async () => {
+		const room = await seeded();
+		const a = await open(room, admit("ann"));
+		await room.freeze(1);
+
+		await room.open([
+			{ version: 1, block: 0, source: SEED },
+			{ version: 1, block: 1, source: "c" },
+		]);
+		a.socket.send(edit(0));
+		await settled(a);
+
+		expect(a.frames.filter((frame) => frame.t === "refused" && frame.at?.block === 0)).toEqual([
+			{ v: 1, t: "refused", at: at(0), reason: "stale" },
+		]);
+		expect(await room.documents()).toEqual([
+			{ version: 1, block: 0, rev: 0, source: SEED },
+			{ version: 1, block: 1, rev: 0, source: "c" },
+		]);
 	});
 
 	it("clears every other version's updates and freeze on reset", async () => {
