@@ -2,7 +2,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { Peer, ServerFrame } from "@loopbacktools/contract/room";
 import { ADMIT_HEADER } from "../../src/core/space/room.ts";
-import { admit, AT, freshRoom, open } from "./room-helpers.ts";
+import { admit, AT, freshRoom, open, settled } from "./room-helpers.ts";
 
 /**
  * A room relays its peers' pointers and selections and keeps who is in it from its sockets alone.
@@ -107,7 +107,7 @@ describe("a room's relay", () => {
 			client: a.admitted.client,
 		});
 
-		await a.caughtUp();
+		await settled(a);
 		expect(a.frames.some((frame) => frame.t === "pointer")).toBe(false);
 	});
 
@@ -130,7 +130,7 @@ describe("a room's relay", () => {
 			client: a.admitted.client,
 		});
 
-		await a.caughtUp();
+		await settled(a);
 		expect(a.frames.some((frame) => frame.t === "select")).toBe(false);
 	});
 
@@ -187,7 +187,8 @@ describe("a room's relay", () => {
 			reason: "invalid",
 		});
 
-		await b.caughtUp();
+		await settled(a);
+		await settled(b);
 		expect(b.frames.some((frame) => frame.t === "pointer")).toBe(false);
 	});
 });
@@ -246,6 +247,8 @@ describe("a room as its sockets close", () => {
 		expect(tables.toSorted((x, y) => x.name.localeCompare(y.name))).toEqual([
 			{ name: "agents", rows: 0 },
 			{ name: "documents", rows: 0 },
+			{ name: "frozen", rows: 0 },
+			{ name: "updates", rows: 0 },
 		]);
 	});
 });

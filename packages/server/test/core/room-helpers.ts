@@ -68,24 +68,22 @@ export const listen = (socket: WebSocket) => {
 			check();
 		});
 
-	/** Waits until all the room had sent this socket has come: it answers a ping after what it sent. */
-	const caughtUp = () =>
-		new Promise<void>((resolve, reject) => {
-			const timer = setTimeout(() => reject(new Error("No pong came.")), 5000);
+	return { frames, heard, socket };
+};
 
-			const onMessage = (event: MessageEvent) => {
-				if (event.data === "pong") {
-					clearTimeout(timer);
-					socket.removeEventListener("message", onMessage);
-					resolve();
-				}
-			};
+/** The block no test seeds: a hello for it is answered `stale`, which marks the end of the answers before it. */
+export const SENTINEL = 999;
 
-			socket.addEventListener("message", onMessage);
-			socket.send("ping");
-		});
-
-	return { frames, heard, caughtUp, socket };
+/**
+ * Waits until the room has handled everything this socket sent before. A room handles a socket's
+ * frames in order, so the answer to a hello for a document it doesn't hold comes after theirs. (A
+ * ping's pong doesn't: the platform answers it apart from the room's handler.)
+ */
+export const settled = async (socket: { readonly socket: WebSocket; readonly heard: ReturnType<typeof listen>["heard"] }) => {
+	socket.socket.send(
+		JSON.stringify({ v: 1, t: "hello", docs: [{ at: { version: 1, block: SENTINEL, rev: 0 } }] }),
+	);
+	await socket.heard((frame) => frame.t === "refused" && frame.at?.block === SENTINEL);
 };
 
 export const open = async (room: ReturnType<typeof freshRoom>, who: AdmitPeer) => {

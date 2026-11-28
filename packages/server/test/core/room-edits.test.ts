@@ -2,7 +2,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { Edited, ServerFrame } from "@loopbacktools/contract/room";
 import { RING_SIZE } from "../../src/core/domain/room.ts";
-import { admit, freshRoom, open } from "./room-helpers.ts";
+import { admit, freshRoom, open, SENTINEL, settled } from "./room-helpers.ts";
 
 /**
  * A room orders each diagram's edits, keeps the working source and its revision, and catches a
@@ -34,19 +34,6 @@ const edit = (rev: number, changes: ReadonlyArray<object>, version = 1) =>
 	JSON.stringify({ v: 1, t: "edit", at: at(rev, version), changes, says: "why" });
 
 const isEdited = (rev: number) => (frame: ServerFrame) => frame.t === "edited" && frame.at.rev === rev;
-
-/** The block no test seeds: a hello for it is answered `stale`, which marks the end of the answers before it. */
-const SENTINEL = 999;
-
-/**
- * Waits until the room has answered everything sent before. A room handles a socket's frames in
- * order, so the answer to a hello for a document it doesn't hold comes after theirs. (A ping's pong
- * doesn't: the platform answers it apart from the room's handler.)
- */
-const settled = async (socket: Awaited<ReturnType<typeof open>>) => {
-	socket.socket.send(JSON.stringify({ v: 1, t: "hello", docs: [{ at: at(0, 1, SENTINEL) }] }));
-	await socket.heard((frame) => frame.t === "refused" && frame.at?.block === SENTINEL);
-};
 
 describe("a room's documents", () => {
 	it("tells a client that is current nothing, on hello", async () => {

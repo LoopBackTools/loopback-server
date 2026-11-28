@@ -5,12 +5,14 @@ import { SqlClient } from "effect/sql";
 import { EVENTS } from "../../log/events.ts";
 import { log } from "../../log/index.ts";
 import { CORE } from "../../log/server.ts";
-import { applyChanges, docId, Ring } from "../domain/room.ts";
+import { applyChanges, docId, RING_SIZE } from "../domain/room.ts";
 import { decodeClientFrame, PALETTE_SIZE } from "@loopbacktools/contract/room";
 import type {
+	Change,
 	ClientFrame,
 	EditIn,
 	Hello,
+	Edited,
 	SourceAt,
 	Peer,
 	PointerIn,
@@ -19,6 +21,7 @@ import type {
 	ServerFrame,
 } from "@loopbacktools/contract/room";
 import { buildOf } from "./rpc.ts";
+import { RECONNECT_ONTO_NEW_CODE } from "./sockets.ts";
 
 /** The room's writer, for what it logs outside Effect. */
 const write = log(CORE);
@@ -157,20 +160,33 @@ interface Stored {
 	readonly source: string;
 }
 
-/** The version and block a ring's document name holds: `v<version>.b<block>`. */
-const DOC_ID = /^v(\d+)\.b(\d+)$/;
+const isChange = (value: unknown): value is Change =>
+	Predicate.isObject(value) &&
+	"from" in value &&
+	Predicate.isNumber(value.from) &&
+	"to" in value &&
+	Predicate.isNumber(value.to) &&
+	"insert" in value &&
+	Predicate.isString(value.insert);
 
-const atOf = (doc: string, rev: number): SourceAt | undefined => {
-	const match = DOC_ID.exec(doc);
+/** The changes of a stored update, or none when the row holds something else. */
+const changesOf = (text: string): ReadonlyArray<Change> | undefined => {
+	try {
+		const parsed: unknown = JSON.parse(text);
 
-	return match === null ? undefined : { version: Number(match[1]), block: Number(match[2]), rev };
+		return Array.isArray(parsed) && parsed.every(isChange) ? parsed : undefined;
+	} catch (error) {
+		write.warn(EVENTS.roomFrameFailed, "A room's stored update was not JSON", {}, error);
+
+		return undefined;
+	}
 };
+
+/** A person's or an agent's place in a list of peers: by tone, which no two hold, then id. */
+const byTone = (x: Peer, y: Peer) => x.tone - y.tone || x.id.localeCompare(y.id);
 
 export class Room extends DurableObject {
 	readonly #build: string | undefined;
-
-	/** The recent updates, in memory only: the rows are the truth, and a room that wakes has none. */
-	#ring = new Ring();
 
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the env a deployment's stores take as unknown: a narrower type would refuse a subclass that passes it on
 	constructor(ctx: DurableObjectState, env: unknown) {
@@ -184,13 +200,16 @@ export class Room extends DurableObject {
 			SqliteClient.layer({ storage: ctx.storage }).pipe(Layer.orDie),
 		);
 
-		// Only what is saved is stored: a source and its agents. Presence never is.
+		// Only what is saved is stored: sources, their recent updates, the rounds frozen and the agents
+		// waiting. Presence never is.
 		void ctx.blockConcurrencyWhile(() =>
 			runtime.runPromise(
 				Effect.gen(function* () {
 					const sql = yield* SqlClient.SqlClient;
 					yield* sql`CREATE TABLE IF NOT EXISTS documents (doc TEXT PRIMARY KEY, version INTEGER, block INTEGER, rev INTEGER, source TEXT)`;
-					yield* sql`CREATE TABLE IF NOT EXISTS agents (id TEXT PRIMARY KEY, name TEXT)`;
+					yield* sql`CREATE TABLE IF NOT EXISTS agents (id TEXT PRIMARY KEY, name TEXT, tone INTEGER)`;
+					yield* sql`CREATE TABLE IF NOT EXISTS updates (doc TEXT, rev INTEGER, by TEXT, client TEXT, says TEXT, changes TEXT, PRIMARY KEY (doc, rev))`;
+					yield* sql`CREATE TABLE IF NOT EXISTS frozen (version INTEGER PRIMARY KEY)`;
 				}),
 			),
 		);
@@ -245,6 +264,12 @@ export class Room extends DurableObject {
 				return;
 			}
 
+			if (this.#older(attached)) {
+				socket.close(RECONNECT_ONTO_NEW_CODE, "Loopback was updated.");
+
+				return;
+			}
+
 			const frame = decodeClientFrame(Predicate.isString(message) ? message : "");
 
 			switch (frame.t) {
@@ -292,6 +317,15 @@ export class Room extends DurableObject {
 		this.webSocketClose(socket, 1011, "error");
 	}
 
+	/** Whether a socket was accepted by code from before this room's: it reconnects onto this code. */
+	#older(attached: Attached): boolean {
+		return (
+			this.#build !== undefined &&
+			attached.build !== undefined &&
+			Date.parse(this.#build) > Date.parse(attached.build)
+		);
+	}
+
 	/** The sockets that are in the room: all but `leaving`, which a close handler still finds. */
 	#present(leaving?: WebSocket): Array<WebSocket> {
 		return this.ctx.getWebSockets().filter((each) => each !== leaving && each.readyState === 1);
@@ -326,11 +360,23 @@ export class Room extends DurableObject {
 			}
 		}
 
+		const people = [...byId.values()].map(({ peer, clients }) => ({
+			...peer,
+			clients: clients.toSorted(),
+		}));
+
+		const agents = this.ctx.storage.sql
+			.exec("SELECT id, name, tone FROM agents")
+			.toArray()
+			.flatMap((row): Array<Peer> =>
+				Predicate.isString(row.id) && Predicate.isString(row.name) && Predicate.isNumber(row.tone)
+					? [{ id: row.id, name: row.name, kind: "agent", tone: row.tone, canEdit: false, clients: [] }]
+					: [],
+			);
+
 		// The platform lists sockets in no order a room can rely on, so peers go by tone, which no two
 		// hold, and a person's clients by id: every socket hears the same list.
-		return [...byId.values()]
-			.map(({ peer, clients }) => ({ ...peer, clients: clients.toSorted() }))
-			.toSorted((x, y) => x.tone - y.tone || x.id.localeCompare(y.id));
+		return [...people, ...agents].toSorted(byTone);
 	}
 
 	/** A person's tone: the one they hold already, else the lowest no one present holds, else 0. */
@@ -383,7 +429,8 @@ export class Room extends DurableObject {
 		const { sql } = this.ctx.storage;
 
 		sql.exec("DELETE FROM documents");
-		this.#ring = new Ring();
+		sql.exec("DELETE FROM updates");
+		sql.exec("DELETE FROM frozen");
 
 		for (const each of docs) {
 			sql.exec(
@@ -434,7 +481,7 @@ export class Room extends DurableObject {
 				continue;
 			}
 
-			const missed = at.rev < held.rev ? this.#ring.since(docId(at), at.rev) : undefined;
+			const missed = at.rev < held.rev ? this.#since(at) : undefined;
 
 			if (missed === undefined) {
 				this.#send(socket, { v: 1, t: "source", at: { ...at, rev: held.rev }, source: held.source });
@@ -442,21 +489,41 @@ export class Room extends DurableObject {
 			}
 
 			for (const update of missed) {
-				const there = atOf(update.doc, update.rev);
-
-				if (there !== undefined) {
-					this.#send(socket, {
-						v: 1,
-						t: "edited",
-						at: there,
-						changes: update.changes,
-						says: update.says,
-						by: update.by,
-						client: update.client,
-					});
-				}
+				this.#send(socket, { v: 1, t: "edited", ...update });
 			}
 		}
+	}
+
+	/**
+	 * The updates to a document after `at.rev`, in order, from the log, or none when the log no
+	 * longer holds the update after it and the client has to take the whole source.
+	 */
+	#since(at: SourceAt): Array<Omit<Edited, "v" | "t">> | undefined {
+		const rows = this.ctx.storage.sql
+			.exec("SELECT rev, by, client, says, changes FROM updates WHERE doc = ? AND rev > ? ORDER BY rev", docId(at), at.rev)
+			.toArray();
+
+		const out: Array<Omit<Edited, "v" | "t">> = [];
+
+		for (const row of rows) {
+			const changes = Predicate.isString(row.changes) ? changesOf(row.changes) : undefined;
+
+			if (
+				!Predicate.isNumber(row.rev) ||
+				!Predicate.isString(row.by) ||
+				!Predicate.isString(row.client) ||
+				!Predicate.isString(row.says) ||
+				changes === undefined
+			) {
+				return undefined;
+			}
+
+			out.push({ at: { ...at, rev: row.rev }, changes, says: row.says, by: row.by, client: row.client });
+		}
+
+		const [first] = out;
+
+		return first === undefined || first.at.rev > at.rev + 1 ? undefined : out;
 	}
 
 	/**
@@ -475,7 +542,7 @@ export class Room extends DurableObject {
 
 		const held = this.#stored(at);
 
-		if (held === undefined) {
+		if (held === undefined || this.#isFrozen(at.version)) {
 			this.#send(socket, { v: 1, t: "refused", at, reason: "stale" });
 
 			return;
@@ -497,19 +564,21 @@ export class Room extends DurableObject {
 
 		const rev = held.rev + 1;
 
-		this.ctx.storage.sql.exec(
-			"UPDATE documents SET rev = ?, source = ? WHERE doc = ?",
-			rev,
-			applied.source,
-			docId(at),
-		);
-		this.#ring.push({
-			doc: docId(at),
-			rev,
-			changes: frame.changes,
-			says: frame.says,
-			by: attached.id,
-			client: attached.client,
+		// The row and its update go together, and the log keeps the last RING_SIZE of the document.
+		this.ctx.storage.transactionSync(() => {
+			const { sql } = this.ctx.storage;
+
+			sql.exec("UPDATE documents SET rev = ?, source = ? WHERE doc = ?", rev, applied.source, docId(at));
+			sql.exec(
+				"INSERT INTO updates (doc, rev, by, client, says, changes) VALUES (?, ?, ?, ?, ?, ?)",
+				docId(at),
+				rev,
+				attached.id,
+				attached.client,
+				frame.says,
+				JSON.stringify(frame.changes),
+			);
+			sql.exec("DELETE FROM updates WHERE doc = ? AND rev <= ?", docId(at), rev - RING_SIZE);
 		});
 
 		for (const each of this.#present()) {
@@ -525,8 +594,76 @@ export class Room extends DurableObject {
 		}
 	}
 
+	#isFrozen(version: number): boolean {
+		return this.ctx.storage.sql.exec("SELECT 1 FROM frozen WHERE version = ?", version).toArray().length > 0;
+	}
+
+	/** Once a verdict is in, edits to the version are refused `stale` until `reset` starts the next round. */
+	freeze(version: number): void {
+		this.ctx.storage.sql.exec("INSERT OR IGNORE INTO frozen (version) VALUES (?)", version);
+	}
+
+	/** An agent waiting on the thread joins the room's peers, or, no longer waiting, leaves them. */
+	agent(peer: { readonly id: string; readonly name: string }, waiting: boolean): void {
+		const { sql } = this.ctx.storage;
+
+		if (waiting) {
+			const [held] = sql.exec("SELECT tone FROM agents WHERE id = ?", peer.id).toArray();
+			const tone = held !== undefined && Predicate.isNumber(held.tone) ? held.tone : this.#toneFor(peer.id);
+
+			sql.exec("INSERT OR REPLACE INTO agents (id, name, tone) VALUES (?, ?, ?)", peer.id, peer.name, tone);
+		} else {
+			sql.exec("DELETE FROM agents WHERE id = ?", peer.id);
+		}
+
+		this.#tell(this.#peers());
+	}
+
+	/** Closes every socket a person holds: their access changed, and they reconnect and are admitted anew. */
+	drop(personId: string): void {
+		for (const socket of this.ctx.getWebSockets(`peer:${personId}`)) {
+			try {
+				socket.close(ACCESS_CHANGED, "Your access to this room changed.");
+			} catch (error) {
+				write.warn(EVENTS.roomTellFailed, "A room couldn't close a socket whose access changed", {}, error);
+			}
+		}
+
+		this.#tell(this.#peers());
+	}
+
+	/** The documents the room holds, as they stand. Reads only. */
+	documents(): ReadonlyArray<{ version: number; block: number; rev: number; source: string }> {
+		return this.ctx.storage.sql
+			.exec("SELECT version, block, rev, source FROM documents ORDER BY version, block")
+			.toArray()
+			.flatMap((row) =>
+				Predicate.isNumber(row.version) &&
+				Predicate.isNumber(row.block) &&
+				Predicate.isNumber(row.rev) &&
+				Predicate.isString(row.source)
+					? [{ version: row.version, block: row.block, rev: row.rev, source: row.source }]
+					: [],
+			);
+	}
+
+	/** Ends the room: every socket is closed, and the documents are handed back. The parent deletes the room. */
+	finish(): ReadonlyArray<{ version: number; block: number; rev: number; source: string }> {
+		const docs = this.documents();
+
+		for (const socket of this.ctx.getWebSockets()) {
+			try {
+				socket.close(1000, "This round is finished.");
+			} catch (error) {
+				write.warn(EVENTS.roomTellFailed, "A room couldn't close a socket as it finished", {}, error);
+			}
+		}
+
+		return docs;
+	}
+
 	/** Tells everyone present, but `except`, who is in the room. */
-	#tell(peers: ReadonlyArray<Peer>, except: WebSocket): void {
+	#tell(peers: ReadonlyArray<Peer>, except?: WebSocket): void {
 		for (const socket of this.#present(except)) {
 			this.#send(socket, { v: 1, t: "peers", peers });
 		}

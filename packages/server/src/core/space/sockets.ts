@@ -184,7 +184,7 @@ export const spendTicket = (
 };
 
 /** The close code an inbox reconnects after when the space is now on other code: Service Restart. */
-const RECONNECT_ONTO_NEW_CODE = 1012;
+export const RECONNECT_ONTO_NEW_CODE = 1012;
 
 /**
  * The close code an inbox socket is closed with when it must reconnect and start afresh from its

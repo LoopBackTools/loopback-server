@@ -1,0 +1,290 @@
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { describe, expect, it } from "vitest";
+import type { Peer, ServerFrame } from "@loopbacktools/contract/room";
+import { RING_SIZE } from "../../src/core/domain/room.ts";
+import { RECONNECT_ONTO_NEW_CODE } from "../../src/core/space/sockets.ts";
+import { buildOf } from "../../src/core/space/rpc.ts";
+import { admit, AT, freshRoom, open, SENTINEL, settled } from "./room-helpers.ts";
+
+/**
+ * A room's life: the agents waiting in it, access that changes, a build that moves on, a wake from
+ * hibernation, a round frozen, and the room's end.
+ */
+
+const SEED = "a --> b";
+
+const at = (rev: number, version = 1, block = 0) => ({ version, block, rev });
+
+const seeded = async () => {
+	const room = freshRoom();
+
+	await room.open([{ version: 1, block: 0, source: SEED }]);
+
+	return room;
+};
+
+const peersOf = (frame: ServerFrame): ReadonlyArray<Peer> =>
+	frame.t === "peers" || frame.t === "admitted" ? frame.peers : [];
+
+const edit = (rev: number, version = 1) =>
+	JSON.stringify({
+		v: 1,
+		t: "edit",
+		at: at(rev, version),
+		changes: [{ from: 0, to: 0, insert: "x" }],
+		says: "why",
+	});
+
+/** When a socket closes, and with what code. */
+const closing = (socket: WebSocket) =>
+	new Promise<number>((resolve) => {
+		socket.addEventListener("close", (event) => resolve(event.code));
+	});
+
+const noSentinel = (frame: ServerFrame) =>
+	!(frame.t === "refused" && frame.at?.block === SENTINEL);
+
+describe("a room's agents", () => {
+	it("tells everyone an agent is waiting, and again when it is not", async () => {
+		const room = freshRoom();
+		const a = await open(room, admit("ann"));
+
+		await room.agent({ id: "a1", name: "Claude Code" }, true);
+
+		const told = await a.heard((frame) => peersOf(frame).some((peer) => peer.id === "a1"));
+		expect(peersOf(told).find((peer) => peer.id === "a1")).toEqual({
+			id: "a1",
+			name: "Claude Code",
+			kind: "agent",
+			canEdit: false,
+			clients: [],
+			tone: 1,
+		});
+
+		await room.agent({ id: "a1", name: "Claude Code" }, false);
+		await a.heard((frame) => frame.t === "peers" && frame.peers.every((peer) => peer.id !== "a1") && a.frames.indexOf(frame) > a.frames.indexOf(told));
+	});
+
+	it("gives a person who comes after an agent a tone the agent does not hold", async () => {
+		const room = freshRoom();
+		await room.agent({ id: "a1", name: "Claude Code" }, true);
+		const a = await open(room, admit("ann"));
+
+		const tones = a.admitted.peers.map((peer) => peer.tone);
+		expect(new Set(tones).size).toBe(2);
+	});
+
+	it("takes an edit from no agent: the agent holds no socket", async () => {
+		const room = await seeded();
+		await room.agent({ id: "a1", name: "Claude Code" }, true);
+		const a = await open(room, admit("ann"));
+
+		a.socket.send(
+			JSON.stringify({ v: 1, t: "edit", at: at(0), changes: [], says: "x", by: "a1" }),
+		);
+		await settled(a);
+
+		const [stored] = await runInDurableObject(room, (_i, state) =>
+			state.storage.sql.exec("SELECT by FROM updates").toArray(),
+		);
+
+		expect(stored?.by).toBe("ann");
+	});
+});
+
+describe("a room as access changes", () => {
+	it("closes a person's tabs with 4001, keeps the others, and tells them", async () => {
+		const room = freshRoom();
+		const p1a = await open(room, admit("p1"));
+		const p1b = await open(room, admit("p1"));
+		const p2 = await open(room, admit("p2"));
+		const closed = [closing(p1a.socket), closing(p1b.socket)];
+		let p2Closed = false;
+		void closing(p2.socket).then(() => {
+			p2Closed = true;
+		});
+
+		await room.drop("p1");
+
+		expect(await Promise.all(closed)).toEqual([4001, 4001]);
+
+		const told = await p2.heard(
+			(frame) => frame.t === "peers" && frame.peers.every((peer) => peer.id !== "p1"),
+		);
+
+		expect(peersOf(told).map((peer) => peer.id)).toEqual(["p2"]);
+		await settled(p2);
+		expect(p2Closed).toBe(false);
+	});
+});
+
+describe("a room across code and wakes", () => {
+	it("closes a socket accepted by older code with 1012 on its next frame", async () => {
+		const room = await seeded();
+		const a = await open(room, admit("ann"));
+		const earlier = new Date(Date.parse(buildOf(env) ?? "") - 60_000).toISOString();
+		const closed = closing(a.socket);
+
+		await runInDurableObject(room, (_i, state) => {
+			for (const socket of state.getWebSockets()) {
+				// SAFETY: a test rewrites the attachment the room wrote, keeping its shape.
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- read as written by the room
+				const held = socket.deserializeAttachment() as object;
+				socket.serializeAttachment({ ...held, build: earlier });
+			}
+		});
+
+		a.socket.send(JSON.stringify({ v: 1, t: "pointer", at: AT, x: 1, y: 1 }));
+
+		expect(await closed).toBe(RECONNECT_ONTO_NEW_CODE);
+	});
+
+	it("serves the next frame after a wake, with tones kept and documents and updates from SQLite", async () => {
+		const room = await seeded();
+		const a = await open(room, admit("ann"));
+		const b = await open(room, admit("bob"));
+		const tones = b.admitted.peers.map((peer) => `${peer.id}:${peer.tone}`);
+
+		a.socket.send(edit(0));
+		await a.heard((frame) => frame.t === "edited" && frame.at.rev === 1);
+		a.socket.send(
+			JSON.stringify({ v: 1, t: "edit", at: at(1), changes: [{ from: 0, to: 0, insert: "y" }], says: "again" }),
+		);
+		await a.heard((frame) => frame.t === "edited" && frame.at.rev === 2);
+
+		await evictDurableObject(room);
+
+		const c = await open(room, admit("cy"));
+		expect(c.admitted.peers.map((peer) => `${peer.id}:${peer.tone}`).filter((each) => !each.startsWith("cy"))).toEqual(tones);
+
+		c.socket.send(JSON.stringify({ v: 1, t: "hello", docs: [{ at: at(1) }] }));
+		await settled(c);
+
+		const edited = c.frames.filter((frame) => frame.t === "edited");
+		expect(edited).toEqual([
+			{
+				v: 1,
+				t: "edited",
+				at: at(2),
+				changes: [{ from: 0, to: 0, insert: "y" }],
+				says: "again",
+				by: "ann",
+				client: a.admitted.client,
+			},
+		]);
+		expect(c.frames.some((frame) => frame.t === "source")).toBe(false);
+
+		const docs = await room.documents();
+		expect(docs).toEqual([{ version: 1, block: 0, rev: 2, source: `yx${SEED}` }]);
+	});
+
+	it("keeps an agent through a wake", async () => {
+		const room = freshRoom();
+		await room.agent({ id: "a1", name: "Claude Code" }, true);
+		await evictDurableObject(room);
+
+		const a = await open(room, admit("ann"));
+		expect(a.admitted.peers.map((peer) => peer.id)).toContain("a1");
+	});
+});
+
+describe("a room's documents once it ends", () => {
+	it("returns each document with its rev and source on finish, and closes every socket with 1000", async () => {
+		const room = await seeded();
+		await room.open([{ version: 1, block: 1, source: "c" }]);
+		const a = await open(room, admit("ann"));
+		const b = await open(room, admit("bob"));
+		a.socket.send(edit(0));
+		await a.heard((frame) => frame.t === "edited");
+		const closed = [closing(a.socket), closing(b.socket)];
+
+		const docs = await room.finish();
+
+		expect(docs).toEqual([
+			{ version: 1, block: 0, rev: 1, source: `x${SEED}` },
+			{ version: 1, block: 1, rev: 0, source: "c" },
+		]);
+		expect(await Promise.all(closed)).toEqual([1000, 1000]);
+	});
+
+	it("reads the documents and closes nothing", async () => {
+		const room = await seeded();
+		const a = await open(room, admit("ann"));
+		let closedAt: number | undefined;
+		void closing(a.socket).then((code) => {
+			closedAt = code;
+		});
+		a.socket.send(edit(0));
+		await a.heard((frame) => frame.t === "edited");
+
+		expect(await room.documents()).toEqual([{ version: 1, block: 0, rev: 1, source: `x${SEED}` }]);
+		await settled(a);
+		expect(closedAt).toBeUndefined();
+	});
+});
+
+describe("a room's frozen round", () => {
+	it("refuses edits to a frozen version, still relays a pointer, and holds through a wake until reset", async () => {
+		const room = await seeded();
+		const a = await open(room, admit("ann"));
+		const b = await open(room, admit("bob"));
+
+		await room.freeze(1);
+		a.socket.send(edit(0));
+		await a.heard((frame) => frame.t === "refused" && frame.reason === "stale" && frame.at?.block === 0);
+		a.socket.send(JSON.stringify({ v: 1, t: "pointer", at: AT, x: 1, y: 2 }));
+		await b.heard((frame) => frame.t === "pointer");
+
+		await evictDurableObject(room);
+		a.frames.length = 0;
+		a.socket.send(edit(0));
+		await a.heard((frame) => frame.t === "refused" && frame.reason === "stale");
+
+		await room.reset(2, [{ block: 0, source: "n" }]);
+		a.socket.send(edit(0, 2));
+		await a.heard((frame) => frame.t === "edited" && frame.at.version === 2);
+		expect(a.frames.filter(noSentinel).some((frame) => frame.t === "edited")).toBe(true);
+	});
+
+	it("clears every other version's updates and freeze on reset", async () => {
+		const room = await seeded();
+		const a = await open(room, admit("ann"));
+		a.socket.send(edit(0));
+		await a.heard((frame) => frame.t === "edited");
+		await room.freeze(1);
+
+		await room.reset(2, [{ block: 0, source: "n" }]);
+
+		const left = await runInDurableObject(room, (_i, state) => ({
+			updates: state.storage.sql.exec("SELECT count(*) AS n FROM updates").one().n,
+			frozen: state.storage.sql.exec("SELECT count(*) AS n FROM frozen").one().n,
+		}));
+
+		expect(left).toEqual({ updates: 0, frozen: 0 });
+	});
+});
+
+describe("a room's update log", () => {
+	it("holds the last RING_SIZE updates of a document", async () => {
+		const room = await seeded();
+		const a = await open(room, admit("ann"));
+
+		// The room handles a socket's frames in order, so each edit finds the revision the one before made.
+		for (let rev = 0; rev <= RING_SIZE; rev += 1) {
+			a.socket.send(
+				JSON.stringify({ v: 1, t: "edit", at: at(rev), changes: [{ from: 0, to: 0, insert: "z" }], says: "s" }),
+			);
+		}
+
+		await a.heard((frame) => frame.t === "edited" && frame.at.rev === RING_SIZE + 1);
+
+		const rows = await runInDurableObject(room, (_i, state) =>
+			state.storage.sql
+				.exec<{ n: number; low: number }>("SELECT count(*) AS n, min(rev) AS low FROM updates WHERE doc = 'v1.b0'")
+				.one(),
+		);
+
+		expect(rows).toEqual({ n: RING_SIZE, low: 2 });
+	});
+});

@@ -1,17 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { MAX_ASK_BYTES } from "../../src/core/domain/ask.ts";
 import { MAX_EDIT_INSERT_BYTES } from "@loopbacktools/contract/room";
-import { applyChanges, Ring } from "../../src/core/domain/room.ts";
-import type { Update } from "../../src/core/domain/room.ts";
-
-const update = (doc: string, rev: number): Update => ({
-	doc,
-	rev,
-	changes: [],
-	says: "",
-	by: "p",
-	client: "c",
-});
+import { applyChanges } from "../../src/core/domain/room.ts";
 
 describe("applyChanges", () => {
 	it("replaces a range", () => {
@@ -70,35 +60,5 @@ describe("applyChanges", () => {
 			ok: false,
 			reason: "too-large",
 		});
-	});
-});
-
-describe("Ring", () => {
-	it("returns the updates after a revision, in order", () => {
-		const ring = new Ring(3);
-
-		for (const rev of [1, 2, 3, 4]) {
-			ring.push(update("d", rev));
-		}
-
-		expect(ring.since("d", 2)?.map((u) => u.rev)).toEqual([3, 4]);
-		expect(ring.since("d", 4)).toEqual([]);
-		expect(ring.since("d", 0)).toBeUndefined();
-	});
-
-	it("keeps documents apart", () => {
-		const ring = new Ring(10);
-
-		for (const [doc, rev] of [
-			["a", 1],
-			["b", 1],
-			["a", 2],
-		] as const) {
-			ring.push(update(doc, rev));
-		}
-
-		expect(ring.since("a", 0)?.map((u) => u.rev)).toEqual([1, 2]);
-		expect(ring.since("b", 0)?.map((u) => u.rev)).toEqual([1]);
-		expect(ring.since("c", 0)).toBeUndefined();
 	});
 });
