@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import type { ServerFrame } from "../../src/core/domain/room-frames.ts";
+import type { ServerFrame } from "@loopbacktools/contract/room";
 import { ADMIT_HEADER } from "../../src/core/space/room.ts";
 import type { AdmitPeer, Room } from "../../src/core/space/room.ts";
 

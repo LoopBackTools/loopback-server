@@ -1,7 +1,20 @@
 import { Result, Schema } from "effect";
 
-import type { Change } from "./room.ts";
-import { MAX_FRAME_BYTES } from "./room.ts";
+/** The most one client frame may hold, in bytes. */
+export const MAX_FRAME_BYTES = 64 * 1024;
+
+/** The most text one edit may insert, in UTF-8 bytes, so a single frame cannot grow a source by much. */
+export const MAX_EDIT_INSERT_BYTES = 32 * 1024;
+
+/**
+ * One replacement in a document's source. Offsets are UTF-16 positions into the source before the
+ * edit, as a CodeMirror ChangeSet's JSON gives them.
+ */
+export interface Change {
+	readonly from: number;
+	readonly to: number;
+	readonly insert: string;
+}
 
 /** The colours of the canvas's presence palette: a peer's tone is a slot from 0 to 7. */
 export const PALETTE_SIZE = 8;

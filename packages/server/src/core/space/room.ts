@@ -6,7 +6,7 @@ import { EVENTS } from "../../log/events.ts";
 import { log } from "../../log/index.ts";
 import { CORE } from "../../log/server.ts";
 import { applyChanges, docId, Ring } from "../domain/room.ts";
-import { decodeClientFrame, PALETTE_SIZE } from "../domain/room-frames.ts";
+import { decodeClientFrame, PALETTE_SIZE } from "@loopbacktools/contract/room";
 import type {
 	ClientFrame,
 	EditIn,
@@ -17,7 +17,7 @@ import type {
 	PointerOut,
 	SelectOut,
 	ServerFrame,
-} from "../domain/room-frames.ts";
+} from "@loopbacktools/contract/room";
 import { buildOf } from "./rpc.ts";
 
 /** The room's writer, for what it logs outside Effect. */

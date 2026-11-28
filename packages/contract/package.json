@@ -18,6 +18,7 @@
 	"exports": {
 		".": "./src/index.ts",
 		"./document": "./src/generated/document.gen.ts",
+		"./room": "./src/room.ts",
 		"./schema": "./src/schema.ts",
 		"./openapi.json": "./openapi/openapi.4.json"
 	},
@@ -30,6 +31,10 @@
 			"./document": {
 				"types": "./dist/src/generated/document.gen.d.ts",
 				"default": "./dist/src/generated/document.gen.js"
+			},
+			"./room": {
+				"types": "./dist/src/room.d.ts",
+				"default": "./dist/src/room.js"
 			},
 			"./schema": {
 				"types": "./dist/src/schema.d.ts",

@@ -1,10 +1,7 @@
+import type { Change } from "@loopbacktools/contract/room";
+import { MAX_EDIT_INSERT_BYTES } from "@loopbacktools/contract/room";
+
 import { MAX_ASK_BYTES } from "./ask.ts";
-
-/** The most text one edit may insert, in UTF-8 bytes, so a single frame cannot grow a source by much. */
-export const MAX_EDIT_INSERT_BYTES = 32 * 1024;
-
-/** The most one client frame may hold, in bytes. */
-export const MAX_FRAME_BYTES = 64 * 1024;
 
 /** How many recent updates the ring keeps, across all documents. */
 export const RING_SIZE = 200;
@@ -17,16 +14,6 @@ export interface DocKey {
 
 /** The name a document goes by on the wire and in the ring. */
 export const docId = (key: DocKey): string => `v${key.version}.b${key.block}`;
-
-/**
- * One replacement in a document's source. Offsets are UTF-16 positions into the source before the
- * edit, as a CodeMirror ChangeSet's JSON gives them.
- */
-export interface Change {
-	readonly from: number;
-	readonly to: number;
-	readonly insert: string;
-}
 
 /** The source after an edit, or why the edit was refused. */
 export type Applied =

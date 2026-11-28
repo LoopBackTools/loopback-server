@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { MAX_ASK_BYTES } from "../../src/core/domain/ask.ts";
-import { applyChanges, MAX_EDIT_INSERT_BYTES, Ring } from "../../src/core/domain/room.ts";
+import { MAX_EDIT_INSERT_BYTES } from "@loopbacktools/contract/room";
+import { applyChanges, Ring } from "../../src/core/domain/room.ts";
 import type { Update } from "../../src/core/domain/room.ts";
 
 const update = (doc: string, rev: number): Update => ({

@@ -1,8 +1,7 @@
 import type { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { MAX_FRAME_BYTES } from "../../src/core/domain/room.ts";
-import { decodeClientFrame } from "../../src/core/domain/room-frames.ts";
+import { decodeClientFrame, MAX_FRAME_BYTES } from "../src/room.ts";
 
 const at = { block: 1, version: 2, rev: 3 };
 

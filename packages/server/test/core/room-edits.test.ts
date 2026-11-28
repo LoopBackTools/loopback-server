@@ -1,6 +1,6 @@
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import type { Edited, ServerFrame } from "../../src/core/domain/room-frames.ts";
+import type { Edited, ServerFrame } from "@loopbacktools/contract/room";
 import { RING_SIZE } from "../../src/core/domain/room.ts";
 import { admit, freshRoom, open } from "./room-helpers.ts";
 
