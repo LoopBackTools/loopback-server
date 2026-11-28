@@ -87,8 +87,9 @@ export const EVENTS = {
 	 */
 	roomUnmoved: "core.room_unmoved",
 	/**
-	 * The workspace's store couldn't have an owner's store close someone's room sockets as their
-	 * access changed, as the owner's store never answered: an error, as their sockets stay open.
+	 * The workspace's store couldn't have an owner's store close the room sockets of people a group
+	 * change moved, as the owner's store never answered: a warning, and the leave is kept and
+	 * delivered again (`leavesJob`).
 	 */
 	roomsUnreached: "core.rooms_unreached",
 	/**

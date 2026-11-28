@@ -57,6 +57,21 @@ export const answerLeavingRooms = (space: string): void => {
 	leavingRefused.delete(space);
 };
 
+/** The workspaces whose people's stores hold each call to close someone's room sockets, until let go. */
+const leavingHeld = new Set<string>();
+
+/**
+ * Has every person's store of `space` hold each call to close someone's room sockets (`leaveRooms`)
+ * until the answer is called, as a store slow to answer does.
+ */
+export const holdLeavingRooms = (space: string): (() => void) => {
+	leavingHeld.add(space);
+
+	return () => {
+		leavingHeld.delete(space);
+	};
+};
+
 /** A call on a room here that a test can have fail, or the deletion of a room by its store. */
 type RoomCall = "drop" | "dropAllBut" | "finish" | "remove";
 
@@ -148,8 +163,14 @@ export class Person extends CorePerson {
 		args: ReadonlyArray<unknown>,
 		envelope: CallEnvelope,
 	): Promise<ExitJson> {
+		const space = envelope.store?.space ?? "";
+
+		if (method === "leaveRooms") {
+			await until(() => !leavingHeld.has(space));
+		}
+
 		// As its caller finds a store that never answered once its tries are spent.
-		if (method === "leaveRooms" && leavingRefused.has(envelope.store?.space ?? "")) {
+		if (method === "leaveRooms" && leavingRefused.has(space)) {
 			return encodeExit(
 				Exit.die(new SpaceUnreachable({ cause: new Error("This store didn't answer.") })),
 			);

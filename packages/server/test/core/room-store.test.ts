@@ -18,6 +18,7 @@ import {
 	failNextRoomCall,
 	failNextRoomOpen,
 	failRoomBookkeeping,
+	holdLeavingRooms,
 	holdNextRoomDrop,
 	holdNextRoomOpen,
 	refuseLeavingRooms,
@@ -26,7 +27,7 @@ import {
 	roomUpgrades,
 } from "./worker.ts";
 import type { Room } from "./worker.ts";
-import { drain, personClientFor, personStub, spaceClientFor } from "./stores.ts";
+import { drain, personClientFor, personStub, spaceClientFor, workspaceStub } from "./stores.ts";
 
 /**
  * A live thread's room is a facet of its owner's store, which admits to it whoever may see the
@@ -631,6 +632,78 @@ describe("a thread's room as access changes", () => {
 		expect(await bo.closed).toBe(4001);
 	});
 
+	it("leaves open the room socket of someone added to a group the thread is shared with", async () => {
+		const { space, ada } = fresh();
+		const askId = await review(ada);
+		const group = (await run(spaceClientFor(space, AS_ADA).createGroup("Design"))).id;
+		await run(
+			ada.setAudience(
+				askId,
+				{ workspace: false, groups: [group], people: ["bo"], canDecide: false },
+				ADA,
+				true,
+				{ bo: 0 },
+			),
+		);
+		await drain(personStub(space, "ada"), "relay");
+		const bo = await enter(await boTicket(space, askId));
+
+		await run(spaceClientFor(space, AS_ADA).setMembers(group, ["bo"]));
+
+		expect(await closedWithin(bo.closed, 1000)).toBe("open");
+		bo.socket.close();
+	});
+
+	it("closes the room socket of someone who leaves a group once the workspace's store's alarm has run, when the owner's store didn't answer", async () => {
+		const { space, ada } = fresh();
+		const askId = await review(ada);
+		const group = await sharedWithBosGroup(space, ada, askId);
+		const bo = await enter(await boTicket(space, askId));
+		const at = Date.now() + DAY;
+		// The workspace's store's alarm runs only as the test runs it.
+		holdWorkspace(space, at);
+		refuseLeavingRooms(space);
+
+		try {
+			await run(spaceClientFor(space, AS_ADA).setMembers(group, []));
+			await runDurableObjectAlarm(workspaceStub(space));
+		} finally {
+			answerLeavingRooms(space);
+		}
+
+		holdWorkspace(space, at + 60_000);
+
+		try {
+			await runDurableObjectAlarm(workspaceStub(space));
+			expect(await closedWithin(bo.closed)).toBe(4001);
+		} finally {
+			releaseWorkspace(space);
+		}
+	});
+
+	it("changes a group's members without waiting on the owners' stores of the threads shared with it", async () => {
+		const { space, ada } = fresh();
+		const askId = await review(ada);
+		const group = await sharedWithBosGroup(space, ada, askId);
+		const bo = await enter(await boTicket(space, askId));
+		const release = holdLeavingRooms(space);
+
+		try {
+			const answered = await Promise.race([
+				run(spaceClientFor(space, AS_ADA).setMembers(group, [])).then(() => "answered"),
+				new Promise<"waiting">((resolve) => {
+					setTimeout(() => resolve("waiting"), 2000);
+				}),
+			]);
+
+			expect(answered).toBe("answered");
+		} finally {
+			release();
+		}
+
+		expect(await bo.closed).toBe(4001);
+	});
+
 	it("closes the room socket of each member of a group the thread was shared with as the group is removed, and not the owner's", async () => {
 		const { space, ada } = fresh();
 		const askId = await review(ada);
@@ -650,13 +723,20 @@ describe("a thread's room as access changes", () => {
 		owner.socket.close();
 	});
 
-	it("admits no one with a pass issued before they left the group the thread was shared with", async () => {
+	it("admits no one with a pass issued before they left the group the thread was shared with, once the leave reached its owner's store", async () => {
 		const { space, ada } = fresh();
 		const askId = await review(ada);
 		const group = await sharedWithBosGroup(space, ada, askId);
 		const ticket = await boTicket(space, askId);
+		// The workspace's store's alarm, which delivers the leave, runs only as the test runs it.
+		holdWorkspace(space, Date.now() + DAY);
 
-		await run(spaceClientFor(space, AS_ADA).setMembers(group, []));
+		try {
+			await run(spaceClientFor(space, AS_ADA).setMembers(group, []));
+			expect(await runDurableObjectAlarm(workspaceStub(space))).toBe(true);
+		} finally {
+			releaseWorkspace(space);
+		}
 
 		expect((await upgradeWith(ticket)).status).toBe(401);
 	});

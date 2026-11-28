@@ -588,6 +588,21 @@ export const MIGRATIONS = {
 		if (removals.length === 0) {
 			yield* sql`ALTER TABLE removals ADD COLUMN groups TEXT`;
 		}
+
+		// The leaves a group change owes the owners' stores of the threads still open shared with the
+		// group (`RoomLeaves`): one row for each owner, its people and its threads as JSON, written in
+		// the change's own transaction and kept until that owner's store has closed those people's
+		// sockets in those threads' rooms (`leavesJob`). Only the workspace's store holds any. Safe to
+		// run again. Rolled back, code before this reads none of it: a leave still owed is never
+		// delivered, and the people it names keep their room sockets until each closes.
+		yield* sql`
+			CREATE TABLE IF NOT EXISTS room_leaves (
+				id INTEGER PRIMARY KEY,
+				owner TEXT NOT NULL,
+				people TEXT NOT NULL,
+				ask_ids TEXT NOT NULL
+			)
+		`;
 	}),
 };
 

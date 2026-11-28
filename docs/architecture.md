@@ -353,8 +353,13 @@ and nothing routes to it by a ref of its own.
   leaving, the owner's store closes the sockets of those it no longer names, or of everyone but the
   owner when it lost a group or the workspace, or changed who may decide it. As a group changes, or
   a removal begins, the workspace's store has the owner's store of each thread still open shared with
-  them by its pointers close their sockets and void their unspent passes (`leaveRooms`): a group
-  change logs an owner's store that doesn't answer (`core.rooms_unreached`). A removal reaches the
+  them by its pointers close their sockets and void their unspent passes (`leaveRooms`). A group
+  change names only those it took out, as being put in a group takes nothing from anyone, and owes
+  each owner's store a leave, kept in `room_leaves` in the change's own transaction: the change never
+  waits on an owner's store, and the workspace's store's alarm delivers each leave (`leavesJob`),
+  logging an owner's store that doesn't answer (`core.rooms_unreached`) and trying it again, backing
+  off from 10 s to five minutes, until it does. A pass issued before the change admits its holder
+  until the leave lands, which then closes their socket. A removal reaches the
   owners' stores last, once its own side is done, which never waits on one: every one is tried, and
   then it fails as the first that failed did, to be run again. Its mark keeps the groups the person
   was in as it began, so the run after finds the threads they had by a group, though they have left

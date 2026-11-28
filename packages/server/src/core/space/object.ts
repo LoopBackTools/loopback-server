@@ -17,11 +17,12 @@ import { sharedPage } from "./audience.ts";
 import { migrations } from "./migrations.ts";
 import { Alarm } from "./alarm.ts";
 import type { AlarmJob } from "./alarm.ts";
-import { GroupStore, PeopleStore } from "./groups-store.ts";
+import { GroupStore, PeopleStore, RoomLeaves } from "./groups-store.ts";
 import { snapshot } from "./operations.ts";
 import { IdentityStore } from "./outbox-store.ts";
 import { pausedShared } from "./paused-feed.ts";
 import { PauseWords } from "./pauses.ts";
+import { leavesJob } from "./rooms.ts";
 import {
 	buildOf,
 	encodeExit,
@@ -926,7 +927,8 @@ const ownersOf = (ctx: DurableObjectState, env: unknown, known: KnownSpace) =>
  * and the pointers to the asks its people share, by which it lists them for each reader and reaches
  * them in their stores. It holds no asks of its own, so it runs with every store's services and its
  * own alone, none of a person's store's (`PersonServices`): it takes no agent's wait, and its alarm
- * runs no job. Its ref is its object id.
+ * runs one job, which delivers the leaves its group changes owe the owners' stores (`leavesJob`).
+ * Its ref is its object id.
  *
  * It learns its name from its first call by name, as a person's store does, and records it, which
  * every later wake reads: its sockets, opened by ref, need it to reach its people's stores. It
@@ -934,7 +936,7 @@ const ownersOf = (ctx: DurableObjectState, env: unknown, known: KnownSpace) =>
  * runs nothing. It finds each call's reader's groups itself (RV-28).
  */
 export class Space extends Store<
-	PeopleStore | PauseWords | GroupStore | SharedStore | SharedMarkStore | Owners
+	PeopleStore | PauseWords | GroupStore | SharedStore | SharedMarkStore | RoomLeaves | Owners
 > {
 	readonly #known: KnownSpace;
 
@@ -949,6 +951,7 @@ export class Space extends Store<
 				GroupStore.layer,
 				SharedStore.layer,
 				SharedMarkStore.layer,
+				RoomLeaves.layer,
 				ownersOf(ctx, env, known),
 			),
 			ref: ctx.id.toString(),
@@ -957,6 +960,17 @@ export class Space extends Store<
 			paused: pausedShared,
 		});
 		this.#known = known;
+	}
+
+	/** What its groups need of the alarm: the leaves their changes owe the owners' stores. */
+	protected override [jobsHook](): ReadonlyArray<
+		AlarmJob<
+			Runs<
+				PeopleStore | PauseWords | GroupStore | SharedStore | SharedMarkStore | RoomLeaves | Owners
+			>
+		>
+	> {
+		return [...super[jobsHook](), leavesJob];
 	}
 
 	/** Reads which workspace's store this is, once a wake, when it has been recorded. */

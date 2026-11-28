@@ -11,6 +11,8 @@ import { ADMIT_HEADER } from "../domain/room.ts";
 import type { AdmitPeer } from "../domain/room.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { askOwner } from "./asks.ts";
+import { RoomLeaves } from "./groups-store.ts";
+import type { RoomLeave } from "./groups-store.ts";
 import { Host, Owners, Waiting } from "./services.ts";
 import { SharedStore } from "./shared-store.ts";
 import { stored, transaction } from "./storage.ts";
@@ -924,3 +926,98 @@ export const leaveRoomsOf = Effect.fnUntraced(function* (
 		yield* exit;
 	}
 });
+
+/**
+ * In the workspace's store: the leaves a group change owes as `people` leave it (`RoomLeave`), one
+ * for each owner of the threads `shared`, those still open shared with the group: each owner's store
+ * closes the room sockets `people` hold on its threads. An owner among `people` is owed one all the
+ * same, as the others may have lost their access to the owner's threads by the group, and its store
+ * leaves its own person as they are (`leaveRooms`).
+ */
+export const leavesOwed = (
+	people: ReadonlyArray<string>,
+	shared: ReadonlyArray<AskRef>,
+): ReadonlyArray<RoomLeave> => {
+	if (people.length === 0) {
+		return [];
+	}
+
+	const byOwner = new Map<string, Array<string>>();
+
+	for (const { owner, id } of shared) {
+		const ids = byOwner.get(owner);
+
+		if (ids === undefined) {
+			byOwner.set(owner, [id]);
+		} else {
+			ids.push(id);
+		}
+	}
+
+	return [...byOwner].map(([owner, askIds]) => ({ owner, people, askIds }));
+};
+
+/** The name of the workspace's store's alarm job that delivers the leaves owed (`leavesJob`). */
+export const LEAVES_JOB = "leaves";
+
+/**
+ * How many runs in a row of each workspace's store's leaves job left a leave undelivered, by its
+ * leaves, which its back-off waits on. Kept in its object's memory, so a restarted store starts
+ * afresh.
+ */
+const undeliveredRuns = new WeakMap<RoomLeaves["Service"], number>();
+
+/**
+ * The leaves job, in the workspace's store: delivers the leaves its group changes owe (`RoomLeaves`),
+ * the oldest first, as many owners' stores at once as `LEAVING`, each called as its owner to close
+ * the room sockets of the people its leave names on its threads (`leaveRooms`), and forgets each
+ * once its store has taken it. One whose store refuses as `SpaceErasing`, as it is erased with its
+ * owner, holds no room, and is taken. It is due again at once while any leave is left, and not until
+ * asked once none is. A leave an owner's store didn't take is logged, kept, and delivered again
+ * 10 s on, the wait doubling with each run in a row that left one, up to five minutes.
+ */
+export const leavesJob: AlarmJob<RoomLeaves | Owners> = {
+	name: LEAVES_JOB,
+	run: Effect.gen(function* () {
+		const leaves = yield* RoomLeaves;
+		const owners = yield* Owners;
+		const now = yield* Clock.currentTimeMillis;
+		const owed = yield* leaves.next(LEAVING);
+
+		const delivered = yield* Effect.forEach(
+			owed,
+			({ id, owner, people, askIds }) =>
+				owners
+					.of(owner, { id: owner, groups: [], epoch: 0 })
+					.leaveRooms(people, askIds)
+					.pipe(
+						Effect.andThen(leaves.done(id)),
+						Effect.as(true),
+						Effect.catchCause((cause) =>
+							Effect.as(
+								Effect.logWarning(
+									"An owner's store didn't close the room sockets of people a group change moved, so it's asked again",
+									cause,
+								).pipe(Effect.annotateLogs({ event: EVENTS.roomsUnreached })),
+								false,
+							),
+						),
+					),
+			{ concurrency: LEAVING },
+		);
+
+		if (delivered.includes(false)) {
+			const runs = (undeliveredRuns.get(leaves) ?? 0) + 1;
+			undeliveredRuns.set(leaves, runs);
+
+			return now + retryAfter(runs);
+		}
+
+		undeliveredRuns.delete(leaves);
+
+		return (yield* leaves.owing) ? now : null;
+	}),
+	next: Effect.gen(function* () {
+		return (yield* (yield* RoomLeaves).owing) ? yield* Clock.currentTimeMillis : null;
+	}),
+};
