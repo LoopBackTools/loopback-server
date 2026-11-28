@@ -10,6 +10,7 @@ import type { Scope } from "effect";
 import { EDGE_BUILD_HEADER } from "../rpc.ts";
 import { AskNotFound, SpaceErasing } from "./domain/errors.ts";
 import type { Space } from "./space/object.ts";
+import { eachOwner } from "./space/owners.ts";
 import type { Person } from "./space/person.ts";
 import {
 	callSpace,
@@ -468,34 +469,16 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 				) {
 					const workspace = spaceClient(() => workspaceStub(space), envelope(NO_READER, { space }));
 					const { registered, sharedWith } = yield* workspace.beginRemoval(person);
-					const byOwner = new Map<string, Array<string>>();
-
-					for (const { owner, id } of sharedWith) {
-						const ids = byOwner.get(owner);
-
-						if (ids === undefined) {
-							byOwner.set(owner, [id]);
-						} else {
-							ids.push(id);
-						}
-					}
 
 					// An owner's store erased with its owner, which doesn't know whose it is, holds none.
-					const told = yield* Effect.forEach(
-						byOwner,
-						([owner, ids]) =>
-							personOf(space, owner, { id: owner, groups: [] }, false)
-								.removeSharee(person, ids)
-								.pipe(
-									Effect.catchTag("SpaceErasing", () => Effect.void),
-									Effect.exit,
-								),
-						{ concurrency: UNSHARING },
+					yield* eachOwner(sharedWith, new Set(), UNSHARING, (owner, ids) =>
+						personOf(space, owner, { id: owner, groups: [] }, false)
+							.removeSharee(person, ids)
+							.pipe(
+								Effect.asVoid,
+								Effect.catchTag("SpaceErasing", () => Effect.void),
+							),
 					);
-
-					for (const exit of told) {
-						yield* exit;
-					}
 
 					if (registered) {
 						yield* callSpace(() => personStub(space, person).erase(), true);

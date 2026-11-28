@@ -1,7 +1,6 @@
 import { personPrincipal, principalsOf } from "@loopbacktools/contract";
 import type { AskRef, Audience, Block } from "@loopbacktools/contract";
 import { Clock, Context, Effect, Layer, Option } from "effect";
-import { SqlClient } from "effect/sql";
 import { EVENTS } from "../../log/events.ts";
 import type { AskRecord, EntryRecord } from "../domain/ask.ts";
 import { retryAfter } from "../domain/batches.ts";
@@ -13,12 +12,12 @@ import type { AlarmJob } from "./alarm.ts";
 import { askOwner } from "./asks.ts";
 import { RoomLeaves } from "./groups-store.ts";
 import type { RoomLeave } from "./groups-store.ts";
+import { eachOwner } from "./owners.ts";
 import { Host, Owners, Waiting } from "./services.ts";
-import { SharedStore } from "./shared-store.ts";
-import { stored, transaction } from "./storage.ts";
+import { transaction } from "./storage.ts";
 import type { Transactions } from "./storage.ts";
 import { AskStore, TicketStore } from "./store.ts";
-import type { RoomPass } from "./store.ts";
+import type { RoomDebt, RoomPass } from "./store.ts";
 
 /**
  * A live thread's room, as its owner's store holds it: a facet of the store, named by the thread
@@ -31,7 +30,7 @@ import type { RoomPass } from "./store.ts";
  * store, which alone knows who is in which group, as groups change and people leave. Whether a
  * thread's room is live is a flag on the thread (`room_live`), and nothing else keeps the rooms: the
  * store's erasure finishes those still live. A call that takes someone's access away, or ends a room,
- * and fails leaves what it owes on that flag (`Debt`), and the store's alarm pays it (`roomsJob`).
+ * and fails leaves what it owes on that flag (`RoomDebt`), and the store's alarm pays it (`roomsJob`).
  */
 
 /** A document a room starts from: a diagram block of the thread's version, numbered from 1 as notes number blocks. */
@@ -93,20 +92,6 @@ interface Watched {
 export const roomName = (askId: string) => `room:${askId}`;
 
 /**
- * What a live thread's room is owed, as a call to it failed: a close of every socket but the
- * owner's (`drop`), which stands in for any close of someone's, as each is admitted anew with what
- * they may now do, or refused; or its finish and deletion (`finish`), as its thread closed, which
- * takes in a close owed.
- */
-export type Debt = "drop" | "finish";
-
-/**
- * A thread's flag (`room_live`): 0 while its room isn't live, 1 while it is, and above that while it
- * is owed something (`Debt`), a higher number taking in a lower.
- */
-const FLAG = { live: 1, drop: 2, finish: 3 } as const;
-
-/**
  * A person's store's rooms: each thread's, reached as a facet of the store, and whether it is live,
  * which only a person's store keeps (`room_live`). Storage failing is a defect.
  */
@@ -130,9 +115,11 @@ export class Rooms extends Context.Service<
 		 * Writes on the thread's flag that its room is owed `debt`, as a call to it failed: a close is
 		 * owed only by a room still live, and a finish owed stays owed whatever is owed after it.
 		 */
-		readonly owe: (askId: string, debt: Debt) => Effect.Effect<void>;
+		readonly owe: (askId: string, debt: RoomDebt) => Effect.Effect<void>;
 		/** The threads whose rooms are owed something, each with the most it is owed. */
-		readonly debts: Effect.Effect<ReadonlyArray<{ readonly askId: string; readonly debt: Debt }>>;
+		readonly debts: Effect.Effect<
+			ReadonlyArray<{ readonly askId: string; readonly debt: RoomDebt }>
+		>;
 		/**
 		 * Pays what the thread's room is owed, `debt`, by running `pay`, which answers whether its
 		 * calls landed: once they did, and nothing was owed meanwhile, the flag says it is paid, a room
@@ -142,7 +129,7 @@ export class Rooms extends Context.Service<
 		 */
 		readonly settle: <R>(
 			askId: string,
-			debt: Debt,
+			debt: RoomDebt,
 			pay: Effect.Effect<boolean, never, R>,
 		) => Effect.Effect<boolean, never, R>;
 		/**
@@ -174,7 +161,7 @@ export class Rooms extends Context.Service<
 		Layer.effect(
 			Rooms,
 			Effect.gen(function* () {
-				const sql = yield* SqlClient.SqlClient;
+				const asks = yield* AskStore;
 				// The threads a socket is being admitted to, by their ids.
 				const watched = new Map<string, Watched>();
 				// How many times each thread's room was owed something while a debt of its is paid, by its id.
@@ -225,38 +212,11 @@ export class Rooms extends Context.Service<
 						}),
 					counted: () =>
 						[...watched.values()].reduce((count, counts) => count + 1 + counts.people.size, 0),
-					live: (askId) =>
-						sql<{ readonly live: number }>`
-							SELECT room_live AS live FROM asks WHERE id = ${askId}
-						`.pipe(
-							Effect.map((rows) => (rows[0]?.live ?? 0) >= FLAG.live),
-							stored,
-						),
-					mark: (askId, live) =>
-						sql`UPDATE asks SET room_live = ${live ? FLAG.live : 0} WHERE id = ${askId}`.pipe(
-							Effect.asVoid,
-							stored,
-						),
-					liveOf: (askIds) =>
-						(askIds === undefined
-							? sql<{ readonly id: string }>`SELECT id FROM asks WHERE room_live >= ${FLAG.live}`
-							: sql<{ readonly id: string }>`
-									SELECT id FROM asks
-									WHERE room_live >= ${FLAG.live}
-										AND id IN (SELECT value FROM json_each(${JSON.stringify(askIds)}))
-								`
-						).pipe(
-							Effect.map((rows) => rows.map(({ id }) => id)),
-							stored,
-						),
+					live: (askId) => asks.roomLive(askId),
+					mark: (askId, live) => asks.markRoom(askId, live),
+					liveOf: (askIds) => asks.liveRooms(askIds),
 					owe: (askId, debt) =>
-						(debt === "finish"
-							? sql`UPDATE asks SET room_live = MAX(room_live, ${FLAG.finish}) WHERE id = ${askId}`
-							: sql`
-									UPDATE asks SET room_live = MAX(room_live, ${FLAG.drop})
-									WHERE id = ${askId} AND room_live >= ${FLAG.live}
-								`
-						).pipe(
+						asks.oweRoom(askId, debt).pipe(
 							Effect.andThen(
 								Effect.sync(() => {
 									const owed = owedWhilePaid.get(askId);
@@ -266,34 +226,15 @@ export class Rooms extends Context.Service<
 									}
 								}),
 							),
-							stored,
 						),
-					// Written as `asks_room_owed` is, `room_live >= 2`, so the read runs on that index alone.
-					debts: sql<{ readonly id: string; readonly flag: number }>`
-						SELECT id, room_live AS flag FROM asks WHERE room_live >= 2
-					`.pipe(
-						Effect.map((rows) =>
-							rows.map(({ id, flag }) => ({
-								askId: id,
-								debt: flag >= FLAG.finish ? ("finish" as const) : ("drop" as const),
-							})),
-						),
-						stored,
-					),
+					debts: asks.roomDebts,
 					settle: (askId, debt, pay) =>
 						Effect.gen(function* () {
 							owedWhilePaid.set(askId, 0);
 							const landed = yield* pay;
 
 							if (landed && owedWhilePaid.get(askId) === 0) {
-								yield* (
-									debt === "finish"
-										? sql`UPDATE asks SET room_live = 0 WHERE id = ${askId}`
-										: sql`
-												UPDATE asks SET room_live = ${FLAG.live}
-												WHERE id = ${askId} AND room_live = ${FLAG.drop}
-											`
-								).pipe(stored);
+								yield* asks.paidRoom(askId, debt);
 							}
 
 							return landed;
@@ -369,7 +310,7 @@ const onRoom = <A>(askId: string, message: string, call: (room: RoomCalls) => Pr
  * Writes that the thread's room is owed `debt` (`Rooms.owe`), and has the store's alarm pay it
  * (`roomsJob`) now, in one transaction, so a store reset as it commits finds both.
  */
-const owing = (askId: string, debt: Debt) =>
+const owing = (askId: string, debt: RoomDebt) =>
 	Effect.gen(function* () {
 		const rooms = yield* Rooms;
 		const host = yield* Host;
@@ -716,10 +657,10 @@ const ROOMS_JOB = "rooms";
 const unpaidRuns = new WeakMap<Rooms["Service"], number>();
 
 /**
- * Pays what a thread's room is owed (`Debt`): a finish, by finishing it and deleting it (`finished`),
+ * Pays what a thread's room is owed (`RoomDebt`): a finish, by finishing it and deleting it (`finished`),
  * which lands once it is deleted; or a close, by closing every socket in it but its owner's.
  */
-const paying = (askId: string, debt: Debt) =>
+const paying = (askId: string, debt: RoomDebt) =>
 	debt === "finish"
 		? finished(askId)
 		: Effect.flatMap(askOwner, (owner) =>
@@ -731,7 +672,7 @@ const paying = (askId: string, debt: Debt) =>
 			);
 
 /**
- * The rooms job: pays what each of the store's threads' rooms is owed (`Debt`), as a call to it
+ * The rooms job: pays what each of the store's threads' rooms is owed (`RoomDebt`), as a call to it
  * failed, each on its own (`Rooms.settle`). It is due again at once while anything was owed as it
  * paid, and not until asked once nothing is. A room it couldn't pay stays owed, and is paid again
  * 10 s on, the wait doubling with each run in a row that left one unpaid, up to five minutes. It
@@ -883,14 +824,6 @@ export const leaveRooms = Effect.fn("Space.leaveRooms")(function* (
 const LEAVING = 16;
 
 /**
- * The threads still open shared with any of `principals`, by their owner and id, as the workspace's
- * store's pointers say: those whose rooms the people holding them may be in.
- */
-export const openSharedWith = Effect.fnUntraced(function* (principals: ReadonlyArray<string>) {
-	return yield* (yield* SharedStore).openHeld(principals);
-});
-
-/**
  * In the workspace's store: has each owner's store of the threads `shared` close the room sockets
  * `people` hold on them (`leaveRooms`), as many at once as `LEAVING`, called as each owner, so
  * whatever they may now do with those threads, each is admitted anew with it, or refused. An owner
@@ -904,37 +837,13 @@ export const leaveRoomsOf = Effect.fnUntraced(function* (
 	shared: ReadonlyArray<AskRef>,
 ) {
 	const leaving = new Set(people);
-	const byOwner = new Map<string, Array<string>>();
-
-	for (const { owner, id } of shared) {
-		if (leaving.has(owner)) {
-			continue;
-		}
-
-		const ids = byOwner.get(owner);
-
-		if (ids === undefined) {
-			byOwner.set(owner, [id]);
-		} else {
-			ids.push(id);
-		}
-	}
-
 	const owners = yield* Owners;
 
-	const left = yield* Effect.forEach(
-		byOwner,
-		([owner, ids]) =>
-			owners
-				.of(owner, { id: owner, groups: [], epoch: 0 })
-				.leaveRooms([...leaving], ids)
-				.pipe(Effect.exit),
-		{ concurrency: LEAVING },
+	yield* eachOwner(shared, leaving, LEAVING, (owner, ids) =>
+		Effect.asVoid(
+			owners.of(owner, { id: owner, groups: [], epoch: 0 }).leaveRooms([...leaving], ids),
+		),
 	);
-
-	for (const exit of left) {
-		yield* exit;
-	}
 });
 
 /**

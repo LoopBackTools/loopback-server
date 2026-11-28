@@ -596,6 +596,29 @@ export class AskStore extends Context.Service<
 			askId: string,
 			afterSeq: number,
 		) => Effect.Effect<Option.Option<string>>;
+		/** Whether the thread's room is live: made for a socket, and not yet finished (`room_live`). */
+		readonly roomLive: (askId: string) => Effect.Effect<boolean>;
+		/** Marks the thread's room live, as its first socket is admitted, or no longer, once finished. */
+		readonly markRoom: (askId: string, live: boolean) => Effect.Effect<void>;
+		/**
+		 * Those of the threads named whose rooms are live, owed something or not; every one whose room
+		 * is, given none.
+		 */
+		readonly liveRooms: (askIds?: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>;
+		/**
+		 * Writes on the thread's flag that its room is owed `debt`: a close is owed only by a room still
+		 * live, and a finish owed stays owed whatever is owed after it.
+		 */
+		readonly oweRoom: (askId: string, debt: RoomDebt) => Effect.Effect<void>;
+		/** The threads whose rooms are owed something, each with the most it is owed. */
+		readonly roomDebts: Effect.Effect<
+			ReadonlyArray<{ readonly askId: string; readonly debt: RoomDebt }>
+		>;
+		/**
+		 * Writes that the thread's room has been paid `debt`: a room owed a close is live again, and
+		 * one owed a finish is no longer live. A flag that has moved on to more than `debt` is left.
+		 */
+		readonly paidRoom: (askId: string, debt: RoomDebt) => Effect.Effect<void>;
 	}
 >()("loopback/AskStore") {
 	static readonly layer = Layer.effect(
@@ -1230,10 +1253,82 @@ export class AskStore extends Context.Service<
 						),
 						stored,
 					),
+
+				roomLive: (askId) =>
+					sql<{ readonly live: number }>`
+						SELECT room_live AS live FROM asks WHERE id = ${askId}
+					`.pipe(
+						Effect.map((rows) => (rows[0]?.live ?? 0) >= ROOM_FLAG.live),
+						stored,
+					),
+
+				markRoom: (askId, live) =>
+					sql`UPDATE asks SET room_live = ${live ? ROOM_FLAG.live : 0} WHERE id = ${askId}`.pipe(
+						Effect.asVoid,
+						stored,
+					),
+
+				liveRooms: (askIds) =>
+					(askIds === undefined
+						? sql<{ readonly id: string }>`SELECT id FROM asks WHERE room_live >= ${ROOM_FLAG.live}`
+						: sql<{ readonly id: string }>`
+								SELECT id FROM asks
+								WHERE room_live >= ${ROOM_FLAG.live}
+									AND id IN (SELECT value FROM json_each(${JSON.stringify(askIds)}))
+							`
+					).pipe(
+						Effect.map((rows) => rows.map(({ id }) => id)),
+						stored,
+					),
+
+				oweRoom: (askId, debt) =>
+					(debt === "finish"
+						? sql`UPDATE asks SET room_live = MAX(room_live, ${ROOM_FLAG.finish}) WHERE id = ${askId}`
+						: sql`
+								UPDATE asks SET room_live = MAX(room_live, ${ROOM_FLAG.drop})
+								WHERE id = ${askId} AND room_live >= ${ROOM_FLAG.live}
+							`
+					).pipe(Effect.asVoid, stored),
+
+				// Written as `asks_room_owed` is, `room_live >= 2`, so the read runs on that index alone.
+				roomDebts: sql<{ readonly id: string; readonly flag: number }>`
+					SELECT id, room_live AS flag FROM asks WHERE room_live >= 2
+				`.pipe(
+					Effect.map((rows) =>
+						rows.map(({ id, flag }) => ({
+							askId: id,
+							debt: flag >= ROOM_FLAG.finish ? ("finish" as const) : ("drop" as const),
+						})),
+					),
+					stored,
+				),
+
+				paidRoom: (askId, debt) =>
+					(debt === "finish"
+						? sql`UPDATE asks SET room_live = 0 WHERE id = ${askId}`
+						: sql`
+								UPDATE asks SET room_live = ${ROOM_FLAG.live}
+								WHERE id = ${askId} AND room_live = ${ROOM_FLAG.drop}
+							`
+					).pipe(Effect.asVoid, stored),
 			});
 		}),
 	);
 }
+
+/**
+ * What a live thread's room is owed, as a call to it failed: a close of every socket but the
+ * owner's (`drop`), which stands in for any close of someone's, as each is admitted anew with what
+ * they may now do, or refused; or its finish and deletion (`finish`), as its thread closed, which
+ * takes in a close owed.
+ */
+export type RoomDebt = "drop" | "finish";
+
+/**
+ * A thread's flag (`room_live`): 0 while its room isn't live, 1 while it is, and above that while it
+ * is owed something (`RoomDebt`), a higher number taking in a lower.
+ */
+const ROOM_FLAG = { live: 1, drop: 2, finish: 3 } as const;
 
 /** A row of marks: one person's on one ask. */
 interface MarkRow extends Marks {
