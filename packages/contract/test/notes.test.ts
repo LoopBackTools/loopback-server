@@ -619,6 +619,29 @@ describe("verdictProblem, a verdict's edited diagrams", () => {
 		);
 	});
 
+	it("refuses a dot diagram on an approved verdict", () => {
+		expect(
+			verdictProblem(review, [], {
+				outcome: "approved",
+				version: 1,
+				diagrams: [{ block: 3, source: "digraph { a -> c }" }],
+			}),
+		).toBe("Block 3 is a dot diagram, which can't be edited.");
+	});
+
+	it("refuses a dot diagram named twice as a dot diagram, not as one sent twice", () => {
+		expect(
+			verdictProblem(
+				review,
+				[],
+				sent(
+					{ block: 3, source: "digraph { a -> c }" },
+					{ block: 3, source: "digraph { a -> d }" },
+				),
+			),
+		).toBe("Block 3 is a dot diagram, which can't be edited.");
+	});
+
 	it("refuses a diagram sent twice, and one as the agent sent it", () => {
 		expect(
 			verdictProblem(review, [], sent({ block: 1, source: edited }, { block: 1, source: placed })),

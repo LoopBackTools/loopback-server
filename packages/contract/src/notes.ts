@@ -289,7 +289,10 @@ export const contentAt = <B, K extends AskKind = "review">(
 	version: number,
 ): ReadonlyArray<B> | undefined => promptAt(ask, version)?.content;
 
-/** Why a question back that says nothing is refused: no words, no note and no reply on a note. */
+/**
+ * Why a question back that says nothing is refused: no words, no note, no reply on a note and no
+ * edit to a diagram.
+ */
 export const ASK_SOMETHING =
 	"Say what to ask: words, a note, a reply on a note, or an edit to a diagram.";
 
@@ -323,64 +326,71 @@ const noteProblem = (
 		: anchorProblem(block, on, edited.get(on.block));
 };
 
+/** A diagram a person sent back, beside the version's source it was edited from. */
+interface SentDiagram {
+	readonly block: number;
+	readonly before: string;
+	readonly after: string;
+}
+
 /**
- * Why the diagrams a person sent back don't fit what a review showed, or null when they do: each
- * is a block of the version, a Mermaid diagram (the server never parses it, and dot can't be
- * edited), named once, and not as the agent sent it. Only a review's diagrams are edited.
+ * The diagrams a person sent back, each beside the version's source it was edited from, or why
+ * they don't fit what a review showed: each is a block of the version, a Mermaid diagram (the
+ * server never parses it, and dot can't be edited), named once, and not as the agent sent it. Only
+ * a review's diagrams are edited.
  */
-const diagramsProblem = (shown: Notable, diagrams: ReadonlyArray<EditedDiagram>): string | null => {
+const sentDiagrams = (
+	shown: Notable,
+	diagrams: ReadonlyArray<EditedDiagram>,
+): { readonly problem: string } | { readonly sent: ReadonlyArray<SentDiagram> } => {
 	if (diagrams.length > 0 && shown.kind !== "review") {
-		return "Diagrams are edited on a review.";
+		return { problem: "Diagrams are edited on a review." };
 	}
 
-	const seen = new Set<number>();
+	const sent: Array<SentDiagram> = [];
 
-	for (const sent of diagrams) {
-		const block = blocksOf(shown)[sent.block - 1];
+	for (const one of diagrams) {
+		const block = blocksOf(shown)[one.block - 1];
 
 		if (block === undefined) {
-			return `This ${shown.kind} has no block ${sent.block}.`;
+			return { problem: `This ${shown.kind} has no block ${one.block}.` };
 		}
 
 		if (block.type !== "diagram") {
-			return `Block ${sent.block} is ${kindOf(block.type)}, not a diagram.`;
+			return { problem: `Block ${one.block} is ${kindOf(block.type)}, not a diagram.` };
 		}
 
 		if (block.syntax !== "mermaid") {
-			return `Block ${sent.block} is a dot diagram, which can't be edited.`;
+			return { problem: `Block ${one.block} is a dot diagram, which can't be edited.` };
 		}
 
-		if (seen.has(sent.block)) {
-			return `Diagram ${sent.block} is in the reply twice.`;
+		if (sent.some((earlier) => earlier.block === one.block)) {
+			return { problem: `Diagram ${one.block} is in the reply twice.` };
 		}
 
-		seen.add(sent.block);
-
-		if (sent.source === block.source) {
-			return `Diagram ${sent.block} is as the agent sent it: leave it out.`;
+		if (one.source === block.source) {
+			return { problem: `Diagram ${one.block} is as the agent sent it: leave it out.` };
 		}
+
+		sent.push({ block: one.block, before: block.source, after: one.source });
 	}
 
-	return null;
+	return { sent };
 };
 
-/** Whether any edited diagram differs from the version's by a changed statement: moves are not. */
-const editsAny = (shown: Notable, diagrams: ReadonlyArray<EditedDiagram>): boolean =>
-	diagrams.some((sent) => {
-		const block = blocksOf(shown)[sent.block - 1];
-
-		return block?.type === "diagram" && diagramEdits(block.source, sent.source).count > 0;
-	});
-
 /**
- * Why the person's reply doesn't fit what it says on an ask's notes, or null when it does: a verdict
- * on a review, a read of an update, an answer to a question, or a question back on any of them.
- * `shown` is what the version the reply names shows, by the ask's kind, and `thread` the ask's
- * before it. A request for changes says something: a comment, a note, or a reply on a note; so does a
- * question back: words, a note, or a reply on a note. Each new note has words, on a block that
- * version shows, anchored to a part of it the block has, on a field of the ask it has (a review's
- * title or summary, an update's title or body, a question's context), or on a message of the agent's
- * in the thread. Each reply names a note the ask has, once, with words or resolved.
+ * Why the person's reply doesn't fit what it says on an ask's notes and diagrams, or null when it
+ * does: a verdict on a review, a read of an update, an answer to a question, or a question back on
+ * any of them. `shown` is what the version the reply names shows, by the ask's kind, and `thread`
+ * the ask's before it. The diagrams it carries come only on a review's verdict or question back,
+ * each a Mermaid diagram block of that version, named once and changed from the agent's source. A
+ * request for changes says something: a comment, a note, a reply on a note, or an edit to a
+ * diagram; so does a question back: words, a note, a reply on a note, or an edit to a diagram. An
+ * edit is a changed line of the diagram's source; positions alone, boxes only moved, are not one.
+ * Each new note has words, on a block that version shows, anchored to a part of it the block has
+ * (for a diagram sent back, of the version's source or the one sent), on a field of the ask it has
+ * (a review's title or summary, an update's title or body, a question's context), or on a message
+ * of the agent's in the thread. Each reply names a note the ask has, once, with words or resolved.
  */
 export const verdictProblem = (
 	shown: Notable,
@@ -390,15 +400,15 @@ export const verdictProblem = (
 	const tree = foldNotes(thread);
 	const made = verdict.notes ?? [];
 	const replies = verdict.replies ?? [];
-	const diagrams = "diagrams" in verdict ? (verdict.diagrams ?? []) : [];
-	const wrong = diagramsProblem(shown, diagrams);
+	const checked = sentDiagrams(shown, "diagrams" in verdict ? (verdict.diagrams ?? []) : []);
 
-	if (wrong !== null) {
-		return wrong;
+	if ("problem" in checked) {
+		return checked.problem;
 	}
 
-	const edits = new Map(diagrams.map((sent) => [sent.block, sent.source]));
-	const silent = made.length === 0 && replies.length === 0 && !editsAny(shown, diagrams);
+	const edits = new Map(checked.sent.map((one) => [one.block, one.after]));
+	const editsAny = checked.sent.some((one) => diagramEdits(one.before, one.after).count > 0);
+	const silent = made.length === 0 && replies.length === 0 && !editsAny;
 
 	if (verdict.outcome === "changes_requested" && !hasWords(verdict.comment) && silent) {
 		return "Say what to change: a comment, a note, a reply on a note, or an edit to a diagram.";
