@@ -229,7 +229,8 @@ describe("diagramEdits", () => {
 			count: 1,
 			moved: [],
 		});
-		// `b, c, a, a` to `a, c, a` takes the last `a` as shared, so three lines change.
+		// `b, c, a, a` to `a, c, a` shares only the last `a`. What is left, `b, c, a` to `a, c`, is
+		// one hunk of three lines removed and two added, and a hunk counts the larger: 3.
 		expect(diagramEdits("b\nc\na\na\n", "a\nc\na\n").count).toBe(3);
 	});
 

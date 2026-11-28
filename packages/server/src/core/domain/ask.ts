@@ -714,6 +714,12 @@ const onNotes = (reply: Pick<Answered, "notes" | "replies">): boolean =>
 	(reply.notes ?? []).length > 0 || (reply.replies ?? []).length > 0;
 
 /**
+ * Whether a reply carries diagrams a person edited: only a review's verdict or question back does.
+ */
+const onDiagrams = (reply: Reply): boolean =>
+	"diagrams" in reply && (reply.diagrams ?? []).length > 0;
+
+/**
  * Refuses words no agent would hear: a question back, or a read that says something, in a comment,
  * notes or replies on notes, on an update no agent follows (`unheard`), whoever says them. Its
  * permissions offer a question back to no one (`permissionsOf`), and this says why.
@@ -874,8 +880,18 @@ const followUpProblem = (
 		return invalid(refused);
 	}
 
-	if (noted && reply.version === undefined) {
-		return invalid("Name the version the notes are on.");
+	const diagrammed = onDiagrams(reply);
+
+	if (record.kind === "action" && diagrammed) {
+		return invalid("Diagrams are edited on a review.");
+	}
+
+	if ((noted || diagrammed) && reply.version === undefined) {
+		return invalid(
+			diagrammed
+				? "Name the version the notes and diagrams are on."
+				: "Name the version the notes are on.",
+		);
 	}
 
 	if (reply.version !== undefined && reply.version !== record.version) {
@@ -886,8 +902,8 @@ const followUpProblem = (
 		return hasWords(reply.question) ? Effect.void : invalid(ASK_SOMETHING);
 	}
 
-	// The version the question names, when it has notes, is the one the ask is at, so they are on
-	// what it shows.
+	// The version the question names, when it has notes or diagrams, is the one the ask is at, so
+	// they are on what it shows.
 	const problem = verdictProblem(record, thread, reply);
 
 	return problem === null ? Effect.void : invalid(problem);

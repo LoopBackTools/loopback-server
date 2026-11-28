@@ -1,3 +1,4 @@
+import { bytesOf, MAX_ASK_BYTES } from "@loopbacktools/contract";
 import type {
 	Anchor,
 	Ask,
@@ -12,6 +13,7 @@ import type { AskOutcome, Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { issuedUpload } from "./answered.ts";
+import { drain, personStub } from "./stores.ts";
 
 /**
  * Reviews that go round after round, through the binding as an edge reaches the core: the person
@@ -1214,5 +1216,211 @@ describe("what a review shows", () => {
 				undefined,
 			),
 		).toMatchObject({ outcome: "started", kind: "review" });
+	});
+});
+
+/** Board 1's source, as the agent sends it (spec 5.3). */
+const BOARD = `flowchart LR
+  stripe["Stripe<br>Outside"]
+  webhooks["webhooks<br>Worker"]
+  ledger[("LEDGER<br>D1 database")]
+  retries["RETRIES<br>Queue · 2s → 64s"]
+  retrier["retrier<br>Worker"]
+  dead_letters["DEAD_LETTERS<br>R2 bucket"]
+  stripe -->|POST| webhooks
+  webhooks -->|apply| ledger
+  webhooks -->|on failure| retries
+  retries --> retrier
+  retrier -.->|retry apply| ledger
+  retrier -->|after 6 attempts| dead_letters
+`;
+
+/** Board 1 with a box and an arrow added: two edits. */
+const EDITED = BOARD.replace(
+	"  stripe -->|POST| webhooks\n",
+	'  alert_on_call["Alert on-call<br>Slack #billing-ops"]\n  stripe -->|POST| webhooks\n',
+).concat("  dead_letters --> alert_on_call\n");
+
+const board: ReviewInput = {
+	title: "Webhook retries: proposed architecture",
+	content: [{ type: "diagram", syntax: "mermaid", source: BOARD }],
+	project: "billing-api",
+};
+
+/** A request for changes with board 1 edited, its source padded with `pad` bytes of comment. */
+const paddedBy = (pad: number): Reply => ({
+	outcome: "changes_requested",
+	version: 1,
+	diagrams: [{ block: 1, source: `${EDITED}%% ${"x".repeat(pad)}\n` }],
+});
+
+/** That request, padded until `bytesOf` it is `size`. */
+const sizedTo = (size: number): Reply => paddedBy(size - bytesOf(paddedBy(0)));
+
+/** Runs the caller's store's relay until it has sent everything it holds. */
+const relayedFrom = (caller: Caller) => drain(personStub(caller.space, caller.actor.id), "relay");
+
+/** The thread of ada's ask, as she reads it. */
+const threadOf = async (ada: Caller, askId: string) => {
+	const found = await core().Asks_read(ada, { id: askId, owner: "ada" });
+
+	if (found.status !== 200) {
+		throw new Error(JSON.stringify(found));
+	}
+
+	return found.body.thread;
+};
+
+/** bo's reply to ada's ask. */
+const asBo = (bo: Caller, askId: string, given: Reply) =>
+	core().Asks_reply(bo, { id: askId, owner: "ada", reply: given });
+
+/** A review of board 1 in a workspace of ada's, shared with bo's group, who may decide or not. */
+const shared = async (canDecide: boolean) => {
+	const space = crypto.randomUUID();
+	const ada = callerFor("ada", space);
+	const bo = callerFor("bo", space);
+	const group = await core().Groups_create(ada, { name: "g1" });
+
+	if (group.status !== 201) {
+		throw new Error(JSON.stringify(group.body));
+	}
+
+	await core().Groups_setMembers(ada, { id: group.body.id, members: ["bo"] });
+	const opened = await started(core().requestReview(ada, board, undefined, undefined, undefined));
+
+	const set = await core().Asks_setAudience(ada, {
+		id: opened.askId,
+		owner: "ada",
+		workspace: false,
+		groups: [group.body.id],
+		canDecide,
+	});
+
+	if (set.status !== 200) {
+		throw new Error(JSON.stringify(set.body));
+	}
+
+	await relayedFrom(ada);
+
+	return { ada, bo, askId: opened.askId };
+};
+
+describe("a person's edited diagrams on their reply", () => {
+	it("refuses an ask-back-only sharee's question back with diagrams, 403, and takes one without", async () => {
+		const { ada, bo, askId } = await shared(false);
+
+		const withDiagram: Reply = {
+			outcome: "follow_up",
+			question: "What about paging?",
+			version: 1,
+			diagrams: [{ block: 1, source: EDITED }],
+		};
+
+		expect(await asBo(bo, askId, withDiagram)).toMatchObject({
+			status: 403,
+			body: {
+				code: "ask.denied",
+				message: "Only the asker, or someone they let decide, can answer this thread.",
+			},
+		});
+		expect(await threadOf(ada, askId)).toHaveLength(0);
+		expect(
+			await asBo(bo, askId, { outcome: "follow_up", question: "What about paging?" }),
+		).toMatchObject({ status: 200 });
+	});
+
+	it("takes a decide-sharee's question back with diagrams, and keeps them in the thread", async () => {
+		const { ada, bo, askId } = await shared(true);
+		const diagrams = [{ block: 1, source: EDITED }];
+
+		expect(
+			await asBo(bo, askId, {
+				outcome: "follow_up",
+				question: "What about paging?",
+				version: 1,
+				diagrams,
+			}),
+		).toMatchObject({ status: 200 });
+		expect(await threadOf(ada, askId)).toMatchObject([
+			{ author: "human", reply: { outcome: "follow_up", diagrams } },
+		]);
+	});
+
+	it("refuses an action's reply with diagrams as the review's words say", async () => {
+		const caller = callerIn(crypto.randomUUID());
+
+		const action = await started(
+			core().requestAction(
+				caller,
+				{ title: "Rotate the keys", project: "billing-api" },
+				undefined,
+				undefined,
+				undefined,
+			),
+		);
+
+		expect(
+			await core().Asks_reply(caller, {
+				id: action.askId,
+				owner: "owner",
+				reply: {
+					outcome: "follow_up",
+					question: "Which keys?",
+					version: 1,
+					diagrams: [{ block: 1, source: EDITED }],
+				},
+			}),
+		).toEqual(refused("Diagrams are edited on a review."));
+		expect((await read(caller, action.askId)).thread).toHaveLength(0);
+	});
+
+	it("asks a question back with diagrams to name its version, and with notes alone leaves the words", async () => {
+		const { caller, askId } = await reviewed(board);
+
+		const asked = (given: Reply) =>
+			core().Asks_reply(caller, { id: askId, owner: "owner", reply: given });
+
+		expect(
+			await asked({
+				outcome: "follow_up",
+				question: "Why?",
+				diagrams: [{ block: 1, source: EDITED }],
+			}),
+		).toEqual(refused("Name the version the notes and diagrams are on."));
+		expect(
+			await asked({
+				outcome: "follow_up",
+				notes: [{ on: { block: 1, region: "stripe" }, text: "why?" }],
+			}),
+		).toEqual(refused("Name the version the notes are on."));
+		// A diagram the agent sent, unchanged, is refused as it is on a verdict.
+		expect(
+			await asked({
+				outcome: "follow_up",
+				question: "Why?",
+				version: 1,
+				diagrams: [{ block: 1, source: BOARD }],
+			}),
+		).toEqual(refused("Diagram 1 is as the agent sent it: leave it out."));
+		expect((await read(caller, askId)).thread).toHaveLength(0);
+	});
+
+	it("takes a changes_requested whose reply is exactly 262,144 bytes, and refuses one of 262,145", async () => {
+		const { caller, askId } = await reviewed(board);
+
+		expect(bytesOf(sizedTo(MAX_ASK_BYTES + 1))).toBe(262_145);
+		expect(bytesOf(sizedTo(MAX_ASK_BYTES))).toBe(262_144);
+		expect(
+			await core().Asks_reply(caller, {
+				id: askId,
+				owner: "owner",
+				reply: sizedTo(MAX_ASK_BYTES + 1),
+			}),
+		).toMatchObject({ status: 422, body: { code: "reply.too_large" } });
+		expect((await read(caller, askId)).thread).toHaveLength(0);
+		expect(
+			await core().Asks_reply(caller, { id: askId, owner: "owner", reply: sizedTo(MAX_ASK_BYTES) }),
+		).toMatchObject({ status: 200 });
 	});
 });
