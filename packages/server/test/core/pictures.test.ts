@@ -1237,6 +1237,60 @@ describe("storing a holder's picture, through Images", () => {
 		});
 	});
 
+	it("stores a picture id once: a store of it again leaves the first, however much is stored between, so a keep naming it as held still sees what was stored after it", async () => {
+		const space = crypto.randomUUID();
+		const held = newId();
+		const heldKey = pictureKey(refOf(space, "ada"), held);
+		await imagesCore().setPicture(space, ADA, held, bodyOf(png()), 64);
+		const first = await uploadOf(heldKey);
+		await pastUploadOf(heldKey);
+		const theirs = newId();
+		const theirsKey = pictureKey(refOf(space, "ada"), theirs);
+		await imagesCore().setPicture(space, ADA, theirs, bodyOf(png()), 64);
+		await pastUploadOf(theirsKey);
+
+		// A retry after a lost answer, or a copy that shares its source's id, stores `held` again.
+		expect(await imagesCore().setPicture(space, ADA, held, bodyOf(png()), 64)).toEqual({
+			status: 201,
+			body: { id: held },
+		});
+		await pastUploadOf(heldKey);
+		const copy = newId();
+		const copyKey = pictureKey(refOf(space, "ada"), copy);
+		await imagesCore().setPicture(space, ADA, copy, bodyOf(png()), 64);
+
+		expect((await uploadOf(heldKey)).getTime()).toBe(first.getTime());
+		expect(await core().keepPicture(space, ADA, copy, held)).toEqual(changedTo(theirs));
+		expect(await picturesIn(space, ADA)).toEqual([heldKey, theirsKey, copyKey].toSorted());
+		expect(await readOf(await core().readPicture(space, ADA, theirs))).toMatchObject({
+			status: 200,
+		});
+	});
+
+	it("leaves the picture stored at an id when another body is stored at it, and answers 201 with that id", async () => {
+		const space = crypto.randomUUID();
+		const id = newId();
+		const key = pictureKey(refOf(space, "ada"), id);
+		const firstBody = webp(VP8);
+		const secondBody = webp(vp8x(ALPHA), VP8);
+		expect([...firstBody]).not.toEqual([...secondBody]);
+
+		images.making = firstBody;
+		expect(await imagesCore().setPicture(space, ADA, id, bodyOf(png()), 64)).toEqual({
+			status: 201,
+			body: { id },
+		});
+
+		images.making = secondBody;
+		expect(await imagesCore().setPicture(space, ADA, id, bodyOf(JPEG), JPEG.byteLength)).toEqual({
+			status: 201,
+			body: { id },
+		});
+
+		expect(await fileAt(key)).toEqual({ contentType: "image/webp", bytes: [...firstBody] });
+		expect(await picturesIn(space, ADA)).toEqual([key]);
+	});
+
 	it("refuses as 422 picture.unreadable a WebP Images made that isn't one whole, storing nothing and keeping the picture before", async () => {
 		const space = crypto.randomUUID();
 		const before = await took(space, ADA);

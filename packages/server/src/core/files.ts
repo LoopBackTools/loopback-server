@@ -49,6 +49,13 @@ export class Files extends Context.Service<
 			length: number,
 			contentType: string,
 		) => Effect.Effect<void, UploadIncomplete>;
+		/**
+		 * Stores `bytes` only if nothing is stored at `key`: R2's own precondition (`If-None-Match: *`),
+		 * so one file under a key is never replaced, and never restamped. R2 answers null where a file
+		 * is already there, which is success, the first left as it was. R2 failing is a defect, and
+		 * isn't tried again, as `put` isn't.
+		 */
+		readonly putOnce: (key: string, bytes: Uint8Array, contentType: string) => Effect.Effect<void>;
 		/** Reads one file, if it is there. R2 failing it is tried again, and then a defect. */
 		readonly get: (key: string) => Effect.Effect<Option.Option<ReadableStream<Uint8Array>>>;
 		/** Deletes one file, if it is there. R2 failing it is tried again, and then a defect. */
@@ -145,6 +152,21 @@ export class Files extends Context.Service<
 					if (piped.status === "rejected") {
 						return yield* Effect.die(piped.reason);
 					}
+				}),
+				putOnce: Effect.fn("Files.putOnce")(function* (
+					key: string,
+					bytes: Uint8Array,
+					contentType: string,
+				) {
+					// Null is the precondition failing, a file already there, and is not read as a failure.
+					yield* Effect.tryPromise({
+						try: () =>
+							bucket.put(key, bytes, {
+								httpMetadata: { contentType },
+								onlyIf: new Headers({ "If-None-Match": "*" }),
+							}),
+						catch: (cause) => new FilesUnavailable({ cause }),
+					}).pipe(Effect.orDie);
 				}),
 				get: Effect.fn("Files.get")(function* (key: string) {
 					const object = yield* tried(() => bucket.get(key));

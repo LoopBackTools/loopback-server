@@ -184,15 +184,17 @@ const streamOf = (bytes: Uint8Array) =>
 	});
 
 /**
- * Stores a picture the core made, WebP, for the holder whose store's ref this is. Its length is its
- * bytes' own, so a put the stream refuses for its length is a defect.
+ * Stores a picture the core made, WebP, for the holder whose store's ref this is, if none is stored
+ * at `id`: an id names one stored picture for good, so a second store of it leaves the first, and
+ * its R2 time, which `keepPicture` anchors on, as it was.
  */
-export const put = Effect.fn("Pictures.put")(
-	function* (ref: string, id: string, bytes: Uint8Array) {
-		yield* (yield* Files).put(pictureKey(ref, id), streamOf(bytes), bytes.byteLength, "image/webp");
-	},
-	Effect.catchTag("UploadIncomplete", (incomplete) => Effect.die(incomplete)),
-);
+export const put = Effect.fn("Pictures.put")(function* (
+	ref: string,
+	id: string,
+	bytes: Uint8Array,
+) {
+	yield* (yield* Files).putOnce(pictureKey(ref, id), bytes, "image/webp");
+});
 
 /** The id of the holder's picture whose key this is, under their ref. */
 const idOf = (ref: string, key: string) => key.slice(picturesOf(ref).length).replace(/\.webp$/, "");
@@ -409,7 +411,8 @@ const bytesOf = (body: ReadableStream<Uint8Array>, length: number) =>
  * - its `EXIF` and `XMP ` chunks are taken out (`withoutMetadata`), and a WebP that isn't one
  *   whole container is refused as unreadable;
  * - what is left is stored at `id` beside the holder's other pictures, every one left as it was
- *   until the host keeps this one (`keepPicture`).
+ *   until the host keeps this one (`keepPicture`). A picture id is stored once: a second store of
+ *   it leaves the first, whatever body it has, and answers 201 as the first did.
  *
  * Each of Images' calls is handed its own stream of the bytes, read once. Images refusing either,
  * with the code that says the month's transforms are spent, is 503 `picture.limit`, and with any
