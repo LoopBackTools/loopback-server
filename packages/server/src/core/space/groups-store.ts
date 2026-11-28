@@ -1,8 +1,14 @@
 import type { Group } from "@loopbacktools/contract";
-import { Context, Effect, Layer, Option } from "effect";
+import { Context, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { newGroupId } from "../domain/ids.ts";
 import { stored } from "./storage.ts";
+
+/** The groups a removal's mark kept, read from its JSON: none for a mark that kept none. */
+const keptGroups = (json: string | null): ReadonlyArray<string> | undefined =>
+	json === null ? undefined : Option.getOrUndefined(decodeGroups(json));
+
+const decodeGroups = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 /**
  * Persistence for the workspace's registry of its people's stores: each person whose store has
@@ -42,9 +48,16 @@ export class PeopleStore extends Context.Service<
 		 * one, from 0 for someone who has never left, unless no share has named them since they last
 		 * left, so a removal begun again, or a retry of one that is done, counts nothing more, as no
 		 * share could predate it that didn't predate the last. Every share stamped with their count
-		 * before this predates their leaving. Beginning again says the same.
+		 * before this predates their leaving. It keeps with its mark the groups they are in as it
+		 * begins (`groups`), and answers the groups it keeps: beginning again answers those the first
+		 * run kept, though they have left them since, and one begun on code before this, which kept
+		 * none, those given. Beginning again says the same.
 		 */
-		readonly beginRemoval: (person: string, at: string) => Effect.Effect<boolean>;
+		readonly beginRemoval: (
+			person: string,
+			at: string,
+			groups: ReadonlyArray<string>,
+		) => Effect.Effect<{ readonly registered: boolean; readonly groups: ReadonlyArray<string> }>;
 		/** Whether the person's removal has begun and isn't done. */
 		readonly removing: (person: string) => Effect.Effect<boolean>;
 		/** Those of `people` whose removal has begun and isn't done, each once, in order. */
@@ -151,13 +164,14 @@ export class PeopleStore extends Context.Service<
 						)
 						.pipe(stored),
 				erasing: begun.pipe(stored),
-				beginRemoval: (person, at) =>
+				beginRemoval: (person, at, groups) =>
 					sql
 						.withTransaction(
 							Effect.gen(function* () {
 								const registered = yield* sql`SELECT 1 FROM people WHERE person = ${person}`;
 								yield* sql`
-									INSERT INTO removals (person, began_at) VALUES (${person}, ${at})
+									INSERT INTO removals (person, began_at, groups)
+									VALUES (${person}, ${at}, ${JSON.stringify(groups)})
 									ON CONFLICT (person) DO NOTHING
 								`;
 								// One more departure, unless they have been away since the last.
@@ -166,7 +180,14 @@ export class PeopleStore extends Context.Service<
 									ON CONFLICT (person) DO UPDATE SET epoch = epoch + 1 - away, away = 1
 								`;
 
-								return registered.length > 0;
+								const [kept] = yield* sql<{ readonly groups: string | null }>`
+									SELECT groups FROM removals WHERE person = ${person}
+								`;
+
+								return {
+									registered: registered.length > 0,
+									groups: keptGroups(kept?.groups ?? null) ?? groups,
+								};
 							}),
 						)
 						.pipe(stored),

@@ -42,24 +42,27 @@ import { TicketStore } from "./store.ts";
  * nothing, as their page shares them nothing and their sockets are refused. Each person a dropped
  * pointer reached hears `ask.removed` for it on their workspace sockets, and the person's own
  * workspace sockets are closed (`Host.regrouped`), their reconnect refused here and at the gate.
- * Before any of that, once they are marked, the owners' stores of the threads still open they may
- * see, shared with them by name, by a group they are in or with the whole workspace, close their
- * sockets in those threads' rooms and void their passes onto them (`leaveRoomsOf`); no pass is
- * issued them after the mark (`readerAllowed`). An owner's store that never answers fails the
- * removal, every one tried, and the run after it closes them again. Safe to run again: a run after
- * one that stopped partway finds what is left.
+ * Last, once all of that is done, which never waits on an owner's store, the owners' stores of the
+ * threads still open they may see, shared with them by name, with the whole workspace or with a
+ * group they were in as the removal began, which its mark keeps, close their sockets in those
+ * threads' rooms and void their passes onto them (`leaveRoomsOf`); no pass is issued them after the
+ * mark (`readerAllowed`). An owner's store that never answers fails the removal once every one has
+ * been tried, as the core's own step after this does, and the run after it finds the same threads,
+ * by the groups the mark kept, and closes them again. Safe to run again: a run after one that
+ * stopped partway finds what is left.
  */
 export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (person: string) {
 	const registry = yield* PeopleStore;
-	const registered = yield* registry.beginRemoval(person, yield* now);
-	const paused = yield* pauseInForce(person);
 
-	// Before they leave their groups, which say which threads they may be in the rooms of by a group.
-	const groups = yield* (yield* GroupStore).groupsOf(person);
-	yield* leaveRoomsOf(
-		[person],
-		yield* openSharedWith([personPrincipal(person), EVERYONE, ...groups.map(groupPrincipal)]),
+	// The groups they are in as it begins are kept with its mark, so a run of it after one that
+	// stopped, once they had left them, finds the threads whose rooms they may be in by a group.
+	const { registered, groups } = yield* registry.beginRemoval(
+		person,
+		yield* now,
+		yield* (yield* GroupStore).groupsOf(person),
 	);
+
+	const paused = yield* pauseInForce(person);
 
 	const { dropped, sharedWith } = yield* transaction(
 		Effect.gen(function* () {
@@ -114,6 +117,12 @@ export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (person: s
 	}
 
 	yield* host.regrouped([person]);
+
+	// Last, never before its own side: the owners' stores close their room sockets.
+	yield* leaveRoomsOf(
+		[person],
+		yield* openSharedWith([personPrincipal(person), EVERYONE, ...groups.map(groupPrincipal)]),
+	);
 
 	return { registered, sharedWith };
 });

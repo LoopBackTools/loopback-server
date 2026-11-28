@@ -72,6 +72,10 @@ export interface Facets {
 	readonly remove: (askId: string) => void;
 }
 
+/** What a thread's room's moves are counted under: its thread, or its thread and a person, as JSON. */
+const movesKey = (askId: string, person?: string) =>
+	person === undefined ? askId : JSON.stringify([askId, person]);
+
 /** The name a thread's room goes by among its store's facets. */
 export const roomName = (askId: string) => `room:${askId}`;
 
@@ -92,6 +96,16 @@ export class Rooms extends Context.Service<
 		readonly mark: (askId: string, live: boolean) => Effect.Effect<void>;
 		/** Those of the threads named whose rooms are live; every one whose room is, given none. */
 		readonly liveOf: (askIds?: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>;
+		/**
+		 * How many times the thread's room has moved while this object has been up, as its thread
+		 * closed, took a new version or a verdict, or changed its audience; or, given `person`, how
+		 * many times their access to it changed, as the workspace's store says (`leaveRooms`). Kept in
+		 * memory alone: an admission notes them before it reads who may do what, and catches up with
+		 * whatever moved by the time the room holds its socket (`admitRoom`).
+		 */
+		readonly moved: (askId: string, person?: string) => number;
+		/** The thread's room moves; or, given `people`, their access to it changed. */
+		readonly move: (askId: string, people?: ReadonlyArray<string>) => void;
 	}
 >()("loopback/Rooms") {
 	/** The rooms of a store that reaches them through `facets`, kept over its SQL. */
@@ -100,10 +114,28 @@ export class Rooms extends Context.Service<
 			Rooms,
 			Effect.gen(function* () {
 				const sql = yield* SqlClient.SqlClient;
+				// By the thread's id, and by the thread and a person (`movesKey`).
+				const moves = new Map<string, number>();
+
+				const bump = (key: string) => {
+					moves.set(key, (moves.get(key) ?? 0) + 1);
+				};
 
 				return Rooms.of({
 					of: facets.of,
 					remove: facets.remove,
+					moved: (askId, person) => moves.get(movesKey(askId, person)) ?? 0,
+					move: (askId, people) => {
+						if (people === undefined) {
+							bump(movesKey(askId));
+
+							return;
+						}
+
+						for (const person of people) {
+							bump(movesKey(askId, person));
+						}
+					},
 					live: (askId) =>
 						sql<{ readonly live: number }>`
 							SELECT room_live AS live FROM asks WHERE id = ${askId}
@@ -193,41 +225,68 @@ const judgedAt = (version: number, thread: ReadonlyArray<EntryRecord>): boolean 
 			entry.reply.version === version,
 	);
 
+/** A version judged takes no edit in its room (`freeze`), as when its verdict came before the room. */
+const frozenIfJudged = Effect.fnUntraced(function* (record: AskRecord) {
+	if (judgedAt(record.version, yield* (yield* AskStore).thread(record))) {
+		const room = (yield* Rooms).of(record.id);
+		yield* Effect.promise(() => room.freeze(record.version));
+	}
+});
+
+/**
+ * Brings a live room to the thread as it stands: started afresh from the version the thread is at
+ * (`reset`) if it holds another, or fewer of its diagrams, as when the store's call to start the
+ * version's round never reached it, or a seeding of the version before landed after it; and the
+ * version, if judged, frozen.
+ */
+const converged = Effect.fnUntraced(function* (record: AskRecord) {
+	const room = (yield* Rooms).of(record.id);
+	const docs = diagramsOf(record);
+	const held = yield* Effect.promise(() => room.documents());
+
+	if (held.some((doc) => doc.version !== record.version) || held.length < docs.length) {
+		yield* Effect.promise(() => room.reset(record.version, docs));
+	}
+
+	yield* frozenIfJudged(record);
+});
+
 /**
  * Makes the thread's room ready for a socket, as the thread stands: the room never reads the thread.
- * On its first, it is seeded with the diagrams of the version the thread is at, at revision 0
- * (`open`), and marked live, with the agent waiting on the thread, if one is, among its peers. Once
- * live, it is started afresh from that version (`reset`) if it holds another, or fewer of its
- * diagrams, as when the store's call to start the version's round never reached it. Either way, a
- * version judged already takes no edit (`freeze`), as when the verdict came before the room.
+ * On its first, it is marked live before anything is asked of it, so whatever lands while it is
+ * seeded reaches it, and the admission catches up with it once the room holds its socket
+ * (`admitRoom`); then it is seeded with the diagrams of the version the thread is at, at revision 0
+ * (`open`), with the agent waiting on the thread, if one is, among its peers, and its version frozen
+ * if judged. Once live, it is brought to the thread as it stands (`converged`).
  */
 const seeded = Effect.fnUntraced(function* (record: AskRecord) {
 	const rooms = yield* Rooms;
-	const room = rooms.of(record.id);
-	const docs = diagramsOf(record);
 
 	if (yield* rooms.live(record.id)) {
-		const held = yield* Effect.promise(() => room.documents());
+		yield* converged(record);
 
-		if (held.some((doc) => doc.version !== record.version) || held.length < docs.length) {
-			yield* Effect.promise(() => room.reset(record.version, docs));
-		}
-	} else {
-		yield* Effect.promise(() =>
-			room.open(
-				docs.map((doc) => ({ version: record.version, block: doc.block, source: doc.source })),
-			),
-		);
-		yield* rooms.mark(record.id, true);
-
-		if ((yield* Waiting).waiters(record.id) > 0) {
-			yield* Effect.promise(() => room.agent(agentOf(record), true));
-		}
+		return;
 	}
 
-	if (judgedAt(record.version, yield* (yield* AskStore).thread(record))) {
-		yield* Effect.promise(() => room.freeze(record.version));
+	yield* rooms.mark(record.id, true);
+	const room = rooms.of(record.id);
+	const waiting = (yield* Waiting).waiters(record.id) > 0;
+
+	yield* Effect.promise(() =>
+		room.open(
+			diagramsOf(record).map((doc) => ({
+				version: record.version,
+				block: doc.block,
+				source: doc.source,
+			})),
+		),
+	);
+
+	if (waiting) {
+		yield* Effect.promise(() => room.agent(agentOf(record), true));
 	}
+
+	yield* frozenIfJudged(record);
 });
 
 /**
@@ -259,14 +318,24 @@ const handedOver = (request: Request, admit: AdmitPeer): Request => {
  * refuses. The room is made and seeded before the first socket is handed over (`seeded`), and the
  * upgrade handed to it as a request of the store's own (`handedOver`). Run as the store's own
  * person, who reads every thread it holds.
+ *
+ * Making the room ready and handing it the socket each wait on the room, and meanwhile the store
+ * takes other calls, as the inbox's sockets do while they open (`Inboxes.accept`). So what moves
+ * the room or their access to it is counted (`Rooms.moved`), noted before their access is read, and
+ * once the room holds the socket, whatever moved meanwhile is caught up with (`caughtUp`). A room
+ * that failed under the admission while its thread moved, as one deleted as its thread closed,
+ * admits no one.
  */
 export const admitRoom = Effect.fnUntraced(function* (
 	request: Request,
 	person: string,
 	pass: RoomPass,
 ) {
+	const rooms = yield* Rooms;
+	const { askId } = pass;
+	const noted = { thread: rooms.moved(askId), access: rooms.moved(askId, person) };
 	const owner = yield* askOwner;
-	const found = yield* (yield* AskStore).find(pass.askId);
+	const found = yield* (yield* AskStore).find(askId);
 
 	if (Option.isNone(found) || found.value.status === "closed") {
 		return undefined;
@@ -284,8 +353,6 @@ export const admitRoom = Effect.fnUntraced(function* (
 		return undefined;
 	}
 
-	yield* seeded(record);
-
 	const admit: AdmitPeer = {
 		id: person,
 		name,
@@ -294,14 +361,70 @@ export const admitRoom = Effect.fnUntraced(function* (
 		epoch: epoch ?? 0,
 	};
 
-	const rooms = yield* Rooms;
+	const handed = yield* Effect.gen(function* () {
+		yield* seeded(record);
 
-	return yield* Effect.promise(() => rooms.of(record.id).fetch(handedOver(request, admit)));
+		return yield* Effect.promise(() => rooms.of(askId).fetch(handedOver(request, admit)));
+	}).pipe(
+		Effect.catchDefect((defect) =>
+			rooms.moved(askId) === noted.thread
+				? Effect.die(defect)
+				: Effect.as(caughtUp(askId, reader, may.decide, false), undefined),
+		),
+	);
+
+	if (handed === undefined) {
+		return undefined;
+	}
+
+	const threadMoved = rooms.moved(askId) !== noted.thread;
+	const accessMoved = rooms.moved(askId, person) !== noted.access;
+
+	if (threadMoved || accessMoved) {
+		yield* caughtUp(askId, reader, may.decide, accessMoved);
+	}
+
+	return handed;
+});
+
+/**
+ * What moved the thread's room, or `reader`'s access to it, while their socket was admitted to it,
+ * caught up with once the room holds the socket: a thread closed or gone meanwhile has its room
+ * finished, the socket's with it (`finishing`); one still open has its room brought to it as it now
+ * stands (`converged`), and their sockets in it closed with 4001, to be admitted anew with what they
+ * may now do, or refused, when their access changed (`accessMoved`), or what they may do with the
+ * thread as it now stands isn't what they were admitted with (`canEdit`).
+ */
+const caughtUp = Effect.fnUntraced(function* (
+	askId: string,
+	reader: Reading,
+	canEdit: boolean,
+	accessMoved: boolean,
+) {
+	const rooms = yield* Rooms;
+	const found = yield* (yield* AskStore).find(askId);
+
+	if (Option.isNone(found) || found.value.status === "closed") {
+		yield* finishing(askId);
+
+		return;
+	}
+
+	yield* converged(found.value);
+	const may = permissionsOn(found.value, yield* askOwner, reader);
+
+	if (accessMoved || !may.see || may.decide !== canEdit) {
+		const room = rooms.of(askId);
+		yield* Effect.promise(() => room.drop(reader.id));
+	}
 });
 
 /** The agent posted the thread's next version: its room starts afresh from that version's diagrams. */
 export const roomRevised = Effect.fnUntraced(function* (record: AskRecord) {
-	if (!(yield* (yield* Rooms).live(record.id))) {
+	const rooms = yield* Rooms;
+	rooms.move(record.id);
+
+	if (!(yield* rooms.live(record.id))) {
 		return;
 	}
 
@@ -314,7 +437,10 @@ export const roomRevised = Effect.fnUntraced(function* (record: AskRecord) {
 
 /** A verdict on the thread's `version` is in: its room takes no edit to that version from now on. */
 export const roomJudged = Effect.fnUntraced(function* (askId: string, version: number) {
-	if (!(yield* (yield* Rooms).live(askId))) {
+	const rooms = yield* Rooms;
+	rooms.move(askId);
+
+	if (!(yield* rooms.live(askId))) {
 		return;
 	}
 
@@ -344,7 +470,10 @@ const finishing = (askId: string) =>
  * finished and deleted (`finishing`).
  */
 export const roomClosed = Effect.fnUntraced(function* (askId: string) {
-	if (yield* (yield* Rooms).live(askId)) {
+	const rooms = yield* Rooms;
+	rooms.move(askId);
+
+	if (yield* rooms.live(askId)) {
 		yield* finishing(askId);
 	}
 });
@@ -391,7 +520,10 @@ export const roomReshared = Effect.fnUntraced(function* (
 	before: Audience,
 	after: Audience,
 ) {
-	if (!(yield* (yield* Rooms).live(askId))) {
+	const rooms = yield* Rooms;
+	rooms.move(askId);
+
+	if (!(yield* rooms.live(askId))) {
 		return;
 	}
 
@@ -446,9 +578,15 @@ export const leaveRooms = Effect.fn("Space.leaveRooms")(function* (
 		return null;
 	}
 
+	const rooms = yield* Rooms;
+
+	for (const askId of askIds) {
+		rooms.move(askId, others);
+	}
+
 	yield* (yield* TicketStore).forgetRooms(others, askIds);
 
-	for (const askId of yield* (yield* Rooms).liveOf(askIds)) {
+	for (const askId of yield* rooms.liveOf(askIds)) {
 		yield* onRoom(
 			askId,
 			"A thread's room couldn't close the sockets of those its access changed for",

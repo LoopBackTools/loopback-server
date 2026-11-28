@@ -559,6 +559,17 @@ export const MIGRATIONS = {
 		if (!has.has("admit")) {
 			yield* sql`ALTER TABLE event_tickets ADD COLUMN admit TEXT`;
 		}
+
+		// The groups someone was in as their removal began, as JSON, kept with its mark, so a run of it
+		// after one that stopped once they had left their groups still finds the threads whose rooms
+		// they may be in by a group. None on a removal begun on code before this. Added once.
+		const removals = yield* sql<{ readonly name: string }>`
+			SELECT name FROM pragma_table_info('removals') WHERE name = 'groups'
+		`;
+
+		if (removals.length === 0) {
+			yield* sql`ALTER TABLE removals ADD COLUMN groups TEXT`;
+		}
 	}),
 };
 

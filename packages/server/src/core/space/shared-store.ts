@@ -86,6 +86,8 @@ export class SharedStore extends Context.Service<
 		 * and id: the threads whose rooms the people holding them may be in.
 		 */
 		readonly openHeld: (principals: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<AskRef>>;
+		/** Whether any of the principals holds a pointer to the ask while it is open. */
+		readonly pointsAt: (principals: ReadonlyArray<string>, ask: AskRef) => Effect.Effect<boolean>;
 		/**
 		 * The principals any ask of each of these people is shared with, in one read of every pointer:
 		 * by each person who shares any. No index names a pointer's owner, as one would cost a row
@@ -246,6 +248,19 @@ export class SharedStore extends Context.Service<
 							AND state = 0
 						ORDER BY owner, ask_id
 					`.pipe(stored),
+				// By each principal and the open state, the key's first two columns.
+				pointsAt: (principals, ask) =>
+					sql`
+						SELECT 1 FROM shared
+						WHERE principal IN (SELECT value FROM json_each(${JSON.stringify(principals)}))
+							AND state = 0
+							AND owner = ${ask.owner}
+							AND ask_id = ${ask.id}
+						LIMIT 1
+					`.pipe(
+						Effect.map((rows) => rows.length > 0),
+						stored,
+					),
 				reaching: (owners) =>
 					sql<{ readonly owner: string; readonly principal: string }>`
 						SELECT DISTINCT owner, principal FROM shared

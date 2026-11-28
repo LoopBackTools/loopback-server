@@ -305,10 +305,19 @@ and nothing routes to it by a ref of its own.
   may see the thread, kept by its hash for its minute in `event_tickets` with the thread, its kind
   (`room`) and whom it admits: their name, and the groups and departures they were read with. Its
   owner asks their own store; a sharee asks through the workspace's store (`roomTicketTheirs`), which
-  reads them in their groups, as `readTheirs` does. The socket opens as a feed's does, at
+  reads them in their groups, as `readTheirs` does, and asks for one only once it holds an open
+  pointer to the thread under one of their principals, so every room socket of theirs is one its
+  pointers find as their access changes; until the relay lands, their inbox doesn't list the thread
+  either. The socket opens as a feed's does, at
   `CORE_EVENTS_PATH`, and the store that issued the pass spends it. It reads their access again,
   against the thread as it stands, so a pass issued before a change admits only what they may do now:
-  they must see the thread, and may edit only if they may decide it.
+  they must see the thread, and may edit only if they may decide it. Making the room ready and handing
+  it the socket wait on the room, and the store takes other calls meanwhile, so the admission notes,
+  before it reads their access, how often the room and their access to it have moved (counted in
+  memory, as the inbox counts regroups), and once the room holds the socket catches up with what moved:
+  a thread closed meanwhile has its room finished, a new version starts it afresh, and a change to
+  what they may do closes their socket with 4001. The thread is marked live before anything is asked
+  of its room, so whatever lands meanwhile reaches it.
 - **The store hands the room the upgrade as a request of its own:** the upgrade's `Upgrade` and
   `Sec-WebSocket-*` headers, and whom it admits (`x-loopback-room-admit`), so no header of a client's
   reaches the room.
@@ -329,8 +338,11 @@ and nothing routes to it by a ref of its own.
   owner when it lost a group or the workspace, or changed who may decide it. As a group changes, or
   a removal begins, the workspace's store has the owner's store of each thread still open shared with
   them by its pointers close their sockets and void their unspent passes (`leaveRooms`): a group
-  change logs an owner's store that doesn't answer (`core.rooms_unreached`), and a removal fails, to
-  be run again.
+  change logs an owner's store that doesn't answer (`core.rooms_unreached`). A removal reaches the
+  owners' stores last, once its own side is done, which never waits on one: every one is tried, and
+  then it fails as the first that failed did, to be run again. Its mark keeps the groups the person
+  was in as it began, so the run after finds the threads they had by a group, though they have left
+  them by then.
 
 ## An ask's audience
 

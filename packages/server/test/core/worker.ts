@@ -2,7 +2,7 @@
 // clock a test holds for its workspace (`clock.ts`).
 import type { AskChange } from "@loopbacktools/contract/schema";
 import { exports } from "cloudflare:workers";
-import { Effect, Layer } from "effect";
+import { Effect, Exit, Layer } from "effect";
 import type { Clock } from "effect";
 import {
 	AskEvents,
@@ -14,7 +14,9 @@ import {
 	withAskEvents,
 } from "../../src/core/index.ts";
 import { readyHook, groupsOfHook, clockHook } from "../../src/core/space/object.ts";
-import type { ExitJson } from "../../src/core/space/rpc.ts";
+import { encodeExit } from "../../src/core/space/rpc.ts";
+import type { CallEnvelope, ExitJson, OperationName } from "../../src/core/space/rpc.ts";
+import { SpaceUnreachable } from "../../src/core/space/services.ts";
 import type { StoreNamespaces } from "../../src/core/spaces.ts";
 import { heldClock, isHeld, storeClock } from "./clock.ts";
 import { images } from "./images.ts";
@@ -38,10 +40,44 @@ export class Space extends CoreSpace {
 	}
 }
 
-/** A person's store, as the core exports it, reading the clock its workspace is held at. */
+/**
+ * The workspaces whose people's stores answer no call to close someone's room sockets
+ * (`leaveRooms`), as a store that never answers, for a test of what doesn't wait on one.
+ */
+const leavingRefused = new Set<string>();
+
+/** Has every person's store of `space` answer no call to close someone's room sockets. */
+export const refuseLeavingRooms = (space: string): void => {
+	leavingRefused.add(space);
+};
+
+/** Has every person's store of `space` answer those calls again. */
+export const answerLeavingRooms = (space: string): void => {
+	leavingRefused.delete(space);
+};
+
+/**
+ * A person's store, as the core exports it, reading the clock its workspace is held at, and
+ * answering no call to close someone's room sockets in a workspace a test refuses them in.
+ */
 export class Person extends CorePerson {
 	protected override [clockHook](): Clock.Clock {
 		return storeClock(this.ctx);
+	}
+
+	override async call(
+		method: OperationName,
+		args: ReadonlyArray<unknown>,
+		envelope: CallEnvelope,
+	): Promise<ExitJson> {
+		// As its caller finds a store that never answered once its tries are spent.
+		if (method === "leaveRooms" && leavingRefused.has(envelope.store?.space ?? "")) {
+			return encodeExit(
+				Exit.die(new SpaceUnreachable({ cause: new Error("This store didn't answer.") })),
+			);
+		}
+
+		return super.call(method, args, envelope);
 	}
 }
 
@@ -233,11 +269,64 @@ export class HeldKeepsCore extends Core {
  */
 export const roomUpgrades: Array<ReadonlyArray<string>> = [];
 
-/** A live presence room, as the core exports it, noting the headers of each upgrade it is handed. */
+/** A hold on the next room's first seeding: whether it has been reached, and let go of. */
+interface OpenHold {
+	reached: boolean;
+	released: boolean;
+}
+
+let openHeld: OpenHold | undefined;
+
+/**
+ * Resolves once `done` holds, looking every few milliseconds on timers of the context that waits:
+ * a hold is shared between a test and a room as flags, never as a promise one makes and the other
+ * awaits, which the runtime refuses across Durable Objects.
+ */
+const until = (done: () => boolean): Promise<void> =>
+	done()
+		? Promise.resolve()
+		: new Promise<void>((resolve) => {
+				setTimeout(resolve, 5);
+			}).then(() => until(done));
+
+/**
+ * Holds the next room's seeding (`open`) until the test lets go: where a socket's admission waits
+ * once it has read who may do what, and before the room holds the socket, for a change to land
+ * meanwhile. Answers when the hold is reached, and what lets it go.
+ */
+export const holdNextRoomOpen = () => {
+	const hold: OpenHold = { reached: false, released: false };
+	openHeld = hold;
+
+	return {
+		reached: until(() => hold.reached),
+		release: () => {
+			hold.released = true;
+		},
+	};
+};
+
+/**
+ * A live presence room, as the core exports it, noting the headers of each upgrade it is handed,
+ * and seeded only once a test lets go of a hold it put on it.
+ */
 export class Room extends CoreRoom {
 	override async fetch(request: Request): Promise<Response> {
 		roomUpgrades.push([...request.headers.keys()].toSorted());
 
 		return super.fetch(request);
+	}
+
+	// oxlint-disable-next-line typescript/no-misused-promises -- the room's seeding is called over RPC, which awaits whatever it answers: this one waits on a test's hold first, which the base's synchronous seeding never does
+	override async open(docs: Parameters<CoreRoom["open"]>[0]): Promise<void> {
+		const hold = openHeld;
+		openHeld = undefined;
+
+		if (hold !== undefined) {
+			hold.reached = true;
+			await until(() => hold.released);
+		}
+
+		super.open(docs);
 	}
 }

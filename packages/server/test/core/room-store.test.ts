@@ -2,14 +2,20 @@ import { UNSHARED } from "@loopbacktools/contract";
 import type { Audience, Block, ReviewInput } from "@loopbacktools/contract";
 import type { Peer, ServerFrame } from "@loopbacktools/contract/room";
 import { runInDurableObject } from "cloudflare:test";
-import { Effect } from "effect";
+import { Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
 import { ADMIT_HEADER } from "../../src/core/domain/room.ts";
 import type { Room } from "../../src/core/space/room.ts";
 import { eventsUpgrade } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
+import { holdWorkspace, releaseWorkspace } from "./clock.ts";
 import { listen, settled } from "./room-helpers.ts";
-import { roomUpgrades } from "./worker.ts";
+import {
+	answerLeavingRooms,
+	holdNextRoomOpen,
+	refuseLeavingRooms,
+	roomUpgrades,
+} from "./worker.ts";
 import { drain, personClientFor, personStub, spaceClientFor } from "./stores.ts";
 
 /**
@@ -126,6 +132,15 @@ const sharedWithBo = (canDecide: boolean): Audience => ({
 	canDecide,
 });
 
+/**
+ * Ada shares her thread with bo by name, and her store relays it, so the workspace's store points
+ * him at it, as a sharee's pass onto its room needs.
+ */
+const shareWithBo = async (space: string, ada: Ada, askId: string, canDecide: boolean) => {
+	await run(ada.setAudience(askId, sharedWithBo(canDecide), ADA, true, { bo: 0 }));
+	await drain(personStub(space, "ada"), "relay");
+};
+
 /** Whether ada's thread's room is live, as her store's flag on it says. */
 const liveIn = (stub: ReturnType<typeof personStub>, askId: string) =>
 	runInDurableObject(
@@ -141,6 +156,25 @@ const heldIn = (stub: ReturnType<typeof personStub>, askId: string) =>
 	runInDurableObject(stub, (_object, state) =>
 		state.facets.get<Room>(`room:${askId}`, () => ({ class: state.exports.Room })).documents(),
 	);
+
+const DAY = 24 * 60 * 60_000;
+
+/** A person's workspace inbox socket, opened with a ticket the workspace's store issued them. */
+const workspaceSocket = async (space: string, person: string) => {
+	const ticket = await run(spaceClientFor(space, { id: person, groups: [] }).issueTicket(person));
+	const response = await upgradeWith(ticket);
+	expect(response.status).toBe(101);
+	const { webSocket } = response;
+
+	if (webSocket === null) {
+		throw new Error("No socket.");
+	}
+
+	const closed = closing(webSocket);
+	webSocket.accept();
+
+	return { socket: webSocket, closed };
+};
 
 /** Bo in a group of the workspace's, which ada's thread is shared with, its pointer relayed. */
 const sharedWithBosGroup = async (space: string, ada: Ada, askId: string) => {
@@ -246,7 +280,7 @@ describe("a thread's room, as its owner's store holds it", () => {
 	it("admits a sharee who may only see, through the workspace's store, unable to edit", async () => {
 		const { space, ada } = fresh();
 		const askId = await review(ada);
-		await run(ada.setAudience(askId, sharedWithBo(false), ADA, true, { bo: 0 }));
+		await shareWithBo(space, ada, askId, false);
 		const owner = await adaEnters(ada, askId);
 
 		const bo = await enter(await boTicket(space, askId));
@@ -272,7 +306,7 @@ describe("a thread's room, as its owner's store holds it", () => {
 	it("lets a sharee the thread lets decide edit", async () => {
 		const { space, ada } = fresh();
 		const askId = await review(ada);
-		await run(ada.setAudience(askId, sharedWithBo(true), ADA, true, { bo: 0 }));
+		await shareWithBo(space, ada, askId, true);
 
 		const bo = await enter(await boTicket(space, askId));
 
@@ -283,7 +317,7 @@ describe("a thread's room, as its owner's store holds it", () => {
 	it("issues no ticket to someone the thread isn't shared with", async () => {
 		const { space, ada } = fresh();
 		const askId = await review(ada);
-		await run(ada.setAudience(askId, sharedWithBo(false), ADA, true, { bo: 0 }));
+		await shareWithBo(space, ada, askId, false);
 
 		const refused = await run(
 			Effect.flip(
@@ -294,10 +328,35 @@ describe("a thread's room, as its owner's store holds it", () => {
 		expect(refused._tag).toBe("AskNotFound");
 	});
 
+	it("issues a sharee no pass until the workspace's store points them at the thread", async () => {
+		const { space, ada, stub } = fresh();
+		const askId = await review(ada);
+		// The relay is due a day out, so the pointer lands only as the test runs it.
+		holdWorkspace(space, Date.now() + DAY);
+
+		try {
+			await run(ada.setAudience(askId, sharedWithBo(false), ADA, true, { bo: 0 }));
+
+			const early = await run(
+				Effect.flip(
+					spaceClientFor(space, { id: "bo", groups: [] }).roomTicketTheirs("ada", askId, "Bo"),
+				),
+			);
+
+			expect(early._tag).toBe("AskNotFound");
+			await drain(stub, "relay");
+			const bo = await enter(await boTicket(space, askId));
+			expect(bo.admitted.you).toBe("bo");
+			bo.socket.close();
+		} finally {
+			releaseWorkspace(space);
+		}
+	});
+
 	it("admits no one their ticket names once they may no longer see the thread", async () => {
 		const { space, ada } = fresh();
 		const askId = await review(ada);
-		await run(ada.setAudience(askId, sharedWithBo(false), ADA, true, { bo: 0 }));
+		await shareWithBo(space, ada, askId, false);
 		const ticket = await boTicket(space, askId);
 
 		await run(ada.setAudience(askId, UNSHARED, ADA, true));
@@ -308,7 +367,7 @@ describe("a thread's room, as its owner's store holds it", () => {
 	it("hands the room none of the upgrade's own headers, an admit among them", async () => {
 		const { space, ada, stub } = fresh();
 		const askId = await review(ada);
-		await run(ada.setAudience(askId, sharedWithBo(false), ADA, true, { bo: 0 }));
+		await shareWithBo(space, ada, askId, false);
 		const ticket = await boTicket(space, askId);
 		const forged = { id: "ada", name: "Not Bo", kind: "person", canEdit: true, epoch: 0 };
 
@@ -342,7 +401,7 @@ describe("a thread's room as access changes", () => {
 	it("closes the room socket of a sharee the owner unshares with 4001, and no one else's", async () => {
 		const { space, ada } = fresh();
 		const askId = await review(ada);
-		await run(ada.setAudience(askId, sharedWithBo(false), ADA, true, { bo: 0 }));
+		await shareWithBo(space, ada, askId, false);
 		const owner = await adaEnters(ada, askId);
 		const bo = await enter(await boTicket(space, askId));
 		let ownerClosed = false;
@@ -380,7 +439,7 @@ describe("a thread's room as access changes", () => {
 	it("closes a sharee's room socket when the thread no longer lets them decide, so they come back unable to edit", async () => {
 		const { space, ada } = fresh();
 		const askId = await review(ada);
-		await run(ada.setAudience(askId, sharedWithBo(true), ADA, true, { bo: 0 }));
+		await shareWithBo(space, ada, askId, true);
 		const bo = await enter(await boTicket(space, askId));
 		expect(peersOf(bo.admitted).find((peer) => peer.id === "bo")?.canEdit).toBe(true);
 
@@ -423,6 +482,60 @@ describe("a thread's room as access changes", () => {
 		await run(spaceClientFor(space, AS_ADA).beginRemoval("bo"));
 
 		expect(await bo.closed).toBe(4001);
+	});
+
+	it("takes a removal's own side whole though an owner's store doesn't answer, and closes their room socket as it runs again", async () => {
+		const { space, ada } = fresh();
+		const askId = await review(ada);
+		const group = await sharedWithBosGroup(space, ada, askId);
+		const bo = await enter(await boTicket(space, askId));
+		const inbox = await workspaceSocket(space, "bo");
+		const workspace = spaceClientFor(space, AS_ADA);
+		refuseLeavingRooms(space);
+
+		try {
+			expect(Exit.isFailure(await Effect.runPromiseExit(workspace.beginRemoval("bo")))).toBe(true);
+			expect(await inbox.closed).toBe(4001);
+
+			const groups = await run(workspace.listGroups());
+			expect(groups.find((each) => each.id === group)?.members).toEqual([]);
+		} finally {
+			answerLeavingRooms(space);
+		}
+
+		await run(workspace.beginRemoval("bo"));
+
+		expect(await bo.closed).toBe(4001);
+	});
+
+	it("closes the socket of a sharee the owner unshares while it is admitted, their access read before", async () => {
+		const { space, ada } = fresh();
+		const askId = await review(ada);
+		await shareWithBo(space, ada, askId, false);
+		const ticket = await boTicket(space, askId);
+		const hold = holdNextRoomOpen();
+		const entering = enter(ticket);
+		await hold.reached;
+
+		await run(ada.setAudience(askId, UNSHARED, ADA, true));
+		hold.release();
+
+		expect(await (await entering).closed).toBe(4001);
+	});
+
+	it("closes the socket of a sharee who leaves the group while it is admitted, their access read before", async () => {
+		const { space, ada } = fresh();
+		const askId = await review(ada);
+		const group = await sharedWithBosGroup(space, ada, askId);
+		const ticket = await boTicket(space, askId);
+		const hold = holdNextRoomOpen();
+		const entering = enter(ticket);
+		await hold.reached;
+
+		await run(spaceClientFor(space, AS_ADA).setMembers(group, []));
+		hold.release();
+
+		expect(await (await entering).closed).toBe(4001);
 	});
 });
 
@@ -546,6 +659,59 @@ describe("a thread's room as the thread moves", () => {
 			reason: "stale",
 		});
 		socket.socket.close();
+	});
+
+	it("starts afresh a room the agent posts a new version to while a socket is admitted", async () => {
+		const { ada } = fresh();
+		const askId = await review(ada);
+		const ticket = await run(ada.roomTicket(askId, "Ada"));
+		const hold = holdNextRoomOpen();
+		const entering = enter(ticket);
+		await hold.reached;
+		const next = `${SOURCE_A}\n  b --> c`;
+
+		await run(
+			ada.update({
+				askId,
+				content: [{ type: "markdown", text: "Read this first." }, diagram(next)],
+			}),
+		);
+
+		hold.release();
+		const socket = await entering;
+		hello(socket, 1, [2]);
+
+		await socket.heard(
+			(frame) => frame.t === "refused" && frame.at?.version === 1 && frame.reason === "stale",
+		);
+
+		hello(socket, 2, [2]);
+
+		expect(
+			await socket.heard((frame) => frame.t === "source" && frame.at.version === 2),
+		).toMatchObject({ source: next });
+
+		socket.socket.close();
+	});
+
+	it("finishes the room of a thread its agent closes while a socket is admitted", async () => {
+		const { ada, stub } = fresh();
+		const askId = await review(ada);
+		const ticket = await run(ada.roomTicket(askId, "Ada"));
+		const hold = holdNextRoomOpen();
+		const entering = upgradeWith(ticket);
+		await hold.reached;
+
+		await run(ada.close(askId, "Not needed now."));
+		hold.release();
+		const response = await entering;
+
+		// The room deleted under the admission, as the close finished it, fails the call the admission
+		// waited on, and the pass admits no one.
+		expect(response.status).toBe(401);
+
+		expect(await liveIn(stub, askId)).toBe(0);
+		expect(await heldIn(stub, askId)).toEqual([]);
 	});
 
 	it("finishes the room as the agent closes the thread: its sockets closed, it deleted, its flag cleared", async () => {
