@@ -1,5 +1,6 @@
 import { listDurableObjectIds } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
+import { PICTURE_LIMIT_WORDS, PICTURE_TYPE_NAMES, PICTURE_TYPES } from "@loopbacktools/contract";
 import { Effect } from "effect";
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import { CallDied } from "../../src/core/core.ts";
@@ -11,7 +12,7 @@ import { StoreUnreachable } from "../../src/rpc.ts";
 import type { CoreRpc, FileAnswer, PictureHolder, Refusal } from "../../src/rpc.ts";
 import { core, unboundCore } from "./binding.ts";
 import { callerFor } from "./caller.ts";
-import { ascii, images, STAND_IN_WEBP } from "./images.ts";
+import { ascii, AVIF, fixtureOf, images, JPEG, png, STAND_IN_WEBP } from "./images.ts";
 import { listings } from "./r2.ts";
 import { personStores, spaceClientFor } from "./stores.ts";
 import { ALPHA, EXIF, EXIF_CHUNK, VP8, vp8x, webp, XMP, XMP_CHUNK } from "./webp.ts";
@@ -563,23 +564,6 @@ const unsent = () =>
 		},
 	});
 
-/** A PNG, as its header says: `width` × `height`, in `length` bytes. */
-const png = (width = 800, height = 600, length = 64) => {
-	const bytes = new Uint8Array(length);
-	bytes.set([0x89, ...ascii("PNG\r\n\u001A\n"), 0, 0, 0, 13, ...ascii("IHDR")]);
-	const header = new DataView(bytes.buffer);
-	header.setUint32(16, width);
-	header.setUint32(20, height);
-
-	return bytes;
-};
-
-/** The first bytes of an image of each other type, as Images reads it. */
-const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, ...ascii("JFIF")]);
-const WEBP = new Uint8Array([...ascii("RIFF"), 36, 0, 0, 0, ...ascii("WEBPVP8 ")]);
-const GIF = new Uint8Array([...ascii("GIF89a"), 1, 0, 1, 0]);
-const HEIC = new Uint8Array([0, 0, 0, 24, ...ascii("ftypheic"), 0, 0, 0, 0]);
-const AVIF = new Uint8Array([0, 0, 0, 28, ...ascii("ftypavif"), 0, 0, 0, 0]);
 const TIFF = new Uint8Array([0x49, 0x49, 0x2a, 0, 8, 0, 0, 0]);
 
 const SVG = new Uint8Array(
@@ -799,9 +783,9 @@ describe("storing a holder's picture, through Images", () => {
 		expect(await picturesIn(space, ADA)).toEqual([pictureKey(refOf(space, "ada"), before)]);
 	});
 
-	it("takes each type Images reads as JPEG, PNG, WebP, GIF, HEIC or AVIF", async () => {
+	it("takes each type the contract lists as one a picture may be", async () => {
 		const space = crypto.randomUUID();
-		const each = [JPEG, png(), WEBP, GIF, HEIC, AVIF];
+		const each = PICTURE_TYPES.map(({ type }) => fixtureOf(type));
 
 		const answers = await Promise.all(
 			each.map(
@@ -818,9 +802,12 @@ describe("storing a holder's picture, through Images", () => {
 
 		for (const bytes of [SVG, TIFF]) {
 			// oxlint-disable-next-line no-await-in-loop -- each refusal is read on its own
-			expect((await stored(space, WORKSPACE, bytes)).answer).toMatchObject({
+			expect((await stored(space, WORKSPACE, bytes)).answer).toEqual({
 				status: 415,
-				body: { code: "picture.type" },
+				body: {
+					code: "picture.type",
+					message: `A picture must be a ${PICTURE_TYPE_NAMES} image.`,
+				},
 			});
 		}
 
@@ -837,7 +824,13 @@ describe("storing a holder's picture, through Images", () => {
 
 		expect(
 			await imagesCore().setPicture(space, WORKSPACE, newId(), unsent(), TEN_MB + 1),
-		).toMatchObject({ status: 413, body: { code: "picture.too_large" } });
+		).toMatchObject({
+			status: 413,
+			body: {
+				code: "picture.too_large",
+				message: `A picture may be up to ${PICTURE_LIMIT_WORDS}.`,
+			},
+		});
 		expect(images.read).toEqual([]);
 		expect(await picturesIn(space, WORKSPACE)).toEqual([]);
 

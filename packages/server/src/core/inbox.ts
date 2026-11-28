@@ -2,6 +2,7 @@ import {
 	askKey,
 	askPosition,
 	cursorOf,
+	IMAGE_MAX_BYTES,
 	LIMITS,
 	mayManageGroups,
 	NO_ROUTE,
@@ -43,7 +44,7 @@ import { mergeNewest } from "./domain/pages.ts";
 import { routeOf } from "./domain/route.ts";
 import { searchTerms } from "./domain/search.ts";
 import { MAX_GROUPS_PER_PERSON, MAX_GROUPS_PER_WORKSPACE } from "./space/groups.ts";
-import { IMAGE_MAX_BYTES, uploadMaxBytes, VIDEO_MAX_BYTES } from "./space/operations.ts";
+import { uploadMaxBytes, VIDEO_MAX_BYTES } from "./space/operations.ts";
 import type { AskClient, SpaceClient } from "./space/rpc.ts";
 import { SpaceUnreachable } from "./space/services.ts";
 import type { Mark } from "./space/services.ts";

@@ -22,6 +22,8 @@ export * from "./refusals.ts";
 
 export * from "./words.ts";
 
+export * from "./pictures.ts";
+
 export * from "./search.ts";
 
 export * from "./permission.ts";

@@ -8,6 +8,47 @@ export const ascii = (text: string) => [...new TextEncoder().encode(text)];
 /** The WebP the stand-in makes of every image, whatever it was. */
 export const STAND_IN_WEBP = new Uint8Array([...ascii("RIFF"), 4, 0, 0, 0, ...ascii("WEBP")]);
 
+/** A PNG, as its header says: `width` × `height`, in `length` bytes. */
+export const png = (width = 800, height = 600, length = 64) => {
+	const bytes = new Uint8Array(length);
+	bytes.set([0x89, ...ascii("PNG\r\n\u001A\n"), 0, 0, 0, 13, ...ascii("IHDR")]);
+	const header = new DataView(bytes.buffer);
+	header.setUint32(16, width);
+	header.setUint32(20, height);
+
+	return bytes;
+};
+
+/** The first bytes of an image of each other type, as Images reads it. */
+export const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, ...ascii("JFIF")]);
+export const WEBP = new Uint8Array([...ascii("RIFF"), 36, 0, 0, 0, ...ascii("WEBPVP8 ")]);
+export const GIF = new Uint8Array([...ascii("GIF89a"), 1, 0, 1, 0]);
+export const HEIC = new Uint8Array([0, 0, 0, 24, ...ascii("ftypheic"), 0, 0, 0, 0]);
+export const AVIF = new Uint8Array([0, 0, 0, 28, ...ascii("ftypavif"), 0, 0, 0, 0]);
+
+/**
+ * An image of each type a picture may be (`PICTURE_TYPES` in the contract). A type with no fixture
+ * here throws, so a type added to the list fails the test that takes each one, and never skips.
+ */
+export const fixtureOf = (type: string): Uint8Array => {
+	const fixtures = new Map<string, Uint8Array>([
+		["image/jpeg", JPEG],
+		["image/png", png()],
+		["image/webp", WEBP],
+		["image/gif", GIF],
+		["image/heic", HEIC],
+		["image/avif", AVIF],
+	]);
+
+	const fixture = fixtures.get(type);
+
+	if (fixture === undefined) {
+		throw new Error(`test/core/images.ts has no fixture for ${type}`);
+	}
+
+	return fixture;
+};
+
 /** What the stand-in answers of an image it doesn't name the size of from its bytes. */
 const SIZE = { width: 640, height: 480 };
 

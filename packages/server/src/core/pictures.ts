@@ -1,10 +1,15 @@
+import {
+	IMAGE_MAX_BYTES,
+	PICTURE_LIMIT_WORDS,
+	PICTURE_TYPE_NAMES,
+	PICTURE_TYPES,
+} from "@loopbacktools/contract";
 import { Data, Effect, Option, Predicate } from "effect";
 import { SafeMessage } from "../log/index.ts";
 import { withoutMetadata } from "./domain/webp.ts";
 import { Files, filesOf } from "./files.ts";
 import { refusal } from "./inbox.ts";
 import type { Answer, FileAnswer, PictureHolder } from "../rpc.ts";
-import { IMAGE_MAX_BYTES } from "./space/operations.ts";
 import { Spaces } from "./spaces.ts";
 import type { StoreAccess } from "./spaces.ts";
 
@@ -203,20 +208,8 @@ export const removePicture = Effect.fn("Pictures.removePicture")(function* (
 	yield* removeAll(refOf(yield* Spaces, space, holder));
 });
 
-/**
- * The types a picture may be, as Images reads them from its bytes: SVG, which can carry script,
- * isn't. AVIF is taken beside HEIC, as a HEIF photo, an iPhone's, can be read as either, and Images
- * transforms both. What Images reads an iPhone's photo as is unmeasured on the real edge: the
- * rehearsal checks one.
- */
-const PICTURE_TYPES: ReadonlySet<string> = new Set([
-	"image/jpeg",
-	"image/png",
-	"image/webp",
-	"image/gif",
-	"image/heic",
-	"image/avif",
-]);
+/** The types a picture may be, from the contract's list. */
+const PICTURE_TYPE_SET: ReadonlySet<string> = new Set(PICTURE_TYPES.map(({ type }) => type));
 
 /** The most an image may be a side, and in all, to be made a picture: Images' own limits. */
 const MAX_SIDE = 12_000;
@@ -231,7 +224,8 @@ const SIDE = 256;
 /** Images' code for a transform it won't make as the account's transforms are spent for the month. */
 const TRANSFORMS_SPENT = 9422;
 
-const tooLarge = () => refusal(413, "picture.too_large", "A picture may be up to 10 MB.");
+const tooLarge = () =>
+	refusal(413, "picture.too_large", `A picture may be up to ${PICTURE_LIMIT_WORDS}.`);
 
 const unavailable = () =>
 	refusal(
@@ -247,7 +241,7 @@ const unreadable = () =>
 	refusal(422, "picture.unreadable", "This image can't be read. Try another one.");
 
 const wrongType = () =>
-	refusal(415, "picture.type", "A picture must be a JPEG, PNG, WebP, GIF, HEIC or AVIF image.");
+	refusal(415, "picture.type", `A picture must be a ${PICTURE_TYPE_NAMES} image.`);
 
 const overDimensions = () =>
 	refusal(
@@ -354,7 +348,7 @@ export const setPicture = Effect.fn("Pictures.setPicture")(
 		const image = bytes.value;
 		const info = yield* asked(() => images.info(streamOf(image)));
 
-		if (!("width" in info) || !PICTURE_TYPES.has(info.format)) {
+		if (!("width" in info) || !PICTURE_TYPE_SET.has(info.format)) {
 			return wrongType();
 		}
 

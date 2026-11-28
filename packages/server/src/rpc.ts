@@ -930,7 +930,7 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 * - 501 `picture.unavailable`, a core with no Images binding, before a byte is read;
 	 * - 422 `picture.unreadable`, a body shorter or longer than `length`, bytes Images can't read, or
 	 *   a WebP Images made of them that isn't one whole;
-	 * - 415 `picture.type`, anything Images reads as other than JPEG, PNG, WebP, GIF, HEIC or AVIF,
+	 * - 415 `picture.type`, anything Images reads as other than a type in the contract's `PICTURE_TYPES`,
 	 *   SVG among them;
 	 * - 422 `picture.dimensions`, over 12,000 px a side or 100,000,000 pixels;
 	 * - 503 `picture.limit`, the Images account's transforms spent for the month (its error 9422).

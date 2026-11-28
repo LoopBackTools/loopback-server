@@ -1,4 +1,4 @@
-import { allows, neededFor, PAGE_SIZE, UNSHARED } from "@loopbacktools/contract";
+import { allows, IMAGE_MAX_BYTES, neededFor, PAGE_SIZE, UNSHARED } from "@loopbacktools/contract";
 import type {
 	ActionInput,
 	Actor,
@@ -91,9 +91,6 @@ export const UPLOAD_TTL_MS = 15 * 60 * 1000;
 
 /** How long an event ticket stays usable: long enough to open a socket, too short to be worth stealing. */
 export const TICKET_TTL_MS = 60 * 1000;
-
-/** The largest image an upload ticket accepts: 10 MB. */
-export const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 
 /** The largest video an upload ticket accepts: 50 MB. */
 export const VIDEO_MAX_BYTES = 50 * 1024 * 1024;
