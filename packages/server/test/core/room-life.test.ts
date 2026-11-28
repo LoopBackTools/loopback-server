@@ -1,6 +1,6 @@
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Peer, ServerFrame } from "@loopbacktools/contract/room";
 import { RING_SIZE } from "../../src/core/domain/room.ts";
 import { RECONNECT_ONTO_NEW_CODE } from "../../src/core/space/sockets.ts";
@@ -70,6 +70,21 @@ describe("a room's agents", () => {
 		);
 	});
 
+	it("tells no one when told of an agent as it already stands", async () => {
+		const room = freshRoom();
+		const a = await open(room, admit("ann"));
+		await room.agent({ id: "a1", name: "Claude Code" }, true);
+		await a.heard((frame) => peersOf(frame).some((peer) => peer.id === "a1"));
+		await settled(a);
+		a.frames.length = 0;
+
+		await room.agent({ id: "a1", name: "Claude Code" }, true);
+		await room.agent({ id: "a2", name: "Codex" }, false);
+		await settled(a);
+
+		expect(a.frames.filter(noSentinel)).toEqual([]);
+	});
+
 	it("gives a person who comes after an agent a tone the agent does not hold", async () => {
 		const room = freshRoom();
 		await room.agent({ id: "a1", name: "Claude Code" }, true);
@@ -95,6 +110,23 @@ describe("a room's agents", () => {
 	});
 });
 
+/** The events of the warnings the room writes while `run` runs. */
+const warnedWhile = async (run: () => Promise<void>) => {
+	const warned = vi.spyOn(console, "warn");
+
+	try {
+		await run();
+
+		return warned.mock.calls.map(([line]) => {
+			const written: { readonly event?: unknown } | undefined = line;
+
+			return written?.event;
+		});
+	} finally {
+		warned.mockRestore();
+	}
+};
+
 describe("a room as access changes", () => {
 	it("closes a person's tabs with 4001, keeps the others, and tells them", async () => {
 		const room = freshRoom();
@@ -118,6 +150,27 @@ describe("a room as access changes", () => {
 		expect(peersOf(told).map((peer) => peer.id)).toEqual(["p2"]);
 		await settled(p2);
 		expect(p2Closed).toBe(false);
+	});
+
+	it("warns of nothing as the sockets it closed close, nor as a socket its client closed does", async () => {
+		const room = freshRoom();
+		const dropped = await open(room, admit("p1"));
+		const leaving = await open(room, admit("p2"));
+		const staying = await open(room, admit("p3"));
+
+		const warned = await warnedWhile(async () => {
+			const closed = closing(dropped.socket);
+			await room.drop("p1");
+			expect(await closed).toBe(4001);
+			await staying.heard(
+				(frame) => frame.t === "peers" && frame.peers.every((peer) => peer.id !== "p1"),
+			);
+			leaving.socket.close(1000, "bye");
+			await staying.heard((frame) => frame.t === "peers" && frame.peers.length === 1);
+			await settled(staying);
+		});
+
+		expect(warned).toEqual([]);
 	});
 });
 

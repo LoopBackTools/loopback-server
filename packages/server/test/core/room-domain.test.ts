@@ -52,6 +52,28 @@ describe("applyChanges", () => {
 		expect(applyChanges("abc", changes)).toEqual({ ok: false, reason: "invalid" });
 	});
 
+	it.each([
+		["splits a pair", "a\u{1F600}b", [{ from: 2, to: 2, insert: "x" }]],
+		["takes half a pair", "a\u{1F600}b", [{ from: 1, to: 2, insert: "" }]],
+		["inserts a lone surrogate", "abc", [{ from: 1, to: 1, insert: "\uD83D" }]],
+	])("refuses an edit that %s, leaving text that isn't well formed", (_name, source, changes) => {
+		// As JSON, which escapes a lone surrogate, so a failure can be reported at all.
+		expect(JSON.stringify(applyChanges(source, changes))).toBe(
+			JSON.stringify({ ok: false, reason: "invalid" }),
+		);
+	});
+
+	it("takes an edit that inserts or replaces a whole pair", () => {
+		expect(applyChanges("ab", [{ from: 1, to: 1, insert: "\u{1F600}" }])).toEqual({
+			ok: true,
+			source: "a\u{1F600}b",
+		});
+		expect(applyChanges("a\u{1F600}b", [{ from: 1, to: 3, insert: "x" }])).toEqual({
+			ok: true,
+			source: "axb",
+		});
+	});
+
 	it("caps the inserted bytes, counted in UTF-8", () => {
 		const half = "é".repeat(MAX_EDIT_INSERT_BYTES / 2);
 		expect(applyChanges("", [{ from: 0, to: 0, insert: half }]).ok).toBe(true);

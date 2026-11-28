@@ -1,5 +1,6 @@
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { MAX_FRAME_BYTES } from "@loopbacktools/contract/room";
 import type { Edited, ServerFrame } from "@loopbacktools/contract/room";
 import { RING_SIZE } from "../../src/core/domain/room.ts";
 import { admit, freshRoom, open, SENTINEL, settled } from "./room-helpers.ts";
@@ -35,6 +36,16 @@ const edit = (rev: number, changes: ReadonlyArray<object>, version = 1) =>
 
 const isEdited = (rev: number) => (frame: ServerFrame) =>
 	frame.t === "edited" && frame.at.rev === rev;
+
+/** A hello naming the one document `count` times, at `rev`. */
+const naming = (count: number, rev: number) =>
+	JSON.stringify({
+		v: 1,
+		t: "hello",
+		docs: Array.from({ length: count }, () => ({ at: at(rev) })),
+	});
+
+const noSentinel = (frame: ServerFrame) => !(frame.t === "refused" && frame.at?.block === SENTINEL);
 
 describe("a room's documents", () => {
 	it("tells a client that is current nothing, on hello", async () => {
@@ -192,6 +203,47 @@ describe("a room's documents", () => {
 			at: at(RING_SIZE + 1),
 			source: SEED + "x".repeat(RING_SIZE + 1),
 		});
+	});
+
+	it("answers each document a hello names once, however many times it names it, and refuses a hello naming more than 200", async () => {
+		const room = await seeded();
+		const a = await open(room, admit("ann"));
+		a.socket.send(edit(0, insertAtEnd("!", SEED.length)));
+		await a.heard(isEdited(1));
+		const answers = () => a.frames.filter((frame) => frame.t !== "peers" && noSentinel(frame));
+
+		// Ahead of the room, it takes the whole source; behind it, the updates it missed.
+		for (const [rev, answer] of [
+			[5, { v: 1, t: "source", at: at(1), source: `${SEED}!` }],
+			[
+				0,
+				{
+					v: 1,
+					t: "edited",
+					at: at(1),
+					changes: insertAtEnd("!", SEED.length),
+					says: "why",
+					by: "ann",
+					client: a.admitted.client,
+				},
+			],
+		] as const) {
+			a.frames.length = 0;
+			a.socket.send(naming(200, rev));
+			// oxlint-disable-next-line no-await-in-loop -- each hello is answered before the next is sent, so each answer is read alone
+			await settled(a);
+
+			expect(answers()).toEqual([answer]);
+		}
+
+		// A thousand within the frame's limit, and more documents than one hello may name.
+		const thousand = naming(1000, 0);
+		expect(new TextEncoder().encode(thousand).length).toBeLessThan(MAX_FRAME_BYTES);
+		a.frames.length = 0;
+		a.socket.send(thousand);
+		await settled(a);
+
+		expect(answers()).toEqual([{ v: 1, t: "refused", reason: "invalid" }]);
 	});
 
 	it("leaves a seeded document alone when it is opened again", async () => {

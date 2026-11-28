@@ -202,7 +202,10 @@ const changesOf = (text: string): ReadonlyArray<Change> | undefined => {
 	}
 };
 
-/** A person's or an agent's place in a list of peers: by tone, which no two hold, then id. */
+/**
+ * A person's or an agent's place in a list of peers: by tone, then by id, which no two hold. Several
+ * hold one tone once more are in the room than the palette has slots (`PALETTE_SIZE`).
+ */
 const byTone = (x: Peer, y: Peer) => x.tone - y.tone || x.id.localeCompare(y.id);
 
 export class Room extends DurableObject {
@@ -464,8 +467,8 @@ export class Room extends DurableObject {
 					: [],
 			);
 
-		// The platform lists sockets in no order a room can rely on, so peers go by tone, which no two
-		// hold, and a person's clients by id: every socket hears the same list.
+		// The platform lists sockets in no order a room can rely on, so peers go by tone and then id,
+		// which no two hold, and a person's clients by id: every socket hears the same list.
 		return [...people, ...agents].toSorted(byTone);
 	}
 
@@ -570,9 +573,20 @@ export class Room extends DurableObject {
 		return { rev: found.rev, source: found.source };
 	}
 
-	/** Brings a client up to the revision of each document it names: nothing, the updates it missed, or the source. */
+	/**
+	 * Brings a client up to the revision of each document it names: nothing, the updates it missed,
+	 * or the source. Each document is answered once, as the first time the hello names it says, so a
+	 * hello naming one many times costs no more than naming it once.
+	 */
 	#catchUp(socket: WebSocket, hello: Hello): void {
+		const answered = new Set<string>();
+
 		for (const { at } of hello.docs) {
+			if (answered.has(docId(at))) {
+				continue;
+			}
+
+			answered.add(docId(at));
 			const held = this.#stored(at);
 
 			if (held === undefined) {
@@ -729,12 +743,19 @@ export class Room extends DurableObject {
 		this.ctx.storage.sql.exec("INSERT OR IGNORE INTO frozen (version) VALUES (?)", version);
 	}
 
-	/** An agent waiting on the thread joins the room's peers, or, no longer waiting, leaves them. */
+	/**
+	 * An agent waiting on the thread joins the room's peers, or, no longer waiting, leaves them. Told
+	 * again what it holds already, as its parent tells it each time it admits a socket, it tells no
+	 * one.
+	 */
 	agent(peer: { readonly id: string; readonly name: string }, waiting: boolean): void {
 		const { sql } = this.ctx.storage;
+		const [held] = sql.exec("SELECT name, tone FROM agents WHERE id = ?", peer.id).toArray();
 
 		if (waiting) {
-			const [held] = sql.exec("SELECT tone FROM agents WHERE id = ?", peer.id).toArray();
+			if (held !== undefined && held.name === peer.name) {
+				return;
+			}
 
 			const tone =
 				held !== undefined && Predicate.isNumber(held.tone) ? held.tone : this.#toneFor(peer.id);
@@ -746,6 +767,10 @@ export class Room extends DurableObject {
 				tone,
 			);
 		} else {
+			if (held === undefined) {
+				return;
+			}
+
 			sql.exec("DELETE FROM agents WHERE id = ?", peer.id);
 		}
 

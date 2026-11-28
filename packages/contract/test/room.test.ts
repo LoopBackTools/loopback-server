@@ -23,6 +23,9 @@ const selectOf = (count: number) =>
 		targets: Array.from({ length: count }, () => ({ kind: "box", id: "a" })),
 	});
 
+const helloOf = (count: number) =>
+	frame({ t: "hello", docs: Array.from({ length: count }, () => ({ at })) });
+
 describe("decodeClientFrame", () => {
 	it("decodes a hello with its documents", () => {
 		expect(decodeClientFrame(frame({ t: "hello", docs: [{ at }] }))).toEqual({
@@ -128,6 +131,11 @@ describe("decodeClientFrame", () => {
 	it("is invalid with more than 200 targets", () => {
 		expect(decodeClientFrame(selectOf(201))).toEqual(invalid);
 		expect(decodeClientFrame(selectOf(200))).toMatchObject({ t: "select" });
+	});
+
+	it("is invalid as a hello naming more than 200 documents", () => {
+		expect(decodeClientFrame(helloOf(201))).toEqual(invalid);
+		expect(decodeClientFrame(helloOf(200))).toMatchObject({ t: "hello" });
 	});
 
 	it("is invalid when a change starts at a negative offset", () => {

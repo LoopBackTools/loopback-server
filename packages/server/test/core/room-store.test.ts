@@ -2,20 +2,25 @@ import { UNSHARED } from "@loopbacktools/contract";
 import type { Audience, Block, ReviewInput } from "@loopbacktools/contract";
 import type { Peer, ServerFrame } from "@loopbacktools/contract/room";
 import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
 import { ADMIT_HEADER } from "../../src/core/domain/room.ts";
-import type { Room } from "../../src/core/space/room.ts";
+import { buildOf } from "../../src/core/space/rpc.ts";
+import { RECONNECT_ONTO_NEW_CODE } from "../../src/core/space/sockets.ts";
 import { eventsUpgrade } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { holdWorkspace, releaseWorkspace } from "./clock.ts";
 import { HZ, listen, settled } from "./room-helpers.ts";
 import {
 	answerLeavingRooms,
+	failNextRoomOpen,
 	holdNextRoomOpen,
 	refuseLeavingRooms,
+	roomAgents,
 	roomUpgrades,
 } from "./worker.ts";
+import type { Room } from "./worker.ts";
 import { drain, personClientFor, personStub, spaceClientFor } from "./stores.ts";
 
 /**
@@ -152,11 +157,13 @@ const liveIn = (stub: ReturnType<typeof personStub>, askId: string) =>
 				.one().live,
 	);
 
+/** The thread's room, as its owner's store reaches it: a facet of the store. */
+const roomIn = (state: DurableObjectState, askId: string) =>
+	state.facets.get<Room>(`room:${askId}`, () => ({ class: state.exports.Room }));
+
 /** The documents the thread's room holds now: none, once the store deleted it. */
 const heldIn = (stub: ReturnType<typeof personStub>, askId: string) =>
-	runInDurableObject(stub, (_object, state) =>
-		state.facets.get<Room>(`room:${askId}`, () => ({ class: state.exports.Room })).documents(),
-	);
+	runInDurableObject(stub, (_object, state) => roomIn(state, askId).documents());
 
 const DAY = 24 * 60 * 60_000;
 
@@ -636,6 +643,81 @@ describe("a thread's room as the thread moves", () => {
 		waited.webSocket?.close();
 	});
 
+	it("takes out an agent its room still lists once it no longer waits, as someone is admitted", async () => {
+		const { ada, stub } = fresh();
+		const askId = await review(ada);
+		const first = await adaEnters(ada, askId);
+		first.socket.close();
+		// As a room is left listing an agent whose last wait's close never reached it.
+		await runInDurableObject(stub, (_object, state) =>
+			roomIn(state, askId).agent({ id: "agent:ada", name: "Claude Code" }, true),
+		);
+
+		const socket = await adaEnters(ada, askId);
+
+		expect(peersOf(socket.admitted).map((peer) => peer.kind)).toEqual(["person"]);
+		socket.socket.close();
+	});
+
+	it("lists no agent whose last wait ended while the room was first seeded", async () => {
+		const { ada, stub } = fresh();
+		const askId = await review(ada);
+
+		const waited = await stub.fetch(`http://space/wait/${askId}/0`, {
+			headers: { Upgrade: "websocket" },
+		});
+
+		const wait = waited.webSocket;
+
+		if (wait === null) {
+			throw new Error("No wait.");
+		}
+
+		wait.accept();
+		const ticket = await run(ada.roomTicket(askId, "Ada", HZ));
+		const hold = holdNextRoomOpen();
+		const entering = enter(ticket);
+		await hold.reached;
+		const told = roomAgents.length;
+
+		// The wait's end reaches the room while it is held, before it lists anyone.
+		wait.close();
+
+		await expect
+			.poll(() => roomAgents.slice(told).some((each) => each.id === "agent:ada" && !each.waiting))
+			.toBe(true);
+
+		hold.release();
+		const socket = await entering;
+
+		expect(peersOf(socket.admitted).map((peer) => peer.kind)).toEqual(["person"]);
+		socket.socket.close();
+	});
+
+	it("lists the agent waiting on the thread once a room whose first seeding failed is next joined", async () => {
+		const { ada, stub } = fresh();
+		const askId = await review(ada);
+
+		const waited = await stub.fetch(`http://space/wait/${askId}/0`, {
+			headers: { Upgrade: "websocket" },
+		});
+
+		waited.webSocket?.accept();
+		failNextRoomOpen();
+
+		expect((await upgradeWith(await run(ada.roomTicket(askId, "Ada", HZ)))).status).not.toBe(101);
+
+		const socket = await adaEnters(ada, askId);
+
+		expect(
+			peersOf(socket.admitted)
+				.map((peer) => peer.kind)
+				.toSorted(),
+		).toEqual(["agent", "person"]);
+		socket.socket.close();
+		waited.webSocket?.close();
+	});
+
 	it("starts the room afresh on the agent's next version, from its diagrams", async () => {
 		const { ada } = fresh();
 		const askId = await review(ada);
@@ -773,6 +855,20 @@ describe("a thread's room as the thread moves", () => {
 		expect(await socket.closed).toBe(1000);
 		expect(await liveIn(stub, askId)).toBe(0);
 		expect(await heldIn(stub, askId)).toEqual([]);
+	});
+
+	it("closes a socket the room accepted on an earlier build with 1012 on its next frame, so it reconnects onto this code", async () => {
+		const { ada, stub } = fresh();
+		const askId = await review(ada);
+		const socket = await adaEnters(ada, askId);
+		const earlier = new Date(Date.parse(buildOf(env) ?? "") - 60_000).toISOString();
+
+		await runInDurableObject(stub, (_object, state) => roomIn(state, askId).backdate(earlier));
+		socket.socket.send(
+			JSON.stringify({ v: 1, t: "pointer", at: { version: 1, block: 2, rev: 0 }, x: 1, y: 1 }),
+		);
+
+		expect(await socket.closed).toBe(RECONNECT_ONTO_NEW_CODE);
 	});
 
 	it("leaves no room once the store is erased", async () => {

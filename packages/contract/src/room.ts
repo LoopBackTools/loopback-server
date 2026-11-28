@@ -25,6 +25,12 @@ const MAX_WORDS = 140;
 /** The most targets one selection may name. */
 const MAX_TARGETS = 200;
 
+/**
+ * The most documents one `hello` may name: far more than a thread shows, and few enough that the
+ * room's answer to one frame stays small.
+ */
+const MAX_HELLO_DOCS = 200;
+
 const Whole = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const Words = Schema.String.check(Schema.isMaxLength(MAX_WORDS));
 
@@ -69,7 +75,9 @@ const ChangeSchema: Schema.Codec<Change> = Schema.Struct({
 const HelloSchema = Schema.Struct({
 	v: Schema.Literal(1),
 	t: Schema.Literal("hello"),
-	docs: Schema.Array(Schema.Struct({ at: SourceAtSchema })),
+	docs: Schema.Array(Schema.Struct({ at: SourceAtSchema })).check(
+		Schema.isMaxLength(MAX_HELLO_DOCS),
+	),
 });
 
 /** A pointer that has left the canvas. */

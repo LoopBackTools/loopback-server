@@ -98,8 +98,9 @@ const byteLength = (text: string): number => new TextEncoder().encode(text).leng
 
 /**
  * Applies an edit's changes to a source. Every offset reads against the original source, so the
- * changes must be in order and not overlap. Refuses an edit that inserts more than
- * `MAX_EDIT_INSERT_BYTES` or leaves a source over `MAX_ASK_BYTES`.
+ * changes must be in order and not overlap. Refuses as `invalid` an edit that leaves text that isn't
+ * well formed, as one that splits a surrogate pair or inserts half of one does, and as `too-large`
+ * one that inserts more than `MAX_EDIT_INSERT_BYTES` or leaves a source over `MAX_ASK_BYTES`.
  */
 export const applyChanges = (source: string, changes: ReadonlyArray<Change>): Applied => {
 	let end = 0;
@@ -132,6 +133,10 @@ export const applyChanges = (source: string, changes: ReadonlyArray<Change>): Ap
 	}
 
 	result += source.slice(at);
+
+	if (!result.isWellFormed()) {
+		return { ok: false, reason: "invalid" };
+	}
 
 	if (byteLength(result) > MAX_ASK_BYTES) {
 		return { ok: false, reason: "too-large" };

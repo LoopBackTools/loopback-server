@@ -78,6 +78,34 @@ describe("a room's admission", () => {
 		expect(peersOf(told).find((peer) => peer.id === "bob")?.tone).toBe(1);
 	});
 
+	it("lists peers by tone and then by id, as several hold one tone once the palette's eight are taken", async () => {
+		const room = freshRoom();
+
+		for (const id of ["p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7"]) {
+			// oxlint-disable-next-line no-await-in-loop -- each is admitted before the next, so each takes the next tone
+			await open(room, admit(id));
+		}
+
+		// Admitted in an order that is neither theirs by id nor its reverse.
+		await open(room, admit("q"));
+		await open(room, admit("a"));
+		const last = await open(room, admit("z"));
+
+		expect(peersOf(last.admitted).map((peer) => `${peer.id}:${peer.tone}`)).toEqual([
+			"a:0",
+			"p0:0",
+			"q:0",
+			"z:0",
+			"p1:1",
+			"p2:2",
+			"p3:3",
+			"p4:4",
+			"p5:5",
+			"p6:6",
+			"p7:7",
+		]);
+	});
+
 	it("answers 403 without the admit header, and 426 without an upgrade", async () => {
 		const room = freshRoom();
 

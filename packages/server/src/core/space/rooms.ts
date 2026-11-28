@@ -236,8 +236,10 @@ const frozenIfJudged = Effect.fnUntraced(function* (record: AskRecord) {
 /**
  * Brings a live room to the thread as it stands: started afresh from the version the thread is at
  * (`reset`) if it holds another, or fewer of its diagrams, as when the store's call to start the
- * version's round never reached it, or a seeding of the version before landed after it; and the
- * version, if judged, frozen.
+ * version's round never reached it, a seeding of the version before landed after it, or its first
+ * seeding failed; the agent of the thread listed among its peers while it waits on the thread, and
+ * not once it doesn't, read only once the room has answered, as a wait that ends meanwhile tells a
+ * room that doesn't list it yet; and the version, if judged, frozen.
  */
 const converged = Effect.fnUntraced(function* (record: AskRecord) {
 	const room = (yield* Rooms).of(record.id);
@@ -248,6 +250,8 @@ const converged = Effect.fnUntraced(function* (record: AskRecord) {
 		yield* Effect.promise(() => room.reset(record.version, docs));
 	}
 
+	const waiting = (yield* Waiting).waiters(record.id) > 0;
+	yield* Effect.promise(() => room.agent(agentOf(record), waiting));
 	yield* frozenIfJudged(record);
 });
 
@@ -256,37 +260,28 @@ const converged = Effect.fnUntraced(function* (record: AskRecord) {
  * On its first, it is marked live before anything is asked of it, so whatever lands while it is
  * seeded reaches it, and the admission catches up with it once the room holds its socket
  * (`admitRoom`); then it is seeded with the diagrams of the version the thread is at, at revision 0
- * (`open`), with the agent waiting on the thread, if one is, among its peers, and its version frozen
- * if judged. Once live, it is brought to the thread as it stands (`converged`).
+ * (`open`). Then, first or not, it is brought to the thread as it stands (`converged`), the agent
+ * waiting on it among its peers.
  */
 const seeded = Effect.fnUntraced(function* (record: AskRecord) {
 	const rooms = yield* Rooms;
 
-	if (yield* rooms.live(record.id)) {
-		yield* converged(record);
+	if (!(yield* rooms.live(record.id))) {
+		yield* rooms.mark(record.id, true);
+		const room = rooms.of(record.id);
 
-		return;
+		yield* Effect.promise(() =>
+			room.open(
+				diagramsOf(record).map((doc) => ({
+					version: record.version,
+					block: doc.block,
+					source: doc.source,
+				})),
+			),
+		);
 	}
 
-	yield* rooms.mark(record.id, true);
-	const room = rooms.of(record.id);
-	const waiting = (yield* Waiting).waiters(record.id) > 0;
-
-	yield* Effect.promise(() =>
-		room.open(
-			diagramsOf(record).map((doc) => ({
-				version: record.version,
-				block: doc.block,
-				source: doc.source,
-			})),
-		),
-	);
-
-	if (waiting) {
-		yield* Effect.promise(() => room.agent(agentOf(record), true));
-	}
-
-	yield* frozenIfJudged(record);
+	yield* converged(record);
 });
 
 /**

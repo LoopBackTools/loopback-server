@@ -306,9 +306,21 @@ export const holdNextRoomOpen = () => {
 	};
 };
 
+/** Whether the next room's first seeding fails, as a call to a room can. */
+let openFails = false;
+
+/** Has the next room's seeding (`open`) fail once, before it seeds anything. */
+export const failNextRoomOpen = (): void => {
+	openFails = true;
+};
+
+/** Each call a room here was made to list an agent among its peers, or no longer, in order. */
+export const roomAgents: Array<{ readonly id: string; readonly waiting: boolean }> = [];
+
 /**
- * A live presence room, as the core exports it, noting the headers of each upgrade it is handed,
- * and seeded only once a test lets go of a hold it put on it.
+ * A live presence room, as the core exports it, noting the headers of each upgrade it is handed and
+ * each agent it is told of, and seeded only once a test lets go of a hold it put on it, or failing
+ * once where a test has it fail.
  */
 export class Room extends CoreRoom {
 	override async fetch(request: Request): Promise<Response> {
@@ -319,6 +331,12 @@ export class Room extends CoreRoom {
 
 	// oxlint-disable-next-line typescript/no-misused-promises -- the room's seeding is called over RPC, which awaits whatever it answers: this one waits on a test's hold first, which the base's synchronous seeding never does
 	override async open(docs: Parameters<CoreRoom["open"]>[0]): Promise<void> {
+		if (openFails) {
+			openFails = false;
+
+			throw new Error("This room couldn't be seeded.");
+		}
+
 		const hold = openHeld;
 		openHeld = undefined;
 
@@ -328,5 +346,23 @@ export class Room extends CoreRoom {
 		}
 
 		super.open(docs);
+	}
+
+	override agent(peer: Parameters<CoreRoom["agent"]>[0], waiting: boolean): void {
+		roomAgents.push({ id: peer.id, waiting });
+		super.agent(peer, waiting);
+	}
+
+	/**
+	 * Rewrites each socket's attachment to say it was accepted on `build`, keeping the rest as the
+	 * room wrote it: as code from an earlier deploy would have accepted it.
+	 */
+	backdate(build: string): void {
+		for (const socket of this.ctx.getWebSockets()) {
+			// SAFETY: a room's socket keeps the object `fetch` serialized, which this keeps whole.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- read as written by the room
+			const held = socket.deserializeAttachment() as object;
+			socket.serializeAttachment({ ...held, build });
+		}
 	}
 }
