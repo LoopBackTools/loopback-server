@@ -34,6 +34,7 @@ import type {
 	EditIn,
 	Hello,
 	InboxState,
+	LineHunk,
 	LoopbackApi,
 	make,
 	Peer,
@@ -907,6 +908,7 @@ describe("what a diagram's canvas imports through the client", () => {
 		// Each type is named once, so typecheck fails where the client leaves one out.
 		type Named = [
 			DiagramPosition,
+			LineHunk,
 			DiagramHunk,
 			DiagramEdits,
 			Change,

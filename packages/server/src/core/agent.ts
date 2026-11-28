@@ -1,4 +1,4 @@
-import { terminalProblem, bytesOf, MAX_ASK_BYTES } from "@loopbacktools/contract";
+import { bytesOf, MAX_ASK_BYTES, terminalProblem } from "@loopbacktools/contract";
 import type {
 	ActionInput,
 	Ask,

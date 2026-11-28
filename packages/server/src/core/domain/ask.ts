@@ -1,12 +1,12 @@
 import {
 	answersProblem,
 	ASK_SOMETHING,
+	bytesOf,
 	hasWords,
+	MAX_ASK_BYTES,
 	permissionsOf,
 	questionKey,
 	verdictProblem,
-	bytesOf,
-	MAX_ASK_BYTES,
 } from "@loopbacktools/contract";
 import type {
 	ActionInput,

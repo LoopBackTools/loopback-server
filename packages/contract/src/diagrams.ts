@@ -1,4 +1,6 @@
 import { Predicate } from "effect";
+import { hunksOf } from "./hunks.ts";
+import type { LineHunk } from "./hunks.ts";
 
 /**
  * What the server and the inbox both know of a diagram's text, with no Mermaid in it: where its
@@ -11,9 +13,14 @@ export interface DiagramPosition {
 	readonly y: number;
 }
 
+/** A source's lines, each with its own line end, so that joined they are the source as it was. */
+const piecesOf = (text: string): ReadonlyArray<string> => text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+
+/** A line less its line end. */
+const withoutEnd = (piece: string): string => piece.replace(/\r?\n$/, "");
+
 /** A source's lines: its text less one trailing newline, split at each newline. */
-const linesOf = (text: string): ReadonlyArray<string> =>
-	text === "" ? [] : text.replace(/\r?\n$/, "").split(/\r?\n/);
+const linesOf = (text: string): ReadonlyArray<string> => piecesOf(text).map(withoutEnd);
 
 /** A front matter's lines, and where it ends: the line index of its closing fence. */
 const frontMatterEnd = (lines: ReadonlyArray<string>): number | undefined => {
@@ -26,9 +33,12 @@ const frontMatterEnd = (lines: ReadonlyArray<string>): number | undefined => {
 	return end === -1 ? undefined : end;
 };
 
-/** One position line, as §4.6 writes it: `  id: [x, y]`, the id quoted when it isn't `[A-Za-z0-9_-]+`. */
+/**
+ * One position line, as §4.6 writes it: `  id: [x, y]`, the id quoted when it isn't
+ * `[A-Za-z0-9_-]+`, and a space after its colon, without which YAML reads no key.
+ */
 const POSITION =
-	/^ {2}(?:([A-Za-z0-9_-]+)|"((?:[^"\\]|\\.)*)"):[ \t]*\[[ \t]*(-?\d+)[ \t]*,[ \t]*(-?\d+)[ \t]*\][ \t]*$/;
+	/^ {2}(?:([A-Za-z0-9_-]+)|"((?:[^"\\]|\\.)*)"): [ \t]*\[[ \t]*(-?\d+)[ \t]*,[ \t]*(-?\d+)[ \t]*\][ \t]*$/;
 
 /** Whether a line sits under a key: indented. */
 const indented = (line: string): boolean => /^[ \t]+\S/.test(line) || line.trim() === "";
@@ -102,8 +112,12 @@ export const diagramPositions = (source: string): ReadonlyMap<string, DiagramPos
 
 /** A source's lines without its positions, and the line each had as given. */
 interface Stripped {
-	readonly lines: ReadonlyArray<string>;
+	/** The lines kept, each with its own line end. */
+	readonly pieces: ReadonlyArray<string>;
+	/** The 1-based line each kept line has in the source as given. */
 	readonly shown: ReadonlyArray<number>;
+	/** How many lines the source as given has. */
+	readonly total: number;
 }
 
 /**
@@ -111,7 +125,8 @@ interface Stripped {
  * front matter the positions leave empty goes with them.
  */
 const strip = (source: string): Stripped => {
-	const all = linesOf(source);
+	const pieces = piecesOf(source);
+	const all = pieces.map(withoutEnd);
 	const block = positionsBlock(all);
 	const end = frontMatterEnd(all);
 	const dropped = new Set<number>();
@@ -130,143 +145,33 @@ const strip = (source: string): Stripped => {
 		}
 	}
 
-	const kept = all.flatMap((line, index) =>
-		dropped.has(index) ? [] : [{ line, shown: index + 1 }],
+	const kept = pieces.flatMap((piece, index) =>
+		dropped.has(index) ? [] : [{ piece, shown: index + 1 }],
 	);
 
-	return { lines: kept.map((one) => one.line), shown: kept.map((one) => one.shown) };
-};
-
-/** The source less its `positions` lines, and less a front matter they leave empty. */
-export const withoutPositions = (source: string): string => {
-	const { lines } = strip(source);
-
-	return lines.length === 0 ? "" : `${lines.join("\n")}${/\r?\n$/.test(source) ? "\n" : ""}`;
-};
-
-/** A run of lines changed: what went, and what came, with where each starts on its side (1-based). */
-export interface LineHunk {
-	readonly before: number;
-	readonly after: number;
-	readonly removed: ReadonlyArray<string>;
-	readonly added: ReadonlyArray<string>;
-}
-
-/** One step of a line diff. */
-type Step = "keep" | "remove" | "add";
-
-/** Whether the furthest path on diagonal `k` at round `d` came down (an add) from diagonal `k + 1`. */
-const cameDown = (v: ReadonlyArray<number>, offset: number, d: number, k: number): boolean =>
-	k === -d || (k !== d && (v[offset + k - 1] ?? 0) < (v[offset + k + 1] ?? 0));
-
-/** Myers' shortest edit script between two lists of lines, as a step for each. */
-const script = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): ReadonlyArray<Step> => {
-	const n = a.length;
-	const m = b.length;
-	const offset = n + m;
-	const v: Array<number> = Array.from({ length: 2 * offset + 2 }, () => 0);
-	const trace: Array<ReadonlyArray<number>> = [];
-
-	search: for (let d = 0; d <= offset; d += 1) {
-		for (let k = -d; k <= d; k += 2) {
-			let x = cameDown(v, offset, d, k) ? (v[offset + k + 1] ?? 0) : (v[offset + k - 1] ?? 0) + 1;
-			let y = x - k;
-
-			while (x < n && y < m && a[x] === b[y]) {
-				x += 1;
-				y += 1;
-			}
-
-			v[offset + k] = x;
-
-			if (x >= n && y >= m) {
-				trace.push([...v]);
-				break search;
-			}
-		}
-
-		trace.push([...v]);
-	}
-
-	const steps: Array<Step> = [];
-	let x = n;
-	let y = m;
-
-	for (let d = trace.length - 1; d > 0; d -= 1) {
-		const earlier = trace[d - 1] ?? [];
-		const k = x - y;
-		const down = cameDown(earlier, offset, d, k);
-		const previousK = down ? k + 1 : k - 1;
-		const previousX = earlier[offset + previousK] ?? 0;
-		const previousY = previousX - previousK;
-
-		while (x > previousX && y > previousY) {
-			steps.push("keep");
-			x -= 1;
-			y -= 1;
-		}
-
-		steps.push(down ? "add" : "remove");
-		x = previousX;
-		y = previousY;
-	}
-
-	while (x > 0 && y > 0) {
-		steps.push("keep");
-		x -= 1;
-		y -= 1;
-	}
-
-	return steps.toReversed();
+	return {
+		pieces: kept.map((one) => one.piece),
+		shown: kept.map((one) => one.shown),
+		total: pieces.length,
+	};
 };
 
 /**
- * The lines two sources differ in, as hunks (Myers' diff), each with its first line on either side,
- * 1-based; where a side has none removed or added, the line that follows the gap.
+ * The source less its `positions` lines, and less a front matter they leave empty. Each line kept
+ * keeps its own line end, so a source with no positions comes back as it was.
  */
-export const lineDiff = (before: string, after: string): ReadonlyArray<LineHunk> => {
-	const a = linesOf(before);
-	const b = linesOf(after);
-	const hunks: Array<LineHunk> = [];
-	let x = 0;
-	let y = 0;
-	let open: { from: number; to: number; removed: Array<string>; added: Array<string> } | undefined;
+export const withoutPositions = (source: string): string => strip(source).pieces.join("");
 
-	const close = () => {
-		if (open !== undefined) {
-			hunks.push({
-				before: open.from + 1,
-				after: open.to + 1,
-				removed: open.removed,
-				added: open.added,
-			});
-			open = undefined;
-		}
-	};
+export type { LineHunk } from "./hunks.ts";
 
-	for (const step of script(a, b)) {
-		if (step === "keep") {
-			close();
-			x += 1;
-			y += 1;
-			continue;
-		}
-
-		open ??= { from: x, to: y, removed: [], added: [] };
-
-		if (step === "remove") {
-			open.removed.push(a[x] ?? "");
-			x += 1;
-		} else {
-			open.added.push(b[y] ?? "");
-			y += 1;
-		}
-	}
-
-	close();
-
-	return hunks;
-};
+/**
+ * The lines two sources differ in, as hunks (Myers' diff), each with its first line on either side,
+ * 1-based; where a side has none removed or added, the line that follows the gap. Past 1,000
+ * changed lines, what lies between the lines both share first and last is one hunk, so the diff
+ * holds the same few megabytes at most whatever the sources' size (`MOST_TRACED`, `hunks.ts`).
+ */
+export const lineDiff = (before: string, after: string): ReadonlyArray<LineHunk> =>
+	hunksOf(linesOf(before), linesOf(after));
 
 /** A run of lines changed in an edited diagram: its first line in the edited source as shown. */
 export interface DiagramHunk {
@@ -285,20 +190,21 @@ export interface DiagramEdits {
 }
 
 /**
- * The edits that make `before` into `after`, each source taken without its positions. A hunk's
- * `line` is its first line in `after` as shown, positions included; for a hunk that only removes,
- * the line that now follows the removal.
+ * The edits that make `before` into `after`, each source taken without its positions, line by line
+ * as `lineDiff` takes them. A hunk's `line` is its first line in `after` as shown, positions
+ * included; for a hunk that only removes, the line that now follows the removal.
  */
 export const diagramEdits = (before: string, after: string): DiagramEdits => {
 	const was = strip(before);
 	const now = strip(after);
-	const shownLines = linesOf(after).length;
 
-	const hunks = lineDiff(was.lines.join("\n"), now.lines.join("\n")).map((hunk): DiagramHunk => ({
-		line: now.shown[hunk.after - 1] ?? shownLines + 1,
-		removed: hunk.removed,
-		added: hunk.added,
-	}));
+	const hunks = hunksOf(was.pieces.map(withoutEnd), now.pieces.map(withoutEnd)).map(
+		(hunk): DiagramHunk => ({
+			line: now.shown[hunk.after - 1] ?? now.total + 1,
+			removed: hunk.removed,
+			added: hunk.added,
+		}),
+	);
 
 	const placed = diagramPositions(before);
 

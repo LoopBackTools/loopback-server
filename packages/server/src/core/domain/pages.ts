@@ -1,4 +1,4 @@
-import { askPosition, cursorOf, isNewer, reaches, bytesOf } from "@loopbacktools/contract";
+import { askPosition, bytesOf, cursorOf, isNewer, reaches } from "@loopbacktools/contract";
 import type { Ask, List, Position, Snapshot } from "@loopbacktools/contract";
 
 /**

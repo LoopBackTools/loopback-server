@@ -1,4 +1,4 @@
-import { peopleOf, bytesOf } from "@loopbacktools/contract";
+import { bytesOf, peopleOf } from "@loopbacktools/contract";
 import type { Ask } from "@loopbacktools/contract";
 import { Cause, Clock, Effect, Exit, Option, Result } from "effect";
 import { EVENTS } from "../../log/events.ts";

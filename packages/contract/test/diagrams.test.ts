@@ -6,6 +6,7 @@ import {
 	lineDiff,
 	withoutPositions,
 } from "../src/diagrams.ts";
+import { applied, changed, distance } from "./lines.ts";
 
 /** Board 1's source, as the agent sends it (spec 5.3). */
 const BOARD = `flowchart LR
@@ -95,7 +96,7 @@ describe("diagramPositions", () => {
 		expect(
 			diagramPositions(
 				positioned(
-					"  a: [1, 2, 3]\n  b: [1.5, 2]\n  c: [x, 2]\n  d: 4\n  e:\n    f: [1, 2]\n  ok: [5, 6]",
+					"  a: [1, 2, 3]\n  b: [1.5, 2]\n  c: [x, 2]\n  d: 4\n  e:\n    f: [1, 2]\n  g:[1, 2]\n  ok: [5, 6]",
 					"flowchart LR\n",
 				),
 			),
@@ -109,6 +110,16 @@ describe("withoutPositions", () => {
 		expect(withoutPositions(EDITED)).toBe(EDITED.split("\n").slice(10).join("\n"));
 		expect(withoutPositions(positioned("  a: [1, 2]", "flowchart LR\n"))).toBe("flowchart LR\n");
 		expect(withoutPositions(BOARD)).toBe(BOARD);
+	});
+
+	it("keeps the source's own line ends", () => {
+		const crlf = "flowchart LR\r\n  a\r\n";
+
+		expect(withoutPositions(crlf)).toBe(crlf);
+		expect(withoutPositions(`---\r\npositions:\r\n  a: [1, 2]\r\n---\r\n${crlf}`)).toBe(crlf);
+		expect(withoutPositions("---\ntitle: x\npositions:\n  a: [1, 2]\n---\r\nflowchart LR")).toBe(
+			"---\ntitle: x\n---\r\nflowchart LR",
+		);
 	});
 
 	it("keeps the agent's own keys", () => {
@@ -132,11 +143,11 @@ describe("lineDiff", () => {
 });
 
 describe("lineDiff, applied", () => {
-	it("turns any source into the other", () => {
+	it("turns any source into the other, both sides of each hunk where they are, at the fewest lines", () => {
 		let seed = 7;
 
 		const next = (limit: number) => {
-			seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+			seed = (seed * 48_271) % 2_147_483_647;
 
 			return seed % limit;
 		};
@@ -149,16 +160,10 @@ describe("lineDiff, applied", () => {
 			const after = make();
 			const was = before === "" ? [] : before.split("\n");
 			const now = after === "" ? [] : after.split("\n");
-			const out: Array<string> = [];
-			let at = 0;
+			const hunks = lineDiff(before, after);
 
-			for (const hunk of lineDiff(before, after)) {
-				out.push(...was.slice(at, hunk.before - 1), ...hunk.added);
-				at = hunk.before - 1 + hunk.removed.length;
-			}
-
-			out.push(...was.slice(at));
-			expect(out, `${before} -> ${after}`).toEqual(now);
+			expect(applied(was, now, hunks), `${before} -> ${after}`).toEqual(now);
+			expect(changed(hunks), `${before} -> ${after}`).toBe(distance(was, now));
 		}
 	});
 });
@@ -190,6 +195,18 @@ describe("diagramEdits", () => {
 		expect(diagramEdits(flow("a", "b", "c"), flow("a", "c")).hunks).toEqual([
 			{ line: 3, removed: ["  b"], added: [] },
 		]);
+	});
+
+	it("counts a blank line added at the end as it does one in the middle", () => {
+		expect(diagramEdits(flow("a", "b"), `${flow("a", "b")}\n`)).toEqual({
+			hunks: [{ line: 4, removed: [], added: [""] }],
+			count: 1,
+			moved: [],
+		});
+		expect(diagramEdits(flow("a", "b"), `flowchart LR\n  a\n\n  b\n`).count).toBe(1);
+		expect(diagramText(diagramEdits(flow("a", "b"), `${flow("a", "b")}\n`))).toBe(
+			"```diff\n@@ line 4 @@\n+\n```",
+		);
 	});
 
 	it("names the boxes that moved where the version gave a position, not where it gave none", () => {
@@ -239,5 +256,13 @@ describe("diagramText", () => {
 		expect(diagramText(diagramEdits("flowchart LR\n", many(40))).startsWith("```diff\n")).toBe(
 			true,
 		);
+	});
+
+	it("counts removed and added lines both against the 40, and a statement once in the count", () => {
+		const renamed = `flowchart LR\n${Array.from({ length: 21 }, (_, i) => `  m${i}\n`).join("")}`;
+		const edits = diagramEdits(many(21), renamed);
+
+		expect(edits.count).toBe(21);
+		expect(diagramText(edits)).toBe("42 lines changed; the whole source is below.");
 	});
 });

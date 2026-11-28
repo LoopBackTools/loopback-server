@@ -1,4 +1,4 @@
-import { askPosition, cursorOf, UNSHARED, MAX_ASK_BYTES } from "@loopbacktools/contract";
+import { askPosition, cursorOf, MAX_ASK_BYTES, UNSHARED } from "@loopbacktools/contract";
 import type { Ask, ServerEvent, Snapshot } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { runInDurableObject } from "cloudflare:test";

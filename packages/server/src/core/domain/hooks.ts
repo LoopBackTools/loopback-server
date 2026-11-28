@@ -1,10 +1,10 @@
 import {
 	ALLOW,
 	allowsCall,
-	DENY,
-	toolCallParts,
 	bytesOf,
+	DENY,
 	MAX_ASK_BYTES,
+	toolCallParts,
 } from "@loopbacktools/contract";
 import type {
 	MarkdownBlock,

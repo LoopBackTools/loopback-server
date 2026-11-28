@@ -1,4 +1,4 @@
-import { foldNotes, UNSHARED, bytesOf, MAX_ASK_BYTES } from "@loopbacktools/contract";
+import { bytesOf, foldNotes, MAX_ASK_BYTES, UNSHARED } from "@loopbacktools/contract";
 import type {
 	Actor,
 	PermissionDeniedInput,

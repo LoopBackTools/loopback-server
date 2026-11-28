@@ -1,3 +1,4 @@
+import { MAX_ASK_BYTES } from "@loopbacktools/contract";
 import type { Ask } from "@loopbacktools/contract";
 import { describe, expect, it } from "vitest";
 import { Predicate } from "effect";
@@ -25,7 +26,6 @@ import {
 	withoutMeta,
 } from "./helpers.ts";
 import type { Answer } from "./helpers.ts";
-import { MAX_ASK_BYTES } from "@loopbacktools/contract";
 import { ok } from "../core/answered.ts";
 import type { Json, JsonObject } from "../json.ts";
 

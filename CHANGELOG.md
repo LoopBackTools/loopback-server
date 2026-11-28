@@ -935,8 +935,9 @@ The three packages share one version.
   each move's new version with its message and notes, and a close's reason.
 - `GROWABLE` in the contract's generator names the revision each growable union starts from
   (`since`), and each revision's schemas import only the unknown members their unions end in.
-- The relay and the outbox share one back-off (`retryAfter`) and one measure of a batch's bytes
-  (`bytesOf`), in `domain/batches.ts`.
+- The relay and the outbox share one back-off (`retryAfter`, in `domain/batches.ts`) and one
+  measure of a batch's bytes (`bytesOf`, in `@loopbacktools/contract`'s `sizes.ts`, beside
+  `MAX_ASK_BYTES`), which the inbox measures a reply with too.
 - Every change carries `seq`, where it falls in the order its store made changes in: from 1, never
   used twice, so a reader orders the changes to one ask, those one move made at one `at` among
   them, however often a batch is handed over. The outbox keeps the last change the port took as
