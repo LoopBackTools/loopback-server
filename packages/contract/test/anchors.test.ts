@@ -401,6 +401,64 @@ describe("anchorProblem", () => {
 		);
 	});
 
+	it("takes a diagram's lines, from its source or from the edited source of a Mermaid one", () => {
+		const diagram: Block = {
+			type: "diagram",
+			syntax: "mermaid",
+			source: "flowchart LR\n  a --> b\n  b --> c",
+		};
+
+		const edited = "flowchart LR\n  a --> b\n  b --> c\n  c --> d\n  d --> e";
+		const dot: Block = { type: "diagram", syntax: "dot", source: "digraph {\n  a -> b\n}" };
+
+		expect(anchorProblem(diagram, { block: 1, lines: { start: 1, end: 3 } })).toBeNull();
+		expect(anchorProblem(diagram, { block: 1, lines: { start: 3, end: 3 } }, edited)).toBeNull();
+		expect(anchorProblem(diagram, { block: 1, lines: { start: 1, end: 3 } }, "x")).toBeNull();
+		expect(anchorProblem(diagram, { block: 1, lines: { start: 4, end: 5 } }, edited)).toBeNull();
+		expect(anchorProblem(diagram, { block: 1, lines: { start: 4, end: 4 } })).toBe(
+			"Block 1 has lines 1 to 3.",
+		);
+		expect(anchorProblem(diagram, { block: 1, lines: { start: 5, end: 6 } }, edited)).toBe(
+			"Block 1 has lines 1 to 5.",
+		);
+		expect(anchorProblem(dot, { block: 1, lines: { start: 1, end: 3 } })).toBeNull();
+		expect(anchorProblem(dot, { block: 1, lines: { start: 4, end: 4 } }, edited)).toBe(
+			"Block 1 has lines 1 to 3.",
+		);
+		expect(anchorProblem(diagram, { block: 1, lines: { start: 1, end: 1, side: "old" } })).toBe(
+			"A side is for a diff's lines, and block 1 is a diagram.",
+		);
+		expect(anchorProblem(diagram, { block: 1, lines: { start: 1, end: 1, file: "a.ts" } })).toBe(
+			"A file is for a diff's lines, and block 1 is a diagram.",
+		);
+		expect(
+			anchorProblem(markdown("Prose."), { block: 1, lines: { start: 1, end: 1 } }, edited),
+		).toBe("Lines are for code and diffs, and block 1 is markdown.");
+	});
+
+	it("takes a node only the edited source of a Mermaid diagram names", () => {
+		const diagram: Block = {
+			type: "diagram",
+			syntax: "mermaid",
+			source: "flowchart LR\n  a --> b",
+		};
+
+		const edited = "flowchart LR\n  a --> b\n  b --> alert_on_call";
+		const dot: Block = { type: "diagram", syntax: "dot", source: "digraph { a -> b }" };
+
+		expect(anchorProblem(diagram, { block: 1, region: "alert_on_call" }, edited)).toBeNull();
+		expect(anchorProblem(diagram, { block: 1, region: "a" }, edited)).toBeNull();
+		expect(anchorProblem(diagram, { block: 1, region: "x" }, edited)).toBe(
+			'Block 1 has no node "x".',
+		);
+		expect(anchorProblem(diagram, { block: 1, region: "alert_on_call" })).toBe(
+			'Block 1 has no node "alert_on_call".',
+		);
+		expect(anchorProblem(dot, { block: 1, region: "alert_on_call" }, edited)).toBe(
+			'Block 1 has no node "alert_on_call".',
+		);
+	});
+
 	it("refuses an anchor that points two ways at once", () => {
 		expect(
 			anchorProblem(

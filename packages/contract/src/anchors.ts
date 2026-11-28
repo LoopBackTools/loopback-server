@@ -1158,6 +1158,19 @@ const namesNode = (source: string, id: string): boolean =>
 		"u",
 	).test(source);
 
+/**
+ * How many lines a diagram's source has: the most of its own and, for a Mermaid diagram, of the
+ * edited source people have left.
+ */
+const diagramLines = (
+	block: Extract<Block, { type: "diagram" }>,
+	edited: string | undefined,
+): number =>
+	Math.max(
+		codeLines(block.source).length,
+		block.syntax === "mermaid" && edited !== undefined ? codeLines(edited).length : 0,
+	);
+
 /** A block's kind as a sentence names it: "markdown", "code", "a diff", "an image". */
 const kindOf = (type: string): string =>
 	type === "markdown" || type === "code"
@@ -1175,9 +1188,10 @@ const fraction = (value: number): boolean => Number.isFinite(value) && value >= 
  * or a node of a diagram, or a spot on an image or a frame of video, a moment of a video, or both.
  * Each is checked against the block: the quote appears in what it shows, the lines are lines it
  * numbers, or the file of a diff they name numbers, the region or node is one it names, and the spot
- * lies on it.
+ * lies on it. A diagram's lines are lines of its source. `edited` is the source people working on a
+ * Mermaid diagram have left: lines and nodes it adds are taken too. A dot diagram never uses it.
  */
-export const anchorProblem = (block: Block, anchor: Anchor): string | null => {
+export const anchorProblem = (block: Block, anchor: Anchor, edited?: string): string | null => {
 	const { block: number, quote, lines, region, point, time } = anchor;
 	const pointsElsewhere = lines !== undefined || region !== undefined || point !== undefined;
 
@@ -1196,7 +1210,7 @@ export const anchorProblem = (block: Block, anchor: Anchor): string | null => {
 	const kind = kindOf(block.type);
 
 	if (lines !== undefined) {
-		if (block.type !== "code" && block.type !== "diff") {
+		if (block.type !== "code" && block.type !== "diff" && block.type !== "diagram") {
 			return `Lines are for code and diffs, and block ${number} is ${kind}.`;
 		}
 
@@ -1204,16 +1218,17 @@ export const anchorProblem = (block: Block, anchor: Anchor): string | null => {
 			return `Lines run from the first to the last: ${lines.start} is after ${lines.end}.`;
 		}
 
-		if (block.type === "code") {
+		if (block.type === "code" || block.type === "diagram") {
 			if (lines.side !== undefined) {
-				return `A side is for a diff's lines, and block ${number} is code.`;
+				return `A side is for a diff's lines, and block ${number} is ${kind}.`;
 			}
 
 			if (lines.file !== undefined) {
-				return `A file is for a diff's lines, and block ${number} is code.`;
+				return `A file is for a diff's lines, and block ${number} is ${kind}.`;
 			}
 
-			const [first, last] = codeLineRange(block);
+			const [first, last] =
+				block.type === "code" ? codeLineRange(block) : ([1, diagramLines(block, edited)] as const);
 
 			if (lines.start < first || lines.end > last) {
 				return `Block ${number} has lines ${first} to ${last}.`;
@@ -1243,7 +1258,10 @@ export const anchorProblem = (block: Block, anchor: Anchor): string | null => {
 				return `Block ${number} has no region "${region}".`;
 			}
 		} else if (block.type === "diagram") {
-			if (!namesNode(block.source, region)) {
+			if (
+				!namesNode(block.source, region) &&
+				!(block.syntax === "mermaid" && edited !== undefined && namesNode(edited, region))
+			) {
 				return `Block ${number} has no node "${region}".`;
 			}
 		} else {
