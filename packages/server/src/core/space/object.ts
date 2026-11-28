@@ -478,8 +478,8 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 				if (Exit.isFailure(ended)) {
 					write.error(
 						EVENTS.roomsUnfinished,
-						"A store couldn't end its rooms as it was erased, so it erased nothing",
-						{},
+						"A store couldn't end its rooms as it was erased, so it erased nothing, and the erasure will run again",
+						{ "loopback.store.ref": this.#kind.ref, "loopback.erasure.retries": true },
 						ended.cause,
 					);
 

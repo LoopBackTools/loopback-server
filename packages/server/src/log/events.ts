@@ -94,7 +94,8 @@ export const EVENTS = {
 	roomsUnreached: "core.rooms_unreached",
 	/**
 	 * A store couldn't end its threads' rooms as it was erased, as its storage or a room's deletion
-	 * failed: an error, and the erasure fails, erasing nothing, to be run again.
+	 * failed: an error naming the store (`loopback.store.ref`), and the erasure fails, erasing
+	 * nothing, to be run again (`loopback.erasure.retries`).
 	 */
 	roomsUnfinished: "core.rooms_unfinished",
 

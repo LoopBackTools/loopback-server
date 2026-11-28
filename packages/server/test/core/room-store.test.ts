@@ -11,9 +11,10 @@ import type { Peer, ServerFrame } from "@loopbacktools/contract/room";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { Effect, Exit } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ADMIT_HEADER } from "../../src/core/domain/room.ts";
-import { buildOf } from "../../src/core/space/rpc.ts";
+import { buildOf, personRef } from "../../src/core/space/rpc.ts";
+import { EVENTS } from "../../src/log/events.ts";
 import { RECONNECT_ONTO_NEW_CODE } from "../../src/core/space/sockets.ts";
 import { eventsUpgrade } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
@@ -906,6 +907,13 @@ describe("a thread's room as access changes", () => {
 	});
 });
 
+/** What the warning of an erasure that couldn't end its rooms writes. */
+interface UnfinishedLine {
+	readonly event?: string;
+	readonly "loopback.store.ref"?: string;
+	readonly "loopback.erasure.retries"?: boolean;
+}
+
 describe("a thread's room as the thread moves", () => {
 	it("lists the agent waiting on the thread, and takes it out once its wait ends", async () => {
 		const { ada, stub } = fresh();
@@ -1375,6 +1383,35 @@ describe("a thread's room as the thread moves", () => {
 		expect(await asksIn(stub)).toBe(0);
 		expect(await closedWithin(socket.closed)).toBe(1000);
 		expect(await heldIn(stub, askId)).toEqual([]);
+	});
+
+	it("logs the store that couldn't end its rooms as it was erased, and that the erasure will run again", async () => {
+		const { ada, stub } = fresh();
+		await review(ada);
+		const failed = vi.spyOn(console, "error");
+		const restore = failRoomBookkeeping();
+
+		try {
+			await stub.erase().catch(() => "refused");
+		} finally {
+			restore();
+		}
+
+		const lines = failed.mock.calls
+			.map(([line]) => {
+				const written: UnfinishedLine | undefined = line;
+
+				return written;
+			})
+			.filter((line) => line?.event === EVENTS.roomsUnfinished);
+
+		failed.mockRestore();
+		expect(lines).toHaveLength(1);
+		expect(lines[0]?.["loopback.store.ref"]).toBe(
+			personRef(await runInDurableObject(stub, (_i, state) => state.id.toString())),
+		);
+		expect(lines[0]?.["loopback.erasure.retries"]).toBe(true);
+		await stub.erase();
 	});
 
 	it("ends every room it can as the store is erased, though one can't be deleted, and that one as the erase is tried again", async () => {
