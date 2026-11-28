@@ -609,6 +609,19 @@ const CASES: Cases = {
 				return () => core().keepPicture(space, ada, id, held);
 			},
 		},
+		{
+			of: "of a copy, refused as the person took a picture since the one the host read as held",
+			given: async (space) => {
+				const ada: PictureHolder = { kind: "person", person: "ada" };
+				const held = await pictured(space, ada);
+				await pastPicture(space, ada, held);
+				const theirs = await pictured(space, ada, "CCCCCCCCCCCCCCCCCCCCCC");
+				await pastPicture(space, ada, theirs);
+				const id = await pictured(space, ada, "BBBBBBBBBBBBBBBBBBBBBB");
+
+				return () => core().keepPicture(space, ada, id, held);
+			},
+		},
 	],
 	readPicture: [
 		{

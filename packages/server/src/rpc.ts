@@ -190,6 +190,12 @@ export interface Answer<Status extends number, Body> {
 /** A refusal the contract declares, with its problem. */
 export type Refusal<Status extends number> = Answer<Status, Problem>;
 
+/**
+ * A keep refused as 409 `picture.changed` (`CoreRpc.keepPicture`), naming `newest`, the id of the
+ * newest picture the holder has apart from the one kept: one stored since the picture the host held.
+ */
+export type PictureChanged = Answer<409, Problem & { readonly newest: string }>;
+
 /** An uploaded image, or a picture, streamed. */
 export interface FileAnswer {
 	readonly status: 200;
@@ -961,21 +967,33 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 * another: it passes the id of the picture it read as the holder's when it began, or `null` for
 	 * none. The keep then happens only if that is still the newest picture the holder has apart from
 	 * `id`. Otherwise one was stored since, as a picture the person took while the copy was on its
-	 * way, and it is refused as 409 `picture.changed`, deleting nothing: the copy stays beside the
-	 * others, as a picture whose id the host failed to record does, until a later keep deletes it. A
-	 * picture stored the same millisecond as `held` counts as one stored since, and so does any picture
-	 * when `held` is `null`, `id` itself or gone. Once a kept copy's `held` is gone with the rest
-	 * stored before it, a second run finds nothing else and keeps again, so it is safe to call again
-	 * too. Without `held` the keep always happens, as for a person's own upload, the newest by
-	 * definition. A `held` that is neither `null` nor shaped like an id is the host's bug, thrown as a
-	 * `TypeError`.
+	 * way, and it is refused as 409 `picture.changed` (`PictureChanged`), deleting nothing, naming in
+	 * `newest` the id of the newest they have apart from `id`: the copy stays beside the others, as a
+	 * picture whose id the host failed to record does, until a later keep deletes it. A picture stored
+	 * the same millisecond as `held` counts as one stored since, and so does any picture when `held`
+	 * is `null`, `id` itself or gone.
+	 *
+	 * A picture stored since and never kept, as a refused copy, a stray whose id the host failed to
+	 * record, or another copy on its way, refuses every later keep naming that `held`, so a fresh copy
+	 * is refused as this one was. `newest` is how a host converges instead: keeping again with it as
+	 * `held` once it knows it for a stray of its own, never for a picture the person took, which that
+	 * keep would delete. Two copies that race into one workspace are each refused naming the other,
+	 * and neither is deleted.
+	 *
+	 * The keep decides by one listing of the holder's pictures and deletes only what that listing
+	 * showed, the picture held last, so a picture that lands after it is never deleted for it. A
+	 * refused keep made again is refused again, deleting nothing, while nothing else changes; once a
+	 * kept copy's `held` is gone with the rest stored before it, a second run finds nothing else and
+	 * keeps again, so it is safe to call again too. Without `held` the keep always happens, as for a
+	 * person's own upload, the newest by definition. A `held` that is neither `null` nor shaped like an
+	 * id is the host's bug, thrown as a `TypeError`.
 	 */
 	keepPicture(
 		space: string,
 		holder: PictureHolder,
 		id: string,
 		held?: string | null,
-	): Promise<Refusal<409> | undefined>;
+	): Promise<PictureChanged | undefined>;
 	/**
 	 * A holder's picture, by its id, streamed as WebP: what a host serves at the picture's address,
 	 * which anyone can type, so it is read from under the holder's own store's files alone. An id not
@@ -1055,7 +1073,9 @@ void everyCallListed;
  * erasure and removal of a person, which a second run finds done, and its words on their pauses,
  * which a second run leaves as the first did; the revision and readiness; an edge's build, which a
  * second run finds met; and keeping a holder's picture and removing their pictures, whose deletes a
- * second run finds done. A picture's read is one of the reads.
+ * second run finds done: a keep naming what it held, refused, is refused again with nothing else
+ * changed, and kept, finds what it held gone with the rest and keeps again. A picture's read is one of
+ * the reads.
  *
  * Every other call may change something the second time, or answer otherwise: a reply, which the
  * second finds answered; issuing an event ticket or an upload's, which the second issues again;

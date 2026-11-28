@@ -68,20 +68,26 @@ export class Files extends Context.Service<
 		 */
 		readonly deleteBefore: (prefix: string, kept: string) => Effect.Effect<void>;
 		/**
-		 * Deletes as `deleteBefore` does, if `held` is still the newest file under `prefix` but `kept`,
-		 * and answers whether it did. It deletes nothing, and answers false, when some other file there
-		 * was uploaded since `held` was, or the same millisecond, as R2 can't say which came first; with
-		 * `held` null, not there, or `kept` itself, when any other file is there. So no file uploaded
-		 * after `held` is deleted for `kept`, whether it was uploaded before `kept` or after. Once
-		 * `held` is gone with the rest before `kept`, a second run finds nothing else there and answers
-		 * true again. A file uploaded after the listing that decides is uploaded after `kept`, which
-		 * the delete leaves. R2 failing it is tried again, from the start, and then a defect.
+		 * Deletes the files under `prefix` uploaded before the one at `kept`, as `deleteBefore` does,
+		 * if `held` is still the newest there but `kept`. Otherwise it deletes nothing and answers the
+		 * key of the newest file there but `kept` and `held`, as one uploaded since `held` was:
+		 * - with `held` there, any file uploaded after it, or the same millisecond, as R2 can't say
+		 *   which came first;
+		 * - with `held` null, not there, or `kept` itself, any file there at all.
+		 * So no file uploaded after `held` is deleted for `kept`, whether before `kept` or after.
+		 *
+		 * One listing decides, and the delete takes only the keys that listing judged, never listing
+		 * again: R2 has no conditional delete, so no listing and delete are one step, and a put whose
+		 * file commits after that listing is never deleted, whatever time R2 stamps it with. `held` is
+		 * deleted last, apart from the rest, so a run that fails partway leaves it there for the next
+		 * to decide by. Once it is gone with the rest before `kept`, a second run finds nothing else
+		 * there and goes ahead again. R2 failing it is tried again, from the start, and then a defect.
 		 */
 		readonly deleteBeforeIfHeld: (
 			prefix: string,
 			kept: string,
 			held: string | null,
-		) => Effect.Effect<boolean>;
+		) => Effect.Effect<Option.Option<string>>;
 		/**
 		 * Deletes every file a store holds, named by its ref. Running it again finishes what a failed
 		 * run left, so R2 failing it is tried again, from the start, and then a defect.
@@ -164,22 +170,35 @@ export class Files extends Context.Service<
 							const holding = held === kept ? undefined : listed.find(({ key }) => key === held);
 							const since = holding?.uploaded.getTime() ?? Number.NEGATIVE_INFINITY;
 
-							const changed = listed.some(
-								({ key, uploaded }) => key !== kept && key !== held && uploaded.getTime() >= since,
+							const newest = newestOf(
+								listed.filter(
+									({ key, uploaded }) =>
+										key !== kept && key !== held && uploaded.getTime() >= since,
+								),
 							);
 
-							if (changed) {
-								return false;
+							if (newest !== undefined) {
+								return Option.some(newest.key);
 							}
 
 							const keeping = listed.find(({ key }) => key === kept);
 
-							if (keeping !== undefined) {
-								const until = keeping.uploaded.getTime();
-								await deleteListed(bucket, prefix, ({ uploaded }) => uploaded.getTime() < until);
+							if (keeping === undefined) {
+								return Option.none();
 							}
 
-							return true;
+							const until = keeping.uploaded.getTime();
+							const doomed = listed.filter(({ uploaded }) => uploaded.getTime() < until);
+							await deleteKeys(
+								bucket,
+								doomed.filter((file) => file !== holding),
+							);
+
+							if (holding !== undefined && doomed.includes(holding)) {
+								await bucket.delete(holding.key);
+							}
+
+							return Option.none();
 						}),
 				),
 				erase: Effect.fn("Files.erase")((storeRef: string) =>
@@ -235,6 +254,35 @@ const listedUnder = async (
 	return listed.truncated && last !== undefined
 		? [...listed.objects, ...(await listedUnder(bucket, prefix, last))]
 		: listed.objects;
+};
+
+/**
+ * The newest of some files, by when R2 says each was uploaded, and of a tie the one of the later key,
+ * or none of none.
+ */
+const newestOf = (files: ReadonlyArray<R2Object>) =>
+	files.reduce<R2Object | undefined>((newest, file) => {
+		if (newest === undefined) {
+			return file;
+		}
+
+		const by = file.uploaded.getTime() - newest.uploaded.getTime();
+
+		return by > 0 || (by === 0 && file.key > newest.key) ? file : newest;
+	}, undefined);
+
+/** The most keys one of R2's deletes takes. */
+const DELETE_MOST = 1000;
+
+/** Deletes the files listed, in deletes of at most `DELETE_MOST` keys, and none for none. */
+const deleteKeys = async (bucket: R2Bucket, files: ReadonlyArray<R2Object>): Promise<void> => {
+	const keys = files.map(({ key }) => key);
+
+	await Promise.all(
+		Array.from({ length: Math.ceil(keys.length / DELETE_MOST) }, async (_, index) =>
+			bucket.delete(keys.slice(index * DELETE_MOST, (index + 1) * DELETE_MOST)),
+		),
+	);
 };
 
 /** Where every file a store holds lives, under one prefix: its ref's. */

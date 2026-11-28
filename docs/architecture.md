@@ -462,9 +462,15 @@ that race the later picture stays, and an id the holder has no picture at delete
 A host that copies a person's picture into one of their workspaces passes, as `held`, the id it
 read as theirs there when the copy began, or `null` for none. If they took a new picture there while
 the copy was on its way, the keep finds it newer than `held` and is refused, 409 `picture.changed`,
-deleting nothing, so the copy never deletes the picture they just took; the copy stays beside it
-until a later keep. One stored the same millisecond as `held` counts as newer. A person's own upload
-passes no `held`: it is the newest by definition.
+deleting nothing and naming the newest picture in `newest`, so the copy never deletes the picture they
+just took; the copy stays beside it until a later keep. One stored the same millisecond as `held`
+counts as newer. The keep decides by one listing and deletes only the keys that listing showed, the
+picture held last: R2 has no conditional delete, so a picture whose put commits after that listing
+is never deleted for it, whatever time R2 stamps it with, and a run that fails partway leaves `held`
+for the next to decide by. A picture stored since and never kept refuses every keep naming that
+`held`, so a host converges by keeping again with `newest` as `held` when it knows it for a stray of
+its own, never for a picture the person took. A person's own upload passes no `held`: it is the
+newest by definition.
 `keepPicture` is in `REPEATABLE_CALLS`: a run that failed partway is finished by the next, and a
 compare-and-keep run again finds `held` gone with the rest and keeps again. The check
 is the core's own: at most 10 MB, as many bytes as `length` says, a JPEG, PNG, WebP, GIF, HEIC or

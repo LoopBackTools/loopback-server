@@ -27,7 +27,8 @@ export default defineConfig({
 			// The core with Cloudflare Images stood in: the others, as a deployment that declares no
 			// Images binding, take no pictures.
 			IMAGES_CORE: bindings.worker({ worker: name, exportName: "ImagesCore" }),
-			// That core over R2 whose listings wait while a test holds them, so pictures' keeps race.
+			// That core over R2 that answers as a test stages it, so pictures' keeps race and meet what
+			// R2 may do between a listing and a delete.
 			HELD_KEEPS_CORE: bindings.worker({ worker: name, exportName: "HeldKeepsCore" }),
 		},
 		exports: {

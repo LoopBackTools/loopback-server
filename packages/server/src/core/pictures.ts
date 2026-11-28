@@ -9,7 +9,7 @@ import { SafeMessage } from "../log/index.ts";
 import { withoutMetadata } from "./domain/webp.ts";
 import { Files, filesOf } from "./files.ts";
 import { refusal } from "./inbox.ts";
-import type { Answer, FileAnswer, PictureHolder } from "../rpc.ts";
+import type { Answer, FileAnswer, PictureChanged, PictureHolder } from "../rpc.ts";
 import { Spaces } from "./spaces.ts";
 import type { StoreAccess } from "./spaces.ts";
 
@@ -162,17 +162,19 @@ export const put = Effect.fn("Pictures.put")(
 	Effect.catchTag("UploadIncomplete", (incomplete) => Effect.die(incomplete)),
 );
 
+/** The id of the holder's picture whose key this is, under their ref. */
+const idOf = (ref: string, key: string) => key.slice(picturesOf(ref).length).replace(/\.webp$/, "");
+
 /**
  * Deletes every picture the holder has that was stored before the one of `id`, if that one is there,
- * and none if it isn't, and answers whether it went ahead. Two keeps for one holder that race, each
- * reading when its own picture was stored before either deletes, so end with the later, or with both
- * when R2 stored them the same millisecond, and never with none; the next keep deletes whichever of
- * them is left before it.
+ * and none if it isn't. Two keeps for one holder that race, each reading when its own picture was
+ * stored before either deletes, so end with the later, or with both when R2 stored them the same
+ * millisecond, and never with none; the next keep deletes whichever of them is left before it.
  *
  * With `held`, the picture the host read as the holder's, or `null` for none, it goes ahead only if
  * that is still the newest they have apart from `id` (`Files.deleteBeforeIfHeld`), and otherwise
- * deletes nothing: a picture stored after the host read it is one taken since, which no keep of
- * another may delete. Without it, it always goes ahead.
+ * deletes nothing and answers the id of the newest: a picture stored after the host read it is one
+ * taken since, which no keep of another may delete. Without it, it always goes ahead.
  */
 export const keep = Effect.fn("Pictures.keep")(function* (
 	ref: string,
@@ -184,14 +186,16 @@ export const keep = Effect.fn("Pictures.keep")(function* (
 	if (held === undefined) {
 		yield* files.deleteBefore(picturesOf(ref), pictureKey(ref, id));
 
-		return true;
+		return Option.none<string>();
 	}
 
-	return yield* files.deleteBeforeIfHeld(
+	const newest = yield* files.deleteBeforeIfHeld(
 		picturesOf(ref),
 		pictureKey(ref, id),
 		held === null ? null : pictureKey(ref, held),
 	);
+
+	return Option.map(newest, (key) => idOf(ref, key));
 });
 
 /** Deletes every picture the holder has. */
@@ -226,19 +230,26 @@ export const readPicture = Effect.fn("Pictures.readPicture")(function* (
 	return found;
 });
 
-/** What a keep is answered when the holder's picture changed after the host read it as held. */
-const changed = () =>
-	refusal(
+/**
+ * What a keep is answered when the holder's picture changed after the host read it as held, naming
+ * the newest they have apart from the one kept.
+ */
+const changed = (newest: string): PictureChanged => {
+	const refused = refusal(
 		409,
 		"picture.changed",
 		"The picture changed while this one was on its way, so it wasn't kept.",
 	);
 
+	return { ...refused, body: { ...refused.body, newest } };
+};
+
 /**
  * Keeps one of a holder's pictures, by its id (`CoreRpc.keepPicture`): deletes every picture they
  * have that was stored before it, which a host does once it has recorded the id, so until then the
  * picture it named before is still there to serve. Naming the picture it read as `held`, the host
- * has it refused as 409 `picture.changed`, deleting nothing, once the holder has a newer one.
+ * has it refused as 409 `picture.changed`, deleting nothing, once the holder has a newer one, which
+ * the refusal names.
  */
 export const keepPicture = Effect.fn("Pictures.keepPicture")(function* (
 	space: string,
@@ -246,9 +257,9 @@ export const keepPicture = Effect.fn("Pictures.keepPicture")(function* (
 	id: string,
 	held?: string | null,
 ) {
-	const kept = yield* keep(refOf(yield* Spaces, space, holder), id, held);
+	const newest = yield* keep(refOf(yield* Spaces, space, holder), id, held);
 
-	return kept ? undefined : changed();
+	return Option.match(newest, { onNone: () => undefined, onSome: changed });
 });
 
 /** Deletes every picture a holder has (`CoreRpc.removePicture`). */
