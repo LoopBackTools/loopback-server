@@ -932,6 +932,7 @@ describe("the tools' schemas, as the server is handed them", () => {
 			expect(given.mock.calls.length).toBeGreaterThanOrEqual(7);
 			expect(registered.mock.calls).toHaveLength(given.mock.calls.length);
 			let checked = 0;
+			const reviewListings: Array<string> = [];
 
 			for (const [index, [name, config]] of given.mock.calls.entries()) {
 				for (const key of ["inputSchema", "outputSchema"] as const) {
@@ -961,6 +962,13 @@ describe("the tools' schemas, as the server is handed them", () => {
 							// The input is listed narrowed (`narrowListing`); the output is as it is.
 							const whole = original["~standard"].jsonSchema[io]({ target });
 							expect(json).toEqual(io === "input" ? narrowListing(whole) : whole);
+
+							// The narrowing itself, not only its match with narrowListing: no listing of a review's
+							// input, in either draft, offers dot.
+							if (io === "input" && name === "request_review") {
+								reviewListings.push(JSON.stringify(json));
+							}
+
 							expect(deeplyFrozen(json), `${name}'s ${key} ${io} ${target}`).toBe(true);
 							// Kept, for the next server to be handed the same.
 							expect(standIn["~standard"].jsonSchema[io]({ target })).toBe(json);
@@ -1018,6 +1026,12 @@ describe("the tools' schemas, as the server is handed them", () => {
 			// Each registration's input, and nothing else: no tool publishes an output schema, since every
 			// tool answers in text.
 			expect(checked).toBe(given.mock.calls.length);
+			// Both drafts of a review's input were listed, and neither offers dot.
+			expect(reviewListings.length).toBeGreaterThanOrEqual(2);
+
+			for (const listing of reviewListings) {
+				expect(listing).not.toContain('"dot"');
+			}
 		} finally {
 			vi.restoreAllMocks();
 		}

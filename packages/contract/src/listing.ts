@@ -6,9 +6,6 @@ import { Predicate } from "effect";
  * offers one language and the inbox draws and edits one.
  */
 
-/** The `syntax` the model's schema lists: both languages. */
-const BOTH = JSON.stringify({ type: "string", enum: ["mermaid", "dot"] });
-
 /** The `syntax` the tools list. */
 const MERMAID = { type: "string", const: "mermaid" };
 
@@ -20,9 +17,36 @@ type JsonObject = Record<string, unknown>;
 const isObject = (value: unknown): value is JsonObject =>
 	Predicate.isObject(value) && !Array.isArray(value);
 
-/** Whether an object schema is a diagram block's: its `type` property is the const `"diagram"`. */
+/**
+ * Whether a property of a schema's `properties` is a string that allows exactly these values, in
+ * any key order and either spelling: a `const`, or an `enum` read as a set.
+ */
+const allowsExactly = (
+	properties: JsonObject,
+	key: string,
+	wanted: ReadonlyArray<string>,
+): boolean => {
+	const property = properties[key];
+
+	if (!isObject(property) || property["type"] !== "string") {
+		return false;
+	}
+
+	const options = property["enum"];
+	const values = "const" in property ? [property["const"]] : options;
+
+	if (!Array.isArray(values)) {
+		return false;
+	}
+
+	const allowed = new Set<unknown>(values);
+
+	return allowed.size === wanted.length && wanted.every((value) => allowed.has(value));
+};
+
+/** Whether an object schema is a diagram block's: its `type` property allows only `"diagram"`. */
 const isDiagramBlock = (properties: JsonObject): boolean =>
-	JSON.stringify(properties["type"]) === JSON.stringify({ type: "string", const: "diagram" });
+	allowsExactly(properties, "type", ["diagram"]);
 
 /**
  * A tool's input schema as it is listed: each diagram block's `syntax` narrowed to
@@ -48,7 +72,7 @@ export const narrowListing = (schema: unknown): unknown => {
 	if (
 		isObject(properties) &&
 		isDiagramBlock(properties) &&
-		JSON.stringify(properties["syntax"]) === BOTH
+		allowsExactly(properties, "syntax", ["mermaid", "dot"])
 	) {
 		// oxlint-disable-next-line anti-slop/no-known-value-widening, quality/no-known-value-widening -- conflict: what is returned is a schema, whatever its shape, as the walk's result is
 		return { ...narrowed, properties: { ...properties, syntax: MERMAID } };

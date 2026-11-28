@@ -38,6 +38,33 @@ describe("narrowListing", () => {
 		expect(JSON.stringify(narrowListing(diagram(both)))).toBe(JSON.stringify(diagram(mermaid)));
 	});
 
+	it("narrows whatever order or spelling the converter wrote the pair and the type in", () => {
+		const reordered = { enum: ["dot", "mermaid"], type: "string" };
+
+		const block = {
+			type: "object",
+			properties: {
+				type: { const: "diagram", type: "string" },
+				syntax: reordered,
+			},
+		};
+
+		const narrowed = narrowListing(block);
+
+		expect(JSON.stringify(narrowed)).not.toContain('"dot"');
+		expect(narrowed).toEqual({
+			type: "object",
+			properties: { type: { const: "diagram", type: "string" }, syntax: mermaid },
+		});
+
+		const spelled = {
+			...block,
+			properties: { type: { enum: ["diagram"], type: "string" }, syntax: reordered },
+		};
+
+		expect(JSON.stringify(narrowListing(spelled))).not.toContain('"dot"');
+	});
+
 	it("does so wherever the block is: in arrays, unions and nested properties", () => {
 		expect(narrowListing(wrapped(diagram(both)))).toEqual(wrapped(diagram(mermaid)));
 	});
