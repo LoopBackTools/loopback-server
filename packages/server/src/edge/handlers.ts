@@ -38,6 +38,18 @@ const AUDIENCE_SETTING = "Only the person can share an ask: this credential is a
 const ROOM_JOINING = "Only the person can join a thread's room: this credential is an agent's.";
 
 /**
+ * A ticket a core issued, named for the workspace it was issued in, as the edge hands it out: a
+ * feed's and a room's alike, which the socket is routed by.
+ */
+const wrapped = <Issued extends { readonly body: { readonly ticket: string } }>(
+	workspace: string,
+	issued: Issued,
+): Issued => ({
+	...issued,
+	body: { ...issued.body, ticket: wrapTicket(workspace, issued.body.ticket) },
+});
+
+/**
  * Runs what only the person may do, for a caller let in with the person's own credential: answering
  * an ask, snoozing it, archiving it or setting its audience, joining its room, and changing the
  * workspace's groups. Any other is refused with 403 `reply.not_a_person` and `refused`, which says
@@ -144,14 +156,7 @@ export const HANDLERS = {
 		const access = accessOf(call);
 		const issued = await (await call.core(access.workspace)).EventTickets_issue(call.caller, input);
 
-		if (issued.status !== 201) {
-			return issued;
-		}
-
-		return {
-			...issued,
-			body: { ...issued.body, ticket: wrapTicket(access.workspace, issued.body.ticket) },
-		};
+		return issued.status === 201 ? wrapped(access.workspace, issued) : issued;
 	},
 	// Only the person joins a thread's room, where they may edit what their verdict carries: an
 	// agent's credential is refused, as its agent is in the room by its own wait on the thread. The
@@ -164,14 +169,7 @@ export const HANDLERS = {
 				hz: call.budgets.roomHz,
 			});
 
-			if (issued.status !== 201) {
-				return issued;
-			}
-
-			return {
-				...issued,
-				body: { ...issued.body, ticket: wrapTicket(accessOf(call).workspace, issued.body.ticket) },
-			};
+			return issued.status === 201 ? wrapped(accessOf(call).workspace, issued) : issued;
 		}),
 	Snapshots_read: async (call, input) => (await coreOf(call)).Snapshots_read(call.caller, input),
 	Asks_list: async (call, input) => (await coreOf(call)).Asks_list(call.caller, input),

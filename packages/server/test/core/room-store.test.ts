@@ -32,7 +32,6 @@ import {
 	refuseLeavingRooms,
 	roomAgents,
 	roomCountsIn,
-	roomResets,
 	roomUpgrades,
 } from "./worker.ts";
 import type { Room } from "./worker.ts";
@@ -1102,15 +1101,21 @@ describe("a thread's room as the thread moves", () => {
 		socket.socket.close();
 	});
 
-	it("starts the room afresh on a plan's next round from the hook, from its diagrams", async () => {
-		const { ada } = fresh();
+	it("starts the room afresh on a plan's next round from the hook: the documents of the round before are gone", async () => {
+		const { ada, stub } = fresh();
 		const askId = (await run(ada.plan({ actor: ADA, input: planned("# Plan\n\n1. Do it.") }))).id;
 		const socket = await adaEnters(ada, askId);
-		const before = roomResets.length;
+
+		// A plan shows no diagram, so its room holds no document of its own: one seeded into the round
+		// it is in is what its next round clears.
+		await runInDurableObject(stub, (_object, state) =>
+			roomIn(state, askId).open([{ version: 1, block: 1, source: SOURCE_A }]),
+		);
+		expect(await heldIn(stub, askId)).toHaveLength(1);
 
 		await run(ada.plan({ actor: ADA, input: planned("# Plan\n\n1. Do it, tested.") }));
 
-		expect(roomResets.slice(before)).toEqual([{ version: 2, blocks: [] }]);
+		expect(await heldIn(stub, askId)).toEqual([]);
 		socket.socket.close();
 	});
 

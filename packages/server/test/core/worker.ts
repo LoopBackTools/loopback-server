@@ -447,15 +447,9 @@ export const failNextRoomOpen = (): void => {
 /** Each call a room here was made to list an agent among its peers, or no longer, in order. */
 export const roomAgents: Array<{ readonly id: string; readonly waiting: boolean }> = [];
 
-/** Each round a room here was started afresh on (`reset`), in order: its version and its blocks. */
-export const roomResets: Array<{
-	readonly version: number;
-	readonly blocks: ReadonlyArray<number>;
-}> = [];
-
 /**
  * A live presence room, as the core exports it, noting the headers of each upgrade it is handed,
- * each agent it is told of and each round it is started afresh on, and seeded only once a test lets
+ * each agent it is told of, and seeded only once a test lets
  * go of a hold it put on it, or failing once where a test has it fail.
  */
 export class Room extends CoreRoom {
@@ -491,7 +485,6 @@ export class Room extends CoreRoom {
 
 	override reset(version: number, docs: Parameters<CoreRoom["reset"]>[1]): void {
 		failingRoomCall("reset");
-		roomResets.push({ version, blocks: docs.map((doc) => doc.block) });
 		super.reset(version, docs);
 	}
 
