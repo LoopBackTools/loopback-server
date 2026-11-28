@@ -27,6 +27,7 @@ import {
 	OWNER,
 	ownerRef,
 	question,
+	standInFor,
 	workspaceRef,
 	TOKENS,
 } from "./helpers.ts";
@@ -406,60 +407,6 @@ describe("what reaches the store", () => {
 		);
 	});
 });
-
-/**
- * A WebSocket class for the client that opens its socket through an edge's own `fetch`, as a
- * browser's would reach the edge's `/api/v1/events`.
- */
-const socketsThrough = (edge: Edge) =>
-	class EdgeSocket extends EventTarget {
-		static readonly OPEN = 1;
-		readyState = 0;
-		#socket: WebSocket | null = null;
-
-		constructor(url: string, protocols: Array<string>) {
-			super();
-			void fetchEdge(
-				url.replace(/^ws/, "http"),
-				{ headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": protocols.join(", ") } },
-				edge,
-			).then((response) => {
-				const socket = response.webSocket;
-
-				if (socket === null) {
-					this.readyState = 3;
-					this.dispatchEvent(new Event("close"));
-
-					return;
-				}
-
-				socket.addEventListener("message", (event) => {
-					this.dispatchEvent(new MessageEvent("message", { data: event.data }));
-				});
-				socket.addEventListener("close", () => {
-					this.readyState = 3;
-					this.dispatchEvent(new Event("close"));
-				});
-				socket.accept();
-				this.readyState = 1;
-				this.#socket = socket;
-			});
-		}
-
-		send(data: string) {
-			this.#socket?.send(data);
-		}
-
-		close() {
-			this.#socket?.close();
-		}
-	};
-
-/** A stand-in for the platform's `WebSocket`: a class whose sockets have some of a WebSocket's members. */
-type SocketClass = new (url: string, protocols: Array<string>) => Partial<WebSocket>;
-
-/** The sockets through `edge`, as a stand-in. */
-const standInFor = (edge: Edge): SocketClass => socketsThrough(edge);
 
 describe("what a person may do with an ask shared with them", () => {
 	it("is what the asker let their group do, over the API and the workspace socket alike", async () => {

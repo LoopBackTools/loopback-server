@@ -351,6 +351,12 @@ and nothing routes to it by a ref of its own.
   then it fails as the first that failed did, to be run again. Its mark keeps the groups the person
   was in as it began, so the run after finds the threads they had by a group, though they have left
   them by then.
+- **The client joins a room with `room(ask, { revs })`** (`packages/client/src/client.ts`), on the
+  socket a feed's is opened on (`ticketedSocket`) and with its reconnects (`RECONNECT`), each with a
+  fresh pass. Once admitted it says `hello` with what `revs()` says then, on every reconnect too, and
+  it drops what it is given to send while it is away. It reconnects after any close but the room's
+  1000, a 4001 and a 1012 among them, and ends at a 1000, on `close()`, or when a pass is refused with
+  403, 404 or 409, which no wait would change: its `state()` says which.
 
 ## An ask's audience
 

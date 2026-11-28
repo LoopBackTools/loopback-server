@@ -44,7 +44,12 @@ export interface SourceAt {
 const TargetSchema = Schema.Union([
 	Schema.Struct({ kind: Schema.Literal("box"), id: Schema.String }),
 	Schema.Struct({ kind: Schema.Literal("group"), id: Schema.String }),
-	Schema.Struct({ kind: Schema.Literal("arrow"), from: Schema.String, to: Schema.String, nth: Whole }),
+	Schema.Struct({
+		kind: Schema.Literal("arrow"),
+		from: Schema.String,
+		to: Schema.String,
+		nth: Whole,
+	}),
 	Schema.Struct({ kind: Schema.Literal("column"), id: Schema.String }),
 	Schema.Struct({ kind: Schema.Literal("row"), nth: Whole }),
 	Schema.Struct({ kind: Schema.Literal("task"), id: Schema.String }),
@@ -67,33 +72,40 @@ const HelloSchema = Schema.Struct({
 	docs: Schema.Array(Schema.Struct({ at: SourceAtSchema })),
 });
 
-// The gone frame is tried first: a struct ignores keys it doesn't name, so the other would take it.
-const PointerSchema = Schema.Union([
-	Schema.Struct({
-		v: Schema.Literal(1),
-		t: Schema.Literal("pointer"),
-		at: SourceAtSchema,
-		gone: Schema.Literal(true),
-	}),
-	Schema.Struct({
-		v: Schema.Literal(1),
-		t: Schema.Literal("pointer"),
-		at: SourceAtSchema,
-		x: Schema.optionalKey(Schema.Finite),
-		y: Schema.optionalKey(Schema.Finite),
-		over: Schema.optionalKey(Schema.Struct({ target: TargetSchema, x: Schema.Finite, y: Schema.Finite })),
-		dragging: Schema.optionalKey(Schema.Boolean),
-		saying: Schema.optionalKey(Words),
-	}),
-]);
+/** A pointer that has left the canvas. */
+const POINTER_GONE = {
+	v: Schema.Literal(1),
+	t: Schema.Literal("pointer"),
+	at: SourceAtSchema,
+	gone: Schema.Literal(true),
+};
 
-const SelectSchema = Schema.Struct({
+/** A pointer on the canvas: where it is, what it is over, and what its holder is saying. */
+const POINTER_AT = {
+	v: Schema.Literal(1),
+	t: Schema.Literal("pointer"),
+	at: SourceAtSchema,
+	x: Schema.optionalKey(Schema.Finite),
+	y: Schema.optionalKey(Schema.Finite),
+	over: Schema.optionalKey(
+		Schema.Struct({ target: TargetSchema, x: Schema.Finite, y: Schema.Finite }),
+	),
+	dragging: Schema.optionalKey(Schema.Boolean),
+	saying: Schema.optionalKey(Words),
+};
+
+// The gone frame is tried first: a struct ignores keys it doesn't name, so the other would take it.
+const PointerSchema = Schema.Union([Schema.Struct(POINTER_GONE), Schema.Struct(POINTER_AT)]);
+
+const SELECT = {
 	v: Schema.Literal(1),
 	t: Schema.Literal("select"),
 	at: SourceAtSchema,
 	targets: Schema.Array(TargetSchema).check(Schema.isMaxLength(MAX_TARGETS)),
 	caret: Schema.optionalKey(Whole),
-});
+};
+
+const SelectSchema = Schema.Struct(SELECT);
 
 const EditSchema = Schema.Struct({
 	v: Schema.Literal(1),
@@ -192,3 +204,91 @@ export interface Refused {
 }
 
 export type ServerFrame = Admitted | Peers | PointerOut | SelectOut | Edited | SourceOut | Refused;
+
+/** Who sent a frame the room relays, and from which of their sockets. */
+const SENT_BY = { by: Schema.String, client: Schema.String };
+
+const PeerSchema: Schema.Codec<Peer> = Schema.Struct({
+	id: Schema.String,
+	name: Schema.String,
+	kind: Schema.Literals(["person", "agent"]),
+	tone: Whole,
+	canEdit: Schema.Boolean,
+	clients: Schema.Array(Schema.String),
+});
+
+const AdmittedSchema: Schema.Codec<Admitted> = Schema.Struct({
+	v: Schema.Literal(1),
+	t: Schema.Literal("admitted"),
+	client: Schema.String,
+	you: Schema.String,
+	peers: Schema.Array(PeerSchema),
+});
+
+const PeersSchema: Schema.Codec<Peers> = Schema.Struct({
+	v: Schema.Literal(1),
+	t: Schema.Literal("peers"),
+	peers: Schema.Array(PeerSchema),
+});
+
+// Gone first, as a pointer coming in is decoded.
+const PointerOutSchema: Schema.Codec<PointerOut> = Schema.Union([
+	Schema.Struct({ ...POINTER_GONE, ...SENT_BY }),
+	Schema.Struct({ ...POINTER_AT, ...SENT_BY }),
+]);
+
+const SelectOutSchema: Schema.Codec<SelectOut> = Schema.Struct({ ...SELECT, ...SENT_BY });
+
+const EditedSchema: Schema.Codec<Edited> = Schema.Struct({
+	v: Schema.Literal(1),
+	t: Schema.Literal("edited"),
+	at: SourceAtSchema,
+	changes: Schema.Array(ChangeSchema),
+	says: Schema.String,
+	...SENT_BY,
+});
+
+const SourceOutSchema: Schema.Codec<SourceOut> = Schema.Struct({
+	v: Schema.Literal(1),
+	t: Schema.Literal("source"),
+	at: SourceAtSchema,
+	source: Schema.String,
+});
+
+const RefusedSchema: Schema.Codec<Refused> = Schema.Struct({
+	v: Schema.Literal(1),
+	t: Schema.Literal("refused"),
+	at: Schema.optionalKey(SourceAtSchema),
+	reason: Schema.Literals(["cannot-edit", "behind", "stale", "too-large", "invalid"]),
+	rev: Schema.optionalKey(Whole),
+});
+
+const ServerFrameSchema: Schema.Codec<ServerFrame> = Schema.Union([
+	AdmittedSchema,
+	PeersSchema,
+	PointerOutSchema,
+	SelectOutSchema,
+	EditedSchema,
+	SourceOutSchema,
+	RefusedSchema,
+]);
+
+const decodeServer = Schema.decodeUnknownResult(ServerFrameSchema);
+
+/**
+ * What a room sent, as a client reads it, or none: not JSON, or not a frame this client knows, as
+ * one from a later room may not be. A room's frame is never limited in size, as a source can be large.
+ */
+export const decodeServerFrame = (text: string): ServerFrame | undefined => {
+	let json: unknown;
+
+	try {
+		json = JSON.parse(text);
+	} catch {
+		return undefined;
+	}
+
+	const decoded = decodeServer(json);
+
+	return Result.isSuccess(decoded) ? decoded.success : undefined;
+};

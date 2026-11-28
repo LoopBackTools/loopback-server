@@ -457,3 +457,85 @@ export const counted = <T extends object>(counting: T, calls: Array<string>): T 
 			};
 		},
 	});
+
+/**
+ * A WebSocket class for the client that opens its socket through an edge's own `fetch`, the test
+ * Worker's unless another is given, as a browser's would reach the edge's `/api/v1/events`. A
+ * socket closes as its server closed it, with the code it was closed with (`closedWith`), and one
+ * refused at the upgrade closes as a browser's does, with 1006. Each socket the class opens is kept
+ * in `opened`.
+ */
+export const socketsThrough = (edge?: Edge) =>
+	class EdgeSocket extends EventTarget {
+		static readonly OPEN = 1;
+		static readonly opened: Array<EdgeSocket> = [];
+		readyState = 0;
+		closedWith: number | undefined;
+		#socket: WebSocket | null = null;
+		#lost = false;
+
+		constructor(url: string, protocols: Array<string>) {
+			super();
+			EdgeSocket.opened.push(this);
+			void fetchEdge(
+				url.replace(/^ws/, "http"),
+				{ headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": protocols.join(", ") } },
+				edge,
+			).then((response) => {
+				const socket = response.webSocket;
+
+				if (socket === null) {
+					this.#closed(1006);
+
+					return;
+				}
+
+				// A feed and a room send text alone, as the client reads them.
+				socket.addEventListener("message", (event) => {
+					if (Predicate.isString(event.data)) {
+						this.dispatchEvent(new MessageEvent("message", { data: event.data }));
+					}
+				});
+				socket.addEventListener("close", (event) => {
+					this.#closed(event.code);
+				});
+				socket.accept();
+				this.readyState = 1;
+				this.#socket = socket;
+			});
+		}
+
+		send(data: string) {
+			this.#socket?.send(data);
+		}
+
+		close() {
+			this.#socket?.close();
+		}
+
+		/**
+		 * Loses the connection, as a network does: the server's end is closed, and the client is told
+		 * 1006, as a browser tells it of a connection lost, and nothing after.
+		 */
+		drop() {
+			this.#socket?.close(1000, "Lost.");
+			this.#closed(1006);
+			this.#lost = true;
+		}
+
+		#closed(code: number) {
+			if (this.#lost) {
+				return;
+			}
+
+			this.readyState = 3;
+			this.closedWith = code;
+			this.dispatchEvent(new CloseEvent("close", { code }));
+		}
+	};
+
+/** A stand-in for the platform's `WebSocket`: a class whose sockets have some of a WebSocket's members. */
+export type SocketClass = new (url: string, protocols: Array<string>) => Partial<WebSocket>;
+
+/** The sockets through `edge`, as a stand-in. */
+export const standInFor = (edge?: Edge): SocketClass => socketsThrough(edge);

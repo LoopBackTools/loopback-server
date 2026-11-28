@@ -1,3 +1,4 @@
+import type { ServerFrame } from "@loopbacktools/contract/room";
 import type { ServerEvent } from "@loopbacktools/contract/schema";
 import { Predicate } from "effect";
 import type { Schema } from "effect";
@@ -27,13 +28,19 @@ export class FakeSocket extends EventTarget {
 		this.closed = true;
 	}
 
-	receive(frame: ServerEvent | Schema.JsonObject) {
+	receive(frame: ServerEvent | ServerFrame | Schema.JsonObject) {
 		this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(frame) }));
 	}
 
 	drop() {
 		this.readyState = 3;
 		this.dispatchEvent(new Event("close"));
+	}
+
+	/** Closed by the server, with `code`, as a room closes a socket. */
+	closeWith(code: number) {
+		this.readyState = 3;
+		this.dispatchEvent(new CloseEvent("close", { code }));
 	}
 }
 

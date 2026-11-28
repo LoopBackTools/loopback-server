@@ -16,7 +16,7 @@ import type {
 } from "@loopbacktools/contract/schema";
 import { Cause, Effect, Exit, Fiber, Stream } from "effect";
 import { make } from "./client.ts";
-import type { ApiError, LoopbackConfig, Update } from "./client.ts";
+import type { ApiError, LoopbackApi, LoopbackConfig, Update } from "./client.ts";
 import { initialInbox } from "./inbox.ts";
 import type { InboxState } from "./inbox.ts";
 
@@ -82,6 +82,8 @@ export interface LoopbackPromiseClient {
 	readonly update: Store<Update>;
 	/** Asks the server which code serves it, and folds the answer into `update`: see `LoopbackApi.recheck`. */
 	readonly recheck: () => Promise<void>;
+	/** Joins a thread's room, named as `ask` names it: see `LoopbackApi.room`. */
+	readonly room: LoopbackApi["room"];
 }
 
 /** Runs a call, rejecting with the `ApiError` itself so callers can match on it. */
@@ -161,5 +163,6 @@ export const createLoopbackClient = (config: LoopbackConfig): LoopbackPromiseCli
 		setAudience: (ref, audience) => settle(api.setAudience(ref, audience)),
 		update,
 		recheck: () => settle(api.recheck),
+		room: api.room,
 	};
 };

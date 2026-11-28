@@ -272,6 +272,31 @@ made later, as for another workspace, still offers what the page hasn't got.
 and folds the answer into `update`. Call it when the page comes back into view or online: a page
 asleep may have missed what its sockets said.
 
+### A thread's room
+
+`loopback.room(ask, { revs })` joins the live room of a thread the person may see, named as `ask`
+names it: who else is reading it, and their pointers, selections and edits, as the room relays them.
+Only the person joins one, with their own credential. It connects at once, and once the room admits
+it, it sends `hello` with what `revs()` says then: each document the page holds, at the revision it
+holds it at, so the room catches each one up. It knows nothing of the documents: the page's own copy
+of each rebases on the edits it hears.
+
+```ts
+const at = { block: 0, version: 1, rev: 0 };
+const room = loopback.room(ask, { revs: () => [{ at }] });
+const stop = room.on("pointer", (pointer) => console.log(`${pointer.by} moved`));
+room.send({ v: 1, t: "pointer", at, x: 120, y: 80 });
+```
+
+`room.client()` is the id the room gave the connection's socket, a new one after each reconnect, so
+every id it has held is the page's own. `room.peers()` is who is in the room, as the latest
+`admitted` or `peers` frame said. `room.state()` is `connecting`, `open` while the room has it, or
+`ended`: `closed` by `room.close()`, `finished` once the thread has closed, or `refused` with the
+`ApiError` a pass was refused with that no wait would change, as once the thread is no longer
+shared with the person. `room.onState(fn)` hears each move. It reconnects as the inbox's sockets do,
+with a fresh pass each time, and says `hello` again. A frame sent while it is away is dropped, never
+kept: an edit the room never heard is the page's to send again.
+
 ## Effect
 
 ```ts

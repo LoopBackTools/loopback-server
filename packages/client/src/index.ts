@@ -4,6 +4,27 @@ export type * from "@loopbacktools/contract/schema";
 // What a frontend sends with a reply.
 export type { Reply as ReplyBody } from "@loopbacktools/contract";
 
+// What a thread's room sends and hears, as the client decodes and sends it (`LoopbackApi.room`).
+export type {
+	Admitted,
+	Change,
+	ClientFrame,
+	Edited,
+	EditIn,
+	Hello,
+	Peer,
+	Peers,
+	PointerIn,
+	PointerOut,
+	Refused,
+	SelectIn,
+	SelectOut,
+	ServerFrame,
+	SourceAt,
+	SourceOut,
+	Target,
+} from "@loopbacktools/contract/room";
+
 export type {
 	AgentSignIn,
 	AskRef,
@@ -94,6 +115,9 @@ export {
 	type LoopbackApi,
 	type LoopbackConfig,
 	make,
+	type RoomConnection,
+	type RoomOptions,
+	type RoomState,
 	type Update,
 } from "./client.ts";
 

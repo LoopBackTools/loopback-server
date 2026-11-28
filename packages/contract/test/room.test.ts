@@ -1,7 +1,7 @@
 import type { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { decodeClientFrame, MAX_FRAME_BYTES } from "../src/room.ts";
+import { decodeClientFrame, decodeServerFrame, MAX_FRAME_BYTES } from "../src/room.ts";
 
 const at = { block: 1, version: 2, rev: 3 };
 
@@ -17,7 +17,11 @@ const frame = (body: Body) => JSON.stringify({ v: 1, ...body });
 const editSaying = (says: string) => frame({ t: "edit", at, changes: [], says });
 
 const selectOf = (count: number) =>
-	frame({ t: "select", at, targets: Array.from({ length: count }, () => ({ kind: "box", id: "a" })) });
+	frame({
+		t: "select",
+		at,
+		targets: Array.from({ length: count }, () => ({ kind: "box", id: "a" })),
+	});
 
 describe("decodeClientFrame", () => {
 	it("decodes a hello with its documents", () => {
@@ -108,7 +112,9 @@ describe("decodeClientFrame", () => {
 	});
 
 	it("is invalid when saying is over 140", () => {
-		expect(decodeClientFrame(frame({ t: "pointer", at, saying: "a".repeat(141) }))).toEqual(invalid);
+		expect(decodeClientFrame(frame({ t: "pointer", at, saying: "a".repeat(141) }))).toEqual(
+			invalid,
+		);
 		expect(decodeClientFrame(frame({ t: "pointer", at, saying: "a".repeat(140) }))).toMatchObject({
 			t: "pointer",
 		});
@@ -134,5 +140,67 @@ describe("decodeClientFrame", () => {
 		const changes = [{ from: 1.5, to: 2, insert: "" }];
 
 		expect(decodeClientFrame(frame({ t: "edit", at, changes, says: "x" }))).toEqual(invalid);
+	});
+});
+
+const peer = { id: "sam", name: "Sam", kind: "person", tone: 2, canEdit: true, clients: ["c1"] };
+
+describe("decodeServerFrame", () => {
+	it("decodes an admission and who is in the room", () => {
+		const admitted = { t: "admitted", client: "c1", you: "sam", peers: [peer] };
+
+		expect(decodeServerFrame(frame(admitted))).toEqual({ v: 1, ...admitted });
+		expect(decodeServerFrame(frame({ t: "peers", peers: [peer] }))).toEqual({
+			v: 1,
+			t: "peers",
+			peers: [peer],
+		});
+	});
+
+	it("decodes a pointer, one that has gone and a selection, each with who sent it", () => {
+		const pointer = {
+			t: "pointer",
+			at,
+			x: 1,
+			over: { target: { kind: "box", id: "a" }, x: 0.5, y: 0.5 },
+			saying: "here",
+			by: "sam",
+			client: "c1",
+		};
+
+		const gone = { t: "pointer", at, gone: true, by: "sam", client: "c1" };
+		const select = { t: "select", at, targets: [{ kind: "row", nth: 1 }], by: "sam", client: "c1" };
+
+		expect(decodeServerFrame(frame(pointer))).toEqual({ v: 1, ...pointer });
+		expect(decodeServerFrame(frame(gone))).toEqual({ v: 1, ...gone });
+		expect(decodeServerFrame(frame(select))).toEqual({ v: 1, ...select });
+	});
+
+	it("decodes an edit, a source and a refusal", () => {
+		const changes = [{ from: 0, to: 1, insert: "b" }];
+		const edited = { t: "edited", at, changes, says: "Sam renamed a box", by: "sam", client: "c1" };
+		const source = { t: "source", at, source: "flowchart LR" };
+		const refused = { t: "refused", at, reason: "behind", rev: 4 };
+
+		expect(decodeServerFrame(frame(edited))).toEqual({ v: 1, ...edited });
+		expect(decodeServerFrame(frame(source))).toEqual({ v: 1, ...source });
+		expect(decodeServerFrame(frame(refused))).toEqual({ v: 1, ...refused });
+		expect(decodeServerFrame(frame({ t: "refused", reason: "invalid" }))).toEqual({
+			v: 1,
+			t: "refused",
+			reason: "invalid",
+		});
+	});
+
+	it("is none when it is not JSON, of another version, of a type it doesn't know, or not the frame its type says", () => {
+		expect(decodeServerFrame("{nope")).toBeUndefined();
+		expect(decodeServerFrame(JSON.stringify({ v: 2, t: "peers", peers: [] }))).toBeUndefined();
+		expect(decodeServerFrame(frame({ t: "dance" }))).toBeUndefined();
+		expect(decodeServerFrame(frame({ t: "admitted", client: "c1", peers: [] }))).toBeUndefined();
+		expect(
+			decodeServerFrame(frame({ t: "peers", peers: [{ ...peer, kind: "robot" }] })),
+		).toBeUndefined();
+		expect(decodeServerFrame(frame({ t: "pointer", at, x: 1, by: "sam" }))).toBeUndefined();
+		expect(decodeServerFrame(frame({ t: "refused", reason: "bored" }))).toBeUndefined();
 	});
 });
