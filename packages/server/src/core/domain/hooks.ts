@@ -1,4 +1,11 @@
-import { ALLOW, allowsCall, DENY, toolCallParts } from "@loopbacktools/contract";
+import {
+	ALLOW,
+	allowsCall,
+	DENY,
+	toolCallParts,
+	bytesOf,
+	MAX_ASK_BYTES,
+} from "@loopbacktools/contract";
 import type {
 	MarkdownBlock,
 	PermissionDeniedInput,
@@ -11,8 +18,6 @@ import type {
 	ToolCallParts,
 	UpdatePrompt,
 } from "@loopbacktools/contract";
-import { MAX_ASK_BYTES } from "./ask.ts";
-import { bytesOf } from "./batches.ts";
 
 /**
  * What the Loopback plugin's hooks open: plan mode's plan as a review, a permission prompt as a

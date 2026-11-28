@@ -1,0 +1,243 @@
+import { describe, expect, it } from "vitest";
+import {
+	diagramEdits,
+	diagramPositions,
+	diagramText,
+	lineDiff,
+	withoutPositions,
+} from "../src/diagrams.ts";
+
+/** Board 1's source, as the agent sends it (spec 5.3). */
+const BOARD = `flowchart LR
+  stripe["Stripe<br>Outside"]
+  webhooks["webhooks<br>Worker"]
+  ledger[("LEDGER<br>D1 database")]
+  retries["RETRIES<br>Queue · 2s → 64s"]
+  retrier["retrier<br>Worker"]
+  dead_letters["DEAD_LETTERS<br>R2 bucket"]
+  stripe -->|POST| webhooks
+  webhooks -->|apply| ledger
+  webhooks -->|on failure| retries
+  retries --> retrier
+  retrier -.->|retry apply| ledger
+  retrier -->|after 6 attempts| dead_letters
+`;
+
+/** Board 1 as the person left it: spec 5.4's 692-byte source. */
+const EDITED =
+	[
+		"---",
+		"positions:",
+		"  stripe: [0, 170]",
+		"  webhooks: [250, 170]",
+		"  ledger: [500, 0]",
+		"  retries: [500, 170]",
+		"  retrier: [750, 170]",
+		"  dead_letters: [750, 350]",
+		"  alert_on_call: [500, 350]",
+		"---",
+		"flowchart LR",
+		'  stripe["Stripe<br>Outside"]',
+		'  webhooks["webhooks<br>Worker"]',
+		'  ledger[("LEDGER<br>D1 database")]',
+		'  retries["RETRIES<br>Queue · 2s → 64s"]',
+		'  retrier["retrier<br>Worker"]',
+		'  dead_letters["DEAD_LETTERS<br>R2 bucket"]',
+		'  alert_on_call["Alert on-call<br>Slack #billing-ops"]',
+		"  stripe -->|POST| webhooks",
+		"  webhooks -->|apply| ledger",
+		"  webhooks -->|on failure| retries",
+		"  retries --> retrier",
+		"  retrier -.->|retry apply| ledger",
+		"  retrier -->|after 6 attempts| dead_letters",
+		"  dead_letters --> alert_on_call",
+	].join("\n") + "\n";
+
+/** Spec 5.4's golden diff fence. */
+const GOLDEN = [
+	"```diff",
+	"@@ line 18 @@",
+	'+  alert_on_call["Alert on-call<br>Slack #billing-ops"]',
+	"@@ line 25 @@",
+	"+  dead_letters --> alert_on_call",
+	"```",
+].join("\n");
+
+const positioned = (positions: string, rest: string) =>
+	`---\npositions:\n${positions}\n---\n${rest}`;
+
+const flow = (...lines: ReadonlyArray<string>) =>
+	`flowchart LR\n${lines.map((line) => `  ${line}\n`).join("")}`;
+
+describe("diagramPositions", () => {
+	it("reads the written form, a quoted id, and positions beside the agent's own keys", () => {
+		expect(diagramPositions(positioned("  stripe: [0, 170]", "flowchart LR\n"))).toEqual(
+			new Map([["stripe", { x: 0, y: 170 }]]),
+		);
+		expect(
+			diagramPositions(positioned('  "billing.retrier": [750, 170]', "flowchart LR\n")),
+		).toEqual(new Map([["billing.retrier", { x: 750, y: 170 }]]));
+		expect(
+			diagramPositions(
+				"---\ntitle: Retries\npositions:\n  a: [1, 2]\n  b: [3, 4]\ndisplayMode: compact\n---\nflowchart LR\n",
+			),
+		).toEqual(
+			new Map([
+				["a", { x: 1, y: 2 }],
+				["b", { x: 3, y: 4 }],
+			]),
+		);
+	});
+
+	it("is empty with no front matter, and takes nothing but the written form", () => {
+		expect(diagramPositions(BOARD).size).toBe(0);
+		expect(diagramPositions("---\ntitle: x\n---\nflowchart LR\n").size).toBe(0);
+		expect(
+			diagramPositions(
+				positioned(
+					"  a: [1, 2, 3]\n  b: [1.5, 2]\n  c: [x, 2]\n  d: 4\n  e:\n    f: [1, 2]\n  ok: [5, 6]",
+					"flowchart LR\n",
+				),
+			),
+		).toEqual(new Map([["ok", { x: 5, y: 6 }]]));
+		expect(diagramPositions("flowchart LR\npositions:\n  a: [1, 2]\n").size).toBe(0);
+	});
+});
+
+describe("withoutPositions", () => {
+	it("drops the positions lines, and a front matter they leave empty", () => {
+		expect(withoutPositions(EDITED)).toBe(EDITED.split("\n").slice(10).join("\n"));
+		expect(withoutPositions(positioned("  a: [1, 2]", "flowchart LR\n"))).toBe("flowchart LR\n");
+		expect(withoutPositions(BOARD)).toBe(BOARD);
+	});
+
+	it("keeps the agent's own keys", () => {
+		expect(
+			withoutPositions("---\ntitle: Retries\npositions:\n  a: [1, 2]\n---\nflowchart LR\n"),
+		).toBe("---\ntitle: Retries\n---\nflowchart LR\n");
+	});
+});
+
+describe("lineDiff", () => {
+	it("gives hunks with their 1-based start lines on each side", () => {
+		expect(lineDiff("a\nb\nc\nd\ne\n", "a\nB\nc\nd\nx\ny\ne\n")).toEqual([
+			{ before: 2, after: 2, removed: ["b"], added: ["B"] },
+			{ before: 5, after: 5, removed: [], added: ["x", "y"] },
+		]);
+		expect(lineDiff("a\nb\n", "a\nb\n")).toEqual([]);
+		expect(lineDiff("a\nb\nc\n", "a\nc\n")).toEqual([
+			{ before: 2, after: 2, removed: ["b"], added: [] },
+		]);
+	});
+});
+
+describe("lineDiff, applied", () => {
+	it("turns any source into the other", () => {
+		let seed = 7;
+
+		const next = (limit: number) => {
+			seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+
+			return seed % limit;
+		};
+
+		for (let round = 0; round < 200; round += 1) {
+			const make = () =>
+				Array.from({ length: next(9) }, () => String.fromCharCode(97 + next(4))).join("\n");
+
+			const before = make();
+			const after = make();
+			const was = before === "" ? [] : before.split("\n");
+			const now = after === "" ? [] : after.split("\n");
+			const out: Array<string> = [];
+			let at = 0;
+
+			for (const hunk of lineDiff(before, after)) {
+				out.push(...was.slice(at, hunk.before - 1), ...hunk.added);
+				at = hunk.before - 1 + hunk.removed.length;
+			}
+
+			out.push(...was.slice(at));
+			expect(out, `${before} -> ${after}`).toEqual(now);
+		}
+	});
+});
+
+describe("diagramEdits", () => {
+	it("counts an added box 1 and a rename 1", () => {
+		expect(diagramEdits(flow("a", "b"), flow("a", "b", "c")).count).toBe(1);
+		expect(diagramEdits(flow("a", "b"), flow("a", 'b["B"]')).count).toBe(1);
+	});
+
+	it("counts a box deleted with its two arrows 3", () => {
+		const result = diagramEdits(flow("a", "b", "c", "a --> b", "b --> c"), flow("a", "c"));
+
+		expect(result.count).toBe(3);
+		expect(result.hunks.map((hunk) => hunk.removed.length + hunk.added.length)).toEqual([1, 2]);
+	});
+
+	it("keeps two hunks apart, each at its line in the edited source", () => {
+		const result = diagramEdits(
+			flow("a", "b", "c", "d", "e", "f"),
+			flow("a", "B", "c", "d", "e", "F"),
+		);
+
+		expect(result.hunks.map((hunk) => hunk.line)).toEqual([3, 7]);
+		expect(result.count).toBe(2);
+	});
+
+	it("names the line that now follows a removal", () => {
+		expect(diagramEdits(flow("a", "b", "c"), flow("a", "c")).hunks).toEqual([
+			{ line: 3, removed: ["  b"], added: [] },
+		]);
+	});
+
+	it("names the boxes that moved where the version gave a position, not where it gave none", () => {
+		const rest = "flowchart LR\n  a\n  b\n";
+		const before = positioned("  a: [0, 0]\n  b: [10, 10]", rest);
+		const moved = positioned("  a: [0, 0]\n  b: [20, 10]\n  c: [5, 5]", rest);
+		const result = diagramEdits(before, moved);
+
+		expect(result.moved).toEqual(["b"]);
+		expect(result.hunks).toEqual([]);
+		expect(result.count).toBe(0);
+		expect(diagramEdits(rest, moved).moved).toEqual([]);
+	});
+
+	it("tells board 1 to board 1 edited as two hunks, at lines 18 and 25", () => {
+		const result = diagramEdits(BOARD, EDITED);
+
+		expect(result.hunks.map((hunk) => hunk.line)).toEqual([18, 25]);
+		expect(result.count).toBe(2);
+		expect(result.moved).toEqual([]);
+	});
+});
+
+const many = (count: number) =>
+	`flowchart LR\n${Array.from({ length: count }, (_, i) => `  n${i}\n`).join("")}`;
+
+describe("diagramText", () => {
+	it("is spec 5.4's diff fence for board 1 edited, byte for byte", () => {
+		expect(diagramText(diagramEdits(BOARD, EDITED))).toBe(GOLDEN);
+	});
+
+	it("follows the fence with the boxes that moved", () => {
+		const before = positioned("  a: [0, 0]\n  b: [1, 1]", "flowchart LR\n  a\n  b\n");
+		const after = positioned("  a: [9, 0]\n  b: [2, 1]", "flowchart LR\n  a\n  b\n  c\n");
+		const still = positioned("  a: [9, 0]\n  b: [1, 1]", "flowchart LR\n  a\n  b\n");
+
+		expect(diagramText(diagramEdits(before, after))).toBe(
+			"```diff\n@@ line 9 @@\n+  c\n```\nMoved: a, b.",
+		);
+		expect(diagramText(diagramEdits(before, still))).toBe("Moved: a.");
+	});
+
+	it("gives way past 40 changed lines to a count, and keeps the fence at 40", () => {
+		expect(diagramText(diagramEdits("flowchart LR\n", many(41)))).toBe(
+			"41 lines changed; the whole source is below.",
+		);
+		expect(diagramText(diagramEdits("flowchart LR\n", many(40))).startsWith("```diff\n")).toBe(
+			true,
+		);
+	});
+});

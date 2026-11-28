@@ -1,4 +1,4 @@
-import { terminalProblem } from "@loopbacktools/contract";
+import { terminalProblem, bytesOf, MAX_ASK_BYTES } from "@loopbacktools/contract";
 import type {
 	ActionInput,
 	Ask,
@@ -16,8 +16,7 @@ import type {
 } from "@loopbacktools/contract";
 import { Clock, Data, Effect, Exit, Option, Scope } from "effect";
 import { EVENTS } from "../log/events.ts";
-import { MAX_ASK_BYTES, sha256, taskCall } from "./domain/ask.ts";
-import { bytesOf } from "./domain/batches.ts";
+import { sha256, taskCall } from "./domain/ask.ts";
 import { ERASING_MESSAGE } from "./domain/errors.ts";
 import type {
 	AskClosed,

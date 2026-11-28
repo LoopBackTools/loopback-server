@@ -1,4 +1,4 @@
-import { foldNotes, UNSHARED } from "@loopbacktools/contract";
+import { foldNotes, UNSHARED, bytesOf, MAX_ASK_BYTES } from "@loopbacktools/contract";
 import type {
 	Actor,
 	PermissionDeniedInput,
@@ -9,10 +9,9 @@ import type {
 	TerminalAnsweredInput,
 } from "@loopbacktools/contract";
 import { Effect, Option } from "effect";
-import { checkSize, equivalent, fingerprint, MAX_ASK_BYTES, untaken } from "../domain/ask.ts";
+import { checkSize, equivalent, fingerprint, untaken } from "../domain/ask.ts";
 import type { AskRecord } from "../domain/ask.ts";
 import type { OpenMode } from "../../rpc.ts";
-import { bytesOf } from "../domain/batches.ts";
 import { NotOpened } from "../domain/errors.ts";
 import {
 	APPROVED_IN_TERMINAL,

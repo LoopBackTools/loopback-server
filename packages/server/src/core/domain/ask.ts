@@ -5,6 +5,8 @@ import {
 	permissionsOf,
 	questionKey,
 	verdictProblem,
+	bytesOf,
+	MAX_ASK_BYTES,
 } from "@loopbacktools/contract";
 import type {
 	ActionInput,
@@ -35,7 +37,6 @@ import type {
 	UpdatePrompt,
 } from "@loopbacktools/contract";
 import { Effect, Predicate } from "effect";
-import { bytesOf } from "./batches.ts";
 import {
 	AskChanged,
 	AskClosed,
@@ -167,13 +168,6 @@ export const AGENT_GONE_MS = 60 * 60 * 1000;
 
 /** Why the space closed an ask on its agent's move whose agent had gone, as the person sees it. */
 export const AGENT_GONE = "The agent didn't respond";
-
-/**
- * The most an agent's opening or answer may hold, as JSON, and a person's reply. Each is one SQLite
- * row, which holds at most 2 MB, the snapshot an inbox starts from carries every open ask in one
- * WebSocket frame, and each is handed on whole as a change to the ask (`AskChange`).
- */
-export const MAX_ASK_BYTES = 256 * 1024;
 
 /**
  * Refuses what an agent sends when it is too large to keep and show, with advice that fits what it

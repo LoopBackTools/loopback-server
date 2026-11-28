@@ -1,5 +1,5 @@
+import { MAX_ASK_BYTES } from "@loopbacktools/contract";
 import { describe, expect, it } from "@effect/vitest";
-import { MAX_ASK_BYTES } from "../../src/core/domain/ask.ts";
 import { MAX_EDIT_INSERT_BYTES } from "@loopbacktools/contract/room";
 import {
 	applyChanges,

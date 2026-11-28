@@ -1,3 +1,4 @@
+import { MAX_ASK_BYTES } from "@loopbacktools/contract";
 import { SqliteClient } from "@effect/sql-sqlite-do";
 import type {
 	Actor,
@@ -15,7 +16,6 @@ import {
 } from "cloudflare:test";
 import { Context, Effect, Layer, Option, Predicate } from "effect";
 import { describe, expect, it } from "vitest";
-import { MAX_ASK_BYTES } from "../../src/core/domain/ask.ts";
 import { permissionAnswer, planAnswer } from "../../src/core/hooks.ts";
 import { Reader, StoreOwner } from "../../src/core/domain/reader.ts";
 import { projectOf, TURN_ENDED } from "../../src/core/domain/hooks.ts";

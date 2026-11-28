@@ -33,3 +33,7 @@ export * from "./paths.ts";
 export * from "./connect.ts";
 
 export * from "./listing.ts";
+
+export * from "./diagrams.ts";
+
+export * from "./sizes.ts";

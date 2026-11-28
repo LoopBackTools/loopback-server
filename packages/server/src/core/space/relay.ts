@@ -1,11 +1,11 @@
-import { peopleOf } from "@loopbacktools/contract";
+import { peopleOf, bytesOf } from "@loopbacktools/contract";
 import type { Ask } from "@loopbacktools/contract";
 import { Cause, Clock, Effect, Exit, Option, Result } from "effect";
 import { EVENTS } from "../../log/events.ts";
 import type { Fields } from "../../log/index.ts";
 import { epochOf, standingOf } from "../domain/ask.ts";
 import type { AskRecord } from "../domain/ask.ts";
-import { bytesOf, firstBatch, retryAfter } from "../domain/batches.ts";
+import { firstBatch, retryAfter } from "../domain/batches.ts";
 import { StoreOwner } from "../domain/reader.ts";
 import type { Reader } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";

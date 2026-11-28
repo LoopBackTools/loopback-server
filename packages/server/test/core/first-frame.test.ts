@@ -1,9 +1,8 @@
-import { askPosition, cursorOf, UNSHARED } from "@loopbacktools/contract";
+import { askPosition, cursorOf, UNSHARED, MAX_ASK_BYTES } from "@loopbacktools/contract";
 import type { Ask, ServerEvent, Snapshot } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { MAX_ASK_BYTES } from "../../src/core/domain/ask.ts";
 import { FIRST_FRAME_BYTES } from "../../src/core/domain/pages.ts";
 import { eventsUpgrade } from "../../src/rpc.ts";
 import type { Caller } from "../../src/rpc.ts";

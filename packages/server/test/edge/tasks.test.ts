@@ -25,7 +25,7 @@ import {
 	withoutMeta,
 } from "./helpers.ts";
 import type { Answer } from "./helpers.ts";
-import { MAX_ASK_BYTES } from "../../src/core/domain/ask.ts";
+import { MAX_ASK_BYTES } from "@loopbacktools/contract";
 import { ok } from "../core/answered.ts";
 import type { Json, JsonObject } from "../json.ts";
 

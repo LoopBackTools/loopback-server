@@ -1,6 +1,5 @@
-import { askPosition, cursorOf, isNewer, reaches } from "@loopbacktools/contract";
+import { askPosition, cursorOf, isNewer, reaches, bytesOf } from "@loopbacktools/contract";
 import type { Ask, List, Position, Snapshot } from "@loopbacktools/contract";
-import { bytesOf } from "./batches.ts";
 
 /**
  * The most bytes of JSON an inbox socket's first frame holds, under the limit measured on the

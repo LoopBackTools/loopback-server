@@ -25,6 +25,11 @@ export type {
 	Target,
 } from "@loopbacktools/contract/room";
 
+export { MAX_EDIT_INSERT_BYTES, MAX_FRAME_BYTES, PALETTE_SIZE } from "@loopbacktools/contract/room";
+
+// What a diagram's text gives a front end, as the core measures and tells it.
+export type { DiagramEdits, DiagramHunk, DiagramPosition, LineHunk } from "@loopbacktools/contract";
+
 export type {
 	AgentSignIn,
 	AskRef,
@@ -58,12 +63,16 @@ export {
 	anchorProblem,
 	answersProblem,
 	askKey,
+	bytesOf,
 	CODES,
 	connectCommands,
 	connectPath,
 	contentAt,
 	cursorOf,
 	DENY,
+	diagramEdits,
+	diagramPositions,
+	diagramText,
 	diffFiles,
 	EDGE_ROUTES,
 	EVENTS_PROTOCOL,
@@ -75,7 +84,9 @@ export {
 	isHeadField,
 	isNewer,
 	LIMITS,
+	lineDiff,
 	listNotes,
+	MAX_ASK_BYTES,
 	mayManageGroups,
 	notedBy,
 	PAGE_SIZE,
@@ -107,6 +118,7 @@ export {
 	turnProblem,
 	UNSHARED,
 	verdictProblem,
+	withoutPositions,
 } from "@loopbacktools/contract";
 
 export {

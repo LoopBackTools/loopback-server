@@ -6,13 +6,49 @@ import { Predicate } from "effect";
 import {
 	anchorProblem,
 	ApiError,
+	bytesOf,
 	connectCommands,
 	createLoopbackClient,
+	diagramEdits,
+	diagramPositions,
+	diagramText,
 	diffFiles,
 	foldWord,
+	lineDiff,
+	MAX_ASK_BYTES,
+	MAX_EDIT_INSERT_BYTES,
+	MAX_FRAME_BYTES,
+	PALETTE_SIZE,
 	splitWords,
+	withoutPositions,
 } from "../src/index.ts";
-import type { DiffFile, InboxState, LoopbackApi, make, Update } from "../src/index.ts";
+import type {
+	Admitted,
+	Change,
+	ClientFrame,
+	DiagramEdits,
+	DiagramHunk,
+	DiagramPosition,
+	DiffFile,
+	Edited,
+	EditIn,
+	Hello,
+	InboxState,
+	LoopbackApi,
+	make,
+	Peer,
+	Peers,
+	PointerIn,
+	PointerOut,
+	Refused,
+	SelectIn,
+	SelectOut,
+	ServerFrame,
+	SourceAt,
+	SourceOut,
+	Target,
+	Update,
+} from "../src/index.ts";
 import { FakeSocket, fakeSockets, feedSocket, recording, ticketing, until } from "./fakes.ts";
 import { settled } from "./settled.ts";
 
@@ -847,5 +883,53 @@ describe("paging", () => {
 		expect(calls.map((call) => call.url)).toEqual([
 			"https://lb.test/api/v1/asks?open=true&before=5_a",
 		]);
+	});
+});
+
+describe("what a diagram's canvas imports through the client", () => {
+	it("re-exports the diagram functions, the sizes and the room's constants by name", () => {
+		const exported = [
+			diagramPositions,
+			withoutPositions,
+			lineDiff,
+			diagramEdits,
+			diagramText,
+			bytesOf,
+		];
+
+		expect(exported.every((one) => Predicate.isFunction(one))).toBe(true);
+		expect(MAX_ASK_BYTES).toBe(256 * 1024);
+		expect([MAX_FRAME_BYTES, MAX_EDIT_INSERT_BYTES, PALETTE_SIZE]).toEqual([65_536, 32_768, 8]);
+		expect(bytesOf("é")).toBe(4);
+	});
+
+	it("re-exports the diagram's and the room's types by name", () => {
+		// Each type is named once, so typecheck fails where the client leaves one out.
+		type Named = [
+			DiagramPosition,
+			DiagramHunk,
+			DiagramEdits,
+			Change,
+			SourceAt,
+			Target,
+			Peer,
+			Hello,
+			PointerIn,
+			SelectIn,
+			EditIn,
+			ClientFrame,
+			Admitted,
+			Peers,
+			PointerOut,
+			SelectOut,
+			Edited,
+			SourceOut,
+			Refused,
+			ServerFrame,
+		];
+
+		const named: Named | undefined = undefined;
+
+		expect(named).toBeUndefined();
 	});
 });
