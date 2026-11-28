@@ -60,22 +60,22 @@ export const takeToken = (
 export const FLOOD_FACTOR = 4;
 
 /**
- * A socket's fixed window of the pointer, selection and hello frames it sent: when it opened, and
+ * A socket's fixed window of the pointer, selection and hello frames it sent: when it began, and
  * how many it has counted. Kept in memory alone, as a bucket is.
  */
 export interface Window {
-	readonly opened: number;
+	readonly began: number;
 	readonly count: number;
 }
 
 /**
  * Counts a frame as of `now`: the first opens a window, and the first a second or more after the
- * window opened opens the next.
+ * window began opens the next.
  */
 export const counted = (window: Window | undefined, now: number): Window =>
-	window === undefined || now - window.opened >= 1000
-		? { opened: now, count: 1 }
-		: { opened: window.opened, count: window.count + 1 };
+	window === undefined || now - window.began >= 1000
+		? { began: now, count: 1 }
+		: { began: window.began, count: window.count + 1 };
 
 /** Whether a window has counted more frames than `FLOOD_FACTOR` times the socket's rate. */
 export const flooded = (window: Window, hz: number): boolean => window.count > FLOOD_FACTOR * hz;

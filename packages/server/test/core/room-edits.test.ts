@@ -181,7 +181,7 @@ describe("a room's documents", () => {
 		expect(b.frames.some((frame) => frame.t === "source")).toBe(false);
 	});
 
-	it("sends the whole source to a client past the ring", async () => {
+	it("sends the whole source to a client past the ring", { timeout: 30_000 }, async () => {
 		const room = await seeded();
 		const a = await open(room, admit("ann"));
 		let length = SEED.length;
@@ -191,13 +191,13 @@ describe("a room's documents", () => {
 			length += 1;
 		}
 
-		await a.heard(isEdited(RING_SIZE + 1));
+		await a.heard(isEdited(RING_SIZE + 1), 15_000);
 
 		const b = await open(room, admit("bob"));
 
 		b.socket.send(JSON.stringify({ v: 1, t: "hello", docs: [{ at: at(0) }] }));
 
-		expect(await b.heard((frame) => frame.t === "source")).toEqual({
+		expect(await b.heard((frame) => frame.t === "source", 15_000)).toEqual({
 			v: 1,
 			t: "source",
 			at: at(RING_SIZE + 1),

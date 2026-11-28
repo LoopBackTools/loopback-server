@@ -160,14 +160,14 @@ describe("a socket's window of pointer and selection frames", () => {
 		const next = counted(second, 2000);
 
 		expect([first, second, next]).toEqual([
-			{ opened: 1000, count: 1 },
-			{ opened: 1000, count: 2 },
-			{ opened: 2000, count: 1 },
+			{ began: 1000, count: 1 },
+			{ began: 1000, count: 2 },
+			{ began: 2000, count: 1 },
 		]);
 	});
 
 	it("is a flood past four times the rate", () => {
-		expect(flooded({ opened: 0, count: 40 }, 10)).toBe(false);
-		expect(flooded({ opened: 0, count: 41 }, 10)).toBe(true);
+		expect(flooded({ began: 0, count: 40 }, 10)).toBe(false);
+		expect(flooded({ began: 0, count: 41 }, 10)).toBe(true);
 	});
 });

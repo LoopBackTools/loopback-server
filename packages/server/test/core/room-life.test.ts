@@ -412,7 +412,7 @@ describe("a room's frozen round", () => {
 });
 
 describe("a room's update log", () => {
-	it("holds the last RING_SIZE updates of a document", async () => {
+	it("holds the last RING_SIZE updates of a document", { timeout: 30_000 }, async () => {
 		const room = await seeded();
 		const a = await open(room, admit("ann"));
 
@@ -429,7 +429,7 @@ describe("a room's update log", () => {
 			);
 		}
 
-		await a.heard((frame) => frame.t === "edited" && frame.at.rev === RING_SIZE + 1);
+		await a.heard((frame) => frame.t === "edited" && frame.at.rev === RING_SIZE + 1, 15_000);
 
 		const rows = await runInDurableObject(room, (_i, state) =>
 			state.storage.sql

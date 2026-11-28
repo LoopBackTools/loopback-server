@@ -52,7 +52,7 @@ export const listen = (socket: WebSocket) => {
 	});
 	socket.accept();
 
-	const heard = (matches: (frame: ServerFrame) => boolean) =>
+	const heard = (matches: (frame: ServerFrame) => boolean, waitMs = 2000) =>
 		new Promise<ServerFrame>((resolve, reject) => {
 			const check = () => {
 				const found = frames.find(matches);
@@ -67,7 +67,7 @@ export const listen = (socket: WebSocket) => {
 			const timer = setTimeout(() => {
 				waiting.delete(check);
 				reject(new Error(`No such frame came: ${JSON.stringify(frames)}`));
-			}, 2000);
+			}, waitMs);
 
 			waiting.add(check);
 			check();

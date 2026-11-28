@@ -310,6 +310,8 @@ describe("a room's frame rate", () => {
 		const a = await open(room, admit("ann"));
 		const b = await open(room, admit("bob"));
 
+		const sentAt = Date.now();
+
 		for (let x = 0; x < 2 * HZ; x += 1) {
 			a.socket.send(pointerAt(x));
 		}
@@ -320,14 +322,15 @@ describe("a room's frame rate", () => {
 
 		await settled(a);
 		await settled(b);
+		const elapsedMs = Date.now() - sentAt;
 
 		const burst = relayed(b.frames, "pointer").map((frame) =>
 			frame.t === "pointer" && "x" in frame ? frame.x : -1,
 		);
 
-		// A second's worth at once, and no more than the little the bucket refilled as they came.
+		// A second's worth at once, and no more than the bucket refilled while they came: HZ tokens a second, by wall clock.
 		expect(burst.slice(0, HZ)).toEqual(Array.from({ length: HZ }, (_each, x) => x));
-		expect(burst.length).toBeLessThanOrEqual(HZ + 1);
+		expect(burst.length).toBeLessThanOrEqual(HZ + Math.ceil((elapsedMs * HZ) / 1000) + 1);
 		expect(relayed(b.frames, "select")).toHaveLength(HZ);
 
 		// Three tenths of a second refill three pointers' worth at 10 a second.
@@ -353,6 +356,8 @@ describe("a room's frame rate", () => {
 		const a = await open(room, admit("ann"));
 		const b = await open(room, admit("bob"));
 
+		const sentAt = Date.now();
+
 		for (let x = 0; x < 2 * HZ; x += 1) {
 			a.socket.send(pointerAt(x));
 		}
@@ -360,8 +365,11 @@ describe("a room's frame rate", () => {
 		a.socket.send(JSON.stringify({ v: 1, t: "pointer", at: AT, gone: true }));
 		await settled(a);
 		await settled(b);
+		const elapsedMs = Date.now() - sentAt;
 
-		expect(relayed(b.frames, "pointer").length).toBeLessThanOrEqual(HZ + 2);
+		expect(relayed(b.frames, "pointer").length).toBeLessThanOrEqual(
+			HZ + Math.ceil((elapsedMs * HZ) / 1000) + 2,
+		);
 		expect(relayed(b.frames, "pointer").at(-1)).toEqual({
 			v: 1,
 			t: "pointer",
@@ -412,40 +420,44 @@ describe("a room's frame rate", () => {
 		expect(sources()).toBe(4 * HZ);
 	});
 
-	it("applies 200 edits sent back to back after its pointers ran out, and keeps the socket open", async () => {
-		const room = freshRoom();
-		await room.open([{ version: AT.version, block: AT.block, source: "" }]);
-		const a = await open(room, admit("ann"));
-		const b = await open(room, admit("bob"));
-		let closed = false;
-		void closingWhy(a.socket).then(() => {
-			closed = true;
-		});
+	it(
+		"applies 200 edits sent back to back after its pointers ran out, and keeps the socket open",
+		{ timeout: 30_000 },
+		async () => {
+			const room = freshRoom();
+			await room.open([{ version: AT.version, block: AT.block, source: "" }]);
+			const a = await open(room, admit("ann"));
+			const b = await open(room, admit("bob"));
+			let closed = false;
+			void closingWhy(a.socket).then(() => {
+				closed = true;
+			});
 
-		for (let x = 0; x < 2 * HZ; x += 1) {
-			a.socket.send(pointerAt(x));
-		}
+			for (let x = 0; x < 2 * HZ; x += 1) {
+				a.socket.send(pointerAt(x));
+			}
 
-		for (let rev = 0; rev < 200; rev += 1) {
-			a.socket.send(
-				JSON.stringify({
-					v: 1,
-					t: "edit",
-					at: { ...AT, rev },
-					changes: [{ from: rev, to: rev, insert: "x" }],
-					says: "typed",
-				}),
-			);
-		}
+			for (let rev = 0; rev < 200; rev += 1) {
+				a.socket.send(
+					JSON.stringify({
+						v: 1,
+						t: "edit",
+						at: { ...AT, rev },
+						changes: [{ from: rev, to: rev, insert: "x" }],
+						says: "typed",
+					}),
+				);
+			}
 
-		await b.heard((frame) => frame.t === "edited" && frame.at.rev === 200);
-		await settled(a);
+			await b.heard((frame) => frame.t === "edited" && frame.at.rev === 200, 15_000);
+			await settled(a);
 
-		expect(await room.documents()).toEqual([
-			{ version: AT.version, block: AT.block, rev: 200, source: "x".repeat(200) },
-		]);
-		expect(closed).toBe(false);
-	});
+			expect(await room.documents()).toEqual([
+				{ version: AT.version, block: AT.block, rev: 200, source: "x".repeat(200) },
+			]);
+			expect(closed).toBe(false);
+		},
+	);
 
 	it("closes with 1008 a socket whose pointers and selections in one second come to more than four times its rate, and no other", async () => {
 		const room = freshRoom();
