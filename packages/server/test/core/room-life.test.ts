@@ -42,8 +42,7 @@ const closing = (socket: WebSocket) =>
 		socket.addEventListener("close", (event) => resolve(event.code));
 	});
 
-const noSentinel = (frame: ServerFrame) =>
-	!(frame.t === "refused" && frame.at?.block === SENTINEL);
+const noSentinel = (frame: ServerFrame) => !(frame.t === "refused" && frame.at?.block === SENTINEL);
 
 describe("a room's agents", () => {
 	it("tells everyone an agent is waiting, and again when it is not", async () => {
@@ -63,7 +62,12 @@ describe("a room's agents", () => {
 		});
 
 		await room.agent({ id: "a1", name: "Claude Code" }, false);
-		await a.heard((frame) => frame.t === "peers" && frame.peers.every((peer) => peer.id !== "a1") && a.frames.indexOf(frame) > a.frames.indexOf(told));
+		await a.heard(
+			(frame) =>
+				frame.t === "peers" &&
+				frame.peers.every((peer) => peer.id !== "a1") &&
+				a.frames.indexOf(frame) > a.frames.indexOf(told),
+		);
 	});
 
 	it("gives a person who comes after an agent a tone the agent does not hold", async () => {
@@ -80,9 +84,7 @@ describe("a room's agents", () => {
 		await room.agent({ id: "a1", name: "Claude Code" }, true);
 		const a = await open(room, admit("ann"));
 
-		a.socket.send(
-			JSON.stringify({ v: 1, t: "edit", at: at(0), changes: [], says: "x", by: "a1" }),
-		);
+		a.socket.send(JSON.stringify({ v: 1, t: "edit", at: at(0), changes: [], says: "x", by: "a1" }));
 		await settled(a);
 
 		const [stored] = await runInDurableObject(room, (_i, state) =>
@@ -149,14 +151,24 @@ describe("a room across code and wakes", () => {
 		a.socket.send(edit(0));
 		await a.heard((frame) => frame.t === "edited" && frame.at.rev === 1);
 		a.socket.send(
-			JSON.stringify({ v: 1, t: "edit", at: at(1), changes: [{ from: 0, to: 0, insert: "y" }], says: "again" }),
+			JSON.stringify({
+				v: 1,
+				t: "edit",
+				at: at(1),
+				changes: [{ from: 0, to: 0, insert: "y" }],
+				says: "again",
+			}),
 		);
 		await a.heard((frame) => frame.t === "edited" && frame.at.rev === 2);
 
 		await evictDurableObject(room);
 
 		const c = await open(room, admit("cy"));
-		expect(c.admitted.peers.map((peer) => `${peer.id}:${peer.tone}`).filter((each) => !each.startsWith("cy"))).toEqual(tones);
+		expect(
+			c.admitted.peers
+				.map((peer) => `${peer.id}:${peer.tone}`)
+				.filter((each) => !each.startsWith("cy")),
+		).toEqual(tones);
 
 		c.socket.send(JSON.stringify({ v: 1, t: "hello", docs: [{ at: at(1) }] }));
 		await settled(c);
@@ -232,7 +244,9 @@ describe("a room's frozen round", () => {
 
 		await room.freeze(1);
 		a.socket.send(edit(0));
-		await a.heard((frame) => frame.t === "refused" && frame.reason === "stale" && frame.at?.block === 0);
+		await a.heard(
+			(frame) => frame.t === "refused" && frame.reason === "stale" && frame.at?.block === 0,
+		);
 		a.socket.send(JSON.stringify({ v: 1, t: "pointer", at: AT, x: 1, y: 2 }));
 		await b.heard((frame) => frame.t === "pointer");
 
@@ -273,7 +287,13 @@ describe("a room's update log", () => {
 		// The room handles a socket's frames in order, so each edit finds the revision the one before made.
 		for (let rev = 0; rev <= RING_SIZE; rev += 1) {
 			a.socket.send(
-				JSON.stringify({ v: 1, t: "edit", at: at(rev), changes: [{ from: 0, to: 0, insert: "z" }], says: "s" }),
+				JSON.stringify({
+					v: 1,
+					t: "edit",
+					at: at(rev),
+					changes: [{ from: 0, to: 0, insert: "z" }],
+					says: "s",
+				}),
 			);
 		}
 
@@ -281,7 +301,9 @@ describe("a room's update log", () => {
 
 		const rows = await runInDurableObject(room, (_i, state) =>
 			state.storage.sql
-				.exec<{ n: number; low: number }>("SELECT count(*) AS n, min(rev) AS low FROM updates WHERE doc = 'v1.b0'")
+				.exec<{ n: number; low: number }>(
+					"SELECT count(*) AS n, min(rev) AS low FROM updates WHERE doc = 'v1.b0'",
+				)
 				.one(),
 		);
 

@@ -33,7 +33,8 @@ const row = (room: ReturnType<typeof freshRoom>, version = 1, block = 0) =>
 const edit = (rev: number, changes: ReadonlyArray<object>, version = 1) =>
 	JSON.stringify({ v: 1, t: "edit", at: at(rev, version), changes, says: "why" });
 
-const isEdited = (rev: number) => (frame: ServerFrame) => frame.t === "edited" && frame.at.rev === rev;
+const isEdited = (rev: number) => (frame: ServerFrame) =>
+	frame.t === "edited" && frame.at.rev === rev;
 
 describe("a room's documents", () => {
 	it("tells a client that is current nothing, on hello", async () => {
@@ -44,7 +45,12 @@ describe("a room's documents", () => {
 		await settled(a);
 
 		expect(
-			a.frames.filter((frame) => frame.t !== "admitted" && frame.t !== "peers" && !(frame.t === "refused" && frame.at?.block === SENTINEL)),
+			a.frames.filter(
+				(frame) =>
+					frame.t !== "admitted" &&
+					frame.t !== "peers" &&
+					!(frame.t === "refused" && frame.at?.block === SENTINEL),
+			),
 		).toEqual([]);
 	});
 
@@ -109,10 +115,9 @@ describe("a room's documents", () => {
 		a.socket.send(JSON.stringify({ v: 1, t: "edit", at: at(0, 1, 5), changes: [], says: "" }));
 		await settled(a);
 
-		expect(a.frames.filter((frame) => frame.t === "refused" && frame.at?.block !== SENTINEL)).toMatchObject([
-			{ reason: "stale" },
-			{ reason: "stale" },
-		]);
+		expect(
+			a.frames.filter((frame) => frame.t === "refused" && frame.at?.block !== SENTINEL),
+		).toMatchObject([{ reason: "stale" }, { reason: "stale" }]);
 	});
 
 	it("refuses invalid and oversized changes, and stays open", async () => {
@@ -123,10 +128,9 @@ describe("a room's documents", () => {
 		a.socket.send(edit(0, insertAtEnd("x".repeat(40 * 1024), SEED.length)));
 		await settled(a);
 
-		expect(a.frames.filter((frame) => frame.t === "refused" && frame.at?.block !== SENTINEL)).toMatchObject([
-			{ reason: "invalid" },
-			{ reason: "too-large" },
-		]);
+		expect(
+			a.frames.filter((frame) => frame.t === "refused" && frame.at?.block !== SENTINEL),
+		).toMatchObject([{ reason: "invalid" }, { reason: "too-large" }]);
 		expect(await row(room)).toEqual([{ rev: 0, source: SEED }]);
 	});
 
