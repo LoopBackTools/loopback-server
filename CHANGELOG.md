@@ -387,8 +387,8 @@ The three packages share one version.
   review's are.
 - A core or an inbox on an earlier build of revision 4 can't read an ask holding a note on a body or a
   context, as with a title before, and drops a read's or an answer's notes and replies as it reads
-  them, and refuses to take one. The live edge refuses each of them before its core hears of it, so a
-  core on this build answers that edge nothing it doesn't declare.
+  them, and refuses to take one. An edge on such a build refuses each of them before its core hears
+  of it, so a core on this build answers that edge nothing it doesn't declare.
 
 ### Rows an ask writes
 
@@ -434,7 +434,7 @@ The three packages share one version.
 - `test/edge/live-edge.test.ts` holds a core's REST answers, through the edge's every route that
   answers with an ask, to what the edge deployments run serves (its sealed schemas, pinned from its
   packed tarballs in `test/edges/` by `pnpm --filter @loopbacktools/server pin:edge <server .tgz>
-  <contract .tgz>`, and named in `test/edges/live.ts`): 0.8.0-dev.0.r4.g582e282.
+  <contract .tgz>`, and named in `test/edges/live.ts`): 0.8.0-dev.0.r4.gd30ce6b.
 - A store's migrations are numbered with no gap, which a test holds: Effect's migrator skips any at
   or below the newest a store recorded.
 - A store has one alarm and many jobs (`space/alarm.ts`): it is set for the earliest of the jobs'
@@ -703,8 +703,8 @@ The three packages share one version.
   wrote a turn, carries none. `AudienceChange.principals` names a person as `u:<id>`, beside `w` and
   `g:<id>`.
 - An edge from before people refuses a share naming anyone, as its `Audience` has no `people`, so no
-  ask names a person until the edge in front of the core is this release's:
-  `test/edge/live-edge.test.ts` holds the pinned live edge to refusing one. An edge rolled back
+  ask names a person until the edge in front of the core is this release's. The pinned live edge is
+  (0.8.0-dev.0.r4.gd30ce6b), and `test/edge/live-edge.test.ts` holds it to taking one. An edge rolled back
   after a share with someone by name answers 500 to every read holding that ask, so a release with
   people rolls forward.
 - `PUT /asks/{id}/audience` shares an ask with some of the workspace's people, beside the workspace

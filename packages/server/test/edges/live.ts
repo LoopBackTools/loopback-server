@@ -4,6 +4,6 @@
  * The edge a core must stay readable by: the one deployments run, which a core is moved onto a
  * release ahead of. Its schemas are what it serves a core's REST answers against.
  */
-export const LIVE_EDGE = "0.8.0-dev.0.r4.g582e282";
+export const LIVE_EDGE = "0.8.0-dev.0.r4.gd30ce6b";
 
-export * as schemas from "./0.8.0-dev.0.r4.g582e282/schemas.gen.js";
+export * as schemas from "./0.8.0-dev.0.r4.gd30ce6b/schemas.gen.js";

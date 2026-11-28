@@ -94,21 +94,21 @@ describe(`a core's REST answers, as the live edge (${LIVE_EDGE}) serves them`, (
 });
 
 describe(`a share naming people, as the live edge (${LIVE_EDGE}) takes it`, () => {
-	// `Audience.people` ships in a core ahead of its edge, which is safe only while no audience can name
-	// people before the new edge is live. `PUT /asks/{id}/audience` takes an `Audience` as its body, and
-	// that edge's contract seals it, so it refuses the key. This is that edge's own schema, not this
-	// branch's, which declares `people`.
+	// `Audience.people` shipped in a core ahead of its edge, safe only while no audience could name
+	// people before an edge that declares the key was live. The live edge is one now, so a share may
+	// name people. `PUT /asks/{id}/audience` takes an `Audience` as its body, and that edge's contract
+	// seals it, so a key it doesn't declare is still refused. This is that edge's own schema.
 	const body = { workspace: false, groups: [], canDecide: false };
 
-	it("refuses a setAudience body that names people, as an unknown key", () => {
-		const refused = schemas.audienceSchema.safeParse({ ...body, people: ["priya"] });
+	it("takes a setAudience body that names people", () => {
+		expect(schemas.audienceSchema.safeParse({ ...body, people: ["priya"] }).success).toBe(true);
+	});
+
+	it("refuses one with a key it doesn't declare, as an unknown key", () => {
+		const refused = schemas.audienceSchema.safeParse({ ...body, planted: true });
 
 		expect(refused.success).toBe(false);
 		expect(refused.error?.issues.map((issue) => issue.code)).toEqual(["unrecognized_keys"]);
-	});
-
-	it("takes the same body without people", () => {
-		expect(schemas.audienceSchema.safeParse(body).success).toBe(true);
 	});
 });
 
@@ -119,10 +119,10 @@ const note = (on: JsonObject) => ({ on, text: "Why?" });
 const answers = [{ question: "1", selected: ["A"] }];
 
 /**
- * A reply that makes a key the live edge's contract doesn't declare, one case for each key: notes and
- * replies on a read or an answer, and a note on an update's body or a question's context.
+ * A reply with a key an edge before notes doesn't declare, one case for each key: notes and replies on
+ * a read or an answer, and a note on an update's body or a question's context.
  */
-const NEW_KEYS: ReadonlyArray<readonly [key: string, body: JsonObject]> = [
+const NOTE_KEYS: ReadonlyArray<readonly [key: string, body: JsonObject]> = [
 	["notes on a read", { outcome: "read", version: 1, notes: [note({ block: 1 })] }],
 	["replies on a read", { outcome: "read", version: 1, replies: [{ note: "n1", text: "Still?" }] }],
 	["notes on an answer", { outcome: "answered", version: 1, answers, notes: [note({ block: 1 })] }],
@@ -140,11 +140,18 @@ const NEW_KEYS: ReadonlyArray<readonly [key: string, body: JsonObject]> = [
 	],
 ];
 
-describe(`a reply that makes a key the live edge (${LIVE_EDGE}) doesn't declare`, () => {
-	// The live edge parses a reply against its sealed schema before the core hears of it, so a core
-	// that takes these never holds one sent through it, and never answers that edge with one.
-	it.each(NEW_KEYS)("%s: this edge takes it, and the live edge refuses it", (_, body) => {
+describe(`a reply with notes or replies, as the live edge (${LIVE_EDGE}) takes it`, () => {
+	// The live edge parses a reply against its sealed schema before the core hears of it. It declares
+	// these keys now, so a reply holding one reaches its core; a key it doesn't declare still doesn't.
+	it.each(NOTE_KEYS)("%s: this edge and the live edge both take it", (_, body) => {
 		expect(replySchema.safeParse(body).success).toBe(true);
+		expect(schemas.replySchema.safeParse(body).success).toBe(true);
+	});
+
+	it("refuses one with a key it doesn't declare", () => {
+		const body = { outcome: "read", version: 1, planted: true };
+
+		expect(replySchema.safeParse(body).success).toBe(false);
 		expect(schemas.replySchema.safeParse(body).success).toBe(false);
 	});
 });
