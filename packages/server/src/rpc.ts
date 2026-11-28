@@ -974,13 +974,15 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 * later keep deletes it. A picture stored the same millisecond as `held` counts as one stored
 	 * since, and so does any picture when `held` is `null`, `id` itself or gone.
 	 *
-	 * `own` names the host's own strays: copies it stored and never kept, and pictures whose ids it
-	 * failed to record. Each refuses every keep naming that `held` until the host vouches for it, so
-	 * a fresh copy would be refused as this one was. A host converges instead by keeping again with
-	 * the same `held`, adding `newest` to `own` when it is a stray of its own, and stopping when it
-	 * isn't, as that is a picture the person took. `held` stays the anchor throughout: what was stored
-	 * since it counts whatever is vouched for, so no keep deletes a picture the person took after it,
-	 * and as the strays are finite the loop ends, two of them stored the same millisecond included.
+	 * `own` names the host's own strays: copies the host stored for that holder itself, by its own log
+	 * of its `setPicture` calls for that holder in that workspace, and doesn't name as their picture.
+	 * Each refuses every keep naming that `held` until the host vouches for it, so a fresh copy would
+	 * be refused as this one was. A host converges instead by keeping again with the same `held`,
+	 * adding `newest` to `own` when it is one of those, and stopping on any other picture: one not in
+	 * its own log, which is hers or a rival copier's, or the copy it names as their picture, as a
+	 * rival's that won is. `held` stays the anchor throughout: what was stored since it counts
+	 * whatever is vouched for, so no keep deletes a picture the person took after it, and as the
+	 * strays are finite the loop ends, two of them stored the same millisecond included.
 	 * Never hold `newest` in place of what the host read: a picture the person took between the two
 	 * would then count as older, and the keep would delete it. A stray vouched for is deleted as any
 	 * other picture is, when it was stored before `id`.

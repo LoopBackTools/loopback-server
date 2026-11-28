@@ -533,10 +533,10 @@ interface Copier {
 
 /**
  * Ada's copy kept as `CoreRpc.keepPicture`'s doc has a copier keep it, through `keeper`: holding
- * what it read, and on each refusal naming one of `strays`, the copies it stored and never kept,
- * vouching for that one too (`own`) and keeping again, the same `held` throughout. It stops once it
- * keeps, or once a refusal names a picture not its own, which is one she took, or one it vouched for
- * already, as a core that doesn't take `own` would name again.
+ * what it read, and on each refusal naming one of `strays`, copies the host stored for her itself
+ * and doesn't name as her picture, vouching for that one too (`own`) and keeping again, the same
+ * `held` throughout. It stops once it keeps, or once a refusal names any other picture, hers among
+ * them, or one it vouched for already, as a core that doesn't take `own` would name again.
  */
 const copierKeeps = async (
 	keeper: () => CoreRpc,

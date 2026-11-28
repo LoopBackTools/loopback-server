@@ -1682,12 +1682,14 @@ The three packages share one version.
   thrown as a `TypeError`.
 - `keepPicture` takes an optional `held`, the id of the picture a host read as the holder's when it
   began a copy, or `null` for none: the keep then happens only if that is still the newest picture
-  they have apart from the one kept, and is otherwise refused as 409 `picture.changed`, which
-  `ProblemCode` gains, deleting nothing (`PictureChanged`): its `newest` is the id of the newest
-  picture stored since `held`, apart from the one kept and those in `own`, an optional array of the
-  host's own strays, copies it stored and never kept, which don't count as changed. A host converges
-  by keeping again with the same `held`, adding `newest` to `own` when it is a stray of its own, and
-  stopping when it isn't. So a copy of a person's picture into one of their workspaces never deletes
+  they have apart from the one kept and those in `own`, an optional array of the host's own strays:
+  copies it stored for that holder itself, by its own log of its `setPicture` calls for that holder
+  in that workspace, and doesn't name as their picture. Otherwise it is refused as 409
+  `picture.changed`, which `ProblemCode` gains, deleting nothing (`PictureChanged`): its `newest` is
+  the id of the newest picture stored since `held`, apart from those. A host converges by keeping
+  again with the same `held`, adding `newest` to `own` when it is one of its strays, and stopping on
+  any other picture: one not in its own log, which is hers or a rival copier's, or the copy it names
+  as their picture. So a copy of a person's picture into one of their workspaces never deletes
   a picture they took there while it was on its way. One stored the same millisecond as `held`
   counts as newer. The keep decides by one listing and deletes only what it showed, the picture held
   last. It answers `undefined` when it keeps, as it did. Without `held` it is as it was. A `held`
