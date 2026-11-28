@@ -46,8 +46,9 @@ const coreProject = (
 		cloudflareTest({
 			experimental: { newConfig: { configPath: "./test/core/cloudflare.config.ts" } },
 			// The people's stores, bound only so a test can count them
-			// (`listDurableObjectIds`): the core reaches them through its own exports.
-			miniflare: { durableObjects: { PERSON_STORES: "Person" } },
+			// (`listDurableObjectIds`): the core reaches them through its own exports. The rooms are
+			// bound for the room's own tests, which admit a socket as its parent store will.
+			miniflare: { durableObjects: { PERSON_STORES: "Person", ROOMS: "Room" } },
 		}),
 		aSlotForEveryFile,
 	],

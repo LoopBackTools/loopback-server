@@ -225,3 +225,5 @@ export class HeldKeepsCore extends Core {
 		super(ctx, { ...env, FILES: listingsHeld(env.FILES), IMAGES: images.binding });
 	}
 }
+
+export { Room } from "../../src/core/space/room.ts";

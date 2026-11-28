@@ -58,6 +58,7 @@ const PACKAGES =
 const RUNTIME = new Set([
 	"src/core/space/object.ts",
 	"src/core/space/person.ts",
+	"src/core/space/room.ts",
 	"src/core/core.ts",
 ]);
 

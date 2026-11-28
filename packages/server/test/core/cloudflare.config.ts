@@ -42,6 +42,8 @@ export default defineConfig({
 			RecordingPerson: exports.durableObject({ storage: "sqlite" }),
 			// That store, with its alarm able to fail as it gets ready while a change lands.
 			FailingAlarmPerson: exports.durableObject({ storage: "sqlite" }),
+			// A live presence room, bound for its own tests as a root object.
+			Room: exports.durableObject({ storage: "sqlite" }),
 		},
 	},
 });
