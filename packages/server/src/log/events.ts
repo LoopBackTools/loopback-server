@@ -93,8 +93,8 @@ export const EVENTS = {
 	 */
 	roomsUnreached: "core.rooms_unreached",
 	/**
-	 * A store couldn't finish its threads' rooms as it was erased, as its storage failed: an error,
-	 * and the store is erased all the same, its storage taking its rooms' with it.
+	 * A store couldn't end its threads' rooms as it was erased, as its storage or a room's deletion
+	 * failed: an error, and the erasure fails, erasing nothing, to be run again.
 	 */
 	roomsUnfinished: "core.rooms_unfinished",
 

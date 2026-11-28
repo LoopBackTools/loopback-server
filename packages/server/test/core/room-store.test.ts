@@ -193,6 +193,14 @@ const roomIn = (state: DurableObjectState, askId: string) =>
 const heldIn = (stub: ReturnType<typeof personStub>, askId: string) =>
 	runInDurableObject(stub, (_object, state) => roomIn(state, askId).documents());
 
+/** How many threads ada's store holds: none once it is erased. */
+const asksIn = (stub: ReturnType<typeof personStub>) =>
+	runInDurableObject(
+		stub,
+		(_object, state) =>
+			state.storage.sql.exec<{ n: number }>("SELECT count(*) AS n FROM asks").one().n,
+	);
+
 const DAY = 24 * 60 * 60_000;
 
 /** A person's workspace inbox socket, opened with a ticket the workspace's store issued them. */
@@ -1146,7 +1154,39 @@ describe("a thread's room as the thread moves", () => {
 		expect(await heldIn(stub, askId)).toEqual([]);
 	});
 
-	it("erases the store though its rooms' bookkeeping fails", async () => {
+	it("ends a room it can't finish as the store is erased, deleting it: its documents gone and its socket closed", async () => {
+		const { ada, stub } = fresh();
+		const askId = await review(ada);
+		const socket = await adaEnters(ada, askId);
+		expect(await heldIn(stub, askId)).toHaveLength(2);
+		failNextRoomCall("finish");
+
+		await stub.erase();
+
+		expect(await closedWithin(socket.closed)).not.toBe("open");
+		expect(await heldIn(stub, askId)).toEqual([]);
+	});
+
+	it("fails the store's erase while a room it can't finish can't be deleted either, and ends the room as the erase is tried again", async () => {
+		const { ada, stub } = fresh();
+		const askId = await review(ada);
+		const socket = await adaEnters(ada, askId);
+		failNextRoomCall("finish", "remove");
+
+		const erased = await stub.erase().then(
+			() => "erased",
+			() => "refused",
+		);
+
+		expect.soft(erased).toBe("refused");
+		await stub.erase();
+
+		expect(await closedWithin(socket.closed)).toBe(1000);
+		expect(await heldIn(stub, askId)).toEqual([]);
+		expect(await asksIn(stub)).toBe(0);
+	});
+
+	it("fails the store's erase while it can't read which rooms are live, and erases it, its rooms with it, once it can", async () => {
 		const { ada, stub } = fresh();
 		const askId = await review(ada);
 		const socket = await adaEnters(ada, askId);
@@ -1158,31 +1198,38 @@ describe("a thread's room as the thread moves", () => {
 		);
 
 		restore();
-		expect.soft(erased).toBe("erased");
+		expect.soft(erased).toBe("refused");
+		expect(await asksIn(stub)).toBe(1);
+		await stub.erase();
 
-		const asks = await runInDurableObject(
-			stub,
-			(_object, state) =>
-				state.storage.sql.exec<{ n: number }>("SELECT count(*) AS n FROM asks").one().n,
-		);
-
-		expect(asks).toBe(0);
-
-		socket.socket.close();
+		expect(await asksIn(stub)).toBe(0);
+		expect(await closedWithin(socket.closed)).toBe(1000);
+		expect(await heldIn(stub, askId)).toEqual([]);
 	});
 
-	it("finishes every room as the store is erased, though one's flag can't be cleared", async () => {
+	it("ends every room it can as the store is erased, though one can't be deleted, and that one as the erase is tried again", async () => {
 		const { ada, stub } = fresh();
-		const first = await adaEnters(ada, await review(ada));
-		const second = await adaEnters(ada, await review(ada, { ...REVIEWING, title: "The other" }));
-		const restore = failRoomBookkeeping("writes");
+		const firstId = await review(ada);
+		const first = await adaEnters(ada, firstId);
+		const secondId = await review(ada, { ...REVIEWING, title: "The other" });
+		const second = await adaEnters(ada, secondId);
+		failNextRoomCall("remove");
 
-		try {
-			await stub.erase();
-		} finally {
-			restore();
-		}
+		const erased = await stub.erase().then(
+			() => "erased",
+			() => "refused",
+		);
 
+		const held = async () =>
+			[(await heldIn(stub, firstId)).length, (await heldIn(stub, secondId)).length].toSorted(
+				(x, y) => x - y,
+			);
+
+		expect.soft(erased).toBe("refused");
+		expect(await held()).toEqual([0, 2]);
+		await stub.erase();
+
+		expect(await held()).toEqual([0, 0]);
 		expect([await closedWithin(first.closed), await closedWithin(second.closed)]).toEqual([
 			1000, 1000,
 		]);

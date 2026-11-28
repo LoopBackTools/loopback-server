@@ -677,23 +677,33 @@ export const roomClosed = Effect.fnUntraced(function* (askId: string) {
 });
 
 /**
- * Every live room of the store's, finished and deleted, as the store's erasure ends them before its
- * storage goes: a room's sockets are its own, which the store's closing of its own leaves open. Each
- * is finished on its own: one that fails, as its flag can't be written, is logged, and the rest are
- * finished all the same.
+ * Every live room of the store's, ended as the store's erasure ends them before its storage goes: a
+ * room's sockets and storage are its own, which neither the store's closing of its own sockets nor
+ * its `deleteAll` is sure to end. Each is finished, its sockets closed (1000), and then its facet is
+ * deleted, which ends it whatever its state, so a room that can't finish is ended all the same. A
+ * room that can't be deleted fails the erasure, once every other has been ended, as do live rooms
+ * that can't be read: the erasure carries on past no room, and is run again. Their flags go with
+ * the store's storage, so none is written.
  */
 export const finishEveryRoom = Effect.gen(function* () {
-	yield* Effect.forEach(
-		yield* (yield* Rooms).liveOf(),
-		(askId) =>
-			finishing(askId).pipe(
-				Effect.catchCause((cause) =>
-					Effect.logWarning("A thread's room couldn't be finished as its store was erased", cause),
+	const rooms = yield* Rooms;
+
+	const ended = yield* Effect.forEach(yield* rooms.liveOf(), (askId) =>
+		Effect.exit(
+			Effect.andThen(
+				onRoom(askId, "A thread's room couldn't finish as its store was erased", (room) =>
+					room.finish(),
 				),
-				Effect.annotateLogs({ event: EVENTS.roomUnmoved, "loopback.ask.id": askId }),
+				Effect.sync(() => {
+					rooms.remove(askId);
+				}),
 			),
-		{ discard: true },
+		),
 	);
+
+	for (const exit of ended) {
+		yield* exit;
+	}
 });
 
 /** The name of the store's alarm job that pays what its rooms are owed (`roomsJob`). */

@@ -339,9 +339,11 @@ and nothing routes to it by a ref of its own.
   the version (`freeze`), and an agent's wait on the thread lists the agent among its peers until its
   last wait ends. Closing the thread, by any reply that closes it, the agent's close or an expiry,
   finishes the room (its sockets closed with 1000) and deletes it, and the thread is marked no longer
-  live. The store's erasure finishes every room still live before its storage goes, each on its own;
-  one it can't finish, or rooms it can't list, are logged (`core.rooms_unfinished`), and the store is
-  erased all the same. A call to a room
+  live. The store's erasure ends every room still live before its storage goes, as its `deleteAll`
+  is not sure to end a running facet: each is finished, and then deleted, which ends it whatever its
+  state, so one that can't finish is ended all the same. A room it can't delete fails the erasure
+  once every other room is ended, as rooms it can't list do (`core.rooms_unfinished`): it erases
+  nothing, to be run again. A call to a room
   that fails is logged (`core.room_unmoved`) and the thread's change stands; the next socket admitted
   brings the room back to the thread's version. One that closes someone's sockets, or finishes the
   room, leaves what it owes on the thread's flag (2, a close of every socket but the owner's; 3, the
