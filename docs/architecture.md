@@ -448,7 +448,8 @@ taken for the workspace:
 
 - `setPicture(space, holder, id, body, length)` reads the body, checks it and stores the result
   beside the holder's other pictures.
-- `keepPicture(space, holder, id)` deletes the holder's pictures stored before that one.
+- `keepPicture(space, holder, id, held?)` deletes the holder's pictures stored before that one,
+  and with `held` only if that is still the newest they have apart from it.
 - `readPicture(space, holder, id)` streams it back, from under that holder's files alone, so an
   id typed into another holder's address is a 404.
 - `removePicture(space, holder)` deletes the holder's pictures.
@@ -458,7 +459,14 @@ then keeps it, so a record that fails, or an answer lost on its way back, leaves
 host names where it was, beside a stray that the next keep takes away. A keep deletes only what was
 stored before its own picture under `pictures/`, never a later one that raced it, so of two keeps
 that race the later picture stays, and an id the holder has no picture at deletes nothing.
-`keepPicture` is in `REPEATABLE_CALLS`: a run that failed partway is finished by the next. The check
+A host that copies a person's picture into one of their workspaces passes, as `held`, the id it
+read as theirs there when the copy began, or `null` for none. If they took a new picture there while
+the copy was on its way, the keep finds it newer than `held` and is refused, 409 `picture.changed`,
+deleting nothing, so the copy never deletes the picture they just took; the copy stays beside it
+until a later keep. One stored the same millisecond as `held` counts as newer. A person's own upload
+passes no `held`: it is the newest by definition.
+`keepPicture` is in `REPEATABLE_CALLS`: a run that failed partway is finished by the next, and a
+compare-and-keep run again finds `held` gone with the rest and keeps again. The check
 is the core's own: at most 10 MB, as many bytes as `length` says, a JPEG, PNG, WebP, GIF, HEIC or
 AVIF by what `IMAGES` reads from its bytes (never SVG, which it doesn't resize and which can carry
 script), and at most 12,000 px a side and 100 MP. Then `IMAGES` makes it a 256 px WebP, cropped to

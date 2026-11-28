@@ -1649,6 +1649,14 @@ enum ProblemCode {
 	pictureLimit: "picture.limit",
 
 	/**
+	 * The holder's picture changed after the host read it: a keep naming the picture the host read
+	 * as the holder's found another newer, as one a person took while a copy of theirs was on its
+	 * way. Answered with 409, deleting nothing, and the picture not kept stays beside the others until
+	 * a later keep deletes it.
+	 */
+	pictureChanged: "picture.changed",
+
+	/**
 	 * A call of the Loopback plugin's names a version of its calls this server doesn't serve. The
 	 * refusal's `supported` lists the ones it does.
 	 */

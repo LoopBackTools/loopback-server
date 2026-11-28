@@ -20,10 +20,12 @@ import type { StoreAccess } from "./spaces.ts";
  * erasure its own and those of the people it registered. A holder's picture is the one its host
  * names. Storing one leaves the holder's others as they were, and once the host has recorded its id
  * it keeps it, which deletes those stored before it, so a host that fails to record a new picture
- * still serves the one it named. A picture is read from under its holder's own ref alone, so its
- * address is its key: an id read as another holder's is no picture. What is stored is only ever what
- * the core made with Cloudflare Images: one small WebP of the image it was handed, whose type and
- * size it read from the bytes, with no EXIF or XMP.
+ * still serves the one it named. A host that copies a picture names, as it keeps the copy, the one it
+ * read as the holder's when it began, so the keep deletes nothing once they have taken another since.
+ * A picture is read from under its holder's own ref alone, so its address is its key: an id read as
+ * another holder's is no picture. What is stored is only ever what the core made with Cloudflare
+ * Images: one small WebP of the image it was handed, whose type and size it read from the bytes, with
+ * no EXIF or XMP.
  */
 
 /** A picture's id: 128 random bits in base64url, unpadded, which the host picks. */
@@ -75,11 +77,26 @@ const idBug = (id: string) =>
 		: new TypeError("A picture's id is 22 base64url characters, which the host picks.");
 
 /**
- * Throws, as the host's bug, a `TypeError`, a keep no host should send: one for a holder that isn't
- * one (`holderBug`), or of an id not shaped like one, before anything of anyone's is removed for it.
+ * What is wrong with the picture a host names as held, when it isn't none (`null`) or an id shaped
+ * like one: the host's bug. It is read, not trusted, as RPC hands over whatever the host sent.
  */
-export const checkKeep = (holder: PictureHolder, id: string): void => {
-	const bug = holderBug(holder) ?? idBug(id);
+const heldBug = (held: string | null | undefined) => {
+	const sent: unknown = held;
+
+	return sent === undefined || sent === null || (Predicate.isString(sent) && isPictureId(sent))
+		? undefined
+		: new TypeError(
+				"The picture a keep names as held is null or an id of 22 base64url characters.",
+			);
+};
+
+/**
+ * Throws, as the host's bug, a `TypeError`, a keep no host should send: one for a holder that isn't
+ * one (`holderBug`), of an id not shaped like one, or naming as held what is neither none nor an id
+ * (`heldBug`), before anything of anyone's is removed for it.
+ */
+export const checkKeep = (holder: PictureHolder, id: string, held?: string | null): void => {
+	const bug = holderBug(holder) ?? idBug(id) ?? heldBug(held);
 
 	if (bug !== undefined) {
 		throw bug;
@@ -147,12 +164,34 @@ export const put = Effect.fn("Pictures.put")(
 
 /**
  * Deletes every picture the holder has that was stored before the one of `id`, if that one is there,
- * and none if it isn't. Two keeps for one holder that race, each reading when its own picture was
- * stored before either deletes, so end with the later, or with both when R2 stored them the same
- * millisecond, and never with none; the next keep deletes whichever of them is left before it.
+ * and none if it isn't, and answers whether it went ahead. Two keeps for one holder that race, each
+ * reading when its own picture was stored before either deletes, so end with the later, or with both
+ * when R2 stored them the same millisecond, and never with none; the next keep deletes whichever of
+ * them is left before it.
+ *
+ * With `held`, the picture the host read as the holder's, or `null` for none, it goes ahead only if
+ * that is still the newest they have apart from `id` (`Files.deleteBeforeIfHeld`), and otherwise
+ * deletes nothing: a picture stored after the host read it is one taken since, which no keep of
+ * another may delete. Without it, it always goes ahead.
  */
-export const keep = Effect.fn("Pictures.keep")(function* (ref: string, id: string) {
-	yield* (yield* Files).deleteBefore(picturesOf(ref), pictureKey(ref, id));
+export const keep = Effect.fn("Pictures.keep")(function* (
+	ref: string,
+	id: string,
+	held?: string | null,
+) {
+	const files = yield* Files;
+
+	if (held === undefined) {
+		yield* files.deleteBefore(picturesOf(ref), pictureKey(ref, id));
+
+		return true;
+	}
+
+	return yield* files.deleteBeforeIfHeld(
+		picturesOf(ref),
+		pictureKey(ref, id),
+		held === null ? null : pictureKey(ref, held),
+	);
 });
 
 /** Deletes every picture the holder has. */
@@ -187,17 +226,29 @@ export const readPicture = Effect.fn("Pictures.readPicture")(function* (
 	return found;
 });
 
+/** What a keep is answered when the holder's picture changed after the host read it as held. */
+const changed = () =>
+	refusal(
+		409,
+		"picture.changed",
+		"The picture changed while this one was on its way, so it wasn't kept.",
+	);
+
 /**
  * Keeps one of a holder's pictures, by its id (`CoreRpc.keepPicture`): deletes every picture they
  * have that was stored before it, which a host does once it has recorded the id, so until then the
- * picture it named before is still there to serve.
+ * picture it named before is still there to serve. Naming the picture it read as `held`, the host
+ * has it refused as 409 `picture.changed`, deleting nothing, once the holder has a newer one.
  */
 export const keepPicture = Effect.fn("Pictures.keepPicture")(function* (
 	space: string,
 	holder: PictureHolder,
 	id: string,
+	held?: string | null,
 ) {
-	yield* keep(refOf(yield* Spaces, space, holder), id);
+	const kept = yield* keep(refOf(yield* Spaces, space, holder), id, held);
+
+	return kept ? undefined : changed();
 });
 
 /** Deletes every picture a holder has (`CoreRpc.removePicture`). */

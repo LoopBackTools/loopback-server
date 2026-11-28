@@ -1680,6 +1680,14 @@ The three packages share one version.
   the picture stored later stays. An id the holder has no picture at deletes nothing. It is in
   `REPEATABLE_CALLS`. A holder of neither kind, or an id not shaped like one, is the host's bug,
   thrown as a `TypeError`.
+- `keepPicture` takes an optional `held`, the id of the picture a host read as the holder's when it
+  began a copy, or `null` for none: the keep then happens only if that is still the newest picture
+  they have apart from the one kept, and is otherwise refused as 409 `picture.changed`, which
+  `ProblemCode` gains, deleting nothing. So a copy of a person's picture into one of their
+  workspaces never deletes a picture they took there while it was on its way. One stored the same
+  millisecond as `held` counts as newer. It answers `undefined` when it keeps, as it did. Without
+  `held` it is as it was. A `held` neither `null` nor shaped like an id is the host's bug, thrown
+  as a `TypeError`.
 - `removePerson` erases the files kept under a person's ref whether or not the workspace's registry
   holds them, so a picture kept for someone who never opened Loopback goes with them. Still no store
   is made for them. `erase` takes the workspace's own picture and those of the people its registry

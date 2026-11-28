@@ -480,6 +480,188 @@ describe("a holder that isn't one", () => {
 	});
 });
 
+/** What the core answers a keep whose holder's picture changed since the host read it as held. */
+const CHANGED = {
+	status: 409,
+	body: {
+		code: "picture.changed",
+		message: "The picture changed while this one was on its way, so it wasn't kept.",
+	},
+};
+
+/**
+ * Puts a holder's picture at `id`, as `placed` does, once R2's time is past the one stored before
+ * it, if any, so each is stored after it, and says where.
+ */
+const placedAfter = async (
+	before: string | undefined,
+	space: string,
+	holder: PictureHolder,
+	id: string,
+	bytes?: ReadonlyArray<number>,
+) => {
+	if (before !== undefined) {
+		await pastUploadOf(before);
+	}
+
+	return placed(space, holder, id, bytes === undefined ? undefined : [...bytes]);
+};
+
+describe("keeping a holder's picture, naming the one the host read as held", () => {
+	it.each([
+		{
+			of: "while their own upload is on its way, stored before the copy",
+			taken: async (space: string, after: string, id: string) =>
+				placedAfter(after, space, ADA, id, [4, 5, 6]),
+			copied: async (space: string, after: string, id: string) =>
+				placedAfter(after, space, ADA, id),
+			left: (held: string, taken: string, copy: string) => [held, taken, copy],
+		},
+		{
+			of: "once their own upload is kept, stored before the copy",
+			taken: async (space: string, after: string, id: string) => {
+				const key = await placedAfter(after, space, ADA, id, [4, 5, 6]);
+				await core().keepPicture(space, ADA, id);
+
+				return key;
+			},
+			copied: async (space: string, after: string, id: string) =>
+				placedAfter(after, space, ADA, id),
+			left: (_held: string, taken: string, copy: string) => [taken, copy],
+		},
+	])(
+		"refuses as 409 picture.changed a copy's keep once the person has taken a newer picture, $of, deleting nothing, so theirs still answers",
+		async ({ taken, copied, left }) => {
+			const space = crypto.randomUUID();
+			const held = newId();
+			const heldKey = await placed(space, ADA, held);
+			await core().keepPicture(space, ADA, held);
+			// The copy reads `held` as hers, and while it is on its way she takes a new one.
+			const theirs = newId();
+			const takenKey = await taken(space, heldKey, theirs);
+			const copy = newId();
+			const copyKey = await copied(space, takenKey, copy);
+
+			expect({
+				kept: await core().keepPicture(space, ADA, copy, held),
+				left: await picturesIn(space, ADA),
+			}).toEqual({ kept: CHANGED, left: left(heldKey, takenKey, copyKey).toSorted() });
+			expect(await readOf(await core().readPicture(space, ADA, theirs))).toEqual({
+				status: 200,
+				contentType: "image/webp",
+				body: [4, 5, 6],
+			});
+		},
+	);
+
+	it("refuses as 409 picture.changed a copy's keep once the person has taken and kept a newer picture stored after the copy, leaving theirs", async () => {
+		const space = crypto.randomUUID();
+		const held = newId();
+		const heldKey = await placed(space, ADA, held);
+		await core().keepPicture(space, ADA, held);
+		const copy = newId();
+		const copyKey = await placedAfter(heldKey, space, ADA, copy);
+		const theirs = newId();
+		const takenKey = await placedAfter(copyKey, space, ADA, theirs, [4, 5, 6]);
+		await core().keepPicture(space, ADA, theirs);
+
+		expect(await core().keepPicture(space, ADA, copy, held)).toEqual(CHANGED);
+		expect(await picturesIn(space, ADA)).toEqual([takenKey]);
+		expect(await readOf(await core().readPicture(space, ADA, theirs))).toMatchObject({
+			status: 200,
+			body: [4, 5, 6],
+		});
+	});
+
+	it("keeps the copy, deleting the picture held and those before it, when that is still the newest apart from the copy", async () => {
+		const space = crypto.randomUUID();
+		const older = await placed(space, ADA, newId());
+		const held = newId();
+		const heldKey = await placedAfter(older, space, ADA, held);
+		const copy = newId();
+		const copyKey = await placedAfter(heldKey, space, ADA, copy);
+
+		await expect(core().keepPicture(space, ADA, copy, held)).resolves.toBeUndefined();
+
+		expect(await picturesIn(space, ADA)).toEqual([copyKey]);
+		expect(await readOf(await core().readPicture(space, ADA, copy))).toMatchObject({
+			status: 200,
+		});
+		expect(await core().readPicture(space, ADA, held)).toEqual(NO_PICTURE);
+	});
+
+	it("keeps the copy for a held of null when the holder has no other picture, and refuses when they have one", async () => {
+		const space = crypto.randomUUID();
+		const first = newId();
+		const firstKey = await placed(space, ADA, first);
+
+		await expect(core().keepPicture(space, ADA, first, null)).resolves.toBeUndefined();
+		expect(await picturesIn(space, ADA)).toEqual([firstKey]);
+
+		const copy = newId();
+		const copyKey = await placedAfter(firstKey, space, ADA, copy);
+
+		expect(await core().keepPicture(space, ADA, copy, null)).toEqual(CHANGED);
+		expect(await picturesIn(space, ADA)).toEqual([firstKey, copyKey].toSorted());
+	});
+
+	it("counts a held picture that isn't there, or that is the copy itself, as none held", async () => {
+		const space = crypto.randomUUID();
+		const theirs = await placed(space, ADA, newId());
+		const copy = newId();
+		const copyKey = await placedAfter(theirs, space, ADA, copy);
+
+		expect(await core().keepPicture(space, ADA, copy, newId())).toEqual(CHANGED);
+		expect(await core().keepPicture(space, ADA, copy, copy)).toEqual(CHANGED);
+		expect(await picturesIn(space, ADA)).toEqual([theirs, copyKey].toSorted());
+	});
+
+	it("answers again as it did, deleting nothing more, once the copy is kept and what it held is gone", async () => {
+		const space = crypto.randomUUID();
+		const held = newId();
+		const heldKey = await placed(space, ADA, held);
+		const copy = newId();
+		const copyKey = await placedAfter(heldKey, space, ADA, copy);
+
+		await expect(core().keepPicture(space, ADA, copy, held)).resolves.toBeUndefined();
+		await expect(core().keepPicture(space, ADA, copy, held)).resolves.toBeUndefined();
+
+		expect(await picturesIn(space, ADA)).toEqual([copyKey]);
+	});
+
+	it("keeps a copy whose first R2 delete failed, naming the picture held", async () => {
+		const space = crypto.randomUUID();
+		const held = newId();
+		const heldKey = await placed(space, ADA, held);
+		const copy = newId();
+		const copyKey = await placedAfter(heldKey, space, ADA, copy);
+
+		await expect(flakyCore().keepPicture(space, ADA, copy, held)).resolves.toBeUndefined();
+
+		expect(await picturesIn(space, ADA)).toEqual([copyKey]);
+	});
+
+	it("throws as the host's bug a held picture that is neither null nor shaped like an id, deleting nothing", async () => {
+		const space = crypto.randomUUID();
+		const adas = await placed(space, ADA, newId());
+		const copy = newId();
+		const copyKey = await placedAfter(adas, space, ADA, copy);
+		const notHeld = [...NOT_IDS, 7, {}, false];
+
+		const failures = await Promise.all(
+			notHeld.map(async (held) => failureOf(core().keepPicture(space, ADA, copy, unchecked(held)))),
+		);
+
+		expect(failures).toMatchObject(
+			notHeld.map(() => ({
+				name: "TypeError",
+				message: "The picture a keep names as held is null or an id of 22 base64url characters.",
+			})),
+		);
+		expect(await picturesIn(space, ADA)).toEqual([adas, copyKey].toSorted());
+	});
+});
+
 describe("a picture, when its holder goes", () => {
 	it("goes with a person who opened Loopback, when they're removed", async () => {
 		const space = crypto.randomUUID();

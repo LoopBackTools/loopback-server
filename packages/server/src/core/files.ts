@@ -68,6 +68,21 @@ export class Files extends Context.Service<
 		 */
 		readonly deleteBefore: (prefix: string, kept: string) => Effect.Effect<void>;
 		/**
+		 * Deletes as `deleteBefore` does, if `held` is still the newest file under `prefix` but `kept`,
+		 * and answers whether it did. It deletes nothing, and answers false, when some other file there
+		 * was uploaded since `held` was, or the same millisecond, as R2 can't say which came first; with
+		 * `held` null, not there, or `kept` itself, when any other file is there. So no file uploaded
+		 * after `held` is deleted for `kept`, whether it was uploaded before `kept` or after. Once
+		 * `held` is gone with the rest before `kept`, a second run finds nothing else there and answers
+		 * true again. A file uploaded after the listing that decides is uploaded after `kept`, which
+		 * the delete leaves. R2 failing it is tried again, from the start, and then a defect.
+		 */
+		readonly deleteBeforeIfHeld: (
+			prefix: string,
+			kept: string,
+			held: string | null,
+		) => Effect.Effect<boolean>;
+		/**
 		 * Deletes every file a store holds, named by its ref. Running it again finishes what a failed
 		 * run left, so R2 failing it is tried again, from the start, and then a defect.
 		 */
@@ -142,6 +157,31 @@ export class Files extends Context.Service<
 						await deleteListed(bucket, prefix, ({ uploaded }) => uploaded.getTime() < until);
 					}),
 				),
+				deleteBeforeIfHeld: Effect.fn("Files.deleteBeforeIfHeld")(
+					(prefix: string, kept: string, held: string | null) =>
+						tried(async () => {
+							const listed = await listedUnder(bucket, prefix);
+							const holding = held === kept ? undefined : listed.find(({ key }) => key === held);
+							const since = holding?.uploaded.getTime() ?? Number.NEGATIVE_INFINITY;
+
+							const changed = listed.some(
+								({ key, uploaded }) => key !== kept && key !== held && uploaded.getTime() >= since,
+							);
+
+							if (changed) {
+								return false;
+							}
+
+							const keeping = listed.find(({ key }) => key === kept);
+
+							if (keeping !== undefined) {
+								const until = keeping.uploaded.getTime();
+								await deleteListed(bucket, prefix, ({ uploaded }) => uploaded.getTime() < until);
+							}
+
+							return true;
+						}),
+				),
 				erase: Effect.fn("Files.erase")((storeRef: string) =>
 					tried(() => deleteListed(bucket, filesOf(storeRef), () => true)),
 				),
@@ -175,6 +215,26 @@ const deleteListed = async (
 	if (listed.truncated && last !== undefined) {
 		await deleteListed(bucket, prefix, doomed, last);
 	}
+};
+
+/**
+ * Every file under a prefix, a page of listings at a time, each listed from past the last key of the
+ * one before it.
+ */
+const listedUnder = async (
+	bucket: R2Bucket,
+	prefix: string,
+	after?: string,
+): Promise<ReadonlyArray<R2Object>> => {
+	const listed = await bucket.list(
+		after === undefined ? { prefix, limit: 1000 } : { prefix, limit: 1000, startAfter: after },
+	);
+
+	const last = listed.objects.at(-1)?.key;
+
+	return listed.truncated && last !== undefined
+		? [...listed.objects, ...(await listedUnder(bucket, prefix, last))]
+		: listed.objects;
 };
 
 /** Where every file a store holds lives, under one prefix: its ref's. */

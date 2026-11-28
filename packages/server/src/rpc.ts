@@ -956,8 +956,26 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 * picture at deletes nothing. A second run finds the first's deletes done, so it is safe to call
 	 * again. A holder of neither kind and an id not shaped like one are the host's bug, thrown as a
 	 * `TypeError`. It makes no store and registers no one, and needs no Images binding.
+	 *
+	 * `held` makes it a compare-and-keep, for a host that copies a picture into a workspace from
+	 * another: it passes the id of the picture it read as the holder's when it began, or `null` for
+	 * none. The keep then happens only if that is still the newest picture the holder has apart from
+	 * `id`. Otherwise one was stored since, as a picture the person took while the copy was on its
+	 * way, and it is refused as 409 `picture.changed`, deleting nothing: the copy stays beside the
+	 * others, as a picture whose id the host failed to record does, until a later keep deletes it. A
+	 * picture stored the same millisecond as `held` counts as one stored since, and so does any picture
+	 * when `held` is `null`, `id` itself or gone. Once a kept copy's `held` is gone with the rest
+	 * stored before it, a second run finds nothing else and keeps again, so it is safe to call again
+	 * too. Without `held` the keep always happens, as for a person's own upload, the newest by
+	 * definition. A `held` that is neither `null` nor shaped like an id is the host's bug, thrown as a
+	 * `TypeError`.
 	 */
-	keepPicture(space: string, holder: PictureHolder, id: string): Promise<void>;
+	keepPicture(
+		space: string,
+		holder: PictureHolder,
+		id: string,
+		held?: string | null,
+	): Promise<Refusal<409> | undefined>;
 	/**
 	 * A holder's picture, by its id, streamed as WebP: what a host serves at the picture's address,
 	 * which anyone can type, so it is read from under the holder's own store's files alone. An id not
