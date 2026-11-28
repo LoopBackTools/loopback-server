@@ -73,7 +73,14 @@ export const listen = (socket: WebSocket) => {
 			check();
 		});
 
-	return { frames, heard, socket };
+	/** Matches a frame that arrived after `frame`, which the socket heard before. */
+	const heardAfter = (frame: ServerFrame) => {
+		const index = frames.indexOf(frame);
+
+		return (candidate: ServerFrame) => frames.indexOf(candidate) > index;
+	};
+
+	return { frames, heard, heardAfter, socket };
 };
 
 /** The block no test seeds: a hello for it is answered `stale`, which marks the end of the answers before it. */

@@ -945,11 +945,11 @@ describe("a thread's room as the thread moves", () => {
 
 		wait.close();
 
+		const after = socket.heardAfter(joined);
+
 		await socket.heard(
 			(frame) =>
-				frame.t === "peers" &&
-				socket.frames.indexOf(frame) > socket.frames.indexOf(joined) &&
-				frame.peers.every((peer) => peer.kind !== "agent"),
+				frame.t === "peers" && after(frame) && frame.peers.every((peer) => peer.kind !== "agent"),
 		);
 
 		socket.socket.close();

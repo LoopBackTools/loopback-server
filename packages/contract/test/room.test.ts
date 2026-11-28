@@ -22,6 +22,10 @@ interface TargetBody {
 
 const editSaying = (says: string) => frame({ t: "edit", at, changes: [], says });
 
+/** An edit whose one change inserts `insert`, which the schema names, so it pads a frame to any size. */
+const editInserting = (insert: string) =>
+	frame({ t: "edit", at, changes: [{ from: 0, to: 0, insert }], says: "x" });
+
 const selectOf = (count: number) =>
 	frame({
 		t: "select",
@@ -106,19 +110,17 @@ describe("decodeClientFrame", () => {
 	});
 
 	it("is invalid past the frame limit", () => {
-		const text = frame({ t: "edit", at, changes: [], says: "x", pad: "a".repeat(MAX_FRAME_BYTES) });
+		const text = editInserting("a".repeat(MAX_FRAME_BYTES));
 
 		expect(new TextEncoder().encode(text).length).toBeGreaterThan(MAX_FRAME_BYTES);
 		expect(decodeClientFrame(text)).toEqual(invalid);
 	});
 
 	it("is invalid at exactly one byte past the limit, and valid at the limit", () => {
-		const base = frame({ t: "hello", docs: [], pad: "" });
-		const pad = (size: number) => frame({ t: "hello", docs: [], pad: "a".repeat(size) });
-		const room = MAX_FRAME_BYTES - new TextEncoder().encode(base).length;
+		const room = MAX_FRAME_BYTES - new TextEncoder().encode(editInserting("")).length;
 
-		expect(decodeClientFrame(pad(room))).toMatchObject({ t: "hello" });
-		expect(decodeClientFrame(pad(room + 1))).toEqual(invalid);
+		expect(decodeClientFrame(editInserting("a".repeat(room)))).toMatchObject({ t: "edit" });
+		expect(decodeClientFrame(editInserting("a".repeat(room + 1)))).toEqual(invalid);
 	});
 
 	it("is invalid when it is not JSON", () => {

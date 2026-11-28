@@ -79,6 +79,8 @@ export const EVENTS = {
 	roomSendFailed: "core.room_send_failed",
 	/** A room couldn't tell the others who is in it, or close a socket that left: a warning. */
 	roomTellFailed: "core.room_tell_failed",
+	/** A room found a row it stored that it can't read, in the table its field names: a warning. */
+	roomRowUnreadable: "core.room_row_unreadable",
 	/** A room's caller sent an admit it can't read, so the room answered 403: a warning. */
 	roomAdmitUnreadable: "core.room_admit_unreadable",
 	/**

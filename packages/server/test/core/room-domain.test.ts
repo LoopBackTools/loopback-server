@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import { MAX_ASK_BYTES } from "../../src/core/domain/ask.ts";
 import { MAX_EDIT_INSERT_BYTES } from "@loopbacktools/contract/room";
+import { MAX_ASK_BYTES } from "../../src/core/domain/ask.ts";
 import {
 	applyChanges,
 	counted,
@@ -35,6 +35,9 @@ describe("applyChanges", () => {
 		["from a negative offset", [{ from: -1, to: 0, insert: "" }]],
 		["past the end", [{ from: 0, to: 4, insert: "" }]],
 		["backwards", [{ from: 2, to: 1, insert: "" }]],
+		["not a number", [{ from: Number.NaN, to: Number.NaN, insert: "x" }]],
+		["not a whole number", [{ from: 1.5, to: 1.5, insert: "x" }]],
+		["infinite", [{ from: 0, to: Number.POSITIVE_INFINITY, insert: "" }]],
 		[
 			"overlapping",
 			[

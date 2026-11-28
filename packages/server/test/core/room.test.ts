@@ -243,7 +243,6 @@ describe("a room's relay", () => {
 			t: "refused",
 			reason: "invalid",
 		});
-		await settled(a);
 		await settled(b);
 		expect(b.frames.some((frame) => frame.t === "pointer")).toBe(false);
 	});

@@ -1,22 +1,6 @@
-import { SqliteClient } from "@effect/sql-sqlite-do";
 import { EVENTS_PROTOCOL } from "@loopbacktools/contract";
 import { DurableObject } from "cloudflare:workers";
-import { Effect, Layer, ManagedRuntime, Predicate } from "effect";
-import { SqlClient } from "effect/sql";
-import { EVENTS } from "../../log/events.ts";
-import { log } from "../../log/index.ts";
-import { CORE } from "../../log/server.ts";
-import {
-	ADMIT_HEADER,
-	applyChanges,
-	counted,
-	docId,
-	flooded,
-	fullBucket,
-	RING_SIZE,
-	takeToken,
-} from "../domain/room.ts";
-import type { AdmitPeer, Bucket, Window } from "../domain/room.ts";
+import { Predicate } from "effect";
 import { decodeClientFrame, PALETTE_SIZE } from "@loopbacktools/contract/room";
 import type {
 	Change,
@@ -31,6 +15,20 @@ import type {
 	SelectOut,
 	ServerFrame,
 } from "@loopbacktools/contract/room";
+import { EVENTS } from "../../log/events.ts";
+import { log } from "../../log/index.ts";
+import { CORE } from "../../log/server.ts";
+import {
+	ADMIT_HEADER,
+	applyChanges,
+	counted,
+	docId,
+	flooded,
+	fullBucket,
+	RING_SIZE,
+	takeToken,
+} from "../domain/room.ts";
+import type { AdmitPeer, Bucket, Window } from "../domain/room.ts";
 import { buildOf } from "./rpc.ts";
 import { RECONNECT_ONTO_NEW_CODE } from "./sockets.ts";
 
@@ -215,17 +213,25 @@ const isChange = (value: unknown): value is Change =>
 	"insert" in value &&
 	Predicate.isString(value.insert);
 
-/** The changes of a stored update, or none when the row holds something else. */
+/** The changes of a stored update, or none when the row holds something else or isn't JSON. */
 const changesOf = (text: string): ReadonlyArray<Change> | undefined => {
 	try {
 		const parsed: unknown = JSON.parse(text);
 
 		return Array.isArray(parsed) && parsed.every(isChange) ? parsed : undefined;
-	} catch (error) {
-		write.warn(EVENTS.roomFrameFailed, "A room's stored update was not JSON", {}, error);
-
+	} catch {
 		return undefined;
 	}
+};
+
+/**
+ * Says a room found a row it stored that it can't read, in `table`: the row is left out of what the
+ * room reads, as it never was one.
+ */
+const unreadable = (table: "documents" | "updates" | "agents"): void => {
+	write.warn(EVENTS.roomRowUnreadable, "A room couldn't read a row it stored", {
+		"loopback.room.table": table,
+	});
 };
 
 /**
@@ -247,23 +253,17 @@ export class Room extends DurableObject {
 		this.#build = buildOf(env);
 		ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
 
-		const runtime = ManagedRuntime.make(
-			SqliteClient.layer({ storage: ctx.storage }).pipe(Layer.orDie),
-		);
-
 		// Only what is saved is stored: sources, their recent updates, the rounds frozen and the agents
 		// waiting. Presence never is.
-		void ctx.blockConcurrencyWhile(() =>
-			runtime.runPromise(
-				Effect.gen(function* () {
-					const sql = yield* SqlClient.SqlClient;
-					yield* sql`CREATE TABLE IF NOT EXISTS documents (doc TEXT PRIMARY KEY, version INTEGER, block INTEGER, rev INTEGER, source TEXT)`;
-					yield* sql`CREATE TABLE IF NOT EXISTS agents (id TEXT PRIMARY KEY, name TEXT, tone INTEGER)`;
-					yield* sql`CREATE TABLE IF NOT EXISTS updates (doc TEXT, rev INTEGER, by TEXT, client TEXT, says TEXT, changes TEXT, PRIMARY KEY (doc, rev))`;
-					yield* sql`CREATE TABLE IF NOT EXISTS frozen (version INTEGER PRIMARY KEY)`;
-				}),
-			),
+		const { sql } = ctx.storage;
+		sql.exec(
+			"CREATE TABLE IF NOT EXISTS documents (doc TEXT PRIMARY KEY, version INTEGER, block INTEGER, rev INTEGER, source TEXT)",
 		);
+		sql.exec("CREATE TABLE IF NOT EXISTS agents (id TEXT PRIMARY KEY, name TEXT, tone INTEGER)");
+		sql.exec(
+			"CREATE TABLE IF NOT EXISTS updates (doc TEXT, rev INTEGER, by TEXT, client TEXT, says TEXT, changes TEXT, PRIMARY KEY (doc, rev))",
+		);
+		sql.exec("CREATE TABLE IF NOT EXISTS frozen (version INTEGER PRIMARY KEY)");
 	}
 
 	/**
@@ -287,13 +287,18 @@ export class Room extends DurableObject {
 		const [client, server] = [pair[0], pair[1]];
 
 		const attachment: Attached = {
-			...admit,
+			id: admit.id,
+			name: admit.name,
+			kind: admit.kind,
+			canEdit: admit.canEdit,
+			epoch: admit.epoch,
+			hz: admit.hz,
 			client: crypto.randomUUID(),
 			tone: this.#toneFor(admit.id),
 			build: this.#build,
 		};
 
-		this.ctx.acceptWebSocket(server, [`peer:${admit.id}`]);
+		this.ctx.acceptWebSocket(server);
 		server.serializeAttachment(attachment);
 
 		try {
@@ -495,20 +500,28 @@ export class Room extends DurableObject {
 		const agents = this.ctx.storage.sql
 			.exec("SELECT id, name, tone FROM agents")
 			.toArray()
-			.flatMap((row): Array<Peer> =>
-				Predicate.isString(row.id) && Predicate.isString(row.name) && Predicate.isNumber(row.tone)
-					? [
-							{
-								id: row.id,
-								name: row.name,
-								kind: "agent",
-								tone: row.tone,
-								canEdit: false,
-								clients: [],
-							},
-						]
-					: [],
-			);
+			.flatMap((row): Array<Peer> => {
+				if (
+					!Predicate.isString(row.id) ||
+					!Predicate.isString(row.name) ||
+					!Predicate.isNumber(row.tone)
+				) {
+					unreadable("agents");
+
+					return [];
+				}
+
+				return [
+					{
+						id: row.id,
+						name: row.name,
+						kind: "agent",
+						tone: row.tone,
+						canEdit: false,
+						clients: [],
+					},
+				];
+			});
 
 		// The platform lists sockets in no order a room can rely on, so peers go by tone and then id,
 		// which no two hold, and a person's clients by id: every socket hears the same list.
@@ -565,7 +578,8 @@ export class Room extends DurableObject {
 
 	/**
 	 * Starts a new round: every other version's documents go, these are seeded at revision 0, and
-	 * every socket is sent each one's source.
+	 * every socket is sent each one's source. A socket whose send fails is closing, and catches up
+	 * from the room with its next hello, as any client does that connects.
 	 */
 	reset(
 		version: number,
@@ -605,11 +619,13 @@ export class Room extends DurableObject {
 			.exec("SELECT rev, source FROM documents WHERE doc = ?", docId(key))
 			.toArray();
 
-		if (
-			found === undefined ||
-			!Predicate.isNumber(found.rev) ||
-			!Predicate.isString(found.source)
-		) {
+		if (found === undefined) {
+			return undefined;
+		}
+
+		if (!Predicate.isNumber(found.rev) || !Predicate.isString(found.source)) {
+			unreadable("documents");
+
 			return undefined;
 		}
 
@@ -684,6 +700,8 @@ export class Room extends DurableObject {
 				!Predicate.isString(row.says) ||
 				changes === undefined
 			) {
+				unreadable("updates");
+
 				return undefined;
 			}
 
@@ -820,32 +838,13 @@ export class Room extends DurableObject {
 		this.#tell(this.#peers());
 	}
 
-	/** Closes every socket a person holds: their access changed, and they reconnect and are admitted anew. */
-	drop(personId: string): void {
-		for (const socket of this.ctx.getWebSockets(`peer:${personId}`)) {
-			try {
-				closeFromRoom(socket, ACCESS_CHANGED, "Your access to this room changed.");
-			} catch (error) {
-				write.warn(
-					EVENTS.roomTellFailed,
-					"A room couldn't close a socket whose access changed",
-					{},
-					error,
-				);
-			}
-		}
-
-		this.#tell(this.#peers());
-	}
-
 	/**
-	 * Closes every socket but those `keep` holds: who else may do what here changed in a way the
-	 * room's parent can't name one by one, as a group the thread was shared with was taken off it.
-	 * Each reconnects and is admitted anew, or refused.
+	 * Closes each socket whose person `closes` says it for, found by its attachment: their access
+	 * changed, and each reconnects and is admitted anew, or refused. Then tells who is left.
 	 */
-	dropAllBut(keep: string): void {
+	#dropWhere(closes: (person: string | undefined) => boolean): void {
 		for (const socket of this.ctx.getWebSockets()) {
-			if (attachedOf(socket)?.id === keep) {
+			if (!closes(attachedOf(socket)?.id)) {
 				continue;
 			}
 
@@ -864,19 +863,39 @@ export class Room extends DurableObject {
 		this.#tell(this.#peers());
 	}
 
+	/** Closes every socket a person holds: their access changed, and they reconnect and are admitted anew. */
+	drop(personId: string): void {
+		this.#dropWhere((person) => person === personId);
+	}
+
+	/**
+	 * Closes every socket but those `keep` holds: who else may do what here changed in a way the
+	 * room's parent can't name one by one, as a group the thread was shared with was taken off it.
+	 * Each reconnects and is admitted anew, or refused.
+	 */
+	dropAllBut(keep: string): void {
+		this.#dropWhere((person) => person !== keep);
+	}
+
 	/** The documents the room holds, as they stand. Reads only. */
 	documents(): ReadonlyArray<{ version: number; block: number; rev: number; source: string }> {
 		return this.ctx.storage.sql
 			.exec("SELECT version, block, rev, source FROM documents ORDER BY version, block")
 			.toArray()
-			.flatMap((row) =>
-				Predicate.isNumber(row.version) &&
-				Predicate.isNumber(row.block) &&
-				Predicate.isNumber(row.rev) &&
-				Predicate.isString(row.source)
-					? [{ version: row.version, block: row.block, rev: row.rev, source: row.source }]
-					: [],
-			);
+			.flatMap((row) => {
+				if (
+					!Predicate.isNumber(row.version) ||
+					!Predicate.isNumber(row.block) ||
+					!Predicate.isNumber(row.rev) ||
+					!Predicate.isString(row.source)
+				) {
+					unreadable("documents");
+
+					return [];
+				}
+
+				return [{ version: row.version, block: row.block, rev: row.rev, source: row.source }];
+			});
 	}
 
 	/** Ends the room: every socket is closed, and the documents are handed back. The parent deletes the room. */
