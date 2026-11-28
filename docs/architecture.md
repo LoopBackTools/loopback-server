@@ -323,7 +323,8 @@ and nothing routes to it by a ref of its own.
   they must see the thread, and may edit only if they may decide it. Making the room ready and handing
   it the socket wait on the room, and the store takes other calls meanwhile, so the admission notes,
   before it reads their access, how often the room and their access to it have moved (counted in
-  memory, as the inbox counts regroups), and once the room holds the socket catches up with what moved:
+  memory while an admission to the room is in flight, and dropped once none is), and once the room
+  holds the socket catches up with what moved:
   a thread closed meanwhile has its room finished, a new version starts it afresh, and a change to
   what they may do closes their socket with 4001. The thread is marked live before anything is asked
   of its room, so whatever lands meanwhile reaches it.

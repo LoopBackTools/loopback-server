@@ -22,6 +22,7 @@ import {
 	holdNextRoomOpen,
 	refuseLeavingRooms,
 	roomAgents,
+	roomCountsIn,
 	roomUpgrades,
 } from "./worker.ts";
 import type { Room } from "./worker.ts";
@@ -974,6 +975,29 @@ describe("a thread's room as the thread moves", () => {
 
 		expect(await liveIn(stub, askId)).toBe(0);
 		expect(await heldIn(stub, askId)).toEqual([]);
+	});
+
+	it("counts no moves of a thread's room, nor of anyone's access to it, while no socket is being admitted to it", async () => {
+		const { space, ada, stub } = fresh();
+		const askId = await review(ada);
+		const group = await sharedWithBosGroup(space, ada, askId);
+		const owner = await adaEnters(ada, askId);
+		const bo = await enter(await boTicket(space, askId));
+		const counts = () => runInDurableObject(stub, roomCountsIn);
+
+		await run(
+			ada.update({
+				askId,
+				content: [{ type: "markdown", text: "Read this first." }, diagram(SOURCE_B)],
+			}),
+		);
+		await run(spaceClientFor(space, AS_ADA).setMembers(group, []));
+		expect(await bo.closed).toBe(4001);
+		expect.soft(await counts()).toBe(0);
+
+		await run(ada.close(askId, "Not needed now."));
+		expect(await owner.closed).toBe(1000);
+		expect(await counts()).toBe(0);
 	});
 
 	it("finishes the room as the agent closes the thread: its sockets closed, it deleted, its flag cleared", async () => {

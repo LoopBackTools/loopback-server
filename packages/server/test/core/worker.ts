@@ -13,7 +13,8 @@ import {
 	Space as CoreSpace,
 	withAskEvents,
 } from "../../src/core/index.ts";
-import { readyHook, groupsOfHook, clockHook } from "../../src/core/space/object.ts";
+import { readyHook, groupsOfHook, clockHook, runInStore } from "../../src/core/space/object.ts";
+import { Rooms } from "../../src/core/space/rooms.ts";
 import { encodeExit } from "../../src/core/space/rpc.ts";
 import type { CallEnvelope, ExitJson, OperationName } from "../../src/core/space/rpc.ts";
 import { SpaceUnreachable } from "../../src/core/space/services.ts";
@@ -157,6 +158,21 @@ export class Person extends CorePerson {
 		return super.call(method, args, envelope);
 	}
 }
+
+/** How many counts of its rooms' moves a person's store holds in memory now (`Rooms.counted`). */
+export const roomCountsIn = (store: CorePerson): Promise<number> => {
+	// SAFETY: every store has a protected runner, which runs an effect in its runtime, with its services.
+	// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- the test reads the store's rooms through its protected runner, which no public type names; making it public would change the published Person's API, and no check could tell the store's protected method apart
+	const runner = store as unknown as {
+		[runInStore]<A>(effect: Effect.Effect<A, never, Rooms>): Promise<A>;
+	};
+
+	return runner[runInStore](
+		Effect.gen(function* () {
+			return (yield* Rooms).counted();
+		}),
+	);
+};
 
 /** A space whose SQL is metered from its first statement, for tests of the rows a call reads. */
 export class MeteredSpace extends Space {

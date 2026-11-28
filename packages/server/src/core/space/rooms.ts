@@ -76,9 +76,16 @@ export interface Facets {
 	readonly remove: (askId: string) => void;
 }
 
-/** What a thread's room's moves are counted under: its thread, or its thread and a person, as JSON. */
-const movesKey = (askId: string, person?: string) =>
-	person === undefined ? askId : JSON.stringify([askId, person]);
+/**
+ * What a store counts of a thread's room while a socket is being admitted to it (`Rooms.admitting`):
+ * how many admissions are in flight on it, and how many times, since the first of them began, the
+ * room moved and each person's access to it changed.
+ */
+interface Watched {
+	admitting: number;
+	moves: number;
+	readonly people: Map<string, number>;
+}
 
 /** The name a thread's room goes by among its store's facets. */
 export const roomName = (askId: string) => `room:${askId}`;
@@ -137,15 +144,27 @@ export class Rooms extends Context.Service<
 			pay: Effect.Effect<boolean, never, R>,
 		) => Effect.Effect<boolean, never, R>;
 		/**
-		 * How many times the thread's room has moved while this object has been up, as its thread
-		 * closed, took a new version or a verdict, or changed its audience; or, given `person`, how
-		 * many times their access to it changed, as the workspace's store says (`leaveRooms`). Kept in
-		 * memory alone: an admission notes them before it reads who may do what, and catches up with
-		 * whatever moved by the time the room holds its socket (`admitRoom`).
+		 * How many times the thread's room has moved since the admissions in flight on it began, as its
+		 * thread closed, took a new version or a verdict, or changed its audience; or, given `person`,
+		 * how many times their access to it changed, as the workspace's store says (`leaveRooms`).
+		 * Kept in memory alone, and only while a socket is being admitted to it (`admitting`): an
+		 * admission notes them before it reads who may do what, and catches up with whatever moved by
+		 * the time the room holds its socket (`admitRoom`). No one else reads them, so a move with no
+		 * admission in flight is counted nowhere.
 		 */
 		readonly moved: (askId: string, person?: string) => number;
 		/** The thread's room moves; or, given `people`, their access to it changed. */
 		readonly move: (askId: string, people?: ReadonlyArray<string>) => void;
+		/**
+		 * Runs `admission`, a socket's admission to the thread's room, with its moves counted
+		 * (`moved`) until it ends; once the last admission in flight on the thread ends, its counts go.
+		 */
+		readonly admitting: <A, E, R>(
+			askId: string,
+			admission: Effect.Effect<A, E, R>,
+		) => Effect.Effect<A, E, R>;
+		/** How many counts of moves it holds now (`moved`): of threads, and of people on them. */
+		readonly counted: () => number;
 	}
 >()("loopback/Rooms") {
 	/** The rooms of a store that reaches them through `facets`, kept over its SQL. */
@@ -154,30 +173,56 @@ export class Rooms extends Context.Service<
 			Rooms,
 			Effect.gen(function* () {
 				const sql = yield* SqlClient.SqlClient;
-				// By the thread's id, and by the thread and a person (`movesKey`).
-				const moves = new Map<string, number>();
+				// The threads a socket is being admitted to, by their ids.
+				const watched = new Map<string, Watched>();
 				// How many times each thread's room was owed something while a debt of its is paid, by its id.
 				const owedWhilePaid = new Map<string, number>();
-
-				const bump = (key: string) => {
-					moves.set(key, (moves.get(key) ?? 0) + 1);
-				};
 
 				return Rooms.of({
 					of: facets.of,
 					remove: facets.remove,
-					moved: (askId, person) => moves.get(movesKey(askId, person)) ?? 0,
+					moved: (askId, person) => {
+						const counts = watched.get(askId);
+
+						return (person === undefined ? counts?.moves : counts?.people.get(person)) ?? 0;
+					},
 					move: (askId, people) => {
+						const counts = watched.get(askId);
+
+						if (counts === undefined) {
+							return;
+						}
+
 						if (people === undefined) {
-							bump(movesKey(askId));
+							counts.moves += 1;
 
 							return;
 						}
 
 						for (const person of people) {
-							bump(movesKey(askId, person));
+							counts.people.set(person, (counts.people.get(person) ?? 0) + 1);
 						}
 					},
+					admitting: (askId, admission) =>
+						Effect.suspend(() => {
+							const counts = watched.get(askId) ?? { admitting: 0, moves: 0, people: new Map() };
+							counts.admitting += 1;
+							watched.set(askId, counts);
+
+							return admission.pipe(
+								Effect.ensuring(
+									Effect.sync(() => {
+										counts.admitting -= 1;
+
+										if (counts.admitting === 0) {
+											watched.delete(askId);
+										}
+									}),
+								),
+							);
+						}),
+					counted: () =>
+						[...watched.values()].reduce((count, counts) => count + 1 + counts.people.size, 0),
 					live: (askId) =>
 						sql<{ readonly live: number }>`
 							SELECT room_live AS live FROM asks WHERE id = ${askId}
@@ -446,16 +491,21 @@ const handedOver = (request: Request, admit: AdmitPeer): Request => {
  *
  * Making the room ready and handing it the socket each wait on the room, and meanwhile the store
  * takes other calls, as the inbox's sockets do while they open (`Inboxes.accept`). So what moves
- * the room or their access to it is counted (`Rooms.moved`), noted before their access is read, and
- * once the room holds the socket, whatever moved meanwhile is caught up with (`caughtUp`). A room
- * that failed under the admission while its thread moved, as one deleted as its thread closed,
- * admits no one.
+ * the room or their access to it is counted while the admission is in flight (`Rooms.admitting`),
+ * noted before their access is read, and once the room holds the socket, whatever moved meanwhile
+ * is caught up with (`caughtUp`). A room that failed under the admission while its thread moved, as
+ * one deleted as its thread closed, admits no one.
  */
 export const admitRoom = Effect.fnUntraced(function* (
 	request: Request,
 	person: string,
 	pass: RoomPass,
 ) {
+	return yield* (yield* Rooms).admitting(pass.askId, admitted(request, person, pass));
+});
+
+/** A socket's admission to a thread's room (`admitRoom`), its moves counted as it runs. */
+const admitted = Effect.fnUntraced(function* (request: Request, person: string, pass: RoomPass) {
 	const rooms = yield* Rooms;
 	const { askId } = pass;
 	const noted = { thread: rooms.moved(askId), access: rooms.moved(askId, person) };
