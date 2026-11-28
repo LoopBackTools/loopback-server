@@ -477,6 +477,37 @@ const reconnecting = <A>(socket: Stream.Stream<A, SocketClosed | ApiError>) =>
 		Stream.catch(() => Stream.empty),
 	);
 
+/** The platform's way to report an error no caller catches, where it has one: a page's and a Worker's. */
+const platform: { readonly reportError?: (cause: unknown) => void } = globalThis;
+
+/**
+ * Reports what a caller's function threw as the platform reports an uncaught error: through
+ * `reportError` where it has one, and else thrown again from a microtask of its own.
+ */
+const reportUncaught = (cause: unknown) => {
+	if (platform.reportError === undefined) {
+		queueMicrotask(() => {
+			throw cause;
+		});
+
+		return;
+	}
+
+	platform.reportError(cause);
+};
+
+/**
+ * Calls a caller's function with `value`, reporting what it throws (`reportUncaught`), so a throw
+ * never reaches the room's fiber, its socket's handler, or the callers after it.
+ */
+const tell = <A>(fn: (value: A) => void, value: A) => {
+	try {
+		fn(value);
+	} catch (error) {
+		reportUncaught(error);
+	}
+};
+
 /** Whether a room's frame is of type `t`. */
 const isFrameOf = <T extends ServerFrame["t"]>(
 	frame: ServerFrame,
@@ -888,7 +919,7 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 			state = next;
 
 			for (const watch of watching) {
-				watch(next);
+				tell(watch, next);
 			}
 		};
 
@@ -925,7 +956,7 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 					}
 
 					for (const hear of hearing) {
-						hear(frame);
+						tell(hear, frame);
 					}
 				}).pipe(
 					Effect.ensuring(
@@ -995,10 +1026,11 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 					admitted.socket.send(JSON.stringify(frame));
 				}
 			},
+			// Closed before anyone is told, so nothing a watcher does keeps the socket up.
 			close: () => {
-				become({ status: "ended", reason: "closed" });
 				admitted = undefined;
 				Effect.runFork(Fiber.interrupt(running));
+				become({ status: "ended", reason: "closed" });
 			},
 		};
 	};

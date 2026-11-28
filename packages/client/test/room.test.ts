@@ -1,6 +1,6 @@
 import { decodeClientFrame } from "@loopbacktools/contract/room";
 import type { Peer, PointerOut, ServerFrame, SourceAt } from "@loopbacktools/contract/room";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, make } from "../src/index.ts";
 import type { RoomConnection } from "../src/index.ts";
 import { FakeSocket, fakeSockets, recording, ticketing } from "./fakes.ts";
@@ -311,5 +311,80 @@ describe("a thread's room", () => {
 		expect(asked).toHaveLength(1);
 		expect(FakeSocket.opened).toHaveLength(1);
 		expect(room.state()).toEqual({ status: "ended", reason: "closed" });
+	});
+});
+
+/** What the platform is given to report from now, as a page's `reportError` takes an uncaught error. */
+const reporting = () => {
+	const reported: Array<string> = [];
+
+	vi.stubGlobal("reportError", (error: Error) => {
+		reported.push(error.message);
+	});
+
+	return reported;
+};
+
+describe("a thread's room, with a caller's function that throws", () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it("reconnects after a drop though a watcher throws as it moves, and hands a frame to every listener though one throws", async () => {
+		FakeSocket.opened.length = 0;
+		const reported = reporting();
+		const { asked, fetch } = roomServer();
+		const room = join(fetch);
+		const pointers: Array<ServerFrame> = [];
+
+		room.onState((state) => {
+			if (state.status === "connecting") {
+				throw new Error("watcher bug");
+			}
+		});
+
+		room.on("pointer", () => {
+			throw new Error("listener bug");
+		});
+
+		room.on("pointer", (frame) => pointers.push(frame));
+		const first = await opened(0);
+		admit(first, "c1");
+		first.receive({ v: 1, t: "pointer", at, x: 1, y: 1, by: "bo", client: "c9" });
+		expect(pointers).toHaveLength(1);
+
+		first.closeWith(1006);
+		const second = await opened(1);
+		expect(asked).toHaveLength(2);
+		admit(second, "c2");
+		expect(room.state()).toEqual({ status: "open" });
+		expect(sentOn(second)).toEqual([hello(3)]);
+		expect(reported).toEqual(["listener bug", "watcher bug"]);
+		room.close();
+	});
+
+	it("closes its socket and connects no more when closed, though a watcher throws as it ends", async () => {
+		FakeSocket.opened.length = 0;
+		const reported = reporting();
+		const { asked, fetch } = roomServer();
+		const room = join(fetch);
+
+		room.onState((state) => {
+			if (state.status === "ended") {
+				throw new Error("watcher bug");
+			}
+		});
+
+		const first = await opened(0);
+		admit(first, "c1");
+		room.close();
+		expect(room.state()).toEqual({ status: "ended", reason: "closed" });
+		expect(room.client()).toBeUndefined();
+		await expect.poll(() => first.closed).toBe(true);
+		first.closeWith(1006);
+		await pastAReconnect();
+		expect(asked).toHaveLength(1);
+		expect(FakeSocket.opened).toHaveLength(1);
+		expect(reported).toEqual(["watcher bug"]);
 	});
 });
