@@ -881,8 +881,8 @@ The three packages share one version.
 - A room's frame rate: `Budgets.roomHz`, 20 on Paid and 10 on Free, which `budgetsFor` takes as an
   override and holds to a positive, finite number. Each room socket's pointers and its selections
   each have a bucket of a second's worth that refills as it goes, and a frame past it is dropped,
-  never relayed; edits are never held to it. The room's `admitted` frame says it, as `hz`, optional
-  in the schema, so a canvas throttles to it.
+  never relayed, but for a pointer that has gone, which takes no token; edits are never held to it.
+  The room's `admitted` frame says it, as `hz`, optional in the schema, so a canvas throttles to it.
 - The log gains `core.room_frame_failed`, `core.room_send_failed`, `core.room_tell_failed`,
   `core.room_admit_unreadable`, `core.room_unmoved` and `core.rooms_unreached`.
 - For a host: `removePerson` now fails, to be run again, when an owner's store can't close the

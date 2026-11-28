@@ -348,6 +348,42 @@ describe("a room's frame rate", () => {
 		).toEqual([100, 101]);
 	});
 
+	it("relays a pointer that has gone though its socket's pointers ran out, so no dead pointer stays drawn", async () => {
+		const room = freshRoom();
+		const a = await open(room, admit("ann"));
+		const b = await open(room, admit("bob"));
+
+		for (let x = 0; x < 2 * HZ; x += 1) {
+			a.socket.send(pointerAt(x));
+		}
+
+		a.socket.send(JSON.stringify({ v: 1, t: "pointer", at: AT, gone: true }));
+		await settled(a);
+		await settled(b);
+
+		expect(relayed(b.frames, "pointer").length).toBeLessThanOrEqual(HZ + 2);
+		expect(relayed(b.frames, "pointer").at(-1)).toEqual({
+			v: 1,
+			t: "pointer",
+			at: AT,
+			gone: true,
+			by: "ann",
+			client: a.admitted.client,
+		});
+	});
+
+	it("counts a pointer that has gone toward closing a socket that floods", async () => {
+		const room = freshRoom();
+		const a = await open(room, admit("ann"));
+		const why = closingWhy(a.socket);
+
+		for (let nth = 0; nth <= 4 * HZ; nth += 1) {
+			a.socket.send(JSON.stringify({ v: 1, t: "pointer", at: AT, gone: true }));
+		}
+
+		expect(await why).toEqual({ code: 1008, reason: "This socket sent too many frames." });
+	});
+
 	it("applies 200 edits sent back to back after its pointers ran out, and keeps the socket open", async () => {
 		const room = freshRoom();
 		await room.open([{ version: AT.version, block: AT.block, source: "" }]);

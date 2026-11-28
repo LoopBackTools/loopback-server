@@ -96,17 +96,38 @@ export type Applied =
 
 const byteLength = (text: string): number => new TextEncoder().encode(text).length;
 
+const isHighSurrogate = (unit: number) => unit >= 0xd8_00 && unit <= 0xdb_ff;
+
+const isLowSurrogate = (unit: number) => unit >= 0xdc_00 && unit <= 0xdf_ff;
+
+/** Whether an offset into a source falls between the two halves of a surrogate pair. */
+const splitsPair = (source: string, offset: number): boolean =>
+	offset > 0 &&
+	offset < source.length &&
+	isHighSurrogate(source.charCodeAt(offset - 1)) &&
+	isLowSurrogate(source.charCodeAt(offset));
+
 /**
  * Applies an edit's changes to a source. Every offset reads against the original source, so the
- * changes must be in order and not overlap. Refuses as `invalid` an edit that leaves text that isn't
- * well formed, as one that splits a surrogate pair or inserts half of one does, and as `too-large`
- * one that inserts more than `MAX_EDIT_INSERT_BYTES` or leaves a source over `MAX_ASK_BYTES`.
+ * changes must be in order and not overlap. Refuses as `invalid` an edit that would bring in text
+ * that isn't well formed: an insert that isn't, or an offset between the halves of a surrogate pair.
+ * A source seeded with a lone surrogate still takes edits elsewhere: only what an edit brings in is
+ * judged. Refuses as `too-large` one that inserts more than `MAX_EDIT_INSERT_BYTES` or leaves a
+ * source over `MAX_ASK_BYTES`.
  */
 export const applyChanges = (source: string, changes: ReadonlyArray<Change>): Applied => {
 	let end = 0;
 
 	for (const change of changes) {
 		if (change.from < end || change.to < change.from || change.to > source.length) {
+			return { ok: false, reason: "invalid" };
+		}
+
+		if (
+			!change.insert.isWellFormed() ||
+			splitsPair(source, change.from) ||
+			splitsPair(source, change.to)
+		) {
 			return { ok: false, reason: "invalid" };
 		}
 
@@ -133,10 +154,6 @@ export const applyChanges = (source: string, changes: ReadonlyArray<Change>): Ap
 	}
 
 	result += source.slice(at);
-
-	if (!result.isWellFormed()) {
-		return { ok: false, reason: "invalid" };
-	}
 
 	if (byteLength(result) > MAX_ASK_BYTES) {
 		return { ok: false, reason: "too-large" };

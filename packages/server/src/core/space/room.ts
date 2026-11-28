@@ -323,7 +323,7 @@ export class Room extends DurableObject {
 					this.#send(socket, { v: 1, t: "refused", reason: "invalid" });
 					break;
 				case "pointer":
-					if (this.#withinRate(socket, attached, "pointer")) {
+					if (this.#withinRate(socket, attached, "gone" in frame ? "gone" : "pointer")) {
 						this.#relay(socket, pointerOut(frame, attached.id, attached.client));
 					}
 
@@ -372,11 +372,13 @@ export class Room extends DurableObject {
 	/**
 	 * Whether a socket's pointer or selection is relayed. Each is counted in the socket's window, and
 	 * a socket whose window holds more than `FLOOD_FACTOR` times its rate is closed with 1008; one
-	 * within it is relayed if its kind's bucket holds a token, and else dropped. Edits are neither
-	 * counted nor dropped: a canvas that reconnects sends every edit it holds back to back, and an
-	 * edit dropped would stall the order the room keeps.
+	 * within it is relayed if its kind's bucket holds a token, and else dropped. A pointer that has
+	 * gone takes no token, and is relayed whenever its socket isn't flooding: dropped, it would leave
+	 * the others drawing a pointer no one holds. Edits are neither counted nor dropped: a canvas that
+	 * reconnects sends every edit it holds back to back, and an edit dropped would stall the order
+	 * the room keeps.
 	 */
-	#withinRate(socket: WebSocket, attached: Attached, kind: "pointer" | "select"): boolean {
+	#withinRate(socket: WebSocket, attached: Attached, kind: "pointer" | "select" | "gone"): boolean {
 		const now = Date.now();
 		const { hz } = attached;
 
@@ -393,6 +395,10 @@ export class Room extends DurableObject {
 			socket.close(TOO_MANY_FRAMES, "This socket sent too many frames.");
 
 			return false;
+		}
+
+		if (kind === "gone") {
+			return true;
 		}
 
 		const took = takeToken(rate[kind], hz, now);

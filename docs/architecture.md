@@ -356,11 +356,12 @@ and nothing routes to it by a ref of its own.
   on Paid and 10 on Free. The edge adds it to `RoomTickets_issue`, the pass carries it, and the room
   keeps it on the socket and says it in `admitted.hz`, so the canvas throttles to it. Each socket's
   pointers and its selections each have a bucket of a second's worth, refilling as it goes, in the
-  room's memory alone: a frame with no token is dropped, never relayed. A socket whose pointers and
-  selections in one window of a second, from the first it counts, come to more than four times its
-  rate is closed with 1008. Edits are neither dropped nor counted: dropping one would stall the
-  order the room keeps, and a canvas that reconnects sends every edit it holds back to back. A
-  `hello` names at most 200 documents, and the room answers each once.
+  room's memory alone: a frame with no token is dropped, never relayed. A pointer that has gone
+  takes none, as one dropped would leave the others drawing a pointer no one holds. A socket whose
+  pointers and selections in one window of a second, from the first it counts, come to more than
+  four times its rate is closed with 1008. Edits are neither dropped nor counted: dropping one would
+  stall the order the room keeps, and a canvas that reconnects sends every edit it holds back to
+  back. A `hello` names at most 200 documents, and the room answers each once.
 - **The client joins a room with `room(ask, { revs })`** (`packages/client/src/client.ts`), on the
   socket a feed's is opened on (`ticketedSocket`) and with its reconnects (`RECONNECT`), each with a
   fresh pass. Once admitted it says `hello` with what `revs()` says then, on every reconnect too, and

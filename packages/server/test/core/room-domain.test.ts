@@ -55,11 +55,22 @@ describe("applyChanges", () => {
 	it.each([
 		["splits a pair", "a\u{1F600}b", [{ from: 2, to: 2, insert: "x" }]],
 		["takes half a pair", "a\u{1F600}b", [{ from: 1, to: 2, insert: "" }]],
+		["starts inside a pair", "a\u{1F600}b", [{ from: 2, to: 3, insert: "" }]],
 		["inserts a lone surrogate", "abc", [{ from: 1, to: 1, insert: "\uD83D" }]],
-	])("refuses an edit that %s, leaving text that isn't well formed", (_name, source, changes) => {
+	])(
+		"refuses an edit that %s, which brings in text that isn't well formed",
+		(_name, source, changes) => {
+			// As JSON, which escapes a lone surrogate, so a failure can be reported at all.
+			expect(JSON.stringify(applyChanges(source, changes))).toBe(
+				JSON.stringify({ ok: false, reason: "invalid" }),
+			);
+		},
+	);
+
+	it("takes an ordinary edit to a source seeded with a lone surrogate, away from it", () => {
 		// As JSON, which escapes a lone surrogate, so a failure can be reported at all.
-		expect(JSON.stringify(applyChanges(source, changes))).toBe(
-			JSON.stringify({ ok: false, reason: "invalid" }),
+		expect(JSON.stringify(applyChanges("x\uD83Dyz", [{ from: 3, to: 3, insert: "!" }]))).toBe(
+			JSON.stringify({ ok: true, source: "x\uD83Dy!z" }),
 		);
 	});
 
