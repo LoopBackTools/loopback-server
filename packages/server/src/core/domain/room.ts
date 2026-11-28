@@ -3,7 +3,10 @@ import { MAX_EDIT_INSERT_BYTES } from "@loopbacktools/contract/room";
 
 import { MAX_ASK_BYTES } from "./ask.ts";
 
-/** How many recent updates the room keeps of each document, for a client that reconnects to catch up from. */
+/**
+ * How many recent updates the room keeps of each document, for a client that reconnects to catch up
+ * from.
+ */
 export const RING_SIZE = 200;
 
 /**

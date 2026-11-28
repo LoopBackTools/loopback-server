@@ -28,12 +28,16 @@ import type { RoomDebt, RoomPass } from "./store.ts";
  * changes has their sockets in it closed with 4001, and is admitted anew with what they may now do,
  * or refused: by the owner's store, as the thread's audience changes, and through the workspace's
  * store, which alone knows who is in which group, as groups change and people leave. Whether a
- * thread's room is live is a flag on the thread (`room_live`), and nothing else keeps the rooms: the
- * store's erasure finishes those still live. A call that takes someone's access away, or ends a room,
- * and fails leaves what it owes on that flag (`RoomDebt`), and the store's alarm pays it (`roomsJob`).
+ * thread's room is live is a flag on the thread (`room_live`), and nothing else keeps the rooms:
+ * the store's erasure finishes those still live. A call that takes someone's access away, or ends a
+ * room, and fails leaves what it owes on that flag (`RoomDebt`), and the store's alarm pays it
+ * (`roomsJob`).
  */
 
-/** A document a room starts from: a diagram block of the thread's version, numbered from 1 as notes number blocks. */
+/**
+ * A document a room starts from: a diagram block of the thread's version, numbered from 1 as notes
+ * number blocks.
+ */
 export interface Seed {
 	readonly block: number;
 	readonly source: string;
@@ -47,7 +51,9 @@ interface Held {
 	readonly source: string;
 }
 
-/** What a store calls on one of its threads' rooms: the room's upgrade, and its own calls (`Room`). */
+/**
+ * What a store calls on one of its threads' rooms: the room's upgrade, and its own calls (`Room`).
+ */
 export interface RoomCalls {
 	readonly fetch: (request: Request) => Promise<Response>;
 	readonly open: (
@@ -78,9 +84,9 @@ export interface Facets {
 }
 
 /**
- * What a store counts of a thread's room while a socket is being admitted to it (`Rooms.admitting`):
- * how many admissions are in flight on it, and how many times, since the first of them began, the
- * room moved and each person's access to it changed.
+ * What a store counts of a thread's room while a socket is being admitted to it
+ * (`Rooms.admitting`): how many admissions are in flight on it, and how many times, since the first
+ * of them began, the room moved and each person's access to it changed.
  */
 interface Watched {
 	admitting: number;
@@ -104,7 +110,9 @@ export class Rooms extends Context.Service<
 		readonly remove: (askId: string) => void;
 		/** Whether the thread's room is live: made for a socket, and not yet finished. */
 		readonly live: (askId: string) => Effect.Effect<boolean>;
-		/** Marks the thread's room live, as its first socket is admitted, or no longer, once finished. */
+		/**
+		 * Marks the thread's room live, as its first socket is admitted, or no longer, once finished.
+		 */
 		readonly mark: (askId: string, live: boolean) => Effect.Effect<void>;
 		/**
 		 * Those of the threads named whose rooms are live, owed something or not; every one whose room
@@ -164,7 +172,8 @@ export class Rooms extends Context.Service<
 				const asks = yield* AskStore;
 				// The threads a socket is being admitted to, by their ids.
 				const watched = new Map<string, Watched>();
-				// How many times each thread's room was owed something while a debt of its is paid, by its id.
+				// How many times each thread's room was owed something while a debt of its is paid, by its
+				// id.
 				const owedWhilePaid = new Map<string, number>();
 
 				return Rooms.of({
@@ -300,8 +309,8 @@ const landed = <A>(askId: string, message: string, call: (room: RoomCalls) => Pr
 /**
  * Runs a call on a thread's room once the change to the thread it follows has committed. One that
  * fails is logged, with `message`, and the change stands: the room is behind the thread until the
- * thread next moves, or someone is next admitted, which starts it afresh if it holds another version
- * (`seeded`).
+ * thread next moves, or someone is next admitted, which starts it afresh if it holds another
+ * version (`seeded`).
  */
 const onRoom = <A>(askId: string, message: string, call: (room: RoomCalls) => Promise<A>) =>
 	Effect.asVoid(landed(askId, message, call));
@@ -343,7 +352,9 @@ const judgedAt = (version: number, thread: ReadonlyArray<EntryRecord>): boolean 
 			entry.reply.version === version,
 	);
 
-/** A version judged takes no edit in its room (`freeze`), even one judged before the room opened. */
+/**
+ * A version judged takes no edit in its room (`freeze`), even one judged before the room opened.
+ */
 const frozenIfJudged = Effect.fnUntraced(function* (record: AskRecord) {
 	if (judgedAt(record.version, yield* (yield* AskStore).thread(record))) {
 		const room = (yield* Rooms).of(record.id);
@@ -374,9 +385,9 @@ const converged = Effect.fnUntraced(function* (record: AskRecord) {
 });
 
 /**
- * Makes the thread's room ready for a socket, as the thread stands: the room never reads the thread.
- * On its first, it is marked live before anything is asked of it, so whatever lands while it is
- * seeded reaches it, and the admission catches up with it once the room holds its socket
+ * Makes the thread's room ready for a socket, as the thread stands: the room never reads the
+ * thread. On its first, it is marked live before anything is asked of it, so whatever lands while
+ * it is seeded reaches it, and the admission catches up with it once the room holds its socket
  * (`admitRoom`); then it is seeded with the diagrams of the version the thread is at, at revision 0
  * (`open`). Then, first or not, it is brought to the thread as it stands (`converged`), the agent
  * waiting on it among its peers.
@@ -424,8 +435,8 @@ const handedOver = (request: Request, admit: AdmitPeer): Request => {
 /**
  * Admits a socket to a thread's room with a pass the store issued and has just spent, for `person`,
  * whom it was issued to: their access is read again, in the groups and at the departures they were
- * read with as it was issued (`RoomPass`), against the thread as it stands now (`permissionsOn`), so
- * a pass issued before their access changed admits them only to what they may do now. They must
+ * read with as it was issued (`RoomPass`), against the thread as it stands now (`permissionsOn`),
+ * so a pass issued before their access changed admits them only to what they may do now. They must
  * still see the thread, and may edit in its room only if they may decide it. A thread gone or
  * closed, or one they may no longer see, admits no one: none, which the store answers as a pass it
  * refuses. The room is made and seeded before the first socket is handed over (`seeded`), and the
@@ -510,10 +521,11 @@ const admitted = Effect.fnUntraced(function* (request: Request, person: string, 
  * What moved the thread's room, or `reader`'s access to it, while their socket was admitted to it,
  * caught up with once the room holds the socket: a thread closed or gone meanwhile has its room
  * finished, the socket's with it (`finishing`); one still open has its room brought to it as it now
- * stands (`converged`), and their sockets in it closed with 4001, to be admitted anew with what they
- * may now do, or refused, when their access changed (`accessMoved`), or what they may do with the
- * thread as it now stands isn't what they were admitted with (`canEdit`). A close that fails leaves
- * the room owed one (`dropping`), so the socket it holds is closed as the store's alarm pays it.
+ * stands (`converged`), and their sockets in it closed with 4001, to be admitted anew with what
+ * they may now do, or refused, when their access changed (`accessMoved`), or what they may do with
+ * the thread as it now stands isn't what they were admitted with (`canEdit`). A close that fails
+ * leaves the room owed one (`dropping`), so the socket it holds is closed as the store's alarm pays
+ * it.
  */
 const caughtUp = Effect.fnUntraced(function* (
 	askId: string,
@@ -541,7 +553,9 @@ const caughtUp = Effect.fnUntraced(function* (
 	}
 });
 
-/** The agent posted the thread's next version: its room starts afresh from that version's diagrams. */
+/**
+ * The agent posted the thread's next version: its room starts afresh from that version's diagrams.
+ */
 export const roomRevised = Effect.fnUntraced(function* (record: AskRecord) {
 	const rooms = yield* Rooms;
 	rooms.move(record.id);
@@ -557,7 +571,9 @@ export const roomRevised = Effect.fnUntraced(function* (record: AskRecord) {
 	);
 });
 
-/** A verdict on the thread's `version` is in: its room takes no edit to that version from now on. */
+/**
+ * A verdict on the thread's `version` is in: its room takes no edit to that version from now on.
+ */
 export const roomJudged = Effect.fnUntraced(function* (askId: string, version: number) {
 	const rooms = yield* Rooms;
 	rooms.move(askId);
@@ -572,8 +588,8 @@ export const roomJudged = Effect.fnUntraced(function* (askId: string, version: n
 });
 
 /**
- * Finishes a thread's room: every socket in it is closed (1000), and it is deleted, whether or not it
- * finished, as its sockets go with it. Answers whether it was deleted.
+ * Finishes a thread's room: every socket in it is closed (1000), and it is deleted, whether or not
+ * it finished, as its sockets go with it. Answers whether it was deleted.
  */
 const finished = (askId: string) =>
 	Effect.gen(function* () {
@@ -620,9 +636,9 @@ export const roomClosed = Effect.fnUntraced(function* (askId: string) {
 /**
  * Every live room of the store's, ended as the store's erasure ends them before its storage goes: a
  * room's sockets and storage are its own, which neither the store's closing of its own sockets nor
- * its `deleteAll` is sure to end. Each is finished, its sockets closed (1000), and then its facet is
- * deleted, which ends it whatever its state, so a room that can't finish is ended all the same. A
- * room that can't be deleted fails the erasure, once every other has been ended, as do live rooms
+ * its `deleteAll` is sure to end. Each is finished, its sockets closed (1000), and then its facet
+ * is deleted, which ends it whatever its state, so a room that can't finish is ended all the same.
+ * A room that can't be deleted fails the erasure, once every other has been ended, as do live rooms
  * that can't be read: the erasure carries on past no room, and is run again. Their flags go with
  * the store's storage, so none is written.
  */
@@ -657,8 +673,9 @@ const ROOMS_JOB = "rooms";
 const unpaidRuns = new WeakMap<Rooms["Service"], number>();
 
 /**
- * Pays what a thread's room is owed (`RoomDebt`): a finish, by finishing it and deleting it (`finished`),
- * which lands once it is deleted; or a close, by closing every socket in it but its owner's.
+ * Pays what a thread's room is owed (`RoomDebt`): a finish, by finishing it and deleting it
+ * (`finished`), which lands once it is deleted; or a close, by closing every socket in it but its
+ * owner's.
  */
 const paying = (askId: string, debt: RoomDebt) =>
 	debt === "finish"
@@ -733,10 +750,11 @@ const personOf = (principal: string): string | undefined =>
  * The thread's audience changed from `before` to `after`, as its owner shared or unshared it, or
  * took out someone who is leaving. In its room, the sockets of whoever it may have taken something
  * from are closed with 4001, and each is admitted anew with what they may now do, or refused: those
- * named it no longer names, when that is all it lost; or everyone but the owner, when it lost a group
- * or the workspace, whose members the owner's store doesn't know, or changed who may decide it, which
- * changes what everyone in it may do. An audience that only reaches more, as it did, takes nothing
- * from anyone, and closes nothing: those it now reaches join with a pass of their own.
+ * named it no longer names, when that is all it lost; or everyone but the owner, when it lost a
+ * group or the workspace, whose members the owner's store doesn't know, or changed who may decide
+ * it, which changes what everyone in it may do. An audience that only reaches more, as it did,
+ * takes nothing from anyone, and closes nothing: those it now reaches join with a pass of their
+ * own.
  */
 export const roomReshared = Effect.fnUntraced(function* (
 	askId: string,
@@ -785,10 +803,11 @@ export const roomReshared = Effect.fnUntraced(function* (
 /**
  * Closes the room sockets each of `people` holds on the threads named with 4001, and voids every
  * pass onto those rooms issued them and not yet spent: their access to them changed in a way only
- * the workspace's store knows of, as a group they were in changed or their removal from the workspace
- * began (`leaveRoomsOf`), so each is admitted anew with what they may now do, or refused. The store's
- * own person is left as they are: nothing changes what they may do with their own threads. A thread
- * whose room isn't live has nothing to close. Safe to run again. Answers null, as JSON can.
+ * the workspace's store knows of, as a group they were in changed or their removal from the
+ * workspace began (`leaveRoomsOf`), so each is admitted anew with what they may now do, or refused.
+ * The store's own person is left as they are: nothing changes what they may do with their own
+ * threads. A thread whose room isn't live has nothing to close. Safe to run again. Answers null, as
+ * JSON can.
  */
 export const leaveRooms = Effect.fn("Space.leaveRooms")(function* (
 	people: ReadonlyArray<string>,
@@ -829,8 +848,8 @@ const LEAVING = 16;
  * whatever they may now do with those threads, each is admitted anew with it, or refused. An owner
  * among `people` is passed over for their own threads, and an owner whose store refuses as
  * `SpaceErasing`, as it is erased with its owner, holds no room. Every owner's store is tried, and
- * then it dies as the first that failed did, its sockets still open: a caller that must not carry on
- * past that, as a removal, fails with it; any other logs it.
+ * then it dies as the first that failed did, its sockets still open: a caller that must not carry
+ * on past that, as a removal, fails with it; any other logs it.
  */
 export const leaveRoomsOf = Effect.fnUntraced(function* (
 	people: ReadonlyArray<string>,
@@ -848,10 +867,10 @@ export const leaveRoomsOf = Effect.fnUntraced(function* (
 
 /**
  * In the workspace's store: the leaves a group change owes as `people` leave it (`RoomLeave`), one
- * for each owner of the threads `shared`, those still open shared with the group: each owner's store
- * closes the room sockets `people` hold on its threads. An owner among `people` is owed one all the
- * same, as the others may have lost their access to the owner's threads by the group, and its store
- * leaves its own person as they are (`leaveRooms`).
+ * for each owner of the threads `shared`, those still open shared with the group: each owner's
+ * store closes the room sockets `people` hold on its threads. An owner among `people` is owed one
+ * all the same, as the others may have lost their access to the owner's threads by the group, and
+ * its store leaves its own person as they are (`leaveRooms`).
  */
 export const leavesOwed = (
 	people: ReadonlyArray<string>,
@@ -887,13 +906,14 @@ export const LEAVES_JOB = "leaves";
 const undeliveredRuns = new WeakMap<RoomLeaves["Service"], number>();
 
 /**
- * The leaves job, in the workspace's store: delivers the leaves its group changes owe (`RoomLeaves`),
- * the oldest first, as many owners' stores at once as `LEAVING`, each called as its owner to close
- * the room sockets of the people its leave names on its threads (`leaveRooms`), and forgets each
- * once its store has taken it. One whose store refuses as `SpaceErasing`, as it is erased with its
- * owner, holds no room, and is taken. It is due again at once while any leave is left, and not until
- * asked once none is. A leave an owner's store didn't take is logged, kept, and delivered again
- * 10 s on, the wait doubling with each run in a row that left one, up to five minutes.
+ * The leaves job, in the workspace's store: delivers the leaves its group changes owe
+ * (`RoomLeaves`), the oldest first, as many owners' stores at once as `LEAVING`, each called as its
+ * owner to close the room sockets of the people its leave names on its threads (`leaveRooms`), and
+ * forgets each once its store has taken it. One whose store refuses as `SpaceErasing`, as it is
+ * erased with its owner, holds no room, and is taken. It is due again at once while any leave is
+ * left, and not until asked once none is. A leave an owner's store didn't take is logged, kept, and
+ * delivered again 10 s on, the wait doubling with each run in a row that left one, up to five
+ * minutes.
  */
 export const leavesJob: AlarmJob<RoomLeaves | Owners> = {
 	name: LEAVES_JOB,

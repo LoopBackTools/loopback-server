@@ -83,7 +83,10 @@ export const listen = (socket: WebSocket) => {
 	return { frames, heard, heardAfter, socket };
 };
 
-/** The block no test seeds: a hello for it is answered `stale`, which marks the end of the answers before it. */
+/**
+ * The block no test seeds: a hello for it is answered `stale`, which marks the end of the answers
+ * before it.
+ */
 export const SENTINEL = 999;
 
 /**

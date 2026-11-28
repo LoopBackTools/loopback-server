@@ -406,7 +406,8 @@ describe("a room's frame rate", () => {
 			frame.t === "pointer" && "x" in frame ? frame.x : -1,
 		);
 
-		// A second's worth at once, and no more than the bucket refilled while they came: HZ tokens a second, by wall clock.
+		// A second's worth at once, and no more than the bucket refilled while they came: HZ tokens a
+		// second, by wall clock.
 		expect(burst.slice(0, HZ)).toEqual(Array.from({ length: HZ }, (_each, x) => x));
 		expect(burst.length).toBeLessThanOrEqual(HZ + Math.ceil((elapsedMs * HZ) / 1000) + 1);
 		expect(relayed(b.frames, "select")).toHaveLength(HZ);

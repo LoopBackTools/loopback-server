@@ -50,7 +50,9 @@ const upgrade = (protocols: string, edge?: Edge) =>
 		edge,
 	);
 
-/** What a browser offers with a pass: the event socket's own subprotocol, and the pass beside it. */
+/**
+ * What a browser offers with a pass: the event socket's own subprotocol, and the pass beside it.
+ */
 const offering = (ticket: string) => `${EVENTS_PROTOCOL}, ${TICKET_PROTOCOL_PREFIX}${ticket}`;
 
 /** A socket's frames as they come, and a wait for the first that matches. */

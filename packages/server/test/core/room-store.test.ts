@@ -136,7 +136,9 @@ const boTicket = (space: string, askId: string, hz = HZ) =>
 const peersOf = (frame: ServerFrame): ReadonlyArray<Peer> =>
 	frame.t === "peers" || frame.t === "admitted" ? frame.peers : [];
 
-/** Asks for a document of each block at a revision the room doesn't hold, so it sends each source. */
+/**
+ * Asks for a document of each block at a revision the room doesn't hold, so it sends each source.
+ */
 const hello = (socket: Entered, version: number, blocks: ReadonlyArray<number>) => {
 	socket.socket.send(
 		JSON.stringify({

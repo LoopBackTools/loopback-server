@@ -42,7 +42,10 @@ const write = log(CORE);
  * so a room that wakes from hibernation knows who is in it without a word kept anywhere.
  */
 
-/** The close code of a socket whose holder's access to the room changed: it reconnects and is admitted anew. */
+/**
+ * The close code of a socket whose holder's access to the room changed: it reconnects and is
+ * admitted anew.
+ */
 export const ACCESS_CHANGED = 4001;
 
 /**
@@ -62,7 +65,10 @@ interface Rate {
 	window: Window | undefined;
 }
 
-/** What a socket keeps through hibernation: who it is for, which of their clients it is, and its tone. */
+/**
+ * What a socket keeps through hibernation: who it is for, which of their clients it is, and its
+ * tone.
+ */
 interface Attached extends AdmitPeer {
 	readonly client: string;
 	readonly tone: number;
@@ -247,7 +253,8 @@ export class Room extends DurableObject {
 
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the env a deployment's stores take as unknown: a narrower type would refuse a subclass that passes it on
 	constructor(ctx: DurableObjectState, env: unknown) {
-		// SAFETY: the env is the one the platform hands this class, kept as it came and read only by `buildOf`.
+		// SAFETY: the env is the one the platform hands this class, kept as it came and read only by
+		// `buildOf`.
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- DurableObject types its env as the deployment's Cloudflare.Env, which this class never reads whole
 		super(ctx, env as never);
 		this.#build = buildOf(env);
@@ -337,7 +344,8 @@ export class Room extends DurableObject {
 		try {
 			const attached = attachedOf(socket);
 
-			// None from a socket the room has closed: its holder may no longer do what it was admitted for.
+			// None from a socket the room has closed: its holder may no longer do what it was admitted
+			// for.
 			if (attached === undefined || attached.closed === true) {
 				return;
 			}
@@ -405,10 +413,10 @@ export class Room extends DurableObject {
 	}
 
 	/**
-	 * Whether a socket's pointer, selection or hello is heard. Each is counted in the socket's window,
-	 * and a socket whose window holds more than `FLOOD_FACTOR` times its rate is closed with 1008; a
-	 * pointer or a selection within it is relayed if its kind's bucket holds a token, and else
-	 * dropped. A pointer that has gone takes no token, and is relayed whenever its socket isn't
+	 * Whether a socket's pointer, selection or hello is heard. Each is counted in the socket's
+	 * window, and a socket whose window holds more than `FLOOD_FACTOR` times its rate is closed with
+	 * 1008; a pointer or a selection within it is relayed if its kind's bucket holds a token, and
+	 * else dropped. A pointer that has gone takes no token, and is relayed whenever its socket isn't
 	 * flooding: dropped, it would leave the others drawing a pointer no one holds. Nor does a hello,
 	 * which is answered whenever its socket isn't flooding: a client says one as it is admitted, and
 	 * a canvas may say another to catch up, but each hello ahead of the room draws a whole source, so
@@ -449,7 +457,9 @@ export class Room extends DurableObject {
 		return took.taken;
 	}
 
-	/** Whether a socket was accepted by code from before this room's: it reconnects onto this code. */
+	/**
+	 * Whether a socket was accepted by code from before this room's: it reconnects onto this code.
+	 */
 	#older(attached: Attached): boolean {
 		return (
 			this.#build !== undefined &&
@@ -557,7 +567,9 @@ export class Room extends DurableObject {
 		}
 	}
 
-	/** Seeds each document at revision 0 where the room holds none, and leaves the others as they are. */
+	/**
+	 * Seeds each document at revision 0 where the room holds none, and leaves the others as they are.
+	 */
 	open(
 		docs: ReadonlyArray<{
 			readonly version: number;
@@ -799,7 +811,10 @@ export class Room extends DurableObject {
 		);
 	}
 
-	/** Once a verdict is in, edits to the version are refused `stale` until `reset` starts the next round. */
+	/**
+	 * Once a verdict is in, edits to the version are refused `stale` until `reset` starts the next
+	 * round.
+	 */
 	freeze(version: number): void {
 		this.ctx.storage.sql.exec("INSERT OR IGNORE INTO frozen (version) VALUES (?)", version);
 	}
@@ -863,7 +878,10 @@ export class Room extends DurableObject {
 		this.#tell(this.#peers());
 	}
 
-	/** Closes every socket a person holds: their access changed, and they reconnect and are admitted anew. */
+	/**
+	 * Closes every socket a person holds: their access changed, and they reconnect and are admitted
+	 * anew.
+	 */
 	drop(personId: string): void {
 		this.#dropWhere((person) => person === personId);
 	}
@@ -898,7 +916,10 @@ export class Room extends DurableObject {
 			});
 	}
 
-	/** Ends the room: every socket is closed, and the documents are handed back. The parent deletes the room. */
+	/**
+	 * Ends the room: every socket is closed, and the documents are handed back. The parent deletes
+	 * the room.
+	 */
 	finish(): ReadonlyArray<{ version: number; block: number; rev: number; source: string }> {
 		const docs = this.documents();
 

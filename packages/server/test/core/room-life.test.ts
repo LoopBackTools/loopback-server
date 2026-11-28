@@ -192,7 +192,8 @@ describe("a room as access changes", () => {
 		const after = b.heardAfter(last);
 
 		const warned = await warnedWhile(async () => {
-			// In the room, so the drop's own peers frame goes out before ann's client can answer the close.
+			// In the room, so the drop's own peers frame goes out before ann's client can answer the
+			// close.
 			await runInDurableObject(room, (instance) => {
 				instance.drop("ann");
 			});
@@ -495,7 +496,8 @@ describe("a room's update log", () => {
 		const room = await seeded();
 		const a = await open(room, admit("ann"));
 
-		// The room handles a socket's frames in order, so each edit finds the revision the one before made.
+		// The room handles a socket's frames in order, so each edit finds the revision the one before
+		// made.
 		for (let rev = 0; rev <= RING_SIZE; rev += 1) {
 			a.socket.send(
 				JSON.stringify({

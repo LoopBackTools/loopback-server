@@ -11,7 +11,10 @@ export interface Budgets {
 	 * which rejoins the ask. Each lap of a wait costs CPU, which Free limits per request.
 	 */
 	readonly waitMs: number;
-	/** How often a waiting call tells its client it is alive, and how often the MCP stream keeps alive. */
+	/**
+	 * How often a waiting call tells its client it is alive, and how often the MCP stream keeps
+	 * alive.
+	 */
 	readonly keepAliveMs: number;
 	/**
 	 * How long one check of a task (`tasks/get`) is held for news before it answers "still working",
@@ -21,12 +24,12 @@ export interface Budgets {
 	readonly holdMs: number;
 	/**
 	 * How many pointer frames, and as many selection frames, a thread's room relays from each of its
-	 * sockets a second. Each kind's bucket holds a second's worth and refills as it goes; a frame past
-	 * it is dropped, and a socket whose pointers, selections and hellos in one second come to more
-	 * than four times it is closed with 1008. The edge carries it on each pass it issues into a room, and the
-	 * room's `admitted` frame says it (`hz`), so the canvas throttles to it. A room's edits are never
-	 * held to it. Each relayed frame is a message the room sends each other socket in it, which the
-	 * platform bills.
+	 * sockets a second. Each kind's bucket holds a second's worth and refills as it goes; a frame
+	 * past it is dropped, and a socket whose pointers, selections and hellos in one second come to
+	 * more than four times it is closed with 1008. The edge carries it on each pass it issues into a
+	 * room, and the room's `admitted` frame says it (`hz`), so the canvas throttles to it. A room's
+	 * edits are never held to it. Each relayed frame is a message the room sends each other socket in
+	 * it, which the platform bills.
 	 */
 	readonly roomHz: number;
 }
@@ -39,10 +42,10 @@ export interface Budgets {
 export const MAX_KEEP_ALIVE_MS = 50_000;
 
 /**
- * The longest a task's check is held. A client gives up on a request after 60 s without its answer's
- * first byte (Claude Code 2.1.332, measured: it gave up on each 170 s hold at 60.0 s, headers sent
- * first or not), so a check answers well before. Published for a deployment that chooses its own
- * hold, which `budgetsFor` holds to it.
+ * The longest a task's check is held. A client gives up on a request after 60 s without its
+ * answer's first byte (Claude Code 2.1.332, measured: it gave up on each 170 s hold at 60.0 s,
+ * headers sent first or not), so a check answers well before. Published for a deployment that
+ * chooses its own hold, which `budgetsFor` holds to it.
  */
 export const MAX_HOLD_MS = 50_000;
 
@@ -93,8 +96,8 @@ export const budgetsFor = (plan: WorkersPlan, overrides: Partial<Budgets> = {}):
 /**
  * How long one call may wait for a caller whose token runs out at `expiresAt`: the plan's wait, cut
  * short so the call answers "no reply yet: call again" before the token expires. The gate checks a
- * token once, so this is what keeps a wait from outliving it. Published for a deployment's own route
- * that waits on its core, which holds its wait to the caller's token as the edge's do.
+ * token once, so this is what keeps a wait from outliving it. Published for a deployment's own
+ * route that waits on its core, which holds its wait to the caller's token as the edge's do.
  */
 export const waitFor = (budgets: Budgets, expiresAt: number, now: number = Date.now()): number =>
 	Math.max(0, Math.min(budgets.waitMs, expiresAt - now));

@@ -22,7 +22,10 @@ interface TargetBody {
 
 const editSaying = (says: string) => frame({ t: "edit", at, changes: [], says });
 
-/** An edit whose one change inserts `insert`, which the schema names, so it pads a frame to any size. */
+/**
+ * An edit whose one change inserts `insert`, which the schema names, so it pads a frame to any
+ * size.
+ */
 const editInserting = (insert: string) =>
 	frame({ t: "edit", at, changes: [{ from: 0, to: 0, insert }], says: "x" });
 
