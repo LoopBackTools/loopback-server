@@ -339,7 +339,11 @@ and nothing routes to it by a ref of its own.
   finishes the room (its sockets closed with 1000) and deletes it, and the thread is marked no longer
   live. The store's erasure finishes every room still live before its storage goes. A call to a room
   that fails is logged (`core.room_unmoved`) and the thread's change stands; the next socket admitted
-  brings the room back to the thread's version.
+  brings the room back to the thread's version. One that closes someone's sockets, or finishes the
+  room, leaves what it owes on the thread's flag (2, a close of every socket but the owner's; 3, the
+  room's finish and deletion), in the same transaction as the store's alarm is set for it, and the
+  alarm pays it (`roomsJob`), backing off from 10 s to five minutes until it lands. The flag is
+  cleared only once the room is deleted.
 - **A change in someone's access closes their room sockets with 4001,** as for feed sockets, and each
   reconnects with a fresh pass, admitted with what they may now do, or refused. Who changed is known
   where the change is made. As the owner changes a thread's audience, or takes out someone who is

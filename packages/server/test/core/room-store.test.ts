@@ -1,7 +1,7 @@
 import { UNSHARED } from "@loopbacktools/contract";
 import type { Audience, Block, ReviewInput } from "@loopbacktools/contract";
 import type { Peer, ServerFrame } from "@loopbacktools/contract/room";
-import { runInDurableObject } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
@@ -14,7 +14,9 @@ import { holdWorkspace, releaseWorkspace } from "./clock.ts";
 import { HZ, listen, settled } from "./room-helpers.ts";
 import {
 	answerLeavingRooms,
+	failNextRoomCall,
 	failNextRoomOpen,
+	holdNextRoomDrop,
 	holdNextRoomOpen,
 	refuseLeavingRooms,
 	roomAgents,
@@ -69,6 +71,18 @@ const closing = (socket: WebSocket) =>
 	new Promise<number>((resolve) => {
 		socket.addEventListener("close", (event) => resolve(event.code));
 	});
+
+/**
+ * How a socket stands once `ms` have passed: the code it closed with by then, or open. A test that
+ * awaits a close a fix makes reads, without the fix, that it stayed open.
+ */
+const closedWithin = (closed: Promise<number>, ms = 2000) =>
+	Promise.race([
+		closed,
+		new Promise<"open">((resolve) => {
+			setTimeout(() => resolve("open"), ms);
+		}),
+	]);
 
 /** What the core's entry point answers a room socket's upgrade with this ticket. */
 const upgradeWith = (ticket: { readonly storeRef: string; readonly secret: string }) =>
@@ -132,6 +146,14 @@ const edit = (socket: Entered, version: number, block: number, rev: number) => {
 		}),
 	);
 };
+
+/** An audience of the people named, who may only see. */
+const named = (people: ReadonlyArray<string>): Audience => ({
+	workspace: false,
+	groups: [],
+	people: [...people],
+	canDecide: false,
+});
 
 const sharedWithBo = (canDecide: boolean): Audience => ({
 	workspace: false,
@@ -459,6 +481,57 @@ describe("a thread's room as access changes", () => {
 		await settled(owner);
 		expect(ownerClosed).toBe(false);
 		owner.socket.close();
+	});
+
+	it("closes the room socket of a sharee the owner unshares once her store's alarm has run, when the room's drop failed", async () => {
+		const { space, ada, stub } = fresh();
+		const askId = await review(ada);
+		await shareWithBo(space, ada, askId, false);
+		const bo = await enter(await boTicket(space, askId));
+		failNextRoomCall("drop");
+
+		await run(ada.setAudience(askId, UNSHARED, ADA, true));
+		await runDurableObjectAlarm(stub);
+
+		expect(await closedWithin(bo.closed)).toBe(4001);
+	});
+
+	it("keeps a close owed while one was being paid, and pays it as the store's alarm runs again", async () => {
+		const { space, ada, stub } = fresh();
+		const askId = await review(ada);
+		// The store's alarm runs only as the test runs it.
+		holdWorkspace(space, Date.now() + DAY);
+
+		try {
+			await run(ada.setAudience(askId, named(["bo", "cy"]), ADA, true, { bo: 0, cy: 0 }));
+			await drain(stub, "relay");
+			const bo = await enter(await boTicket(space, askId));
+			failNextRoomCall("drop");
+			await run(ada.setAudience(askId, named(["cy"]), ADA, true, { cy: 0 }));
+
+			// The alarm closes every socket but the owner's, and the store waits on the room's answer.
+			const hold = holdNextRoomDrop();
+			const paying = runDurableObjectAlarm(stub);
+			await hold.reached;
+			expect(await bo.closed).toBe(4001);
+
+			// Meanwhile cy is admitted, and unshared, and the room's close of his socket fails.
+			const cy = await enter(
+				await run(
+					spaceClientFor(space, { id: "cy", groups: [] }).roomTicketTheirs("ada", askId, "Cy", HZ),
+				),
+			);
+
+			failNextRoomCall("drop");
+			await run(ada.setAudience(askId, UNSHARED, ADA, true));
+			hold.release();
+			await paying;
+
+			await runDurableObjectAlarm(stub);
+			expect(await closedWithin(cy.closed)).toBe(4001);
+		} finally {
+			releaseWorkspace(space);
+		}
 	});
 
 	it("closes every sharee's room socket when a group the thread was shared with is taken off it", async () => {
@@ -864,6 +937,21 @@ describe("a thread's room as the thread moves", () => {
 		expect(await liveIn(stub, askId)).toBe(0);
 		expect(await heldIn(stub, askId)).toEqual([]);
 		expect((await run(Effect.flip(ada.roomTicket(askId, "Ada", HZ))))._tag).toBe("AskClosed");
+	});
+
+	it("finishes the room once the store's alarm has run, when finishing it and deleting it failed as the thread closed", async () => {
+		const { ada, stub } = fresh();
+		const askId = await review(ada);
+		const socket = await adaEnters(ada, askId);
+		failNextRoomCall("finish", "remove");
+
+		await run(ada.close(askId, "Not needed now."));
+
+		expect.soft(await liveIn(stub, askId)).not.toBe(0);
+		await runDurableObjectAlarm(stub);
+		expect(await closedWithin(socket.closed)).toBe(1000);
+		expect(await liveIn(stub, askId)).toBe(0);
+		expect(await heldIn(stub, askId)).toEqual([]);
 	});
 
 	it("finishes the room as a reply closes the thread", async () => {

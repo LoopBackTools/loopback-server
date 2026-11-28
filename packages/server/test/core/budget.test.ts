@@ -130,7 +130,8 @@ describe("what an ask writes", () => {
 		);
 
 		// A search lists by last change; a retry finds its ask by key; the inbox's lists page by
-		// position; the hooks job finds hooks' asks; the gone job finds the asks on their agent's move.
+		// position; the hooks job finds hooks' asks; the gone job finds the asks on their agent's move;
+		// the rooms job finds the threads whose rooms are owed something, which alone it holds.
 		// `asks_following` holds only rows with `followed_until` set, which nothing writes any more, so it
 		// costs nothing: code before this reads it after a rollback, and it goes with search's index.
 		expect(indexes).toEqual([
@@ -140,6 +141,7 @@ describe("what an ask writes", () => {
 			"asks_following",
 			"asks_inbox",
 			"asks_open_hooks",
+			"asks_room_owed",
 		]);
 	});
 

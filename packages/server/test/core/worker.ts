@@ -56,11 +56,48 @@ export const answerLeavingRooms = (space: string): void => {
 	leavingRefused.delete(space);
 };
 
+/** A call on a room here that a test can have fail, or the deletion of a room by its store. */
+type RoomCall = "drop" | "dropAllBut" | "finish" | "remove";
+
+/** The room calls that fail the next time they are made, once each. */
+const roomCallsFailing = new Set<RoomCall>();
+
+/**
+ * Has the next of each call named fail once: a room's `drop`, `dropAllBut` or `finish`, or a store's
+ * deletion of a room (`remove`), as a call to a room can.
+ */
+export const failNextRoomCall = (...calls: ReadonlyArray<RoomCall>): void => {
+	for (const call of calls) {
+		roomCallsFailing.add(call);
+	}
+};
+
+/** Throws, once, if a test had the next `call` fail. */
+const failingRoomCall = (call: RoomCall): void => {
+	if (roomCallsFailing.delete(call)) {
+		throw new Error(`This room's ${call} failed.`);
+	}
+};
+
 /**
  * A person's store, as the core exports it, reading the clock its workspace is held at, and
- * answering no call to close someone's room sockets in a workspace a test refuses them in.
+ * answering no call to close someone's room sockets in a workspace a test refuses them in. A room's
+ * deletion fails where a test has it fail (`failNextRoomCall`).
  */
 export class Person extends CorePerson {
+	constructor(ctx: DurableObjectState, env: Env) {
+		const facets = ctx.facets;
+		const remove = facets.delete.bind(facets);
+		Object.assign(facets, {
+			delete: (name: string) => {
+				failingRoomCall("remove");
+				remove(name);
+			},
+		});
+
+		super(ctx, env);
+	}
+
 	protected override [clockHook](): Clock.Clock {
 		return storeClock(this.ctx);
 	}
@@ -306,6 +343,25 @@ export const holdNextRoomOpen = () => {
 	};
 };
 
+let dropHeld: OpenHold | undefined;
+
+/**
+ * Holds the next room's close of every socket but one (`dropAllBut`) once it has closed them, until
+ * the test lets go: where the store waits on the room's answer, for a change to land meanwhile.
+ * Answers when the hold is reached, and what lets it go.
+ */
+export const holdNextRoomDrop = () => {
+	const hold: OpenHold = { reached: false, released: false };
+	dropHeld = hold;
+
+	return {
+		reached: until(() => hold.reached),
+		release: () => {
+			hold.released = true;
+		},
+	};
+};
+
 /** Whether the next room's first seeding fails, as a call to a room can. */
 let openFails = false;
 
@@ -351,6 +407,30 @@ export class Room extends CoreRoom {
 	override agent(peer: Parameters<CoreRoom["agent"]>[0], waiting: boolean): void {
 		roomAgents.push({ id: peer.id, waiting });
 		super.agent(peer, waiting);
+	}
+
+	override drop(personId: string): void {
+		failingRoomCall("drop");
+		super.drop(personId);
+	}
+
+	// oxlint-disable-next-line typescript/no-misused-promises -- the room's close of every socket but one is called over RPC, which awaits whatever it answers: this one waits on a test's hold once it has closed them, which the base's synchronous close never does
+	override async dropAllBut(keep: string): Promise<void> {
+		failingRoomCall("dropAllBut");
+		super.dropAllBut(keep);
+		const hold = dropHeld;
+		dropHeld = undefined;
+
+		if (hold !== undefined) {
+			hold.reached = true;
+			await until(() => hold.released);
+		}
+	}
+
+	override finish(): ReturnType<CoreRoom["finish"]> {
+		failingRoomCall("finish");
+
+		return super.finish();
 	}
 
 	/**
