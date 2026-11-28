@@ -553,7 +553,7 @@ export const personClientByRef = (stub: () => StoreStub, envelope: CallEnvelope)
  * group again or setting its members again. Making a group again makes another, and removing one
  * again finds none. Of what it serves for a sharee, reading another person's ask or its file and
  * marking it are safe twice, and so is moving the pointers a relayed batch names, which are set as
- * the batch says; a reply to another person's ask is not, as a reply never is, nor is a pass onto
+ * the batch says, and so is asking whether a reader still stands; a reply to another person's ask is not, as a reply never is, nor is a pass onto
  * its room, as a second run issues another.
  */
 export const spaceClient = storeClient(
@@ -577,5 +577,6 @@ export const spaceClient = storeClient(
 		"fileTheirs",
 		"markShared",
 		"applyShares",
+		"readerStands",
 	]),
 );

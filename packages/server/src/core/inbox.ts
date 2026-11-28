@@ -330,6 +330,12 @@ export const issueRoomTicket = Effect.fn("Inbox.issueRoomTicket")(
 		const holder = yield* holderOf(caller, owner);
 		const name = peerName(caller.actor.name ?? caller.actor.id);
 
+		// A person's own store knows nothing of the workspace's erasure until it is erased, so the
+		// workspace's store says, as it does for a sharee, whose pass it refuses at once.
+		if (holder.to === "store") {
+			yield* (yield* storesOf(caller)).workspace.readerStands();
+		}
+
 		const issued =
 			holder.to === "theirs"
 				? yield* holder.workspace.roomTicketTheirs(holder.owner, id, name, hz)

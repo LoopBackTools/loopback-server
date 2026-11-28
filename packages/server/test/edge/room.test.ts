@@ -268,7 +268,7 @@ describe("a thread's room, from the edge", () => {
 		}
 	});
 
-	it("refuses a pass with 401 once the workspace's erasure has begun: a sharee's at once, and the owner's once the erasure has reached her store", async () => {
+	it("refuses a pass with 401 once the workspace's erasure has begun: the owner's and a sharee's alike, at once, and still once the erasure has reached the owner's store", async () => {
 		const space = crypto.randomUUID();
 		const ada = callerIn(space, "ada");
 		const ben = callerIn(space, "ben");
@@ -308,6 +308,7 @@ describe("a thread's room, from the edge", () => {
 		try {
 			await Effect.runPromise(spaceClientFor(space).beginErase());
 			expect(await issue(ben)).toMatchObject(refused);
+			expect(await issue(ada)).toMatchObject(refused);
 			await personStub(space, "ada").erase();
 			expect(await issue(ada)).toMatchObject(refused);
 		} finally {
