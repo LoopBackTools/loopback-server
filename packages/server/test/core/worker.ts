@@ -129,10 +129,24 @@ export const facetsReached: Array<string> = [];
 export const workingAsked: Array<string> = [];
 
 /**
+ * The ask of each statement a person's store here ran, while it read what people are editing in a
+ * thread's room (`workingOf`), that read the ask whole, to decode it: its prompt among what it
+ * selected. A test that finds a thread missing knows that read never decoded its ask.
+ */
+export const workingDecoded: Array<SqlStorageValue> = [];
+
+/** Whether a statement reads an ask whole, as a store reads one to decode it: its prompt and all. */
+const wholeAsk = (query: string): boolean =>
+	query.includes("FROM asks") && query.includes("prompt");
+
+/** How many reads of what people are editing a person's store here is running now. */
+let workingReads = 0;
+
+/**
  * A person's store, as the core exports it, reading the clock its workspace is held at, and
  * answering no call to close someone's room sockets in a workspace a test refuses them in. Each
  * facet it reaches is noted (`facetsReached`), and each read of what people are editing
- * (`workingAsked`). A room's deletion fails where a test has it fail (`failNextRoomCall`), and so
+ * (`workingAsked`), with each ask such a read decodes (`workingDecoded`). A room's deletion fails where a test has it fail (`failNextRoomCall`), and so
  * does each statement on the rooms' flags while a test has them fail (`failRoomBookkeeping`).
  */
 export class Person extends CorePerson {
@@ -161,6 +175,11 @@ export class Person extends CorePerson {
 					throw new Error("This store's storage failed.");
 				}
 
+				// The ask's id is the statement's first binding.
+				if (workingReads > 0 && wholeAsk(query)) {
+					workingDecoded.push(bindings[0] ?? null);
+				}
+
 				return exec(query, ...bindings);
 			},
 		});
@@ -181,6 +200,13 @@ export class Person extends CorePerson {
 
 		if (method === "workingOf") {
 			workingAsked.push(String(args[0]));
+			workingReads += 1;
+
+			try {
+				return await super.call(method, args, envelope);
+			} finally {
+				workingReads -= 1;
+			}
 		}
 
 		if (method === "leaveRooms") {

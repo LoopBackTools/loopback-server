@@ -515,7 +515,7 @@ const guarded = (askId: string, reader: string) =>
 		close: (store) => store.close(askId, "Not needed."),
 		decision: (store) => store.decision(askId, 0),
 		hookOf: (store) => store.hookOf(askId),
-		workingOf: (store) => store.workingOf(askId),
+		workingOf: (store) => store.workingOf(askId, 1),
 		pausedNow: (store) => store.pausedNow(),
 		setPause: (store) => store.setPause(null, 1),
 		takeReply: (store) => store.takeReply(askId, 0),

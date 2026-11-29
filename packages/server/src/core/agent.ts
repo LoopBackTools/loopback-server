@@ -1046,7 +1046,7 @@ export const readAsk = Effect.fn("Agent.readAsk")(
 		}
 
 		const ask = awaited ? yield* space.get(input.askId) : found;
-		const working = editable(ask) ? yield* space.workingOf(ask.id) : [];
+		const working = editable(ask) ? yield* space.workingOf(ask.id, ask.version) : [];
 		const message = renderAsk(ask, yield* today, hook, working);
 
 		const read: AskRead =

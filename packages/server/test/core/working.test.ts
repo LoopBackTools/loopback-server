@@ -10,7 +10,7 @@ import { callerFor } from "./caller.ts";
 import { holdWorkspace, releaseWorkspace } from "./clock.ts";
 import { HZ, listen } from "./room-helpers.ts";
 import { personClientFor, personStub } from "./stores.ts";
-import { facetsReached, failNextRoomCall, workingAsked } from "./worker.ts";
+import { facetsReached, failNextRoomCall, workingAsked, workingDecoded } from "./worker.ts";
 import type { Room } from "./worker.ts";
 
 /**
@@ -171,8 +171,11 @@ const edit = async (
 	);
 };
 
-/** What ada's store answers of what people are editing in the thread's room. */
-const workingIn = (ada: Ada, askId: string) => run(ada.workingOf(askId));
+/**
+ * What ada's store answers of what people are editing in the thread's room, read at `version`, as
+ * read_ask reads it at the version it read the review at.
+ */
+const workingIn = (ada: Ada, askId: string, version = 1) => run(ada.workingOf(askId, version));
 
 /** Whether ada's thread's room is live, as her store's flag on it says. */
 const liveIn = (stub: ReturnType<typeof personStub>, askId: string) =>
@@ -304,7 +307,37 @@ describe("what people are editing in a review's room, as its store reads it", ()
 		);
 		expect((await run(ada.get(askId))).version).toBe(2);
 
-		expect(await workingIn(ada, askId)).toEqual([]);
+		expect(await workingIn(ada, askId, 2)).toEqual([]);
+		// Nor does a read at round 1, which is over, though the room still holds its edit.
+		expect(await workingIn(ada, askId, 1)).toEqual([]);
+		socket.socket.close();
+	});
+
+	it("answers what the room holds at the version it is read at, against that version's blocks, as when the next round lands between read_ask's two reads", async () => {
+		const { ada } = fresh();
+		const askId = await review(ada);
+		const socket = await enter(ada, askId);
+		await edit(socket, 2, 0, SOURCE_A, `${SOURCE_A}  b --> c\n`);
+
+		// Round 2 changes block 2, and its room starts afresh from it. Edited back to round 1's
+		// source there, block 2 differs from round 2's alone.
+		const next = "graph TD\n  a --> c\n";
+
+		await run(
+			ada.update({
+				askId,
+				content: [
+					{ type: "markdown", text: "Read this, round 2." },
+					diagram(next),
+					diagram(SOURCE_B),
+				],
+			}),
+		);
+
+		await edit(socket, 2, 0, next, SOURCE_A, 2);
+
+		expect(await workingIn(ada, askId, 1)).toEqual([]);
+		expect(await workingIn(ada, askId, 2)).toEqual([{ block: 2, rev: 1, source: SOURCE_A }]);
 		socket.socket.close();
 	});
 
@@ -460,6 +493,23 @@ describe("read_ask while people edit a review's diagrams", () => {
 		expect("working" in read).toBe(false);
 		expect(read.message).toBe(told.slice(0, told.indexOf("\n\nBeing edited now")));
 		expect(read.message.endsWith(`\`\`\`mermaid\n${BOARD.trimEnd()}\n\`\`\``)).toBe(true);
+		socket.socket.close();
+	});
+
+	it("never decodes the review for what people are editing while its room isn't live", async () => {
+		const { ada, agent } = fresh();
+		const askId = await review(ada, BOARD_1);
+
+		await readBy(agent, askId);
+
+		expect(workingAsked).toContain(askId);
+		expect(workingDecoded).not.toContain(askId);
+
+		// Once its room is live, the read decodes the review to read the room against it.
+		const socket = await enter(ada, askId);
+		await readBy(agent, askId);
+
+		expect(workingDecoded).toContain(askId);
 		socket.socket.close();
 	});
 
