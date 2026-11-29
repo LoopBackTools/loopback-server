@@ -1179,7 +1179,8 @@ model AgentRead {
 
 	/**
 	 * The review's diagrams as people are editing them now, in the thread's room, before a reply
-	 * carries them: each whose working source differs from the version's. Left out when none does.
+	 * carries them: each whose working source differs from the version's, or from what they last
+	 * sent of it on this version. Left out when none does.
 	 */
 	working?: WorkingDiagram[];
 

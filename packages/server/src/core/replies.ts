@@ -40,7 +40,7 @@ import type {
 	UpdateAsk,
 	WorkingDiagram,
 } from "@loopbacktools/contract";
-import { AGENT_GONE } from "./domain/ask.ts";
+import { AGENT_GONE, diagramsIn, lastSent } from "./domain/ask.ts";
 import type { Hook } from "./domain/ask.ts";
 
 /**
@@ -377,15 +377,10 @@ const notedBack = (reply: FollowUp): Noted | undefined => {
 		: noted;
 };
 
-/** The diagrams a reply carries, edited by the person: a verdict's or a question back's. */
-const diagramsOf = (reply: Reply): ReadonlyArray<EditedDiagram> =>
-	reply.outcome === "approved" ||
-	reply.outcome === "changes_requested" ||
-	reply.outcome === "follow_up"
-		? (reply.diagrams ?? [])
-		: [];
-
-/** A diagram the person edited: its block, the source they left, and how it differs from the version's. */
+/**
+ * A diagram the person edited: its block, the source they left, and how it differs from the source
+ * it was edited from (`editedIn`).
+ */
 interface Edited {
 	readonly block: number;
 	readonly source: string;
@@ -394,13 +389,16 @@ interface Edited {
 
 /**
  * The diagrams a reply on `version` of a review edited, or that people are editing in its room, in
- * block order, each as it came and against that version's source. None for any ask but a review,
- * and none for a block that isn't a diagram of it.
+ * block order, each as it came and against the source it was edited from: that version's, or, for a
+ * block `from` holds a source of, that one, as what people are editing is read against what they
+ * last sent of it (`lastSent`). None for any ask but a review, and none for a block that isn't a
+ * diagram of it.
  */
 const editedIn = <Diagram extends EditedDiagram>(
 	ask: Ask,
 	version: number | undefined,
 	diagrams: ReadonlyArray<Diagram>,
+	from: ReadonlyMap<number, string> = new Map(),
 ): ReadonlyArray<Diagram & Edited> => {
 	if (ask.kind !== "review" || version === undefined) {
 		return [];
@@ -413,7 +411,7 @@ const editedIn = <Diagram extends EditedDiagram>(
 			const block = blocks[one.block - 1];
 
 			return block?.type === "diagram"
-				? [{ ...one, edits: diagramEdits(block.source, one.source) }]
+				? [{ ...one, edits: diagramEdits(from.get(one.block) ?? block.source, one.source) }]
 				: [];
 		})
 		.toSorted((a, b) => a.block - b.block);
@@ -423,7 +421,7 @@ const editedIn = <Diagram extends EditedDiagram>(
 const editedBy = (ask: Ask, reply: Reply | undefined): ReadonlyArray<Edited> =>
 	reply === undefined
 		? []
-		: editedIn(ask, "version" in reply ? reply.version : undefined, diagramsOf(reply));
+		: editedIn(ask, "version" in reply ? reply.version : undefined, diagramsIn(reply));
 
 /** What each reply of one ask edited (`editedBy`), as one read of it works it out. */
 type EditsOf = (reply: Reply | undefined) => ReadonlyArray<Edited>;
@@ -1596,18 +1594,19 @@ const leftDiagrams = (ask: Ask, edits: EditsOf): Array<Array<string>> => {
 
 /**
  * What people are editing now in a review's diagrams, in its thread's room, before they reply
- * (`working`, spec 5.7): for each, in block order, its revision and its changes from the version's
- * source (`diagramText`), counted as a reply's edits are and the count left out when its boxes only
- * moved, or that it was only laid out; then its whole source as it is now. After the last, once,
- * that their reply carries it. A diagram has one name in all of it, as a reply's has (`namedLone`):
- * "the diagram" for a review's one diagram laid out only, and "diagram N" for any other. Nothing is
- * owed on it, so nothing says to keep its positions.
+ * (`working`, spec 5.7): for each, in block order, its revision and its changes not yet sent
+ * (`diagramText`), from what they last sent of it on the version, on a question back (`lastSent`),
+ * or else from the version's source, counted as a reply's edits are and the count left out when its
+ * boxes only moved, or that it was only laid out; then its whole source as it is now. After the
+ * last, once, that their reply carries it. A diagram has one name in all of it, as a reply's has
+ * (`namedLone`): "the diagram" for a review's one diagram laid out only, and "diagram N" for any
+ * other. Nothing is owed on it, so nothing says to keep its positions.
  */
 const workingText = (
 	review: ReviewAsk,
 	working: ReadonlyArray<WorkingDiagram>,
 ): Array<Array<string>> => {
-	const edited = editedIn(review, review.version, working);
+	const edited = editedIn(review, review.version, working, lastSent(review.thread, review.version));
 	const lone = namedLone(review, review.version, edited);
 
 	const told = edited.map((one) => {

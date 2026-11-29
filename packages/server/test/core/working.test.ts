@@ -202,6 +202,25 @@ const readBy = async (agent: ReturnType<typeof fresh>["agent"], askId: string) =
 	return read;
 };
 
+/**
+ * Ada asks back on round 1 of her review with the diagrams she sends, as she would from the room,
+ * and her agent answers, so it is her move again on the same round.
+ */
+const askBack = async (
+	ada: Ada,
+	askId: string,
+	diagrams: ReadonlyArray<{ readonly block: number; readonly source: string }>,
+) => {
+	await run(
+		ada.reply(
+			askId,
+			{ outcome: "follow_up", version: 1, question: "Is this right?", diagrams: [...diagrams] },
+			ADA,
+		),
+	);
+	await run(ada.update({ askId, message: "Yes, as it stands." }));
+};
+
 /** What the warning a store writes as a room call fails holds. */
 interface UnmovedLine {
 	readonly event?: string;
@@ -398,6 +417,36 @@ describe("what people are editing in a review's room, as its store reads it", ()
 		socket.socket.close();
 	});
 
+	it("compares each diagram with what they last sent of it on the version, on a question back, else with the version's", async () => {
+		const { ada } = fresh();
+		const askId = await review(ada);
+		const socket = await enter(ada, askId);
+		const a1 = `${SOURCE_A}  b --> c\n`;
+		const a2 = `${a1}  c --> d\n`;
+		const b1 = `${SOURCE_B}  d --> e\n`;
+
+		await edit(socket, 2, 0, SOURCE_A, a1);
+		await edit(socket, 3, 0, SOURCE_B, b1);
+		await askBack(ada, askId, [
+			{ block: 2, source: a1 },
+			{ block: 3, source: b1 },
+		]);
+
+		expect(await workingIn(ada, askId)).toEqual([]);
+
+		// Block 2 edited again and sent alone: block 3 is still what the first one sent.
+		await edit(socket, 2, 1, a1, a2);
+		await askBack(ada, askId, [{ block: 2, source: a2 }]);
+
+		expect(await workingIn(ada, askId)).toEqual([]);
+
+		// Edited back to the version's source, block 3 differs from what they sent of it.
+		await edit(socket, 3, 1, b1, SOURCE_B);
+
+		expect(await workingIn(ada, askId)).toEqual([{ block: 3, rev: 2, source: SOURCE_B }]);
+		socket.socket.close();
+	});
+
 	it("answers none, and logs the room call that failed, when the room can't say what it holds", async () => {
 		const { ada } = fresh();
 		const askId = await review(ada);
@@ -473,6 +522,49 @@ describe("read_ask while people edit a review's diagrams", () => {
 					"Being edited now, not sent yet: the diagram at rev 1, laid out only. Nothing it says changed.",
 					"The diagram as it is now, with where each box is under positions:",
 					`\`\`\`mermaid\n${STEPS[0].trimEnd()}\n\`\`\``,
+					"Their reply carries the diagram as they send it.",
+				].join("\n"),
+			),
+		).toBe(true);
+		socket.socket.close();
+	});
+
+	it("leaves out the edits they sent on a question back the agent answered, and counts only those made since", async () => {
+		const { ada, agent } = fresh();
+		const askId = await review(ada, BOARD_1);
+		const socket = await enter(ada, askId);
+
+		await edit(socket, 1, 0, BOARD, STEPS[0]);
+		await edit(socket, 1, 1, STEPS[0], STEPS[1]);
+		await edit(socket, 1, 2, STEPS[1], STEPS[2]);
+		await edit(socket, 1, 3, STEPS[2], STEPS[3]);
+		await askBack(ada, askId, [{ block: 1, source: EDITED }]);
+
+		const answered = await readBy(agent, askId);
+
+		expect(answered.message).toContain("They asked back on round 1, with 2 edits: Is this right?");
+		expect(answered.message).not.toContain("Being edited now");
+		expect("working" in answered).toBe(false);
+
+		const third = EDITED.replace("Slack #billing-ops", "PagerDuty");
+		await edit(socket, 1, 4, EDITED, third);
+
+		const read = await readBy(agent, askId);
+
+		expect(read.working).toEqual([{ block: 1, rev: 5, source: third }]);
+		expect(
+			read.message.endsWith(
+				[
+					"",
+					"",
+					"Being edited now, not sent yet: diagram 1 at rev 5, 1 edit:",
+					"```diff",
+					"@@ line 18 @@",
+					'-  alert_on_call["Alert on-call<br>Slack #billing-ops"]',
+					'+  alert_on_call["Alert on-call<br>PagerDuty"]',
+					"```",
+					"Diagram 1 as it is now, with where each box is under positions:",
+					`\`\`\`mermaid\n${third.trimEnd()}\n\`\`\``,
 					"Their reply carries the diagram as they send it.",
 				].join("\n"),
 			),

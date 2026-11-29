@@ -20,6 +20,7 @@ import type {
 	AskStatus,
 	Audience,
 	Block,
+	EditedDiagram,
 	Entry,
 	FollowUp,
 	Me,
@@ -704,6 +705,32 @@ export const statusAfter = (reply: Reply): AskStatus =>
 	reply.outcome === "cant_do"
 		? "awaiting_agent"
 		: "closed";
+
+/** The diagrams a reply carries, edited by the person: a verdict's or a question back's. */
+export const diagramsIn = (reply: Reply): ReadonlyArray<EditedDiagram> =>
+	reply.outcome === "approved" ||
+	reply.outcome === "changes_requested" ||
+	reply.outcome === "follow_up"
+		? (reply.diagrams ?? [])
+		: [];
+
+/**
+ * What the person last sent of each diagram of a review's `version`, by block: the source the
+ * latest reply on that version that carries it holds (`diagramsIn`), as a question back, which
+ * leaves the round open, does. What people are editing in its room is read against it, and against
+ * the version's own source where they sent none (spec 5.7).
+ */
+export const lastSent = (
+	thread: ReadonlyArray<Entry>,
+	version: number,
+): ReadonlyMap<number, string> =>
+	new Map(
+		thread.flatMap((entry) =>
+			entry.author === "human" && "version" in entry.reply && entry.reply.version === version
+				? diagramsIn(entry.reply).map((one) => [one.block, one.source] as const)
+				: [],
+		),
+	);
 
 const invalid = (reason: string) => Effect.fail(new ReplyInvalid({ reason }));
 

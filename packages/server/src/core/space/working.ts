@@ -1,8 +1,10 @@
 import type { WorkingDiagram } from "@loopbacktools/contract";
 import { Effect } from "effect";
 import { EVENTS } from "../../log/events.ts";
+import { lastSent } from "../domain/ask.ts";
 import { findAsk } from "./asks.ts";
 import { Rooms } from "./rooms.ts";
+import { AskStore } from "./store.ts";
 
 /** Nothing being edited: what a thread with no room, or none edited, answers. */
 const NONE: ReadonlyArray<WorkingDiagram> = [];
@@ -11,10 +13,12 @@ const NONE: ReadonlyArray<WorkingDiagram> = [];
  * What people are editing now in a review's diagrams, in its thread's room, before a reply carries
  * it (spec 5.7), for `read_ask`, at the `version` its read read the review at: each Mermaid diagram
  * block of that version whose document the room holds at that version, at a revision past the
- * agent's own text (`rev` 1 or more), with a source that isn't empty and differs from the version's
- * byte for byte, its positions included, in block order. A source edited and edited back is not
- * among them, and nor is anything the room holds of another version, or of a block that is no
- * Mermaid diagram of this one.
+ * agent's own text (`rev` 1 or more), with a source that isn't empty and differs byte for byte, its
+ * positions included, from what the person last sent of it on that version, on a question back
+ * (`lastSent`), or, where they sent none, from the version's; in block order. A source edited and
+ * edited back is not among them, nor one as they sent it, and nor is anything the room holds of
+ * another version, or of a block that is no Mermaid diagram of this one. The thread is read only
+ * when the room holds such a diagram at all.
  *
  * None while its room isn't live (`Rooms.live`), read before the review itself, so a read of a
  * thread with no room reads only that, and never makes one. None for any ask but a review, nor once
@@ -47,18 +51,31 @@ export const workingOf = Effect.fn("Space.workingOf")(function* (askId: string, 
 
 	const blocks = record.prompt.content;
 
-	return held
-		.flatMap((doc): ReadonlyArray<WorkingDiagram> => {
-			const block = blocks[doc.block - 1];
+	const diagrams = held.flatMap((doc) => {
+		const block = blocks[doc.block - 1];
 
-			return doc.version === version &&
-				doc.rev >= 1 &&
-				doc.source !== "" &&
-				block?.type === "diagram" &&
-				block.syntax === "mermaid" &&
-				doc.source !== block.source
-				? [{ block: doc.block, rev: doc.rev, source: doc.source }]
-				: [];
-		})
+		return doc.version === version &&
+			doc.rev >= 1 &&
+			doc.source !== "" &&
+			block?.type === "diagram" &&
+			block.syntax === "mermaid"
+			? [{ doc, shown: block.source }]
+			: [];
+	});
+
+	if (diagrams.length === 0) {
+		return NONE;
+	}
+
+	const thread = yield* (yield* AskStore).thread(record);
+	const entries = thread.map((row) => row.entry);
+	const sent = lastSent(entries, version);
+
+	return diagrams
+		.flatMap(({ doc, shown }): ReadonlyArray<WorkingDiagram> =>
+			doc.source === (sent.get(doc.block) ?? shown)
+				? []
+				: [{ block: doc.block, rev: doc.rev, source: doc.source }],
+		)
 		.toSorted((a, b) => a.block - b.block);
 });
