@@ -967,9 +967,12 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 * `held` makes it a compare-and-keep, for a host that copies a picture into a workspace from
 	 * another: it passes the id of the picture it read as the holder's when it began, or `null` for
 	 * none. The keep then happens only if that is still the newest picture the holder has apart from
-	 * `id` and `own`, the host's own strays it vouches for. Otherwise one was stored since, as a
+	 * `id` and `own`, the host's own strays it vouches for, and deletes `held` too, wherever it was
+	 * stored, before `id` or after it, as it is after a picture the host stores again, which keeps
+	 * its first stamp; a `held` that is `id` is never deleted. Otherwise one was stored since, as a
 	 * picture the person took while the copy was on its way, and it is refused as 409
-	 * `picture.changed` (`PictureChanged`), deleting nothing, naming in `newest` the newest of those:
+	 * `picture.changed` (`PictureChanged`), deleting nothing, `held` included, naming in `newest` the
+	 * newest of those:
 	 * the copy stays beside the others, as a picture whose id the host failed to record does, until a
 	 * later keep deletes it. A picture stored the same millisecond as `held` counts as one stored
 	 * since, and so does any picture when `held` is `null`, `id` itself or gone.
@@ -987,7 +990,7 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 * would then count as older, and the keep would delete it. A keep that happens deletes every
 	 * stray vouched for wherever it was stored, before `id` or after it, as one is after a picture
 	 * the host stores again, which keeps its first stamp. Naming `id` or `held` in `own` is refused
-	 * as the host's bug, deleting nothing: the keep would delete the picture it keeps, or the anchor.
+	 * as the host's bug, deleting nothing: neither is a stray of the host's own.
 	 *
 	 * Of two copies that race into one workspace, naming the same `held`, one that compares before
 	 * the other's is stored keeps, and the other is refused naming it; both stored before either
@@ -996,8 +999,8 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 * The keep decides by one listing of the holder's pictures and deletes only what that listing
 	 * showed, the picture held last, so a picture that lands after it is never deleted for it. A
 	 * refused keep made again is refused again, deleting nothing, while nothing else changes; once a
-	 * kept copy's `held` is gone with the rest stored before it, a second run finds nothing else and
-	 * keeps again, so it is safe to call again too. Without `held` the keep always happens, as for a
+	 * kept copy's `held` is gone with the rest it deleted, a second run finds nothing else and keeps
+	 * again, so it is safe to call again too. Without `held` the keep always happens, as for a
 	 * person's own upload, the newest by definition. A `held` that is neither `null` nor shaped like an
 	 * id, an `own` that isn't an array of ids, an `own` beside no `held`, and an `own` naming `id` or
 	 * `held` are the host's bug, thrown as a `TypeError`.

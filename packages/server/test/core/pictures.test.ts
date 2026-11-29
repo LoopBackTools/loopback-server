@@ -676,6 +676,43 @@ describe("keeping a holder's picture, naming the one the host read as held", () 
 		expect(await picturesIn(space, ADA)).toEqual([theirsKey, copyKey].toSorted());
 	});
 
+	it("never deletes a picture named as held that is the one kept, which keeps, as none held, beside nothing else", async () => {
+		const space = crypto.randomUUID();
+		const copy = newId();
+		const copyKey = await placed(space, ADA, copy);
+
+		await expect(core().keepPicture(space, ADA, copy, copy)).resolves.toBeUndefined();
+
+		expect(await picturesIn(space, ADA)).toEqual([copyKey]);
+		expect(await readOf(await core().readPicture(space, ADA, copy))).toMatchObject({
+			status: 200,
+		});
+	});
+
+	it.each([
+		{ of: "before the copy", heldFirst: true },
+		{ of: "after the copy", heldFirst: false },
+	])(
+		"deletes nothing when the compare fails, the picture held, stored $of, included",
+		async ({ heldFirst }) => {
+			const space = crypto.randomUUID();
+			const held = newId();
+			const copy = newId();
+			const [first, second] = heldFirst ? [held, copy] : [copy, held];
+			const firstKey = await placed(space, ADA, first);
+			const secondKey = await placedAfter(firstKey, space, ADA, second);
+			const theirs = newId();
+			const takenKey = await placedAfter(secondKey, space, ADA, theirs);
+
+			expect(await core().keepPicture(space, ADA, copy, held)).toEqual(changedTo(theirs));
+
+			expect(await picturesIn(space, ADA)).toEqual([firstKey, secondKey, takenKey].toSorted());
+			expect(await readOf(await core().readPicture(space, ADA, held))).toMatchObject({
+				status: 200,
+			});
+		},
+	);
+
 	it("refuses again as it did, naming the same newest and deleting nothing, made again", async () => {
 		const space = crypto.randomUUID();
 		const held = newId();
@@ -1294,7 +1331,7 @@ describe("storing a holder's picture, through Images", () => {
 		});
 	});
 
-	it("keeps a picture stored again after the one held, which keeps its first stamp, deleting those stored before it and leaving the one held, stored after it", async () => {
+	it("keeps a picture stored again after the one held, which keeps its first stamp, deleting those stored before it and the one held, stored after it", async () => {
 		const space = crypto.randomUUID();
 		const keyOf = (id: string) => pictureKey(refOf(space, "ada"), id);
 		const older = await took(space, ADA);
@@ -1315,9 +1352,10 @@ describe("storing a holder's picture, through Images", () => {
 
 		await expect(core().keepPicture(space, ADA, theirs, held)).resolves.toBeUndefined();
 
-		expect(await picturesIn(space, ADA)).toEqual([theirs, held].map(keyOf).toSorted());
+		expect(await picturesIn(space, ADA)).toEqual([keyOf(theirs)]);
 		expect(await core().readPicture(space, ADA, older)).toEqual(NO_PICTURE);
-		expect(await readOf(await core().readPicture(space, ADA, held))).toMatchObject({
+		expect(await core().readPicture(space, ADA, held)).toEqual(NO_PICTURE);
+		expect(await readOf(await core().readPicture(space, ADA, theirs))).toMatchObject({
 			status: 200,
 		});
 	});

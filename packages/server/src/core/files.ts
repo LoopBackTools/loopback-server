@@ -76,22 +76,25 @@ export class Files extends Context.Service<
 		readonly deleteBefore: (prefix: string, kept: string) => Effect.Effect<void>;
 		/**
 		 * Deletes the files under `prefix` uploaded before the one at `kept`, as `deleteBefore` does,
-		 * and every other the caller vouches for as its own (`own`), wherever it was uploaded, if
-		 * `held` is still the newest there but `kept` and those in `own`. Otherwise it deletes nothing
-		 * and answers the key of the newest file there but those, one uploaded since `held` was:
+		 * every other the caller vouches for as its own (`own`), and `held` unless it is `kept`, each
+		 * wherever it was uploaded, if `held` is still the newest there but `kept` and those in `own`.
+		 * Otherwise it deletes nothing, `held` included, and answers the key of the newest file there
+		 * but those, one uploaded since `held` was:
 		 * - with `held` there, any file uploaded after it, or the same millisecond, as R2 can't say
 		 *   which came first;
 		 * - with `held` null, not there, or `kept` itself, any file there at all.
 		 * So no file uploaded after `held` is deleted for `kept`, whether before `kept` or after, but
 		 * one vouched for, which is deleted whether uploaded before `kept` or after it. `held` is the
-		 * anchor whatever is vouched for, so what was uploaded since it never stops counting.
+		 * anchor whatever is vouched for, so what was uploaded since it never stops counting, and is
+		 * deleted itself whether uploaded before `kept` or after it, as `kept` stored again keeps its
+		 * first time.
 		 *
 		 * One listing decides, and the delete takes only the keys that listing judged, never listing
 		 * again: R2 has no conditional delete, so no listing and delete are one step, and a put whose
 		 * file commits after that listing is never deleted, whatever time R2 stamps it with. `held` is
 		 * deleted last, apart from the rest, so a run that fails partway leaves it there for the next
-		 * to decide by. Once it is gone with the rest before `kept`, a second run finds nothing else
-		 * there and goes ahead again. R2 failing it is tried again, from the start, and then a defect.
+		 * to decide by. Once it is gone with the rest, a second run finds nothing else there and goes
+		 * ahead again. R2 failing it is tried again, from the start, and then a defect.
 		 */
 		readonly deleteBeforeIfHeld: (
 			prefix: string,
@@ -229,7 +232,7 @@ export class Files extends Context.Service<
 								doomed.filter((file) => file !== holding),
 							);
 
-							if (holding !== undefined && doomed.includes(holding)) {
+							if (holding !== undefined) {
 								await bucket.delete(holding.key);
 							}
 

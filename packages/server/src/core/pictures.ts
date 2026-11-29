@@ -93,8 +93,8 @@ const heldBug = (held: string | null | undefined) => {
 /**
  * What is wrong with the pictures a host vouches for as its own strays, when it names them other than
  * as ids in an array, or beside no picture it holds, which leaves nothing for them to stand beside, or
- * names among them the picture it keeps or the one it holds, which the keep would delete wherever
- * they were stored: the host's bug. It is read, not trusted, as RPC hands over whatever the host sent.
+ * names among them the picture it keeps or the one it holds, neither of them a stray of its own: the
+ * host's bug. It is read, not trusted, as RPC hands over whatever the host sent.
  */
 const ownBug = (
 	id: string,
@@ -216,9 +216,10 @@ const idOf = (ref: string, key: string) => key.slice(picturesOf(ref).length).rep
  *
  * With `held`, the picture the host read as the holder's, or `null` for none, it goes ahead only if
  * that is still the newest they have apart from `id` and `own`, the host's own strays it vouches for
- * (`Files.deleteBeforeIfHeld`), which it then deletes too, wherever they were stored, and otherwise
- * deletes nothing and answers the id of the newest of the rest: a picture stored after the host read
- * it is one taken since, which no keep of another may delete. Without it, it always goes ahead.
+ * (`Files.deleteBeforeIfHeld`), which it then deletes too, with `held` unless it is `id`, wherever
+ * they were stored, and otherwise deletes nothing, `held` included, and answers the id of the newest
+ * of the rest: a picture stored after the host read it is one taken since, which no keep of another
+ * may delete. Without it, it always goes ahead.
  */
 export const keep = Effect.fn("Pictures.keep")(function* (
 	ref: string,
@@ -296,7 +297,8 @@ const changed = (newest: string): PictureChanged => {
  * picture it named before is still there to serve. Naming the picture it read as `held`, the host
  * has it refused as 409 `picture.changed`, deleting nothing, once the holder has a newer one but the
  * strays it vouches for as its own (`own`), and the refusal names the newest of them; a keep that
- * goes ahead deletes those strays too, wherever they were stored.
+ * goes ahead deletes those strays and the picture held too, wherever they were stored, but never
+ * the one kept.
  */
 export const keepPicture = Effect.fn("Pictures.keepPicture")(function* (
 	space: string,
