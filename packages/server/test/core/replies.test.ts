@@ -1846,6 +1846,63 @@ describe("what people are editing in a review's diagrams, as read_ask tells the 
 		);
 	});
 
+	it("tells what people are editing after the thread and its open notes, against what they last sent", () => {
+		// They asked back with a note and board 1's two edits, the agent replied on the note, and the
+		// room now holds one more edit to the box the note is on.
+		const now = EDITED.replace("Slack #billing-ops", "PagerDuty");
+
+		const ask: ReviewAsk = {
+			...board([
+				human({
+					outcome: "follow_up",
+					version: 1,
+					question: "Is this right?",
+					notes: [
+						{
+							on: { block: 1, region: "alert_on_call" },
+							text: "PagerDuty, not Slack, for this one?",
+						},
+					],
+					diagrams: [{ block: 1, source: EDITED }],
+				}),
+				{
+					author: "agent",
+					message: "Yes, Slack for now.",
+					notes: [{ id: "n1", reply: "Slack until on-call moves to PagerDuty." }],
+					at: AT,
+				},
+			]),
+			status: "awaiting_human",
+		};
+
+		expect(renderAsk(ask, AT, null, [{ block: 1, rev: 5, source: now }])).toBe(
+			[
+				HEADER,
+				shown(1, BOARD),
+				[
+					"Thread:",
+					"18 Nov · They asked back on round 1, with note n1, and 2 edits: Is this right?",
+					"18 Nov · You replied on n1: Yes, Slack for now.",
+				].join("\n"),
+				[
+					"Open notes:",
+					'n1 on diagram 1, node "alert_on_call", which they added: PagerDuty, not Slack, for this one? You: Slack until on-call moves to PagerDuty. Their move.',
+				].join("\n"),
+				[
+					"Being edited now, not sent yet: diagram 1 at rev 5, 1 edit:",
+					"```diff",
+					"@@ line 18 @@",
+					'-  alert_on_call["Alert on-call<br>Slack #billing-ops"]',
+					'+  alert_on_call["Alert on-call<br>PagerDuty"]',
+					"```",
+					"Diagram 1 as it is now, with where each box is under positions:",
+					`\`\`\`mermaid\n${now.trimEnd()}\n\`\`\``,
+					"Their reply carries the diagram as they send it.",
+				].join("\n"),
+			].join("\n\n"),
+		);
+	});
+
 	it("says nothing of what people are editing when nothing is", () => {
 		expect(renderAsk(editing(), AT, null, [])).toBe([HEADER, shown(1, BOARD)].join("\n\n"));
 		expect(renderAsk(editing(), AT)).toBe([HEADER, shown(1, BOARD)].join("\n\n"));

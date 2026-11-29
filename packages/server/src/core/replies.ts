@@ -1599,23 +1599,26 @@ const leftDiagrams = (ask: Ask, edits: EditsOf): Array<Array<string>> => {
  * or else from the version's source, counted as a reply's edits are and the count left out when its
  * boxes only moved, or that it was only laid out; then its whole source as it is now. After the
  * last, once, that their reply carries it. A diagram has one name in all of it, as a reply's has
- * (`namedLone`): "the diagram" for a review's one diagram laid out only, and "diagram N" for any
- * other. Nothing is owed on it, so nothing says to keep its positions.
+ * (`namedLone`, as `diagramsText` decides it): "the diagram" for a review's one diagram laid out
+ * only, and "diagram N" for any other, decided from its changes, worked out once. Nothing is owed
+ * on it, so nothing says to keep its positions.
  */
 const workingText = (
 	review: ReviewAsk,
 	working: ReadonlyArray<WorkingDiagram>,
 ): Array<Array<string>> => {
 	const edited = editedIn(review, review.version, working, lastSent(review.thread, review.version));
-	const lone = namedLone(review, review.version, edited);
+	const only = isOnlyDiagram(review, review.version);
 
 	const told = edited.map((one) => {
-		const [name, Name] = lone
-			? ["the diagram", "The diagram"]
-			: [`diagram ${one.block}`, `Diagram ${one.block}`];
+		const changes = diagramText(one.edits);
+
+		const [name, Name] =
+			only && changes === ""
+				? ["the diagram", "The diagram"]
+				: [`diagram ${one.block}`, `Diagram ${one.block}`];
 
 		const at = `Being edited now, not sent yet: ${name} at rev ${one.rev}`;
-		const changes = diagramText(one.edits);
 		const count = one.edits.count === 0 ? "" : `, ${counted(one.edits.count, "edit", "edits")}`;
 
 		return [
