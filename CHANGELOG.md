@@ -1691,10 +1691,13 @@ The three packages share one version.
   any other picture: one not in its own log, which is hers or a rival copier's, or the copy it names
   as their picture. So a copy of a person's picture into one of their workspaces never deletes
   a picture they took there while it was on its way. One stored the same millisecond as `held`
-  counts as newer. The keep decides by one listing and deletes only what it showed, the picture held
-  last. It answers `undefined` when it keeps, as it did. Without `held` it is as it was. A `held`
-  neither `null` nor shaped like an id, an `own` that isn't an array of ids, and an `own` beside no
-  `held` are the host's bug, thrown as a `TypeError`.
+  counts as newer. A keep that happens deletes every picture `own` names wherever it was stored,
+  before the one kept or after it, as one is after a picture stored again, which keeps its first
+  stamp. The keep decides by one listing and deletes only what it showed, the picture held last. It
+  answers `undefined` when it keeps, as it did. Without `held` it is as it was. A `held` neither
+  `null` nor shaped like an id, an `own` that isn't an array of ids, an `own` beside no `held`, and
+  an `own` naming the one kept or `held` are the host's bug, thrown as a `TypeError`, deleting
+  nothing.
 - `removePerson` erases the files kept under a person's ref whether or not the workspace's registry
   holds them, so a picture kept for someone who never opened Loopback goes with them. Still no store
   is made for them. `erase` takes the workspace's own picture and those of the people its registry

@@ -857,19 +857,26 @@ describe("keeping a holder's picture, naming the one the host read as held", () 
 		expect(await picturesIn(space, ADA)).toEqual([copyKey]);
 	});
 
-	it("leaves a stray vouched for that was stored after the copy, as it does any picture stored after it", async () => {
-		const space = crypto.randomUUID();
-		const held = newId();
-		const heldKey = await placed(space, ADA, held);
-		const copy = newId();
-		const copyKey = await placedAfter(heldKey, space, ADA, copy);
-		const stray = newId();
-		const strayKey = await placedAfter(copyKey, space, ADA, stray);
+	it.each([
+		{ of: "the picture held, stored before the copy", holds: true },
+		{ of: "none, as the host read no picture there", holds: false },
+	])(
+		"deletes a stray vouched for that was stored after the copy, wherever it was stored, holding $of, and keeps the copy",
+		async ({ holds }) => {
+			const space = crypto.randomUUID();
+			const held = holds ? newId() : null;
+			const heldKey = held === null ? undefined : await placed(space, ADA, held);
+			const copy = newId();
+			const copyKey = await placedAfter(heldKey, space, ADA, copy);
+			const stray = newId();
+			await placedAfter(copyKey, space, ADA, stray);
 
-		await expect(core().keepPicture(space, ADA, copy, held, [stray])).resolves.toBeUndefined();
+			await expect(core().keepPicture(space, ADA, copy, held, [stray])).resolves.toBeUndefined();
 
-		expect(await picturesIn(space, ADA)).toEqual([copyKey, strayKey].toSorted());
-	});
+			expect(await picturesIn(space, ADA)).toEqual([copyKey]);
+			expect(await core().readPicture(space, ADA, stray)).toEqual(NO_PICTURE);
+		},
+	);
 
 	it("answers again as it did, deleting nothing more, once the copy is kept and what it held is gone", async () => {
 		const space = crypto.randomUUID();
@@ -943,6 +950,26 @@ describe("keeping a holder's picture, naming the one the host read as held", () 
 			},
 		]);
 		expect(await picturesIn(space, ADA)).toEqual([heldKey, copyKey].toSorted());
+	});
+
+	it.each([
+		{ of: "the picture it keeps", own: (copy: string) => [copy] },
+		{ of: "the one it holds", own: (_copy: string, held: string) => [held] },
+	])("throws as the host's bug its own strays naming $of, deleting nothing", async ({ own }) => {
+		const space = crypto.randomUUID();
+		const older = await placed(space, ADA, newId());
+		const held = newId();
+		const heldKey = await placedAfter(older, space, ADA, held);
+		const copy = newId();
+		const copyKey = await placedAfter(heldKey, space, ADA, copy);
+
+		expect(
+			await failureOf(core().keepPicture(space, ADA, copy, held, own(copy, held))),
+		).toMatchObject({
+			name: "TypeError",
+			message: "A keep names as its own neither the picture it keeps nor the one it holds.",
+		});
+		expect(await picturesIn(space, ADA)).toEqual([older, heldKey, copyKey].toSorted());
 	});
 });
 
@@ -1263,6 +1290,34 @@ describe("storing a holder's picture, through Images", () => {
 		expect(await core().keepPicture(space, ADA, copy, held)).toEqual(changedTo(theirs));
 		expect(await picturesIn(space, ADA)).toEqual([heldKey, theirsKey, copyKey].toSorted());
 		expect(await readOf(await core().readPicture(space, ADA, theirs))).toMatchObject({
+			status: 200,
+		});
+	});
+
+	it("keeps a picture stored again after the one held, which keeps its first stamp, deleting those stored before it and leaving the one held, stored after it", async () => {
+		const space = crypto.randomUUID();
+		const keyOf = (id: string) => pictureKey(refOf(space, "ada"), id);
+		const older = await took(space, ADA);
+		await pastUploadOf(keyOf(older));
+		const theirs = await took(space, ADA);
+		await pastUploadOf(keyOf(theirs));
+		const held = await took(space, ADA);
+		await pastUploadOf(keyOf(held));
+
+		// A host converging stores their picture again, last, and keeps it, holding what it read there.
+		expect(await imagesCore().setPicture(space, ADA, theirs, bodyOf(png()), 64)).toEqual({
+			status: 201,
+			body: { id: theirs },
+		});
+		expect((await uploadOf(keyOf(theirs))).getTime()).toBeLessThan(
+			(await uploadOf(keyOf(held))).getTime(),
+		);
+
+		await expect(core().keepPicture(space, ADA, theirs, held)).resolves.toBeUndefined();
+
+		expect(await picturesIn(space, ADA)).toEqual([theirs, held].map(keyOf).toSorted());
+		expect(await core().readPicture(space, ADA, older)).toEqual(NO_PICTURE);
+		expect(await readOf(await core().readPicture(space, ADA, held))).toMatchObject({
 			status: 200,
 		});
 	});

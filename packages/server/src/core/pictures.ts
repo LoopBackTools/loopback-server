@@ -92,10 +92,15 @@ const heldBug = (held: string | null | undefined) => {
 
 /**
  * What is wrong with the pictures a host vouches for as its own strays, when it names them other than
- * as ids in an array, or beside no picture it holds, which leaves nothing for them to stand beside:
- * the host's bug. It is read, not trusted, as RPC hands over whatever the host sent.
+ * as ids in an array, or beside no picture it holds, which leaves nothing for them to stand beside, or
+ * names among them the picture it keeps or the one it holds, which the keep would delete wherever
+ * they were stored: the host's bug. It is read, not trusted, as RPC hands over whatever the host sent.
  */
-const ownBug = (held: string | null | undefined, own: ReadonlyArray<string> | undefined) => {
+const ownBug = (
+	id: string,
+	held: string | null | undefined,
+	own: ReadonlyArray<string> | undefined,
+) => {
 	const sent: unknown = own;
 
 	if (sent === undefined) {
@@ -111,16 +116,20 @@ const ownBug = (held: string | null | undefined, own: ReadonlyArray<string> | un
 		);
 	}
 
-	return held === undefined
-		? new TypeError("A keep names pictures as its own only beside the one it holds.")
+	if (held === undefined) {
+		return new TypeError("A keep names pictures as its own only beside the one it holds.");
+	}
+
+	return sent.includes(id) || (held !== null && sent.includes(held))
+		? new TypeError("A keep names as its own neither the picture it keeps nor the one it holds.")
 		: undefined;
 };
 
 /**
  * Throws, as the host's bug, a `TypeError`, a keep no host should send: one for a holder that isn't
  * one (`holderBug`), of an id not shaped like one, naming as held what is neither none nor an id
- * (`heldBug`), or naming its own strays other than as ids, or beside nothing held (`ownBug`), before
- * anything of anyone's is removed for it.
+ * (`heldBug`), or naming its own strays other than as ids, beside nothing held, or with the picture
+ * kept or the one held among them (`ownBug`), before anything of anyone's is removed for it.
  */
 export const checkKeep = (
 	holder: PictureHolder,
@@ -128,7 +137,7 @@ export const checkKeep = (
 	held?: string | null,
 	own?: ReadonlyArray<string>,
 ): void => {
-	const bug = holderBug(holder) ?? idBug(id) ?? heldBug(held) ?? ownBug(held, own);
+	const bug = holderBug(holder) ?? idBug(id) ?? heldBug(held) ?? ownBug(id, held, own);
 
 	if (bug !== undefined) {
 		throw bug;
@@ -207,9 +216,9 @@ const idOf = (ref: string, key: string) => key.slice(picturesOf(ref).length).rep
  *
  * With `held`, the picture the host read as the holder's, or `null` for none, it goes ahead only if
  * that is still the newest they have apart from `id` and `own`, the host's own strays it vouches for
- * (`Files.deleteBeforeIfHeld`), and otherwise deletes nothing and answers the id of the newest of
- * the rest: a picture stored after the host read it is one taken since, which no keep of another may
- * delete. Without it, it always goes ahead.
+ * (`Files.deleteBeforeIfHeld`), which it then deletes too, wherever they were stored, and otherwise
+ * deletes nothing and answers the id of the newest of the rest: a picture stored after the host read
+ * it is one taken since, which no keep of another may delete. Without it, it always goes ahead.
  */
 export const keep = Effect.fn("Pictures.keep")(function* (
 	ref: string,
@@ -286,7 +295,8 @@ const changed = (newest: string): PictureChanged => {
  * have that was stored before it, which a host does once it has recorded the id, so until then the
  * picture it named before is still there to serve. Naming the picture it read as `held`, the host
  * has it refused as 409 `picture.changed`, deleting nothing, once the holder has a newer one but the
- * strays it vouches for as its own (`own`), and the refusal names the newest of them.
+ * strays it vouches for as its own (`own`), and the refusal names the newest of them; a keep that
+ * goes ahead deletes those strays too, wherever they were stored.
  */
 export const keepPicture = Effect.fn("Pictures.keepPicture")(function* (
 	space: string,

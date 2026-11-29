@@ -1653,7 +1653,9 @@ enum ProblemCode {
 	 * as the holder's found another newer, as one a person took while a copy of theirs was on its
 	 * way. Answered with 409, deleting nothing, naming the newest picture stored since the one held,
 	 * apart from the one kept and those the host vouched for as its own, and the picture not kept
-	 * stays beside the others until a later keep deletes it.
+	 * stays beside the others until a later keep deletes it. A keep that goes ahead deletes those
+	 * vouched for wherever they were stored, so a keep naming the one kept or the one held among
+	 * them is the host's bug, refused before anything is deleted.
 	 */
 	pictureChanged: "picture.changed",
 

@@ -984,8 +984,10 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 * whatever is vouched for, so no keep deletes a picture the person took after it, and as the
 	 * strays are finite the loop ends, two of them stored the same millisecond included.
 	 * Never hold `newest` in place of what the host read: a picture the person took between the two
-	 * would then count as older, and the keep would delete it. A stray vouched for is deleted as any
-	 * other picture is, when it was stored before `id`.
+	 * would then count as older, and the keep would delete it. A keep that happens deletes every
+	 * stray vouched for wherever it was stored, before `id` or after it, as one is after a picture
+	 * the host stores again, which keeps its first stamp. Naming `id` or `held` in `own` is refused
+	 * as the host's bug, deleting nothing: the keep would delete the picture it keeps, or the anchor.
 	 *
 	 * Of two copies that race into one workspace, naming the same `held`, one that compares before
 	 * the other's is stored keeps, and the other is refused naming it; both stored before either
@@ -997,8 +999,8 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 * kept copy's `held` is gone with the rest stored before it, a second run finds nothing else and
 	 * keeps again, so it is safe to call again too. Without `held` the keep always happens, as for a
 	 * person's own upload, the newest by definition. A `held` that is neither `null` nor shaped like an
-	 * id, an `own` that isn't an array of ids, and an `own` beside no `held` are the host's bug,
-	 * thrown as a `TypeError`.
+	 * id, an `own` that isn't an array of ids, an `own` beside no `held`, and an `own` naming `id` or
+	 * `held` are the host's bug, thrown as a `TypeError`.
 	 */
 	keepPicture(
 		space: string,

@@ -76,14 +76,14 @@ export class Files extends Context.Service<
 		readonly deleteBefore: (prefix: string, kept: string) => Effect.Effect<void>;
 		/**
 		 * Deletes the files under `prefix` uploaded before the one at `kept`, as `deleteBefore` does,
-		 * if `held` is still the newest there but `kept` and those the caller vouches for as its own
-		 * (`own`). Otherwise it deletes nothing and answers the key of the newest file there but those,
-		 * one uploaded since `held` was:
+		 * and every other the caller vouches for as its own (`own`), wherever it was uploaded, if
+		 * `held` is still the newest there but `kept` and those in `own`. Otherwise it deletes nothing
+		 * and answers the key of the newest file there but those, one uploaded since `held` was:
 		 * - with `held` there, any file uploaded after it, or the same millisecond, as R2 can't say
 		 *   which came first;
 		 * - with `held` null, not there, or `kept` itself, any file there at all.
 		 * So no file uploaded after `held` is deleted for `kept`, whether before `kept` or after, but
-		 * one vouched for, which is deleted as any other is, if uploaded before `kept`. `held` is the
+		 * one vouched for, which is deleted whether uploaded before `kept` or after it. `held` is the
 		 * anchor whatever is vouched for, so what was uploaded since it never stops counting.
 		 *
 		 * One listing decides, and the delete takes only the keys that listing judged, never listing
@@ -218,7 +218,12 @@ export class Files extends Context.Service<
 							}
 
 							const until = keeping.uploaded.getTime();
-							const doomed = listed.filter(({ uploaded }) => uploaded.getTime() < until);
+
+							const doomed = listed.filter(
+								({ key, uploaded }) =>
+									key !== kept && (uploaded.getTime() < until || vouched.has(key)),
+							);
+
 							await deleteKeys(
 								bucket,
 								doomed.filter((file) => file !== holding),
