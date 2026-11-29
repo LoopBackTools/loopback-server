@@ -242,7 +242,7 @@ export interface RoomSockets<R> {
 		person: string,
 		pass: RoomPass,
 	) => Effect.Effect<Response | undefined, never, Runs<R>>;
-	/** Finishes and deletes every live room, before the store's storage is erased. */
+	/** Ends every live room, before the store's storage is erased: one it can't end fails it. */
 	readonly erase: Effect.Effect<void, never, StoreServices | R>;
 }
 
@@ -458,29 +458,32 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 	}
 
 	/**
-	 * Deletes everything the store holds and closes the inboxes watching it, and first finishes and
-	 * deletes each of its threads' rooms still live, closing their sockets. Finishing them failing,
-	 * as its storage can, is logged, and the store is erased all the same: its storage takes its rooms'
-	 * with it. It carries on as an empty store, knowing nothing of itself: its schema is applied afresh
-	 * before it takes another request. An agent waiting on an ask it held has its wait socket closed,
-	 * and when it reconnects is refused as `SpaceErasing` while the store can't learn whose it is, as
-	 * while its person's removal is under way, or finds the ask gone.
+	 * Deletes everything the store holds and closes the inboxes watching it, and first ends each of
+	 * its threads' rooms still live, finishing it and deleting it, which closes its sockets. A room
+	 * it can't end, as its storage or the room's deletion can fail, fails the erasure, which is logged
+	 * and changes nothing: no room outlives its store's storage, and running the erasure again finishes
+	 * it. Erased, it carries on as an empty store, knowing nothing of itself: its schema is applied
+	 * afresh before it takes another request. An agent waiting on an ask it held has its wait socket
+	 * closed, and when it reconnects is refused as `SpaceErasing` while the store can't learn whose it
+	 * is, as while its person's removal is under way, or finds the ask gone.
 	 */
 	async erase(): Promise<void> {
-		await this.ctx.blockConcurrencyWhile(async () => {
-			// Its rooms' sockets are theirs, and close as each room finishes, before its storage goes.
+		const unended = await this.ctx.blockConcurrencyWhile(async () => {
+			// Its rooms' sockets and storage are theirs, which its own deletion is not sure to end.
 			const rooms = this.#kind.rooms;
 
 			if (rooms !== undefined) {
-				const finished = await this.#runtime.runPromiseExit(rooms.erase);
+				const ended = await this.#runtime.runPromiseExit(rooms.erase);
 
-				if (Exit.isFailure(finished)) {
+				if (Exit.isFailure(ended)) {
 					write.error(
 						EVENTS.roomsUnfinished,
-						"A store couldn't finish its rooms as it was erased, so its storage takes them",
-						{},
-						finished.cause,
+						"A store couldn't end its rooms as it was erased, so it erased nothing, and the erasure will run again",
+						{ "loopback.store.ref": this.#kind.ref, "loopback.erasure.retries": true },
+						ended.cause,
 					);
+
+					return true;
 				}
 			}
 
@@ -500,7 +503,14 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 			this.#alarm = this.#newAlarm();
 			await this.#runtime.runPromise(Effect.void);
 			await erased.dispose();
+
+			return false;
 		});
+
+		// Thrown once the store takes calls again, so the failure leaves it as it was, and running.
+		if (unended) {
+			throw new Error("This store couldn't end its rooms, so it erased nothing. Try again.");
+		}
 	}
 
 	/**

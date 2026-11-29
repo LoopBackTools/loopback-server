@@ -79,6 +79,8 @@ export const EVENTS = {
 	roomSendFailed: "core.room_send_failed",
 	/** A room couldn't tell the others who is in it, or close a socket that left: a warning. */
 	roomTellFailed: "core.room_tell_failed",
+	/** A room found a row it stored that it can't read, in the table its field names: a warning. */
+	roomRowUnreadable: "core.room_row_unreadable",
 	/** A room's caller sent an admit it can't read, so the room answered 403: a warning. */
 	roomAdmitUnreadable: "core.room_admit_unreadable",
 	/**
@@ -93,8 +95,9 @@ export const EVENTS = {
 	 */
 	roomsUnreached: "core.rooms_unreached",
 	/**
-	 * A store couldn't finish its threads' rooms as it was erased, as its storage failed: an error,
-	 * and the store is erased all the same, its storage taking its rooms' with it.
+	 * A store couldn't end its threads' rooms as it was erased, as its storage or a room's deletion
+	 * failed: an error naming the store (`loopback.store.ref`), and the erasure fails, erasing
+	 * nothing, to be run again (`loopback.erasure.retries`).
 	 */
 	roomsUnfinished: "core.rooms_unfinished",
 

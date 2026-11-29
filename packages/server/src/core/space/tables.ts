@@ -4,6 +4,7 @@ import {
 	applyShares,
 	fileTheirs,
 	markShared,
+	readerStands,
 	readTheirs,
 	removeSharee,
 	replyTheirs,
@@ -162,7 +163,8 @@ export const personOperations = {
  * its erasure has begun, the two ends of a person's removal, and who is being removed and how many
  * times each person has left (`sharingWith`), and its groups; the pointers its people's stores relay
  * (`applyShares`); and, for a sharee, another person's ask read, replied to, marked and its files
- * found in that person's store, and a pass onto its room issued there. Its event socket's tickets
+ * found in that person's store, and a pass onto its room issued there; and whether the reader
+ * stands, for a pass an owner's store issues itself (`readerStands`). Its event socket's tickets
  * refuse someone being removed (`issueWorkspaceTicket`).
  */
 export const spaceOperations = {
@@ -189,6 +191,7 @@ export const spaceOperations = {
 	fileTheirs,
 	markShared,
 	roomTicketTheirs,
+	readerStands,
 };
 
 /** Every operation either store serves, by name. */

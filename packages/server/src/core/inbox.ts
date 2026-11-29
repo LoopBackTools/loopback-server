@@ -47,7 +47,7 @@ import { MAX_GROUPS_PER_PERSON, MAX_GROUPS_PER_WORKSPACE } from "./space/groups.
 import { IMAGE_MAX_BYTES, uploadMaxBytes, VIDEO_MAX_BYTES } from "./space/operations.ts";
 import type { AskClient, SpaceClient } from "./space/rpc.ts";
 import { SpaceUnreachable } from "./space/services.ts";
-import type { Mark } from "./space/services.ts";
+import type { IssuedTicket, Mark } from "./space/services.ts";
 import { NO_READER, Spaces } from "./spaces.ts";
 
 /**
@@ -282,6 +282,13 @@ export const whoami = Effect.fn("Inbox.whoami")((caller: Caller) =>
  */
 const ticketOf = (ref: string, secret: string) => `${ref}.${secret}`;
 
+/** The answer 201 to a request for a ticket a store issued. */
+const issuedAnswer = (issued: IssuedTicket) =>
+	answer(201, {
+		ticket: ticketOf(issued.storeRef, issued.secret),
+		expiresAt: issued.expiresAt,
+	});
+
 /** A ticket's store ref and secret, or none for a string `ticketOf` could not have written. */
 const ticketParts = (ticket: string) => {
 	const dot = ticket.indexOf(".");
@@ -305,10 +312,7 @@ export const issueTicket = Effect.fn("Inbox.issueTicket")(
 		const stores = yield* storesOf(caller);
 		const issued = yield* stores[feed].issueTicket(caller.actor.id);
 
-		return answer(201, {
-			ticket: ticketOf(issued.storeRef, issued.secret),
-			expiresAt: issued.expiresAt,
-		});
+		return issuedAnswer(issued);
 	},
 	Effect.catchTag("SpaceErasing", unauthorized),
 );
@@ -330,15 +334,18 @@ export const issueRoomTicket = Effect.fn("Inbox.issueRoomTicket")(
 		const holder = yield* holderOf(caller, owner);
 		const name = peerName(caller.actor.name ?? caller.actor.id);
 
+		// A person's own store knows nothing of the workspace's erasure until it is erased, so the
+		// workspace's store says, as it does for a sharee, whose pass it refuses at once.
+		if (holder.to === "store") {
+			yield* (yield* storesOf(caller)).workspace.readerStands();
+		}
+
 		const issued =
 			holder.to === "theirs"
 				? yield* holder.workspace.roomTicketTheirs(holder.owner, id, name, hz)
 				: yield* holder.store.roomTicket(id, name, hz);
 
-		return answer(201, {
-			ticket: ticketOf(issued.storeRef, issued.secret),
-			expiresAt: issued.expiresAt,
-		});
+		return issuedAnswer(issued);
 	},
 	(effect, _caller, id) =>
 		Effect.catchTags(effect, {

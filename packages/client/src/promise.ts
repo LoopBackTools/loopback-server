@@ -16,7 +16,8 @@ import type {
 } from "@loopbacktools/contract/schema";
 import { Cause, Effect, Exit, Fiber, Stream } from "effect";
 import { make } from "./client.ts";
-import type { ApiError, LoopbackApi, LoopbackConfig, Update } from "./client.ts";
+import type { ApiError } from "./errors.ts";
+import type { LoopbackApi, LoopbackConfig, Update } from "./client.ts";
 import { initialInbox } from "./inbox.ts";
 import type { InboxState } from "./inbox.ts";
 

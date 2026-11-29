@@ -73,14 +73,14 @@ export const holdLeavingRooms = (space: string): (() => void) => {
 };
 
 /** A call on a room here that a test can have fail, or the deletion of a room by its store. */
-type RoomCall = "drop" | "dropAllBut" | "finish" | "remove";
+type RoomCall = "drop" | "dropAllBut" | "finish" | "remove" | "reset";
 
 /** The room calls that fail the next time they are made, once each. */
 const roomCallsFailing = new Set<RoomCall>();
 
 /**
- * Has the next of each call named fail once: a room's `drop`, `dropAllBut` or `finish`, or a store's
- * deletion of a room (`remove`), as a call to a room can.
+ * Has the next of each call named fail once: a room's `drop`, `dropAllBut`, `finish` or `reset`, or
+ * a store's deletion of a room (`remove`), as a call to a room can.
  */
 export const failNextRoomCall = (...calls: ReadonlyArray<RoomCall>): void => {
 	for (const call of calls) {
@@ -96,28 +96,25 @@ const failingRoomCall = (call: RoomCall): void => {
 };
 
 /**
- * The statements on the rooms' flags (`room_live`) a person's store here fails while a test has them
- * fail: those that read or write them on the asks, as the rooms do, and no migration, which reads
- * the table's columns and makes its index; or the writes alone.
+ * Whether a statement is one on the rooms' flags (`room_live`) that a person's store here fails while
+ * a test has them fail: one that reads or writes them on the asks, as the rooms do, and no
+ * migration, which reads the table's columns and makes its index.
  */
-const ROOM_BOOKKEEPING = {
-	all: (query: string) =>
-		query.includes("room_live") && (query.includes("FROM asks") || query.includes("UPDATE asks")),
-	writes: (query: string) => query.includes("UPDATE asks SET room_live"),
-} as const;
+const roomBookkeeping = (query: string): boolean =>
+	query.includes("room_live") && (query.includes("FROM asks") || query.includes("UPDATE asks"));
 
-/** Which statements on the rooms' flags fail now, or none. */
-let roomBookkeepingFailing: ((query: string) => boolean) | undefined;
+/** Whether the statements on the rooms' flags fail now. */
+let roomBookkeepingFailing = false;
 
 /**
- * Has every statement a person's store here runs on its rooms' flags fail, or every write of them,
- * as storage can, until the answer is called.
+ * Has every statement a person's store here runs on its rooms' flags fail, as storage can, until
+ * the answer is called.
  */
-export const failRoomBookkeeping = (which: keyof typeof ROOM_BOOKKEEPING = "all"): (() => void) => {
-	roomBookkeepingFailing = ROOM_BOOKKEEPING[which];
+export const failRoomBookkeeping = (): (() => void) => {
+	roomBookkeepingFailing = true;
 
 	return () => {
-		roomBookkeepingFailing = undefined;
+		roomBookkeepingFailing = false;
 	};
 };
 
@@ -143,7 +140,7 @@ export class Person extends CorePerson {
 		const exec = sql.exec.bind<SqlStorage["exec"]>(sql);
 		Object.assign(sql, {
 			exec: (query: string, ...bindings: Array<SqlStorageValue>) => {
-				if (roomBookkeepingFailing?.(query) === true) {
+				if (roomBookkeepingFailing && roomBookkeeping(query)) {
 					throw new Error("This store's storage failed.");
 				}
 
@@ -451,9 +448,9 @@ export const failNextRoomOpen = (): void => {
 export const roomAgents: Array<{ readonly id: string; readonly waiting: boolean }> = [];
 
 /**
- * A live presence room, as the core exports it, noting the headers of each upgrade it is handed and
- * each agent it is told of, and seeded only once a test lets go of a hold it put on it, or failing
- * once where a test has it fail.
+ * A live presence room, as the core exports it, noting the headers of each upgrade it is handed,
+ * each agent it is told of, and seeded only once a test lets
+ * go of a hold it put on it, or failing once where a test has it fail.
  */
 export class Room extends CoreRoom {
 	override async fetch(request: Request): Promise<Response> {
@@ -484,6 +481,11 @@ export class Room extends CoreRoom {
 	override agent(peer: Parameters<CoreRoom["agent"]>[0], waiting: boolean): void {
 		roomAgents.push({ id: peer.id, waiting });
 		super.agent(peer, waiting);
+	}
+
+	override reset(version: number, docs: Parameters<CoreRoom["reset"]>[1]): void {
+		failingRoomCall("reset");
+		super.reset(version, docs);
 	}
 
 	override drop(personId: string): void {

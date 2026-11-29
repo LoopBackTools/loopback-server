@@ -5,7 +5,7 @@ import { now } from "./asks.ts";
 import { GroupStore, PeopleStore } from "./groups-store.ts";
 import { pauseInForce, tellShared } from "./paused-feed.ts";
 import { PauseWords } from "./pauses.ts";
-import { leaveRoomsOf, openSharedWith } from "./rooms.ts";
+import { leaveRoomsOf } from "./rooms.ts";
 import { Host } from "./services.ts";
 import { SharedMarkStore, SharedStore } from "./shared-store.ts";
 import { transaction } from "./storage.ts";
@@ -121,7 +121,11 @@ export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (person: s
 	// Last, never before its own side: the owners' stores close their room sockets.
 	yield* leaveRoomsOf(
 		[person],
-		yield* openSharedWith([personPrincipal(person), EVERYONE, ...groups.map(groupPrincipal)]),
+		yield* (yield* SharedStore).openHeld([
+			personPrincipal(person),
+			EVERYONE,
+			...groups.map(groupPrincipal),
+		]),
 	);
 
 	return { registered, sharedWith };

@@ -121,17 +121,17 @@ export {
 	withoutPositions,
 } from "@loopbacktools/contract";
 
+export { ApiError } from "./errors.ts";
+
 export {
-	ApiError,
 	LoopbackClient,
 	type LoopbackApi,
 	type LoopbackConfig,
 	make,
-	type RoomConnection,
-	type RoomOptions,
-	type RoomState,
 	type Update,
 } from "./client.ts";
+
+export { type RoomConnection, type RoomOptions, type RoomState } from "./room.ts";
 
 export {
 	applyEvent,

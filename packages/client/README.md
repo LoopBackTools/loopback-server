@@ -299,6 +299,12 @@ shared with the person. `room.onState(fn)` hears each move. It reconnects as the
 with a fresh pass each time, and says `hello` again. A frame sent while it is away is dropped, never
 kept: an edit the room never heard is the page's to send again.
 
+What a function of yours throws, a watcher of `room.on` or `room.onState`, or `revs`, never stops the
+connection or the other watchers: it is reported as the platform reports an uncaught error, through
+`reportError` where there is one (a page, a Worker), and else thrown again from a microtask of its
+own, which on Node ends the process, as an `EventTarget` listener's throw does. A `revs` that throws
+has that `hello` name no document.
+
 An `edited` can come twice around a connect: as the room relays it, and again in the replay its
 `hello` asked for. Apply one only when its `at.rev` is one past the revision the page holds of that
 document (`at.rev === mine + 1`), and pass over any other.

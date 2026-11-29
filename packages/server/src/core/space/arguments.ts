@@ -186,6 +186,7 @@ const taking = {
 	// A thread's room, the name its reader goes by there, and the rate their presence is held to.
 	roomTicket: Schema.Tuple([Id, PeerName, Hz]),
 	roomTicketTheirs: Schema.Tuple([Id, Id, PeerName, Hz]),
+	readerStands: Schema.Tuple([]),
 	leaveRooms: Schema.Tuple([Schema.Array(Id), Schema.Array(Id)]),
 };
 

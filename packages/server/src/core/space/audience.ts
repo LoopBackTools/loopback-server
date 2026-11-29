@@ -544,6 +544,19 @@ const readerAllowed = Effect.gen(function* () {
 });
 
 /**
+ * Whether the call's reader still stands in the workspace: answers null, or refuses as
+ * `SpaceErasing` once the workspace's erasure has begun, or the reader's removal. The core asks it
+ * before it has an owner's own store issue them a pass onto the room of a thread of theirs, as that
+ * store knows nothing of the workspace's erasure until it is erased, and a sharee's pass is
+ * refused at once (`roomTicketTheirs`). Safe to run twice.
+ */
+export const readerStands = Effect.fn("Space.readerStands")(function* () {
+	yield* readerAllowed;
+
+	return null;
+});
+
+/**
  * The call's reader as the workspace's store reaches an owner's store for them (`Owners`): in the
  * groups it found them in, and at how many times they have left the workspace now (`departures`),
  * read here, whichever path reaches the owner's store, a call or an inbox socket's first frame.

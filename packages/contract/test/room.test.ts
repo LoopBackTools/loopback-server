@@ -14,7 +14,20 @@ interface Body {
 
 const frame = (body: Body) => JSON.stringify({ v: 1, ...body });
 
+/** What a pointer or a selection is on, of a kind the room may or may not know. */
+interface TargetBody {
+	readonly kind: string;
+	readonly [key: string]: Schema.Json;
+}
+
 const editSaying = (says: string) => frame({ t: "edit", at, changes: [], says });
+
+/**
+ * An edit whose one change inserts `insert`, which the schema names, so it pads a frame to any
+ * size.
+ */
+const editInserting = (insert: string) =>
+	frame({ t: "edit", at, changes: [{ from: 0, to: 0, insert }], says: "x" });
 
 const selectOf = (count: number) =>
 	frame({
@@ -25,6 +38,19 @@ const selectOf = (count: number) =>
 
 const helloOf = (count: number) =>
 	frame({ t: "hello", docs: Array.from({ length: count }, () => ({ at })) });
+
+/** A pointer over `target`, halfway across it and a quarter down. */
+const pointerOver = (target: TargetBody) =>
+	frame({ t: "pointer", at, over: { target, x: 0.5, y: 0.25 } });
+
+/** A selection of `target` alone, with `caret` if given, as the room decodes it. */
+const selectingOnly = (target: TargetBody, caret?: number) =>
+	decodeClientFrame(frame({ t: "select", at, targets: [target], caret }));
+
+/** `count` emoji, each two UTF-16 units. */
+const emoji = (count: number) => "\u{1F600}".repeat(count);
+
+const pointerSaying = (saying: string) => frame({ t: "pointer", at, saying });
 
 describe("decodeClientFrame", () => {
 	it("decodes a hello with its documents", () => {
@@ -87,19 +113,17 @@ describe("decodeClientFrame", () => {
 	});
 
 	it("is invalid past the frame limit", () => {
-		const text = frame({ t: "edit", at, changes: [], says: "x", pad: "a".repeat(MAX_FRAME_BYTES) });
+		const text = editInserting("a".repeat(MAX_FRAME_BYTES));
 
 		expect(new TextEncoder().encode(text).length).toBeGreaterThan(MAX_FRAME_BYTES);
 		expect(decodeClientFrame(text)).toEqual(invalid);
 	});
 
 	it("is invalid at exactly one byte past the limit, and valid at the limit", () => {
-		const base = frame({ t: "hello", docs: [], pad: "" });
-		const pad = (size: number) => frame({ t: "hello", docs: [], pad: "a".repeat(size) });
-		const room = MAX_FRAME_BYTES - new TextEncoder().encode(base).length;
+		const room = MAX_FRAME_BYTES - new TextEncoder().encode(editInserting("")).length;
 
-		expect(decodeClientFrame(pad(room))).toMatchObject({ t: "hello" });
-		expect(decodeClientFrame(pad(room + 1))).toEqual(invalid);
+		expect(decodeClientFrame(editInserting("a".repeat(room)))).toMatchObject({ t: "edit" });
+		expect(decodeClientFrame(editInserting("a".repeat(room + 1)))).toEqual(invalid);
 	});
 
 	it("is invalid when it is not JSON", () => {
@@ -148,6 +172,82 @@ describe("decodeClientFrame", () => {
 		const changes = [{ from: 1.5, to: 2, insert: "" }];
 
 		expect(decodeClientFrame(frame({ t: "edit", at, changes, says: "x" }))).toEqual(invalid);
+	});
+
+	it("is invalid when a pointer is over a target of a kind it doesn't know", () => {
+		expect(decodeClientFrame(pointerOver({ kind: "box", id: "a" }))).toMatchObject({
+			t: "pointer",
+		});
+		expect(decodeClientFrame(pointerOver({ kind: "blob", id: "a" }))).toEqual(invalid);
+	});
+
+	it("is invalid when a target's nth, or a selection's caret, is negative or fractional", () => {
+		expect(selectingOnly({ kind: "arrow", from: "a", to: "b", nth: 0 }, 0)).toMatchObject({
+			t: "select",
+		});
+
+		for (const nth of [-1, 1.5]) {
+			expect(selectingOnly({ kind: "arrow", from: "a", to: "b", nth })).toEqual(invalid);
+			expect(selectingOnly({ kind: "row", nth })).toEqual(invalid);
+			expect(selectingOnly({ kind: "row", nth: 1 }, nth)).toEqual(invalid);
+		}
+	});
+
+	it("is invalid when a pointer's position is past what a number holds, as 1e999 parses to Infinity", () => {
+		const text = `{"v":1,"t":"pointer","at":${JSON.stringify(at)},"x":1e999,"y":1}`;
+
+		expect(JSON.parse(text)).toMatchObject({ x: Infinity });
+		expect(decodeClientFrame(text)).toEqual(invalid);
+		expect(decodeClientFrame(text.replace("1e999", "1e99"))).toMatchObject({ x: 1e99 });
+	});
+
+	it("counts what a pointer says, and what an edit says, in UTF-16 units: 70 emoji are 140, and 140 accented letters are too", () => {
+		expect(emoji(70)).toHaveLength(140);
+		expect(decodeClientFrame(pointerSaying(emoji(70)))).toMatchObject({ t: "pointer" });
+		expect(decodeClientFrame(pointerSaying(emoji(71)))).toEqual(invalid);
+		expect(decodeClientFrame(editSaying(emoji(70)))).toMatchObject({ t: "edit" });
+		expect(decodeClientFrame(editSaying(emoji(71)))).toEqual(invalid);
+		expect(decodeClientFrame(pointerSaying("\u00E9".repeat(140)))).toMatchObject({ t: "pointer" });
+		expect(decodeClientFrame(editSaying("\u00E9".repeat(140)))).toMatchObject({ t: "edit" });
+	});
+
+	it("keeps only the fields each frame names, at every depth, so nothing a client adds is relayed", () => {
+		const extra = { pad: "added" };
+		const atAdded = { ...at, ...extra };
+
+		const sent = [
+			{ t: "hello", docs: [{ at: atAdded, ...extra }], ...extra },
+			{
+				t: "pointer",
+				at: atAdded,
+				x: 1,
+				over: { target: { kind: "box", id: "a", ...extra }, x: 0.5, y: 0.5, ...extra },
+				...extra,
+			},
+			{ t: "pointer", at: atAdded, gone: true, ...extra },
+			{ t: "select", at: atAdded, targets: [{ kind: "row", nth: 1, ...extra }], ...extra },
+			{
+				t: "edit",
+				at: atAdded,
+				changes: [{ from: 0, to: 0, insert: "x", ...extra }],
+				says: "x",
+				...extra,
+			},
+		];
+
+		expect(sent.map((body) => decodeClientFrame(frame(body)))).toStrictEqual([
+			{ v: 1, t: "hello", docs: [{ at }] },
+			{
+				v: 1,
+				t: "pointer",
+				at,
+				x: 1,
+				over: { target: { kind: "box", id: "a" }, x: 0.5, y: 0.5 },
+			},
+			{ v: 1, t: "pointer", at, gone: true },
+			{ v: 1, t: "select", at, targets: [{ kind: "row", nth: 1 }] },
+			{ v: 1, t: "edit", at, changes: [{ from: 0, to: 0, insert: "x" }], says: "x" },
+		]);
 	});
 });
 

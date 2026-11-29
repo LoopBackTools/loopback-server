@@ -3,7 +3,10 @@ import { Result, Schema } from "effect";
 /** The most one client frame may hold, in bytes. */
 export const MAX_FRAME_BYTES = 64 * 1024;
 
-/** The most text one edit may insert, in UTF-8 bytes, so a single frame cannot grow a source by much. */
+/**
+ * The most text one edit may insert, in UTF-8 bytes, so a single frame cannot grow a source by
+ * much.
+ */
 export const MAX_EDIT_INSERT_BYTES = 32 * 1024;
 
 /**
@@ -293,7 +296,8 @@ const decodeServer = Schema.decodeUnknownResult(ServerFrameSchema);
 
 /**
  * What a room sent, as a client reads it, or none: not JSON, or not a frame this client knows, as
- * one from a later room may not be. A room's frame is never limited in size, as a source can be large.
+ * one from a later room may not be. A room's frame is never limited in size, as a source can be
+ * large.
  */
 export const decodeServerFrame = (text: string): ServerFrame | undefined => {
 	let json: unknown;

@@ -1,12 +1,20 @@
 import { UNSHARED } from "@loopbacktools/contract";
-import type { Audience, Block, ReviewInput } from "@loopbacktools/contract";
+import type {
+	Audience,
+	Block,
+	PermissionInput,
+	PlanReviewInput,
+	ReviewInput,
+	TerminalAnsweredInput,
+} from "@loopbacktools/contract";
 import type { Peer, ServerFrame } from "@loopbacktools/contract/room";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { Effect, Exit } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ADMIT_HEADER } from "../../src/core/domain/room.ts";
-import { buildOf } from "../../src/core/space/rpc.ts";
+import { buildOf, personRef } from "../../src/core/space/rpc.ts";
+import { EVENTS } from "../../src/log/events.ts";
 import { RECONNECT_ONTO_NEW_CODE } from "../../src/core/space/sockets.ts";
 import { eventsUpgrade } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
@@ -128,7 +136,9 @@ const boTicket = (space: string, askId: string, hz = HZ) =>
 const peersOf = (frame: ServerFrame): ReadonlyArray<Peer> =>
 	frame.t === "peers" || frame.t === "admitted" ? frame.peers : [];
 
-/** Asks for a document of each block at a revision the room doesn't hold, so it sends each source. */
+/**
+ * Asks for a document of each block at a revision the room doesn't hold, so it sends each source.
+ */
 const hello = (socket: Entered, version: number, blocks: ReadonlyArray<number>) => {
 	socket.socket.send(
 		JSON.stringify({
@@ -193,7 +203,42 @@ const roomIn = (state: DurableObjectState, askId: string) =>
 const heldIn = (stub: ReturnType<typeof personStub>, askId: string) =>
 	runInDurableObject(stub, (_object, state) => roomIn(state, askId).documents());
 
+/** How many threads ada's store holds: none once it is erased. */
+const asksIn = (stub: ReturnType<typeof personStub>) =>
+	runInDurableObject(
+		stub,
+		(_object, state) =>
+			state.storage.sql.exec<{ n: number }>("SELECT count(*) AS n FROM asks").one().n,
+	);
+
 const DAY = 24 * 60 * 60_000;
+
+/** A plan Claude Code's plan mode would leave with, from its hook, in ada's session. */
+const planned = (plan: string): PlanReviewInput => ({
+	plan,
+	planFile: "/rooms/plan.md",
+	session: "session-1",
+	cwd: "/rooms",
+});
+
+/** A permission prompt, as the plugin's hook passes it on from ada's main agent. */
+const PROMPT: PermissionInput = {
+	tool: "Bash",
+	input: JSON.stringify({ command: "pnpm test", description: "Run the tests" }),
+	session: "session-1",
+	agent: "",
+	cwd: "/rooms",
+};
+
+/** The end of that agent's turn, as its Stop hook sends it. */
+const TURN_ENDED: TerminalAnsweredInput = { event: "turn", session: PROMPT.session };
+
+/**
+ * How soon a group change's leave closes the room socket of someone it took out, when every owner's
+ * store answers: the change sets the workspace's store's alarm for its own moment, so the code adds
+ * no wait, and this is the platform's alarm and the calls it makes, with room for a loaded machine.
+ */
+const LEAVE_LANDS_WITHIN_MS = 2000;
 
 /** A person's workspace inbox socket, opened with a ticket the workspace's store issued them. */
 const workspaceSocket = async (space: string, person: string) => {
@@ -536,6 +581,47 @@ describe("a thread's room as access changes", () => {
 		owner.socket.close();
 	});
 
+	it("closes the room socket of a sharee their removal from the workspace takes out of the thread's audience", async () => {
+		const { space, ada } = fresh();
+		const askId = await review(ada);
+		await shareWithBo(space, ada, askId, false);
+		const bo = await enter(await boTicket(space, askId));
+
+		await run(ada.removeSharee("bo", [askId]));
+
+		expect(await closedWithin(bo.closed)).toBe(4001);
+	});
+
+	it("closes the room socket of a sharee the owner's relay lets go, as the workspace's store points them at nothing once their removal began", async () => {
+		const { space, ada } = fresh();
+		const askId = await review(ada);
+		await shareWithBo(space, ada, askId, false);
+		const bo = await enter(await boTicket(space, askId));
+		// The removal's own close of his room sockets never reaches ada's store.
+		refuseLeavingRooms(space);
+
+		try {
+			expect(
+				Exit.isFailure(
+					await Effect.runPromiseExit(spaceClientFor(space, AS_ADA).beginRemoval("bo")),
+				),
+			).toBe(true);
+		} finally {
+			answerLeavingRooms(space);
+		}
+
+		expect(await closedWithin(bo.closed, 500)).toBe("open");
+		await run(
+			ada.update({
+				askId,
+				content: [{ type: "markdown", text: "Read this first." }, diagram(SOURCE_B)],
+			}),
+		);
+		await drain(personStub(space, "ada"), "relay");
+
+		expect(await closedWithin(bo.closed)).toBe(4001);
+	});
+
 	it("closes the room socket of a sharee the owner unshares once her store's alarm has run, when the room's drop failed", async () => {
 		const { space, ada, stub } = fresh();
 		const askId = await review(ada);
@@ -621,7 +707,7 @@ describe("a thread's room as access changes", () => {
 		again.socket.close();
 	});
 
-	it("closes a sharee's room socket when they leave the group it was shared with", async () => {
+	it("closes a sharee's room socket within 2 s of their leaving the group it was shared with, as the workspace's store's alarm delivers the leave at once", async () => {
 		const { space, ada } = fresh();
 		const askId = await review(ada);
 		const group = await sharedWithBosGroup(space, ada, askId);
@@ -629,7 +715,7 @@ describe("a thread's room as access changes", () => {
 
 		await run(spaceClientFor(space, AS_ADA).setMembers(group, []));
 
-		expect(await bo.closed).toBe(4001);
+		expect(await closedWithin(bo.closed, LEAVE_LANDS_WITHIN_MS)).toBe(4001);
 	});
 
 	it("leaves open the room socket of someone added to a group the thread is shared with", async () => {
@@ -654,7 +740,7 @@ describe("a thread's room as access changes", () => {
 		bo.socket.close();
 	});
 
-	it("closes the room socket of someone who leaves a group once the workspace's store's alarm has run, when the owner's store didn't answer", async () => {
+	it("closes the room socket of someone who leaves a group once the workspace's store's alarm has run, when the owner's store didn't answer, trying it again 10 s on", async () => {
 		const { space, ada } = fresh();
 		const askId = await review(ada);
 		const group = await sharedWithBosGroup(space, ada, askId);
@@ -671,6 +757,9 @@ describe("a thread's room as access changes", () => {
 			answerLeavingRooms(space);
 		}
 
+		expect(
+			await runInDurableObject(workspaceStub(space), (_object, state) => state.storage.getAlarm()),
+		).toBe(at + 10_000);
 		holdWorkspace(space, at + 60_000);
 
 		try {
@@ -752,6 +841,18 @@ describe("a thread's room as access changes", () => {
 		expect(await bo.closed).toBe(4001);
 	});
 
+	it("closes the room socket of someone a thread is shared with by the workspace as their removal begins", async () => {
+		const { space, ada } = fresh();
+		const askId = await review(ada);
+		await run(ada.setAudience(askId, { workspace: true, groups: [], canDecide: false }, ADA, true));
+		await drain(personStub(space, "ada"), "relay");
+		const bo = await enter(await boTicket(space, askId));
+
+		await run(spaceClientFor(space, AS_ADA).beginRemoval("bo"));
+
+		expect(await closedWithin(bo.closed)).toBe(4001);
+	});
+
 	it("takes a removal's own side whole though an owner's store doesn't answer, and closes their room socket as it runs again", async () => {
 		const { space, ada } = fresh();
 		const askId = await review(ada);
@@ -807,6 +908,13 @@ describe("a thread's room as access changes", () => {
 	});
 });
 
+/** What the warning of an erasure that couldn't end its rooms writes. */
+interface UnfinishedLine {
+	readonly event?: string;
+	readonly "loopback.store.ref"?: string;
+	readonly "loopback.erasure.retries"?: boolean;
+}
+
 describe("a thread's room as the thread moves", () => {
 	it("lists the agent waiting on the thread, and takes it out once its wait ends", async () => {
 		const { ada, stub } = fresh();
@@ -838,11 +946,11 @@ describe("a thread's room as the thread moves", () => {
 
 		wait.close();
 
+		const after = socket.heardAfter(joined);
+
 		await socket.heard(
 			(frame) =>
-				frame.t === "peers" &&
-				socket.frames.indexOf(frame) > socket.frames.indexOf(joined) &&
-				frame.peers.every((peer) => peer.kind !== "agent"),
+				frame.t === "peers" && after(frame) && frame.peers.every((peer) => peer.kind !== "agent"),
 		);
 
 		socket.socket.close();
@@ -920,7 +1028,7 @@ describe("a thread's room as the thread moves", () => {
 		socket.socket.close();
 	});
 
-	it("lists the agent waiting on the thread once a room whose first seeding failed is next joined", async () => {
+	it("seeds the thread's diagrams, and lists the agent waiting on it, once a room whose first seeding failed is next joined", async () => {
 		const { ada, stub } = fresh();
 		const askId = await review(ada);
 
@@ -932,9 +1040,14 @@ describe("a thread's room as the thread moves", () => {
 		failNextRoomOpen();
 
 		expect((await upgradeWith(await run(ada.roomTicket(askId, "Ada", HZ)))).status).not.toBe(101);
+		expect(await heldIn(stub, askId)).toEqual([]);
 
 		const socket = await adaEnters(ada, askId);
 
+		expect(await heldIn(stub, askId)).toEqual([
+			{ version: 1, block: 2, rev: 0, source: SOURCE_A },
+			{ version: 1, block: 3, rev: 0, source: SOURCE_B },
+		]);
 		expect(
 			peersOf(socket.admitted)
 				.map((peer) => peer.kind)
@@ -942,6 +1055,28 @@ describe("a thread's room as the thread moves", () => {
 		).toEqual(["agent", "person"]);
 		socket.socket.close();
 		waited.webSocket?.close();
+	});
+
+	it("starts afresh, as someone is next admitted, a room left on the version before, as the call starting the new version's round failed", async () => {
+		const { ada, stub } = fresh();
+		const askId = await review(ada);
+		const first = await adaEnters(ada, askId);
+		const next = `${SOURCE_A}\n  b --> c`;
+		failNextRoomCall("reset");
+
+		await run(
+			ada.update({
+				askId,
+				content: [{ type: "markdown", text: "Read this first." }, diagram(next)],
+			}),
+		);
+
+		expect((await heldIn(stub, askId)).map((doc) => doc.version)).toEqual([1, 1]);
+		const second = await adaEnters(ada, askId);
+
+		expect(await heldIn(stub, askId)).toEqual([{ version: 2, block: 2, rev: 0, source: next }]);
+		first.socket.close();
+		second.socket.close();
 	});
 
 	it("starts the room afresh on the agent's next version, from its diagrams", async () => {
@@ -965,6 +1100,24 @@ describe("a thread's room as the thread moves", () => {
 			at: { version: 2, block: 2, rev: 0 },
 			source: next,
 		});
+		socket.socket.close();
+	});
+
+	it("starts the room afresh on a plan's next round from the hook: the documents of the round before are gone", async () => {
+		const { ada, stub } = fresh();
+		const askId = (await run(ada.plan({ actor: ADA, input: planned("# Plan\n\n1. Do it.") }))).id;
+		const socket = await adaEnters(ada, askId);
+
+		// A plan shows no diagram, so its room holds no document of its own: one seeded into the round
+		// it is in is what its next round clears.
+		await runInDurableObject(stub, (_object, state) =>
+			roomIn(state, askId).open([{ version: 1, block: 1, source: SOURCE_A }]),
+		);
+		expect(await heldIn(stub, askId)).toHaveLength(1);
+
+		await run(ada.plan({ actor: ADA, input: planned("# Plan\n\n1. Do it, tested.") }));
+
+		expect(await heldIn(stub, askId)).toEqual([]);
 		socket.socket.close();
 	});
 
@@ -1048,11 +1201,14 @@ describe("a thread's room as the thread moves", () => {
 		await run(ada.close(askId, "Not needed now."));
 		hold.release();
 		const response = await entering;
+		const socket = response.status === 101 ? response.webSocket : null;
+		socket?.accept();
 
-		// The room deleted under the admission, as the close finished it, fails the call the admission
-		// waited on, and the pass admits no one.
-		expect(response.status).toBe(401);
-
+		// The room is deleted under the admission, as the close finished it: whether the pass admits
+		// no one, as here, or the socket is handed over first, none stays open in the finished room.
+		expect(["refused", 1000]).toContain(
+			socket === null ? "refused" : await closedWithin(closing(socket)),
+		);
 		expect(await liveIn(stub, askId)).toBe(0);
 		expect(await heldIn(stub, askId)).toEqual([]);
 	});
@@ -1121,6 +1277,43 @@ describe("a thread's room as the thread moves", () => {
 		expect(await heldIn(stub, askId)).toEqual([]);
 	});
 
+	it("finishes the room as the store's gone job closes a thread whose agent went", async () => {
+		const { space, ada, stub } = fresh();
+		const start = Date.now() + DAY;
+		holdWorkspace(space, start);
+
+		try {
+			const askId = await review(ada);
+			const socket = await adaEnters(ada, askId);
+			await run(
+				ada.reply(askId, { outcome: "changes_requested", version: 1, comment: "Tighten it." }, ADA),
+			);
+
+			holdWorkspace(space, start + 2 * 60 * 60_000);
+			await runDurableObjectAlarm(stub);
+
+			expect((await run(ada.get(askId))).status).toBe("closed");
+			expect(await closedWithin(socket.closed)).toBe(1000);
+			expect(await liveIn(stub, askId)).toBe(0);
+			expect(await heldIn(stub, askId)).toEqual([]);
+		} finally {
+			releaseWorkspace(space);
+		}
+	});
+
+	it("finishes the room as the end of the agent's turn in the terminal closes its permission prompt", async () => {
+		const { ada, stub } = fresh();
+		const askId = (await run(ada.permission({ actor: ADA, input: PROMPT }))).id;
+		const socket = await adaEnters(ada, askId);
+
+		await run(ada.terminal({ actor: ADA, input: TURN_ENDED }));
+
+		expect((await run(ada.get(askId))).status).toBe("closed");
+		expect(await closedWithin(socket.closed)).toBe(1000);
+		expect(await liveIn(stub, askId)).toBe(0);
+		expect(await heldIn(stub, askId)).toEqual([]);
+	});
+
 	it("closes a socket the room accepted on an earlier build with 1012 on its next frame, so it reconnects onto this code", async () => {
 		const { ada, stub } = fresh();
 		const askId = await review(ada);
@@ -1146,7 +1339,39 @@ describe("a thread's room as the thread moves", () => {
 		expect(await heldIn(stub, askId)).toEqual([]);
 	});
 
-	it("erases the store though its rooms' bookkeeping fails", async () => {
+	it("ends a room it can't finish as the store is erased, deleting it: its documents gone and its socket closed", async () => {
+		const { ada, stub } = fresh();
+		const askId = await review(ada);
+		const socket = await adaEnters(ada, askId);
+		expect(await heldIn(stub, askId)).toHaveLength(2);
+		failNextRoomCall("finish");
+
+		await stub.erase();
+
+		expect(await closedWithin(socket.closed)).not.toBe("open");
+		expect(await heldIn(stub, askId)).toEqual([]);
+	});
+
+	it("fails the store's erase while a room it can't finish can't be deleted either, and ends the room as the erase is tried again", async () => {
+		const { ada, stub } = fresh();
+		const askId = await review(ada);
+		const socket = await adaEnters(ada, askId);
+		failNextRoomCall("finish", "remove");
+
+		const erased = await stub.erase().then(
+			() => "erased",
+			() => "refused",
+		);
+
+		expect.soft(erased).toBe("refused");
+		await stub.erase();
+
+		expect(await closedWithin(socket.closed)).toBe(1000);
+		expect(await heldIn(stub, askId)).toEqual([]);
+		expect(await asksIn(stub)).toBe(0);
+	});
+
+	it("fails the store's erase while it can't read which rooms are live, and erases it, its rooms with it, once it can", async () => {
 		const { ada, stub } = fresh();
 		const askId = await review(ada);
 		const socket = await adaEnters(ada, askId);
@@ -1158,31 +1383,67 @@ describe("a thread's room as the thread moves", () => {
 		);
 
 		restore();
-		expect.soft(erased).toBe("erased");
+		expect.soft(erased).toBe("refused");
+		expect(await asksIn(stub)).toBe(1);
+		await stub.erase();
 
-		const asks = await runInDurableObject(
-			stub,
-			(_object, state) =>
-				state.storage.sql.exec<{ n: number }>("SELECT count(*) AS n FROM asks").one().n,
-		);
-
-		expect(asks).toBe(0);
-
-		socket.socket.close();
+		expect(await asksIn(stub)).toBe(0);
+		expect(await closedWithin(socket.closed)).toBe(1000);
+		expect(await heldIn(stub, askId)).toEqual([]);
 	});
 
-	it("finishes every room as the store is erased, though one's flag can't be cleared", async () => {
+	it("logs the store that couldn't end its rooms as it was erased, and that the erasure will run again", async () => {
 		const { ada, stub } = fresh();
-		const first = await adaEnters(ada, await review(ada));
-		const second = await adaEnters(ada, await review(ada, { ...REVIEWING, title: "The other" }));
-		const restore = failRoomBookkeeping("writes");
+		await review(ada);
+		const failed = vi.spyOn(console, "error");
+		const restore = failRoomBookkeeping();
 
 		try {
-			await stub.erase();
+			await stub.erase().catch(() => "refused");
 		} finally {
 			restore();
 		}
 
+		const lines = failed.mock.calls
+			.map(([line]) => {
+				const written: UnfinishedLine | undefined = line;
+
+				return written;
+			})
+			.filter((line) => line?.event === EVENTS.roomsUnfinished);
+
+		failed.mockRestore();
+		expect(lines).toHaveLength(1);
+		expect(lines[0]?.["loopback.store.ref"]).toBe(
+			personRef(await runInDurableObject(stub, (_i, state) => state.id.toString())),
+		);
+		expect(lines[0]?.["loopback.erasure.retries"]).toBe(true);
+		await stub.erase();
+	});
+
+	it("ends every room it can as the store is erased, though one can't be deleted, and that one as the erase is tried again", async () => {
+		const { ada, stub } = fresh();
+		const firstId = await review(ada);
+		const first = await adaEnters(ada, firstId);
+		const secondId = await review(ada, { ...REVIEWING, title: "The other" });
+		const second = await adaEnters(ada, secondId);
+		failNextRoomCall("remove");
+
+		const erased = await stub.erase().then(
+			() => "erased",
+			() => "refused",
+		);
+
+		const held = async () =>
+			[(await heldIn(stub, firstId)).length, (await heldIn(stub, secondId)).length].toSorted(
+				(x, y) => x - y,
+			);
+
+		expect.soft(erased).toBe("refused");
+		expect(await held()).toEqual([0, 2]);
+		await stub.erase();
+
+		expect(await held()).toEqual([0, 0]);
 		expect([await closedWithin(first.closed), await closedWithin(second.closed)]).toEqual([
 			1000, 1000,
 		]);

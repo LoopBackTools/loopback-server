@@ -1,9 +1,11 @@
 import { EVENTS_PROTOCOL, TICKET_PROTOCOL_PREFIX } from "@loopbacktools/contract";
 import type { Peer, ServerFrame } from "@loopbacktools/contract/room";
+import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { budgetsFor, unwrapTicket } from "../../src/edge/index.ts";
-import { drain, personStub } from "../core/stores.ts";
-import { api, BASE, deploy, fetchEdge, json, question, reply, TOKENS } from "./helpers.ts";
+import type { Caller } from "../../src/rpc.ts";
+import { drain, personStub, spaceClientFor } from "../core/stores.ts";
+import { api, BASE, core, deploy, fetchEdge, json, question, reply, TOKENS } from "./helpers.ts";
 import type { Edge } from "./helpers.ts";
 
 /**
@@ -48,7 +50,9 @@ const upgrade = (protocols: string, edge?: Edge) =>
 		edge,
 	);
 
-/** What a browser offers with a pass: the event socket's own subprotocol, and the pass beside it. */
+/**
+ * What a browser offers with a pass: the event socket's own subprotocol, and the pass beside it.
+ */
 const offering = (ticket: string) => `${EVENTS_PROTOCOL}, ${TICKET_PROTOCOL_PREFIX}${ticket}`;
 
 /** A socket's frames as they come, and a wait for the first that matches. */
@@ -113,6 +117,25 @@ const inRoom = (frame: ServerFrame) =>
 
 const OWNER_PEER = { id: "owner", name: "owner", kind: "person", canEdit: true };
 
+/** Shares the owner's thread with ada, who may decide it or only see it, and relays it. */
+const sharedWithAda = async (askId: string, canDecide: boolean) => {
+	const shared = await api(
+		`/asks/${askId}/audience?owner=owner`,
+		json({ workspace: false, groups: [], people: ["ada"], canDecide }, "PUT"),
+	);
+
+	expect(shared.status).toBe(200);
+	await drain(personStub("default", "owner"), "relay");
+};
+
+/** A person of a fresh workspace, as the core is told of them. */
+const callerIn = (space: string, person: string): Caller => ({
+	space,
+	actor: { id: person, name: person },
+	role: "owner",
+	freshUntil: "unbounded",
+});
+
 describe("a thread's room, from the edge", () => {
 	it("issues the thread's owner a pass, which opens the event socket onto the room, able to edit, once", async () => {
 		const askId = await question("Talk it over in the room?");
@@ -150,6 +173,20 @@ describe("a thread's room, from the edge", () => {
 		expect(inRoom(await owner.heard((frame) => inRoom(frame).length === 2))).toEqual(both);
 		ada.socket.close();
 		owner.socket.close();
+	});
+
+	it("issues someone the thread lets decide a pass into the owner's room, able to edit", async () => {
+		const askId = await question("Decided in the room?");
+		await sharedWithAda(askId, true);
+
+		const ada = await enter(
+			(await issuedBy(await roomTicket(askId, "owner", TOKENS.ada.inbox))).ticket,
+		);
+
+		expect(inRoom(ada.admitted)).toEqual([
+			{ id: "ada", name: "ada", kind: "person", canEdit: true },
+		]);
+		ada.socket.close();
 	});
 
 	it("refuses a pass to someone the thread isn't shared with, and for a thread there is none of, as no thread", async () => {
@@ -203,6 +240,82 @@ describe("a thread's room, from the edge", () => {
 			code: "reply.not_a_person",
 			message: "Only the person can join a thread's room: this credential is an agent's.",
 		});
+	});
+
+	it("refuses the agent's credential of someone the thread is shared with, as it refuses the owner's", async () => {
+		const askId = await question("Joined by a sharee's agent?");
+		await sharedWithAda(askId, true);
+		const refused = await roomTicket(askId, "owner", TOKENS.ada.agents);
+		expect(refused.status).toBe(403);
+
+		expect(await refused.json()).toEqual({
+			code: "reply.not_a_person",
+			message: "Only the person can join a thread's room: this credential is an agent's.",
+		});
+	});
+
+	it("refuses a pass with 401 once the caller's removal from the workspace has begun", async () => {
+		const askId = await question("Joined by someone leaving?");
+		await sharedWithAda(askId, false);
+
+		try {
+			await Effect.runPromise(spaceClientFor("default").beginRemoval("ada"));
+			const refused = await roomTicket(askId, "owner", TOKENS.ada.inbox);
+
+			expect(refused.status).toBe(401);
+			expect(await refused.json()).toMatchObject({ code: "auth.unauthorized" });
+		} finally {
+			// Her removal finished, so the workspace is as it was for the tests after.
+			await core().removePerson("default", "ada");
+		}
+	});
+
+	it("refuses a pass with 401 once the workspace's erasure has begun: the owner's and a sharee's alike, at once, and still once the erasure has reached the owner's store", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerIn(space, "ada");
+		const ben = callerIn(space, "ben");
+
+		const opened = await core().askQuestion(
+			ada,
+			{ questions: [{ question: "Joined as the workspace goes?" }], project: "edge-test" },
+			undefined,
+			undefined,
+			undefined,
+		);
+
+		if (opened.outcome !== "started") {
+			throw new Error(opened.outcome);
+		}
+
+		const { askId: id } = opened;
+
+		const shared = await core().Asks_setAudience(ada, {
+			id,
+			owner: "ada",
+			workspace: false,
+			groups: [],
+			people: ["ben"],
+			canDecide: false,
+		});
+
+		expect(shared.status).toBe(200);
+		await drain(personStub(space, "ada"), "relay");
+
+		const issue = (caller: Caller) =>
+			core().RoomTickets_issue(caller, { id, owner: "ada", hz: 10 });
+
+		expect([(await issue(ada)).status, (await issue(ben)).status]).toEqual([201, 201]);
+		const refused = { status: 401, body: { code: "auth.unauthorized" } };
+
+		try {
+			await Effect.runPromise(spaceClientFor(space).beginErase());
+			expect(await issue(ben)).toMatchObject(refused);
+			expect(await issue(ada)).toMatchObject(refused);
+			await personStub(space, "ada").erase();
+			expect(await issue(ada)).toMatchObject(refused);
+		} finally {
+			await core().erase(space);
+		}
 	});
 });
 

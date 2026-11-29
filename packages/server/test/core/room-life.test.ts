@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Peer, ServerFrame } from "@loopbacktools/contract/room";
 import type { Room } from "../../src/core/space/room.ts";
 import { RING_SIZE } from "../../src/core/domain/room.ts";
+import { EVENTS } from "../../src/log/events.ts";
 import { RECONNECT_ONTO_NEW_CODE } from "../../src/core/space/sockets.ts";
 import { buildOf } from "../../src/core/space/rpc.ts";
 import { admit, AT, freshRoom, open, SENTINEL, settled } from "./room-helpers.ts";
@@ -23,6 +24,13 @@ const seeded = async () => {
 	await room.open([{ version: 1, block: 0, source: SEED }]);
 
 	return room;
+};
+
+/** Whose socket it is, as the room attached it. */
+const heldBy = (socket: WebSocket): string | undefined => {
+	const attached: { readonly id?: string } | null = socket.deserializeAttachment();
+
+	return attached?.id;
 };
 
 const peersOf = (frame: ServerFrame): ReadonlyArray<Peer> =>
@@ -63,11 +71,11 @@ describe("a room's agents", () => {
 		});
 
 		await room.agent({ id: "a1", name: "Claude Code" }, false);
+		const after = a.heardAfter(told);
+
 		await a.heard(
 			(frame) =>
-				frame.t === "peers" &&
-				frame.peers.every((peer) => peer.id !== "a1") &&
-				a.frames.indexOf(frame) > a.frames.indexOf(told),
+				frame.t === "peers" && frame.peers.every((peer) => peer.id !== "a1") && after(frame),
 		);
 	});
 
@@ -153,6 +161,50 @@ describe("a room as access changes", () => {
 		expect(p2Closed).toBe(false);
 	});
 
+	it("drops a person whose id is longer than the platform's tag cap, found by their sockets' attachments", async () => {
+		const room = freshRoom();
+		const long = "p".repeat(300);
+		const tall = await open(room, admit(long));
+		const other = await open(room, admit("p2"));
+		const closed = closing(tall.socket);
+
+		await room.drop(long);
+
+		expect(await closed).toBe(4001);
+		await settled(other);
+		const { socket } = other;
+		expect(socket.readyState).toBe(WebSocket.OPEN);
+	});
+
+	it("leaves the person it drops out of the first peers frame after, though their client hasn't answered the close, and warns of nothing", async () => {
+		const room = freshRoom();
+		await open(room, admit("ann"));
+		const b = await open(room, admit("bob"));
+		expect(b.admitted.peers).toHaveLength(2);
+		await settled(b);
+		const before = b.frames.length;
+		const last = b.frames.at(-1);
+
+		if (last === undefined) {
+			throw new Error("Bob heard nothing.");
+		}
+
+		const after = b.heardAfter(last);
+
+		const warned = await warnedWhile(async () => {
+			// In the room, so the drop's own peers frame goes out before ann's client can answer the
+			// close.
+			await runInDurableObject(room, (instance) => {
+				instance.drop("ann");
+			});
+			await b.heard((frame) => frame.t === "peers" && after(frame));
+		});
+
+		const first = b.frames.slice(before).find((frame) => frame.t === "peers");
+		expect(first === undefined ? [] : peersOf(first).map((peer) => peer.id)).toEqual(["bob"]);
+		expect(warned).not.toContain(EVENTS.roomSendFailed);
+	});
+
 	it("warns of nothing as the sockets it closed close, nor as a socket its client closed does", async () => {
 		const room = freshRoom();
 		const dropped = await open(room, admit("p1"));
@@ -222,7 +274,7 @@ describe("a room once it has closed a socket", () => {
 			const closed = closing(a.socket);
 
 			await runInDurableObject(room, (instance, state) => {
-				const [ann] = state.getWebSockets("peer:ann");
+				const ann = state.getWebSockets().find((socket) => heldBy(socket) === "ann");
 
 				if (ann === undefined) {
 					throw new Error("No socket of ann's.");
@@ -323,13 +375,19 @@ describe("a room across code and wakes", () => {
 		expect(docs).toEqual([{ version: 1, block: 0, rev: 2, source: `yx${SEED}` }]);
 	});
 
-	it("keeps an agent through a wake", async () => {
+	it("keeps an agent through a wake, with its tone", async () => {
 		const room = freshRoom();
+		const a = await open(room, admit("ann"));
 		await room.agent({ id: "a1", name: "Claude Code" }, true);
+		const told = await a.heard((frame) => peersOf(frame).some((peer) => peer.id === "a1"));
+		expect(peersOf(told).map((peer) => `${peer.id}:${peer.tone}`)).toEqual(["ann:0", "a1:1"]);
+		const left = closing(a.socket);
+		a.socket.close(1000, "bye");
+		await left;
 		await evictDurableObject(room);
 
-		const a = await open(room, admit("ann"));
-		expect(a.admitted.peers.map((peer) => peer.id)).toContain("a1");
+		const b = await open(room, admit("bob"));
+		expect(b.admitted.peers.map((peer) => `${peer.id}:${peer.tone}`)).toEqual(["bob:0", "a1:1"]);
 	});
 });
 
@@ -389,8 +447,30 @@ describe("a room's frozen round", () => {
 
 		await room.reset(2, [{ block: 0, source: "n" }]);
 		a.socket.send(edit(0, 2));
-		await a.heard((frame) => frame.t === "edited" && frame.at.version === 2);
-		expect(a.frames.filter(noSentinel).some((frame) => frame.t === "edited")).toBe(true);
+		await expect(
+			a.heard((frame) => frame.t === "edited" && frame.at.version === 2),
+		).resolves.toMatchObject({ t: "edited" });
+	});
+
+	it("leaves a frozen version frozen as it is seeded again", async () => {
+		const room = await seeded();
+		const a = await open(room, admit("ann"));
+		await room.freeze(1);
+
+		await room.open([
+			{ version: 1, block: 0, source: SEED },
+			{ version: 1, block: 1, source: "c" },
+		]);
+		a.socket.send(edit(0));
+		await settled(a);
+
+		expect(a.frames.filter((frame) => frame.t === "refused" && frame.at?.block === 0)).toEqual([
+			{ v: 1, t: "refused", at: at(0), reason: "stale" },
+		]);
+		expect(await room.documents()).toEqual([
+			{ version: 1, block: 0, rev: 0, source: SEED },
+			{ version: 1, block: 1, rev: 0, source: "c" },
+		]);
 	});
 
 	it("clears every other version's updates and freeze on reset", async () => {
@@ -416,7 +496,8 @@ describe("a room's update log", () => {
 		const room = await seeded();
 		const a = await open(room, admit("ann"));
 
-		// The room handles a socket's frames in order, so each edit finds the revision the one before made.
+		// The room handles a socket's frames in order, so each edit finds the revision the one before
+		// made.
 		for (let rev = 0; rev <= RING_SIZE; rev += 1) {
 			a.socket.send(
 				JSON.stringify({
@@ -440,5 +521,59 @@ describe("a room's update log", () => {
 		);
 
 		expect(rows).toEqual({ n: RING_SIZE, low: 2 });
+	});
+});
+
+/** What a warning about an unreadable row writes. */
+interface UnreadableLine {
+	readonly event?: string;
+	readonly "loopback.room.table"?: string;
+}
+
+describe("a room that finds a row it stored unreadable", () => {
+	it("warns naming the table, and reads on without it: one event for a document, an update and an agent", async () => {
+		const room = freshRoom();
+
+		await runInDurableObject(room, (_i, state) => {
+			const { sql } = state.storage;
+			sql.exec("INSERT INTO documents VALUES ('v1.b1', 1, 1, 3, 'held')");
+			sql.exec("INSERT INTO documents VALUES ('v2.b2', 2, 2, 'x', 'bad rev')");
+			sql.exec("INSERT INTO updates VALUES ('v1.b1', 2, 'ann', 'c', 'why', 'not json')");
+			sql.exec("INSERT INTO agents VALUES ('ag', 'Agent', 'not a tone')");
+		});
+
+		const warned = vi.spyOn(console, "warn");
+
+		try {
+			const ann = await open(room, admit("ann"));
+
+			ann.socket.send(
+				JSON.stringify({ v: 1, t: "hello", docs: [{ at: at(1, 1, 1) }, { at: at(0, 2, 2) }] }),
+			);
+			const source = await ann.heard((frame) => frame.t === "source");
+			await settled(ann);
+			const held = await runInDurableObject(room, (instance) => instance.documents());
+
+			expect(source).toMatchObject({ at: at(3, 1, 1), source: "held" });
+			expect(held.map((doc) => doc.block)).toEqual([1]);
+
+			const lines = warned.mock.calls.map(([line]) => {
+				const written: UnreadableLine | undefined = line;
+
+				return written;
+			});
+
+			const unreadable = lines.flatMap((line) =>
+				line?.event === EVENTS.roomRowUnreadable ? [line["loopback.room.table"]] : [],
+			);
+
+			// The document a hello names, and the documents the room reads; an update and an agent too.
+			expect(unreadable.filter((table) => table === "documents").length).toBeGreaterThanOrEqual(2);
+			expect(unreadable).toContain("updates");
+			expect(unreadable).toContain("agents");
+			expect(lines.map((line) => line?.event)).not.toContain(EVENTS.roomFrameFailed);
+		} finally {
+			warned.mockRestore();
+		}
 	});
 });

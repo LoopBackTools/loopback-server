@@ -339,9 +339,11 @@ and nothing routes to it by a ref of its own.
   the version (`freeze`), and an agent's wait on the thread lists the agent among its peers until its
   last wait ends. Closing the thread, by any reply that closes it, the agent's close or an expiry,
   finishes the room (its sockets closed with 1000) and deletes it, and the thread is marked no longer
-  live. The store's erasure finishes every room still live before its storage goes, each on its own;
-  one it can't finish, or rooms it can't list, are logged (`core.rooms_unfinished`), and the store is
-  erased all the same. A call to a room
+  live. The store's erasure ends every room still live before its storage goes, as its `deleteAll`
+  is not sure to end a running facet: each is finished, and then deleted, which ends it whatever its
+  state, so one that can't finish is ended all the same. A room it can't delete fails the erasure
+  once every other room is ended, as rooms it can't list do (`core.rooms_unfinished`): it erases
+  nothing, to be run again. A call to a room
   that fails is logged (`core.room_unmoved`) and the thread's change stands; the next socket admitted
   brings the room back to the thread's version. One that closes someone's sockets, or finishes the
   room, leaves what it owes on the thread's flag (2, a close of every socket but the owner's; 3, the
@@ -360,7 +362,11 @@ and nothing routes to it by a ref of its own.
   waits on an owner's store, and the workspace's store's alarm delivers each leave (`leavesJob`),
   logging an owner's store that doesn't answer (`core.rooms_unreached`) and trying it again, backing
   off from 10 s to five minutes, until it does. A pass issued before the change admits its holder
-  until the leave lands, which then closes their socket. A removal reaches the
+  until the leave lands, which then closes their socket. The change sets the alarm for its own
+  moment, so while the owners' stores answer the leave lands as soon as the platform runs it: the
+  code adds no wait but a round of calls for each 16 owners queued ahead, milliseconds locally. An
+  owner's store that doesn't answer, or whose room's close fails, holds the socket open until it
+  does, and then up to five minutes more, the longest wait between tries. A removal reaches the
   owners' stores last, once its own side is done, which never waits on one: every one is tried, and
   then it fails as the first that failed did, to be run again. Its mark keeps the groups the person
   was in as it began, so the run after finds the threads they had by a group, though they have left

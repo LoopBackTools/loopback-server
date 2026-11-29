@@ -15,6 +15,7 @@ import { GroupStore } from "../../src/core/space/groups-store.ts";
 import { runInStore } from "../../src/core/space/object.ts";
 import { Rooms } from "../../src/core/space/rooms.ts";
 import type { StoreName } from "../../src/core/space/names.ts";
+import { AskStore } from "../../src/core/space/store.ts";
 import { personClient, personName, spaceClient } from "../../src/core/space/rpc.ts";
 import type { AskClient, CallEnvelope } from "../../src/core/space/rpc.ts";
 
@@ -37,7 +38,7 @@ export const roomless = Rooms.layer({
 		throw new Error("A test's own services reached a room, which they hold none of.");
 	},
 	remove: () => undefined,
-});
+}).pipe(Layer.provide(AskStore.layer));
 
 /** The store of `person`'s asks in the workspace `space`. */
 export const personStub = (space: string, person: string) =>

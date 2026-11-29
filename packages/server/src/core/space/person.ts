@@ -152,7 +152,7 @@ export class Person extends Store<PersonServices> {
 			PauseStore.layer,
 			SessionProjects.layer,
 			waits.layer,
-			Rooms.layer(facetsOf(ctx)),
+			Rooms.layer(facetsOf(ctx)).pipe(Layer.provide(AskStore.layer)),
 			workspaceOf(ctx, env, known),
 		);
 

@@ -2,7 +2,10 @@ import { MAX_ASK_BYTES } from "@loopbacktools/contract";
 import type { Change } from "@loopbacktools/contract/room";
 import { MAX_EDIT_INSERT_BYTES } from "@loopbacktools/contract/room";
 
-/** How many recent updates the room keeps of each document, for a client that reconnects to catch up from. */
+/**
+ * How many recent updates the room keeps of each document, for a client that reconnects to catch up
+ * from.
+ */
 export const RING_SIZE = 200;
 
 /**
@@ -118,7 +121,8 @@ const splitsPair = (source: string, offset: number): boolean =>
 
 /**
  * Applies an edit's changes to a source. Every offset reads against the original source, so the
- * changes must be in order and not overlap. Refuses as `invalid` an edit that would bring in text
+ * changes must be in order and not overlap, and each is a safe whole number, which the decoder's
+ * check on a frame also holds. Refuses as `invalid` an edit that would bring in text
  * that isn't well formed: an insert that isn't, or an offset between the halves of a surrogate
  * pair. A source seeded with a lone surrogate still takes edits elsewhere: only what an edit brings
  * in is judged. Refuses as `too-large` one that inserts more than `MAX_EDIT_INSERT_BYTES` or leaves
@@ -128,7 +132,13 @@ export const applyChanges = (source: string, changes: ReadonlyArray<Change>): Ap
 	let end = 0;
 
 	for (const change of changes) {
-		if (change.from < end || change.to < change.from || change.to > source.length) {
+		if (
+			!Number.isSafeInteger(change.from) ||
+			!Number.isSafeInteger(change.to) ||
+			change.from < end ||
+			change.to < change.from ||
+			change.to > source.length
+		) {
 			return { ok: false, reason: "invalid" };
 		}
 
