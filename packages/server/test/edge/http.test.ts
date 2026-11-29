@@ -3,17 +3,14 @@ import {
 	ALLOW,
 	allowsCall,
 	BUILD_HEADER,
-	EVENTS_PROTOCOL,
 	RELOAD_CODE,
 	REVISION_HEADER,
 	searchLines,
 	searchWords,
 	splitWords,
-	TICKET_PROTOCOL_PREFIX,
 	toolCallParts,
 } from "@loopbacktools/contract";
 import type { Ask, Group, Reply, Snapshot, UploadTicket } from "@loopbacktools/contract";
-import type { ServerFrame } from "@loopbacktools/contract/room";
 import { openApiDocument } from "@loopbacktools/contract/document";
 import {
 	Ask as AskSchema,
@@ -58,6 +55,7 @@ import {
 	question,
 	reply,
 	ownerRef,
+	roomOf,
 	rpc,
 	workspaceRef,
 	textOf,
@@ -1590,60 +1588,8 @@ describe("an agent over HTTP", () => {
 		expect(before.status).toBe(200);
 		expect(Object.keys(await before.json())).toEqual(["ask", "message"]);
 
-		const issued = await api(`/asks/${askId}/room?owner=owner`, {
-			method: "POST",
-			token: TOKENS.owner.inbox,
-		});
-
-		expect(issued.status).toBe(201);
-		const pass: { readonly ticket: string } = await issued.json();
-
-		const upgraded = await fetchEdge(`${BASE}/events`, {
-			headers: {
-				Upgrade: "websocket",
-				"Sec-WebSocket-Protocol": `${EVENTS_PROTOCOL}, ${TICKET_PROTOCOL_PREFIX}${pass.ticket}`,
-			},
-		});
-
-		const { webSocket: socket } = upgraded;
-
-		if (socket === null) {
-			throw new Error(`Not upgraded: ${upgraded.status}`);
-		}
-
-		/** The next frame the room sends that matches. */
-		const next = (matches: (frame: ServerFrame) => boolean) =>
-			new Promise<ServerFrame>((resolve) => {
-				const heard = (event: MessageEvent) => {
-					// SAFETY: a room sends the frames the contract declares, each as JSON.
-					// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a test reads what the room under test wrote
-					const frame = JSON.parse(String(event.data)) as ServerFrame;
-
-					if (matches(frame)) {
-						socket.removeEventListener("message", heard);
-						resolve(frame);
-					}
-				};
-
-				socket.addEventListener("message", heard);
-			});
-
-		const admitted = next((frame) => frame.t === "admitted");
-		socket.accept();
-		await admitted;
-		const ordered = next((frame) => frame.t === "edited" && frame.at.rev === 1);
-
-		socket.send(
-			JSON.stringify({
-				v: 1,
-				t: "edit",
-				at: { version: 1, block: 1, rev: 0 },
-				changes: [{ from: source.length, to: source.length, insert: "  b --> c\n" }],
-				says: "an arrow",
-			}),
-		);
-
-		await ordered;
+		const room = await roomOf(askId);
+		await room.edit(1, 0, source, `${source}  b --> c\n`);
 		const during = await api(`/agent/asks/${askId}`);
 		expect(during.status).toBe(200);
 		const read: { ask: Ask; working?: unknown; message: string } = await during.json();
@@ -1667,7 +1613,7 @@ describe("an agent over HTTP", () => {
 		const told = await callTool("read_ask", { askId });
 		expect(told.result?.["structuredContent"]).toBeUndefined();
 		expect(told.result?.["content"]).toEqual([{ type: "text", text: read.message }]);
-		socket.close();
+		room.close();
 	});
 
 	it("refuses a search for more than fifty asks, or by more than 500 characters, as the contract's validator does", async () => {
