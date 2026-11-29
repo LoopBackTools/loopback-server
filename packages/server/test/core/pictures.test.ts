@@ -928,6 +928,23 @@ describe("keeping a holder's picture, naming the one the host read as held", () 
 		expect(await picturesIn(space, ADA)).toEqual([copyKey]);
 	});
 
+	it("refuses a keep made again, once it kept and its held is gone, naming a picture stored between the one kept and the one held, which neither run deletes", async () => {
+		const space = crypto.randomUUID();
+		// The copy kept was stored first, as a picture stored again keeps its first stamp.
+		const copy = newId();
+		const copyKey = await placed(space, ADA, copy);
+		const between = newId();
+		const betweenKey = await placedAfter(copyKey, space, ADA, between);
+		const held = newId();
+		await placedAfter(betweenKey, space, ADA, held);
+
+		await expect(core().keepPicture(space, ADA, copy, held)).resolves.toBeUndefined();
+		expect(await picturesIn(space, ADA)).toEqual([copyKey, betweenKey].toSorted());
+
+		expect(await core().keepPicture(space, ADA, copy, held)).toEqual(changedTo(between));
+		expect(await picturesIn(space, ADA)).toEqual([copyKey, betweenKey].toSorted());
+	});
+
 	it("keeps a copy whose first R2 delete failed, naming the picture held", async () => {
 		const space = crypto.randomUUID();
 		const held = newId();
@@ -1381,6 +1398,30 @@ describe("storing a holder's picture, through Images", () => {
 		});
 
 		expect(await fileAt(key)).toEqual({ contentType: "image/webp", bytes: [...firstBody] });
+		expect(await picturesIn(space, ADA)).toEqual([key]);
+	});
+
+	it("answers 201 at once to a store of an id the holder has a picture at, before a byte is read, asking Images nothing", async () => {
+		const space = crypto.randomUUID();
+		const id = await took(space, ADA);
+		const key = pictureKey(refOf(space, "ada"), id);
+		const first = await uploadOf(key);
+
+		// A copy delivered again, or a convergence's store, of an id the core already holds.
+		expect(await imagesCore().setPicture(space, ADA, id, bodyOf(png()), 64)).toEqual({
+			status: 201,
+			body: { id },
+		});
+		expect(images.read).toHaveLength(1);
+		expect(images.made).toHaveLength(1);
+
+		// Not a byte of it is read: a core that read this body would never get its length.
+		expect(await imagesCore().setPicture(space, ADA, id, unsent(), 64)).toEqual({
+			status: 201,
+			body: { id },
+		});
+
+		expect(await uploadOf(key)).toEqual(first);
 		expect(await picturesIn(space, ADA)).toEqual([key]);
 	});
 

@@ -397,6 +397,9 @@ const asked = <A>(call: () => Promise<A>) =>
 		},
 	}).pipe(Effect.catchTag("ImagesBroke", (broke) => Effect.die(broke)));
 
+/** What a store is answered once a picture is stored at `id`, by it or by a store before it. */
+const taken = (id: string): Answer<201, { readonly id: string }> => ({ status: 201, body: { id } });
+
 /**
  * A body's bytes, if it is exactly `length` long, or none for one that ends short or runs past: read
  * through a stream of that length, which refuses either, letting go of a body that runs past.
@@ -411,10 +414,13 @@ const bytesOf = (body: ReadableStream<Uint8Array>, length: number) =>
 
 /**
  * Stores a holder's picture (`CoreRpc.setPicture`, once `checkPicture` passed it): what the core
- * makes of an image, with `images`, the core's Images binding where it has one. Each refusal leaves
- * the holder's pictures as they were:
+ * makes of an image, with `images`, the core's Images binding where it has one, in these steps, each
+ * refusal leaving the holder's pictures as they were:
  * - a length over 10 MB, and a core with no binding, are refused before a byte is read, and the
  *   body let go;
+ * - an id the holder has a picture at is answered 201 at once, as the store that put it there was,
+ *   before a byte is read, and the body let go: an id names one stored picture for good (`put`), so
+ *   a copy delivered again, or stored again as a host converges, costs no read and no transform;
  * - the body is read to its bytes, at most the 10 MB `length` allows, and refused unless it is
  *   exactly that long;
  * - Images reads their type and size from them, and only those a picture may be pass;
@@ -424,7 +430,8 @@ const bytesOf = (body: ReadableStream<Uint8Array>, length: number) =>
  *   whole container is refused as unreadable;
  * - what is left is stored at `id` beside the holder's other pictures, every one left as it was
  *   until the host keeps this one (`keepPicture`). A picture id is stored once: a second store of
- *   it leaves the first, whatever body it has, and answers 201 as the first did.
+ *   it that raced the first past the check above leaves the first, whatever body it has, and
+ *   answers 201 as the first did.
  *
  * Each of Images' calls is handed its own stream of the bytes, read once. Images refusing either,
  * with the code that says the month's transforms are spent, is 503 `picture.limit`, and with any
@@ -451,6 +458,11 @@ export const setPicture = Effect.fn("Pictures.setPicture")(
 		}
 
 		const ref = refOf(yield* Spaces, space, holder);
+
+		if (yield* (yield* Files).has(pictureKey(ref, id))) {
+			return taken(id);
+		}
+
 		reading = true;
 		const bytes = yield* bytesOf(body, length);
 
@@ -495,9 +507,7 @@ export const setPicture = Effect.fn("Pictures.setPicture")(
 
 		yield* put(ref, id, picture.value);
 
-		const taken: Answer<201, { readonly id: string }> = { status: 201, body: { id } };
-
-		return taken;
+		return taken(id);
 	},
 	// The body is let go as the call's scope closes, before its refusal is answered.
 	Effect.scoped,

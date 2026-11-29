@@ -1671,7 +1671,9 @@ The three packages share one version.
   415 `picture.type` for anything but JPEG, PNG, WebP, GIF, HEIC or AVIF, SVG included, read from
   the bytes, as the call takes no type; 422 `picture.dimensions` past 12,000 px a side or
   100,000,000 pixels; and 503 `picture.limit` when Images answers 9422, the month's transforms
-  spent. A refusal stores nothing and leaves the picture before. An id not shaped like one, or a
+  spent. A refusal stores nothing and leaves the picture before. An id names one stored picture for
+  good: a store of an id the holder already has a picture at is answered 201 at once, before a byte
+  is read or Images asked, and that picture keeps its first stamp. An id not shaped like one, or a
   length that isn't a whole number of bytes, is the host's bug, thrown as a `TypeError`. Its body is
   spent, so it isn't in `REPEATABLE_CALLS`.
 - `CoreRpc` gains `keepPicture(space, holder, id)`, which a host calls once it has recorded the id
@@ -1695,10 +1697,12 @@ The three packages share one version.
   the one kept, wherever it was stored, before the one kept or after it, as either is after a
   picture stored again, which keeps its first stamp; a refused keep deletes nothing, `held`
   included. The keep decides by one listing and deletes only what it showed, the picture held
-  last. It answers `undefined` when it keeps, as it did. Without `held` it is as it was. A `held`
-  neither `null` nor shaped like an id, an `own` that isn't an array of ids, an `own` beside no
-  `held`, and an `own` naming the one kept or `held` are the host's bug, thrown as a `TypeError`,
-  deleting nothing.
+  last. It answers `undefined` when it keeps, as it did. A kept copy's keep made again finds `held`
+  gone and counts every picture left as stored since, so it may be refused, naming a picture left
+  between the one kept and `held`, which no keep deletes; a refused repeat deletes nothing. Without
+  `held` it is as it was. A `held` neither `null` nor shaped like an id, an `own` that isn't an
+  array of ids, an `own` beside no `held`, and an `own` naming the one kept or `held` are the host's
+  bug, thrown as a `TypeError`, deleting nothing.
 - `removePerson` erases the files kept under a person's ref whether or not the workspace's registry
   holds them, so a picture kept for someone who never opened Loopback goes with them. Still no store
   is made for them. `erase` takes the workspace's own picture and those of the people its registry

@@ -486,8 +486,11 @@ Of two copies that race, one that compares before the other is stored keeps and 
 refused naming it, or both are refused naming each other, and neither is deleted. A person's own
 upload passes no `held`: it is the newest by definition.
 `keepPicture` is in `REPEATABLE_CALLS`: a run that failed partway is finished by the next, and a
-compare-and-keep run again finds `held` gone with the rest and keeps again. The check
-is the core's own: at most 10 MB, as many bytes as `length` says, a JPEG, PNG, WebP, GIF, HEIC or
+compare-and-keep run again finds `held` gone with the rest and keeps again, unless the first left a
+picture stored between the copy and `held`, which no keep deletes. The second run then counts it as
+stored since, as it counts every picture once `held` is gone, and is refused naming it, deleting
+nothing: a repeat may answer otherwise, and deletes nothing the first left. The check is the
+core's own: at most 10 MB, as many bytes as `length` says, a JPEG, PNG, WebP, GIF, HEIC or
 AVIF by what `IMAGES` reads from its bytes (never SVG, which it doesn't resize and which can carry
 script), and at most 12,000 px a side and 100 MP. Then `IMAGES` makes it a 256 px WebP, cropped to
 the face for a person and to what stands out for a workspace. Whatever of the image's metadata
@@ -497,15 +500,18 @@ size (`withoutMetadata`), and that is all that is kept: a WebP it can't walk who
 stored. The refusals are 413 `picture.too_large`, 415 `picture.type`, 422 `picture.unreadable`, 422
 `picture.dimensions`, 501 `picture.unavailable` when the core declares no `IMAGES`, and 503
 `picture.limit` when the account's month of transforms is spent (Images' error 9422). The previous
-picture stays through every one. `setPicture` is not in `REPEATABLE_CALLS`: its body is spent by the
-first run.
+picture stays through every one. An id names one stored picture for good, as a picture is put only
+where none is (R2's `If-None-Match: *`): an id the holder already has a picture at is answered 201
+at once, before a byte is read or `IMAGES` asked, and that picture keeps its first stamp.
+`setPicture` is not in `REPEATABLE_CALLS`: its body is spent by the first run.
 
 Each copy is transformed by the core that stores it, from the bytes it was handed, rather than
 copied from one workspace's bucket to another's. A copy is then the same work as an upload, with
-the same checks, and a core never trusts that another's bytes are a picture it made. `IMAGES` holds
-no state, so every core can be bound to one account's Images, but they then share that account's
-transforms for the month: one workspace's uploads can spend them, and every core answers 503
-`picture.limit` until the month turns.
+the same checks, and a core never trusts that another's bytes are a picture it made. A copy of an
+id the core already holds, delivered again or stored again as a host converges, costs one look in
+R2 and no transform. `IMAGES` holds no state, so every core can be bound to one account's Images,
+but they then share that account's transforms for the month: one workspace's uploads can spend
+them, and every core answers 503 `picture.limit` until the month turns.
 
 No new erase covers pictures, as they are files under the space that holds them, and the erases
 that exist take them. Removing a person erases their files, whether or not the registry holds them,
@@ -898,9 +904,10 @@ A deployment that wraps its core call by call, as a router or a meter does, buil
 `CORE_CALLS` (`@loopbacktools/server/rpc`), every call `CoreRpc` serves, which the compiler holds
 complete, since a binding's stub answers to every name. It makes a call again, after one that
 never answered (`StoreUnreachable`), only if it is in `REPEATABLE_CALLS`: a call whose second run,
-with the same arguments, answers as the first did and changes nothing the first left. Each is made
-twice in `test/core/calls.test.ts`, and so are the reply, the tickets and the group made, which
-aren't, to show what their second run changes.
+with the same arguments, changes nothing the first left and answers as the first did, but for a
+kept copy's `keepPicture`, which may be refused ("Pictures"). Each is made twice in
+`test/core/calls.test.ts`, and so are the reply, the tickets and the group made, which aren't, to
+show what their second run changes.
 
 The core Worker declares `Space` and `Person` as SQLite Durable Objects, binds `FILES` to an R2
 bucket, declares `CF_VERSION_METADATA`, and sets `LOOPBACK_STORE_LOCATION` where its stores

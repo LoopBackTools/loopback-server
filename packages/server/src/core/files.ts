@@ -58,6 +58,11 @@ export class Files extends Context.Service<
 		readonly putOnce: (key: string, bytes: Uint8Array, contentType: string) => Effect.Effect<void>;
 		/** Reads one file, if it is there. R2 failing it is tried again, and then a defect. */
 		readonly get: (key: string) => Effect.Effect<Option.Option<ReadableStream<Uint8Array>>>;
+		/**
+		 * Whether a file is stored at `key`, by its head alone, never its body. R2 failing it is tried
+		 * again, and then a defect.
+		 */
+		readonly has: (key: string) => Effect.Effect<boolean>;
 		/** Deletes one file, if it is there. R2 failing it is tried again, and then a defect. */
 		readonly delete: (key: string) => Effect.Effect<void>;
 		/**
@@ -93,8 +98,11 @@ export class Files extends Context.Service<
 		 * again: R2 has no conditional delete, so no listing and delete are one step, and a put whose
 		 * file commits after that listing is never deleted, whatever time R2 stamps it with. `held` is
 		 * deleted last, apart from the rest, so a run that fails partway leaves it there for the next
-		 * to decide by. Once it is gone with the rest, a second run finds nothing else there and goes
-		 * ahead again. R2 failing it is tried again, from the start, and then a defect.
+		 * to decide by. Once it is gone with the rest, a second run counts every file left but `kept`
+		 * and those in `own` as uploaded since: it goes ahead again when there is none, and otherwise
+		 * deletes nothing and answers the newest, as where the first left a file uploaded between
+		 * `kept` and `held`, which no run deletes. R2 failing it is tried again, from the start, and
+		 * then a defect; a try after one whose deletes R2 applied is such a second run.
 		 */
 		readonly deleteBeforeIfHeld: (
 			prefix: string,
@@ -175,6 +183,9 @@ export class Files extends Context.Service<
 					const object = yield* tried(() => bucket.get(key));
 
 					return Option.map(Option.fromNullishOr(object), (found) => found.body);
+				}),
+				has: Effect.fn("Files.has")(function* (key: string) {
+					return (yield* tried(() => bucket.head(key))) !== null;
 				}),
 				delete: Effect.fn("Files.delete")((key: string) => tried(() => bucket.delete(key))),
 				deleteUnder: Effect.fn("Files.deleteUnder")((prefix: string) =>
