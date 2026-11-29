@@ -49,8 +49,20 @@ export class Files extends Context.Service<
 			length: number,
 			contentType: string,
 		) => Effect.Effect<void, UploadIncomplete>;
+		/**
+		 * Stores `bytes` only if nothing is stored at `key`: R2's own precondition (`If-None-Match: *`),
+		 * so one file under a key is never replaced, and never restamped. R2 answers null where a file
+		 * is already there, which is success, the first left as it was. R2 failing is a defect, and
+		 * isn't tried again, as `put` isn't.
+		 */
+		readonly putOnce: (key: string, bytes: Uint8Array, contentType: string) => Effect.Effect<void>;
 		/** Reads one file, if it is there. R2 failing it is tried again, and then a defect. */
 		readonly get: (key: string) => Effect.Effect<Option.Option<ReadableStream<Uint8Array>>>;
+		/**
+		 * Whether a file is stored at `key`, by its head alone, never its body. R2 failing it is tried
+		 * again, and then a defect.
+		 */
+		readonly has: (key: string) => Effect.Effect<boolean>;
 		/** Deletes one file, if it is there. R2 failing it is tried again, and then a defect. */
 		readonly delete: (key: string) => Effect.Effect<void>;
 		/**
@@ -67,6 +79,37 @@ export class Files extends Context.Service<
 		 * start, and then a defect.
 		 */
 		readonly deleteBefore: (prefix: string, kept: string) => Effect.Effect<void>;
+		/**
+		 * Deletes the files under `prefix` uploaded before the one at `kept`, as `deleteBefore` does,
+		 * every other the caller vouches for as its own (`own`), and `held` unless it is `kept`, each
+		 * wherever it was uploaded, if `held` is still the newest there but `kept` and those in `own`.
+		 * Otherwise it deletes nothing, `held` included, and answers the key of the newest file there
+		 * but those, one uploaded since `held` was:
+		 * - with `held` there, any file uploaded after it, or the same millisecond, as R2 can't say
+		 *   which came first;
+		 * - with `held` null, not there, or `kept` itself, any file there at all.
+		 * So no file uploaded after `held` is deleted for `kept`, whether before `kept` or after, but
+		 * one vouched for, which is deleted whether uploaded before `kept` or after it. `held` is the
+		 * anchor whatever is vouched for, so what was uploaded since it never stops counting, and is
+		 * deleted itself whether uploaded before `kept` or after it, as `kept` stored again keeps its
+		 * first time.
+		 *
+		 * One listing decides, and the delete takes only the keys that listing judged, never listing
+		 * again: R2 has no conditional delete, so no listing and delete are one step, and a put whose
+		 * file commits after that listing is never deleted, whatever time R2 stamps it with. `held` is
+		 * deleted last, apart from the rest, so a run that fails partway leaves it there for the next
+		 * to decide by. Once it is gone with the rest, a second run counts every file left but `kept`
+		 * and those in `own` as uploaded since: it goes ahead again when there is none, and otherwise
+		 * deletes nothing and answers the newest, as where the first left a file uploaded between
+		 * `kept` and `held`, which no run deletes. R2 failing it is tried again, from the start, and
+		 * then a defect; a try after one whose deletes R2 applied is such a second run.
+		 */
+		readonly deleteBeforeIfHeld: (
+			prefix: string,
+			kept: string,
+			held: string | null,
+			own: ReadonlyArray<string>,
+		) => Effect.Effect<Option.Option<string>>;
 		/**
 		 * Deletes every file a store holds, named by its ref. Running it again finishes what a failed
 		 * run left, so R2 failing it is tried again, from the start, and then a defect.
@@ -121,10 +164,28 @@ export class Files extends Context.Service<
 						return yield* Effect.die(piped.reason);
 					}
 				}),
+				putOnce: Effect.fn("Files.putOnce")(function* (
+					key: string,
+					bytes: Uint8Array,
+					contentType: string,
+				) {
+					// Null is the precondition failing, a file already there, and is not read as a failure.
+					yield* Effect.tryPromise({
+						try: () =>
+							bucket.put(key, bytes, {
+								httpMetadata: { contentType },
+								onlyIf: new Headers({ "If-None-Match": "*" }),
+							}),
+						catch: (cause) => new FilesUnavailable({ cause }),
+					}).pipe(Effect.orDie);
+				}),
 				get: Effect.fn("Files.get")(function* (key: string) {
 					const object = yield* tried(() => bucket.get(key));
 
 					return Option.map(Option.fromNullishOr(object), (found) => found.body);
+				}),
+				has: Effect.fn("Files.has")(function* (key: string) {
+					return (yield* tried(() => bucket.head(key))) !== null;
 				}),
 				delete: Effect.fn("Files.delete")((key: string) => tried(() => bucket.delete(key))),
 				deleteUnder: Effect.fn("Files.deleteUnder")((prefix: string) =>
@@ -141,6 +202,53 @@ export class Files extends Context.Service<
 						const until = keeping.uploaded.getTime();
 						await deleteListed(bucket, prefix, ({ uploaded }) => uploaded.getTime() < until);
 					}),
+				),
+				deleteBeforeIfHeld: Effect.fn("Files.deleteBeforeIfHeld")(
+					(prefix: string, kept: string, held: string | null, own: ReadonlyArray<string>) =>
+						tried(async () => {
+							const listed = await listedUnder(bucket, prefix);
+							const holding = held === kept ? undefined : listed.find(({ key }) => key === held);
+							const since = holding?.uploaded.getTime() ?? Number.NEGATIVE_INFINITY;
+							const vouched = new Set(own);
+
+							const newest = newestOf(
+								listed.filter(
+									({ key, uploaded }) =>
+										key !== kept &&
+										key !== held &&
+										!vouched.has(key) &&
+										uploaded.getTime() >= since,
+								),
+							);
+
+							if (newest !== undefined) {
+								return Option.some(newest.key);
+							}
+
+							const keeping = listed.find(({ key }) => key === kept);
+
+							if (keeping === undefined) {
+								return Option.none();
+							}
+
+							const until = keeping.uploaded.getTime();
+
+							const doomed = listed.filter(
+								({ key, uploaded }) =>
+									key !== kept && (uploaded.getTime() < until || vouched.has(key)),
+							);
+
+							await deleteKeys(
+								bucket,
+								doomed.filter((file) => file !== holding),
+							);
+
+							if (holding !== undefined) {
+								await bucket.delete(holding.key);
+							}
+
+							return Option.none();
+						}),
 				),
 				erase: Effect.fn("Files.erase")((storeRef: string) =>
 					tried(() => deleteListed(bucket, filesOf(storeRef), () => true)),
@@ -175,6 +283,55 @@ const deleteListed = async (
 	if (listed.truncated && last !== undefined) {
 		await deleteListed(bucket, prefix, doomed, last);
 	}
+};
+
+/**
+ * Every file under a prefix, a page of listings at a time, each listed from past the last key of the
+ * one before it.
+ */
+const listedUnder = async (
+	bucket: R2Bucket,
+	prefix: string,
+	after?: string,
+): Promise<ReadonlyArray<R2Object>> => {
+	const listed = await bucket.list(
+		after === undefined ? { prefix, limit: 1000 } : { prefix, limit: 1000, startAfter: after },
+	);
+
+	const last = listed.objects.at(-1)?.key;
+
+	return listed.truncated && last !== undefined
+		? [...listed.objects, ...(await listedUnder(bucket, prefix, last))]
+		: listed.objects;
+};
+
+/**
+ * The newest of some files, by when R2 says each was uploaded, and of a tie the one of the later key,
+ * or none of none.
+ */
+const newestOf = (files: ReadonlyArray<R2Object>) =>
+	files.reduce<R2Object | undefined>((newest, file) => {
+		if (newest === undefined) {
+			return file;
+		}
+
+		const by = file.uploaded.getTime() - newest.uploaded.getTime();
+
+		return by > 0 || (by === 0 && file.key > newest.key) ? file : newest;
+	}, undefined);
+
+/** The most keys one of R2's deletes takes. */
+const DELETE_MOST = 1000;
+
+/** Deletes the files listed, in deletes of at most `DELETE_MOST` keys, and none for none. */
+const deleteKeys = async (bucket: R2Bucket, files: ReadonlyArray<R2Object>): Promise<void> => {
+	const keys = files.map(({ key }) => key);
+
+	await Promise.all(
+		Array.from({ length: Math.ceil(keys.length / DELETE_MOST) }, async (_, index) =>
+			bucket.delete(keys.slice(index * DELETE_MOST, (index + 1) * DELETE_MOST)),
+		),
+	);
 };
 
 /** Where every file a store holds lives, under one prefix: its ref's. */

@@ -48,6 +48,14 @@ export const RELOAD_CODE = "reload" satisfies ProblemCode;
 export const EVENTS_PROTOCOL = "loopback.v1";
 
 /**
+ * The close code a space closes an inbox's event socket with when it has moved onto other code, which
+ * older code accepted the socket under: 1012, Service Restart, its reason "Loopback was updated.". The
+ * inbox reconnects onto the new code, and asks the edge at once whether the page it serves is later.
+ * A thread's room closes a socket older code admitted with it too, as the socket next speaks.
+ */
+export const RECONNECT_ONTO_NEW_CODE = 1012;
+
+/**
  * The prefix a client offers its event ticket under, as a subprotocol beside `EVENTS_PROTOCOL`, since
  * a browser can't set headers on a socket: `loopback.ticket.<ticket>`, the ticket as it was issued.
  * A token itself only ever travels in `Authorization`, which Cloudflare keeps out of logs.

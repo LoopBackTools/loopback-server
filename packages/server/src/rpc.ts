@@ -191,6 +191,13 @@ export interface Answer<Status extends number, Body> {
 /** A refusal the contract declares, with its problem. */
 export type Refusal<Status extends number> = Answer<Status, Problem>;
 
+/**
+ * A keep refused as 409 `picture.changed` (`CoreRpc.keepPicture`), naming `newest`: the id of the
+ * newest picture stored since the one the host held, apart from the one kept and those it vouched
+ * for as its own.
+ */
+export type PictureChanged = Answer<409, Problem & { readonly newest: string }>;
+
 /** An uploaded image, or a picture, streamed. */
 export interface FileAnswer {
 	readonly status: 200;
@@ -956,15 +963,17 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 * - 501 `picture.unavailable`, a core with no Images binding, before a byte is read;
 	 * - 422 `picture.unreadable`, a body shorter or longer than `length`, bytes Images can't read, or
 	 *   a WebP Images made of them that isn't one whole;
-	 * - 415 `picture.type`, anything Images reads as other than JPEG, PNG, WebP, GIF, HEIC or AVIF,
+	 * - 415 `picture.type`, anything Images reads as other than a type in the contract's `PICTURE_TYPES`,
 	 *   SVG among them;
 	 * - 422 `picture.dimensions`, over 12,000 px a side or 100,000,000 pixels;
 	 * - 503 `picture.limit`, the Images account's transforms spent for the month (its error 9422).
 	 *
-	 * A body it refuses unread is let go, so the stream it comes from ends. A holder of neither kind,
-	 * an id not shaped like one and a length that isn't a whole number of bytes are the host's bug,
-	 * thrown as a `TypeError`. It makes no store and registers no one. The body is spent by the first
-	 * run, so it is never made again with the same arguments.
+	 * An id names one stored picture for good: one the holder already has a picture at is answered 201
+	 * at once, before a byte is read or Images asked, and that picture, and when it was stored, stay
+	 * as they were. A body it refuses or answers unread is let go, so the stream it comes from ends.
+	 * A holder of neither kind, an id not shaped like one and a length that isn't a whole number of
+	 * bytes are the host's bug, thrown as a `TypeError`. It makes no store and registers no one. The
+	 * body is spent by the first run, so it is never made again with the same arguments.
 	 */
 	setPicture(
 		space: string,
@@ -982,8 +991,59 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 * picture at deletes nothing. A second run finds the first's deletes done, so it is safe to call
 	 * again. A holder of neither kind and an id not shaped like one are the host's bug, thrown as a
 	 * `TypeError`. It makes no store and registers no one, and needs no Images binding.
+	 *
+	 * `held` makes it a compare-and-keep, for a host that copies a picture into a workspace from
+	 * another: it passes the id of the picture it read as the holder's when it began, or `null` for
+	 * none. The keep then happens only if that is still the newest picture the holder has apart from
+	 * `id` and `own`, the host's own strays it vouches for, and deletes `held` too, wherever it was
+	 * stored, before `id` or after it, as it is after a picture the host stores again, which keeps
+	 * its first stamp; a `held` that is `id` is never deleted. Otherwise one was stored since, as a
+	 * picture the person took while the copy was on its way, and it is refused as 409
+	 * `picture.changed` (`PictureChanged`), deleting nothing, `held` included, naming in `newest` the
+	 * newest of those:
+	 * the copy stays beside the others, as a picture whose id the host failed to record does, until a
+	 * later keep deletes it. A picture stored the same millisecond as `held` counts as one stored
+	 * since, and so does any picture when `held` is `null`, `id` itself or gone.
+	 *
+	 * `own` names the host's own strays: copies the host stored for that holder itself, by its own log
+	 * of its `setPicture` calls for that holder in that workspace, and doesn't name as their picture.
+	 * Each refuses every keep naming that `held` until the host vouches for it, so a fresh copy would
+	 * be refused as this one was. A host converges instead by keeping again with the same `held`,
+	 * adding `newest` to `own` when it is one of those, and stopping on any other picture: one not in
+	 * its own log, which is hers or a rival copier's, or the copy it names as their picture, as a
+	 * rival's that won is. `held` stays the anchor throughout: what was stored since it counts
+	 * whatever is vouched for, so no keep deletes a picture the person took after it, and as the
+	 * strays are finite the loop ends, two of them stored the same millisecond included.
+	 * Never hold `newest` in place of what the host read: a picture the person took between the two
+	 * would then count as older, and the keep would delete it. A keep that happens deletes every
+	 * stray vouched for wherever it was stored, before `id` or after it, as one is after a picture
+	 * the host stores again, which keeps its first stamp. Naming `id` or `held` in `own` is refused
+	 * as the host's bug, deleting nothing: neither is a stray of the host's own.
+	 *
+	 * Of two copies that race into one workspace, naming the same `held`, one that compares before
+	 * the other's is stored keeps, and the other is refused naming it; both stored before either
+	 * compares are each refused naming the other. The race deletes neither copy.
+	 *
+	 * The keep decides by one listing of the holder's pictures and deletes only what that listing
+	 * showed, the picture held last, so a picture that lands after it is never deleted for it. A
+	 * refused keep made again is refused again, deleting nothing, while nothing else changes. A kept
+	 * copy's keep made again finds its `held` gone with the rest it deleted, so it counts every
+	 * picture left but `id` and `own` as stored since: it keeps again when there is none, and
+	 * otherwise is refused naming the newest, deleting nothing, as where it left a picture stored
+	 * between `id` and `held`, which no keep deletes. So a second run may answer otherwise, but
+	 * deletes nothing the first left, and it is safe to call again: a host reads such a refusal as it
+	 * reads any other. Without `held` the keep always happens, as for a person's own upload, the
+	 * newest by definition. A `held` that is neither `null` nor shaped like an id, an `own` that isn't
+	 * an array of ids, an `own` beside no `held`, and an `own` naming `id` or `held` are the host's
+	 * bug, thrown as a `TypeError`.
 	 */
-	keepPicture(space: string, holder: PictureHolder, id: string): Promise<void>;
+	keepPicture(
+		space: string,
+		holder: PictureHolder,
+		id: string,
+		held?: string | null,
+		own?: ReadonlyArray<string>,
+	): Promise<PictureChanged | undefined>;
 	/**
 	 * A holder's picture, by its id, streamed as WebP: what a host serves at the picture's address,
 	 * which anyone can type, so it is read from under the holder's own store's files alone. An id not
@@ -1055,15 +1115,20 @@ const everyCallListed: [Exclude<keyof CoreRpc, CoreCall>] extends [never]
 void everyCallListed;
 
 /**
- * The calls whose second run, with the same arguments, answers as the first did and changes nothing
- * the first left, so a caller that never heard a call's answer, as from a store that never answered
- * (`StoreUnreachable`), may make it again. They are the reads; a person's own snooze and archive and
- * their undoing, which their store keeps as the first run left them; renaming a group and setting
- * its members; an agent's close of its ask, which a second close finds closed as it said; the host's
- * erasure and removal of a person, which a second run finds done, and its words on their pauses,
- * which a second run leaves as the first did; the revision and readiness; an edge's build, which a
- * second run finds met; and keeping a holder's picture and removing their pictures, whose deletes a
- * second run finds done. A picture's read is one of the reads.
+ * The calls whose second run, with the same arguments, changes nothing the first left and answers as
+ * the first did, but for the one keep named below, so a caller that never heard a call's answer, as
+ * from a store that never answered (`StoreUnreachable`), may make it again. They are the reads; a
+ * person's own snooze and archive and their undoing, which their store keeps as the first run left
+ * them; renaming a group and setting its members; an agent's close of its ask, which a second close
+ * finds closed as it said; the host's erasure and removal of a person, which a second run finds
+ * done, and its words on their pauses, which a second run leaves as the first did; the revision and
+ * readiness; an edge's build, which a second run finds met; and keeping a holder's picture and
+ * removing their pictures, whose deletes a second run finds done. A keep naming what it held,
+ * refused, is refused again with nothing else changed, and kept, finds what it held gone with the
+ * rest and keeps again, unless it left a picture stored between the one kept and the one held,
+ * which no keep deletes: the second run then counts it as stored since and is refused naming it,
+ * deleting nothing (`keepPicture`). That is the one second run here that may answer otherwise, and
+ * a caller reads its refusal as it reads any other. A picture's read is one of the reads.
  *
  * Every other call may change something the second time, or answer otherwise: a reply, which the
  * second finds answered; issuing an event ticket or an upload's, which the second issues again;

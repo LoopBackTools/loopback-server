@@ -1,4 +1,4 @@
-import { UNSHARED } from "@loopbacktools/contract";
+import { RECONNECT_ONTO_NEW_CODE, UNSHARED } from "@loopbacktools/contract";
 import type {
 	Audience,
 	Block,
@@ -15,7 +15,6 @@ import { describe, expect, it, vi } from "vitest";
 import { ADMIT_HEADER } from "../../src/core/domain/room.ts";
 import { buildOf, personRef } from "../../src/core/space/rpc.ts";
 import { EVENTS } from "../../src/log/events.ts";
-import { RECONNECT_ONTO_NEW_CODE } from "../../src/core/space/sockets.ts";
 import { eventsUpgrade } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";

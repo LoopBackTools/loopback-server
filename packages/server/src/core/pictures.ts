@@ -1,10 +1,15 @@
+import {
+	IMAGE_MAX_BYTES,
+	PICTURE_LIMIT_WORDS,
+	PICTURE_TYPE_NAMES,
+	PICTURE_TYPES,
+} from "@loopbacktools/contract";
 import { Data, Effect, Option, Predicate } from "effect";
 import { SafeMessage } from "../log/index.ts";
 import { withoutMetadata } from "./domain/webp.ts";
 import { Files, filesOf } from "./files.ts";
 import { refusal } from "./inbox.ts";
-import type { Answer, FileAnswer, PictureHolder } from "../rpc.ts";
-import { IMAGE_MAX_BYTES } from "./space/operations.ts";
+import type { Answer, FileAnswer, PictureChanged, PictureHolder } from "../rpc.ts";
 import { Spaces } from "./spaces.ts";
 import type { StoreAccess } from "./spaces.ts";
 
@@ -15,10 +20,12 @@ import type { StoreAccess } from "./spaces.ts";
  * erasure its own and those of the people it registered. A holder's picture is the one its host
  * names. Storing one leaves the holder's others as they were, and once the host has recorded its id
  * it keeps it, which deletes those stored before it, so a host that fails to record a new picture
- * still serves the one it named. A picture is read from under its holder's own ref alone, so its
- * address is its key: an id read as another holder's is no picture. What is stored is only ever what
- * the core made with Cloudflare Images: one small WebP of the image it was handed, whose type and
- * size it read from the bytes, with no EXIF or XMP.
+ * still serves the one it named. A host that copies a picture names, as it keeps the copy, the one it
+ * read as the holder's when it began, so the keep deletes nothing once they have taken another since.
+ * A picture is read from under its holder's own ref alone, so its address is its key: an id read as
+ * another holder's is no picture. What is stored is only ever what the core made with Cloudflare
+ * Images: one small WebP of the image it was handed, whose type and size it read from the bytes, with
+ * no EXIF or XMP.
  */
 
 /** A picture's id: 128 random bits in base64url, unpadded, which the host picks. */
@@ -70,11 +77,67 @@ const idBug = (id: string) =>
 		: new TypeError("A picture's id is 22 base64url characters, which the host picks.");
 
 /**
- * Throws, as the host's bug, a `TypeError`, a keep no host should send: one for a holder that isn't
- * one (`holderBug`), or of an id not shaped like one, before anything of anyone's is removed for it.
+ * What is wrong with the picture a host names as held, when it isn't none (`null`) or an id shaped
+ * like one: the host's bug. It is read, not trusted, as RPC hands over whatever the host sent.
  */
-export const checkKeep = (holder: PictureHolder, id: string): void => {
-	const bug = holderBug(holder) ?? idBug(id);
+const heldBug = (held: string | null | undefined) => {
+	const sent: unknown = held;
+
+	return sent === undefined || sent === null || (Predicate.isString(sent) && isPictureId(sent))
+		? undefined
+		: new TypeError(
+				"The picture a keep names as held is null or an id of 22 base64url characters.",
+			);
+};
+
+/**
+ * What is wrong with the pictures a host vouches for as its own strays, when it names them other than
+ * as ids in an array, or beside no picture it holds, which leaves nothing for them to stand beside, or
+ * names among them the picture it keeps or the one it holds, neither of them a stray of its own: the
+ * host's bug. It is read, not trusted, as RPC hands over whatever the host sent.
+ */
+const ownBug = (
+	id: string,
+	held: string | null | undefined,
+	own: ReadonlyArray<string> | undefined,
+) => {
+	const sent: unknown = own;
+
+	if (sent === undefined) {
+		return undefined;
+	}
+
+	if (
+		!Array.isArray(sent) ||
+		!sent.every((each) => Predicate.isString(each) && isPictureId(each))
+	) {
+		return new TypeError(
+			"The pictures a keep names as its own are ids of 22 base64url characters, in an array.",
+		);
+	}
+
+	if (held === undefined) {
+		return new TypeError("A keep names pictures as its own only beside the one it holds.");
+	}
+
+	return sent.includes(id) || (held !== null && sent.includes(held))
+		? new TypeError("A keep names as its own neither the picture it keeps nor the one it holds.")
+		: undefined;
+};
+
+/**
+ * Throws, as the host's bug, a `TypeError`, a keep no host should send: one for a holder that isn't
+ * one (`holderBug`), of an id not shaped like one, naming as held what is neither none nor an id
+ * (`heldBug`), or naming its own strays other than as ids, beside nothing held, or with the picture
+ * kept or the one held among them (`ownBug`), before anything of anyone's is removed for it.
+ */
+export const checkKeep = (
+	holder: PictureHolder,
+	id: string,
+	held?: string | null,
+	own?: ReadonlyArray<string>,
+): void => {
+	const bug = holderBug(holder) ?? idBug(id) ?? heldBug(held) ?? ownBug(id, held, own);
 
 	if (bug !== undefined) {
 		throw bug;
@@ -130,24 +193,56 @@ const streamOf = (bytes: Uint8Array) =>
 	});
 
 /**
- * Stores a picture the core made, WebP, for the holder whose store's ref this is. Its length is its
- * bytes' own, so a put the stream refuses for its length is a defect.
+ * Stores a picture the core made, WebP, for the holder whose store's ref this is, if none is stored
+ * at `id`: an id names one stored picture for good, so a second store of it leaves the first, and
+ * its R2 time, which `keepPicture` anchors on, as it was.
  */
-export const put = Effect.fn("Pictures.put")(
-	function* (ref: string, id: string, bytes: Uint8Array) {
-		yield* (yield* Files).put(pictureKey(ref, id), streamOf(bytes), bytes.byteLength, "image/webp");
-	},
-	Effect.catchTag("UploadIncomplete", (incomplete) => Effect.die(incomplete)),
-);
+export const put = Effect.fn("Pictures.put")(function* (
+	ref: string,
+	id: string,
+	bytes: Uint8Array,
+) {
+	yield* (yield* Files).putOnce(pictureKey(ref, id), bytes, "image/webp");
+});
+
+/** The id of the holder's picture whose key this is, under their ref. */
+const idOf = (ref: string, key: string) => key.slice(picturesOf(ref).length).replace(/\.webp$/, "");
 
 /**
  * Deletes every picture the holder has that was stored before the one of `id`, if that one is there,
  * and none if it isn't. Two keeps for one holder that race, each reading when its own picture was
  * stored before either deletes, so end with the later, or with both when R2 stored them the same
  * millisecond, and never with none; the next keep deletes whichever of them is left before it.
+ *
+ * With `held`, the picture the host read as the holder's, or `null` for none, it goes ahead only if
+ * that is still the newest they have apart from `id` and `own`, the host's own strays it vouches for
+ * (`Files.deleteBeforeIfHeld`), which it then deletes too, with `held` unless it is `id`, wherever
+ * they were stored, and otherwise deletes nothing, `held` included, and answers the id of the newest
+ * of the rest: a picture stored after the host read it is one taken since, which no keep of another
+ * may delete. Without it, it always goes ahead.
  */
-export const keep = Effect.fn("Pictures.keep")(function* (ref: string, id: string) {
-	yield* (yield* Files).deleteBefore(picturesOf(ref), pictureKey(ref, id));
+export const keep = Effect.fn("Pictures.keep")(function* (
+	ref: string,
+	id: string,
+	held?: string | null,
+	own: ReadonlyArray<string> = [],
+) {
+	const files = yield* Files;
+
+	if (held === undefined) {
+		yield* files.deleteBefore(picturesOf(ref), pictureKey(ref, id));
+
+		return Option.none<string>();
+	}
+
+	const newest = yield* files.deleteBeforeIfHeld(
+		picturesOf(ref),
+		pictureKey(ref, id),
+		held === null ? null : pictureKey(ref, held),
+		own.map((stray) => pictureKey(ref, stray)),
+	);
+
+	return Option.map(newest, (key) => idOf(ref, key));
 });
 
 /** Deletes every picture the holder has. */
@@ -183,16 +278,38 @@ export const readPicture = Effect.fn("Pictures.readPicture")(function* (
 });
 
 /**
+ * What a keep is answered when the holder's picture changed after the host read it as held, naming
+ * the newest they have apart from the one kept.
+ */
+const changed = (newest: string): PictureChanged => {
+	const refused = refusal(
+		409,
+		"picture.changed",
+		"The picture changed while this one was on its way, so it wasn't kept.",
+	);
+
+	return { ...refused, body: { ...refused.body, newest } };
+};
+
+/**
  * Keeps one of a holder's pictures, by its id (`CoreRpc.keepPicture`): deletes every picture they
  * have that was stored before it, which a host does once it has recorded the id, so until then the
- * picture it named before is still there to serve.
+ * picture it named before is still there to serve. Naming the picture it read as `held`, the host
+ * has it refused as 409 `picture.changed`, deleting nothing, once the holder has a newer one but the
+ * strays it vouches for as its own (`own`), and the refusal names the newest of them; a keep that
+ * goes ahead deletes those strays and the picture held too, wherever they were stored, but never
+ * the one kept.
  */
 export const keepPicture = Effect.fn("Pictures.keepPicture")(function* (
 	space: string,
 	holder: PictureHolder,
 	id: string,
+	held?: string | null,
+	own?: ReadonlyArray<string>,
 ) {
-	yield* keep(refOf(yield* Spaces, space, holder), id);
+	const newest = yield* keep(refOf(yield* Spaces, space, holder), id, held, own);
+
+	return Option.match(newest, { onNone: () => undefined, onSome: changed });
 });
 
 /** Deletes every picture a holder has (`CoreRpc.removePicture`). */
@@ -203,20 +320,8 @@ export const removePicture = Effect.fn("Pictures.removePicture")(function* (
 	yield* removeAll(refOf(yield* Spaces, space, holder));
 });
 
-/**
- * The types a picture may be, as Images reads them from its bytes: SVG, which can carry script,
- * isn't. AVIF is taken beside HEIC, as a HEIF photo, an iPhone's, can be read as either, and Images
- * transforms both. What Images reads an iPhone's photo as is unmeasured on the real edge: the
- * rehearsal checks one.
- */
-const PICTURE_TYPES: ReadonlySet<string> = new Set([
-	"image/jpeg",
-	"image/png",
-	"image/webp",
-	"image/gif",
-	"image/heic",
-	"image/avif",
-]);
+/** The types a picture may be, from the contract's list. */
+const PICTURE_TYPE_SET: ReadonlySet<string> = new Set(PICTURE_TYPES.map(({ type }) => type));
 
 /** The most an image may be a side, and in all, to be made a picture: Images' own limits. */
 const MAX_SIDE = 12_000;
@@ -231,7 +336,8 @@ const SIDE = 256;
 /** Images' code for a transform it won't make as the account's transforms are spent for the month. */
 const TRANSFORMS_SPENT = 9422;
 
-const tooLarge = () => refusal(413, "picture.too_large", "A picture may be up to 10 MB.");
+const tooLarge = () =>
+	refusal(413, "picture.too_large", `A picture may be up to ${PICTURE_LIMIT_WORDS}.`);
 
 const unavailable = () =>
 	refusal(
@@ -247,7 +353,7 @@ const unreadable = () =>
 	refusal(422, "picture.unreadable", "This image can't be read. Try another one.");
 
 const wrongType = () =>
-	refusal(415, "picture.type", "A picture must be a JPEG, PNG, WebP, GIF, HEIC or AVIF image.");
+	refusal(415, "picture.type", `A picture must be a ${PICTURE_TYPE_NAMES} image.`);
 
 const overDimensions = () =>
 	refusal(
@@ -291,6 +397,9 @@ const asked = <A>(call: () => Promise<A>) =>
 		},
 	}).pipe(Effect.catchTag("ImagesBroke", (broke) => Effect.die(broke)));
 
+/** What a store is answered once a picture is stored at `id`, by it or by a store before it. */
+const taken = (id: string): Answer<201, { readonly id: string }> => ({ status: 201, body: { id } });
+
 /**
  * A body's bytes, if it is exactly `length` long, or none for one that ends short or runs past: read
  * through a stream of that length, which refuses either, letting go of a body that runs past.
@@ -305,10 +414,13 @@ const bytesOf = (body: ReadableStream<Uint8Array>, length: number) =>
 
 /**
  * Stores a holder's picture (`CoreRpc.setPicture`, once `checkPicture` passed it): what the core
- * makes of an image, with `images`, the core's Images binding where it has one. Each refusal leaves
- * the holder's pictures as they were:
+ * makes of an image, with `images`, the core's Images binding where it has one, in these steps, each
+ * refusal leaving the holder's pictures as they were:
  * - a length over 10 MB, and a core with no binding, are refused before a byte is read, and the
  *   body let go;
+ * - an id the holder has a picture at is answered 201 at once, as the store that put it there was,
+ *   before a byte is read, and the body let go: an id names one stored picture for good (`put`), so
+ *   a copy delivered again, or stored again as a host converges, costs no read and no transform;
  * - the body is read to its bytes, at most the 10 MB `length` allows, and refused unless it is
  *   exactly that long;
  * - Images reads their type and size from them, and only those a picture may be pass;
@@ -317,7 +429,9 @@ const bytesOf = (body: ReadableStream<Uint8Array>, length: number) =>
  * - its `EXIF` and `XMP ` chunks are taken out (`withoutMetadata`), and a WebP that isn't one
  *   whole container is refused as unreadable;
  * - what is left is stored at `id` beside the holder's other pictures, every one left as it was
- *   until the host keeps this one (`keepPicture`).
+ *   until the host keeps this one (`keepPicture`). A picture id is stored once: a second store of
+ *   it that raced the first past the check above leaves the first, whatever body it has, and
+ *   answers 201 as the first did.
  *
  * Each of Images' calls is handed its own stream of the bytes, read once. Images refusing either,
  * with the code that says the month's transforms are spent, is 503 `picture.limit`, and with any
@@ -344,6 +458,11 @@ export const setPicture = Effect.fn("Pictures.setPicture")(
 		}
 
 		const ref = refOf(yield* Spaces, space, holder);
+
+		if (yield* (yield* Files).has(pictureKey(ref, id))) {
+			return taken(id);
+		}
+
 		reading = true;
 		const bytes = yield* bytesOf(body, length);
 
@@ -354,7 +473,7 @@ export const setPicture = Effect.fn("Pictures.setPicture")(
 		const image = bytes.value;
 		const info = yield* asked(() => images.info(streamOf(image)));
 
-		if (!("width" in info) || !PICTURE_TYPES.has(info.format)) {
+		if (!("width" in info) || !PICTURE_TYPE_SET.has(info.format)) {
 			return wrongType();
 		}
 
@@ -388,9 +507,7 @@ export const setPicture = Effect.fn("Pictures.setPicture")(
 
 		yield* put(ref, id, picture.value);
 
-		const taken: Answer<201, { readonly id: string }> = { status: 201, body: { id } };
-
-		return taken;
+		return taken(id);
 	},
 	// The body is let go as the call's scope closes, before its refusal is answered.
 	Effect.scoped,

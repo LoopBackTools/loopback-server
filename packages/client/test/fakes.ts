@@ -37,20 +37,22 @@ export class FakeSocket extends EventTarget {
 		this.dispatchEvent(new Event("close"));
 	}
 
-	/** Closed by the server, with `code`, as a room closes a socket. */
-	closeWith(code: number) {
+	/** Closed by the server, with `code` and `reason`, as a room or a store closes a socket. */
+	closeWith(code: number, reason = "") {
 		this.readyState = 3;
-		this.dispatchEvent(new Closed(code));
+		this.dispatchEvent(new Closed(code, reason));
 	}
 }
 
 /** A socket's close with its code, as a `CloseEvent` says it: Node 22 has no `CloseEvent`. */
 class Closed extends Event {
 	readonly code: number;
+	readonly reason: string;
 
-	constructor(code: number) {
+	constructor(code: number, reason: string) {
 		super("close");
 		this.code = code;
+		this.reason = reason;
 	}
 }
 

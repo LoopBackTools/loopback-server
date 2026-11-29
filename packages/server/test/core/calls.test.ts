@@ -2,7 +2,7 @@ import type { QuestionInput } from "@loopbacktools/contract";
 import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { Predicate } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { pictureKey } from "../../src/core/pictures.ts";
 import { personName, personRef } from "../../src/core/space/rpc.ts";
 import { CORE_CALLS, REPEATABLE_CALLS } from "../../src/rpc.ts";
@@ -215,16 +215,32 @@ const uploaded = async (caller: Caller) => {
  * that holds it, and its id: put straight into the bucket, as storing one takes Images.
  */
 const pictured = async (space: string, holder: PictureHolder, id = "AAAAAAAAAAAAAAAAAAAAAA") => {
-	const ref =
-		holder.kind === "workspace"
-			? exports.Space.idFromName(space).toString()
-			: personRef(exports.Person.idFromName(personName(space, holder.person)).toString());
-
-	await env.FILES.put(pictureKey(ref, id), new Uint8Array([1, 2, 3]), {
+	await env.FILES.put(pictureKeyOf(space, holder, id), new Uint8Array([1, 2, 3]), {
 		httpMetadata: { contentType: "image/webp" },
 	});
 
 	return id;
+};
+
+/** Where a holder's picture of `id` is kept. */
+const pictureKeyOf = (space: string, holder: PictureHolder, id: string) =>
+	pictureKey(
+		holder.kind === "workspace"
+			? exports.Space.idFromName(space).toString()
+			: personRef(exports.Person.idFromName(personName(space, holder.person)).toString()),
+		id,
+	);
+
+/**
+ * Waits until a picture put now is stored later than the holder's of `id`, by R2's time, which
+ * counts in milliseconds: a keep deletes only what was stored before what it keeps.
+ */
+const pastPicture = async (space: string, holder: PictureHolder, id: string) => {
+	const stored = (await env.FILES.head(pictureKeyOf(space, holder, id)))?.uploaded.getTime() ?? 0;
+
+	await vi.waitFor(() => {
+		expect(Date.now()).toBeGreaterThan(stored);
+	});
 };
 
 /** A group the caller makes. */
@@ -580,6 +596,43 @@ const CASES: Cases = {
 				const id = await pictured(space, ada, "BBBBBBBBBBBBBBBBBBBBBB");
 
 				return () => core().keepPicture(space, ada, id);
+			},
+		},
+		{
+			of: "of a person's picture, put after the one the host read as held, which the first deletes",
+			given: async (space) => {
+				const ada: PictureHolder = { kind: "person", person: "ada" };
+				const held = await pictured(space, ada);
+				await pastPicture(space, ada, held);
+				const id = await pictured(space, ada, "BBBBBBBBBBBBBBBBBBBBBB");
+
+				return () => core().keepPicture(space, ada, id, held);
+			},
+		},
+		{
+			of: "of a copy, vouching for a stray of the host's own stored since the one it read as held",
+			given: async (space) => {
+				const ada: PictureHolder = { kind: "person", person: "ada" };
+				const held = await pictured(space, ada);
+				await pastPicture(space, ada, held);
+				const stray = await pictured(space, ada, "DDDDDDDDDDDDDDDDDDDDDD");
+				await pastPicture(space, ada, stray);
+				const id = await pictured(space, ada, "BBBBBBBBBBBBBBBBBBBBBB");
+
+				return () => core().keepPicture(space, ada, id, held, [stray]);
+			},
+		},
+		{
+			of: "of a copy, refused as the person took a picture since the one the host read as held",
+			given: async (space) => {
+				const ada: PictureHolder = { kind: "person", person: "ada" };
+				const held = await pictured(space, ada);
+				await pastPicture(space, ada, held);
+				const theirs = await pictured(space, ada, "CCCCCCCCCCCCCCCCCCCCCC");
+				await pastPicture(space, ada, theirs);
+				const id = await pictured(space, ada, "BBBBBBBBBBBBBBBBBBBBBB");
+
+				return () => core().keepPicture(space, ada, id, held);
 			},
 		},
 	],

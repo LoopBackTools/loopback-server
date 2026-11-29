@@ -1,11 +1,11 @@
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
+import { RECONNECT_ONTO_NEW_CODE } from "@loopbacktools/contract";
 import type { Peer, ServerFrame } from "@loopbacktools/contract/room";
 import type { Room } from "../../src/core/space/room.ts";
 import { RING_SIZE } from "../../src/core/domain/room.ts";
 import { EVENTS } from "../../src/log/events.ts";
-import { RECONNECT_ONTO_NEW_CODE } from "../../src/core/space/sockets.ts";
 import { buildOf } from "../../src/core/space/rpc.ts";
 import { admit, AT, freshRoom, open, SENTINEL, settled } from "./room-helpers.ts";
 

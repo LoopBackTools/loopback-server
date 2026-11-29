@@ -22,7 +22,7 @@ import type { StoreNamespaces } from "../../src/core/spaces.ts";
 import { heldClock, isHeld, storeClock } from "./clock.ts";
 import { images } from "./images.ts";
 import { Meter } from "./meter.ts";
-import { flaky, listingsHeld } from "./r2.ts";
+import { flaky, staged } from "./r2.ts";
 
 /**
  * The core as a deployment exports it, reading, for a call made for a workspace, the clock the test
@@ -421,13 +421,15 @@ export class ImagesCore extends Core {
 }
 
 /**
- * The core with Cloudflare Images stood in, over R2 whose listings wait while a test holds them
- * (`listingsHeld`): a picture's keep lists only to delete the holder's others, once it has read when
- * its own was stored, so holding them holds each keep between that read and its deletes.
+ * The core with Cloudflare Images stood in, over R2 that answers as a test stages it (`staged`):
+ * listings that wait while it holds them, a put in flight, files listed at times it stamps and a
+ * delete applied in part. A picture's keep lists only to delete the holder's others, once it has read
+ * when its own was stored, so holding the listings holds each keep between that read and its
+ * deletes, and a keep naming what it holds decides by its listing alone.
  */
 export class HeldKeepsCore extends Core {
 	constructor(ctx: ExecutionContext, env: Env) {
-		super(ctx, { ...env, FILES: listingsHeld(env.FILES), IMAGES: images.binding });
+		super(ctx, { ...env, FILES: staged(env.FILES), IMAGES: images.binding });
 	}
 }
 

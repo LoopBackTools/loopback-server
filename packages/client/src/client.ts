@@ -3,6 +3,7 @@ import {
 	BUILD_HEADER,
 	EDGE_ROUTES,
 	EVENTS_PROTOCOL,
+	RECONNECT_ONTO_NEW_CODE,
 	PAGE_SIZE,
 	readRevision,
 	RELOAD_CODE,
@@ -650,7 +651,7 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 			Effect.fnUntraced(function* (queue) {
 				let live = false;
 
-				yield* ticketedSocket(
+				const code = yield* ticketedSocket(
 					`/events/tickets?${new URLSearchParams({ feed }).toString()}`,
 					(data) => {
 						let frame: unknown;
@@ -687,6 +688,14 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 						Queue.offerUnsafe(queue, { ...event.value, feed });
 					},
 				);
+
+				// The store moved onto other code under the socket, "Loopback was updated.": ask the
+				// edge at once, as for a frame naming a later revision, since a release rolls the
+				// stores before it deploys the edge. Its answer offers the reload only where the page
+				// it serves is later, before the reconnect would hear it.
+				if (code === RECONNECT_ONTO_NEW_CODE) {
+					Effect.runFork(Effect.ignore(recheck));
+				}
 
 				if (live) {
 					Queue.offerUnsafe(queue, { type: "disconnected", feed });

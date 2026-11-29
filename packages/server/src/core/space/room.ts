@@ -1,4 +1,4 @@
-import { EVENTS_PROTOCOL } from "@loopbacktools/contract";
+import { EVENTS_PROTOCOL, RECONNECT_ONTO_NEW_CODE } from "@loopbacktools/contract";
 import { DurableObject } from "cloudflare:workers";
 import { Predicate } from "effect";
 import { decodeClientFrame, PALETTE_SIZE } from "@loopbacktools/contract/room";
@@ -30,7 +30,6 @@ import {
 } from "../domain/room.ts";
 import type { AdmitPeer, Bucket, Window } from "../domain/room.ts";
 import { buildOf } from "./rpc.ts";
-import { RECONNECT_ONTO_NEW_CODE } from "./sockets.ts";
 
 /** The room's writer, for what it logs outside Effect. */
 const write = log(CORE);

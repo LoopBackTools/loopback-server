@@ -4,6 +4,7 @@ import {
 	groupPrincipal,
 	personPrincipal,
 	readerPrincipals,
+	RECONNECT_ONTO_NEW_CODE,
 	TICKET_REFUSED,
 } from "@loopbacktools/contract";
 import type { Me, Paused, ServerEvent, Snapshot } from "@loopbacktools/contract";
@@ -184,9 +185,6 @@ export const spendTicket = (
 		? Effect.succeed(undefined)
 		: redeemTicket(secret).pipe(Effect.catchTag("TicketInvalid", () => Effect.succeed(undefined)));
 };
-
-/** The close code an inbox reconnects after when the space is now on other code: Service Restart. */
-export const RECONNECT_ONTO_NEW_CODE = 1012;
 
 /**
  * The close code an inbox socket is closed with when it must reconnect and start afresh from its

@@ -35,16 +35,45 @@ export const flaky = (bucket: R2Bucket, failures: number): R2Bucket => {
 	};
 };
 
-/**
- * Whether the listings of a bucket `listingsHeld` wraps wait: a test holds them, and lets them go;
- * and how many are waiting. A flag the listings read, not a promise they wait on, as the test that
- * lets them go runs as a request of its own, apart from the calls whose listings wait.
- */
-export const listings = { held: false, waiting: 0 };
+/** What a test stages a bucket's answers with (`staging`). */
+interface Staging {
+	held: boolean;
+	waiting: number;
+	inFlight: string | undefined;
+	readonly stamps: Map<string, Date>;
+	partial: string | undefined;
+}
 
-/** Waits, 5 ms at a time, while `listings.held`. */
+/**
+ * How a bucket `staged` wraps answers, as a test stages it, each one shared by the test and the core
+ * over the bucket, as the test that stages it runs as a request of its own, apart from the calls it
+ * stages:
+ * - `held`: whether its listings wait, which a test sets and clears, and `waiting`, how many do;
+ * - `inFlight`: a key the next listing leaves out, as R2 leaves out a put that hasn't committed, and
+ *   every listing after shows, as once it has;
+ * - `stamps`: a time each key here is listed with in place of the one R2 stored it at;
+ * - `partial`: a key the next delete naming it deletes alone, and then fails, as a delete of many keys
+ *   R2 applied in part.
+ */
+export const staging: Staging = {
+	held: false,
+	waiting: 0,
+	inFlight: undefined,
+	stamps: new Map(),
+	partial: undefined,
+};
+
+/** Puts the staging back as it was before a test staged anything. */
+export const unstaged = () => {
+	staging.held = false;
+	staging.inFlight = undefined;
+	staging.stamps.clear();
+	staging.partial = undefined;
+};
+
+/** Waits, 5 ms at a time, while `staging.held`. */
 const released = async (): Promise<void> => {
-	if (!listings.held) {
+	if (!staging.held) {
 		return;
 	}
 
@@ -55,8 +84,42 @@ const released = async (): Promise<void> => {
 	return released();
 };
 
-/** `bucket`, its listings waiting while a test holds them (`listings`), and the rest as `bucket`'s. */
-export const listingsHeld = (bucket: R2Bucket): R2Bucket => ({
+/**
+ * A listed file at another time: only what a listing is read for, its key and its time, and what
+ * every file has.
+ */
+const restamped = (object: R2Object, uploaded: Date): R2Object => ({
+	key: object.key,
+	version: object.version,
+	size: object.size,
+	etag: object.etag,
+	httpEtag: object.httpEtag,
+	checksums: object.checksums,
+	uploaded,
+	storageClass: object.storageClass,
+	writeHttpMetadata: (headers) => {
+		object.writeHttpMetadata(headers);
+	},
+});
+
+/** A listing as a test stages it (`staging`): the key in flight left out, and the stamped restamped. */
+const listingStaged = (listed: R2Objects): R2Objects => {
+	const inFlight = staging.inFlight;
+	staging.inFlight = undefined;
+
+	const objects = listed.objects
+		.filter(({ key }) => key !== inFlight)
+		.map((object) => {
+			const stamp = staging.stamps.get(object.key);
+
+			return stamp === undefined ? object : restamped(object, stamp);
+		});
+
+	return { ...listed, objects };
+};
+
+/** `bucket`, answering as a test stages it (`staging`), and the rest as `bucket` does. */
+export const staged = (bucket: R2Bucket): R2Bucket => ({
 	head: (key) => bucket.head(key),
 	get: (key: string, options?: R2GetOptions) => bucket.get(key, options),
 	put: (
@@ -66,16 +129,30 @@ export const listingsHeld = (bucket: R2Bucket): R2Bucket => ({
 	) => bucket.put(key, value, options),
 	createMultipartUpload: (key, options) => bucket.createMultipartUpload(key, options),
 	resumeMultipartUpload: (key, uploadId) => bucket.resumeMultipartUpload(key, uploadId),
-	delete: (keys) => bucket.delete(keys),
+	delete: async (keys) => {
+		const partial = staging.partial;
+
+		if (
+			partial === undefined ||
+			!(Array.isArray(keys) ? keys.includes(partial) : keys === partial)
+		) {
+			return bucket.delete(keys);
+		}
+
+		staging.partial = undefined;
+		await bucket.delete(partial);
+
+		throw new Error(R2_UNDER_LOAD);
+	},
 	list: async (options) => {
-		listings.waiting += 1;
+		staging.waiting += 1;
 
 		try {
 			await released();
 		} finally {
-			listings.waiting -= 1;
+			staging.waiting -= 1;
 		}
 
-		return bucket.list(options);
+		return listingStaged(await bucket.list(options));
 	},
 });
