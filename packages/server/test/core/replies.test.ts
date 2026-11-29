@@ -485,14 +485,23 @@ describe("describeReply", () => {
 		const board = FROZEN_ASKS.find((ask) => ask.id === "k3v7q2xa");
 		const told = frozen.AgentReply.filter((reply) => reply.askId === "k3v7q2xa");
 		const [read] = frozen.AgentRead;
+		const [shownNow] = board?.kind === "review" ? board.prompt.content : [];
 
-		if (board === undefined || told.length !== 1 || read === undefined) {
+		if (
+			board === undefined ||
+			told.length !== 1 ||
+			read === undefined ||
+			shownNow?.type !== "diagram"
+		) {
 			throw new Error("No frozen example.");
 		}
 
+		// Nothing was sent on round 2, so its store compared what people are editing with round 2's.
+		const working = read.working.map((one) => ({ ...one, from: shownNow.source }));
+
 		expect(read.ask).toEqual(board);
 		expect(told.map((reply) => reply.message)).toEqual([describeReply(board, 1)]);
-		expect(renderAsk(board, "2026-11-18T14:20:00.000Z", null, read.working)).toBe(read.message);
+		expect(renderAsk(board, "2026-11-18T14:20:00.000Z", null, working)).toBe(read.message);
 	});
 
 	it("titles a question ask by its headers as a list, leaving out a question with none", () => {
@@ -1759,7 +1768,9 @@ describe("what people are editing in a review's diagrams, as read_ask tells the 
 	const SECOND = "flowchart TD\n  a\n";
 
 	it("tells board 1 with its two edits at rev 4, as spec 5.7 gives it", () => {
-		expect(renderAsk(editing(), AT, null, [{ block: 1, rev: 4, source: EDITED }])).toBe(
+		expect(
+			renderAsk(editing(), AT, null, [{ block: 1, rev: 4, source: EDITED, from: `${BOARD}\n` }]),
+		).toBe(
 			[
 				HEADER,
 				shown(1, BOARD),
@@ -1777,7 +1788,9 @@ describe("what people are editing in a review's diagrams, as read_ask tells the 
 	it("names the review's one diagram, laid out only, the diagram in every line, and owes nothing", () => {
 		const laidOut = placed("[250, 170]");
 
-		expect(renderAsk(editing(), AT, null, [{ block: 1, rev: 2, source: laidOut }])).toBe(
+		expect(
+			renderAsk(editing(), AT, null, [{ block: 1, rev: 2, source: laidOut, from: `${BOARD}\n` }]),
+		).toBe(
 			[
 				HEADER,
 				shown(1, BOARD),
@@ -1795,7 +1808,9 @@ describe("what people are editing in a review's diagrams, as read_ask tells the 
 		const laidOut = placed("[250, 170]");
 		const ask = editing([{ type: "diagram", syntax: "mermaid", source: SECOND }]);
 
-		expect(renderAsk(ask, AT, null, [{ block: 1, rev: 2, source: laidOut }])).toBe(
+		expect(
+			renderAsk(ask, AT, null, [{ block: 1, rev: 2, source: laidOut, from: `${BOARD}\n` }]),
+		).toBe(
 			[
 				HEADER,
 				shown(1, BOARD),
@@ -1814,7 +1829,9 @@ describe("what people are editing in a review's diagrams, as read_ask tells the 
 		const moved = placed("[250, 200]");
 		const ask = editing([], placed("[250, 170]"));
 
-		expect(renderAsk(ask, AT, null, [{ block: 1, rev: 3, source: moved }])).toBe(
+		expect(
+			renderAsk(ask, AT, null, [{ block: 1, rev: 3, source: moved, from: placed("[250, 170]") }]),
+		).toBe(
 			[
 				HEADER,
 				shown(1, placed("[250, 170]")),
@@ -1834,8 +1851,8 @@ describe("what people are editing in a review's diagrams, as read_ask tells the 
 		const arrow = "flowchart TD\n  a --> b\n";
 
 		const told = renderAsk(ask, AT, null, [
-			{ block: 1, rev: 4, source: EDITED },
-			{ block: 2, rev: 1, source: arrow },
+			{ block: 1, rev: 4, source: EDITED, from: `${BOARD}\n` },
+			{ block: 2, rev: 1, source: arrow, from: SECOND },
 		]);
 
 		expect(told).toBe(
@@ -1889,7 +1906,7 @@ describe("what people are editing in a review's diagrams, as read_ask tells the 
 			status: "awaiting_human",
 		};
 
-		expect(renderAsk(ask, AT, null, [{ block: 1, rev: 5, source: now }])).toBe(
+		expect(renderAsk(ask, AT, null, [{ block: 1, rev: 5, source: now, from: EDITED }])).toBe(
 			[
 				HEADER,
 				shown(1, BOARD),
@@ -1902,6 +1919,30 @@ describe("what people are editing in a review's diagrams, as read_ask tells the 
 					"Open notes:",
 					'n1 on diagram 1, node "alert_on_call", which they added: PagerDuty, not Slack, for this one? You: Slack until on-call moves to PagerDuty. Their move.',
 				].join("\n"),
+				[
+					"Being edited now, not sent yet: diagram 1 at rev 5, 1 edit:",
+					"```diff",
+					"@@ line 18 @@",
+					'-  alert_on_call["Alert on-call<br>Slack #billing-ops"]',
+					'+  alert_on_call["Alert on-call<br>PagerDuty"]',
+					"```",
+					"Diagram 1 as it is now, with where each box is under positions:",
+					`\`\`\`mermaid\n${now.trimEnd()}\n\`\`\``,
+					"Their reply carries the diagram as they send it.",
+				].join("\n"),
+			].join("\n\n"),
+		);
+	});
+
+	it("diffs what people are editing from the source the store compared it with, though the thread it is handed shows nothing sent", () => {
+		// The store read the thread once a question back carrying board 1's two edits had landed; the
+		// review this read tells was read before it.
+		const now = EDITED.replace("Slack #billing-ops", "PagerDuty");
+
+		expect(renderAsk(editing(), AT, null, [{ block: 1, rev: 5, source: now, from: EDITED }])).toBe(
+			[
+				HEADER,
+				shown(1, BOARD),
 				[
 					"Being edited now, not sent yet: diagram 1 at rev 5, 1 edit:",
 					"```diff",

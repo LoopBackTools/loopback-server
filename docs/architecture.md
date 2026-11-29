@@ -397,9 +397,12 @@ and nothing routes to it by a ref of its own.
   emptied, on a Mermaid diagram block of the version, whose source differs byte for byte, positions
   included, from what the person last sent of it on that version, a question back's `diagrams`, or
   else from the version's (`lastSent`, `domain/ask.ts`), and reads the thread only when one is
-  left to compare. A read at a version the review has moved on from answers nothing. `read_ask` tells
-  the agent of them after the thread and carries them over HTTP as `working`; a room whose read
-  fails is logged as `core.room_unmoved`, and the read answers without them.
+  left to compare. A read at a version the review has moved on from answers nothing. It answers each
+  with the source it compared it with, and `read_ask` diffs from that source, so the one thread read
+  decides both what is told and what its edits are counted from, even when a reply lands between
+  `read_ask`'s two reads. `read_ask` tells the agent of them after the thread and carries them over
+  HTTP as `working`, without that source; a room whose read fails is logged as `core.room_unmoved`,
+  and the read answers without them.
 - **The client joins a room with `room(ask, { revs })`** (`packages/client/src/client.ts`), on the
   socket a feed's is opened on (`ticketedSocket`) and with its reconnects (`RECONNECT`), each with a
   fresh pass. Once admitted it says `hello` with what `revs()` says then, on every reconnect too, and

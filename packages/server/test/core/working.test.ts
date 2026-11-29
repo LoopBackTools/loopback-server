@@ -10,7 +10,13 @@ import { callerFor } from "./caller.ts";
 import { holdWorkspace, releaseWorkspace } from "./clock.ts";
 import { HZ, listen } from "./room-helpers.ts";
 import { personClientFor, personStub } from "./stores.ts";
-import { facetsReached, failNextRoomCall, workingAsked, workingDecoded } from "./worker.ts";
+import {
+	facetsReached,
+	failNextRoomCall,
+	holdNextWorking,
+	workingAsked,
+	workingDecoded,
+} from "./worker.ts";
 import type { Room } from "./worker.ts";
 
 /**
@@ -260,8 +266,8 @@ describe("what people are editing in a review's room, as its store reads it", ()
 		await edit(socket, 2, 1, `${SOURCE_A}  b\n`, a);
 
 		expect(await workingIn(ada, askId)).toEqual([
-			{ block: 2, rev: 2, source: a },
-			{ block: 3, rev: 1, source: b },
+			{ block: 2, rev: 2, source: a, from: SOURCE_A },
+			{ block: 3, rev: 1, source: b, from: SOURCE_B },
 		]);
 		expect(await liveIn(stub, askId)).toBe(1);
 		socket.socket.close();
@@ -356,7 +362,9 @@ describe("what people are editing in a review's room, as its store reads it", ()
 		await edit(socket, 2, 0, next, SOURCE_A, 2);
 
 		expect(await workingIn(ada, askId, 1)).toEqual([]);
-		expect(await workingIn(ada, askId, 2)).toEqual([{ block: 2, rev: 1, source: SOURCE_A }]);
+		expect(await workingIn(ada, askId, 2)).toEqual([
+			{ block: 2, rev: 1, source: SOURCE_A, from: next },
+		]);
 		socket.socket.close();
 	});
 
@@ -385,7 +393,7 @@ describe("what people are editing in a review's room, as its store reads it", ()
 		await edit(socket, 2, 0, SOURCE_A, `${SOURCE_A}  b --> c\n`);
 
 		expect(await workingIn(ada, askId)).toEqual([
-			{ block: 2, rev: 1, source: `${SOURCE_A}  b --> c\n` },
+			{ block: 2, rev: 1, source: `${SOURCE_A}  b --> c\n`, from: SOURCE_A },
 		]);
 		socket.socket.close();
 	});
@@ -412,7 +420,7 @@ describe("what people are editing in a review's room, as its store reads it", ()
 		await edit(socket, 3, 0, SOURCE_B, `${SOURCE_B}  d --> e\n`);
 
 		expect(await workingIn(ada, askId)).toEqual([
-			{ block: 3, rev: 1, source: `${SOURCE_B}  d --> e\n` },
+			{ block: 3, rev: 1, source: `${SOURCE_B}  d --> e\n`, from: SOURCE_B },
 		]);
 		socket.socket.close();
 	});
@@ -443,7 +451,63 @@ describe("what people are editing in a review's room, as its store reads it", ()
 		// Edited back to the version's source, block 3 differs from what they sent of it.
 		await edit(socket, 3, 1, b1, SOURCE_B);
 
-		expect(await workingIn(ada, askId)).toEqual([{ block: 3, rev: 2, source: SOURCE_B }]);
+		expect(await workingIn(ada, askId)).toEqual([{ block: 3, rev: 2, source: SOURCE_B, from: b1 }]);
+		socket.socket.close();
+	});
+
+	it("reads round 2 against round 2's blocks, not against what was sent on round 1", async () => {
+		const { ada } = fresh();
+		const askId = await review(ada);
+		const socket = await enter(ada, askId);
+		const a1 = `${SOURCE_A}  b --> c\n`;
+
+		await edit(socket, 2, 0, SOURCE_A, a1);
+		await askBack(ada, askId, [{ block: 2, source: a1 }]);
+
+		// Round 2 keeps block 2 as the agent had it, and Ada makes the same edit again on round 2.
+		await run(
+			ada.update({
+				askId,
+				content: [
+					{ type: "markdown", text: "Read this, round 2." },
+					diagram(SOURCE_A),
+					diagram(SOURCE_B),
+				],
+			}),
+		);
+		expect((await run(ada.get(askId))).version).toBe(2);
+
+		await edit(socket, 2, 0, SOURCE_A, a1, 2);
+
+		expect(await workingIn(ada, askId, 2)).toEqual([
+			{ block: 2, rev: 1, source: a1, from: SOURCE_A },
+		]);
+		socket.socket.close();
+	});
+
+	it("counts a verdict on the version as sent, when the agent answers it without a new round", async () => {
+		const { ada, agent } = fresh();
+		const askId = await review(ada);
+		const socket = await enter(ada, askId);
+		const a1 = `${SOURCE_A}  b --> c\n`;
+
+		await edit(socket, 2, 0, SOURCE_A, a1);
+		await run(
+			ada.reply(
+				askId,
+				{ outcome: "changes_requested", version: 1, diagrams: [{ block: 2, source: a1 }] },
+				ADA,
+			),
+		);
+
+		// The agent answers in words alone, which leaves round 1 on her move.
+		await run(ada.update({ askId, message: "Which arrow did you mean?" }));
+
+		const now = await run(ada.get(askId));
+		expect([now.version, now.status]).toEqual([1, "awaiting_human"]);
+
+		expect(await workingIn(ada, askId, 1)).toEqual([]);
+		expect((await readBy(agent, askId)).message).not.toContain("Being edited now");
 		socket.socket.close();
 	});
 
@@ -551,6 +615,62 @@ describe("read_ask while people edit a review's diagrams", () => {
 
 		const read = await readBy(agent, askId);
 
+		expect(read.working).toEqual([{ block: 1, rev: 5, source: third }]);
+		expect(
+			read.message.endsWith(
+				[
+					"",
+					"",
+					"Being edited now, not sent yet: diagram 1 at rev 5, 1 edit:",
+					"```diff",
+					"@@ line 18 @@",
+					'-  alert_on_call["Alert on-call<br>Slack #billing-ops"]',
+					'+  alert_on_call["Alert on-call<br>PagerDuty"]',
+					"```",
+					"Diagram 1 as it is now, with where each box is under positions:",
+					`\`\`\`mermaid\n${third.trimEnd()}\n\`\`\``,
+					"Their reply carries the diagram as they send it.",
+				].join("\n"),
+			),
+		).toBe(true);
+		socket.socket.close();
+	});
+
+	it("diffs what people are editing from what the store compared it with, as when a question back lands between read_ask's two reads", async () => {
+		const { ada, agent } = fresh();
+		const askId = await review(ada, BOARD_1);
+		const socket = await enter(ada, askId);
+		const third = EDITED.replace("Slack #billing-ops", "PagerDuty");
+
+		await edit(socket, 1, 0, BOARD, STEPS[0]);
+		await edit(socket, 1, 1, STEPS[0], STEPS[1]);
+		await edit(socket, 1, 2, STEPS[1], STEPS[2]);
+		await edit(socket, 1, 3, STEPS[2], STEPS[3]);
+		await edit(socket, 1, 4, EDITED, third);
+
+		// read_ask has read the review, nothing sent on it yet, when Ada asks back with board 1 as it
+		// stood before the last edit; only then does the store read the thread and the room.
+		const hold = holdNextWorking();
+		const reading = readBy(agent, askId);
+		await hold.reached;
+
+		await run(
+			ada.reply(
+				askId,
+				{
+					outcome: "follow_up",
+					version: 1,
+					question: "Is this right?",
+					diagrams: [{ block: 1, source: EDITED }],
+				},
+				ADA,
+			),
+		);
+		hold.release();
+
+		const read = await reading;
+
+		expect(read.message).not.toContain("They asked back");
 		expect(read.working).toEqual([{ block: 1, rev: 5, source: third }]);
 		expect(
 			read.message.endsWith(

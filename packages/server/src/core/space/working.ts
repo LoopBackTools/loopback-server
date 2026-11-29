@@ -1,13 +1,13 @@
-import type { WorkingDiagram } from "@loopbacktools/contract";
 import { Effect } from "effect";
 import { EVENTS } from "../../log/events.ts";
 import { lastSent } from "../domain/ask.ts";
+import type { Working } from "../domain/ask.ts";
 import { findAsk } from "./asks.ts";
 import { Rooms } from "./rooms.ts";
 import { AskStore } from "./store.ts";
 
 /** Nothing being edited: what a thread with no room, or none edited, answers. */
-const NONE: ReadonlyArray<WorkingDiagram> = [];
+const NONE: ReadonlyArray<Working> = [];
 
 /**
  * What people are editing now in a review's diagrams, in its thread's room, before a reply carries
@@ -18,7 +18,9 @@ const NONE: ReadonlyArray<WorkingDiagram> = [];
  * (`lastSent`), or, where they sent none, from the version's; in block order. A source edited and
  * edited back is not among them, nor one as they sent it, and nor is anything the room holds of
  * another version, or of a block that is no Mermaid diagram of this one. The thread is read only
- * when the room holds such a diagram at all.
+ * when the room holds such a diagram at all. Each names the source it was compared with (`from`),
+ * which `read_ask`'s text diffs it from, so this one read of the thread decides both what is told
+ * and what its edits are counted from, even when a reply lands after `read_ask` read the review.
  *
  * None while its room isn't live (`Rooms.live`), read before the review itself, so a read of a
  * thread with no room reads only that, and never makes one. None for any ask but a review, nor once
@@ -72,10 +74,12 @@ export const workingOf = Effect.fn("Space.workingOf")(function* (askId: string, 
 	const sent = lastSent(entries, version);
 
 	return diagrams
-		.flatMap(({ doc, shown }): ReadonlyArray<WorkingDiagram> =>
-			doc.source === (sent.get(doc.block) ?? shown)
+		.flatMap(({ doc, shown }): ReadonlyArray<Working> => {
+			const from = sent.get(doc.block) ?? shown;
+
+			return doc.source === from
 				? []
-				: [{ block: doc.block, rev: doc.rev, source: doc.source }],
-		)
+				: [{ block: doc.block, rev: doc.rev, source: doc.source, from }];
+		})
 		.toSorted((a, b) => a.block - b.block);
 });

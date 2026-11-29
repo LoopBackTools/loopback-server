@@ -37,6 +37,7 @@ import type {
 	UpdateAskInput,
 	UpdateInput,
 	UpdatePrompt,
+	WorkingDiagram,
 } from "@loopbacktools/contract";
 import { Effect, Predicate } from "effect";
 import {
@@ -731,6 +732,17 @@ export const lastSent = (
 				: [],
 		),
 	);
+
+/**
+ * A diagram people are editing now in a review's room (`WorkingDiagram`), as its owner's store
+ * answers it, with the source the store compared it with (`from`): what the person last sent of it
+ * on the version (`lastSent`), else the version's. What `read_ask` tells the agent diffs it from
+ * that source, so the one thread read that kept it also decides what its edits are counted from;
+ * the `working` it carries leaves `from` out (spec 5.7).
+ */
+export interface Working extends WorkingDiagram {
+	readonly from: string;
+}
 
 const invalid = (reason: string) => Effect.fail(new ReplyInvalid({ reason }));
 

@@ -38,10 +38,9 @@ import type {
 	ReviewAsk,
 	TurnAnchor,
 	UpdateAsk,
-	WorkingDiagram,
 } from "@loopbacktools/contract";
-import { AGENT_GONE, diagramsIn, lastSent } from "./domain/ask.ts";
-import type { Hook } from "./domain/ask.ts";
+import { AGENT_GONE, diagramsIn } from "./domain/ask.ts";
+import type { Hook, Working } from "./domain/ask.ts";
 
 /**
  * What agents are told, as docs/agent-tools.md ("What the agent sees") sets it out: one header line
@@ -389,16 +388,15 @@ interface Edited {
 
 /**
  * The diagrams a reply on `version` of a review edited, or that people are editing in its room, in
- * block order, each as it came and against the source it was edited from: that version's, or, for a
- * block `from` holds a source of, that one, as what people are editing is read against what they
- * last sent of it (`lastSent`). None for any ask but a review, and none for a block that isn't a
+ * block order, each as it came and against the source it was edited from: the one it names
+ * (`from`), as what people are editing names the source its store compared it with (`Working`),
+ * and otherwise that version's. None for any ask but a review, and none for a block that isn't a
  * diagram of it.
  */
-const editedIn = <Diagram extends EditedDiagram>(
+const editedIn = <Diagram extends EditedDiagram & { readonly from?: string }>(
 	ask: Ask,
 	version: number | undefined,
 	diagrams: ReadonlyArray<Diagram>,
-	from: ReadonlyMap<number, string> = new Map(),
 ): ReadonlyArray<Diagram & Edited> => {
 	if (ask.kind !== "review" || version === undefined) {
 		return [];
@@ -411,7 +409,7 @@ const editedIn = <Diagram extends EditedDiagram>(
 			const block = blocks[one.block - 1];
 
 			return block?.type === "diagram"
-				? [{ ...one, edits: diagramEdits(from.get(one.block) ?? block.source, one.source) }]
+				? [{ ...one, edits: diagramEdits(one.from ?? block.source, one.source) }]
 				: [];
 		})
 		.toSorted((a, b) => a.block - b.block);
@@ -1595,19 +1593,16 @@ const leftDiagrams = (ask: Ask, edits: EditsOf): Array<Array<string>> => {
 /**
  * What people are editing now in a review's diagrams, in its thread's room, before they reply
  * (`working`, spec 5.7): for each, in block order, its revision and its changes not yet sent
- * (`diagramText`), from what they last sent of it on the version, on a question back (`lastSent`),
- * or else from the version's source, counted as a reply's edits are and the count left out when its
- * boxes only moved, or that it was only laid out; then its whole source as it is now. After the
- * last, once, that their reply carries it. A diagram has one name in all of it, as a reply's has
- * (`namedLone`, as `diagramsText` decides it): "the diagram" for a review's one diagram laid out
- * only, and "diagram N" for any other, decided from its changes, worked out once. Nothing is owed
- * on it, so nothing says to keep its positions.
+ * (`diagramText`), from the source its store compared it with (`from`), what they last sent of it
+ * on the version, on a question back, or else the version's, counted as a reply's edits are and the
+ * count left out when its boxes only moved, or that it was only laid out; then its whole source as
+ * it is now. After the last, once, that their reply carries it. A diagram has one name in all of
+ * it, as a reply's has (`namedLone`, as `diagramsText` decides it): "the diagram" for a review's
+ * one diagram laid out only, and "diagram N" for any other, decided from its changes, worked out
+ * once. Nothing is owed on it, so nothing says to keep its positions.
  */
-const workingText = (
-	review: ReviewAsk,
-	working: ReadonlyArray<WorkingDiagram>,
-): Array<Array<string>> => {
-	const edited = editedIn(review, review.version, working, lastSent(review.thread, review.version));
+const workingText = (review: ReviewAsk, working: ReadonlyArray<Working>): Array<Array<string>> => {
+	const edited = editedIn(review, review.version, working);
 	const only = isOnlyDiagram(review, review.version);
 
 	const told = edited.map((one) => {
@@ -1644,15 +1639,15 @@ const workingText = (
  * to the person (`hook`) that they dismissed, to make the call again for the terminal; the
  * diagrams the person's last reply edited, while the agent owes a move on it or once it approved
  * them (`leftDiagrams`); and, of a review, what people are editing in its room before they reply
- * (`working`, which `readAsk` reads only while it is their move, so the two never show together).
- * Dates are short, and read against `now`. Each reply's diagrams are diffed once for all of it
- * (`editsOnce`).
+ * (`working`, which `readAsk` reads only while it is their move, so the two never show together),
+ * each diffed from the source its store compared it with. Dates are short, and read against `now`.
+ * Each reply's diagrams are diffed once for all of it (`editsOnce`).
  */
 export const renderAsk = (
 	ask: Ask,
 	now: string,
 	hook: Hook | null = null,
-	working: ReadonlyArray<WorkingDiagram> = [],
+	working: ReadonlyArray<Working> = [],
 ): string => {
 	const opened = `Opened ${dayOf(ask.createdAt, now)}`;
 	const edits = editsOnce(ask);

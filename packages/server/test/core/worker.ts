@@ -146,8 +146,10 @@ let workingReads = 0;
  * A person's store, as the core exports it, reading the clock its workspace is held at, and
  * answering no call to close someone's room sockets in a workspace a test refuses them in. Each
  * facet it reaches is noted (`facetsReached`), and each read of what people are editing
- * (`workingAsked`), with each ask such a read decodes (`workingDecoded`). A room's deletion fails where a test has it fail (`failNextRoomCall`), and so
- * does each statement on the rooms' flags while a test has them fail (`failRoomBookkeeping`).
+ * (`workingAsked`), with each ask such a read decodes (`workingDecoded`); the next such read waits,
+ * before it reads anything, while a test holds it (`holdNextWorking`). A room's deletion fails
+ * where a test has it fail (`failNextRoomCall`), and so does each statement on the rooms' flags
+ * while a test has them fail (`failRoomBookkeeping`).
  */
 export class Person extends CorePerson {
 	constructor(ctx: DurableObjectState, env: Env) {
@@ -200,6 +202,14 @@ export class Person extends CorePerson {
 
 		if (method === "workingOf") {
 			workingAsked.push(String(args[0]));
+			const hold = workingHeld;
+			workingHeld = undefined;
+
+			if (hold !== undefined) {
+				hold.reached = true;
+				await until(() => hold.released);
+			}
+
 			workingReads += 1;
 
 			try {
@@ -474,6 +484,26 @@ let dropHeld: OpenHold | undefined;
 export const holdNextRoomDrop = () => {
 	const hold: OpenHold = { reached: false, released: false };
 	dropHeld = hold;
+
+	return {
+		reached: until(() => hold.reached),
+		release: () => {
+			hold.released = true;
+		},
+	};
+};
+
+let workingHeld: OpenHold | undefined;
+
+/**
+ * Holds a person's store's next read of what people are editing in a thread's room (`workingOf`)
+ * before it reads anything, until the test lets go: where read_ask has read the review and waits on
+ * that second read, for a reply to land meanwhile. Answers when the hold is reached, and what lets
+ * it go.
+ */
+export const holdNextWorking = () => {
+	const hold: OpenHold = { reached: false, released: false };
+	workingHeld = hold;
 
 	return {
 		reached: until(() => hold.reached),

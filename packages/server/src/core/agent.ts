@@ -987,14 +987,15 @@ const editable = (ask: Ask): boolean =>
 /**
  * One ask in the caller's space, in full: what it shows, its thread, its notes, whose move, and, for
  * a review on the person's move that shows a diagram (`editable`), what people are editing in its
- * room before they reply (`Space.workingOf`), which an HTTP read carries as `working` too. A read of
- * a permission prompt a hook put to the person, still theirs to decide, waits for their decision, as
- * the hand-off tells the agent to (`handOff`), and takes nothing, so their decision stays for the
- * hook's call made again: given a wait, it waits as long as the wait allows, a reply or a close
- * landing ending it, and then reads the prompt; given none, it starts a task that follows the prompt
- * to their reply, as an opening does, which takes nothing either (`Space.followTask`). Every other
- * read answers at once. Once the person dismissed such a prompt, the read, and the task, tell the
- * agent to make the call again, which Claude Code's own prompt puts to them in the terminal.
+ * room before they reply (`Space.workingOf`), told against the source its store compared each with,
+ * which an HTTP read carries as `working` too, without that source. A read of a permission prompt a
+ * hook put to the person, still theirs to decide, waits for their decision, as the hand-off tells
+ * the agent to (`handOff`), and takes nothing, so their decision stays for the hook's call made
+ * again: given a wait, it waits as long as the wait allows, a reply or a close landing ending it,
+ * and then reads the prompt; given none, it starts a task that follows the prompt to their reply,
+ * as an opening does, which takes nothing either (`Space.followTask`). Every other read answers at
+ * once. Once the person dismissed such a prompt, the read, and the task, tell the agent to make the
+ * call again, which Claude Code's own prompt puts to them in the terminal.
  */
 export const readAsk = Effect.fn("Agent.readAsk")(
 	function* (caller: Caller, input: { readonly askId: string }, wait?: Wait) {
@@ -1046,8 +1047,9 @@ export const readAsk = Effect.fn("Agent.readAsk")(
 		}
 
 		const ask = awaited ? yield* space.get(input.askId) : found;
-		const working = editable(ask) ? yield* space.workingOf(ask.id, ask.version) : [];
-		const message = renderAsk(ask, yield* today, hook, working);
+		const editing = editable(ask) ? yield* space.workingOf(ask.id, ask.version) : [];
+		const message = renderAsk(ask, yield* today, hook, editing);
+		const working = editing.map(({ block, rev, source }) => ({ block, rev, source }));
 
 		const read: AskRead =
 			working.length === 0
