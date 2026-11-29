@@ -73,14 +73,14 @@ export const holdLeavingRooms = (space: string): (() => void) => {
 };
 
 /** A call on a room here that a test can have fail, or the deletion of a room by its store. */
-type RoomCall = "drop" | "dropAllBut" | "finish" | "remove" | "reset";
+type RoomCall = "documents" | "drop" | "dropAllBut" | "finish" | "remove" | "reset";
 
 /** The room calls that fail the next time they are made, once each. */
 const roomCallsFailing = new Set<RoomCall>();
 
 /**
- * Has the next of each call named fail once: a room's `drop`, `dropAllBut`, `finish` or `reset`, or
- * a store's deletion of a room (`remove`), as a call to a room can.
+ * Has the next of each call named fail once: a room's `documents`, `drop`, `dropAllBut`, `finish` or
+ * `reset`, or a store's deletion of a room (`remove`), as a call to a room can.
  */
 export const failNextRoomCall = (...calls: ReadonlyArray<RoomCall>): void => {
 	for (const call of calls) {
@@ -119,16 +119,33 @@ export const failRoomBookkeeping = (): (() => void) => {
 };
 
 /**
+ * The name of each facet a person's store here reached, in order, each as it was reached: a room is
+ * made as it is first reached, so a test that finds a thread's room's name missing knows no call
+ * made it.
+ */
+export const facetsReached: Array<string> = [];
+
+/** The thread of each read a person's store here was asked for what people are editing in its room. */
+export const workingAsked: Array<string> = [];
+
+/**
  * A person's store, as the core exports it, reading the clock its workspace is held at, and
- * answering no call to close someone's room sockets in a workspace a test refuses them in. A room's
- * deletion fails where a test has it fail (`failNextRoomCall`), and so does each statement on the
- * rooms' flags while a test has them fail (`failRoomBookkeeping`).
+ * answering no call to close someone's room sockets in a workspace a test refuses them in. Each
+ * facet it reaches is noted (`facetsReached`), and each read of what people are editing
+ * (`workingAsked`). A room's deletion fails where a test has it fail (`failNextRoomCall`), and so
+ * does each statement on the rooms' flags while a test has them fail (`failRoomBookkeeping`).
  */
 export class Person extends CorePerson {
 	constructor(ctx: DurableObjectState, env: Env) {
 		const facets = ctx.facets;
+		const reach = facets.get.bind(facets);
 		const remove = facets.delete.bind(facets);
 		Object.assign(facets, {
+			get: (name: string, options: Parameters<DurableObjectFacets["get"]>[1]) => {
+				facetsReached.push(name);
+
+				return reach(name, options);
+			},
 			delete: (name: string) => {
 				failingRoomCall("remove");
 				remove(name);
@@ -161,6 +178,10 @@ export class Person extends CorePerson {
 		envelope: CallEnvelope,
 	): Promise<ExitJson> {
 		const space = envelope.store?.space ?? "";
+
+		if (method === "workingOf") {
+			workingAsked.push(String(args[0]));
+		}
 
 		if (method === "leaveRooms") {
 			await until(() => !leavingHeld.has(space));
@@ -510,6 +531,12 @@ export class Room extends CoreRoom {
 		failingRoomCall("finish");
 
 		return super.finish();
+	}
+
+	override documents(): ReturnType<CoreRoom["documents"]> {
+		failingRoomCall("documents");
+
+		return super.documents();
 	}
 
 	/**

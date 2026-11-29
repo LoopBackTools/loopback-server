@@ -26,6 +26,7 @@ import type {
 	UploadReceipt,
 	Role,
 	Whoami,
+	WorkingDiagram,
 } from "@loopbacktools/contract";
 import { SafeMessage } from "./log/safe.ts";
 
@@ -500,9 +501,18 @@ export interface Found {
 	readonly message: string;
 }
 
-/** One ask an agent read in full, and the whole of it in words; or none its space holds. */
+/**
+ * One ask an agent read in full, and the whole of it in words, with, for a review on the person's
+ * move, the diagrams people are editing now in its room before a reply carries them (`working`,
+ * left out when none is); or none its space holds.
+ */
 export type AskRead =
-	| { readonly outcome: "read"; readonly ask: Ask; readonly message: string }
+	| {
+			readonly outcome: "read";
+			readonly ask: Ask;
+			readonly working?: ReadonlyArray<WorkingDiagram>;
+			readonly message: string;
+	  }
 	/**
 	 * No wait was given, on a permission prompt a hook put to the person, still theirs to decide: the
 	 * agent follows it to their reply as a task, which takes nothing (`readAsk`).

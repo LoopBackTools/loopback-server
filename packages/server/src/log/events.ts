@@ -85,7 +85,8 @@ export const EVENTS = {
 	roomAdmitUnreadable: "core.room_admit_unreadable",
 	/**
 	 * A store couldn't move a thread's room on as the thread moved, or close someone's sockets in it as
-	 * their access changed: the change to the thread stands, and the room is behind it. A warning.
+	 * their access changed: the change to the thread stands, and the room is behind it. Or it couldn't
+	 * read what people are editing in it for an agent's read, which answers without it. A warning.
 	 */
 	roomUnmoved: "core.room_unmoved",
 	/**

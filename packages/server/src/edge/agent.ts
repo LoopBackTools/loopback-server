@@ -564,7 +564,8 @@ export const AGENT_OPERATIONS = {
 		}),
 	// A read of a permission prompt a hook put to the person waits for their decision, as the
 	// hand-off tells the agent to; every other read answers at once. A client with Tasks follows the
-	// wait as a task instead (`mcp/tasks.ts`).
+	// wait as a task instead (`mcp/tasks.ts`). Over HTTP the body carries what people are editing in
+	// a review's room beside the words, when they are (`working`); over MCP the words say it alone.
 	read_ask: (agent, input) =>
 		attempt(agent, async (core) => {
 			const read = await core.readAsk(agent.caller, input, agent.wait);
@@ -581,13 +582,14 @@ export const AGENT_OPERATIONS = {
 				return refusal(agent, read.status, read);
 			}
 
-			return agent.surface === "mcp"
-				? ({ status: 200, contentType: "text/plain", body: read.message } as const)
-				: ({
-						status: 200,
-						contentType: "application/json",
-						body: { ask: read.ask, message: read.message },
-					} as const);
+			if (agent.surface === "mcp") {
+				return { status: 200, contentType: "text/plain", body: read.message } as const;
+			}
+
+			const { ask, working, message } = read;
+			const body = working === undefined ? { ask, message } : { ask, working, message };
+
+			return { status: 200, contentType: "application/json", body } as const;
 		}),
 	// The address alone, as one line, on MCP; `InboxLink` over HTTP. An agent's asks are its
 	// person's, so a link to one names them as its owner. The plugin's mod calls it to learn whether

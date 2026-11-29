@@ -38,6 +38,7 @@ import type {
 	ReviewAsk,
 	TurnAnchor,
 	UpdateAsk,
+	WorkingDiagram,
 } from "@loopbacktools/contract";
 import { AGENT_GONE } from "./domain/ask.ts";
 import type { Hook } from "./domain/ask.ts";
@@ -392,14 +393,15 @@ interface Edited {
 }
 
 /**
- * The diagrams a reply on `version` of a review edited, in block order, each against that version's
- * source. None for any ask but a review, and none for a block that isn't a diagram of it.
+ * The diagrams a reply on `version` of a review edited, or that people are editing in its room, in
+ * block order, each as it came and against that version's source. None for any ask but a review,
+ * and none for a block that isn't a diagram of it.
  */
-const editedIn = (
+const editedIn = <Diagram extends EditedDiagram>(
 	ask: Ask,
 	version: number | undefined,
-	diagrams: ReadonlyArray<EditedDiagram>,
-): ReadonlyArray<Edited> => {
+	diagrams: ReadonlyArray<Diagram>,
+): ReadonlyArray<Diagram & Edited> => {
 	if (ask.kind !== "review" || version === undefined) {
 		return [];
 	}
@@ -411,13 +413,7 @@ const editedIn = (
 			const block = blocks[one.block - 1];
 
 			return block?.type === "diagram"
-				? [
-						{
-							block: one.block,
-							source: one.source,
-							edits: diagramEdits(block.source, one.source),
-						},
-					]
+				? [{ ...one, edits: diagramEdits(block.source, one.source) }]
 				: [];
 		})
 		.toSorted((a, b) => a.block - b.block);
@@ -1599,17 +1595,63 @@ const leftDiagrams = (ask: Ask, edits: EditsOf): Array<Array<string>> => {
 };
 
 /**
+ * What people are editing now in a review's diagrams, in its thread's room, before they reply
+ * (`working`, spec 5.7): for each, in block order, its revision and its changes from the version's
+ * source (`diagramText`), counted as a reply's edits are and the count left out when its boxes only
+ * moved, or that it was only laid out; then its whole source as it is now. After the last, once,
+ * that their reply carries it. A diagram has one name in all of it, as a reply's has (`namedLone`):
+ * "the diagram" for a review's one diagram laid out only, and "diagram N" for any other. Nothing is
+ * owed on it, so nothing says to keep its positions.
+ */
+const workingText = (
+	review: ReviewAsk,
+	working: ReadonlyArray<WorkingDiagram>,
+): Array<Array<string>> => {
+	const edited = editedIn(review, review.version, working);
+	const lone = namedLone(review, review.version, edited);
+
+	const told = edited.map((one) => {
+		const [name, Name] = lone
+			? ["the diagram", "The diagram"]
+			: [`diagram ${one.block}`, `Diagram ${one.block}`];
+
+		const at = `Being edited now, not sent yet: ${name} at rev ${one.rev}`;
+		const changes = diagramText(one.edits);
+		const count = one.edits.count === 0 ? "" : `, ${counted(one.edits.count, "edit", "edits")}`;
+
+		return [
+			...(changes === ""
+				? [`${at}, laid out only. Nothing it says changed.`]
+				: [`${at}${count}:`, changes]),
+			`${Name} as it is now, with where each box is under positions:`,
+			fenced(one.source, "mermaid"),
+		];
+	});
+
+	const carries = `Their reply carries the ${told.length > 1 ? "diagrams" : "diagram"} as they send it.`;
+
+	return told.map((lines, index) => (index === told.length - 1 ? [...lines, carries] : lines));
+};
+
+/**
  * What `read_ask` answers (docs/agent-tools.md, "Recall"): the ask in full, in plain text. A header
  * with its kind, title, id, project and version, when it opened, and when it closed and what it came
  * to or whose move it is, and what blocks the agent; what it shows now, block by block; its thread,
  * one line per turn; its open notes in full, and the ids of those settled, or once it is closed
  * every note in full; the move owed, when it is the agent's, or on a permission prompt a hook put
- * to the person (`hook`) that they dismissed, to make the call again for the terminal; and the
+ * to the person (`hook`) that they dismissed, to make the call again for the terminal; the
  * diagrams the person's last reply edited, while the agent owes a move on it or once it approved
- * them (`leftDiagrams`). Dates are short, and read against `now`. Each reply's diagrams are diffed
- * once for all of it (`editsOnce`).
+ * them (`leftDiagrams`); and, of a review, what people are editing in its room before they reply
+ * (`working`, which `readAsk` reads only while it is their move, so the two never show together).
+ * Dates are short, and read against `now`. Each reply's diagrams are diffed once for all of it
+ * (`editsOnce`).
  */
-export const renderAsk = (ask: Ask, now: string, hook: Hook | null = null): string => {
+export const renderAsk = (
+	ask: Ask,
+	now: string,
+	hook: Hook | null = null,
+	working: ReadonlyArray<WorkingDiagram> = [],
+): string => {
 	const opened = `Opened ${dayOf(ask.createdAt, now)}`;
 	const edits = editsOnce(ask);
 
@@ -1636,6 +1678,7 @@ export const renderAsk = (ask: Ask, now: string, hook: Hook | null = null): stri
 		...notesText(ask, edits),
 		...nextFor(ask, edits),
 		...leftDiagrams(ask, edits),
+		...(ask.kind === "review" ? workingText(ask, working) : []),
 		...(hook === "permission" && dismissed(ask) ? [[`They dismissed it ${IN_THE_TERMINAL}`]] : []),
 	]
 		.map((lines) => lines.join("\n"))

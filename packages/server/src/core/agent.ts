@@ -975,7 +975,19 @@ export const searchAsks = Effect.fn("Agent.searchAsks")(
 const WATCHING: Telling = { reply: () => "", none: () => "" };
 
 /**
- * One ask in the caller's space, in full: what it shows, its thread, its notes, whose move. A read of
+ * Whether people may be editing an ask's diagrams in its thread's room before they reply: a review
+ * that shows a diagram, while it is the person's move. On the agent's move, what they sent is in
+ * the reply.
+ */
+const editable = (ask: Ask): boolean =>
+	ask.kind === "review" &&
+	ask.status === "awaiting_human" &&
+	ask.prompt.content.some((block) => block.type === "diagram");
+
+/**
+ * One ask in the caller's space, in full: what it shows, its thread, its notes, whose move, and, for
+ * a review on the person's move that shows a diagram (`editable`), what people are editing in its
+ * room before they reply (`Space.workingOf`), which an HTTP read carries as `working` too. A read of
  * a permission prompt a hook put to the person, still theirs to decide, waits for their decision, as
  * the hand-off tells the agent to (`handOff`), and takes nothing, so their decision stays for the
  * hook's call made again: given a wait, it waits as long as the wait allows, a reply or a close
@@ -1034,7 +1046,13 @@ export const readAsk = Effect.fn("Agent.readAsk")(
 		}
 
 		const ask = awaited ? yield* space.get(input.askId) : found;
-		const read: AskRead = { outcome: "read", ask, message: renderAsk(ask, yield* today, hook) };
+		const working = editable(ask) ? yield* space.workingOf(ask.id) : [];
+		const message = renderAsk(ask, yield* today, hook, working);
+
+		const read: AskRead =
+			working.length === 0
+				? { outcome: "read", ask, message }
+				: { outcome: "read", ask, working, message };
 
 		return read;
 	},

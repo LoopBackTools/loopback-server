@@ -1727,3 +1727,127 @@ describe("a person's edited diagrams, as the agent reads them", () => {
 		).not.toContain("with 2 edits");
 	});
 });
+
+/** Board 1 on the person's move, as people edit it in its room before they reply. */
+const editing = (more: ReadonlyArray<Block> = [], source = `${BOARD}\n`): ReviewAsk => ({
+	...board([], source, more),
+	status: "awaiting_human",
+});
+
+/** How read_ask shows a diagram block of the version: its source as the agent sent it. */
+const shown = (block: number, source: string) =>
+	`diagram ${block} (mermaid):\n\`\`\`mermaid\n${source.trimEnd()}\n\`\`\``;
+
+describe("what people are editing in a review's diagrams, as read_ask tells the agent", () => {
+	const HEADER =
+		'review "Webhook retries: proposed architecture" (k3v9q2xa) · loopback · version 1\nOpened 18 Nov; open, their move.';
+
+	const SECOND = "flowchart TD\n  a\n";
+
+	it("tells board 1 with its two edits at rev 4, as spec 5.7 gives it", () => {
+		expect(renderAsk(editing(), AT, null, [{ block: 1, rev: 4, source: EDITED }])).toBe(
+			[
+				HEADER,
+				shown(1, BOARD),
+				[
+					"Being edited now, not sent yet: diagram 1 at rev 4, 2 edits:",
+					DIFF_FENCE,
+					"Diagram 1 as it is now, with where each box is under positions:",
+					SOURCE_FENCE,
+					"Their reply carries the diagram as they send it.",
+				].join("\n"),
+			].join("\n\n"),
+		);
+	});
+
+	it("names the review's one diagram, laid out only, the diagram in every line, and owes nothing", () => {
+		const laidOut = placed("[250, 170]");
+
+		expect(renderAsk(editing(), AT, null, [{ block: 1, rev: 2, source: laidOut }])).toBe(
+			[
+				HEADER,
+				shown(1, BOARD),
+				[
+					"Being edited now, not sent yet: the diagram at rev 2, laid out only. Nothing it says changed.",
+					"The diagram as it is now, with where each box is under positions:",
+					`\`\`\`mermaid\n${laidOut.trimEnd()}\n\`\`\``,
+					"Their reply carries the diagram as they send it.",
+				].join("\n"),
+			].join("\n\n"),
+		);
+	});
+
+	it("names a diagram laid out only by its number beside a second diagram", () => {
+		const laidOut = placed("[250, 170]");
+		const ask = editing([{ type: "diagram", syntax: "mermaid", source: SECOND }]);
+
+		expect(renderAsk(ask, AT, null, [{ block: 1, rev: 2, source: laidOut }])).toBe(
+			[
+				HEADER,
+				shown(1, BOARD),
+				shown(2, SECOND),
+				[
+					"Being edited now, not sent yet: diagram 1 at rev 2, laid out only. Nothing it says changed.",
+					"Diagram 1 as it is now, with where each box is under positions:",
+					`\`\`\`mermaid\n${laidOut.trimEnd()}\n\`\`\``,
+					"Their reply carries the diagram as they send it.",
+				].join("\n"),
+			].join("\n\n"),
+		);
+	});
+
+	it("leaves the count out of a diagram whose boxes only moved, as a reply's header does", () => {
+		const moved = placed("[250, 200]");
+		const ask = editing([], placed("[250, 170]"));
+
+		expect(renderAsk(ask, AT, null, [{ block: 1, rev: 3, source: moved }])).toBe(
+			[
+				HEADER,
+				shown(1, placed("[250, 170]")),
+				[
+					"Being edited now, not sent yet: diagram 1 at rev 3:",
+					"Moved: webhooks.",
+					"Diagram 1 as it is now, with where each box is under positions:",
+					`\`\`\`mermaid\n${moved.trimEnd()}\n\`\`\``,
+					"Their reply carries the diagram as they send it.",
+				].join("\n"),
+			].join("\n\n"),
+		);
+	});
+
+	it("tells each of two edited diagrams in block order, and what their reply carries once, after the last", () => {
+		const ask = editing([{ type: "diagram", syntax: "mermaid", source: SECOND }]);
+		const arrow = "flowchart TD\n  a --> b\n";
+
+		const told = renderAsk(ask, AT, null, [
+			{ block: 1, rev: 4, source: EDITED },
+			{ block: 2, rev: 1, source: arrow },
+		]);
+
+		expect(told).toBe(
+			[
+				HEADER,
+				shown(1, BOARD),
+				shown(2, SECOND),
+				[
+					"Being edited now, not sent yet: diagram 1 at rev 4, 2 edits:",
+					DIFF_FENCE,
+					"Diagram 1 as it is now, with where each box is under positions:",
+					SOURCE_FENCE,
+				].join("\n"),
+				[
+					"Being edited now, not sent yet: diagram 2 at rev 1, 1 edit:",
+					"```diff\n@@ line 2 @@\n-  a\n+  a --> b\n```",
+					"Diagram 2 as it is now, with where each box is under positions:",
+					`\`\`\`mermaid\n${arrow.trimEnd()}\n\`\`\``,
+					"Their reply carries the diagrams as they send it.",
+				].join("\n"),
+			].join("\n\n"),
+		);
+	});
+
+	it("says nothing of what people are editing when nothing is", () => {
+		expect(renderAsk(editing(), AT, null, [])).toBe([HEADER, shown(1, BOARD)].join("\n\n"));
+		expect(renderAsk(editing(), AT)).toBe([HEADER, shown(1, BOARD)].join("\n\n"));
+	});
+});

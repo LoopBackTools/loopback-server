@@ -56,6 +56,7 @@ import {
 	takeReply,
 } from "./operations.ts";
 import { leaveRooms } from "./rooms.ts";
+import { workingOf } from "./working.ts";
 
 /**
  * What a store serves over RPC, by name. A person's store holds the asks their agents raise; the
@@ -126,6 +127,8 @@ export const personOperations = {
 	permission: ownerOnly(unpaused(permission)),
 	decision: ownerOnly(unpaused(decision)),
 	hookOf: ownerOnly(hookOf),
+	// What people are editing in a review's room, read for its agent's read_ask.
+	workingOf: ownerOnly(workingOf),
 	pausedOn,
 	pausedNow: ownerOnly(pausedNow),
 	setPause: ownerOnly(setPause),
