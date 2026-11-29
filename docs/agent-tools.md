@@ -235,6 +235,11 @@ at most 256 KiB.
 folder your repository is checked out in (the main checkout's, from a worktree)." The full rule is said
 once, in the server's instructions.
 
+**A message the person should pass on** goes in a `>` quote, which the inbox gives a Copy button, in
+each markdown field the person reads as the agent's words: a question's `context`, an action's `steps`,
+an update's `body`, and `update_ask`'s `message`, `context` and `body`. The server's instructions say
+so, once, since it spans four tools. A quote in a review's or a plan's document stays words.
+
 ### `ask_question`
 
 ```
@@ -275,8 +280,7 @@ project
 
 ```
 title       string 1..200: what to do, as an instruction ("Add STRIPE_KEY to the Loopback vault")
-steps?      markdown: how. A message they should pass on goes in a `>` quote, which the inbox gives
-            a Copy button.
+steps?      markdown: how
 blocking?   string ≤200
 project
 ```
@@ -1232,6 +1236,9 @@ tools:
 - what Loopback is;
 - that replies arrive when the person gives them, as background tasks where the client runs them;
 - that every move after their reply is `update_ask`;
+- that a message to pass on goes in a `>` quote, which the inbox gives a Copy button, wherever the
+  person reads the agent's words: a question's context, an action's steps, an update's body and an
+  `update_ask` message;
 - the full rule for `project`.
 
 When to use each tool lives in that tool's description, once.

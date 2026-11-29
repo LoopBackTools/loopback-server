@@ -272,7 +272,7 @@ model ActionInput {
 	/** What to do, as an instruction, such as "Add STRIPE_KEY to the Loopback vault". */
 	@minLength(1) @maxLength(200) title: string;
 
-	/** How, as markdown. Put a message they should pass on in a `>` quote: the inbox gives it a Copy button. */
+	/** How, as markdown. */
 	steps?: string;
 
 	/** What you can't carry on with until they answer, if anything is. */

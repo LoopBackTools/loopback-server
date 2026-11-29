@@ -308,7 +308,7 @@
 						"description": "What to do, as an instruction, such as \"Add STRIPE_KEY to the Loopback vault\"."
 					},
 					"steps": {
-						"description": "How, as markdown. Put a message they should pass on in a `>` quote: the inbox gives it a Copy button.",
+						"description": "How, as markdown.",
 						"type": "string"
 					},
 					"blocking": {
