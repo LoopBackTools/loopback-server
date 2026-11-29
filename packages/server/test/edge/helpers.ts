@@ -1,5 +1,6 @@
-import { REVISION_HEADER } from "@loopbacktools/contract";
+import { EVENTS_PROTOCOL, REVISION_HEADER, TICKET_PROTOCOL_PREFIX } from "@loopbacktools/contract";
 import type { Ask, Reply } from "@loopbacktools/contract";
+import type { ServerFrame } from "@loopbacktools/contract/room";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
@@ -533,6 +534,89 @@ export const socketsThrough = (edge?: Edge) =>
 			this.dispatchEvent(new CloseEvent("close", { code }));
 		}
 	};
+
+/**
+ * The owner's inbox in the room of their thread `askId`, through the test Worker's edge, as the
+ * inbox joins one: a pass from `POST /asks/{id}/room`, offered on the event socket, and admitted.
+ * `edit` replaces the whole working source of a diagram of `version`, `from`, with `to`, as an edit
+ * at the room's revision `rev`, and waits for the room to order it at `rev + 1`.
+ */
+export const roomOf = async (askId: string) => {
+	const issued = await api(`/asks/${askId}/room?owner=owner`, {
+		method: "POST",
+		token: TOKENS.owner.inbox,
+	});
+
+	expect(issued.status).toBe(201);
+	const pass: { readonly ticket: string } = await issued.json();
+
+	const upgraded = await fetchEdge(`${BASE}/events`, {
+		headers: {
+			Upgrade: "websocket",
+			"Sec-WebSocket-Protocol": `${EVENTS_PROTOCOL}, ${TICKET_PROTOCOL_PREFIX}${pass.ticket}`,
+		},
+	});
+
+	const { webSocket: socket } = upgraded;
+
+	if (socket === null) {
+		throw new Error(`Not upgraded: ${upgraded.status}`);
+	}
+
+	const frames: Array<ServerFrame> = [];
+	const waiting = new Set<() => void>();
+
+	socket.addEventListener("message", (event) => {
+		// SAFETY: a room sends the frames the contract declares, each as JSON.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a test reads what the room under test wrote
+		frames.push(JSON.parse(String(event.data)) as ServerFrame);
+
+		for (const wake of waiting) {
+			wake();
+		}
+	});
+	socket.accept();
+
+	/** The first frame the room sent that matches, once it has sent one. */
+	const heard = (matches: (frame: ServerFrame) => boolean) =>
+		new Promise<ServerFrame>((resolve) => {
+			const check = () => {
+				const found = frames.find(matches);
+
+				if (found !== undefined) {
+					waiting.delete(check);
+					resolve(found);
+				}
+			};
+
+			waiting.add(check);
+			check();
+		});
+
+	await heard((frame) => frame.t === "admitted");
+
+	const edit = async (block: number, rev: number, from: string, to: string, version = 1) => {
+		socket.send(
+			JSON.stringify({
+				v: 1,
+				t: "edit",
+				at: { version, block, rev },
+				changes: [{ from: 0, to: from.length, insert: to }],
+				says: "an edit",
+			}),
+		);
+
+		await heard(
+			(frame) =>
+				frame.t === "edited" &&
+				frame.at.version === version &&
+				frame.at.block === block &&
+				frame.at.rev === rev + 1,
+		);
+	};
+
+	return { edit, close: () => socket.close() };
+};
 
 /** A stand-in for the platform's `WebSocket`: a class whose sockets have some of a WebSocket's members. */
 export type SocketClass = new (url: string, protocols: Array<string>) => Partial<WebSocket>;

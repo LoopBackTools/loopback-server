@@ -26,6 +26,7 @@ import { TASK_POLICY, taskStoreFor } from "../../src/edge/mcp/tasks.ts";
 import { CORE_BEHIND } from "../../src/edge/revision.ts";
 import { TEST_BUDGETS } from "./deployment.ts";
 import {
+	api,
 	BASE,
 	breaking,
 	callTool,
@@ -40,6 +41,7 @@ import {
 	refusedIn,
 	reply,
 	ownerRef,
+	roomOf,
 	textOf,
 	TOKENS,
 } from "./helpers.ts";
@@ -105,6 +107,127 @@ const region = (index: number) => ({
 	width: 1,
 	height: 1,
 });
+
+/** Board 1's title, and what its agent says of it, as spec 5.3 sends it. */
+const BOARD_TITLE = "Webhook retries: proposed architecture";
+
+const BOARD_SUMMARY =
+	"Failed webhooks go to a queue and retry with backoff; after six attempts they're kept in R2. Move, rename or add boxes and I'll read the diagram back with your reply.";
+
+/** Board 1's source, as the agent sends it (spec 5.3). */
+const BOARD = `${[
+	"flowchart LR",
+	'  stripe["Stripe<br>Outside"]',
+	'  webhooks["webhooks<br>Worker"]',
+	'  ledger[("LEDGER<br>D1 database")]',
+	'  retries["RETRIES<br>Queue · 2s → 64s"]',
+	'  retrier["retrier<br>Worker"]',
+	'  dead_letters["DEAD_LETTERS<br>R2 bucket"]',
+	"  stripe -->|POST| webhooks",
+	"  webhooks -->|apply| ledger",
+	"  webhooks -->|on failure| retries",
+	"  retries --> retrier",
+	"  retrier -.->|retry apply| ledger",
+	"  retrier -->|after 6 attempts| dead_letters",
+].join("\n")}\n`;
+
+/** Where each of board 1's boxes is, as a person lays it out, in a front matter of `positions`. */
+const laidOut = (...more: ReadonlyArray<string>) =>
+	[
+		"---",
+		"positions:",
+		"  stripe: [0, 170]",
+		"  webhooks: [250, 170]",
+		"  ledger: [500, 0]",
+		"  retries: [500, 170]",
+		"  retrier: [750, 170]",
+		"  dead_letters: [750, 350]",
+		...more,
+		"---",
+		"",
+	].join("\n");
+
+/** Board 1 with the box a person adds. */
+const WITH_BOX = BOARD.replace(
+	'R2 bucket"]\n',
+	'R2 bucket"]\n  alert_on_call["Alert on-call<br>Slack #billing-ops"]\n',
+);
+
+/** Board 1 as people edit it in its room, an edit at a time: laid out, a box, an arrow, its place. */
+const STEPS = [
+	`${laidOut()}${BOARD}`,
+	`${laidOut()}${WITH_BOX}`,
+	`${laidOut()}${WITH_BOX}  dead_letters --> alert_on_call\n`,
+	`${laidOut("  alert_on_call: [500, 350]")}${WITH_BOX}  dead_letters --> alert_on_call\n`,
+] as const;
+
+/** Board 1 as the person left it: the 692-byte source of spec 5.4's golden. */
+const EDITED = STEPS[3];
+
+/** Spec 5.4's golden, byte for byte: what the agent is told of board 1's two edits sent back. */
+const changesRequestedOnBoard = (askId: string) =>
+	[
+		`Changes requested: review "Webhook retries: proposed architecture" (${askId}), round 1. 2 edits:`,
+		"Diagram 1:",
+		"```diff",
+		"@@ line 18 @@",
+		'+  alert_on_call["Alert on-call<br>Slack #billing-ops"]',
+		"@@ line 25 @@",
+		"+  dead_letters --> alert_on_call",
+		"```",
+		"Diagram 1 as they left it, with where they put each box under positions:",
+		"```mermaid",
+		"---",
+		"positions:",
+		"  stripe: [0, 170]",
+		"  webhooks: [250, 170]",
+		"  ledger: [500, 0]",
+		"  retries: [500, 170]",
+		"  retrier: [750, 170]",
+		"  dead_letters: [750, 350]",
+		"  alert_on_call: [500, 350]",
+		"---",
+		"flowchart LR",
+		'  stripe["Stripe<br>Outside"]',
+		'  webhooks["webhooks<br>Worker"]',
+		'  ledger[("LEDGER<br>D1 database")]',
+		'  retries["RETRIES<br>Queue · 2s → 64s"]',
+		'  retrier["retrier<br>Worker"]',
+		'  dead_letters["DEAD_LETTERS<br>R2 bucket"]',
+		'  alert_on_call["Alert on-call<br>Slack #billing-ops"]',
+		"  stripe -->|POST| webhooks",
+		"  webhooks -->|apply| ledger",
+		"  webhooks -->|on failure| retries",
+		"  retries --> retrier",
+		"  retrier -.->|retry apply| ledger",
+		"  retrier -->|after 6 attempts| dead_letters",
+		"  dead_letters --> alert_on_call",
+		"```",
+		`Next: update_ask (askId "${askId}") with the next round: diagram 1 as they left it, with your changes, its positions kept.`,
+	].join("\n");
+
+/** Spec 5.7's golden, byte for byte: what read_ask says of board 1's two edits, made and not sent. */
+const BOARD_BEING_EDITED = [
+	"Being edited now, not sent yet: diagram 1 at rev 4, 2 edits:",
+	"```diff",
+	"@@ line 18 @@",
+	'+  alert_on_call["Alert on-call<br>Slack #billing-ops"]',
+	"@@ line 25 @@",
+	"+  dead_letters --> alert_on_call",
+	"```",
+	"Diagram 1 as it is now, with where each box is under positions:",
+	`\`\`\`mermaid\n${EDITED}\`\`\``,
+	"Their reply carries the diagram as they send it.",
+].join("\n");
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** A day as read_ask's header names one in the year it is read: "18 Nov", in UTC. */
+const dayOf = (at: string) => {
+	const day = new Date(at);
+
+	return `${day.getUTCDate()} ${MONTHS[day.getUTCMonth()] ?? ""}`;
+};
 
 describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mode) => {
 	const connectHere = (options: Parameters<typeof connect>[0] = {}) =>
@@ -292,6 +415,76 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 
 		await reply(ask.id, { outcome: "approved", version: 1 });
 		expect(toldIn(await pending)).toBe(`Approved: review "${title}" (${ask.id}), round 1.`);
+		await client.close();
+	});
+
+	it("tells the agent board 1's two edits as spec 5.7 gives them while people make them, and as spec 5.4 gives them once a request for changes carries them", async () => {
+		const client = await connectHere();
+		expect(new TextEncoder().encode(EDITED).byteLength).toBe(692);
+
+		// The other era's board 1 may be open still: this era's is the one opened after these.
+		const before = new Set(
+			ok(await core().Snapshots_read(OWNER, {})).body.open.map((open) => open.id),
+		);
+
+		const review = client.callTool({
+			name: "request_review",
+			arguments: {
+				title: BOARD_TITLE,
+				summary: BOARD_SUMMARY,
+				content: [{ type: "diagram", syntax: "mermaid", source: BOARD }],
+				project: "billing-api",
+			},
+		});
+
+		const ask = await opened(
+			(open) => open.kind === "review" && open.prompt.title === BOARD_TITLE && !before.has(open.id),
+		);
+
+		if (ask.kind !== "review") {
+			throw new Error(ask.kind);
+		}
+
+		expect(ask.prompt.content).toEqual([{ type: "diagram", syntax: "mermaid", source: BOARD }]);
+
+		// People edit it in its room, an edit at a time, to rev 4.
+		const room = await roomOf(ask.id);
+		await room.edit(1, 0, BOARD, STEPS[0]);
+		await room.edit(1, 1, STEPS[0], STEPS[1]);
+		await room.edit(1, 2, STEPS[1], STEPS[2]);
+		await room.edit(1, 3, STEPS[2], STEPS[3]);
+
+		const read = await client.callTool({ name: "read_ask", arguments: { askId: ask.id } });
+		expect(read.isError).toBeFalsy();
+
+		expect(toldIn(read)).toBe(
+			[
+				[
+					`review "${BOARD_TITLE}" (${ask.id}) · billing-api · version 1`,
+					`Opened ${dayOf(ask.createdAt)}; open, their move.`,
+				].join("\n"),
+				`Summary:\n${BOARD_SUMMARY}`,
+				`diagram 1 (mermaid):\n\`\`\`mermaid\n${BOARD}\`\`\``,
+				BOARD_BEING_EDITED,
+			].join("\n\n"),
+		);
+
+		const overHttp = await api(`/agent/asks/${ask.id}`);
+		expect(overHttp.status).toBe(200);
+		const body: { ask: unknown; working?: unknown; message: string } = await overHttp.json();
+		expect(Object.keys(body)).toEqual(["ask", "working", "message"]);
+		expect(body.working).toEqual([{ block: 1, rev: 4, source: EDITED }]);
+		expect(body.message).toBe(textOf(read));
+
+		const replied = await reply(ask.id, {
+			outcome: "changes_requested",
+			version: 1,
+			diagrams: [{ block: 1, source: EDITED }],
+		});
+
+		expect(replied.status).toBe(200);
+		expect(toldIn(await review)).toBe(changesRequestedOnBoard(ask.id));
+		room.close();
 		await client.close();
 	});
 

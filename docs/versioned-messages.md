@@ -113,6 +113,24 @@ logic changes as well as shapes. A tab only has to read the messages.
   `test/edge/live-edge.test.ts` holds every REST answer through the edge to the schemas of the edge
   deployments run, pinned from its packed tarballs (`pnpm pin:edge`, `test/edges/live.ts`). Repin it
   as that edge moves.
+- **A key only a request can make ships in the release that declares it,** so long as only a request
+  the live edge's sealed input refuses as an unknown key (400) can make it, and the core never sets
+  it itself: no answer through that edge can hold one. A reply's `diagrams`, a review's diagrams as
+  the person edited them, is such a key. `test/edge/live-edge.test.ts` holds the pinned edge to
+  refusing it on an approval, a request for changes and a question back while taking the same reply
+  without it, and holds the core's answers, through every reply that edge passes, to holding none.
+- **`diagrams` is rolled back by rolling forward.** Once an edge that takes it has passed one, an
+  edge rolled back past it, while the cores keep serving the key, answers 500 to every read of that
+  workspace holding such a thread, as its sealed contract refuses the key. So a release with
+  `diagrams` is never rolled back by its edge alone: the fix goes out as a new release. A core
+  rolled back past it drops the key as it decodes the stored reply (rule 5), and a newer tab's reply
+  carrying it is refused by an older edge with 400, its edits left in the thread's room.
+- **read_ask's `working` ships in the release that declares it too.** An older edge builds read_ask's
+  HTTP body by name, `{ ask, message }` (read in the live edge's `src/edge/agent.ts` at
+  0.8.0-dev.0.r4.gb975a74, lines 584 to 590), so it drops `working`, and an MCP client is answered
+  the text alone; nor does any room exist until an edge with the room route does, so no core sets it
+  before then. `test/edge/live-edge.test.ts` holds the core to answering `working` beside `ask`,
+  never in it, so the body that edge builds is one its contract takes.
 - A space whose build is newer than its caller's carries on: a Worker isolate still finishing on the
   old code. Once a later revision exists, it accepts every older one and upgrades the arguments.
 - **A call writing a later revision than the space reads is refused as `Outdated` too,** and the

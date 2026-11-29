@@ -1108,6 +1108,97 @@
 				"dismiss": false,
 				"share": false
 			}
+		},
+		{
+			"kind": "review",
+			"id": "k3v7q2xa",
+			"plan": false,
+			"status": "awaiting_human",
+			"version": 2,
+			"waiting": true,
+			"project": "billing-api",
+			"raisedBy": {
+				"id": "user_1",
+				"name": "Ada"
+			},
+			"owner": "user_1",
+			"audience": {
+				"workspace": false,
+				"groups": [],
+				"canDecide": false
+			},
+			"permissions": {
+				"see": true,
+				"askBack": true,
+				"decide": true,
+				"dismiss": true,
+				"share": true
+			},
+			"client": "claude-code",
+			"prompt": {
+				"title": "Webhook retries: proposed architecture",
+				"content": [
+					{
+						"type": "diagram",
+						"syntax": "mermaid",
+						"source": "---\npositions:\n  stripe: [0, 170]\n  webhooks: [250, 170]\n  ledger: [500, 0]\n  retries: [500, 170]\n  retrier: [750, 170]\n  dead_letters: [750, 350]\n  alert_on_call: [500, 350]\n---\nflowchart LR\n  stripe[\"Stripe<br>Outside\"]\n  webhooks[\"webhooks<br>Worker\"]\n  ledger[(\"LEDGER<br>D1 database\")]\n  retries[\"RETRIES<br>Queue · 2s → 64s\"]\n  retrier[\"retrier<br>Worker\"]\n  dead_letters[\"DEAD_LETTERS<br>R2 bucket\"]\n  alert_on_call[\"Alert on-call<br>PagerDuty\"]\n  stripe -->|POST| webhooks\n  webhooks -->|apply| ledger\n  webhooks -->|on failure| retries\n  retries --> retrier\n  retrier -.->|retry apply| ledger\n  retrier -->|after 6 attempts| dead_letters\n  dead_letters --> alert_on_call\n"
+					}
+				],
+				"summary": "Failed webhooks go to a queue and retry with backoff; after six attempts they're kept in R2. Move, rename or add boxes and I'll read the diagram back with your reply."
+			},
+			"thread": [
+				{
+					"author": "human",
+					"reply": {
+						"outcome": "changes_requested",
+						"version": 1,
+						"notes": [
+							{
+								"on": {
+									"block": 1,
+									"region": "alert_on_call"
+								},
+								"text": "PagerDuty, not Slack, for this one?"
+							}
+						],
+						"diagrams": [
+							{
+								"block": 1,
+								"source": "---\npositions:\n  stripe: [0, 170]\n  webhooks: [250, 170]\n  ledger: [500, 0]\n  retries: [500, 170]\n  retrier: [750, 170]\n  dead_letters: [750, 350]\n  alert_on_call: [500, 350]\n---\nflowchart LR\n  stripe[\"Stripe<br>Outside\"]\n  webhooks[\"webhooks<br>Worker\"]\n  ledger[(\"LEDGER<br>D1 database\")]\n  retries[\"RETRIES<br>Queue · 2s → 64s\"]\n  retrier[\"retrier<br>Worker\"]\n  dead_letters[\"DEAD_LETTERS<br>R2 bucket\"]\n  alert_on_call[\"Alert on-call<br>Slack #billing-ops\"]\n  stripe -->|POST| webhooks\n  webhooks -->|apply| ledger\n  webhooks -->|on failure| retries\n  retries --> retrier\n  retrier -.->|retry apply| ledger\n  retrier -->|after 6 attempts| dead_letters\n  dead_letters --> alert_on_call\n"
+							}
+						]
+					},
+					"at": "2026-11-18T14:05:00.000Z"
+				},
+				{
+					"author": "agent",
+					"message": "On-call is paged through PagerDuty now, and your layout is kept.",
+					"notes": [
+						{
+							"id": "n1",
+							"done": true
+						}
+					],
+					"replaced": {
+						"kind": "review",
+						"version": 1,
+						"prompt": {
+							"title": "Webhook retries: proposed architecture",
+							"content": [
+								{
+									"type": "diagram",
+									"syntax": "mermaid",
+									"source": "flowchart LR\n  stripe[\"Stripe<br>Outside\"]\n  webhooks[\"webhooks<br>Worker\"]\n  ledger[(\"LEDGER<br>D1 database\")]\n  retries[\"RETRIES<br>Queue · 2s → 64s\"]\n  retrier[\"retrier<br>Worker\"]\n  dead_letters[\"DEAD_LETTERS<br>R2 bucket\"]\n  stripe -->|POST| webhooks\n  webhooks -->|apply| ledger\n  webhooks -->|on failure| retries\n  retries --> retrier\n  retrier -.->|retry apply| ledger\n  retrier -->|after 6 attempts| dead_letters\n"
+								}
+							],
+							"summary": "Failed webhooks go to a queue and retry with backoff; after six attempts they're kept in R2. Move, rename or add boxes and I'll read the diagram back with your reply."
+						}
+					},
+					"at": "2026-11-18T14:10:00.000Z"
+				}
+			],
+			"createdAt": "2026-11-18T14:00:00.000Z",
+			"updatedAt": "2026-11-18T14:10:00.000Z"
 		}
 	],
 	"Snapshot": [
@@ -1418,6 +1509,29 @@
 			"message": "Changed update \"Migrating the sessions table\" (u5d2kq7a), now version 2. Still theirs to read: what they reply reaches the task or call waiting on this update, if there is one."
 		},
 		{
+			"askId": "k3v7q2xa",
+			"reply": {
+				"outcome": "changes_requested",
+				"version": 1,
+				"notes": [
+					{
+						"on": {
+							"block": 1,
+							"region": "alert_on_call"
+						},
+						"text": "PagerDuty, not Slack, for this one?"
+					}
+				],
+				"diagrams": [
+					{
+						"block": 1,
+						"source": "---\npositions:\n  stripe: [0, 170]\n  webhooks: [250, 170]\n  ledger: [500, 0]\n  retries: [500, 170]\n  retrier: [750, 170]\n  dead_letters: [750, 350]\n  alert_on_call: [500, 350]\n---\nflowchart LR\n  stripe[\"Stripe<br>Outside\"]\n  webhooks[\"webhooks<br>Worker\"]\n  ledger[(\"LEDGER<br>D1 database\")]\n  retries[\"RETRIES<br>Queue · 2s → 64s\"]\n  retrier[\"retrier<br>Worker\"]\n  dead_letters[\"DEAD_LETTERS<br>R2 bucket\"]\n  alert_on_call[\"Alert on-call<br>Slack #billing-ops\"]\n  stripe -->|POST| webhooks\n  webhooks -->|apply| ledger\n  webhooks -->|on failure| retries\n  retries --> retrier\n  retrier -.->|retry apply| ledger\n  retrier -->|after 6 attempts| dead_letters\n  dead_letters --> alert_on_call\n"
+					}
+				]
+			},
+			"message": "Changes requested: review \"Webhook retries: proposed architecture\" (k3v7q2xa), round 1. 1 note, 2 edits:\nn1 on diagram 1, node \"alert_on_call\", which they added: PagerDuty, not Slack, for this one?\nDiagram 1:\n```diff\n@@ line 18 @@\n+  alert_on_call[\"Alert on-call<br>Slack #billing-ops\"]\n@@ line 25 @@\n+  dead_letters --> alert_on_call\n```\nDiagram 1 as they left it, with where they put each box under positions:\n```mermaid\n---\npositions:\n  stripe: [0, 170]\n  webhooks: [250, 170]\n  ledger: [500, 0]\n  retries: [500, 170]\n  retrier: [750, 170]\n  dead_letters: [750, 350]\n  alert_on_call: [500, 350]\n---\nflowchart LR\n  stripe[\"Stripe<br>Outside\"]\n  webhooks[\"webhooks<br>Worker\"]\n  ledger[(\"LEDGER<br>D1 database\")]\n  retries[\"RETRIES<br>Queue · 2s → 64s\"]\n  retrier[\"retrier<br>Worker\"]\n  dead_letters[\"DEAD_LETTERS<br>R2 bucket\"]\n  alert_on_call[\"Alert on-call<br>Slack #billing-ops\"]\n  stripe -->|POST| webhooks\n  webhooks -->|apply| ledger\n  webhooks -->|on failure| retries\n  retries --> retrier\n  retrier -.->|retry apply| ledger\n  retrier -->|after 6 attempts| dead_letters\n  dead_letters --> alert_on_call\n```\nNext: update_ask (askId \"k3v7q2xa\") with the next round: diagram 1 as they left it, with your changes, its positions kept, and done or a reply on n1."
+		},
+		{
 			"askId": "k3f6q2ab",
 			"reply": {
 				"outcome": "follow_up",
@@ -1441,6 +1555,109 @@
 				]
 			},
 			"message": "They asked back on review \"Landing page\" (k3f6q2ab), round 1. 2 notes:\nn1 on \"Two columns\": One on phones?\nn2 on \"wide screens\": How wide?\nQuestion: comments\nNext: update_ask (askId \"k3f6q2ab\") with your answer in message, and done or a reply on n1 and n2. You can change the content in the same call."
+		}
+	],
+	"AgentRead": [
+		{
+			"ask": {
+				"kind": "review",
+				"id": "k3v7q2xa",
+				"plan": false,
+				"status": "awaiting_human",
+				"version": 2,
+				"waiting": true,
+				"project": "billing-api",
+				"raisedBy": {
+					"id": "user_1",
+					"name": "Ada"
+				},
+				"owner": "user_1",
+				"audience": {
+					"workspace": false,
+					"groups": [],
+					"canDecide": false
+				},
+				"permissions": {
+					"see": true,
+					"askBack": true,
+					"decide": true,
+					"dismiss": true,
+					"share": true
+				},
+				"client": "claude-code",
+				"prompt": {
+					"title": "Webhook retries: proposed architecture",
+					"content": [
+						{
+							"type": "diagram",
+							"syntax": "mermaid",
+							"source": "---\npositions:\n  stripe: [0, 170]\n  webhooks: [250, 170]\n  ledger: [500, 0]\n  retries: [500, 170]\n  retrier: [750, 170]\n  dead_letters: [750, 350]\n  alert_on_call: [500, 350]\n---\nflowchart LR\n  stripe[\"Stripe<br>Outside\"]\n  webhooks[\"webhooks<br>Worker\"]\n  ledger[(\"LEDGER<br>D1 database\")]\n  retries[\"RETRIES<br>Queue · 2s → 64s\"]\n  retrier[\"retrier<br>Worker\"]\n  dead_letters[\"DEAD_LETTERS<br>R2 bucket\"]\n  alert_on_call[\"Alert on-call<br>PagerDuty\"]\n  stripe -->|POST| webhooks\n  webhooks -->|apply| ledger\n  webhooks -->|on failure| retries\n  retries --> retrier\n  retrier -.->|retry apply| ledger\n  retrier -->|after 6 attempts| dead_letters\n  dead_letters --> alert_on_call\n"
+						}
+					],
+					"summary": "Failed webhooks go to a queue and retry with backoff; after six attempts they're kept in R2. Move, rename or add boxes and I'll read the diagram back with your reply."
+				},
+				"thread": [
+					{
+						"author": "human",
+						"reply": {
+							"outcome": "changes_requested",
+							"version": 1,
+							"notes": [
+								{
+									"on": {
+										"block": 1,
+										"region": "alert_on_call"
+									},
+									"text": "PagerDuty, not Slack, for this one?"
+								}
+							],
+							"diagrams": [
+								{
+									"block": 1,
+									"source": "---\npositions:\n  stripe: [0, 170]\n  webhooks: [250, 170]\n  ledger: [500, 0]\n  retries: [500, 170]\n  retrier: [750, 170]\n  dead_letters: [750, 350]\n  alert_on_call: [500, 350]\n---\nflowchart LR\n  stripe[\"Stripe<br>Outside\"]\n  webhooks[\"webhooks<br>Worker\"]\n  ledger[(\"LEDGER<br>D1 database\")]\n  retries[\"RETRIES<br>Queue · 2s → 64s\"]\n  retrier[\"retrier<br>Worker\"]\n  dead_letters[\"DEAD_LETTERS<br>R2 bucket\"]\n  alert_on_call[\"Alert on-call<br>Slack #billing-ops\"]\n  stripe -->|POST| webhooks\n  webhooks -->|apply| ledger\n  webhooks -->|on failure| retries\n  retries --> retrier\n  retrier -.->|retry apply| ledger\n  retrier -->|after 6 attempts| dead_letters\n  dead_letters --> alert_on_call\n"
+								}
+							]
+						},
+						"at": "2026-11-18T14:05:00.000Z"
+					},
+					{
+						"author": "agent",
+						"message": "On-call is paged through PagerDuty now, and your layout is kept.",
+						"notes": [
+							{
+								"id": "n1",
+								"done": true
+							}
+						],
+						"replaced": {
+							"kind": "review",
+							"version": 1,
+							"prompt": {
+								"title": "Webhook retries: proposed architecture",
+								"content": [
+									{
+										"type": "diagram",
+										"syntax": "mermaid",
+										"source": "flowchart LR\n  stripe[\"Stripe<br>Outside\"]\n  webhooks[\"webhooks<br>Worker\"]\n  ledger[(\"LEDGER<br>D1 database\")]\n  retries[\"RETRIES<br>Queue · 2s → 64s\"]\n  retrier[\"retrier<br>Worker\"]\n  dead_letters[\"DEAD_LETTERS<br>R2 bucket\"]\n  stripe -->|POST| webhooks\n  webhooks -->|apply| ledger\n  webhooks -->|on failure| retries\n  retries --> retrier\n  retrier -.->|retry apply| ledger\n  retrier -->|after 6 attempts| dead_letters\n"
+									}
+								],
+								"summary": "Failed webhooks go to a queue and retry with backoff; after six attempts they're kept in R2. Move, rename or add boxes and I'll read the diagram back with your reply."
+							}
+						},
+						"at": "2026-11-18T14:10:00.000Z"
+					}
+				],
+				"createdAt": "2026-11-18T14:00:00.000Z",
+				"updatedAt": "2026-11-18T14:10:00.000Z"
+			},
+			"working": [
+				{
+					"block": 1,
+					"rev": 3,
+					"source": "---\npositions:\n  stripe: [0, 170]\n  webhooks: [250, 170]\n  ledger: [500, 0]\n  retries: [500, 170]\n  retrier: [750, 170]\n  dead_letters: [750, 350]\n  alert_on_call: [500, 350]\n---\nflowchart LR\n  stripe[\"Stripe<br>Outside\"]\n  webhooks[\"webhooks<br>Worker\"]\n  ledger[(\"LEDGER<br>D1 database\")]\n  retries[\"RETRIES<br>Queue · 2s → 64s\"]\n  retrier[\"retrier<br>Worker\"]\n  dead_letters[\"DEAD_LETTERS<br>R2 bucket\"]\n  alert_on_call[\"Alert on-call<br>PagerDuty\"]\n  stripe -->|POST| webhooks\n  webhooks -->|apply| ledger\n  webhooks -->|on failure| retries\n  retries --> retrier\n  retrier -.->|retry apply| ledger\n  retrier -->|after 6 attempts| dead_letters\n  dead_letters --> alert_on_call\n  retries -->|depth alarm| alert_on_call\n"
+				}
+			],
+			"message": "review \"Webhook retries: proposed architecture\" (k3v7q2xa) · billing-api · version 2\nOpened 18 Nov; open, their move.\n\nSummary:\nFailed webhooks go to a queue and retry with backoff; after six attempts they're kept in R2. Move, rename or add boxes and I'll read the diagram back with your reply.\n\ndiagram 1 (mermaid):\n```mermaid\n---\npositions:\n  stripe: [0, 170]\n  webhooks: [250, 170]\n  ledger: [500, 0]\n  retries: [500, 170]\n  retrier: [750, 170]\n  dead_letters: [750, 350]\n  alert_on_call: [500, 350]\n---\nflowchart LR\n  stripe[\"Stripe<br>Outside\"]\n  webhooks[\"webhooks<br>Worker\"]\n  ledger[(\"LEDGER<br>D1 database\")]\n  retries[\"RETRIES<br>Queue · 2s → 64s\"]\n  retrier[\"retrier<br>Worker\"]\n  dead_letters[\"DEAD_LETTERS<br>R2 bucket\"]\n  alert_on_call[\"Alert on-call<br>PagerDuty\"]\n  stripe -->|POST| webhooks\n  webhooks -->|apply| ledger\n  webhooks -->|on failure| retries\n  retries --> retrier\n  retrier -.->|retry apply| ledger\n  retrier -->|after 6 attempts| dead_letters\n  dead_letters --> alert_on_call\n```\n\nThread:\n18 Nov · They asked for changes on round 1, with note n1, and 2 edits.\n18 Nov · You made version 2, done on n1: On-call is paged through PagerDuty now, and your layout is kept.\n\nSettled: n1.\n\nBeing edited now, not sent yet: diagram 1 at rev 3, 1 edit:\n```diff\n@@ line 26 @@\n+  retries -->|depth alarm| alert_on_call\n```\nDiagram 1 as it is now, with where each box is under positions:\n```mermaid\n---\npositions:\n  stripe: [0, 170]\n  webhooks: [250, 170]\n  ledger: [500, 0]\n  retries: [500, 170]\n  retrier: [750, 170]\n  dead_letters: [750, 350]\n  alert_on_call: [500, 350]\n---\nflowchart LR\n  stripe[\"Stripe<br>Outside\"]\n  webhooks[\"webhooks<br>Worker\"]\n  ledger[(\"LEDGER<br>D1 database\")]\n  retries[\"RETRIES<br>Queue · 2s → 64s\"]\n  retrier[\"retrier<br>Worker\"]\n  dead_letters[\"DEAD_LETTERS<br>R2 bucket\"]\n  alert_on_call[\"Alert on-call<br>PagerDuty\"]\n  stripe -->|POST| webhooks\n  webhooks -->|apply| ledger\n  webhooks -->|on failure| retries\n  retries --> retrier\n  retrier -.->|retry apply| ledger\n  retrier -->|after 6 attempts| dead_letters\n  dead_letters --> alert_on_call\n  retries -->|depth alarm| alert_on_call\n```\nTheir reply carries the diagram as they send it."
 		}
 	],
 	"UploadTicket": [

@@ -481,6 +481,20 @@ describe("describeReply", () => {
 		);
 	});
 
+	it("says of the frozen revision 4 review of a diagram, its edits sent back and new ones in its room, what its examples say", () => {
+		const board = FROZEN_ASKS.find((ask) => ask.id === "k3v7q2xa");
+		const told = frozen.AgentReply.filter((reply) => reply.askId === "k3v7q2xa");
+		const [read] = frozen.AgentRead;
+
+		if (board === undefined || told.length !== 1 || read === undefined) {
+			throw new Error("No frozen example.");
+		}
+
+		expect(read.ask).toEqual(board);
+		expect(told.map((reply) => reply.message)).toEqual([describeReply(board, 1)]);
+		expect(renderAsk(board, "2026-11-18T14:20:00.000Z", null, read.working)).toBe(read.message);
+	});
+
 	it("titles a question ask by its headers as a list, leaving out a question with none", () => {
 		expect(titled("Database")).toBe('Dismissed: question "Database"');
 		expect(titled("Database", undefined, "Region", "Cache")).toBe(

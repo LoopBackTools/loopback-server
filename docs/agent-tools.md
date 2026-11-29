@@ -174,9 +174,10 @@ Claude Code keeps them from the model. A settings hook still calls one; a mod's 
 
 Each description is a pointer: the intent comes first, then one trigger for each case it covers, then
 what comes back, worded positively. How to fill a field is said in that field's description, and what
-spans tools in the server's instructions, so each is said once. These are the descriptions, word for
-word. Tests hold them to the tool list as reviewed (`packages/contract/test/descriptions.test.ts`) and
-to the rules in "What the agent sees".
+spans tools in the server's instructions, so each is said once: `project`, which every tool that opens
+a thread takes, has no field description, as the instructions give its rule (see "Inputs"). These are
+the descriptions, word for word. Tests hold them to the tool list as reviewed
+(`packages/contract/test/descriptions.test.ts`) and to the rules in "What the agent sees".
 
 - **`ask_question`**: Ask the person one or more questions and get their answers back together. Use
   it for a decision, a preference or something only they know: whenever you would otherwise ask in
@@ -231,9 +232,10 @@ to the rules in "What the agent sees".
 What each tool takes. Lengths and counts are the validators' limits. Every ask, whatever opens it, may be
 at most 256 KiB.
 
-**`project`** is on every tool that opens an ask. Its field description is one line: "The name of the
-folder your repository is checked out in (the main checkout's, from a worktree)." The full rule is said
-once, in the server's instructions.
+**`project`** is on every tool that opens a thread, with no field description: its rule is said once,
+in the server's instructions. The one line it had said that rule again, and went to leave the tool
+list room for what a diagram block says (see "Caching rules, and the tests that hold them").
+`search_asks`' own `project` keeps "Only the asks of this project."
 
 ### `ask_question`
 
@@ -365,7 +367,7 @@ diff       diff (as git diff prints it); filename?
 image      uploadId; caption?; width?, height? (the units regions use, such as the image's pixels);
            regions? Region[] (needs width and height)
 video      uploadId; caption?
-diagram    syntax: mermaid | dot; source; caption?
+diagram    syntax: mermaid; source; caption?
 ```
 
 **Regions** name parts of an image, so a note on a spot comes back naming the part:
@@ -393,8 +395,37 @@ for any design tool:
 A note on the CTA comes back as `n3 on "Pricing card › CTA" (3F:12), image 1 at 70% across, 75% down: too orange`, and the agent edits
 node `3F:12` in Paper. A clip of a prototype goes up as a video block from Paper's `mp4` export.
 
-**Diagrams** are stored as source, and the inbox draws them. A note on a node names the node's id in the
-source (Mermaid's node id, or dot's node name).
+**Diagrams** are Mermaid, of any of its types, sent as their source, which the inbox draws. One that
+doesn't parse shows its source with the error marked. A box's name is its label's first line, and what
+follows a `<br>` its second, whose words the canvas picks the box's icon from. The next round of a
+review is the diagram sent again in `update_ask`'s `content`, as any block is.
+
+In a review the person can edit a diagram, on its drawing or in its source, and the edits come back
+with their reply as the diagram's whole new source (see "Notes" and "What the agent sees"). Where they
+put each box of a box-and-arrow diagram is in the source's front matter, under `positions`, each box's
+id and its `[x, y]`:
+
+```
+---
+positions:
+  stripe: [0, 170]
+  webhooks: [250, 170]
+---
+flowchart LR
+  stripe["Stripe<br>Outside"] -->|POST| webhooks["webhooks<br>Worker"]
+```
+
+An agent may give `positions` itself, and rarely needs to. It keeps them when it sends the diagram
+again, so the boxes stay where the person put them. While people edit a review's diagrams, `read_ask`
+shows what they have made so far (see "Recall").
+
+**dot** is not offered: the tool list gives a diagram's `syntax` as `"mermaid"` alone. The contract's
+model still declares `"mermaid" | "dot"`, so a session that listed the tools before this release and
+sends a dot diagram is still taken, and the diagram is kept and shown as its source (`read_ask`
+names it `diagram 1 (dot):`). A dot diagram can't be edited.
+
+A note on a diagram names a node by its id in the source, or lines of the source as the block numbers
+them.
 
 ## Threads, turns and rounds
 
@@ -409,6 +440,7 @@ than once.
 | review   | approve, with a comment, notes or replies if they like      | closed, every note done                     |
 |          | request changes: a comment, notes, or replies on open notes | agent's move                                |
 |          | ask something back: words, notes, or replies on open notes  | agent's move                                |
+|          | any of the three, with the diagrams they edited             | as above                                    |
 | action   | done, with a note if they like                              | closed                                      |
 |          | can't, and why                                              | agent's move: give another way, or close it |
 |          | ask something back                                          | agent's move                                |
@@ -493,30 +525,36 @@ reply.
 
 ```
 Approved          { outcome: "approved", version, comment?, notes?: NewNote[],
-                    replies?: NoteReply[] }   every note is done with it, replied on or not
+                    replies?: NoteReply[], diagrams?: EditedDiagram[] }
+                                              every note is done with it, replied on or not
 ChangesRequested  { outcome: "changes_requested", version, comment?, notes?: NewNote[],
-                    replies?: NoteReply[] }   at least one of the three
+                    replies?: NoteReply[], diagrams?: EditedDiagram[] }
+                                              at least one of comment, notes, replies and an edit
 Read              { outcome: "read", version, comment?, notes?: NewNote[],
                     replies?: NoteReply[] }   every note is done with it, as with an approval
 Answered          { outcome: "answered", version, answers, comment?, notes?: NewNote[],
                     replies?: NoteReply[] }   every note is done with it, as with an approval
 FollowUp          { outcome: "follow_up", question?, version?, notes?: NewNote[],
-                    replies?: NoteReply[] }   at least one of question, notes and replies;
-                                              notes and replies with version
+                    replies?: NoteReply[], diagrams?: EditedDiagram[] }
+                                              at least one of question, notes, replies and an
+                                              edit; notes, replies and diagrams with version
 
 NewNote    { on: Anchor | TurnAnchor, text }
 NoteReply  { note: "n2", text?, resolved? }   reopen a done note by replying to it
+EditedDiagram  { block, source }   a review's diagram as they left it: its whole Mermaid source,
+                                   positions included, the block counting from 1 in the version
 
 Anchor
   block     the block, counting from 1, in the version the note is on, or a field of the ask there,
             with a quote of it or nothing for the whole of it: "title" and "summary" on a review,
             "title" and "body" on an update, "context" on a question
   quote?    the words selected, exactly as shown (≤1,000 characters)
-  lines?    { start, end, side?: old | new, file? }: lines of a code block or diff, as the block
-            numbers them; in a diff of several files, `file` names the one they are in, its path as
-            the diff names it (where it is now, or where it was for one deleted), and the lines are
-            numbered as that file numbers them
-  region?   a region's id, or a diagram node's id
+  lines?    { start, end, side?: old | new, file? }: lines of a code block, a diff or a diagram's
+            source, as the block numbers them; a diagram's in the reply's edited source when the
+            reply edits that diagram. In a diff of several files, `file` names the one they are in,
+            its path as the diff names it (where it is now, or where it was for one deleted), and the
+            lines are numbered as that file numbers them
+  region?   a region's id, or a diagram node's id, one the reply's edits add included
   point?    { x, y }: a spot on an image or a frame of video, as fractions of its width and height
   time?     seconds into a video
 
@@ -538,6 +576,33 @@ diff, as before. A diff's hunk numbers its lines only as far as its `@@` range c
 past that, as a hunk trimmed by hand or counted short gives, and every line of changes given with no
 range, has no number, and no note is on it. The inbox draws such a line without one
 (`diffFiles`).
+
+**Edited diagrams.** A review's verdict, or a question back on it, may carry `diagrams`: each diagram
+of the version the reply names whose source the person changed, as they left it, everyone's edits in
+the room in it (a diagram's source is one, whoever made each change). The server never parses Mermaid:
+each check is made on the text, and a reply that fails one is refused with 422 `reply.invalid`:
+
+- the block is one of the version's ("This review has no block 4."), a diagram ("Block 2 is code, not
+  a diagram."), and a Mermaid one ("Block 2 is a dot diagram, which can't be edited.");
+- each diagram is in the reply once ("Diagram 1 is in the reply twice.") and changed ("Diagram 1 is as
+  the agent sent it: leave it out."; a source that differs only in its line ends or its final newline
+  is as it was sent);
+- diagrams are a review's ("Diagrams are edited on a review." for any other kind);
+- a question back with diagrams names its version ("Name the version the notes and diagrams are
+  on.").
+
+An edit to a diagram is a changed line of its source, positions left out. It makes a request for
+changes, or a question back, say something ("Say what to change: a comment, a note, a reply on a
+note, or an edit to a diagram."). Boxes only moved are not one, so a request for changes with only
+them and nothing else is refused, while an approval with only them is taken and carries them. A
+question back with diagrams needs someone who may decide, as a verdict does: from a sharee who may
+only ask back it is refused with 403 `ask.denied`. A reply with diagrams is measured as any reply
+is, and refused with 422 `reply.too_large` past 256 KiB as JSON.
+
+**Notes on a diagram** name a node by its id, or lines of its source, counted in the source the
+person had in front of them: the one the reply carries for that diagram when it edits it, so a note
+may be on a node or lines the edits added, and otherwise the version's (refused as
+`Block 1 has no node "x".` or `Block 1 has lines 1 to 14.`).
 
 ### How notes are kept
 
@@ -693,6 +758,79 @@ Answered: question "Database and Region" (qa7mzdab), by "Bo", whom Ada shared th
 Database: "Postgres" (your recommendation)
 ```
 
+**Edited diagrams.** A reply that carries `diagrams` tells each, after the note lines and before the
+comment or the question:
+
+1. `Diagram N:` and its edits in a `diff` fence: the changed lines, `-` and `+`, each hunk headed
+   `@@ line L @@`, L being the hunk's first line in the edited source as shown below (for a hunk of
+   removals only, the line that now follows them). The `positions` lines are left out of the diff.
+   The boxes whose position changed, where the version gave one, follow as `Moved: a, b.` Past 40
+   changed lines, the fence gives way to `57 lines changed; the whole source is below.`
+2. Then each diagram's whole source, as they left it, in a `mermaid` fence:
+   `Diagram N as they left it, with where they put each box under positions:`, or
+   `Diagram N as they left it, approved as edited:` on an approval.
+3. Then the move owed: the next round, each diagram as they left it with the agent's changes, its
+   positions kept. An approval owes none.
+
+The header counts edits, one for each changed statement: a hunk counts as many as the larger of its
+removed and added lines (`diagramEdits`, which the inbox counts with too). Moves are not counted.
+A diagram of webhook retries, laid out with a box and an arrow added, sent back with nothing else:
+
+````
+Changes requested: review "Webhook retries: proposed architecture" (k3v7q2xa), round 1. 2 edits:
+Diagram 1:
+```diff
+@@ line 18 @@
++  alert_on_call["Alert on-call<br>Slack #billing-ops"]
+@@ line 25 @@
++  dead_letters --> alert_on_call
+```
+Diagram 1 as they left it, with where they put each box under positions:
+```mermaid
+---
+positions:
+  stripe: [0, 170]
+  webhooks: [250, 170]
+  ledger: [500, 0]
+  retries: [500, 170]
+  retrier: [750, 170]
+  dead_letters: [750, 350]
+  alert_on_call: [500, 350]
+---
+flowchart LR
+  stripe["Stripe<br>Outside"]
+  webhooks["webhooks<br>Worker"]
+  ledger[("LEDGER<br>D1 database")]
+  retries["RETRIES<br>Queue · 2s → 64s"]
+  retrier["retrier<br>Worker"]
+  dead_letters["DEAD_LETTERS<br>R2 bucket"]
+  alert_on_call["Alert on-call<br>Slack #billing-ops"]
+  stripe -->|POST| webhooks
+  webhooks -->|apply| ledger
+  webhooks -->|on failure| retries
+  retries --> retrier
+  retrier -.->|retry apply| ledger
+  retrier -->|after 6 attempts| dead_letters
+  dead_letters --> alert_on_call
+```
+Next: update_ask (askId "k3v7q2xa") with the next round: diagram 1 as they left it, with your changes, its positions kept.
+````
+
+A question back with edits owes a move on its notes, and offers the next round in the same call:
+`Next: update_ask (askId "k3v7q2xa") with done or a reply on n1. You can send diagram 1 as they left
+it, with your changes, as the next round in the same call.`
+
+- **Laid out only.** A diagram whose only change is the positions written for it, so its diff has no
+  hunk and no box moved, reads `Diagram 1: laid out only. Nothing it says changed. Keep its positions
+  when you send it again.`, and its source follows as every edited diagram's does. Saying nothing
+  would leave an agent to drop front matter it doesn't know.
+- **One name for one diagram.** A review's only diagram, laid out only, is "the diagram" in every line
+  of the message: its line (`The diagram: laid out only. …`), its source's heading, a note's place
+  (`n1 on the diagram, line 13 …`) and the `Next:` line ("the diagram as they left it"). Wherever a
+  message says "Diagram 1", as with hunks, every mention of it says diagram 1.
+- **A note's lines** are quoted from the source they count in: the edited source when the reply edits
+  that diagram, otherwise the version's.
+
 Anchors render as the agent would cite them:
 
 - **quote**: `on "…"`, after the filename when the block has one (`on docs/plan.md "…"`);
@@ -703,7 +841,10 @@ Anchors render as the agent would cite them:
 - **region**: `on "label" (id)`, and for a spot in it where on the whole image, `, image 2 at 32% across,
   60% down`;
 - **a spot with no region**: `on image 2 at 32% across, 60% down`;
-- **a diagram node**: `on diagram 3, node "Stripe"`;
+- **a diagram node**: `on diagram 3, node "Stripe"`, and `, which they added` after a node only the
+  reply's edited source names (`n1 on diagram 1, node "alert_on_call", which they added: …`);
+- **diagram lines**: `on diagram 1, line 25`, then the line in backticks, from the source the lines
+  count in;
 - **video**: `at 0:42 in video 4`;
 - **a field of the ask**, its title, a review's summary, an update's body or a question's context:
   `on the title`, `on the body`, or `on the context, "…"` for a quote of it;
@@ -731,7 +872,10 @@ when they have none.
   hold no digits that read as a date or a count.
 - **The tool list has a budget.** _Test:_ the serialised `tools/list` stays under a byte limit set when
   this lands, with a little room above it. Raising the limit is a reviewed change, and the test is
-  checked to fail by adding a paragraph.
+  checked to fail by adding a paragraph. The tools an agent reads weigh 23,694 bytes of their 24,000,
+  and the whole list, the plugin's hidden tools and all, 27,026 of 29,000
+  (`packages/server/test/edge/caching.test.ts`), each checked to fail with its limit set a byte under
+  its weight. A diagram block's words fit only because `project` has no field description of its own.
 - **The plugin's session context varies only by project name** and stays under 1,500 characters.
   _Test:_ in the plugin's tests.
 - **Replies are deterministic.** The same reply polled again reads the same, byte for byte, as a task's
@@ -791,15 +935,67 @@ header alike.
 
 - a header with kind, project, dates, version and whose move it is;
 - what it shows now, with each block rendered as text: markdown as written; code and diffs fenced;
-  images and video as their caption and their regions' labels; diagrams as their source;
+  images and video as their caption and their regions' labels; diagrams as their source
+  (`diagram 1 (mermaid):`, then the source in a fence);
 - the thread, one line per turn, a reply from someone the person shared the ask with naming them
   (`"Bo", whom Ada shared this with, asked back: …`), where the person's own reads "They asked
-  back: …";
+  back: …", and a reply with edited diagrams counting them ("They asked for changes on round 1, with
+  2 edits.");
 - its notes, on any kind that takes them: while it is open, the open ones in full and the ids of
   those settled; once it is closed, every note in full, with no move, an approval's, a read's and an
   answer's included, so an agent picking the thread back up after compaction reads what the person
   wrote. What a sharee wrote on a note, its first turn or a later one, is named the same way (`"Bo", whom Ada shared this with: …`), where the
-  person's own later turns read "They: …".
+  person's own later turns read "They: …";
+- while the agent owes the next round after a reply with edited diagrams, and once the person
+  approved some, each diagram as they left it (`Diagram 1 as they left it, …` and its source), so an
+  agent picking the thread back up after compaction has the person's sources;
+- while people are editing a review's diagrams, before a reply carries them, what they have made so
+  far (below).
+
+A search's line says an approval carried edits: `approved with 2 edits`.
+
+**What people are editing.** A review's diagrams are edited in its thread's room, the person and
+anyone they shared it with together, and the agent waiting on it is listed there as a peer that
+never edits. While it is the person's move on a review with a diagram, `read_ask` reads the room's
+working sources, only while the thread's room is live (a read never makes one), and tells each
+diagram whose working source differs, after the thread and the notes, where the diagrams as they
+left them go:
+
+````
+Being edited now, not sent yet: diagram 1 at rev 4, 2 edits:
+```diff
+@@ line 18 @@
++  alert_on_call["Alert on-call<br>Slack #billing-ops"]
+@@ line 25 @@
++  dead_letters --> alert_on_call
+```
+Diagram 1 as it is now, with where each box is under positions:
+```mermaid
+(the whole working source, positions included, as in the example above)
+```
+Their reply carries the diagram as they send it.
+````
+
+Each diagram is a paragraph of its own, in block order, its diff counted as a reply's edits and held
+to the same 40-line cap; the closing line comes once, after the last ("the diagrams" for more than
+one). A diagram whose boxes only moved gives no count, its `Moved: …` alone. A diagram only laid out
+reads `Being edited now, not sent yet: diagram 1 at rev 2, laid out only. Nothing it says changed.`,
+and when it is the review's one diagram it is "the diagram" in every line of its paragraph. Nothing
+is owed, and the words name no move.
+
+What counts is the room's source at the version `read_ask` read, past its first edit (`rev` 1 on),
+for each Mermaid diagram of that version, compared byte for byte, positions included, with what the
+person last sent of it on this version (a question back's `diagrams`), or else with the version's: one
+equal to it is left out, and the diff counts only the edits not yet sent. A source emptied in the room
+is left out too, as no reply can carry one. Nothing is told once the review is closed, on the agent's
+move, or when the thread has no room. A room that can't say what it holds leaves this out, and
+`read_ask` answers all the same; the failure is logged as a failed room call is
+(`core.room_unmoved`).
+
+Over HTTP, `read_ask` carries the same as `working` beside `ask` and `message`: each diagram's
+`{ block, rev, source }`, `rev` being how many edits the room has ordered on the version, and the
+source whole, `positions` included. It is left out when no diagram differs. An MCP client is answered
+with the text alone. `working` is not a reply: it may change, or go, before one is sent.
 
 ## Plan mode and permission prompts
 

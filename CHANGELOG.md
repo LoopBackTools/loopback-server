@@ -387,8 +387,8 @@ The three packages share one version.
   review's are.
 - A core or an inbox on an earlier build of revision 4 can't read an ask holding a note on a body or a
   context, as with a title before, and drops a read's or an answer's notes and replies as it reads
-  them, and refuses to take one. The live edge refuses each of them before its core hears of it, so a
-  core on this build answers that edge nothing it doesn't declare.
+  them, and refuses to take one. An edge on such a build refuses each of them before its core hears
+  of it, so a core on this build answers that edge nothing it doesn't declare.
 - `ProblemCode` gains the codes a picture is refused with: `picture.too_large` (413),
   `picture.type` (415), `picture.unreadable` and `picture.dimensions` (422), `picture.unavailable`
   (501), for a deployment whose core has no Images binding, and `picture.limit` (503), for one whose
@@ -438,7 +438,9 @@ The three packages share one version.
 - `test/edge/live-edge.test.ts` holds a core's REST answers, through the edge's every route that
   answers with an ask, to what the edge deployments run serves (its sealed schemas, pinned from its
   packed tarballs in `test/edges/` by `pnpm --filter @loopbacktools/server pin:edge <server .tgz>
-  <contract .tgz>`, and named in `test/edges/live.ts`): 0.8.0-dev.0.r4.g582e282.
+  <contract .tgz>`, and named in `test/edges/live.ts`): 0.8.0-dev.0.r4.gb975a74, which production
+  runs. It takes notes and replies on every kind of reply and a share naming people, and the test
+  holds it to that; it refuses a reply's `diagrams`, and the test holds it to that too.
 - A store's migrations are numbered with no gap, which a test holds: Effect's migrator skips any at
   or below the newest a store recorded.
 - A store has one alarm and many jobs (`space/alarm.ts`): it is set for the earliest of the jobs'
@@ -707,10 +709,10 @@ The three packages share one version.
   wrote a turn, carries none. `AudienceChange.principals` names a person as `u:<id>`, beside `w` and
   `g:<id>`.
 - An edge from before people refuses a share naming anyone, as its `Audience` has no `people`, so no
-  ask names a person until the edge in front of the core is this release's:
-  `test/edge/live-edge.test.ts` holds the pinned live edge to refusing one. An edge rolled back
-  after a share with someone by name answers 500 to every read holding that ask, so a release with
-  people rolls forward.
+  ask names a person until the edge in front of the core is this release's. The pinned live edge,
+  0.8.0-dev.0.r4.gb975a74, takes one, and `test/edge/live-edge.test.ts` holds it to that. An edge
+  rolled back after a share with someone by name answers 500 to every read holding that ask, so a
+  release with people rolls forward.
 - `PUT /asks/{id}/audience` shares an ask with some of the workspace's people, beside the workspace
   and its groups, under the one `canDecide`. The owner's store keeps each person once, in order of
   their ids, and leaves the owner out, as an owner is never their own sharee. The route refuses more
@@ -899,6 +901,79 @@ The three packages share one version.
   it is admitted, reconnects with a fresh pass after any close but the room's 1000, and ends when a
   pass is refused with 403, 404 or 409. It re-exports the room's frame types. An `edited` can come
   twice around a connect, so a page applies one only when its `at.rev` is one past its own.
+
+### Editable diagrams
+
+- A diagram is Mermaid for agents: the tool list gives a diagram block's `syntax` as
+  `{"type":"string","const":"mermaid"}` in every tool that takes one, so a new session offers Mermaid
+  alone. The contract's `DiagramBlock` still declares `"mermaid" | "dot"`, and every validator and
+  reader takes both, so a session that listed the tools before this release and sends a dot diagram
+  is still taken, the diagram kept and shown as its source (`diagram 1 (dot):` in `read_ask`). A dot
+  diagram can't be edited. The contract exports `narrowListing(schema)`, the edge's narrowing of a tool's
+  listed input schema, which changes nothing else in it. `DiagramBlock`'s doc says a review's
+  diagrams can be edited.
+- `project` has no field description on `QuestionInput`, `ReviewInput`, `ActionInput` and
+  `UpdateInput`: the server's instructions give its rule word for word, and the one line it had made
+  room for what a diagram block now says. `search_asks`' own "Only the asks of this project." stays.
+  The tools an agent reads weigh 23,694 bytes of their 24,000, and the whole list 27,026 of 29,000.
+- Revision 4's `Approved`, `ChangesRequested` and `FollowUp` gain `diagrams?: EditedDiagram[]`, and
+  the contract `EditedDiagram { block, source }`: a review's diagram as the person left it, its whole
+  Mermaid source, where they put each box under `positions` in its front matter, everyone's edits in
+  the thread's room in it. The core never sets it itself, and only a reply the live edge refuses as
+  an unknown key makes one. `verdictProblem` checks it on the text, never parsing Mermaid, refusing a
+  reply with 422 `reply.invalid`: a block of the version ("This review has no block 4."), a diagram
+  ("Block 2 is code, not a diagram."), a Mermaid one ("Block 2 is a dot diagram, which can't be
+  edited."), once ("Diagram 1 is in the reply twice."), changed ("Diagram 1 is as the agent sent it:
+  leave it out.", line ends and a final newline aside), and on a review alone ("Diagrams are edited on
+  a review."). A question back with diagrams names its version ("Name the version the notes and
+  diagrams are on."). An edit, a changed line of a diagram's source with its `positions` left out,
+  makes a request for changes or a question back say something, as their refusals now say ("Say what
+  to change: a comment, a note, a reply on a note, or an edit to a diagram.", and `ASK_SOMETHING`,
+  "Say what to ask: words, a note, a reply on a note, or an edit to a diagram."); boxes only moved
+  are not one, and an approval may carry them. `neededFor` answers `"decide"` for a question back
+  with diagrams, so a sharee who may only ask back is refused it with 403 `ask.denied`. A reply with
+  diagrams is held to 256 KiB as any reply is.
+- The contract exports what a diagram's text gives a front end, with no Mermaid in it:
+  `diagramPositions` (the front matter's `positions`, in the one form the canvas writes),
+  `withoutPositions`, `lineDiff` (a line diff, its hunks numbered on each side), `diagramEdits` (the
+  hunks, the count of edits and the boxes moved, as the core tells them) and `diagramText` (the
+  changes as the agent reads them); and `MAX_ASK_BYTES` and `bytesOf`, which `checkReplySize`
+  measures with, so an inbox measures a reply as the core does. The client re-exports each by name,
+  with their types.
+- A note on a diagram may name lines of its source (`Anchor.lines`, `LineRange`'s doc), or a node by
+  its id, counted in the source the reply carries for that diagram when it edits it, so a note may be
+  on what the edits added, and otherwise in the version's (`anchorProblem(block, anchor, edited?)`).
+- The agent is told each edited diagram after the note lines: `Diagram N:` and its edits as a `diff`,
+  each hunk headed `@@ line L @@` in the edited source, the `positions` lines left out, boxes moved as
+  `Moved: a, b.`, and past 40 changed lines `57 lines changed; the whole source is below.`; then its
+  whole source as they left it; then the next round owed, its positions kept. The header counts
+  edits, one per changed statement, as the inbox counts them. A diagram only laid out reads
+  "Diagram 1: laid out only. Nothing it says changed. Keep its positions when you send it again.",
+  and when it is the review's one diagram it is "the diagram" in every line of the message. A note
+  on a node the edits added reads `n1 on diagram 1, node "alert_on_call", which they added: …`, and
+  one on lines quotes them from the source they count in. `read_ask` counts a turn's edits ("They
+  asked for changes on round 1, with 2 edits."), and ends with each diagram as they left it while
+  the next round is owed and after an approval with edits; a search's line says `approved with 2
+  edits`.
+- Revision 4's `AgentRead` gains `working?: WorkingDiagram[]`, and the contract `WorkingDiagram
+  { block, rev, source }`: a review's diagrams as people are editing them in its thread's room,
+  before a reply carries them. While it is the person's move on a review with a diagram, `read_ask`
+  reads them from the room, only while the room is live, so a read never makes one: each Mermaid
+  diagram of the version read whose working source, past the room's revision 0 and not emptied,
+  differs byte for byte from what the person last sent of it on that version (a question back's
+  `diagrams`), or else from the version's. It tells them after the thread and the notes, as "Being
+  edited now, not sent yet: diagram 1 at rev 4, 2 edits:" with the diff, the source and "Their reply
+  carries the diagram as they send it.", owing nothing, and carries them over HTTP as `working`,
+  beside `ask` and `message`; an MCP client is answered the text alone. The core's `AskRead` carries
+  `working?`, and a person's store answers `workingOf(askId, version)` to its owner. A room that
+  can't say what it holds leaves `working` out, and `read_ask` answers all the same, logged as
+  `core.room_unmoved`, whose doc now says so.
+- `diagrams` is rolled back by rolling forward: an edge rolled back past it, while cores serve it,
+  answers 500 to every read of a thread holding one. An edge before `working` builds `read_ask`'s body
+  by name and drops it, and no room exists until an edge with the room route does
+  (`docs/versioned-messages.md`). Revision 4's examples gain a review of a diagram at round 2, after a
+  request for changes with edits and a note on a node it added, with what the agent was told of it
+  and an `AgentRead` with `working`.
 
 ### The ask-events port
 

@@ -345,10 +345,11 @@ and nothing routes to it by a ref of its own.
   once every other room is ended, as rooms it can't list do (`core.rooms_unfinished`): it erases
   nothing, to be run again. A call to a room
   that fails is logged (`core.room_unmoved`) and the thread's change stands; the next socket admitted
-  brings the room back to the thread's version. One that closes someone's sockets, or finishes the
-  room, leaves what it owes on the thread's flag (2, a close of every socket but the owner's; 3, the
-  room's finish and deletion), in the same transaction as the store's alarm is set for it, and the
-  alarm pays it (`roomsJob`), backing off from 10 s to five minutes until it lands. The flag is
+  brings the room back to the thread's version. So is a read of it that fails for an agent's read,
+  which answers without what the room holds (below). One that closes someone's sockets, or finishes
+  the room, leaves what it owes on the thread's flag (2, a close of every socket but the owner's; 3,
+  the room's finish and deletion), in the same transaction as the store's alarm is set for it, and
+  the alarm pays it (`roomsJob`), backing off from 10 s to five minutes until it lands. The flag is
   cleared only once the room is deleted.
 - **A change in someone's access closes their room sockets with 4001,** as for feed sockets, and each
   reconnects with a fresh pass, admitted with what they may now do, or refused. Who changed is known
@@ -386,6 +387,19 @@ and nothing routes to it by a ref of its own.
   reaches the room from a socket it has closed, with 4001, 1008, 1012 or 1000, is heard no more: the
   room marks the socket's attachment as it closes it (`closeFromRoom`), so a client that never
   answers the close edits nothing with what it may no longer do.
+- **An agent's read reads what the room holds, and never makes a room.** While it is the person's
+  move on a review with a diagram, `read_ask` (`readAsk`, `core/agent.ts`) asks the owner's store
+  what people are editing in it, at the version it read (`workingOf(askId, version)`,
+  `space/working.ts`, owner-only). The store reads the thread's `room_live` flag first and answers
+  nothing unless the room is live, owed a drop or not, so the read never decodes the review, makes a
+  facet or sets the flag; only then does it read the review and the room's documents
+  (`Room.documents()`, read only). It keeps each document at that version, past revision 0 and not
+  emptied, on a Mermaid diagram block of the version, whose source differs byte for byte, positions
+  included, from what the person last sent of it on that version, a question back's `diagrams`, or
+  else from the version's (`lastSent`, `domain/ask.ts`), and reads the thread only when one is
+  left to compare. A read at a version the review has moved on from answers nothing. `read_ask` tells
+  the agent of them after the thread and carries them over HTTP as `working`; a room whose read
+  fails is logged as `core.room_unmoved`, and the read answers without them.
 - **The client joins a room with `room(ask, { revs })`** (`packages/client/src/client.ts`), on the
   socket a feed's is opened on (`ticketedSocket`) and with its reconnects (`RECONNECT`), each with a
   fresh pass. Once admitted it says `hello` with what `revs()` says then, on every reconnect too, and
