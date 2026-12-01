@@ -1026,9 +1026,9 @@ const WATCHING: Telling = { reply: () => "", none: () => "" };
  * the reply.
  */
 const editable = (ask: Ask): boolean =>
-	ask.kind === "review" &&
+	(ask.kind === "review" || ask.kind === "update") &&
 	ask.status === "awaiting_human" &&
-	ask.prompt.content.some((block) => block.type === "diagram");
+	(ask.prompt.content ?? []).some((block) => block.type === "diagram");
 
 /**
  * One ask in the caller's space, in full: what it shows, its thread, its notes, whose move, and, for

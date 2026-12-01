@@ -1337,6 +1337,53 @@ describe("a diagram with no positions, as the agent reads it", () => {
 	});
 });
 
+/** An update that shows the board, as a review would. */
+const boardUpdate = (thread: ReadonlyArray<Entry>): UpdateAsk => ({
+	...update(thread, "Webhook retries: proposed architecture"),
+	id: "u3v9q2xa",
+	status: "closed",
+	prompt: {
+		title: "Webhook retries: proposed architecture",
+		content: [{ type: "diagram", syntax: "mermaid", source: `${BOARD}\n` }],
+	},
+});
+
+describe("an update's diagrams a person edited, as the agent reads them", () => {
+	it("tells a read that edited the board with its edits and the source as they left it", () => {
+		const ask = boardUpdate([
+			human({ outcome: "read", version: 1, diagrams: [{ block: 1, source: EDITED }] }),
+		]);
+
+		expect(last(ask)).toBe(
+			[
+				'Read: update "Webhook retries: proposed architecture" (u3v9q2xa). 2 edits:',
+				"Diagram 1:",
+				DIFF_FENCE,
+				`Diagram 1 as they left it, ${AS_LEFT}`,
+				SOURCE_FENCE,
+			].join("\n"),
+		);
+	});
+
+	it("tells a question back that edited the board with its edits and the source", () => {
+		const ask = {
+			...boardUpdate([
+				human({
+					outcome: "follow_up",
+					version: 1,
+					question: "Like this?",
+					diagrams: [{ block: 1, source: EDITED }],
+				}),
+			]),
+			status: "awaiting_agent" as const,
+		};
+
+		const told = last(ask);
+		expect(told).toContain(`Diagram 1 as they left it, ${AS_LEFT}\n${SOURCE_FENCE}`);
+		expect(told).toContain("Question: Like this?");
+	});
+});
+
 describe("a person's edited diagrams, as the agent reads them", () => {
 	it("tells changes requested on board 1 with its two edits alone, as spec 5.4 gives it", () => {
 		const ask = board([

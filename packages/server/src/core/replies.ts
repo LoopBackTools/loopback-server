@@ -413,7 +413,7 @@ const editedIn = <Diagram extends EditedDiagram & { readonly from?: string }>(
 	version: number | undefined,
 	diagrams: ReadonlyArray<Diagram>,
 ): ReadonlyArray<Diagram & Edited> => {
-	if (ask.kind !== "review" || version === undefined) {
+	if ((ask.kind !== "review" && ask.kind !== "update") || version === undefined) {
 		return [];
 	}
 
@@ -478,8 +478,8 @@ const hasPositions = (source: string): boolean => diagramPositions(source).size 
 const laidOut = (who: string): string =>
 	`${who}: laid out only. Nothing it says changed. Keep its positions when you send it again.`;
 
-/** Whether a review's `version` shows exactly one diagram. */
-const isOnlyDiagram = (review: ReviewAsk, version: number | undefined): boolean =>
+/** Whether a review's or an update's `version` shows exactly one diagram. */
+const isOnlyDiagram = (review: ReviewAsk | UpdateAsk, version: number | undefined): boolean =>
 	version !== undefined &&
 	blocksAt(review, version).filter((block) => block.type === "diagram").length === 1;
 
@@ -495,7 +495,7 @@ const namedLone = (
 	const [one] = edited;
 
 	return (
-		ask.kind === "review" &&
+		(ask.kind === "review" || ask.kind === "update") &&
 		isOnlyDiagram(ask, version) &&
 		one !== undefined &&
 		diagramText(one.edits) === ""
@@ -511,7 +511,7 @@ const namedLone = (
  * `Diagram N` for any other.
  */
 const diagramsText = (
-	review: ReviewAsk,
+	review: ReviewAsk | UpdateAsk,
 	version: number | undefined,
 	edited: ReadonlyArray<Edited>,
 	approved: boolean,
@@ -633,7 +633,9 @@ const askedBackOnNotes = (
 	return [
 		`${whoDid(ask, by)} asked back on ${named(ask)}, ${versionOf(ask)} ${noted.version}.${listing}`,
 		...lines,
-		...(ask.kind === "review" ? diagramsText(ask, noted.version, edited, false) : []),
+		...(ask.kind === "review" || ask.kind === "update"
+			? diagramsText(ask, noted.version, edited, false)
+			: []),
 		...(worded ? [`Question: ${theirWords(reply.question ?? "")}`] : []),
 		isPlan(ask)
 			? move
@@ -971,11 +973,13 @@ export const describeReply = (asked: Ask, seq: number, hook: Hook | null = null)
 				throw new Error(`Ask ${ask.id} is a ${ask.kind}, and holds the reading of an update.`);
 			}
 
-			const { listing, lines } = notedLines(ask, seq, notedIn(reply), true);
+			const edited = editedBy(ask, reply);
+			const { listing, lines } = notedLines(ask, seq, notedIn(reply), true, edited);
 
 			return [
 				`Read: ${named(ask)}${by}.${listing}`,
 				...lines,
+				...diagramsText(ask, reply.version, edited, false),
 				...(hasWords(reply.comment) ? [`Comment: ${theirWords(reply.comment ?? "")}`] : []),
 			].join("\n");
 		}
@@ -1642,7 +1646,10 @@ const leftDiagrams = (ask: Ask, edits: EditsOf): Array<Array<string>> => {
  * one diagram laid out only, and "diagram N" for any other, decided from its changes, worked out
  * once. Nothing is owed on it, so nothing says to keep its positions.
  */
-const workingText = (review: ReviewAsk, working: ReadonlyArray<Working>): Array<Array<string>> => {
+const workingText = (
+	review: ReviewAsk | UpdateAsk,
+	working: ReadonlyArray<Working>,
+): Array<Array<string>> => {
 	const edited = editedIn(review, review.version, working);
 	const only = isOnlyDiagram(review, review.version);
 
@@ -1716,7 +1723,7 @@ export const renderAsk = (
 		...notesText(ask, edits),
 		...nextFor(ask, edits),
 		...leftDiagrams(ask, edits),
-		...(ask.kind === "review" ? workingText(ask, working) : []),
+		...(ask.kind === "review" || ask.kind === "update" ? workingText(ask, working) : []),
 		...(hook === "permission" && dismissed(ask) ? [[`They dismissed it ${IN_THE_TERMINAL}`]] : []),
 	]
 		.map((lines) => lines.join("\n"))

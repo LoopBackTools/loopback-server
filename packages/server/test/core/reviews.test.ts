@@ -1370,7 +1370,9 @@ describe("a person's edited diagrams on their reply", () => {
 			diagrams: [{ block: 1, source: EDITED }],
 		};
 
-		expect(await asked(withDiagram)).toEqual(refused("Diagrams are edited on a review."));
+		expect(await asked(withDiagram)).toEqual(
+			refused("Diagrams are edited on a review or an update."),
+		);
 		// Notes are refused before diagrams: an action takes neither, and its notes are said first.
 		expect(
 			await asked({ ...withDiagram, notes: [{ on: { block: "title" }, text: "Which ones?" }] }),
@@ -1427,5 +1429,45 @@ describe("a person's edited diagrams on their reply", () => {
 		expect(
 			await core().Asks_reply(caller, { id: askId, owner: "owner", reply: sizedTo(MAX_ASK_BYTES) }),
 		).toMatchObject({ status: 200 });
+	});
+});
+
+describe("an update's diagrams a person edited, on their read", () => {
+	it("takes a read with an edited diagram, and the agent reads the source they left", async () => {
+		const caller = callerIn(crypto.randomUUID());
+
+		const sent = await core().sendUpdate(
+			caller,
+			{
+				title: "Webhook retries",
+				content: [{ type: "diagram", syntax: "mermaid", source: BOARD }],
+				project: "loopback",
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
+
+		if (sent.outcome !== "started" && sent.outcome !== "done" && sent.outcome !== "waiting") {
+			throw new Error(JSON.stringify(sent));
+		}
+
+		await reply(caller, sent.askId, {
+			outcome: "read",
+			version: 1,
+			diagrams: [{ block: 1, source: EDITED }],
+		});
+
+		const told = await core().readAsk(caller, { askId: sent.askId });
+		expect(told.outcome === "read" && told.ask.thread.at(-1)).toMatchObject({
+			reply: { outcome: "read", diagrams: [{ block: 1, source: EDITED }] },
+		});
+		expect(
+			await core().Asks_reply(caller, {
+				id: sent.askId,
+				owner: "owner",
+				reply: { outcome: "read", version: 1, diagrams: [{ block: 2, source: EDITED }] },
+			}),
+		).toMatchObject({ status: 409 });
 	});
 });

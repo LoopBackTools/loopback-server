@@ -600,9 +600,9 @@ model ChangesRequested {
 }
 
 /**
- * A diagram of the review as it was left: the edits, made on its drawing or in its source, as its whole
- * Mermaid source. Where each box of a box-and-arrow diagram is, is in the source's front matter, under
- * `positions`.
+ * A diagram of a review or an update as it was left: the edits, made on its drawing or in its source,
+ * as its whole Mermaid source. Where each box of a box-and-arrow diagram is, is in the source's front
+ * matter, under `positions`.
  */
 model EditedDiagram {
 	/** The diagram's block, counting from 1, in the version the reply is on. */
@@ -752,12 +752,16 @@ model Read {
 
 	notes?: NewNote[];
 	replies?: NoteReply[];
+
+	/** The update's diagrams they edited, each as they left it. */
+	diagrams?: EditedDiagram[];
 }
 
 /**
  * A question asked back before deciding: words, new notes, replies on notes already made, or edited
  * diagrams, at least one of the four. Notes and replies are on a review, an update or a question, and
- * diagrams on a review only, as a request for changes carries them, and name the version they are on.
+ * diagrams on a review or an update, as a request for changes or a read carries them, and name the
+ * version they are on.
  * The ask stays open until the agent answers, and moves on every note with it.
  */
 model FollowUp {

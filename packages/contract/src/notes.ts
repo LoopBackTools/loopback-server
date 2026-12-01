@@ -341,14 +341,14 @@ interface SentDiagram {
  * they don't fit what a review showed: each is a block of the version, a Mermaid diagram (the
  * server never parses it, and dot can't be edited), named once, and not as the agent sent it (a
  * source that differs only in its line ends or its final newline is as it was sent). Only a
- * review's diagrams are edited.
+ * review's and an update's diagrams are edited.
  */
 const sentDiagrams = (
 	shown: Notable,
 	diagrams: ReadonlyArray<EditedDiagram>,
 ): { readonly problem: string } | { readonly sent: ReadonlyArray<SentDiagram> } => {
-	if (diagrams.length > 0 && shown.kind !== "review") {
-		return { problem: "Diagrams are edited on a review." };
+	if (diagrams.length > 0 && shown.kind !== "review" && shown.kind !== "update") {
+		return { problem: "Diagrams are edited on a review or an update." };
 	}
 
 	const sent: Array<SentDiagram> = [];
@@ -386,7 +386,8 @@ const sentDiagrams = (
  * Why the person's reply doesn't fit what it says on an ask's notes and diagrams, or null when it
  * does: a verdict on a review, a read of an update, an answer to a question, or a question back on
  * any of them. `shown` is what the version the reply names shows, by the ask's kind, and `thread`
- * the ask's before it. The diagrams it carries come only on a review's verdict or question back,
+ * the ask's before it. The diagrams it carries come only on a review's verdict, an update's read, or
+ * a question back on either,
  * each a Mermaid diagram block of that version, named once and changed from the agent's source. A
  * request for changes says something: a comment, a note, a reply on a note, or an edit to a
  * diagram; so does a question back: words, a note, a reply on a note, or an edit to a diagram. An

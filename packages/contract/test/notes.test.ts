@@ -671,17 +671,20 @@ describe("verdictProblem, a verdict's edited diagrams", () => {
 		).toBeNull();
 	});
 
-	it("refuses diagrams on an update's or a question's follow-up", () => {
+	it("takes diagrams on an update's read and follow-up, and refuses them on a question's", () => {
 		const follow = { outcome: "follow_up", version: 1, question: "Why?" } as const;
+		const read = { outcome: "read", version: 1 } as const;
 		const diagrams = [{ block: 1, source: edited }];
 		const update = { kind: "update", prompt: { title: "Done", content: blocks } } as const;
 		const question = { kind: "question", prompt: { context: "Which?" } } as const;
 
-		expect(verdictProblem(update, [], { ...follow, diagrams })).toBe(
-			"Diagrams are edited on a review.",
+		expect(verdictProblem(update, [], { ...follow, diagrams })).toBeNull();
+		expect(verdictProblem(update, [], { ...read, diagrams })).toBeNull();
+		expect(verdictProblem(update, [], { ...read, diagrams: [{ block: 9, source: edited }] })).toBe(
+			"This update has no block 9.",
 		);
 		expect(verdictProblem(question, [], { ...follow, diagrams })).toBe(
-			"Diagrams are edited on a review.",
+			"Diagrams are edited on a review or an update.",
 		);
 		expect(verdictProblem(review, [], { ...follow, diagrams })).toBeNull();
 	});

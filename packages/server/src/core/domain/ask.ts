@@ -23,6 +23,7 @@ import type {
 	EditedDiagram,
 	Entry,
 	FollowUp,
+	Read,
 	Me,
 	PermissionRequest,
 	Permissions,
@@ -711,7 +712,8 @@ export const statusAfter = (reply: Reply): AskStatus =>
 export const diagramsIn = (reply: Reply): ReadonlyArray<EditedDiagram> =>
 	reply.outcome === "approved" ||
 	reply.outcome === "changes_requested" ||
-	reply.outcome === "follow_up"
+	reply.outcome === "follow_up" ||
+	reply.outcome === "read"
 		? (reply.diagrams ?? [])
 		: [];
 
@@ -753,8 +755,11 @@ export const NO_AGENT_HEARS = "No agent hears replies on this update.";
 const onNotes = (reply: Pick<Answered, "notes" | "replies">): boolean =>
 	(reply.notes ?? []).length > 0 || (reply.replies ?? []).length > 0;
 
-/** Whether a question back carries diagrams a person edited, as one on a review may. */
-const onDiagrams = (reply: FollowUp): boolean => (reply.diagrams ?? []).length > 0;
+/**
+ * Whether a question back or a read carries diagrams a person edited, as one on a review or an
+ * update may.
+ */
+const onDiagrams = (reply: FollowUp | Read): boolean => (reply.diagrams ?? []).length > 0;
 
 /**
  * Refuses words no agent would hear: a question back, or a read that says something, in a comment,
@@ -767,7 +772,7 @@ export const checkHeard = (
 ): Effect.Effect<void, ReplyInvalid> =>
 	unheard(record) &&
 	(reply.outcome === "follow_up" ||
-		(reply.outcome === "read" && (hasWords(reply.comment) || onNotes(reply))))
+		(reply.outcome === "read" && (hasWords(reply.comment) || onNotes(reply) || onDiagrams(reply))))
 		? invalid(NO_AGENT_HEARS)
 		: Effect.void;
 
@@ -920,7 +925,7 @@ const followUpProblem = (
 	const diagrammed = onDiagrams(reply);
 
 	if (record.kind === "action" && diagrammed) {
-		return invalid("Diagrams are edited on a review.");
+		return invalid("Diagrams are edited on a review or an update.");
 	}
 
 	if ((noted || diagrammed) && reply.version === undefined) {
