@@ -205,7 +205,7 @@ const moveOn = Effect.fnUntraced(function* <E>(
 	const { record, turn, handsBack, made, revised } = yield* transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(input.askId);
-			const hooked = by === "agent" ? hookFieldsProblem(found.hook, input) : undefined;
+			const hooked = by === "agent" ? hookFieldsProblem(found, input) : undefined;
 
 			if (hooked !== undefined) {
 				return yield* new ContentInvalid({ reason: hooked });

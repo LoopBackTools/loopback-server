@@ -121,6 +121,62 @@ interface AskHead {
 export const unheard = (record: Pick<AskRecord, "kind" | "hookRequest">): boolean =>
 	record.kind === "update" && record.hookRequest !== null;
 
+/**
+ * What an agent reads where a hook's tool call was: no agent's call names the Claude Code session
+ * that made the call, and its input may hold what that session alone was given.
+ */
+export const WITHHELD = "The tool call shows in the person's inbox only, never to an agent.";
+
+/** A permission prompt's prompt as an agent reads it: its question names the tool alone. */
+const withheldQuestion = (prompt: QuestionPrompt, tool: string | undefined): QuestionPrompt => ({
+	...prompt,
+	context: WITHHELD,
+	questions: prompt.questions.map((question) => ({
+		...question,
+		question: tool === undefined ? "Allow a tool call?" : `Use ${tool}?`,
+	})),
+});
+
+/**
+ * A record as any agent reads it: a permission prompt, by its hook, whatever of the call it kept
+ * (`hookRequest` is null for one too large to keep it), with the call left out and its question
+ * naming the tool alone; and an auto mode block's update with the call it tells of left out. What
+ * an agent's search matches is this, so a word of a call finds nothing for an agent.
+ */
+export const recordForAgents = (record: AskRecord): AskRecord => {
+	if (record.kind === "question" && record.hook === "permission") {
+		return {
+			...record,
+			hookRequest: null,
+			prompt: withheldQuestion(record.prompt, record.hookRequest?.tool),
+		};
+	}
+
+	if (record.kind === "update" && unheard(record)) {
+		return { ...record, prompt: { ...record.prompt, body: WITHHELD } };
+	}
+
+	return record;
+};
+
+/**
+ * An ask as any agent reads it, as `recordForAgents` gives its record, by the hook that opened it:
+ * every answer an agent's tool gives of it, its read, a change, a close and a reply, says this.
+ */
+export const askForAgents = (ask: Ask, hook: Hook | null): Ask => {
+	if (ask.kind === "question" && (hook === "permission" || ask.permission !== undefined)) {
+		const { permission, ...rest } = ask;
+
+		return { ...rest, prompt: withheldQuestion(ask.prompt, permission?.tool) };
+	}
+
+	if (ask.kind === "update" && ask.blocked === true) {
+		return { ...ask, prompt: { ...ask.prompt, body: WITHHELD } };
+	}
+
+	return ask;
+};
+
 /** What `person` was stamped with in `epochs`, a share's stamps by person: 0 for none. */
 export const epochOf = (epochs: Readonly<Record<string, number>>, person: string): number =>
 	(Object.hasOwn(epochs, person) ? epochs[person] : undefined) ?? 0;
@@ -341,8 +397,14 @@ const HOOK_FIELDS: ReadonlySet<string> = new Set(["askId", "message", "notes"]);
  * gave it, so the person decides on the plan or the tool call Claude Code will act on: a plan's next
  * round comes through ExitPlanMode, and a permission prompt never changes.
  */
-export const hookFieldsProblem = (hook: Hook | null, input: UpdateAskInput): string | undefined => {
-	if (hook === null) {
+export const hookFieldsProblem = (
+	record: Pick<AskRecord, "kind" | "hook" | "hookRequest">,
+	input: UpdateAskInput,
+): string | undefined => {
+	const { hook } = record;
+
+	// An update telling of a call auto mode blocked shows that call, as a hook's ask does.
+	if (hook === null && !unheard(record)) {
 		return undefined;
 	}
 
@@ -352,6 +414,10 @@ export const hookFieldsProblem = (hook: Hook | null, input: UpdateAskInput): str
 
 	if (given === undefined) {
 		return undefined;
+	}
+
+	if (hook === null) {
+		return `"${given}" isn't for an update auto mode's block told: it shows the call as Claude Code passed it.`;
 	}
 
 	return hook === "plan"

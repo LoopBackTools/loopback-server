@@ -1853,7 +1853,7 @@ describe("ask_permission", () => {
 			askId,
 			kind: "question",
 			client: "claude-code 2.1.327",
-			message: `Sent your message on question "Run "pnpm test"?" (${askId}). Still their move: make the same tool call again for their decision.`,
+			message: `Sent your message on question "Use Bash?" (${askId}). Still their move: make the same tool call again for their decision.`,
 		});
 	});
 
@@ -2404,7 +2404,7 @@ describe("read_ask on a permission prompt a hook put to the person", () => {
 
 		const done = await core().followTask(caller, `${askId}:0`);
 		expect(done?.status === "completed" && done.message).toBe(
-			`Dismissed: question "Run "git push origin main"?" (${askId}), to answer it in the terminal instead. Next: make the same call again, and Claude Code asks them there.`,
+			`Dismissed: question "Use Bash?" (${askId}), to answer it in the terminal instead. Next: make the same call again, and Claude Code asks them there.`,
 		);
 	});
 
@@ -3474,5 +3474,113 @@ describe("a hook's tool call, as an agent reads it", () => {
 
 		const found = await core().searchAsks(caller, { query: SECRET });
 		expect(found.outcome === "found" && found.asks).toEqual([]);
+	});
+
+	it("leaves out the call of a prompt too large to keep it beside its question, by the prompt's hook", async () => {
+		const caller = callerIn(crypto.randomUUID());
+
+		const large: PermissionInput = {
+			tool: "Write",
+			input: JSON.stringify({
+				file_path: "/p/b/.env",
+				content: `TOKEN=${SECRET}\n${"x".repeat(150 * 1024)}`,
+			}),
+			session: "sB",
+			cwd: "/p/b",
+		};
+
+		const askId = askOf(await askPermission(caller, large, waiting(300)));
+
+		// The person's inbox shows it all.
+		expect(JSON.stringify(await read(caller, askId))).toContain(SECRET);
+
+		const told = await core().readAsk(caller, { askId }, waiting(300));
+		expect(told.outcome).toBe("read");
+		expect(JSON.stringify(told)).not.toContain(SECRET);
+		expect(JSON.stringify(told)).not.toContain("/p/b/.env");
+
+		const found = await core().searchAsks(caller, { query: "TOKEN" });
+		expect(found.outcome === "found" && found.asks).toEqual([]);
+		expect(JSON.stringify(found)).not.toContain(SECRET);
+	});
+
+	it("names no call in what update_ask and close_ask answer, once or again", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const askId = askOf(await askPermission(caller, call("sB"), waiting(300)));
+
+		const sent = await core().updateAsk(caller, { askId, message: "hi" }, undefined);
+		expect(JSON.stringify(sent)).not.toContain(SECRET);
+		expect(JSON.stringify(sent)).not.toContain("curl");
+
+		const close = await core().closeAsk(caller, { askId, reason: "x" });
+		expect(JSON.stringify(close)).not.toContain(SECRET);
+		expect(JSON.stringify(close)).not.toContain("curl");
+
+		const again = await core().closeAsk(caller, { askId, reason: "x" });
+		expect(JSON.stringify(again)).not.toContain(SECRET);
+		expect(JSON.stringify(again)).not.toContain("curl");
+	});
+
+	it("names no call in the reply a read's task follows, and still says what they chose", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const askId = askOf(await askPermission(caller, call("sB"), waiting(300)));
+
+		const started = await core().readAsk(caller, { askId });
+
+		if (started.outcome !== "started") {
+			throw new Error(JSON.stringify(started));
+		}
+
+		expect(await replyFared(caller, askId, ALLOW_REPLY)).toBe("taken");
+
+		const followed = await core().followTask(caller, started.taskId);
+		expect(JSON.stringify(followed)).not.toContain(SECRET);
+		expect(JSON.stringify(followed)).not.toContain("curl");
+		expect(JSON.stringify(followed)).toContain("Allow");
+	});
+
+	it("finds no ask by a word of a call, and counts none toward a search's limit", async () => {
+		const caller = callerIn(crypto.randomUUID());
+
+		const decoy = await core().sendUpdate(
+			caller,
+			{ title: "Notes", body: "zebraword", project: "loopback" },
+			undefined,
+			undefined,
+			undefined,
+		);
+
+		if (decoy.outcome !== "started") {
+			throw new Error(JSON.stringify(decoy));
+		}
+
+		const decoyId = decoy.askId;
+
+		await askPermission(
+			caller,
+			{ ...call("sB"), input: JSON.stringify({ command: `echo zebraword ${SECRET}` }) },
+			waiting(300),
+		);
+
+		const found = await core().searchAsks(caller, { query: "zebraword", limit: 1 });
+		expect(found.outcome === "found" && found.asks.map((ask) => ask.id)).toEqual([decoyId]);
+	});
+
+	it("refuses an agent's change to what an auto mode block's update shows", async () => {
+		const caller = callerIn(crypto.randomUUID());
+
+		const blocked = await core().permissionDenied(
+			caller,
+			{ ...call("sB"), reason: "r" },
+			"claude-code 2.1.327",
+			undefined,
+		);
+
+		const askId = askOf(blocked);
+
+		expect(await core().updateAsk(caller, { askId, body: "overwritten" }, undefined)).toMatchObject(
+			{ outcome: "refused" },
+		);
+		expect(JSON.stringify(await read(caller, askId))).toContain(SECRET);
 	});
 });

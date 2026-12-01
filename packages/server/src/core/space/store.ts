@@ -27,6 +27,7 @@ import { SqlClient } from "effect/sql";
 import type { SqlError } from "effect/sql";
 import { EVENTS } from "../../log/events.ts";
 import { SafeMessage } from "../../log/index.ts";
+import { recordForAgents } from "../domain/ask.ts";
 import type { AskRecord, EntryRecord, Hook, Marks } from "../domain/ask.ts";
 import { newId } from "../domain/ids.ts";
 import { SCAN_PAGES } from "../domain/pages.ts";
@@ -331,6 +332,11 @@ export interface SearchRequest {
 	readonly open?: boolean | undefined;
 	readonly limit: number;
 	readonly before?: string | undefined;
+	/**
+	 * As an agent searches: each ask as an agent reads it (`recordForAgents`), its words matched on
+	 * that, so a hook's tool call finds nothing and counts toward no limit.
+	 */
+	readonly forAgents?: boolean | undefined;
 }
 
 /** When an ask last changed: when it closed, for a closed ask. A search lists asks by it. */
@@ -1101,7 +1107,10 @@ export class AskStore extends Context.Service<
 					return scan(before ?? { at: Number.MAX_SAFE_INTEGER, id: "" }, [], 0);
 				},
 
-				search: Effect.fnUntraced(function* ({ query, project, open, limit, before }) {
+				search: Effect.fnUntraced(function* ({ query, project, open, limit, before, forAgents }) {
+					const shown = (record: AskRecord) =>
+						forAgents === true ? recordForAgents(record) : record;
+
 					// Only open asks are read from the inbox's index (`state` 0): they are few, and an old
 					// one may sit below any number of newer closed asks. The `+` keeps the planner off any
 					// index on `status` for closed asks, which it would sort every one of.
@@ -1140,7 +1149,7 @@ export class AskStore extends Context.Service<
 						const last = page.at(-1);
 
 						return {
-							records: yield* matching(page, open),
+							records: (yield* matching(page, open)).map(shown),
 							// Counted before any is left out, as a closed page's is.
 							nextBefore:
 								rows.length > limit && last !== undefined ? cursorOf(changedPosition(last)) : null,
@@ -1201,9 +1210,12 @@ export class AskStore extends Context.Service<
 									}),
 								);
 							} else if (
-								findsAll(terms, { ...record, thread: turns.success.map((row) => row.entry) })
+								findsAll(terms, {
+									...shown(record),
+									thread: turns.success.map((row) => row.entry),
+								})
 							) {
-								found.push(record);
+								found.push(shown(record));
 							}
 
 							if (found.length === limit) {

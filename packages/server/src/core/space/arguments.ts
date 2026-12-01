@@ -108,6 +108,7 @@ const SearchRequest = Schema.Struct({
 	open: Schema.optional(Schema.Boolean),
 	limit: Count,
 	before: Schema.optional(Schema.String),
+	forAgents: Schema.optional(Schema.Boolean),
 });
 
 const taking = {

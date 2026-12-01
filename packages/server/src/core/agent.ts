@@ -16,8 +16,7 @@ import type {
 } from "@loopbacktools/contract";
 import { Clock, Data, Effect, Exit, Option, Scope } from "effect";
 import { EVENTS } from "../log/events.ts";
-import { sha256, taskCall } from "./domain/ask.ts";
-import { findsAll, searchTerms } from "./domain/search.ts";
+import { askForAgents, sha256, taskCall } from "./domain/ask.ts";
 import { ERASING_MESSAGE } from "./domain/errors.ts";
 import type {
 	AskClosed,
@@ -882,7 +881,8 @@ export const updateAsk = Effect.fn("Agent.updateAsk")(
 	function* (caller: Caller, input: UpdateAskInput, wait: Wait | undefined) {
 		const space = yield* spaceOf(caller);
 		// A retried move rejoins the move it repeats, which a reply since may have followed.
-		const { ask, turn, handsBack, hook } = yield* space.update(input);
+		const { ask: moved, turn, handsBack, hook } = yield* space.update(input);
+		const ask = askForAgents(moved, hook);
 
 		if (!handsBack) {
 			const done: AskOutcome = {
@@ -918,7 +918,9 @@ export const updateAsk = Effect.fn("Agent.updateAsk")(
 export const closeAsk = Effect.fn("Agent.closeAsk")(
 	function* (caller: Caller, input: CloseAskInput) {
 		const space = yield* spaceOf(caller);
-		const ask = yield* space.close(input.askId, input.reason);
+		const closed = yield* space.close(input.askId, input.reason);
+		const hook = closed.kind === "question" ? yield* space.hookOf(closed.id) : null;
+		const ask = askForAgents(closed, hook);
 		const done: AskOutcome = { outcome: "done", ...aboutOf(ask), message: describeClose(ask) };
 
 		return done;
@@ -931,42 +933,6 @@ export const closeAsk = Effect.fn("Agent.closeAsk")(
 			SpacePaused: paused,
 		}),
 );
-
-/**
- * What an agent reads where a tool call's input was: no agent's call names the Claude Code session
- * that raised it, and the input may hold what that session alone was given.
- */
-const WITHHELD = "The tool call's input shows in the person's inbox only, never to an agent.";
-
-/**
- * An ask as any agent reads it with read_ask and search_asks: a permission prompt with its tool
- * call left out, its question naming the tool alone; and an auto mode block's update with the call
- * it tells of left out. Its kind, status, thread and moves are as they were. The person's inbox reads
- * each whole.
- */
-const asAgentsRead = (ask: Ask): Ask => {
-	if (ask.kind === "question" && ask.permission !== undefined) {
-		const { permission, ...rest } = ask;
-
-		return {
-			...rest,
-			prompt: {
-				...ask.prompt,
-				context: WITHHELD,
-				questions: ask.prompt.questions.map((question) => ({
-					...question,
-					question: `Use ${permission.tool}?`,
-				})),
-			},
-		};
-	}
-
-	if (ask.kind === "update" && ask.blocked === true) {
-		return { ...ask, prompt: { ...ask.prompt, body: WITHHELD } };
-	}
-
-	return ask;
-};
 
 /** How many asks an agent's search finds when it doesn't say. */
 const SEARCH_LIMIT = 10;
@@ -990,26 +956,19 @@ export const searchAsks = Effect.fn("Agent.searchAsks")(
 
 		const { query, project, open, limit } = input;
 
+		// As an agent reads each ask, a hook's tool call left out, matched and counted as shown.
 		const { items, stopped } = yield* space.search({
 			query,
 			project,
 			open,
 			limit: limit ?? SEARCH_LIMIT,
-		});
-
-		// What the store matched in a tool call's input finds nothing an agent reads.
-		const terms = searchTerms(query ?? "");
-
-		const read = items.flatMap((item) => {
-			const shown = asAgentsRead(item);
-
-			return shown === item || terms === undefined || findsAll(terms, shown) ? [shown] : [];
+			forAgents: true,
 		});
 
 		const found: Found = {
 			outcome: "found",
-			asks: read,
-			message: renderSearch(read, yield* today, stopped === true),
+			asks: items,
+			message: renderSearch(items, yield* today, stopped === true),
 		};
 
 		return found;
@@ -1092,7 +1051,7 @@ export const readAsk = Effect.fn("Agent.readAsk")(
 			}
 		}
 
-		const ask = asAgentsRead(awaited ? yield* space.get(input.askId) : found);
+		const ask = askForAgents(awaited ? yield* space.get(input.askId) : found, hook);
 		const editing = editable(ask) ? yield* space.workingOf(ask.id, ask.version) : [];
 		const message = renderAsk(ask, yield* today, hook, editing);
 		const working = editing.map(({ block, rev, source }) => ({ block, rev, source }));
@@ -1153,9 +1112,13 @@ const taskView = (
  * agent to the terminal (`describeReply`).
  */
 const taskReplied = Effect.fnUntraced(function* (space: PersonClient, delivery: Delivery) {
-	const hook = delivery.reply?.outcome === "dismissed" ? yield* space.hookOf(delivery.askId) : null;
+	const hook = yield* space.hookOf(delivery.askId);
+	const dismissed = delivery.reply?.outcome === "dismissed" ? hook : null;
 
-	return yield* replied(space, delivery, (ask, { seq }) => describeReply(ask, seq, hook));
+	// Told as any agent reads the ask: a task may follow another session's hook's ask.
+	return yield* replied(space, delivery, (ask, { seq }) =>
+		describeReply(askForAgents(ask, hook), seq, dismissed),
+	);
 });
 
 /** Runs a task request against the task's ask; an ask or turn the space does not hold is no task. */
