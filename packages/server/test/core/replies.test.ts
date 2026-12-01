@@ -1193,6 +1193,80 @@ const board = (
 	},
 });
 
+/** A sequence diagram, which has no boxes and so no positions, and the same with one row moved up. */
+const SEQUENCE = "sequenceDiagram\n  a->>b: one\n  b->>c: two\n  c->>a: three\n";
+const SEQUENCE_MOVED = "sequenceDiagram\n  b->>c: two\n  a->>b: one\n  c->>a: three\n";
+
+/** A diagram's source as a `mermaid` fence. */
+const mermaidFence = (source: string) => `\`\`\`mermaid\n${source.trimEnd()}\n\`\`\``;
+
+describe("a diagram with no positions, as the agent reads it", () => {
+	it("tells a sequence's moved row as one edit, and names no boxes or positions", () => {
+		const ask = board(
+			[
+				human({
+					outcome: "changes_requested",
+					version: 1,
+					diagrams: [{ block: 1, source: SEQUENCE_MOVED }],
+				}),
+			],
+			SEQUENCE,
+		);
+
+		const told = last(ask);
+
+		expect(told.split("\n")[0]).toBe(
+			'Changes requested: review "Webhook retries: proposed architecture" (k3v9q2xa), round 1. 1 edit:',
+		);
+		expect(told).not.toContain("position");
+		expect(told).not.toContain("box");
+		expect(
+			told.endsWith(
+				[
+					"Diagram 1 as they left it:",
+					mermaidFence(SEQUENCE_MOVED),
+					'Next: update_ask (askId "k3v9q2xa") with the next round: diagram 1 as they left it, with your changes.',
+				].join("\n"),
+			),
+		).toBe(true);
+	});
+
+	it("keeps the positions only of the diagrams that have them", () => {
+		const ask = board(
+			[
+				human({
+					outcome: "changes_requested",
+					version: 1,
+					diagrams: [
+						{ block: 1, source: EDITED },
+						{ block: 2, source: SEQUENCE_MOVED },
+					],
+				}),
+			],
+			`${BOARD}\n`,
+			[{ type: "diagram", syntax: "mermaid", source: SEQUENCE }],
+		);
+
+		const told = last(ask);
+
+		expect(told).toContain(`Diagram 1 as they left it, ${AS_LEFT}`);
+		expect(told).toContain("Diagram 2 as they left it:");
+		expect(told.split("\n").at(-1)).toBe(
+			'Next: update_ask (askId "k3v9q2xa") with the next round: diagrams 1 and 2 as they left them, with your changes, diagram 1\'s positions kept.',
+		);
+	});
+
+	it("tells a sequence being edited in its room without positions", () => {
+		const told = renderAsk(editing([], SEQUENCE), AT, null, [
+			{ block: 1, rev: 2, source: SEQUENCE_MOVED, from: SEQUENCE },
+		]);
+
+		expect(told).toContain("Being edited now, not sent yet: diagram 1 at rev 2, 1 edit:");
+		expect(told).toContain(`Diagram 1 as it is now:\n${mermaidFence(SEQUENCE_MOVED)}`);
+		expect(told).not.toContain("position");
+	});
+});
+
 describe("a person's edited diagrams, as the agent reads them", () => {
 	it("tells changes requested on board 1 with its two edits alone, as spec 5.4 gives it", () => {
 		const ask = board([
@@ -1336,9 +1410,9 @@ describe("a person's edited diagrams, as the agent reads them", () => {
 				"n1 on diagram 1, line 8 `stripe -->|POST| webhooks`: why POST?",
 				"Diagram 2:",
 				"```diff\n@@ line 3 @@\n+  b --> c\n```",
-				`Diagram 2 as they left it, ${AS_LEFT}`,
+				"Diagram 2 as they left it:",
 				"```mermaid\nflowchart TD\n  a --> b\n  b --> c\n```",
-				'Next: update_ask (askId "k3v9q2xa") with the next round: diagram 2 as they left it, with your changes, its positions kept, and done or a reply on n1.',
+				'Next: update_ask (askId "k3v9q2xa") with the next round: diagram 2 as they left it, with your changes, and done or a reply on n1.',
 			].join("\n"),
 		);
 	});
@@ -1395,9 +1469,9 @@ describe("a person's edited diagrams, as the agent reads them", () => {
 				"```diff\n@@ line 3 @@\n+  b --> c\n```",
 				`Diagram 1 as they left it, ${AS_LEFT}`,
 				SOURCE_FENCE,
-				`Diagram 2 as they left it, ${AS_LEFT}`,
+				"Diagram 2 as they left it:",
 				"```mermaid\nflowchart TD\n  a --> b\n  b --> c\n```",
-				'Next: update_ask (askId "k3v9q2xa") with the next round: diagrams 1 and 2 as they left them, with your changes, their positions kept.',
+				'Next: update_ask (askId "k3v9q2xa") with the next round: diagrams 1 and 2 as they left them, with your changes, diagram 1\'s positions kept.',
 			].join("\n"),
 		);
 	});
@@ -1414,9 +1488,9 @@ describe("a person's edited diagrams, as the agent reads them", () => {
 				'Changes requested: review "Webhook retries: proposed architecture" (k3v9q2xa), round 1. 41 edits:',
 				"Diagram 1:",
 				"41 lines changed; the whole source is below.",
-				`Diagram 1 as they left it, ${AS_LEFT}`,
+				"Diagram 1 as they left it:",
 				`\`\`\`mermaid\n${long.trimEnd()}\n\`\`\``,
-				'Next: update_ask (askId "k3v9q2xa") with the next round: diagram 1 as they left it, with your changes, its positions kept.',
+				'Next: update_ask (askId "k3v9q2xa") with the next round: diagram 1 as they left it, with your changes.',
 			].join("\n"),
 		);
 	});
@@ -1869,7 +1943,7 @@ describe("what people are editing in a review's diagrams, as read_ask tells the 
 				[
 					"Being edited now, not sent yet: diagram 2 at rev 1, 1 edit:",
 					"```diff\n@@ line 2 @@\n-  a\n+  a --> b\n```",
-					"Diagram 2 as it is now, with where each box is under positions:",
+					"Diagram 2 as it is now:",
 					`\`\`\`mermaid\n${arrow.trimEnd()}\n\`\`\``,
 					"Their reply carries the diagrams as they send it.",
 				].join("\n"),

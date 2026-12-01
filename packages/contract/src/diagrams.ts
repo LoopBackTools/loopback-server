@@ -185,11 +185,71 @@ export interface DiagramHunk {
 /** How an edited diagram differs from the one it was: the changed statements, and the boxes moved. */
 export interface DiagramEdits {
 	readonly hunks: ReadonlyArray<DiagramHunk>;
-	/** One for each changed statement: a hunk counts the larger of its removed and added lines. */
+	/**
+	 * One for each changed statement. A line removed in one place and added unchanged in another is
+	 * moved, and counts one; past those, a hunk counts the larger of its removed and added lines.
+	 */
 	readonly count: number;
 	/** The ids whose position changed where the version gave one, in the edited source's order. */
 	readonly moved: ReadonlyArray<string>;
 }
+
+/** How many times each line is among `lines`. */
+const tally = (lines: ReadonlyArray<string>): Map<string, number> => {
+	const counts = new Map<string, number>();
+
+	for (const line of lines) {
+		counts.set(line, (counts.get(line) ?? 0) + 1);
+	}
+
+	return counts;
+};
+
+/**
+ * How many edits the hunks make (`DiagramEdits.count`). Each line removed in one hunk is paired with
+ * a line of the same text added in any hunk, first with first, and each pair is one edit, a move.
+ * The lines left count as before, a hunk the larger of its removed and added. A pair inside one hunk
+ * changes nothing: that hunk's larger side is one less, and the pair one more.
+ */
+const countOf = (hunks: ReadonlyArray<DiagramHunk>): number => {
+	const added = tally(hunks.flatMap((hunk) => hunk.added));
+
+	const pairs = new Map(
+		[...tally(hunks.flatMap((hunk) => hunk.removed))].map(([line, removed]) => [
+			line,
+			Math.min(removed, added.get(line) ?? 0),
+		]),
+	);
+
+	// Each hunk's lines of one side less the paired ones, taken first in hunk order.
+	const left = (side: "removed" | "added"): ReadonlyArray<number> => {
+		const free = new Map(pairs);
+
+		return hunks.map(
+			(hunk) =>
+				hunk[side].filter((line) => {
+					const paired = free.get(line) ?? 0;
+
+					if (paired === 0) {
+						return true;
+					}
+
+					free.set(line, paired - 1);
+
+					return false;
+				}).length,
+		);
+	};
+
+	const removedLeft = left("removed");
+	const addedLeft = left("added");
+	const moves = [...pairs.values()].reduce((sum, paired) => sum + paired, 0);
+
+	return hunks.reduce(
+		(sum, _, index) => sum + Math.max(removedLeft[index] ?? 0, addedLeft[index] ?? 0),
+		moves,
+	);
+};
 
 /**
  * The edits that make `before` into `after`, each source taken without its positions, line by line
@@ -215,7 +275,7 @@ export const diagramEdits = (before: string, after: string): DiagramEdits => {
 
 	return {
 		hunks,
-		count: hunks.reduce((sum, hunk) => sum + Math.max(hunk.removed.length, hunk.added.length), 0),
+		count: countOf(hunks),
 		moved: [...diagramPositions(after)].flatMap(([id, position]) => {
 			const earlier = placed.get(id);
 

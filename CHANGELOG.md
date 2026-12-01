@@ -950,8 +950,11 @@ The three packages share one version.
 - The agent is told each edited diagram after the note lines: `Diagram N:` and its edits as a `diff`,
   each hunk headed `@@ line L @@` in the edited source, the `positions` lines left out, boxes moved as
   `Moved: a, b.`, and past 40 changed lines `57 lines changed; the whole source is below.`; then its
-  whole source as they left it; then the next round owed, its positions kept. The header counts
-  edits, one per changed statement, as the inbox counts them. A diagram only laid out reads
+  whole source as they left it, with where they put each box under positions where it has them (a
+  sequence, a gantt or a chart has none, and nothing told of it names boxes or positions); then the
+  next round owed, the positions of those that have them kept. The header counts edits, one per
+  changed statement, a line moved (removed in one place, added unchanged in another) one, as the
+  inbox counts them. A diagram only laid out reads
   "Diagram 1: laid out only. Nothing it says changed. Keep its positions when you send it again.",
   and when it is the review's one diagram it is "the diagram" in every line of the message. A note
   on a node the edits added reads `n1 on diagram 1, node "alert_on_call", which they added: …`, and

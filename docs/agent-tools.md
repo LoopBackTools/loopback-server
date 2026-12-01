@@ -771,13 +771,17 @@ comment or the question:
    The boxes whose position changed, where the version gave one, follow as `Moved: a, b.` Past 40
    changed lines, the fence gives way to `57 lines changed; the whole source is below.`
 2. Then each diagram's whole source, as they left it, in a `mermaid` fence:
-   `Diagram N as they left it, with where they put each box under positions:`, or
-   `Diagram N as they left it, approved as edited:` on an approval.
-3. Then the move owed: the next round, each diagram as they left it with the agent's changes, its
-   positions kept. An approval owes none.
+   `Diagram N as they left it, with where they put each box under positions:` for a diagram whose
+   source has `positions` (one with boxes, which the inbox writes them for), `Diagram N as they left
+   it:` for one without (a sequence, a gantt, a chart), or `Diagram N as they left it, approved as
+   edited:` on an approval.
+3. Then the move owed: the next round, each diagram as they left it with the agent's changes, and
+   the positions of those that have them kept. An approval owes none.
 
-The header counts edits, one for each changed statement: a hunk counts as many as the larger of its
-removed and added lines (`diagramEdits`, which the inbox counts with too). Moves are not counted.
+The header counts edits, one for each changed statement: a line removed in one place and added
+unchanged in another is moved, and counts one; past those, a hunk counts as many as the larger of
+its removed and added lines (`diagramEdits`, which the inbox counts with too). A box moved on the
+canvas is not counted.
 A diagram of webhook retries, laid out with a box and an arrow added, sent back with nothing else:
 
 ````

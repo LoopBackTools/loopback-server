@@ -168,6 +168,10 @@ describe("lineDiff, applied", () => {
 	});
 });
 
+/** A sequence diagram of `lines`, one row each. */
+const rows = (...lines: ReadonlyArray<string>) =>
+	`sequenceDiagram\n${lines.map((line) => `  ${line}\n`).join("")}`;
+
 describe("diagramEdits", () => {
 	it("counts an added box 1 and a rename 1", () => {
 		expect(diagramEdits(flow("a", "b"), flow("a", "b", "c")).count).toBe(1);
@@ -229,9 +233,43 @@ describe("diagramEdits", () => {
 			count: 1,
 			moved: [],
 		});
-		// `b, c, a, a` to `a, c, a` shares only the last `a`. What is left, `b, c, a` to `a, c`, is
-		// one hunk of three lines removed and two added, and a hunk counts the larger: 3.
-		expect(diagramEdits("b\nc\na\na\n", "a\nc\na\n").count).toBe(3);
+		// `b, c, a, a` to `a, c, a` keeps both `a`s: `b` and `c` go from the top, and `c` comes back
+		// after the first `a`. That `c` moved, one edit, and `b` went, another: 2.
+		expect(diagramEdits("b\nc\na\na\n", "a\nc\na\n")).toEqual({
+			hunks: [
+				{ line: 1, removed: ["b", "c"], added: [] },
+				{ line: 2, removed: [], added: ["c"] },
+			],
+			count: 2,
+			moved: [],
+		});
+	});
+
+	it("counts a line moved, removed in one place and added unchanged in another, 1", () => {
+		// One row above the one before it: two one-line hunks, one edit.
+		const one = diagramEdits(
+			rows("a->>b: 1", "b->>c: 2", "c->>a: 3"),
+			rows("b->>c: 2", "a->>b: 1", "c->>a: 3"),
+		);
+
+		expect(one.hunks).toHaveLength(2);
+		expect(one.count).toBe(1);
+
+		// Three rows each moved below the next: four hunks, three edits.
+		const three = diagramEdits(
+			rows("r1", "r2", "r3", "r4", "r5", "r6"),
+			rows("r2", "r1", "r4", "r3", "r6", "r5"),
+		);
+
+		expect(three.hunks).toHaveLength(4);
+		expect(three.count).toBe(3);
+
+		// A row moved and changed on the way is a removal and an addition: two.
+		expect(diagramEdits(rows("r1", "r2", "r3"), rows("r2", "r1 changed", "r3")).count).toBe(2);
+		// A moved row beside a removal in the same hunk: the move one, the removal one.
+		expect(diagramEdits(rows("r1", "x", "r2", "r3"), rows("r2", "r1", "r3")).count).toBe(2);
+		// A moved row beside two added in its old place: the move one, each added one.
+		expect(diagramEdits(rows("r1", "r2", "r3"), rows("y", "z", "r2", "r1", "r3")).count).toBe(3);
 	});
 
 	it("tells board 1 to board 1 edited as two hunks, at lines 18 and 25", () => {

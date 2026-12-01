@@ -1,6 +1,7 @@
 import {
 	contentAt,
 	diagramEdits,
+	diagramPositions,
 	diagramText,
 	findNote,
 	firstLine,
@@ -444,13 +445,20 @@ const editsOnce = (ask: Ask): EditsOf => {
 	};
 };
 
-/** How many edits the diagrams carry: a changed statement is one, and a move none. */
+/** How many edits the diagrams carry: a changed or moved statement is one, and a box moved none. */
 const editsIn = (edited: ReadonlyArray<Edited>): number =>
 	edited.reduce((sum, one) => sum + one.edits.count, 0);
 
 /** The sources the person left, by block. */
 const sourcesOf = (edited: ReadonlyArray<Edited>): ReadonlyMap<number, string> =>
 	new Map(edited.map((one) => [one.block, one.source]));
+
+/**
+ * Whether a diagram's source says where its boxes are: a type with boxes, which the inbox writes
+ * positions for once it is edited. A sequence, a gantt or a chart has neither, and nothing said of
+ * it names them.
+ */
+const hasPositions = (source: string): boolean => diagramPositions(source).size > 0;
 
 /** What the agent is told a diagram that was only laid out says, naming it by `who`. */
 const laidOut = (who: string): string =>
@@ -483,7 +491,8 @@ const namedLone = (
 /**
  * What the agent is told of each edited diagram: `Diagram N:` and its changes (`diagramText`), or,
  * for one whose only change is positions written for it, that it was laid out only. Then each one's
- * whole source, with where they put each box under positions, or, after an approval, as approved.
+ * whole source, with where they put each box under positions where it has them, or, after an
+ * approval, as approved.
  * A diagram has one name in all of it: "The diagram" for a review's one diagram laid out only, and
  * `Diagram N` for any other.
  */
@@ -513,25 +522,41 @@ const diagramsText = (
 	];
 };
 
-/** One edited diagram's whole source, under the line that says what it is, naming it as `name`. */
-const leftText = (name: string, source: string, approved: boolean): Array<string> => [
-	`${name} as they left it, ${approved ? "approved as edited" : "with where they put each box under positions"}:`,
-	fenced(source, "mermaid"),
-];
+/**
+ * One edited diagram's whole source, under the line that says what it is, naming it as `name`: as
+ * approved, or with where they put each box when it has positions.
+ */
+const leftText = (name: string, source: string, approved: boolean): Array<string> => {
+	const which = approved
+		? ", approved as edited"
+		: hasPositions(source)
+			? ", with where they put each box under positions"
+			: "";
+
+	return [`${name} as they left it${which}:`, fenced(source, "mermaid")];
+};
 
 /**
  * What the agent may send of the diagrams edited, as the next round: "diagram 1 as they left it,
- * with your changes", and which positions it keeps.
+ * with your changes", and whose positions it keeps: every one's, some named, or, where none has
+ * positions, nothing said of them (`kept` empty).
  */
 const sendable = (edited: ReadonlyArray<Edited>, lone: boolean) => {
 	const blocks = listed(edited.map((one) => String(one.block)));
 	const many = edited.length > 1;
 	const which = lone ? "the diagram" : `${many ? "diagrams" : "diagram"} ${blocks}`;
+	const placed = edited.filter((one) => hasPositions(one.source));
 
-	return {
-		what: `${which} as they left ${many ? "them" : "it"}, with your changes`,
-		kept: many ? "their positions kept" : "its positions kept",
-	};
+	const kept =
+		placed.length === 0
+			? ""
+			: placed.length === edited.length
+				? many
+					? "their positions kept"
+					: "its positions kept"
+				: `${placed.length > 1 ? "diagrams" : "diagram"} ${listed(placed.map((one) => String(one.block)))}'s positions kept`;
+
+	return { what: `${which} as they left ${many ? "them" : "it"}, with your changes`, kept };
 };
 
 /** What a verdict, a read or an answer says on an ask's notes, as each of them says (`notedBy`). */
@@ -684,7 +709,9 @@ const nextRound = (
 	const round = always || hasWords(comment) || owed.length === 0 || editsIn(edited) > 0;
 	const owes = owed.length === 0 ? "" : `done or a reply on ${listNotes(owed)}`;
 	const sent = sendable(edited, lone);
-	const diagrams = edited.length === 0 ? "" : `: ${sent.what}, ${sent.kept}`;
+
+	const diagrams =
+		edited.length === 0 ? "" : `: ${sent.what}${sent.kept === "" ? "" : `, ${sent.kept}`}`;
 
 	return round
 		? ` with the next round${diagrams}${owes === "" ? "" : `, and ${owes}`}`
@@ -1620,7 +1647,7 @@ const workingText = (review: ReviewAsk, working: ReadonlyArray<Working>): Array<
 			...(changes === ""
 				? [`${at}, laid out only. Nothing it says changed.`]
 				: [`${at}${count}:`, changes]),
-			`${Name} as it is now, with where each box is under positions:`,
+			`${Name} as it is now${hasPositions(one.source) ? ", with where each box is under positions" : ""}:`,
 			fenced(one.source, "mermaid"),
 		];
 	});

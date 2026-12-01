@@ -1603,7 +1603,7 @@ describe("an agent over HTTP", () => {
 					"",
 					"Being edited now, not sent yet: diagram 1 at rev 1, 1 edit:",
 					"```diff\n@@ line 3 @@\n+  b --> c\n```",
-					"Diagram 1 as it is now, with where each box is under positions:",
+					"Diagram 1 as it is now:",
 					"```mermaid\ngraph TD\n  a --> b\n  b --> c\n```",
 					"Their reply carries the diagram as they send it.",
 				].join("\n"),
