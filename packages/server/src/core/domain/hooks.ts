@@ -68,7 +68,7 @@ const clipped = (text: string, max: number): string => {
 };
 
 /** Text on one line: every run of whitespace, line breaks among them, one space. */
-const oneLine = (text: string): string => text.replaceAll(/\s+/g, " ").trim();
+const oneLine = (text: string): string => text.replaceAll(/[\s\u0085]+/gu, " ").trim();
 
 /** A line that opens or closes a fenced code block: its fence, three or more of one mark. */
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;

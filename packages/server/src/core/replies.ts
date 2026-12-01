@@ -99,8 +99,11 @@ const titleOf = (ask: Ask): string => {
 	return headers.length > 0 ? listed(headers) : (questions[0]?.question ?? "");
 };
 
-/** Text on one line: every run of whitespace, line breaks among them, one space. */
-export const oneLine = (text: string): string => text.replaceAll(/\s+/g, " ").trim();
+/**
+ * Text on one line: every run of whitespace, line breaks among them, one space. U+0085, which a
+ * reader may split lines at (`LINE_BREAK`), is one too, though JavaScript's `\s` leaves it out.
+ */
+export const oneLine = (text: string): string => text.replaceAll(/[\s\u0085]+/gu, " ").trim();
 
 /** Every way a line of text can end, as a reader splits lines: whatever the person typed. */
 const LINE_BREAK = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/gu;
