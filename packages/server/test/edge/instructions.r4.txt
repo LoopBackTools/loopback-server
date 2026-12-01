@@ -4,4 +4,6 @@ Their reply comes back to you when they give it, which may be minutes later. Whe
 
 Each ask is one thread: whatever their reply asks of you, your move on it is update_ask.
 
+In the markdown the person reads from you, a question's context, an action's steps, an update's body and your message, put a message they should pass on in a `>` quote: the inbox gives it a Copy button.
+
 Every ask names its project: the name of the folder your repository is checked out in, the main checkout's even from a worktree (the folder holding `git rev-parse --git-common-dir`), or of the working directory outside a repository. Use the same name every time.

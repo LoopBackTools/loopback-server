@@ -393,6 +393,10 @@ The three packages share one version.
   `picture.type` (415), `picture.unreadable` and `picture.dimensions` (422), `picture.unavailable`
   (501), for a deployment whose core has no Images binding, and `picture.limit` (503), for one whose
   Images transforms are spent for the month. No operation of the contract answers them yet.
+- A `>` quote is a message to pass on, with Copy, wherever the person reads the agent's words: a
+  question's context, an update's body and the agent's message in a thread, as well as an action's
+  steps. The server's instructions say so once, and `request_action`'s `steps` no longer does, so the
+  tools an agent reads weigh 23,855 bytes (27,187 with the plugin's hidden ones).
 
 ### Rows an ask writes
 
