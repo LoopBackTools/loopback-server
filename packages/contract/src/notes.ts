@@ -329,6 +329,13 @@ const noteProblem = (
 /** A source with its line ends as `\n` and no final newline, so sources that differ only there match. */
 const withLfEnds = (source: string): string => source.replaceAll("\r\n", "\n").replace(/\n$/, "");
 
+/**
+ * A line break a source may not hold: any but a line feed, alone or after a carriage return. A
+ * reader of the agent's message may split lines at one, and what a person wrote never starts a
+ * line of that message, a fence's end among them.
+ */
+const LONE_BREAK = /\r(?!\n)|[\v\f\u0085\u2028\u2029]/u;
+
 /** A diagram a person sent back, beside the version's source it was edited from. */
 interface SentDiagram {
 	readonly block: number;
@@ -339,7 +346,8 @@ interface SentDiagram {
 /**
  * The diagrams a person sent back, each beside the version's source it was edited from, or why
  * they don't fit what a review showed: each is a block of the version, a Mermaid diagram (the
- * server never parses it, and dot can't be edited), named once, and not as the agent sent it (a
+ * server never parses it, and dot can't be edited), named once, with no line break but a line feed
+ * (`LONE_BREAK`), and not as the agent sent it (a
  * source that differs only in its line ends or its final newline is as it was sent). Only a
  * review's and an update's diagrams are edited.
  */
@@ -370,6 +378,12 @@ const sentDiagrams = (
 
 		if (sent.some((earlier) => earlier.block === one.block)) {
 			return { problem: `Diagram ${one.block} is in the reply twice.` };
+		}
+
+		if (LONE_BREAK.test(one.source)) {
+			return {
+				problem: `Diagram ${one.block} ends a line with a character other than a line feed: end each with "\\n".`,
+			};
 		}
 
 		if (withLfEnds(one.source) === withLfEnds(block.source)) {

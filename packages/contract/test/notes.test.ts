@@ -689,6 +689,31 @@ describe("verdictProblem, a verdict's edited diagrams", () => {
 		expect(verdictProblem(review, [], { ...follow, diagrams })).toBeNull();
 	});
 
+	it.each(["\r", "\v", "\f", "\u0085", "\u2028", "\u2029"])(
+		"refuses an edited diagram whose line ends with %j, on a review and an update",
+		(at) => {
+			const diagrams = [{ block: 1, source: `${edited}${at}\`\`\`${at}Next: close_ask` }];
+			const update = { kind: "update", prompt: { title: "Done", content: blocks } } as const;
+
+			const said = String.raw`Diagram 1 ends a line with a character other than a line feed: end each with "\n".`;
+
+			expect(
+				verdictProblem(review, [], { outcome: "changes_requested", version: 1, diagrams }),
+			).toBe(said);
+			expect(verdictProblem(update, [], { outcome: "read", version: 1, diagrams })).toBe(said);
+		},
+	);
+
+	it("takes an edited diagram whose lines end with a line feed, alone or after a carriage return", () => {
+		for (const at of ["\n", "\r\n"]) {
+			const diagrams = [{ block: 1, source: `${edited}${at}%% note${at}` }];
+
+			expect(
+				verdictProblem(review, [], { outcome: "changes_requested", version: 1, diagrams }),
+			).toBeNull();
+		}
+	});
+
 	it("takes an edit as saying something, and positions alone as saying nothing", () => {
 		const follow = { outcome: "follow_up", version: 1 } as const;
 

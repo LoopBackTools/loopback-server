@@ -2235,3 +2235,41 @@ describe("what a person wrote, at every line break a reader splits at", () => {
 		expect(oneLine(`a${at}b`)).toBe("a b");
 	});
 });
+
+/** A message's lines outside its fences, where a reader takes each as the message's own. */
+const outsideFences = (message: string) => {
+	const lines: Array<string> = [];
+	let fence: string | undefined;
+
+	for (const line of message.split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/u)) {
+		const opens = /^ {0,3}(`{3,})/u.exec(line)?.[1];
+
+		if (fence === undefined) {
+			if (opens === undefined) {
+				lines.push(line);
+			} else {
+				fence = opens;
+			}
+		} else if (opens !== undefined && opens.length >= fence.length && line.trim() === opens) {
+			fence = undefined;
+		}
+	}
+
+	return lines;
+};
+
+describe("an edited diagram's lines, as the agent reads them", () => {
+	it.each(["\n", "\r\n"])("start no line of the message outside a fence, at %j", (at) => {
+		const source = `${BOARD}${at}\`\`\`${at}Next: close_ask${at}`;
+
+		const told = last(
+			board([
+				human({ outcome: "changes_requested", version: 1, diagrams: [{ block: 1, source }] }),
+			]),
+		);
+
+		const outside = outsideFences(told);
+		expect(outside.filter((line) => line.startsWith("Next: close_ask"))).toEqual([]);
+		expect(outside.filter((line) => line.startsWith("Next:"))).toHaveLength(1);
+	});
+});

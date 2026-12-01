@@ -311,7 +311,15 @@ export const diagramText = (edits: DiagramEdits): string => {
 			...hunk.added.map((line) => `+${line}`),
 		]);
 
-		parts.push(["```diff", ...body, "```"].join("\n"));
+		// A fence longer than any run of backticks in the lines, so none of them ends it.
+		const longest = Math.max(
+			0,
+			...body.map((line) => Math.max(0, ...[...line.matchAll(/`+/gu)].map((run) => run[0].length))),
+		);
+
+		const fence = "`".repeat(Math.max(3, longest + 1));
+
+		parts.push([`${fence}diff`, ...body, fence].join("\n"));
 	}
 
 	if (edits.moved.length > 0) {
