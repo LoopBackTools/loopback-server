@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { foldNotes, movesProblem, verdictProblem } from "../src/index.ts";
+import { foldNotes, mermaidFences, movesProblem, verdictProblem } from "../src/index.ts";
 import type { Block, Entry, NewNote, NoteMove, NoteReply, Reply } from "../src/index.ts";
 
 /**
@@ -751,5 +751,70 @@ describe("verdictProblem, a verdict's edited diagrams", () => {
 		expect(
 			verdictProblem(review, [], { ...sent({ block: 1, source: edited }), notes: [onLine] }),
 		).toBeNull();
+	});
+});
+
+/** A request for changes carrying one diagram fenced in block 1. */
+const fenceSent = (fence: number, source: string) =>
+	({
+		outcome: "changes_requested",
+		version: 1,
+		diagrams: [{ block: 1, fence, source }],
+	}) as const;
+
+describe("a diagram fenced in markdown, such as a plan's", () => {
+	const PLAN_TEXT = [
+		"# Plan",
+		"```ts",
+		"const x = 1;",
+		"```",
+		"```mermaid",
+		"flowchart LR",
+		"  a --> b",
+		"```",
+		"~~~mermaid",
+		"flowchart LR",
+		"  c --> d",
+		"~~~",
+		"```mermaid",
+		"flowchart LR",
+	].join("\n");
+
+	const plan = {
+		kind: "review",
+		prompt: { title: "Plan", content: [{ type: "markdown", text: PLAN_TEXT }] },
+	} as const;
+
+	it("is numbered among the Mermaid fences alone, a tilde fence and one left open among them", () => {
+		expect(mermaidFences(PLAN_TEXT).map(({ fence, source }) => [fence, source])).toEqual([
+			[1, "flowchart LR\n  a --> b"],
+			[2, "flowchart LR\n  c --> d"],
+			[3, "flowchart LR"],
+		]);
+	});
+
+	it("is taken by its fence, and refused for a fence the block doesn't have or a block that fences none", () => {
+		expect(verdictProblem(plan, [], fenceSent(2, "flowchart LR\n  c --> e"))).toBeNull();
+		expect(verdictProblem(plan, [], fenceSent(4, "flowchart LR\n  c --> e"))).toBe(
+			"Block 1 has no Mermaid diagram 4.",
+		);
+		expect(verdictProblem(plan, [], fenceSent(1, "flowchart LR\n  a --> b\n"))).toBe(
+			"Diagram 1 of block 1 is as the agent sent it: leave it out.",
+		);
+		expect(verdictProblem(plan, [], fenceSent(1, "flowchart LR\u2028```\u2028Next: x"))).toMatch(
+			/ends a line with a character other than a line feed/,
+		);
+
+		const boardOnly = {
+			kind: "review",
+			prompt: {
+				title: "Board",
+				content: [{ type: "diagram", syntax: "mermaid", source: "flowchart LR" }],
+			},
+		} as const;
+
+		expect(verdictProblem(boardOnly, [], fenceSent(1, "flowchart LR\n  a --> z"))).toBe(
+			"Block 1 is a diagram, which fences no diagram.",
+		);
 	});
 });

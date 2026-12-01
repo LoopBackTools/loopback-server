@@ -291,6 +291,81 @@ const fenceOf = (
 	return end - at >= 3 ? { mark, length: end - at, rest: line.slice(end) } : undefined;
 };
 
+/** A Mermaid diagram a markdown text fences: its number among them, from 1, and its source. */
+export interface MermaidFence {
+	readonly fence: number;
+	readonly source: string;
+	/** The lines its source spans, from the line after its opening fence to before its closing one. */
+	readonly start: number;
+	readonly end: number;
+}
+
+/**
+ * The Mermaid diagrams a markdown text fences, in order: each fenced code block whose info string's
+ * first word is `mermaid`, read as `holdFences` reads fences, numbered from 1. An edited diagram of
+ * markdown (`EditedDiagram.fence`) names one by its number, and the inbox numbers them with this.
+ */
+export const mermaidFences = (markdown: string): ReadonlyArray<MermaidFence> => {
+	const lines = markdown.replaceAll(/\r\n?/g, "\n").split("\n");
+	const found: Array<MermaidFence> = [];
+
+	for (let index = 0; index < lines.length; index++) {
+		const opening = fenceOf(lines[index] ?? "");
+
+		if (opening === undefined || (opening.mark === "`" && opening.rest.includes("`"))) {
+			continue;
+		}
+
+		let end = index + 1;
+
+		for (; end < lines.length; end++) {
+			const closing = fenceOf(lines[end] ?? "");
+
+			if (
+				closing !== undefined &&
+				closing.mark === opening.mark &&
+				closing.length >= opening.length &&
+				isBlank(closing.rest)
+			) {
+				break;
+			}
+		}
+
+		if (opening.rest.trim().split(/\s+/u)[0] === "mermaid") {
+			found.push({
+				fence: found.length + 1,
+				source: lines.slice(index + 1, end).join("\n"),
+				start: index + 1,
+				end,
+			});
+		}
+
+		index = end;
+	}
+
+	return found;
+};
+
+/**
+ * A markdown text with its Mermaid diagram `fence` (`mermaidFences`) given `source` in place of
+ * its own, the fences around it kept; as it was, with no such diagram.
+ */
+export const withFence = (markdown: string, fence: number, source: string): string => {
+	const found = mermaidFences(markdown)[fence - 1];
+
+	if (found === undefined) {
+		return markdown;
+	}
+
+	const lines = markdown.replaceAll(/\r\n?/g, "\n").split("\n");
+
+	return [
+		...lines.slice(0, found.start),
+		...source.replaceAll(/\r\n?/g, "\n").replace(/\n$/, "").split("\n"),
+		...lines.slice(found.end),
+	].join("\n");
+};
+
 /**
  * Fenced code held aside as it is written, read a line at a time: from a fence to the next fence of
  * the same mark, at least as long, with nothing after it. A backtick fence's opening line holds no

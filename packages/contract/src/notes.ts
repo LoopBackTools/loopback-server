@@ -1,4 +1,11 @@
-import { anchorProblem, headProblem, isHeadField, kindOf, turnProblem } from "./anchors.ts";
+import {
+	anchorProblem,
+	headProblem,
+	isHeadField,
+	kindOf,
+	mermaidFences,
+	turnProblem,
+} from "./anchors.ts";
 import { diagramEdits } from "./diagrams.ts";
 import type { Notable } from "./anchors.ts";
 import type {
@@ -339,6 +346,8 @@ const LONE_BREAK = /\r(?!\n)|[\v\f\u0085\u2028\u2029]/u;
 /** A diagram a person sent back, beside the version's source it was edited from. */
 interface SentDiagram {
 	readonly block: number;
+	/** Which Mermaid fence of a markdown block, for a diagram fenced in one. */
+	readonly fence?: number | undefined;
 	readonly before: string;
 	readonly after: string;
 }
@@ -368,6 +377,37 @@ const sentDiagrams = (
 			return { problem: `This ${shown.kind} has no block ${one.block}.` };
 		}
 
+		if (one.fence !== undefined) {
+			if (block.type !== "markdown") {
+				return { problem: `Block ${one.block} is ${kindOf(block.type)}, which fences no diagram.` };
+			}
+
+			const fenced = mermaidFences(block.text)[one.fence - 1];
+
+			if (fenced === undefined) {
+				return { problem: `Block ${one.block} has no Mermaid diagram ${one.fence}.` };
+			}
+
+			if (sent.some((earlier) => earlier.block === one.block && earlier.fence === one.fence)) {
+				return { problem: `Diagram ${one.fence} of block ${one.block} is in the reply twice.` };
+			}
+
+			if (LONE_BREAK.test(one.source)) {
+				return {
+					problem: `Diagram ${one.fence} of block ${one.block} ends a line with a character other than a line feed: end each with "\\n".`,
+				};
+			}
+
+			if (withLfEnds(one.source) === withLfEnds(fenced.source)) {
+				return {
+					problem: `Diagram ${one.fence} of block ${one.block} is as the agent sent it: leave it out.`,
+				};
+			}
+
+			sent.push({ block: one.block, fence: one.fence, before: fenced.source, after: one.source });
+			continue;
+		}
+
 		if (block.type !== "diagram") {
 			return { problem: `Block ${one.block} is ${kindOf(block.type)}, not a diagram.` };
 		}
@@ -376,7 +416,7 @@ const sentDiagrams = (
 			return { problem: `Block ${one.block} is a dot diagram, which can't be edited.` };
 		}
 
-		if (sent.some((earlier) => earlier.block === one.block)) {
+		if (sent.some((earlier) => earlier.block === one.block && earlier.fence === undefined)) {
 			return { problem: `Diagram ${one.block} is in the reply twice.` };
 		}
 
@@ -426,7 +466,13 @@ export const verdictProblem = (
 		return checked.problem;
 	}
 
-	const edits = new Map(checked.sent.map((one) => [one.block, one.after]));
+	// A diagram fenced in markdown leaves the block's notes on its markdown.
+	const edits = new Map(
+		checked.sent.flatMap((one) =>
+			one.fence === undefined ? [[one.block, one.after] as const] : [],
+		),
+	);
+
 	const editsAny = checked.sent.some((one) => diagramEdits(one.before, one.after).count > 0);
 	const silent = made.length === 0 && replies.length === 0 && !editsAny;
 

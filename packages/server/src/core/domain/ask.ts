@@ -796,7 +796,10 @@ export const lastSent = (
 	new Map(
 		thread.flatMap((entry) =>
 			entry.author === "human" && "version" in entry.reply && entry.reply.version === version
-				? diagramsIn(entry.reply).map((one) => [one.block, one.source] as const)
+				? diagramsIn(entry.reply).flatMap((one) =>
+						// A diagram fenced in markdown has no document of its own in the room.
+						one.fence === undefined ? [[one.block, one.source] as const] : [],
+					)
 				: [],
 		),
 	);

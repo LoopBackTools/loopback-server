@@ -9,6 +9,7 @@ import {
 	hasWords,
 	isHeadField,
 	listNotes,
+	mermaidFences,
 	namesNode,
 	notedBy,
 	noteId,
@@ -400,6 +401,8 @@ const notedBack = (reply: FollowUp): Noted | undefined => {
  */
 interface Edited {
 	readonly block: number;
+	/** Which Mermaid fence of a markdown block, for a diagram fenced in one, such as a plan's. */
+	readonly fence?: number | undefined;
 	readonly source: string;
 	readonly edits: DiagramEdits;
 }
@@ -426,11 +429,20 @@ const editedIn = <Diagram extends EditedDiagram & { readonly from?: string }>(
 		.flatMap((one) => {
 			const block = blocks[one.block - 1];
 
+			if (one.fence !== undefined) {
+				const fenced =
+					block?.type === "markdown" ? mermaidFences(block.text)[one.fence - 1] : undefined;
+
+				return fenced === undefined
+					? []
+					: [{ ...one, edits: diagramEdits(one.from ?? fenced.source, one.source) }];
+			}
+
 			return block?.type === "diagram"
 				? [{ ...one, edits: diagramEdits(one.from ?? block.source, one.source) }]
 				: [];
 		})
-		.toSorted((a, b) => a.block - b.block);
+		.toSorted((a, b) => a.block - b.block || (a.fence ?? 0) - (b.fence ?? 0));
 };
 
 /** What a reply at a review edited (`editedIn`), on the version it names. */
@@ -466,9 +478,22 @@ const editsOnce = (ask: Ask): EditsOf => {
 const editsIn = (edited: ReadonlyArray<Edited>): number =>
 	edited.reduce((sum, one) => sum + one.edits.count, 0);
 
-/** The sources the person left, by block. */
+/** The sources the person left, by block: a diagram block's, as a fenced one's leaves its markdown's. */
 const sourcesOf = (edited: ReadonlyArray<Edited>): ReadonlyMap<number, string> =>
-	new Map(edited.map((one) => [one.block, one.source]));
+	new Map(
+		edited.flatMap((one) => (one.fence === undefined ? [[one.block, one.source] as const] : [])),
+	);
+
+/**
+ * What an edited diagram is called: `Diagram N` for a diagram block, and for one fenced in
+ * markdown, `The plan's diagram N` on a plan, or `Diagram N of block M`.
+ */
+const diagramName = (ask: Ask, one: Pick<Edited, "block" | "fence">): string =>
+	one.fence === undefined
+		? `Diagram ${one.block}`
+		: isPlan(ask)
+			? `The plan's diagram ${one.fence}`
+			: `Diagram ${one.fence} of block ${one.block}`;
 
 /**
  * Whether a diagram's source says where its boxes are: a type with boxes, which the inbox writes
@@ -527,7 +552,7 @@ const diagramsText = (
 		return {
 			one,
 			changes,
-			name: only && changes === "" ? "The diagram" : `Diagram ${one.block}`,
+			name: only && changes === "" ? "The diagram" : diagramName(review, one),
 		};
 	});
 

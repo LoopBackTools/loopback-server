@@ -605,8 +605,18 @@ model ChangesRequested {
  * matter, under `positions`.
  */
 model EditedDiagram {
-	/** The diagram's block, counting from 1, in the version the reply is on. */
+	/**
+	 * The diagram's block, counting from 1, in the version the reply is on: a diagram block, or, with
+	 * `fence`, the markdown block that fences it.
+	 */
 	block: BlockNumber;
+
+	/**
+	 * For a diagram fenced in a markdown block, such as a plan's: which of the block's Mermaid fences,
+	 * counting from 1 in the order they are written (`mermaidFences`). `source` is then that fence's
+	 * body, without its fence lines.
+	 */
+	@minValue(1) fence?: int32;
 
 	@minLength(1) source: string;
 }

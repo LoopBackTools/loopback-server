@@ -6,6 +6,7 @@ import {
 	hasWords,
 	isHeadField,
 	saidAt,
+	withFence,
 } from "@loopbacktools/contract";
 import type {
 	Anchor,
@@ -147,7 +148,13 @@ const onWhat = (thread: ReadonlyArray<Entry>, on: Anchor | TurnAnchor): string =
  */
 const approvedPlan = (review: ReviewAsk, verdict: Approved, call: PlanReviewInput) => {
 	const [block] = contentAt(review, verdict.version) ?? [];
-	const text = block?.type === "markdown" ? block.text : "";
+
+	// The plan as approved: each of its diagrams as the person left it, in place of the agent's.
+	const text = (verdict.diagrams ?? []).reduce(
+		(plan, one) =>
+			one.block === 1 && one.fence !== undefined ? withFence(plan, one.fence, one.source) : plan,
+		block?.type === "markdown" ? block.text : "",
+	);
 
 	const notes = (verdict.notes ?? []).map(
 		(note) => `- ${onWhat(review.thread, note.on)}${note.text}`,

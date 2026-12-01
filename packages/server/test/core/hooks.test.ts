@@ -3584,3 +3584,71 @@ describe("a hook's tool call, as an agent reads it", () => {
 		expect(JSON.stringify(await read(caller, askId))).toContain(SECRET);
 	});
 });
+
+describe("a plan's diagrams the person edited", () => {
+	const DIAGRAMMED = [
+		"# Plan: retries",
+		"",
+		"```ts",
+		"const x = 1;",
+		"```",
+		"",
+		"```mermaid",
+		"flowchart LR",
+		"  a --> b",
+		"```",
+		"",
+		"~~~mermaid",
+		"flowchart LR",
+		"  c --> d",
+		"~~~",
+		"",
+	].join("\n");
+
+	it("go with the approval into the plan Claude Code is handed, each in its fence", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const call = reviewPlan(caller, planned(DIAGRAMMED));
+		const askId = await openedIn(caller);
+
+		await reply(caller, askId, {
+			outcome: "approved",
+			version: 1,
+			diagrams: [{ block: 1, fence: 2, source: "flowchart LR\n  c --> e\n" }],
+		});
+
+		const answer = answerOf(await call);
+		expect(answer).toContain(String.raw`~~~mermaid\nflowchart LR\n  c --> e\n~~~`);
+		expect(answer).toContain("```mermaid\\nflowchart LR\\n  a --> b\\n```");
+	});
+
+	it("go to the agent with changes requested, named as the plan's and with the source they left", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const call = reviewPlan(caller, planned(DIAGRAMMED));
+		const askId = await openedIn(caller);
+
+		await reply(caller, askId, {
+			outcome: "changes_requested",
+			version: 1,
+			diagrams: [{ block: 1, fence: 1, source: "flowchart LR\n  a --> z\n" }],
+		});
+
+		const answer = answerOf(await call);
+		expect(answer).toContain("The plan's diagram 1");
+		expect(answer).toContain("a --> z");
+	});
+
+	it("are refused for a fence the plan doesn't have, and for a block that fences none", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const call = reviewPlan(caller, planned(DIAGRAMMED), waiting(300));
+		const askId = await openedIn(caller);
+
+		expect(
+			await replyFared(caller, askId, {
+				outcome: "changes_requested",
+				version: 1,
+				diagrams: [{ block: 1, fence: 3, source: "flowchart LR\n  x --> y\n" }],
+			}),
+		).toBe("422 reply.invalid");
+		await call;
+	});
+});
