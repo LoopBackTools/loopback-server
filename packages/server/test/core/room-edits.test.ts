@@ -178,6 +178,11 @@ describe("a room's documents", () => {
 		const replayed = b.frames.filter((frame) => frame.t === "edited");
 
 		expect(replayed.map((frame) => (frame.t === "edited" ? frame.at.rev : -1))).toEqual([2, 3, 4]);
+		expect(replayed.map((frame) => (frame.t === "edited" ? frame.past : undefined))).toEqual([
+			true,
+			true,
+			true,
+		]);
 		expect(b.frames.some((frame) => frame.t === "source")).toBe(false);
 	});
 
@@ -225,6 +230,7 @@ describe("a room's documents", () => {
 					says: "why",
 					by: "ann",
 					client: a.admitted.client,
+					past: true,
 				},
 			],
 		] as const) {

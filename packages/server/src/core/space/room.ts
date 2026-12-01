@@ -645,7 +645,7 @@ export class Room extends DurableObject {
 
 	/**
 	 * Brings a client up to the revision of each document it names: nothing, the updates it missed,
-	 * or the source. Each document is answered once, as the first time the hello names it says, so a
+	 * marked past, or the source. Each document is answered once, as the first time the hello names it says, so a
 	 * hello naming one many times costs no more than naming it once.
 	 */
 	#catchUp(socket: WebSocket, hello: Hello): void {
@@ -681,7 +681,7 @@ export class Room extends DurableObject {
 			}
 
 			for (const update of missed) {
-				this.#send(socket, { v: 1, t: "edited", ...update });
+				this.#send(socket, { v: 1, t: "edited", ...update, past: true });
 			}
 		}
 	}

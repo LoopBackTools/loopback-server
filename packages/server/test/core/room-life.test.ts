@@ -367,6 +367,7 @@ describe("a room across code and wakes", () => {
 				says: "again",
 				by: "ann",
 				client: a.admitted.client,
+				past: true,
 			},
 		]);
 		expect(c.frames.some((frame) => frame.t === "source")).toBe(false);

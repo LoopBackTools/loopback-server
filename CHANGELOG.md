@@ -905,6 +905,9 @@ The three packages share one version.
   it is admitted, reconnects with a fresh pass after any close but the room's 1000, and ends when a
   pass is refused with 403, 404 or 409. It re-exports the room's frame types. An `edited` can come
   twice around a connect, so a page applies one only when its `at.rev` is one past its own.
+- `Edited` gains `past?: true` (additive; `decodeServerFrame` reads it, and refuses any other value):
+  set on each update the room replays to a client catching up on `hello`, which happened while that
+  client was away. A page applies it as any other, and tells of it as history, not as news.
 
 ### Editable diagrams
 

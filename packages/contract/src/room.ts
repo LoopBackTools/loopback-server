@@ -204,6 +204,8 @@ export interface Edited {
 	readonly says: string;
 	readonly by: string;
 	readonly client: string;
+	/** Set on an update replayed to a client catching up on hello: it happened while that client was away, so it is history, not news. */
+	readonly past?: true;
 }
 
 export interface SourceOut {
@@ -265,6 +267,7 @@ const EditedSchema: Schema.Codec<Edited> = Schema.Struct({
 	changes: Schema.Array(ChangeSchema),
 	says: Schema.String,
 	...SENT_BY,
+	past: Schema.optionalKey(Schema.Literal(true)),
 });
 
 const SourceOutSchema: Schema.Codec<SourceOut> = Schema.Struct({

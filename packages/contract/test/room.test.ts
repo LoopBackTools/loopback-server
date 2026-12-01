@@ -307,6 +307,12 @@ describe("decodeServerFrame", () => {
 		const refused = { t: "refused", at, reason: "behind", rev: 4 };
 
 		expect(decodeServerFrame(frame(edited))).toEqual({ v: 1, ...edited });
+		expect(decodeServerFrame(frame({ ...edited, past: true }))).toEqual({
+			v: 1,
+			...edited,
+			past: true,
+		});
+		expect(decodeServerFrame(frame({ ...edited, past: false }))).toBeUndefined();
 		expect(decodeServerFrame(frame(source))).toEqual({ v: 1, ...source });
 		expect(decodeServerFrame(frame(refused))).toEqual({ v: 1, ...refused });
 		expect(decodeServerFrame(frame({ t: "refused", reason: "invalid" }))).toEqual({

@@ -307,7 +307,8 @@ has that `hello` name no document.
 
 An `edited` can come twice around a connect: as the room relays it, and again in the replay its
 `hello` asked for. Apply one only when its `at.rev` is one past the revision the page holds of that
-document (`at.rev === mine + 1`), and pass over any other.
+document (`at.rev === mine + 1`), and pass over any other. One the replay brings carries `past: true`:
+it happened while the page was away, so apply it, but don't announce it as something just done.
 
 `admitted.hz` is how many pointer frames, and as many selection frames, the room relays from the
 connection a second: 20 on Workers Paid and 10 on Free, unless the deployment says otherwise.
