@@ -261,3 +261,22 @@ describe("skills over MCP", () => {
 		expect(frames[1]).toMatchObject({ id: 1, result: {} });
 	});
 });
+
+/** A skill's description, as its SKILL.md's frontmatter writes it. */
+const descriptionOf = (source: string) => /^description: (.*)$/m.exec(source)?.[1] ?? "";
+
+describe("the skills say only what Loopback adds", () => {
+	it("hand off when the person asks for one, and leave commits to the agent", () => {
+		expect(descriptionOf(handoffSource)).toMatch(/when the person asks for a hand-off/);
+		expect(descriptionOf(handoffSource)).not.toMatch(/context is long/);
+		expect(handoffSource).not.toMatch(/^A long context costs more/m);
+		expect(handoffSource).not.toMatch(/^Finish or stop what you started\. Commit,/m);
+	});
+
+	it("leave the release method to the project, and add the go and the report", () => {
+		expect(releaseSource).toMatch(/Follow the project's own release process/);
+		expect(releaseSource).not.toMatch(
+			/Never deploy just to see|write down what it should show|before rolling back/,
+		);
+	});
+});

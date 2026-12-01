@@ -1,15 +1,15 @@
 ---
 name: handoff
-description: Hand this session off to a fresh context of itself when its context is long or the person asks. Write a hand-off, ask the person through Loopback to clear the session, and carry on when their reply wakes it.
+description: Hand this session off to a fresh context of itself across /clear, when the person asks for a hand-off. Write a hand-off, ask the person through Loopback to clear the session, and carry on when their reply wakes it.
 ---
 
 # Hand off to yourself across /clear
 
-A long context costs more and decides worse. At the next clean point, hand off: the person clears this session, and it carries on from what you wrote. A Loopback action brings it back, because its reply survives the clear and wakes the fresh context.
+When the person asks for a hand-off, do it at the next clean point: the person clears this session, and it carries on from what you wrote. A Loopback action brings it back, because its reply survives the clear and wakes the fresh context.
 
 ## 1. Get to a clean point
 
-Finish or stop what you started. Commit, or note what isn't committed. Stop background work you own, or name it in the hand-off.
+Finish or stop what you started. Note in the hand-off what isn't committed and any background work still running.
 
 ## 2. Write the hand-off
 
