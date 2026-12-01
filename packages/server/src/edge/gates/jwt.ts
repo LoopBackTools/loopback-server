@@ -5,7 +5,7 @@ import type { JWTPayload } from "jose";
 import { z } from "zod";
 import { nameProblem } from "../../names.ts";
 import { Unauthorized } from "../ports.ts";
-import { NotConfigured } from "../problems.ts";
+import { NotConfigured, RetryLater } from "../problems.ts";
 import type { Admitted, Gate } from "../ports.ts";
 import type { Freshness } from "../../rpc.ts";
 import { credentialOf } from "./tokens.ts";
@@ -148,6 +148,27 @@ const refusals = [
 ];
 
 /**
+ * A fetch of the login's key set that failed before the login answered, as one the network drops
+ * does: the fetcher's own rejection is its `cause`. The gate's own fetch throws it, so a failure of
+ * the fetcher's is told from jose's, a `TypeError` of jose's among them, by its class.
+ */
+class KeySetUnreached extends Error {
+	override readonly name = "KeySetUnreached";
+}
+
+/**
+ * Failures that say the login's key set is out of reach, which a moment's wait may mend, as opposed
+ * to the token or the gate being wrong: jose's timeout of its fetch, and the fetcher's own
+ * rejection. The third, an answer that is no 200, or no JSON, jose throws as its base `JOSEError`,
+ * told from every other of its errors by its code, since each of those has its own.
+ */
+const outOfReach = [errors.JWKSTimeout, KeySetUnreached];
+
+/** What a caller is told while the login's key set is out of reach. */
+const KEYS_OUT_OF_REACH =
+	"This deployment's sign-in keys can't be read just now: try again in a moment.";
+
+/**
  * A gate for a deployment that serves a space per tenant behind any login that issues JWTs: a token
  * signed by one of the login's keys, from its issuer, for one of the audiences, opens the space its
  * claim names, as the person its `sub` names, or as one of their agents when `as` reads it so. The
@@ -163,7 +184,8 @@ const refusals = [
  * its issue is refused; without it, their freshness is unbounded.
  * Every claim of the verified token is handed on, for a deployment's admission to read what the
  * login put there. Keys are fetched from the key set and cached by the isolate. A key set out of
- * reach is not the caller's fault, so it fails the request as a defect rather than refusing it. A
+ * reach is not the caller's fault, so it refuses nothing: the request dies as `RetryLater`, which
+ * asks the caller to try again and is logged as a warning, never paging. A
  * `maxLifetimeSeconds` or a `maxAuthAgeSeconds` that is no positive number of seconds, `NaN` among
  * them, which would let any token in unbounded, or hold no sign-in to anything, refuses the gate as
  * it is made (`NotConfigured`).
@@ -201,10 +223,20 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 		return Math.min(signedIn * 1000, now) + maxAuthAgeSeconds * 1000;
 	};
 
-	const keys = createRemoteJWKSet(
-		new URL(options.jwksUrl),
-		fetcher === undefined ? {} : { [customFetch]: (url, init) => fetcher.fetch(url, init) },
-	);
+	const keys = createRemoteJWKSet(new URL(options.jwksUrl), {
+		[customFetch]: async (url, init) => {
+			try {
+				return await (fetcher === undefined ? fetch(url, init) : fetcher.fetch(url, init));
+			} catch (error) {
+				// Once jose's own timeout has fired, the failure is that: jose names it `JWKSTimeout`.
+				if (init.signal.aborted) {
+					throw error;
+				}
+
+				throw new KeySetUnreached("The login's key set couldn't be fetched.", { cause: error });
+			}
+		},
+	});
 
 	const nameClaim = options.nameClaim ?? "name";
 	const roleClaim = options.roleClaim ?? "role";
@@ -250,6 +282,15 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 					// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
 					if (refusals.some((refusal) => error instanceof refusal)) {
 						return Effect.fail(new Unauthorized({ reason: "The token is not valid." }));
+					}
+
+					if (
+						// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for these classes' own instances; a tag or name test would also take another class's error, or a copy
+						outOfReach.some((kind) => error instanceof kind) ||
+						// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances, by its code, which no subclass of it shares
+						(error instanceof errors.JOSEError && error.code === errors.JOSEError.code)
+					) {
+						return Effect.die(new RetryLater(KEYS_OUT_OF_REACH, { cause: error }));
 					}
 
 					return Effect.die(error);

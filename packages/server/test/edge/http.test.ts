@@ -30,7 +30,14 @@ import { Context } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import packageJson from "../../package.json" with { type: "json" };
 import { handlersFor } from "../../src/edge/handlers.ts";
-import { APP_INBOX, budgetsFor, rpcOf, unwrapTicket, uploadPath } from "../../src/edge/index.ts";
+import {
+	APP_INBOX,
+	budgetsFor,
+	jwtGate,
+	rpcOf,
+	unwrapTicket,
+	uploadPath,
+} from "../../src/edge/index.ts";
 import type { Admitted, Gate } from "../../src/edge/index.ts";
 import { OPERATIONS } from "../../src/rpc.ts";
 import type { Caller, Operation } from "../../src/rpc.ts";
@@ -1919,6 +1926,45 @@ describe("a JWT-gated deployment", () => {
 			role: "member",
 			credential: "person",
 		});
+	});
+
+	it("answers 503 asking for a retry while the login's key set is out of reach, warning of it, never paging", async () => {
+		const { token } = await jwtDeployment();
+
+		const edge = deploy({
+			gate: () =>
+				jwtGate({
+					jwksUrl: `${ISSUER}/.well-known/jwks.json`,
+					fetcher: { fetch: async () => new Response("down", { status: 503 }) },
+					issuer: ISSUER,
+					audience: AUDIENCE,
+					spaceClaim: "workspace",
+					as: () => "person",
+				}),
+		});
+
+		const written: Array<{ readonly level: string; readonly event: unknown }> = [];
+
+		const spies = (["warn", "error"] as const).map((level) =>
+			vi.spyOn(console, level).mockImplementation((...said: Array<unknown>) => {
+				const [line] = said;
+				written.push({ level, event: Predicate.hasProperty(line, "event") ? line.event : line });
+			}),
+		);
+
+		const response = await api("/whoami", { edge, token: await token() }).finally(() => {
+			for (const spy of spies) {
+				spy.mockRestore();
+			}
+		});
+
+		expect(response.status).toBe(503);
+		expect(response.headers.get("Retry-After")).toBe("5");
+		expect(await response.json()).toMatchObject({
+			code: "core.retry_later",
+			message: "This deployment's sign-in keys can't be read just now: try again in a moment.",
+		});
+		expect(written).toEqual([{ level: "warn", event: "edge.retry_later" }]);
 	});
 
 	it("refuses a token without an exp, and one living longer than its most, letting one within it in", async () => {

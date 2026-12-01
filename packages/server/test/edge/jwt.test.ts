@@ -1,11 +1,11 @@
-import { Cause, Effect, Exit } from "effect";
+import { Cause, Effect, Exit, Predicate } from "effect";
 import type { JWTPayload } from "jose";
-import { CompactSign, exportJWK, generateKeyPair, SignJWT, UnsecuredJWT } from "jose";
+import { CompactSign, errors, exportJWK, generateKeyPair, SignJWT, UnsecuredJWT } from "jose";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { jwtGate, roleOf } from "../../src/edge/gates/jwt.ts";
 import type { JwtGateOptions } from "../../src/edge/gates/jwt.ts";
 import { Unauthorized } from "../../src/edge/ports.ts";
-import { NotConfigured } from "../../src/edge/problems.ts";
+import { NotConfigured, RetryLater } from "../../src/edge/problems.ts";
 import type { Admitted } from "../../src/edge/ports.ts";
 
 const ISSUER = "https://login.test";
@@ -111,6 +111,26 @@ const refusal = (exit: Exit.Exit<Admitted, unknown>) => {
 	}
 
 	return Cause.squash(exit.cause);
+};
+
+/** What a caller is told while the login's key set is out of reach. */
+const KEYS_OUT_OF_REACH =
+	"This deployment's sign-in keys can't be read just now: try again in a moment.";
+
+/** What the gate died with, when its one failure is a defect, which `run` answers as a fault. */
+const defectOf = (exit: Exit.Exit<Admitted, unknown>): Error => {
+	if (Exit.isSuccess(exit)) {
+		throw new Error("expected the gate to die");
+	}
+
+	const [reason, ...others] = exit.cause.reasons;
+	expect(others).toEqual([]);
+
+	if (reason === undefined || !Cause.isDieReason(reason) || !Predicate.isError(reason.defect)) {
+		throw new Error(`expected the gate to die with an error, not ${String(reason?._tag)}`);
+	}
+
+	return reason.defect;
 };
 
 /** What the gate did with a token: let it in until `expiresAt`, in ms, or refused it. */
@@ -633,10 +653,63 @@ describe("a JWT gate", () => {
 		}
 	});
 
-	it("fails as a fault, not a refusal, when the login's keys are out of reach", async () => {
+	it("dies asking for a retry, not refusing, when the login's key set answers anything but 200", async () => {
 		keySet = async () => new Response("down", { status: 503 });
-		const error = refusal(await admit(await token()));
-		expect(error).not.toHaveProperty("_tag", "Unauthorized");
+		const died = defectOf(await admit(await token()));
+		expect(died).toBeInstanceOf(RetryLater);
+		expect(died).toMatchObject({ message: KEYS_OUT_OF_REACH });
+		expect(died.cause).toBeInstanceOf(errors.JOSEError);
+		expect(died.cause).toHaveProperty("code", errors.JOSEError.code);
+	});
+
+	it("dies asking for a retry when jose times the key set's fetch out", async () => {
+		// The fetch's own timeout, fired before the fetch is made: the fetcher rejects with its
+		// reason, as `fetch` does, and jose names that `JWKSTimeout`.
+		vi.spyOn(AbortSignal, "timeout").mockReturnValue(
+			AbortSignal.abort(new DOMException("The operation timed out.", "TimeoutError")),
+		);
+
+		const fetcher = {
+			fetch: async (_input: RequestInfo | URL, init?: RequestInit) => {
+				init?.signal?.throwIfAborted();
+
+				return Response.json(jwks);
+			},
+		};
+
+		const died = defectOf(await admit(await token(), { ...OPTIONS, fetcher }));
+		expect(died).toBeInstanceOf(RetryLater);
+		expect(died).toMatchObject({ message: KEYS_OUT_OF_REACH });
+		expect(died.cause).toBeInstanceOf(errors.JWKSTimeout);
+	});
+
+	it("dies asking for a retry when the fetcher can't reach the login at all", async () => {
+		const lost = new TypeError("Network connection lost.");
+
+		keySet = async () => {
+			throw lost;
+		};
+
+		const died = defectOf(await admit(await token()));
+		expect(died).toBeInstanceOf(RetryLater);
+		expect(died).toMatchObject({ message: KEYS_OUT_OF_REACH });
+		expect(died.cause).toHaveProperty("cause", lost);
+	});
+
+	it("dies as itself, not asking for a retry, on a failure that no moment's wait mends", async () => {
+		// A clock that reads no time, which the gate hands jose as `currentDate`: jose throws a
+		// `TypeError` on the bad option, once it has the key set.
+		const bearer = await token();
+		vi.spyOn(Date, "now").mockReturnValue(Number.NaN);
+		const broken = defectOf(await admit(bearer));
+		vi.mocked(Date.now).mockRestore();
+		expect(broken).toBeInstanceOf(TypeError);
+		expect(fetched).toEqual([JWKS_URL]);
+
+		// A login that answers 200 with something that is no key set: jose's own `JWKSInvalid`.
+		keySet = async () => Response.json({ keys: "none" });
+		const invalid = defectOf(await admit(await token()));
+		expect(invalid).toBeInstanceOf(errors.JWKSInvalid);
 	});
 
 	it("fetches the key set through the `fetcher` it is given, and never through global fetch", async () => {
