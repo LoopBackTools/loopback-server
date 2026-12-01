@@ -10,7 +10,7 @@ import { EDGE_ROUTES } from "./paths.ts";
 export type AgentSignIn = "oauth" | "token";
 
 /** The marketplace the Claude Code plugin is installed from, the same for every deployment. */
-export const PLUGIN_MARKETPLACE = "LoopBackTools/loopback";
+export const PLUGIN_MARKETPLACE = "LoopBackTools/claude-plugin";
 
 /**
  * The MCP server the Claude Code plugin connects to unless it is installed with another: Loopback's

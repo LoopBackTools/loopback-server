@@ -521,7 +521,7 @@ describe("the commands that connect an agent", () => {
 			signIn: "oauth",
 			mcp: "https://edge.example/mcp",
 			installPlugin:
-				"claude plugin install loopback --marketplace LoopBackTools/loopback --config mcp_url=https://edge.example/mcp",
+				"claude plugin install loopback --marketplace LoopBackTools/claude-plugin --config mcp_url=https://edge.example/mcp",
 			server: "plugin:loopback:loopback",
 			llmsTxt: "https://edge.example/llms.txt",
 		});
@@ -531,7 +531,7 @@ describe("the commands that connect an agent", () => {
 		expect(PLUGIN_MCP_URL).toBe("https://app.loopback.tools/mcp");
 		expect(connectCommands("https://app.loopback.tools", "oauth")).toMatchObject({
 			mcp: PLUGIN_MCP_URL,
-			installPlugin: "claude plugin install loopback --marketplace LoopBackTools/loopback",
+			installPlugin: "claude plugin install loopback --marketplace LoopBackTools/claude-plugin",
 		});
 	});
 

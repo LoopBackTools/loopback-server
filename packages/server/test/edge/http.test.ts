@@ -2296,7 +2296,7 @@ describe("a JWT-gated deployment", () => {
 		expect(response.headers.get("Content-Type")).toMatch(/^text\/plain; ?charset=utf-8$/i);
 		const text = await response.text();
 		expect(text).toContain(
-			`claude plugin install loopback --marketplace LoopBackTools/loopback --config mcp_url=${AUDIENCE}\n`,
+			`claude plugin install loopback --marketplace LoopBackTools/claude-plugin --config mcp_url=${AUDIENCE}\n`,
 		);
 		expect(text).toContain("runs /mcp in Claude Code, chooses plugin:loopback:loopback");
 		expect(text).toContain(`${ORIGIN}/.well-known/oauth-protected-resource/mcp`);
