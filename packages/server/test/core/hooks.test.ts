@@ -3425,3 +3425,54 @@ describe("terminal_answered", () => {
 		expect(await standing(caller, await openedIn(caller))).toEqual(OPEN);
 	});
 });
+
+describe("a hook's tool call, as an agent reads it", () => {
+	/** A secret in a tool call's input, which only the session that made the call was given. */
+	const SECRET = "sk_live_7Qw2Hn5Lm";
+
+	const call = (session: string): PermissionInput => ({
+		tool: "Bash",
+		input: JSON.stringify({ command: `curl -H 'Authorization: Bearer ${SECRET}' https://x.test` }),
+		session,
+		cwd: "/Users/ada/projects/loopback",
+	});
+
+	it("leaves a permission prompt's input out of read_ask and search_asks, and still lists it", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const askId = askOf(await askPermission(caller, call("session-a"), waiting(300)));
+
+		// Another session's read, which waits on the prompt as read_ask does, then reads it.
+		const told = await core().readAsk(caller, { askId }, waiting(300));
+		expect(told.outcome).toBe("read");
+		expect(JSON.stringify(told)).not.toContain(SECRET);
+		expect(JSON.stringify(told)).not.toContain("curl");
+
+		const found = await core().searchAsks(caller, { query: SECRET });
+		expect(found.outcome === "found" && found.asks).toEqual([]);
+		expect(JSON.stringify(found)).not.toContain(SECRET);
+
+		const listed = await core().searchAsks(caller, {});
+		expect(listed.outcome === "found" && listed.asks.map((ask) => ask.id)).toEqual([askId]);
+		expect(JSON.stringify(listed)).not.toContain(SECRET);
+	});
+
+	it("leaves the call an auto mode block's update tells of out of read_ask and search_asks", async () => {
+		const caller = callerIn(crypto.randomUUID());
+
+		const blocked = await core().permissionDenied(
+			caller,
+			{ ...call("session-a"), reason: "[No]" },
+			"claude-code 2.1.327",
+			undefined,
+		);
+
+		const askId = askOf(blocked);
+
+		const told = await core().readAsk(caller, { askId });
+		expect(told.outcome).toBe("read");
+		expect(JSON.stringify(told)).not.toContain(SECRET);
+
+		const found = await core().searchAsks(caller, { query: SECRET });
+		expect(found.outcome === "found" && found.asks).toEqual([]);
+	});
+});

@@ -17,6 +17,7 @@ import type {
 import { Clock, Data, Effect, Exit, Option, Scope } from "effect";
 import { EVENTS } from "../log/events.ts";
 import { sha256, taskCall } from "./domain/ask.ts";
+import { findsAll, searchTerms } from "./domain/search.ts";
 import { ERASING_MESSAGE } from "./domain/errors.ts";
 import type {
 	AskClosed,
@@ -931,6 +932,42 @@ export const closeAsk = Effect.fn("Agent.closeAsk")(
 		}),
 );
 
+/**
+ * What an agent reads where a tool call's input was: no agent's call names the Claude Code session
+ * that raised it, and the input may hold what that session alone was given.
+ */
+const WITHHELD = "The tool call's input shows in the person's inbox only, never to an agent.";
+
+/**
+ * An ask as any agent reads it with read_ask and search_asks: a permission prompt with its tool
+ * call left out, its question naming the tool alone; and an auto mode block's update with the call
+ * it tells of left out. Its kind, status, thread and moves are as they were. The person's inbox reads
+ * each whole.
+ */
+const asAgentsRead = (ask: Ask): Ask => {
+	if (ask.kind === "question" && ask.permission !== undefined) {
+		const { permission, ...rest } = ask;
+
+		return {
+			...rest,
+			prompt: {
+				...ask.prompt,
+				context: WITHHELD,
+				questions: ask.prompt.questions.map((question) => ({
+					...question,
+					question: `Use ${permission.tool}?`,
+				})),
+			},
+		};
+	}
+
+	if (ask.kind === "update" && ask.blocked === true) {
+		return { ...ask, prompt: { ...ask.prompt, body: WITHHELD } };
+	}
+
+	return ask;
+};
+
 /** How many asks an agent's search finds when it doesn't say. */
 const SEARCH_LIMIT = 10;
 
@@ -960,10 +997,19 @@ export const searchAsks = Effect.fn("Agent.searchAsks")(
 			limit: limit ?? SEARCH_LIMIT,
 		});
 
+		// What the store matched in a tool call's input finds nothing an agent reads.
+		const terms = searchTerms(query ?? "");
+
+		const read = items.flatMap((item) => {
+			const shown = asAgentsRead(item);
+
+			return shown === item || terms === undefined || findsAll(terms, shown) ? [shown] : [];
+		});
+
 		const found: Found = {
 			outcome: "found",
-			asks: items,
-			message: renderSearch(items, yield* today, stopped === true),
+			asks: read,
+			message: renderSearch(read, yield* today, stopped === true),
 		};
 
 		return found;
@@ -1046,7 +1092,7 @@ export const readAsk = Effect.fn("Agent.readAsk")(
 			}
 		}
 
-		const ask = awaited ? yield* space.get(input.askId) : found;
+		const ask = asAgentsRead(awaited ? yield* space.get(input.askId) : found);
 		const editing = editable(ask) ? yield* space.workingOf(ask.id, ask.version) : [];
 		const message = renderAsk(ask, yield* today, hook, editing);
 		const working = editing.map(({ block, rev, source }) => ({ block, rev, source }));
