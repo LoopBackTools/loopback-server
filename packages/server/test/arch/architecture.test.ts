@@ -54,13 +54,14 @@ const FOLDERS = ["src/core", "src/core/domain", "src/core/space"] as const;
 const PACKAGES =
 	/^(effect(\/|$)|@effect\/sql-sqlite-do$|@loopbacktools\/contract(\/|$)|cloudflare:workers$)/;
 
-/** The only files that reach the Workers runtime: the Durable Objects, and the entrypoint. */
-const RUNTIME = new Set([
-	"src/core/space/object.ts",
-	"src/core/space/person.ts",
-	"src/core/space/room.ts",
-	"src/core/core.ts",
-]);
+/**
+ * The only files in the server that reach the Workers runtime: the Durable Objects, and the
+ * entrypoint. The edge, the RPC, the log line, the release check and the name rule reach none, so
+ * each runs on any runtime (the edge's tests run on Node), and a deployment's edge reaches the
+ * platform only through the ports it is handed. Each file here does reach it, so the list holds no
+ * more than it must.
+ */
+const RUNTIME = new Set(["src/core/space/object.ts", "src/core/space/room.ts", "src/core/core.ts"]);
 
 /** The RPC's module, which the core answers, and of which the domain and the space name types alone. */
 const RPC = "src/rpc.ts";
@@ -136,13 +137,19 @@ describe("the core's dependencies", () => {
 		).toEqual([]);
 	});
 
-	it("reach the Workers runtime only from the Durable Object and the entrypoint", async () => {
+	it("reach the Workers runtime, anywhere in the server, only from the Durable Objects and the entrypoint", async () => {
 		expect(
 			await offenders(
-				"src/core",
+				"src",
 				(each, file) => !(each.specifier?.startsWith("cloudflare:") ?? false) || RUNTIME.has(file),
 			),
 		).toEqual([]);
+	});
+
+	it.each([...RUNTIME])("let %s reach the Workers runtime, as it does", async (file) => {
+		expect(
+			(await reader.importsOf(file)).some((each) => each.specifier?.startsWith("cloudflare:")),
+		).toBe(true);
 	});
 
 	it("let the domain import only Effect and the contract", async () => {

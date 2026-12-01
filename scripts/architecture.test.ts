@@ -1,4 +1,5 @@
-import { resolve } from "node:path";
+import { readFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { ImportReader, within } from "../tools/architecture/imports.ts";
 import type { Import } from "../tools/architecture/imports.ts";
@@ -23,6 +24,10 @@ import type { Import } from "../tools/architecture/imports.ts";
  * `release/` checks a deployment's install, so it depends on as little of that install as it can:
  * Node, and semver to read the ranges one release line declares for another. `log/` is the line the
  * core, the edge and every deployment write, so it depends on none of them.
+ *
+ * A part names another of our packages only by a subpath that package publishes, never a path
+ * inside it. The contract and the client, which every front end and headless caller is built on,
+ * import nothing from outside the workspace but Effect, so they load in any runtime.
  *
  * Every module in the server's source is in one of its parts, and each part may reach only what is
  * named for it, so a file or a folder added later is refused until a rule names it. Imports are read
@@ -143,13 +148,80 @@ const strays = async (folder: string, allowed: ReadonlyArray<string>) => {
 	return found;
 };
 
+/** The workspace's packages, by the folder each is in. */
+const PACKAGES = ["packages/contract", "packages/client", "packages/server"];
+
 /**
- * Whether `specifier` is one of `allowed`: the module itself, or one of its subpaths, except that a
- * module ending in a subpath allows only that subpath. `@loopbacktools/contract` allows
- * `@loopbacktools/contract/schema`; `@loopbacktools/server/rpc` does not allow `@loopbacktools/server`.
+ * Every specifier one of our packages may be named by: its name, and its name with each subpath its
+ * published `exports` names, as a deployment's install resolves it. A path inside a package that it
+ * doesn't publish is refused, whatever a build happens to lay out there, so no import leans on how a
+ * package is built.
+ */
+/** What a package's manifest says of how it is named: its name, and its subpaths' entries. */
+interface Manifest {
+	readonly name: string;
+	readonly exports?: Readonly<Record<string, Entry>>;
+	readonly publishConfig?: { readonly exports?: Readonly<Record<string, Entry>> };
+}
+
+/** A subpath's entry: a file, or the files it is built to. */
+type Entry = string | { readonly types: string; readonly default: string };
+
+/** The specifiers the package in `folder` publishes, as an importer writes them. */
+const publishedBy = async (folder: string) => {
+	const manifest: Manifest = JSON.parse(await readFile(join(root, folder, "package.json"), "utf8"));
+
+	return Object.keys(manifest.publishConfig?.exports ?? manifest.exports ?? {}).map((key) =>
+		key === "." ? manifest.name : `${manifest.name}/${key.slice(2)}`,
+	);
+};
+
+const PUBLISHED = new Set((await Promise.all(PACKAGES.map(publishedBy))).flat());
+
+/**
+ * Whether `specifier` is one of `allowed`, and published: the module itself, or one of its
+ * subpaths, except that a module ending in a subpath allows only that subpath.
+ * `@loopbacktools/contract` allows `@loopbacktools/contract/schema`, which the contract publishes,
+ * and not `@loopbacktools/contract/src/index.ts`; `@loopbacktools/server/rpc` does not allow
+ * `@loopbacktools/server`.
  */
 const allows = (allowed: ReadonlyArray<string>, specifier: string) =>
+	PUBLISHED.has(specifier) &&
 	allowed.some((module) => specifier === module || specifier.startsWith(`${module}/`));
+
+/**
+ * The packages from outside the workspace each part may import, by name or by a subpath of one: the
+ * SDK and the contract load in any runtime (a browser, Node, a Worker), as every headless caller and
+ * front end is built on them, so they name no runtime's modules (`cloudflare:`, `node:`) and no
+ * package but Effect.
+ */
+const OUTSIDE: Reach = {
+	"packages/contract/src": ["effect"],
+	"packages/client/src": ["effect"],
+};
+
+/** Every package from outside the workspace a part imports that `allowed` refuses, as `"<file>:<line> imports <module>"`. */
+const foreign = async (part: string, allowed: ReadonlyArray<string>) => {
+	const found: Array<string> = [];
+
+	for (const file of await reader.modulesIn(part)) {
+		// oxlint-disable-next-line no-await-in-loop -- the files are read and checked one after another, so what the check finds is in the files' order: read together, it would be in the order the reads finished
+		for (const each of await reader.importsOf(file)) {
+			const { specifier, target } = each;
+
+			if (
+				target === undefined &&
+				specifier !== undefined &&
+				!specifier.startsWith("@loopbacktools/") &&
+				!allowed.some((module) => specifier === module || specifier.startsWith(`${module}/`))
+			) {
+				found.push(`${file}:${each.line} imports ${specifier}`);
+			}
+		}
+	}
+
+	return found;
+};
 
 /** Every import in a part that its rule refuses, as `"<file>:<line> imports <module>"`. */
 const offenders = async (part: string, allowed: ReadonlyArray<string>) => {
@@ -263,12 +335,30 @@ describe("the workspace's dependencies", () => {
 			...Object.keys(ALLOWED),
 			...Object.keys(ALLOWED_REACH),
 			...Object.keys(NODE_AND),
+			...Object.keys(OUTSIDE),
 			...Object.keys(ACYCLIC),
 			...Object.values(ACYCLIC).flat(),
 		]),
 	])("include %s, with code in it", async (part) => {
 		expect((await reader.modulesIn(part)).length).toBeGreaterThan(0);
 	});
+
+	// Read from the manifests, so a package renamed or left without exports would let nothing through,
+	// and a pattern export (`./*`) would publish every path under it.
+	it.each(PACKAGES)("know the subpaths %s publishes, each by name", async (folder) => {
+		const own = await publishedBy(folder);
+
+		expect(own.length).toBeGreaterThan(0);
+		expect(own.filter((specifier) => specifier.includes("*"))).toEqual([]);
+		expect(own.filter((specifier) => !PUBLISHED.has(specifier))).toEqual([]);
+	});
+
+	it.each(Object.entries(OUTSIDE))(
+		"let %s import no package from outside the workspace but %s",
+		async (part, allowed) => {
+			expect(await foreign(part, allowed)).toEqual([]);
+		},
+	);
 
 	it(`put every module in ${SERVER_SRC} in one of the server's parts`, async () => {
 		expect(await partless()).toEqual([]);
