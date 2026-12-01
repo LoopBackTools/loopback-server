@@ -72,8 +72,8 @@ export default defineConfig({
 			rules: { "no-console": "off" },
 		},
 		{
-			// The rules of the old config's correctness, suspicious and
-			// perf categories that the preset lacks and that apply to code other than a page's, kept on
+			// The rules of the old config's correctness, suspicious and perf categories that the preset
+			// lacks and that apply to code other than a page's, kept on
 			// for the back end, which is every file here, as this repository has no page code. Where the
 			// old config set a rule's options, they are its. The first sixteen are the correctness rules
 			// the preset's TypeScript-file override turns off because the compiler refuses the same code
