@@ -67,7 +67,9 @@ const Shipped = Schema.Record(Schema.String, Schema.String);
 
 /** The migrations that have shipped, as they were recorded, in order. */
 export const shipped = async (): Promise<ReadonlyArray<Written>> => {
-	const record = Schema.decodeUnknownSync(Shipped)(JSON.parse(await readFile(SHIPPED_FILE, "utf8")));
+	const record = Schema.decodeUnknownSync(Shipped)(
+		JSON.parse(await readFile(SHIPPED_FILE, "utf8")),
+	);
 
 	return Object.entries(record).map(([name, digest]) => ({ name, digest }));
 };
