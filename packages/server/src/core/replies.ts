@@ -102,6 +102,17 @@ const titleOf = (ask: Ask): string => {
 /** Text on one line: every run of whitespace, line breaks among them, one space. */
 export const oneLine = (text: string): string => text.replaceAll(/\s+/g, " ").trim();
 
+/** Every way a line of text can end, as a reader splits lines: whatever the person typed. */
+const LINE_BREAK = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/gu;
+
+/**
+ * What a person wrote, as the agent's message quotes it: each of its lines after the first opens
+ * with `> `, so none of theirs can start a line of the message. The message's own lines, its header
+ * and the `Next:` move owed, are the server's, and someone who can write in the thread, whoever the
+ * ask was shared with, can't add one that reads as either.
+ */
+const theirWords = (text: string): string => text.replaceAll(LINE_BREAK, "\n> ");
+
 /** An ask's title, quoted on one line, shortened as a quote is. */
 const titled = (ask: Ask): string => quoted(oneLine(titleOf(ask)));
 
@@ -165,7 +176,7 @@ const whoDid = (ask: Ask, by: Actor | undefined): string => {
  * shared it with (`by`, the reply's writer). Every tool's reply says it so, a hook's among them.
  */
 export const askedBack = (ask: Ask, by: Actor | undefined, question: string): string =>
-	`${whoDid(ask, by)} asked back on ${named(ask)}: ${question}`;
+	`${whoDid(ask, by)} asked back on ${named(ask)}: ${theirWords(question)}`;
 
 /** The answers of a reply in the order the ask asks its questions, with the question each answers. */
 const inOrder = (ask: QuestionAsk, reply: Answered) => {
@@ -204,11 +215,14 @@ const answersOf = (ask: QuestionAsk, reply: Answered): Array<string> => {
 
 		return [
 			chose === "" ? name : `${name}: ${chose}`,
-			...(hasWords(answer.text) ? [`They wrote: "${answer.text}"`] : []),
+			...(hasWords(answer.text) ? [`They wrote: "${theirWords(answer.text ?? "")}"`] : []),
 		].join(". ");
 	});
 
-	return [...lines, ...(hasWords(reply.comment) ? [`Comment: ${reply.comment}`] : [])];
+	return [
+		...lines,
+		...(hasWords(reply.comment) ? [`Comment: ${theirWords(reply.comment ?? "")}`] : []),
+	];
 };
 
 /** "1 note", "3 notes", "1 reply". */
@@ -620,7 +634,7 @@ const askedBackOnNotes = (
 		`${whoDid(ask, by)} asked back on ${named(ask)}, ${versionOf(ask)} ${noted.version}.${listing}`,
 		...lines,
 		...(ask.kind === "review" ? diagramsText(ask, noted.version, edited, false) : []),
-		...(worded ? [`Question: ${reply.question ?? ""}`] : []),
+		...(worded ? [`Question: ${theirWords(reply.question ?? "")}`] : []),
 		isPlan(ask)
 			? move
 			: edited.length > 0
@@ -657,7 +671,7 @@ const notedLines = (
 
 		return [
 			order,
-			`${noteId(order)} ${placeOf(ask.thread, content, note.on, sources, lone)}: ${note.text}`,
+			`${noteId(order)} ${placeOf(ask.thread, content, note.on, sources, lone)}: ${theirWords(note.text)}`,
 		] as const;
 	});
 
@@ -669,10 +683,10 @@ const notedLines = (
 		const line = !hasWords(item.text)
 			? `${item.note}, resolved.`
 			: last?.author === "agent" && !last.done
-				? `${item.note}, on your reply: ${item.text}`
+				? `${item.note}, on your reply: ${theirWords(item.text ?? "")}`
 				: note?.state === "done" && item.resolved !== true && !settles
-					? `${item.note}, reopened: ${item.text}`
-					: `${item.note}: ${item.text}`;
+					? `${item.note}, reopened: ${theirWords(item.text ?? "")}`
+					: `${item.note}: ${theirWords(item.text ?? "")}`;
 
 		lines.push([order, line]);
 	}
@@ -746,7 +760,7 @@ const verdictOn = (
 		`${said}: ${named(review)}, round ${verdict.version}${by}.${listing}`,
 		...lines,
 		...diagramsText(review, verdict.version, edited, verdict.outcome === "approved"),
-		...(hasWords(verdict.comment) ? [`Comment: ${verdict.comment}`] : []),
+		...(hasWords(verdict.comment) ? [`Comment: ${theirWords(verdict.comment ?? "")}`] : []),
 	];
 
 	if (verdict.outcome === "approved") {
@@ -771,13 +785,13 @@ const verdictOn = (
  */
 const outcomeOf = (action: ActionAsk, reply: Done | CantDo, by: string): string => {
 	if (reply.outcome === "done") {
-		const note = hasWords(reply.note) ? ` They wrote: "${reply.note}".` : "";
+		const note = hasWords(reply.note) ? ` They wrote: "${theirWords(reply.note ?? "")}".` : "";
 
 		return `Done: ${named(action)}${by}.${note}`;
 	}
 
 	return [
-		`Can't: ${named(action)}${by}. They wrote: "${reply.reason}".`,
+		`Can't: ${named(action)}${by}. They wrote: "${theirWords(reply.reason)}".`,
 		`Next: update_ask (askId "${action.id}") with another way, or close_ask.`,
 	].join("\n");
 };
@@ -962,7 +976,7 @@ export const describeReply = (asked: Ask, seq: number, hook: Hook | null = null)
 			return [
 				`Read: ${named(ask)}${by}.${listing}`,
 				...lines,
-				...(hasWords(reply.comment) ? [`Comment: ${reply.comment ?? ""}`] : []),
+				...(hasWords(reply.comment) ? [`Comment: ${theirWords(reply.comment ?? "")}`] : []),
 			].join("\n");
 		}
 
