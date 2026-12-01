@@ -23,8 +23,9 @@ const NONE: ReadonlyArray<Working> = [];
  * and what its edits are counted from, even when a reply lands after `read_ask` read the review.
  *
  * None while its room isn't live (`Rooms.live`), read before the review itself, so a read of a
- * thread with no room reads only that, and never makes one. None for any ask but a review, nor once
- * it is closed, nor once it is at another version than the read's: that round is over. A room that
+ * thread with no room reads only that, and never makes one. None for any ask but a review or an
+ * update, nor once it is closed, nor once it is at another version than the read's: that round is
+ * over. A room that
  * can't say what it holds is logged as a failed room call is, and answers none: the read it serves
  * answers without it.
  */
@@ -37,7 +38,11 @@ export const workingOf = Effect.fn("Space.workingOf")(function* (askId: string, 
 
 	const record = yield* findAsk(askId);
 
-	if (record.kind !== "review" || record.status === "closed" || record.version !== version) {
+	if (
+		(record.kind !== "review" && record.kind !== "update") ||
+		record.status === "closed" ||
+		record.version !== version
+	) {
 		return NONE;
 	}
 
@@ -51,7 +56,7 @@ export const workingOf = Effect.fn("Space.workingOf")(function* (askId: string, 
 		Effect.annotateLogs({ event: EVENTS.roomUnmoved, "loopback.ask.id": askId }),
 	);
 
-	const blocks = record.prompt.content;
+	const blocks = record.prompt.content ?? [];
 
 	const diagrams = held.flatMap((doc) => {
 		const block = blocks[doc.block - 1];

@@ -725,6 +725,28 @@ describe("read_ask while people edit a review's diagrams", () => {
 		socket.socket.close();
 	});
 
+	it("tells an open update's diagram as people edit it, as a review's", async () => {
+		const { ada, agent } = fresh();
+
+		const update = (
+			await run(
+				ada.open({
+					actor: ADA,
+					kind: "update",
+					input: { title: "Where it stands", content: [diagram(SOURCE_B)], project: "rooms" },
+				}),
+			)
+		).id;
+
+		const socket = await enter(ada, update);
+		await edit(socket, 1, 0, SOURCE_B, `${SOURCE_B}  d --> e\n`);
+
+		const read = await readBy(agent, update);
+		expect(read.working).toEqual([{ block: 1, rev: 1, source: `${SOURCE_B}  d --> e\n` }]);
+		expect(read.message).toContain("Being edited now, not sent yet: diagram 1 at rev 1, 1 edit:");
+		socket.socket.close();
+	});
+
 	it("asks the store only of a review that shows a diagram, on the person's move", async () => {
 		const { ada, agent } = fresh();
 
@@ -767,7 +789,8 @@ describe("read_ask while people edit a review's diagrams", () => {
 
 		const onUpdate = await enter(ada, update);
 		await edit(onUpdate, 1, 0, SOURCE_B, `${SOURCE_B}  d --> e\n`);
-		expect(await asked(update)).toEqual({ asked: false, working: false });
+		// An open update's diagrams are edited in its room as a review's are.
+		expect(await asked(update)).toEqual({ asked: true, working: true });
 		onUpdate.socket.close();
 
 		const question = (
