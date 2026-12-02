@@ -237,6 +237,12 @@ jobs:
           awk -v v="## [$version]" 'index($0,v)==1{f=1;next} f&&/^## \[/{exit} f' CHANGELOG.md > /tmp/notes.md
           # Fails rather than publishing an empty release.
           test -s /tmp/notes.md
+          # GitHub refuses a release whose notes are over 125,000 characters: a section that long, with
+          # room left for the pin, is linked to at the tag instead. Its bytes are never fewer than that.
+          if [ "$(wc -c < /tmp/notes.md)" -gt 120000 ]; then
+            url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md"
+            echo "What changed is in [the changelog]($url)." > /tmp/notes.md
+          fi
           {
             echo
             echo "## Pin"
