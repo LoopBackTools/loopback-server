@@ -181,8 +181,9 @@ Every tools/list carries the plugin's five tools. Three, `review_plan`, `ask_per
 `permission_denied` (`HIDDEN_OPERATIONS`), are listed with `_meta.ui.visibility` of `["app"]`, so
 Claude Code keeps them from the model; a client that doesn't read `_meta.ui` lists them too. A settings
 hook still calls a hidden tool; a mod's `$.mcp.call` can't, so `terminal_answered` and
-`session_project`, which the mod calls, stay visible to every client. Any of the five called without
-the plugin's version (`v`) is refused before it reaches a core.
+`session_project`, which the mod calls, stay visible to every client. A call of any of the five that
+names a version this server doesn't serve is refused (`plugin.version_unsupported`); one that names
+none runs as the plugin's call would, behind the same gate as every tool.
 
 ### Annotations
 
