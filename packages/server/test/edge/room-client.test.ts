@@ -24,6 +24,12 @@ import type { SocketClass } from "./helpers.ts";
 
 const at: SourceAt = { block: 0, version: 1, rev: 0 };
 
+/**
+ * How long a poll here waits for the room: ten seconds, where Vitest's one second ran out on a machine
+ * of two CPUs with the room still connecting. A room that never opens still fails, ten seconds on.
+ */
+const ROOM_POLL = { timeout: 10_000 } as const;
+
 /** A person's client, through the test Worker's edge, with each room pass it asks for and its sockets. */
 const clientOf = (token: string) => {
 	const Sockets = socketsThrough();
@@ -88,12 +94,13 @@ const pastAReconnect = () =>
 
 const open = { status: "open" };
 
-describe("a thread's room, through the client", () => {
+// Past the polls' ten seconds, so a slow room fails on its poll's own words, not the test's timeout.
+describe("a thread's room, through the client", { timeout: 30_000 }, () => {
 	it("joins it as the person, with its connection's id and who is in the room", async () => {
 		const askId = await question("Join the room?");
 		const owner = clientOf(TOKENS.owner.inbox);
 		const room = owner.client.room(theirs(askId), { revs: () => [] });
-		await expect.poll(() => room.state()).toEqual(open);
+		await expect.poll(() => room.state(), ROOM_POLL).toEqual(open);
 		const client = room.client();
 		expect(room.you()).toBe("owner");
 		expect(client).toMatch(/^[\da-f-]{36}$/u);
@@ -117,12 +124,12 @@ describe("a thread's room, through the client", () => {
 		const askId = await question("Point at it together?");
 		await shareWithAda(askId, false);
 		const ownerRoom = clientOf(TOKENS.owner.inbox).client.room(theirs(askId), { revs: () => [] });
-		await expect.poll(() => ownerRoom.state()).toEqual(open);
+		await expect.poll(() => ownerRoom.state(), ROOM_POLL).toEqual(open);
 		const adaRoom = clientOf(TOKENS.ada.inbox).client.room(theirs(askId), { revs: () => [] });
-		await expect.poll(() => adaRoom.state()).toEqual(open);
+		await expect.poll(() => adaRoom.state(), ROOM_POLL).toEqual(open);
 
 		await expect
-			.poll(() => who(ownerRoom.peers()))
+			.poll(() => who(ownerRoom.peers()), ROOM_POLL)
 			.toEqual([
 				{ id: "ada", canEdit: false, sockets: 1 },
 				{ id: "owner", canEdit: true, sockets: 1 },
@@ -133,7 +140,7 @@ describe("a thread's room, through the client", () => {
 		adaRoom.send({ v: 1, t: "pointer", at, x: 10, y: 20, saying: "This one?" });
 
 		await expect
-			.poll(() => heardByOwner)
+			.poll(() => heardByOwner, ROOM_POLL)
 			.toEqual([
 				{
 					v: 1,
@@ -150,7 +157,7 @@ describe("a thread's room, through the client", () => {
 		ownerRoom.send({ v: 1, t: "pointer", at, gone: true });
 
 		await expect
-			.poll(() => heardByAda)
+			.poll(() => heardByAda, ROOM_POLL)
 			.toEqual([{ v: 1, t: "pointer", at, gone: true, by: "owner", client: ownerRoom.client() }]);
 
 		expect(heardByOwner).toHaveLength(1);
@@ -164,30 +171,30 @@ describe("a thread's room, through the client", () => {
 		let rev = 2;
 		const room = owner.client.room(theirs(askId), { revs: () => [{ at: { ...at, rev } }] });
 		const refused = hearing(room, "refused");
-		await expect.poll(() => room.state()).toEqual(open);
+		await expect.poll(() => room.state(), ROOM_POLL).toEqual(open);
 		// The room holds no such document, so it answers each hello as stale, naming the revision it
 		// was told.
 		await expect
-			.poll(() => refused.map((frame) => [frame.reason, frame.at?.rev]))
+			.poll(() => refused.map((frame) => [frame.reason, frame.at?.rev]), ROOM_POLL)
 			.toEqual([["stale", 2]]);
 		const first = room.client();
 
 		rev = 5;
 		owner.sockets[0]?.drop();
-		await expect.poll(() => owner.passes).toHaveLength(2);
-		await expect.poll(() => room.state()).toEqual(open);
+		await expect.poll(() => owner.passes, ROOM_POLL).toHaveLength(2);
+		await expect.poll(() => room.state(), ROOM_POLL).toEqual(open);
 		expect(room.client()).not.toBe(first);
 		expect(owner.sockets).toHaveLength(2);
 
 		await expect
-			.poll(() => refused.map((frame) => [frame.reason, frame.at?.rev]))
+			.poll(() => refused.map((frame) => [frame.reason, frame.at?.rev]), ROOM_POLL)
 			.toEqual([
 				["stale", 2],
 				["stale", 5],
 			]);
 
 		await expect
-			.poll(() => who(room.peers()))
+			.poll(() => who(room.peers()), ROOM_POLL)
 			.toEqual([{ id: "owner", canEdit: true, sockets: 1 }]);
 		room.close();
 	});
@@ -197,14 +204,16 @@ describe("a thread's room, through the client", () => {
 		await shareWithAda(askId, false);
 		const ada = clientOf(TOKENS.ada.inbox);
 		const room = ada.client.room(theirs(askId), { revs: () => [] });
-		await expect.poll(() => room.state()).toEqual(open);
+		await expect.poll(() => room.state(), ROOM_POLL).toEqual(open);
 		expect(who(room.peers())).toEqual([{ id: "ada", canEdit: false, sockets: 1 }]);
 		const first = room.client();
 
 		await shareWithAda(askId, true);
-		await expect.poll(() => ada.sockets[0]?.closedWith).toBe(4001);
-		await expect.poll(() => ada.passes).toHaveLength(2);
-		await expect.poll(() => room.client() !== undefined && room.client() !== first).toBe(true);
+		await expect.poll(() => ada.sockets[0]?.closedWith, ROOM_POLL).toBe(4001);
+		await expect.poll(() => ada.passes, ROOM_POLL).toHaveLength(2);
+		await expect
+			.poll(() => room.client() !== undefined && room.client() !== first, ROOM_POLL)
+			.toBe(true);
 		expect(who(room.peers())).toEqual([{ id: "ada", canEdit: true, sockets: 1 }]);
 
 		// Shared with her no more, the next pass is refused as no thread, and the connection ends.
@@ -214,8 +223,8 @@ describe("a thread's room, through the client", () => {
 		);
 
 		expect(unshared.status).toBe(200);
-		await expect.poll(() => ada.sockets[1]?.closedWith).toBe(4001);
-		await expect.poll(() => room.state().status).toBe("ended");
+		await expect.poll(() => ada.sockets[1]?.closedWith, ROOM_POLL).toBe(4001);
+		await expect.poll(() => room.state().status, ROOM_POLL).toBe("ended");
 
 		expect(room.state()).toMatchObject({
 			status: "ended",
@@ -233,9 +242,11 @@ describe("a thread's room, through the client", () => {
 		const askId = await question("Close the thread?");
 		const owner = clientOf(TOKENS.owner.inbox);
 		const room = owner.client.room(theirs(askId), { revs: () => [] });
-		await expect.poll(() => room.state()).toEqual(open);
+		await expect.poll(() => room.state(), ROOM_POLL).toEqual(open);
 		expect((await reply(askId, { outcome: "dismissed" })).status).toBe(200);
-		await expect.poll(() => room.state()).toEqual({ status: "ended", reason: "finished" });
+		await expect
+			.poll(() => room.state(), ROOM_POLL)
+			.toEqual({ status: "ended", reason: "finished" });
 		expect(owner.sockets[0]?.closedWith).toBe(1000);
 		await pastAReconnect();
 		expect(owner.passes).toHaveLength(1);
@@ -245,16 +256,16 @@ describe("a thread's room, through the client", () => {
 		const askId = await question("Leave the room?");
 		await shareWithAda(askId, false);
 		const ownerRoom = clientOf(TOKENS.owner.inbox).client.room(theirs(askId), { revs: () => [] });
-		await expect.poll(() => ownerRoom.state()).toEqual(open);
+		await expect.poll(() => ownerRoom.state(), ROOM_POLL).toEqual(open);
 		const ada = clientOf(TOKENS.ada.inbox);
 		const adaRoom = ada.client.room(theirs(askId), { revs: () => [] });
-		await expect.poll(() => who(ownerRoom.peers())).toHaveLength(2);
+		await expect.poll(() => who(ownerRoom.peers()), ROOM_POLL).toHaveLength(2);
 
 		adaRoom.close();
 		expect(adaRoom.state()).toEqual({ status: "ended", reason: "closed" });
 		expect(adaRoom.client()).toBeUndefined();
 		await expect
-			.poll(() => who(ownerRoom.peers()))
+			.poll(() => who(ownerRoom.peers()), ROOM_POLL)
 			.toEqual([{ id: "owner", canEdit: true, sockets: 1 }]);
 		await pastAReconnect();
 		expect(ada.passes).toHaveLength(1);

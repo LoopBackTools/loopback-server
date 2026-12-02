@@ -459,12 +459,19 @@ describe("a room's frame rate", () => {
 		});
 	});
 
+	/**
+	 * The rate the flooding socket is admitted at: low, so its flood, four times that and one more,
+	 * goes out within the room's one-second window on a slow machine too, as Free's rate didn't on two
+	 * CPUs.
+	 */
+	const FLOODING_HZ = 2;
+
 	it("counts a pointer that has gone toward closing a socket that floods", async () => {
 		const room = freshRoom();
-		const a = await open(room, admit("ann"));
+		const a = await open(room, admit("ann", true, FLOODING_HZ));
 		const why = closingWhy(a.socket);
 
-		for (let nth = 0; nth <= 4 * HZ; nth += 1) {
+		for (let nth = 0; nth <= 4 * FLOODING_HZ; nth += 1) {
 			a.socket.send(JSON.stringify({ v: 1, t: "pointer", at: AT, gone: true }));
 		}
 
