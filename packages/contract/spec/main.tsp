@@ -2334,6 +2334,7 @@ interface Agent {
 	@summary("Ask the person a question")
 	@doc("Ask the person one or more questions and get their answers back together. Use it for a decision, a preference or something only they know: whenever you would otherwise ask in your reply, guess, or use a built-in question prompt. They can answer in their own words, ask you something back, or dismiss it.")
 	@operationId("ask_question")
+	@extension("x-mcp-annotations", #{ destructiveHint: false, openWorldHint: false })
 	@route("/questions")
 	@put
 	askQuestion(@body question: QuestionInput): AgentAnswer | AgentUnprocessable | AgentUnauthorized;
@@ -2343,6 +2344,7 @@ interface Agent {
 	@summary("Show the person work for review")
 	@doc("Show the person work to approve or mark up (a plan, a doc, copy, code, a diff, a screenshot, a design or a diagram) instead of pasting it in your reply. Use it when they ask to see your work (\"show me\") or to approve it before you go on (\"run it by me\"), and before you finalise anything they should sign off. They approve it, request changes, or ask you something, and can leave notes on any part of it: a passage, lines of code, a spot on an image, a node of a design. Each note comes back tied to what it's on.")
 	@operationId("request_review")
+	@extension("x-mcp-annotations", #{ destructiveHint: false, openWorldHint: false })
 	@route("/reviews")
 	@put
 	requestReview(@body review: ReviewInput): AgentAnswer | AgentUnprocessable | AgentUnauthorized;
@@ -2352,6 +2354,7 @@ interface Agent {
 	@summary("Ask the person to do something")
 	@doc("Ask the person to do something only they can, outside the inbox: grant access, sign in somewhere, add a key, approve a payment, run something on their machine. They mark it done, with a note if they have something to tell you, or say they can't and why. Have them put secrets where you can read them (a password manager, an env file), not in their reply.")
 	@operationId("request_action")
+	@extension("x-mcp-annotations", #{ destructiveHint: false, openWorldHint: false })
 	@route("/actions")
 	@put
 	requestAction(@body action: ActionInput): AgentAnswer | AgentUnprocessable | AgentUnauthorized;
@@ -2361,6 +2364,7 @@ interface Agent {
 	@summary("Tell the person something")
 	@doc("Tell the person something that needs no answer: progress on long work, that you have finished, something they would want to know while away. Nothing comes back unless they ask you something about it.")
 	@operationId("send_update")
+	@extension("x-mcp-annotations", #{ destructiveHint: false, openWorldHint: false })
 	@route("/updates")
 	@put
 	sendUpdate(@body update: UpdateInput): AgentAnswer | AgentUnprocessable | AgentUnauthorized;
@@ -2370,6 +2374,7 @@ interface Agent {
 	@summary("Make your next move on an ask")
 	@doc("Your next move on an ask you opened, and how you revise something you already sent. Use it to:\n- answer what the person asked back;\n- send the next round of a review, or new steps for an action, after they asked for changes or said they couldn't;\n- revise an update you sent, such as its progress line or body, or any ask still open, when what you know changes.\n\nTo change something you sent, revise it here, not with send_update: send_update starts a new thread, and the one you sent would stay as it was. When it's their move next, their reply reaches you the way the ask's first one did.")
 	@operationId("update_ask")
+	@extension("x-mcp-annotations", #{ destructiveHint: false, openWorldHint: false })
 	@route("/moves")
 	@put
 	updateAsk(
@@ -2381,6 +2386,7 @@ interface Agent {
 	@summary("Close an ask you opened")
 	@doc("Close an ask you opened that no longer needs the person: you settled it another way, or it no longer applies.")
 	@operationId("close_ask")
+	@extension("x-mcp-annotations", #{ destructiveHint: true, openWorldHint: false })
 	@route("/closes")
 	@put
 	closeAsk(@body close: CloseAskInput): AgentAnswer | AgentNotFound | AgentConflict | AgentUnauthorized;
@@ -2390,6 +2396,7 @@ interface Agent {
 	@summary("Search the person's asks")
 	@doc("Look up what the person has already said: their decisions, approvals and notes, and the asks still open. Use it before asking something they may have answered, and to pick work back up after your context was compacted. Search by a few distinctive words, not a question: an ask is found only when it holds every word. One line per ask.")
 	@operationId("search_asks")
+	@extension("x-mcp-annotations", #{ openWorldHint: false })
 	@route("/asks")
 	@get
 	searchAsks(
@@ -2410,6 +2417,7 @@ interface Agent {
 	@summary("Read one ask in full")
 	@doc("Read one ask in full: what was asked, every turn since, its notes, and whose move it is.")
 	@operationId("read_ask")
+	@extension("x-mcp-annotations", #{ openWorldHint: false })
 	@route("/asks/{askId}")
 	@get
 	readAsk(@path askId: string): ReadAnswer | AgentNotFound | AgentUnauthorized;
@@ -2419,6 +2427,7 @@ interface Agent {
 	@summary("Open the person's inbox")
 	@doc("Get the address of the person's Loopback inbox. Use it when they ask where their inbox is, or to point them at one ask by its askId. Open the address for them with the system's open command if you can; otherwise give it to them.")
 	@operationId("open_inbox")
+	@extension("x-mcp-annotations", #{ openWorldHint: false })
 	@route("/inbox")
 	@get
 	openInbox(
@@ -2431,6 +2440,7 @@ interface Agent {
 	@summary("Upload an image or a video for an ask")
 	@doc("Get a one-time URL to upload an image or a video to show in an ask: a screenshot, a design export, a screen recording. It answers with the command that uploads the file, and the uploadId to put in an image or video block.")
 	@operationId("create_upload")
+	@extension("x-mcp-annotations", #{ destructiveHint: false, openWorldHint: false })
 	@route("/uploads")
 	@post
 	createUpload(@body request: UploadRequest): UploadAnswer | AgentUnauthorized;
@@ -2440,6 +2450,7 @@ interface Agent {
 	@summary("Send Feedback to Loopback")
 	@doc("Report a problem with Loopback, this MCP server or its tools to the Loopback team. While you work, keep track of what went wrong: failed calls, errors, wrong or confusing results, missing tools. Call this near the end of the task if it hit a Loopback problem: several failed attempts, an error that looks like a Loopback bug, or a workaround you had to find. Also use this tool to send feedback at the user’s request. Skip it if the task went fine or the problem was in the user's own code. Call it at most once per distinct problem (in a long thread that hits separate Loopback issues, one report per issue is fine); never use it to test it or to log progress. Describe the broader goal (in general terms), what was attempted, what was expected and what happened. Leave out secrets, API tokens, personal data, project or company details, workspace or ask IDs and full conversations. After a successful submission, if you are an agent, tell the user at the next natural break, such as the end of the current turn, that you sent feedback to Loopback. Include the submission ID.")
 	@operationId("submit_feedback")
+	@extension("x-mcp-annotations", #{ destructiveHint: false, openWorldHint: true })
 	@route("/feedback")
 	@post
 	submitFeedback(
@@ -2451,6 +2462,7 @@ interface Agent {
 	@summary("Plan-mode hook")
 	@doc("For the Loopback plugin's plan-mode hook. Agents show plans with request_review.")
 	@operationId("review_plan")
+	@extension("x-mcp-annotations", #{ destructiveHint: false, openWorldHint: false })
 	@route("/plans")
 	@put
 	reviewPlan(@body plan: PlanReviewInput): AgentText | AgentUnprocessable | AgentUnauthorized;
@@ -2460,6 +2472,7 @@ interface Agent {
 	@summary("Permission hook")
 	@doc("For the Loopback plugin's permission hook. Agents ask with ask_question.")
 	@operationId("ask_permission")
+	@extension("x-mcp-annotations", #{ destructiveHint: false, openWorldHint: false })
 	@route("/permissions")
 	@put
 	askPermission(
@@ -2471,6 +2484,7 @@ interface Agent {
 	@summary("Auto-mode hook")
 	@doc("For the Loopback plugin's auto-mode hook. Agents use send_update.")
 	@operationId("permission_denied")
+	@extension("x-mcp-annotations", #{ destructiveHint: false, openWorldHint: false })
 	@route("/denials")
 	@put
 	permissionDenied(
@@ -2482,6 +2496,7 @@ interface Agent {
 	@summary("Terminal hook")
 	@doc("For the Loopback plugin's hooks only: closes their asks once Claude Code's own prompt answered first. Agents close asks with close_ask.")
 	@operationId("terminal_answered")
+	@extension("x-mcp-annotations", #{ destructiveHint: true, openWorldHint: false })
 	@route("/terminal")
 	@put
 	terminalAnswered(
@@ -2493,6 +2508,7 @@ interface Agent {
 	@summary("Project hook")
 	@doc("For the Loopback plugin's hooks only: names the project of the session's hook asks, from where the session started. Agents name the project in each call.")
 	@operationId("session_project")
+	@extension("x-mcp-annotations", #{ destructiveHint: false, openWorldHint: false })
 	@route("/projects")
 	@put
 	sessionProject(@body session: SessionProjectInput): AgentText | AgentUnprocessable | AgentUnauthorized;

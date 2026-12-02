@@ -152,6 +152,37 @@ afterAll(() => {
 	rmSync(output, { recursive: true, force: true });
 });
 
+/** The hints one tool states: `destructiveHint` only where it isn't read-only. */
+interface StatedHints {
+	readonly destructiveHint?: boolean;
+	readonly openWorldHint: boolean;
+}
+
+/**
+ * What each tool states in `x-mcp-annotations` of what its method can't tell
+ * (`docs/agent-tools.md`, "Annotations"): whether it may destroy anything, which only a tool that
+ * isn't read-only says, and whether it reaches beyond the person's own Loopback. Every tool states
+ * both explicitly, so none falls back to MCP's defaults, destructive and open-world alike.
+ */
+const STATED_HINTS = new Map<string, StatedHints>([
+	["ask_question", { destructiveHint: false, openWorldHint: false }],
+	["request_review", { destructiveHint: false, openWorldHint: false }],
+	["request_action", { destructiveHint: false, openWorldHint: false }],
+	["send_update", { destructiveHint: false, openWorldHint: false }],
+	["update_ask", { destructiveHint: false, openWorldHint: false }],
+	["close_ask", { destructiveHint: true, openWorldHint: false }],
+	["search_asks", { openWorldHint: false }],
+	["read_ask", { openWorldHint: false }],
+	["open_inbox", { openWorldHint: false }],
+	["create_upload", { destructiveHint: false, openWorldHint: false }],
+	["submit_feedback", { destructiveHint: false, openWorldHint: true }],
+	["review_plan", { destructiveHint: false, openWorldHint: false }],
+	["ask_permission", { destructiveHint: false, openWorldHint: false }],
+	["permission_denied", { destructiveHint: false, openWorldHint: false }],
+	["terminal_answered", { destructiveHint: true, openWorldHint: false }],
+	["session_project", { destructiveHint: false, openWorldHint: false }],
+]);
+
 describe("the agent's tools, generated from the contract", () => {
 	it("compile without a word from the compiler or the emitter", () => {
 		expect(diagnostics.map((diagnostic) => `${diagnostic.code}: ${diagnostic.message}`)).toEqual(
@@ -162,6 +193,25 @@ describe("the agent's tools, generated from the contract", () => {
 	it("are the reviewed listing, tools.r4.json, word for word, but for the hiding the edge adds", () => {
 		const unhidden = snapshot.map(({ _meta: _hidden, ...tool }) => tool);
 		expect(listed).toEqual(unhidden);
+	});
+
+	it("state, for every tool, the hints its method can't tell, as reviewed", () => {
+		expect(listed.map((tool) => tool.name).toSorted()).toEqual([...STATED_HINTS.keys()].toSorted());
+
+		for (const tool of listed) {
+			const stated = STATED_HINTS.get(tool.name);
+
+			const { readOnlyHint, destructiveHint, openWorldHint } = tool.annotations ?? {};
+			expect({ tool: tool.name, openWorldHint }).toEqual({
+				tool: tool.name,
+				openWorldHint: stated?.openWorldHint,
+			});
+			// A read-only tool says nothing of destroying: MCP reads that hint only for one that writes.
+			expect({ tool: tool.name, destructiveHint }).toEqual({
+				tool: tool.name,
+				destructiveHint: readOnlyHint === true ? undefined : stated?.destructiveHint,
+			});
+		}
 	});
 
 	it("describe each diagram block as the spec says, and list its syntax as Mermaid alone", () => {

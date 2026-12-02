@@ -100,8 +100,8 @@ catalogs:
       specifier: 0.31.1
       version: 0.31.1
     typespec-http-mcp:
-      specifier: 0.9.0
-      version: 0.9.0
+      specifier: 0.10.0
+      version: 0.10.0
     typespec-http-zod:
       specifier: 0.34.1
       version: 0.34.1
@@ -214,7 +214,7 @@ importers:
         version: 7.1.0-beta
       typespec-http-mcp:
         specifier: 'catalog:'
-        version: 0.9.0(@modelcontextprotocol/server@2.4.0)(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(zod@4.6.7)
+        version: 0.10.0(@modelcontextprotocol/server@2.4.0)(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(zod@4.6.7)
       typespec-http-zod:
         specifier: 'catalog:'
         version: 0.34.1(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(zod@4.6.7)
@@ -314,7 +314,7 @@ importers:
         version: 0.31.1(@hono/zod-validator@0.9.1(hono@4.13.14)(zod@4.6.7))(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(hono@4.13.14)(secure-json-parse@4.1.1)(zod@4.6.7)
       typespec-http-mcp:
         specifier: 'catalog:'
-        version: 0.9.0(@modelcontextprotocol/server@2.4.0)(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(zod@4.6.7)
+        version: 0.10.0(@modelcontextprotocol/server@2.4.0)(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(zod@4.6.7)
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(yaml@2.9.1))
@@ -2766,8 +2766,8 @@ packages:
       secure-json-parse: ^4.1.1
       zod: ^4.5.0
 
-  typespec-http-mcp@0.9.0:
-    resolution: {integrity: sha512-CEZ4B/8dTHeugB3ryoMz525S7aOmeexaMeP3rr7UDH8mhVL2vzx9jsfaGoCW1D0hkzqikoFHYT8gBd8f/lCWtQ==}
+  typespec-http-mcp@0.10.0:
+    resolution: {integrity: sha512-Q23OktOtubPogvoPts5oW9E9zlr2eA9NyMgi40pqN9j1dnk0iN9SyX6debvSF+VgyOLHWLvpSv56fsPgbojveg==}
     engines: {node: '>=22.0.0'}
     peerDependencies:
       '@modelcontextprotocol/server': ^2.3.0
@@ -5191,7 +5191,7 @@ snapshots:
       - '@typespec/streams'
       - '@typespec/versioning'
 
-  typespec-http-mcp@0.9.0(@modelcontextprotocol/server@2.4.0)(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(zod@4.6.7):
+  typespec-http-mcp@0.10.0(@modelcontextprotocol/server@2.4.0)(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(zod@4.6.7):
     dependencies:
       '@modelcontextprotocol/server': 2.4.0
       '@typespec/compiler': 1.17.0(@types/node@24.19.2)

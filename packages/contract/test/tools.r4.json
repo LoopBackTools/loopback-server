@@ -49,7 +49,10 @@
 				"additionalProperties": false
 			},
 			"annotations": {
-				"idempotentHint": true
+				"title": "Permission hook",
+				"idempotentHint": true,
+				"destructiveHint": false,
+				"openWorldHint": false
 			},
 			"_meta": {
 				"ui": {
@@ -142,7 +145,10 @@
 				"additionalProperties": false
 			},
 			"annotations": {
-				"idempotentHint": true
+				"title": "Ask the person a question",
+				"idempotentHint": true,
+				"destructiveHint": false,
+				"openWorldHint": false
 			}
 		},
 		{
@@ -168,7 +174,10 @@
 				"additionalProperties": false
 			},
 			"annotations": {
-				"idempotentHint": true
+				"title": "Close an ask you opened",
+				"idempotentHint": true,
+				"destructiveHint": true,
+				"openWorldHint": false
 			}
 		},
 		{
@@ -196,7 +205,10 @@
 				"additionalProperties": false
 			},
 			"annotations": {
-				"idempotentHint": false
+				"title": "Upload an image or a video for an ask",
+				"idempotentHint": false,
+				"destructiveHint": false,
+				"openWorldHint": false
 			}
 		},
 		{
@@ -215,8 +227,10 @@
 				"additionalProperties": false
 			},
 			"annotations": {
+				"title": "Open the person's inbox",
 				"readOnlyHint": true,
-				"idempotentHint": true
+				"idempotentHint": true,
+				"openWorldHint": false
 			}
 		},
 		{
@@ -265,7 +279,10 @@
 				"additionalProperties": false
 			},
 			"annotations": {
-				"idempotentHint": true
+				"title": "Auto-mode hook",
+				"idempotentHint": true,
+				"destructiveHint": false,
+				"openWorldHint": false
 			},
 			"_meta": {
 				"ui": {
@@ -289,8 +306,10 @@
 				"additionalProperties": false
 			},
 			"annotations": {
+				"title": "Read one ask in full",
 				"readOnlyHint": true,
-				"idempotentHint": true
+				"idempotentHint": true,
+				"openWorldHint": false
 			}
 		},
 		{
@@ -325,7 +344,10 @@
 				"additionalProperties": false
 			},
 			"annotations": {
-				"idempotentHint": true
+				"title": "Ask the person to do something",
+				"idempotentHint": true,
+				"destructiveHint": false,
+				"openWorldHint": false
 			}
 		},
 		{
@@ -548,7 +570,10 @@
 				"additionalProperties": false
 			},
 			"annotations": {
-				"idempotentHint": true
+				"title": "Show the person work for review",
+				"idempotentHint": true,
+				"destructiveHint": false,
+				"openWorldHint": false
 			}
 		},
 		{
@@ -594,7 +619,10 @@
 				"additionalProperties": false
 			},
 			"annotations": {
-				"idempotentHint": true
+				"title": "Plan-mode hook",
+				"idempotentHint": true,
+				"destructiveHint": false,
+				"openWorldHint": false
 			},
 			"_meta": {
 				"ui": {
@@ -633,8 +661,10 @@
 				"additionalProperties": false
 			},
 			"annotations": {
+				"title": "Search the person's asks",
 				"readOnlyHint": true,
-				"idempotentHint": true
+				"idempotentHint": true,
+				"openWorldHint": false
 			}
 		},
 		{
@@ -852,7 +882,10 @@
 				"additionalProperties": false
 			},
 			"annotations": {
-				"idempotentHint": true
+				"title": "Tell the person something",
+				"idempotentHint": true,
+				"destructiveHint": false,
+				"openWorldHint": false
 			}
 		},
 		{
@@ -884,7 +917,10 @@
 				"additionalProperties": false
 			},
 			"annotations": {
-				"idempotentHint": true
+				"title": "Project hook",
+				"idempotentHint": true,
+				"destructiveHint": false,
+				"openWorldHint": false
 			}
 		},
 		{
@@ -969,7 +1005,10 @@
 				"description": "A report sent on: its submission id, the feedback service's own when it names one, and what the\nagent does now, in words."
 			},
 			"annotations": {
-				"idempotentHint": false
+				"title": "Send Feedback to Loopback",
+				"idempotentHint": false,
+				"destructiveHint": false,
+				"openWorldHint": true
 			}
 		},
 		{
@@ -1009,7 +1048,10 @@
 				"additionalProperties": false
 			},
 			"annotations": {
-				"idempotentHint": true
+				"title": "Terminal hook",
+				"idempotentHint": true,
+				"destructiveHint": true,
+				"openWorldHint": false
 			}
 		},
 		{
@@ -1336,7 +1378,10 @@
 				"additionalProperties": false
 			},
 			"annotations": {
-				"idempotentHint": true
+				"title": "Make your next move on an ask",
+				"idempotentHint": true,
+				"destructiveHint": false,
+				"openWorldHint": false
 			}
 		}
 	]

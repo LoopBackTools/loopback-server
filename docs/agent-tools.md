@@ -177,9 +177,32 @@ all, or new asks, is refused it before any core hears of it, and one whose perso
 their core says within a second, with the code, so the mod leaves the command to Claude Code's own check
 and says why. A core that can't say in time stops no one.
 
-The plugin's hidden tools (`HIDDEN_OPERATIONS`) are listed with `_meta.ui.visibility` of `["app"]`, so
-Claude Code keeps them from the model. A settings hook still calls one; a mod's `$.mcp.call` can't, so
-`terminal_answered` and `session_project`, which the mod calls, stay visible.
+Every tools/list carries the plugin's five tools. Three, `review_plan`, `ask_permission` and
+`permission_denied` (`HIDDEN_OPERATIONS`), are listed with `_meta.ui.visibility` of `["app"]`, so
+Claude Code keeps them from the model; a client that doesn't read `_meta.ui` lists them too. A settings
+hook still calls a hidden tool; a mod's `$.mcp.call` can't, so `terminal_answered` and
+`session_project`, which the mod calls, stay visible to every client. Any of the five called without
+the plugin's version (`v`) is refused before it reaches a core.
+
+### Annotations
+
+Every tool carries MCP's annotations: its title (`@summary`), and the hints a client reads to decide
+how carefully to call it. `readOnlyHint` and `idempotentHint` come from the operation's method; what a
+method can't tell, each operation states in its `x-mcp-annotations`, and
+`packages/contract/test/tools.test.ts` holds every tool to it:
+
+| Tool                                                                    | Read-only | Destructive | Idempotent | Open world |
+| ----------------------------------------------------------------------- | --------- | ----------- | ---------- | ---------- |
+| `ask_question`, `request_review`, `request_action`, `send_update`       | no        | no          | yes        | no         |
+| `update_ask` (each earlier version stays in the thread)                 | no        | no          | yes        | no         |
+| `close_ask` (ends the thread for good)                                  | no        | yes         | yes        | no         |
+| `search_asks`, `read_ask`, `open_inbox`                                 | yes       | –           | yes        | no         |
+| `create_upload` (a new ticket each call)                                | no        | no          | no         | no         |
+| `submit_feedback` (sends to the Loopback team)                          | no        | no          | no         | yes        |
+| `review_plan`, `ask_permission`, `permission_denied`, `session_project` | no        | no          | yes        | no         |
+| `terminal_answered` (closes the session's asks)                         | no        | yes         | yes        | no         |
+
+Every tool but `submit_feedback` acts only on the caller's own Loopback, so none is open-world.
 
 ### Descriptions
 
@@ -925,8 +948,8 @@ when they have none.
   hold no digits that read as a date or a count.
 - **The tool list has a budget.** _Test:_ the serialised `tools/list` stays under a byte limit set when
   this lands, with a little room above it. Raising the limit is a reviewed change, and the test is
-  checked to fail by adding a paragraph. The tools an agent reads weigh 27,113 bytes of their 27,500,
-  and the whole list, the plugin's hidden tools and all, 30,445 of 32,500
+  checked to fail by adding a paragraph. The tools an agent reads weigh 28,096 bytes of their 28,500,
+  and the whole list, the plugin's hidden tools and all, 31,642 of 32,500
   (`packages/server/test/edge/caching.test.ts`), each checked to fail with its limit set a byte under
   its weight. A diagram block's words fit only because `project` has no field description of its own.
   `submit_feedback` raised both by its 3,299 bytes, as its description and fields are Cloudflare's.

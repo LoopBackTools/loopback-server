@@ -102,7 +102,7 @@ minimumReleaseAgeExclude:
   - "rolldown@1.2.19" # published 2026-11-11, two weeks old on 2026-11-25
   - "tar@7.5.23" # published 2026-11-11, two weeks old on 2026-11-25
   - "tsrs@0.25.0-ts7.1.0-beta" # published 2026-11-12, two weeks old on 2026-11-26
-  - "typespec-http-mcp@0.9.0" # published 2026-11-14, two weeks old on 2026-11-28
+  - "typespec-http-mcp@0.10.0" # published 2026-12-02, two weeks old on 2026-12-16
   - "vite@8.3.8" # published 2026-11-11, two weeks old on 2026-11-25
   - "ws@8.23.0" # published 2026-11-12, two weeks old on 2026-11-26
 
@@ -142,7 +142,7 @@ catalog:
   "@typespec/streams": 0.87.0
   "@typespec/versioning": 0.87.0
   typespec-hono: 0.31.1
-  typespec-http-mcp: 0.9.0
+  typespec-http-mcp: 0.10.0
   typespec-http-zod: 0.34.1
   typespec-openapi-document: 0.6.1
   "@effect/openapi-generator": 4.1.4
