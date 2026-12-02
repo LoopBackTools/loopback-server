@@ -16,7 +16,13 @@ import {
 } from "cloudflare:test";
 import { Context, Effect, Layer, Option, Predicate } from "effect";
 import { describe, expect, it } from "vitest";
-import { permissionAnswer, planAnswer, TRY_MS, tryOf } from "../../src/core/hooks.ts";
+import {
+	permissionAnswer,
+	planAnswer,
+	STILL_WAITING,
+	TRY_MS,
+	tryOf,
+} from "../../src/core/hooks.ts";
 import { Reader, StoreOwner } from "../../src/core/domain/reader.ts";
 import { projectOf, TURN_ENDED } from "../../src/core/domain/hooks.ts";
 import { permission, plan, terminal } from "../../src/core/space/hooks.ts";
@@ -3321,6 +3327,45 @@ describe("terminal_answered", () => {
 		expect(again.answer).toBe(WAITING_DENY);
 		expect(again.askId).not.toBe(askId);
 	});
+
+	it.each([
+		["a call that names no prompt", prompted("rm -rf build"), WAITING_DENY],
+		[
+			"a prompt's call",
+			{ ...prompted("rm -rf build"), promptId: crypto.randomUUID() },
+			STILL_WAITING,
+		],
+	])(
+		"hands %s no Allow its turn's end voided while the call was handing it over, and the same call after asks afresh",
+		async (_name, input, stillWaiting) => {
+			const caller = callerIn(crypto.randomUUID());
+			let ended: Promise<unknown> | undefined;
+
+			// The call's laps never come round within its budget, so the only call of `progress` after
+			// the first is the check before the person's reply is handed over (`replyTo`): the turn ends
+			// in it, after the reply was taken and before it is marked delivered.
+			const handingOver = askPermission(caller, input, {
+				budgetMs: 10_000,
+				keepAliveMs: 60_000,
+				progress: async (lap) => {
+					if (lap >= 1 && ended === undefined) {
+						ended = answered(caller, stop());
+						await ended;
+					}
+				},
+			});
+
+			const askId = await openedIn(caller);
+			await reply(caller, askId, ALLOW);
+			const outcome = await handingOver;
+			expect(await ended, "the turn ended in the hand-over").toEqual(closed(0));
+			expect(answerOf(outcome)).not.toBe(decided({ behavior: "allow" }));
+			expect(await repliesOn(caller, askId)).toEqual([{ delivered: 0, voided: 1 }]);
+			const again = await callAgain(caller, input);
+			expect(again.answer).toBe(stillWaiting);
+			expect(again.askId).not.toBe(askId);
+		},
+	);
 
 	it("ends a subagent's prompts for good at its turn's end, as SubagentStop sends it, and no other agent's", async () => {
 		const caller = callerIn(crypto.randomUUID());
