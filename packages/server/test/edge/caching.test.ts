@@ -20,17 +20,18 @@ import type { Edge } from "./helpers.ts";
 /**
  * The most the tools an agent reads may weigh in the serialised `tools/list`, in bytes. The plugin's
  * own tools are listed too, but Claude keeps them from the model (`HIDDEN_OPERATIONS`), so no
- * conversation holds them, and nothing here counts them. The rest weigh 23,610 bytes, which leaves
- * 390, a sentence. Raising it is a reviewed change.
+ * conversation holds them, and nothing here counts them. The rest weigh 27,113 bytes, which leaves
+ * 387, a sentence: `submit_feedback`, whose description and fields are Cloudflare's word for word,
+ * weighs 3,299 of them. Raising it is a reviewed change.
  */
-const TOOLS_BUDGET_BYTES = 24_000;
+const TOOLS_BUDGET_BYTES = 27_500;
 
 /**
  * The most the whole `tools/list` may weigh, in bytes, the plugin's hidden tools and all, as a client
- * that doesn't honour the hiding shows its model every one: what it weighed, 26,264, and a tenth
- * more, rounded up to a kilobyte of 1,000 bytes. It weighs 26,942. Raising it is a reviewed change.
+ * that doesn't honour the hiding shows its model every one. It weighs 30,445, which leaves 2,055, the
+ * room it had before `submit_feedback`. Raising it is a reviewed change.
  */
-const LIST_BUDGET_BYTES = 29_000;
+const LIST_BUDGET_BYTES = 32_500;
 
 /** A caller the deployment refused everything, as one past a hard limit is. */
 const REFUSED_ALL: Refusal = { status: 402, code: "plan.subscribe", message: "Subscribe." };

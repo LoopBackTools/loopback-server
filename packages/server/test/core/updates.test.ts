@@ -7,6 +7,7 @@ import type { AskOutcome, Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { ok } from "./answered.ts";
+import { Effect } from "effect";
 
 /**
  * Updates: something the person would want to know that needs no answer, through the binding as an
@@ -750,6 +751,8 @@ const agentCaller = (caller: Caller, surface: "mcp" | "http" = "mcp"): AgentCall
 	core: async () => core(),
 	origin: "https://loopback.test",
 	inbox: { home: (origin) => origin, url: ({ origin }) => origin },
+	feedback: undefined,
+	run: Effect.runPromise,
 	wait: waiting(300),
 	failed: (error) => {
 		throw error;

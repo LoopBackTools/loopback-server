@@ -1,5 +1,5 @@
 import { UploadTicket } from "@loopbacktools/contract/schema";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { AGENT_OPERATIONS, coreOnFirstUse } from "../../src/edge/agent.ts";
 import type { AgentCaller } from "../../src/edge/agent.ts";
@@ -63,6 +63,8 @@ describe("an agent's link to its inbox", () => {
 		core: async () => unpaused,
 		origin: "https://loopback.test",
 		inbox: APP_INBOX,
+		feedback: undefined,
+		run: Effect.runPromise,
 		wait: { budgetMs: 0, keepAliveMs: 0, progress: async () => {} },
 		failed: (error) => {
 			throw error;
@@ -138,6 +140,8 @@ const agentIn = (workspace: string, origin = "https://loopback.test"): AgentCall
 		core: async () => core,
 		origin,
 		inbox: APP_INBOX,
+		feedback: undefined,
+		run: Effect.runPromise,
 		wait: { budgetMs: 0, keepAliveMs: 0, progress: async () => {} },
 		failed: (error) => {
 			throw error;

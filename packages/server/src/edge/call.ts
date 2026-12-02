@@ -1,6 +1,6 @@
 import type { Caller, CoreRpc } from "../rpc.ts";
 import type { Budgets } from "./budgets.ts";
-import type { Access, Inbox, People, Refusal } from "./ports.ts";
+import type { Access, FeedbackSink, Inbox, People, Refusal } from "./ports.ts";
 
 /**
  * What the generated routes pass every handler: who is calling, the way to their workspace's core,
@@ -36,6 +36,11 @@ export interface EdgeCall {
 	 * access opens.
 	 */
 	readonly people: People;
+	/**
+	 * Where agents' feedback goes (`submit_feedback`), or none, when the deployment has nowhere to
+	 * send it: the tool is then unlisted, and its route not found.
+	 */
+	readonly feedback: FeedbackSink | undefined;
 	readonly budgets: Budgets;
 	/**
 	 * When the deploy of this edge was made, as it names it on every answer (`Loopback-Build`), and

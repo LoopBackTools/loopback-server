@@ -347,6 +347,7 @@ const OTHER_TOOLS = [
 	["read_ask", { askId: "missing" }],
 	["open_inbox", {}],
 	["create_upload", { contentType: "image/png" }],
+	["submit_feedback", { message: "The inbox lost a reply.", type: "bug", impact: "blocked" }],
 ] as const;
 
 /** The inbox's address, which tells the plugin whether new asks are taken. */
@@ -370,6 +371,7 @@ const OTHER_ROUTES: ReadonlyArray<readonly [string, RequestInit]> = [
 	["/agent/asks/missing", {}],
 	[INBOX_ROUTE, {}],
 	["/agent/uploads", json({ contentType: "image/png" })],
+	["/agent/feedback", json({ message: "The inbox lost a reply.", type: "bug", impact: "blocked" })],
 ];
 
 /** The event socket's upgrade, as a client sending its token as a header asks for it. */

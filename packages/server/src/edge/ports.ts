@@ -1,5 +1,5 @@
 import { inboxPath } from "@loopbacktools/contract";
-import type { Actor, Person, Role } from "@loopbacktools/contract";
+import type { Actor, FeedbackImpact, FeedbackType, Person, Role } from "@loopbacktools/contract";
 import { Data, Effect } from "effect";
 import type { CoreRpc, Freshness } from "../rpc.ts";
 import type { Budgets } from "./budgets.ts";
@@ -321,6 +321,88 @@ export interface People {
  */
 export const NO_PEOPLE: People = { list: () => Effect.succeed([]) };
 
+/**
+ * An agent's report of a problem with Loopback, as `submit_feedback` hands it to a feedback sink:
+ * the shared feedback schema Cloudflare's `submit_feedback` and its `cf feedback` send, so a report
+ * from Loopback lands where one from either would. It names no one: no credential, actor, space or
+ * workspace is in it, nor anything the edge knows of the caller. Who sent it is the sink's to tell
+ * apart only by its reporter (`FeedbackSink.submit`), which names no one either.
+ */
+export interface FeedbackReport {
+	readonly schema_version: 1;
+	/**
+	 * The report's own id, made by the edge for each call. The agent is told the sink's id instead
+	 * when the sink names one.
+	 */
+	readonly submission_id: string;
+	/** Where the report came from: an agent's tool, on either surface. */
+	readonly source: "mcp";
+	readonly message: string;
+	readonly type: FeedbackType;
+	readonly impact: FeedbackImpact;
+	readonly product?: string;
+	readonly task?: string;
+	readonly expected?: string;
+	readonly actual?: string;
+	/** What the shared schema keeps beside its own fields: the tool, the kind's label and the goal. */
+	readonly fields: {
+		/** The tool of Loopback's the report is about, as the agent named it in `tool`. */
+		readonly mcp_tool?: string;
+		/** The agent's label for the kind of feedback, with type `other`. */
+		readonly other_type?: string;
+		/** The goal behind the task, in general terms. */
+		readonly intent?: string;
+	};
+}
+
+/**
+ * The sink has had as much feedback from this reporter as it takes in a minute: five, as
+ * Cloudflare's takes, when it holds to theirs.
+ */
+export class TooMuch extends Data.TaggedError("TooMuch") {}
+
+/** The sink is taking too much feedback from everyone, and takes more in `retryAfterSeconds`. */
+export class Busy extends Data.TaggedError("Busy")<{ readonly retryAfterSeconds: number }> {}
+
+/** The feedback service answered the sink's request for the report with `status`, refusing it. */
+export class NotAccepted extends Data.TaggedError("NotAccepted")<{ readonly status: number }> {}
+
+/** The feedback service couldn't be reached, or didn't answer in time. */
+export class Unreachable extends Data.TaggedError("Unreachable") {}
+
+/** Why a feedback sink didn't take a report, which `submit_feedback` tells the agent in words. */
+export type FeedbackRefused = TooMuch | Busy | NotAccepted | Unreachable;
+
+/**
+ * Where a deployment sends what agents report of Loopback with `submit_feedback`: to the Loopback
+ * team, through a feedback service of the deployment's own. The edge checks the caller and the report
+ * first: only a caller the gate let in, and the deployment's admission didn't refuse all, reaches a
+ * sink, and a report whose message is a placeholder is refused before it does. The sink is handed
+ * each report once, and answers at once: a call never waits on the person.
+ */
+export interface FeedbackSink {
+	/**
+	 * The secret the edge signs each reporter with. A deployment's own, kept out of its code as any
+	 * secret is: anyone who holds it can tell whether a report is a given actor's.
+	 */
+	readonly reporterKey: string;
+	/**
+	 * Sends `report` on. `reporter` is who sent it, as no one can read it: the HMAC-SHA256 of the
+	 * verified caller's actor id, keyed by `reporterKey`, in lowercase hex, the same for every report
+	 * of theirs. It is for the sink's limit of each reporter's reports, five in sixty seconds as
+	 * Cloudflare's, and never goes into what is stored.
+	 *
+	 * Succeeds with the feedback service's own id for the report when it names one, which the agent
+	 * is told in place of the report's `submission_id`. Fails with why the report wasn't taken, which
+	 * the agent is told in words, as a tool error; a sink that dies is a failure of the call, answered
+	 * as any.
+	 */
+	readonly submit: (
+		report: FeedbackReport,
+		reporter: string,
+	) => Effect.Effect<{ readonly submissionId?: string }, FeedbackRefused>;
+}
+
 /** What every deployment's environment carries. */
 export interface EdgeEnv {
 	readonly CF_VERSION_METADATA?: WorkerVersionMetadata;
@@ -329,8 +411,8 @@ export interface EdgeEnv {
 /**
  * Everything that differs between deployments of the edge, each read from the environment of a
  * request: who may call, where each workspace's core is, what a plan allows, where the inbox is,
- * who a group can hold and a thread can be shared with, and optionally a last check on a caller and
- * a meter on the calls made.
+ * who a group can hold and a thread can be shared with, and optionally a last check on a caller, a
+ * meter on the calls made, and where agents' feedback goes.
  */
 export interface EdgePorts<E extends EdgeEnv> {
 	readonly gate: (env: E) => Gate;
@@ -340,4 +422,10 @@ export interface EdgePorts<E extends EdgeEnv> {
 	readonly people: (env: E) => People;
 	readonly admit?: (env: E) => Admit;
 	readonly meter?: (env: E) => Meter;
+	/**
+	 * Where agents' reports of problems with Loopback go (`submit_feedback`). Absent, the deployment
+	 * has nowhere to send them: `submit_feedback` isn't listed, a call to it is answered as a call to
+	 * a tool there is none of, and its route, `POST /api/v1/agent/feedback`, isn't found.
+	 */
+	readonly feedback?: (env: E) => FeedbackSink;
 }

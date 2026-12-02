@@ -116,7 +116,8 @@ import { nameProblem } from "@loopbacktools/server/names";
 const usable = (name: string) => nameProblem(name) === undefined;
 ```
 
-`admit` and `meter` are optional ports. Each port is read once for each `env` object: pass the
+`admit`, `meter` and `feedback` are optional ports: without `feedback`, the deployment has no
+`submit_feedback` tool. Each port is read once for each `env` object: pass the
 Worker's own `env` to the edge, never a copy. `admit(admitted, request, scope)` is handed the
 request's scope, its id and `waitUntil`, as a meter is.
 

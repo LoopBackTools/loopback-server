@@ -717,6 +717,14 @@ every time.
   ask-events port's ("The ask-events port"): every ask opened is an `opened` change, whatever came
   of its call. A meter that wraps the `wait` lets its `progress` throw reach the core, which is how
   the core hears its caller has gone (see below).
+- `feedback` (optional): where agents' reports of problems with Loopback go (`submit_feedback`), a
+  `FeedbackSink`. It is handed each report once, as the shared feedback schema Cloudflare's
+  `submit_feedback` sends, which names no one, with its reporter: the HMAC-SHA256 of the caller's
+  actor id, keyed by the sink's own `reporterKey`, for its limit of each reporter's reports. It
+  succeeds with its own submission id, if it has one, or fails with why it didn't take the report:
+  `TooMuch`, `Busy`, `NotAccepted` or `Unreachable`. Without it, the deployment has no
+  `submit_feedback`: the tool isn't listed, a call to it is answered as a call to a tool there is none
+  of, and its route isn't found. See docs/agent-tools.md, "Feedback".
 - `budgets`: what a waiting agent costs, and how many pointer and selection frames a thread's room
   relays from each socket a second (`roomHz`, "A thread's room"). `budgetsFor("free" | "paid",
   overrides)` builds them.

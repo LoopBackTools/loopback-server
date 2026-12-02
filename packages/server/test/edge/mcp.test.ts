@@ -260,6 +260,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 			"search_asks",
 			"send_update",
 			"session_project",
+			"submit_feedback",
 			"terminal_answered",
 			"update_ask",
 		]);
@@ -276,7 +277,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 
 	it("lists exactly what the SDK would", async () => {
 		// The same tools on the SDK's own server, which converts every schema on every listing, with
-		// the same tasks, so the same tools publish no output schema.
+		// the same tasks, so the same tools publish no output schema, and submit_feedback its receipt's.
 		const expected = await listingOf(() => {
 			const server = new McpServer({ name: "loopback", version: packageJson.version });
 
@@ -300,7 +301,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 			return server;
 		}, mode);
 
-		expect(expected).toHaveLength(15);
+		expect(expected).toHaveLength(16);
 		const client = await connectHere();
 
 		// What the SDK would list, but for each diagram's syntax, which the edge lists as Mermaid alone.
@@ -948,7 +949,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 			edge: deploy({ cores: (bound) => ({ of: () => rpcOf(bound.OLD_CORE) }) }),
 		});
 
-		expect((await client.listTools()).tools).toHaveLength(15);
+		expect((await client.listTools()).tools).toHaveLength(16);
 		// A call that needs no core is answered as ever.
 		const inbox = await client.callTool({ name: "open_inbox", arguments: {} });
 		expect(textOf(inbox)).toBe(`${ORIGIN}/w/default`);
@@ -1077,22 +1078,30 @@ describe("the tools' schemas", () => {
 			const client = await connect();
 			await client.listTools();
 			// The schemas the generated tools hand the server: the ones it converts to JSON Schema.
-			// Every tool answers in text, so none hands it an output schema.
+			// Every tool answers in text, so none hands it an output schema, but submit_feedback, whose
+			// receipt is JSON.
 			const inputs = new Set<StandardSchemaWithJSON>();
+			const outputs = new Set<StandardSchemaWithJSON>();
 
 			for (const [name, config] of registered.mock.calls) {
 				if (config.inputSchema !== undefined) {
 					inputs.add(config.inputSchema);
 				}
 
-				expect(config.outputSchema, name).toBeUndefined();
+				if (config.outputSchema !== undefined) {
+					outputs.add(config.outputSchema);
+				}
+
+				expect(config.outputSchema === undefined, name).toBe(name !== "submit_feedback");
 			}
 
-			expect(inputs.size).toBe(15);
+			expect(inputs.size).toBe(16);
+			expect(outputs.size).toBe(1);
 
-			const conversions = [...inputs].map((schema) =>
-				vi.spyOn(schema["~standard"].jsonSchema, "input"),
-			);
+			const conversions = [
+				...[...inputs].map((schema) => vi.spyOn(schema["~standard"].jsonSchema, "input")),
+				...[...outputs].map((schema) => vi.spyOn(schema["~standard"].jsonSchema, "output")),
+			];
 
 			await client.listTools();
 			await client.listTools();
@@ -1219,9 +1228,11 @@ describe("the tools' schemas, as the server is handed them", () => {
 				}
 			}
 
-			// Each registration's input, and nothing else: no tool publishes an output schema, since every
-			// tool answers in text.
-			expect(checked).toBe(given.mock.calls.length);
+			// Each registration's input, and submit_feedback's output, its receipt: no other tool publishes
+			// an output schema, since every other tool answers in text.
+			const receipts = given.mock.calls.filter(([name]) => name === "submit_feedback");
+			expect(receipts.length).toBeGreaterThan(0);
+			expect(checked).toBe(given.mock.calls.length + receipts.length);
 			// Every tool whose input carries a diagram block was listed in both drafts, and no listing of
 			// any of them offers dot.
 			expect([...diagramListings.keys()]).toEqual(

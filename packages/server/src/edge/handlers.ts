@@ -106,6 +106,8 @@ const agentOf = (call: EdgeCall): AgentCaller => {
 		core: coreOnFirstUse(() => call.core(access.workspace)),
 		origin: call.origin,
 		inbox: call.inbox,
+		feedback: call.feedback,
+		run: (effect) => run(edgeRuntime, call.signal, call.requestId, effect),
 		// An HTTP caller hears nothing until the reply: its wait only says whether it is still there.
 		wait: waitOn(call),
 		failed: (error) => {
@@ -258,6 +260,7 @@ export const HANDLERS = {
 	read_ask: async (call, input) => AGENT_OPERATIONS.read_ask(agentOf(call), input),
 	open_inbox: async (call, input) => AGENT_OPERATIONS.open_inbox(agentOf(call), input),
 	create_upload: async (call, input) => AGENT_OPERATIONS.create_upload(agentOf(call), input),
+	submit_feedback: async (call, input) => AGENT_OPERATIONS.submit_feedback(agentOf(call), input),
 	review_plan: async (call, input) => AGENT_OPERATIONS.review_plan(agentOf(call), input),
 	ask_permission: async (call, input) => AGENT_OPERATIONS.ask_permission(agentOf(call), input),
 	permission_denied: async (call, input) =>

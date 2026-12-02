@@ -518,6 +518,83 @@ model InboxLink {
 	url: string;
 }
 
+/** What kind of feedback a report is. */
+union FeedbackType {
+	"bug",
+	"friction",
+	"feature",
+	"docs",
+	"praise",
+	"other",
+}
+
+/** How much the problem a report is about got in the way. */
+union FeedbackImpact {
+	"blocked",
+	"worked_around",
+	"friction",
+	"none",
+}
+
+/**
+ * An agent's report of a problem with Loopback, for the Loopback team: the fields of Cloudflare's
+ * `submit_feedback`, with their names, kinds and limits, so a report reads the same wherever it
+ * lands. It names no one: who sent it is the caller the gate let in, never the report's to say.
+ */
+model FeedbackInput {
+	/** The feedback, in plain words. */
+	@minLength(1)
+	@maxLength(32000)
+	message: string;
+
+	/** What kind of feedback this is. */
+	type: FeedbackType;
+
+	/** Only with type "other": a 1-3 word label for the kind of feedback, e.g. "billing", "account access". */
+	@maxLength(40)
+	@pattern("^\\S+(?:\\s+\\S+){0,2}$")
+	other_type?: string;
+
+	/** How much the problem got in the way. */
+	impact: FeedbackImpact;
+
+	/** The part of Loopback it is about, e.g. "inbox", "agent-tools", "plugin", "self-host", "hosted", "api". */
+	@maxLength(64)
+	product?: string;
+
+	/** The tool of this server the feedback is about, e.g. "ask_question". */
+	@maxLength(128)
+	tool?: string;
+
+	/** The specific operation or step being attempted. */
+	@maxLength(2000)
+	task?: string;
+
+	/** The broader outcome or goal behind the task, in general terms without project or company details (the "why", not just the failing step or workaround). */
+	@maxLength(2000)
+	intent?: string;
+
+	/** What should have happened. */
+	@maxLength(2000)
+	expected?: string;
+
+	/** What happened instead. */
+	@maxLength(2000)
+	actual?: string;
+}
+
+/**
+ * A report sent on: its submission id, the feedback service's own when it names one, and what the
+ * agent does now, in words.
+ */
+model FeedbackReceipt {
+	/** The report's id, for the person to quote to the Loopback team. */
+	submission_id: string;
+
+	/** That it was sent, its id, and that the agent tells the person so at the next natural break. */
+	message: string;
+}
+
 // --- what people send -----------------------------------------------------------------------------
 
 /**
@@ -1279,6 +1356,19 @@ union AgentUnauthorized {
 	RefusalText<401>,
 }
 
+// What `submit_feedback` is refused with when the feedback service says there is too much feedback,
+// from this caller or from everyone, and when it doesn't take the report or can't be reached: the
+// problem as JSON over HTTP, and its message alone as text to an MCP client.
+union AgentTooMany {
+	TooManyRequests,
+	RefusalText<429>,
+}
+
+union AgentBadGateway {
+	BadGateway,
+	RefusalText<502>,
+}
+
 /**
  * The address of the person's inbox: `InboxLink` as JSON over HTTP, or the URL alone as text to an
  * MCP client.
@@ -1726,6 +1816,30 @@ enum ProblemCode {
 	 */
 	pluginVersionUnsupported: "plugin.version_unsupported",
 
+	/**
+	 * A report to `submit_feedback` whose `message` is a placeholder, such as "TODO" or "n/a", read
+	 * without case or anything but letters and digits. Answered with 422, and nothing is sent.
+	 */
+	feedbackPlaceholder: "feedback.placeholder",
+
+	/**
+	 * The feedback service has had as much feedback from this caller as it takes in a minute.
+	 * Answered with 429 by `submit_feedback`.
+	 */
+	feedbackTooMuch: "feedback.too_much",
+
+	/**
+	 * The feedback service is taking too much feedback from everyone. Answered with 429 by
+	 * `submit_feedback`, with when to try again.
+	 */
+	feedbackBusy: "feedback.busy",
+
+	/** The feedback service didn't take the report. Answered with 502 by `submit_feedback`. */
+	feedbackNotAccepted: "feedback.not_accepted",
+
+	/** The feedback service couldn't be reached. Answered with 502 by `submit_feedback`. */
+	feedbackUnreachable: "feedback.unreachable",
+
 	// The event socket.
 	eventsUpgradeRequired: "events.upgrade_required",
 	eventsFeedRequired: "events.feed_required",
@@ -1792,6 +1906,21 @@ model TooLarge {
 @error
 model Unprocessable {
 	@statusCode statusCode: 422;
+	@body body: Problem;
+}
+
+// A limit on how much is taken, saying when to try again in whole seconds.
+@error
+model TooManyRequests {
+	@statusCode statusCode: 429;
+	@header("Retry-After") retryAfter: int32;
+	@body body: Problem;
+}
+
+// A service the server passes a request on to refused it, or couldn't be reached.
+@error
+model BadGateway {
+	@statusCode statusCode: 502;
 	@body body: Problem;
 }
 
@@ -2189,6 +2318,12 @@ interface Uploads {
  * blocked, and answers at once, as text on either surface, that it sent it: never a decision, nor
  * anything that asks the agent to try again. `session_project` names the project of a session's
  * hook asks, from where the session started, and answers nothing, at once.
+ *
+ * One reaches past the person, to the Loopback team: `submit_feedback` sends an agent's report of a
+ * problem with Loopback on to the deployment's feedback service, as Cloudflare's tool of the same
+ * name does, and answers at once with its receipt as JSON, on either surface, so the receipt is the
+ * tool's structured content. A refusal is its message alone, in Cloudflare's words, as the tool
+ * error. A deployment with no feedback service has neither the tool nor its route.
  */
 @tag("Agent")
 @route("/agent")
@@ -2299,6 +2434,17 @@ interface Agent {
 	@route("/uploads")
 	@post
 	createUpload(@body request: UploadRequest): UploadAnswer | AgentUnauthorized;
+
+	#suppress "typespec-hono/unvalidated-response-media-type" "A refusal of feedback is its Problem as JSON over HTTP, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
+	#suppress "typespec-http-mcp/unvalidated-response-media-type" "A refusal of feedback is its Problem as JSON over HTTP, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
+	@summary("Send Feedback to Loopback")
+	@doc("Report a problem with Loopback, this MCP server or its tools to the Loopback team. While you work, keep track of what went wrong: failed calls, errors, wrong or confusing results, missing tools. Call this near the end of the task if it hit a Loopback problem: several failed attempts, an error that looks like a Loopback bug, or a workaround you had to find. Also use this tool to send feedback at the user’s request. Skip it if the task went fine or the problem was in the user's own code. Call it at most once per distinct problem (in a long thread that hits separate Loopback issues, one report per issue is fine); never use it to test it or to log progress. Describe the broader goal (in general terms), what was attempted, what was expected and what happened. Leave out secrets, API tokens, personal data, project or company details, workspace or ask IDs and full conversations. After a successful submission, if you are an agent, tell the user at the next natural break, such as the end of the current turn, that you sent feedback to Loopback. Include the submission ID.")
+	@operationId("submit_feedback")
+	@route("/feedback")
+	@post
+	submitFeedback(
+		@body feedback: FeedbackInput,
+	): FeedbackReceipt | AgentNotFound | AgentUnprocessable | AgentTooMany | AgentBadGateway | AgentUnauthorized;
 
 	#suppress "typespec-hono/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or AgentRefusal's JSON as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or AgentRefusal's JSON as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."

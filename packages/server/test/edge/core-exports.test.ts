@@ -115,6 +115,11 @@ const SANCTIONED: ReadonlyArray<{
 		fragment: "has read the groups from before it",
 		why: "a socket that read its person's groups before a change to them landed",
 	},
+	{
+		file: "packages/server/src/edge/generated/schemas.gen.ts",
+		fragment: String.raw`The part of Loopback it is about, e.g. \"inbox\"`,
+		why: "submit_feedback's `product`, generated from the contract: the parts of Loopback a report may be about, each kind of deployment among them, for any deployment's agents to name",
+	},
 ];
 
 /** Whether the allow-list sanctions a line the words match. */

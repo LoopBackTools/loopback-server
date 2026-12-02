@@ -13,9 +13,13 @@ export {
 	type Admit,
 	type Admitted,
 	APP_INBOX,
+	Busy,
 	type Cores,
 	type EdgeEnv,
 	type EdgePorts,
+	type FeedbackRefused,
+	type FeedbackReport,
+	type FeedbackSink,
 	type Gate,
 	type Inbox,
 	inboxAt,
@@ -24,11 +28,14 @@ export {
 	type Meter,
 	type MeterScope,
 	NO_PEOPLE,
+	NotAccepted,
 	type People,
 	type Refusal,
 	type RequestScope,
 	rpcOf,
+	TooMuch,
 	Unauthorized,
+	Unreachable,
 } from "./ports.ts";
 
 export {

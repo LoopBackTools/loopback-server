@@ -184,9 +184,9 @@ describe("the agent's tools, generated from the contract", () => {
 		}
 	});
 
-	it("answer every call in text, and publish no output schema", () => {
+	it("answer every call in text, and publish no output schema, but submit_feedback, whose receipt is JSON", () => {
 		expect(listed.length).toBeGreaterThan(0);
 		const published = listed.filter((tool) => tool.outputSchema !== undefined);
-		expect(published.map((tool) => tool.name)).toEqual([]);
+		expect(published.map((tool) => tool.name)).toEqual(["submit_feedback"]);
 	});
 });

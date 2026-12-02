@@ -24,7 +24,15 @@ import { INSTRUCTIONS } from "../instructions.ts";
 import type { Access, Refusal } from "../ports.ts";
 import { HIDDEN, HIDDEN_OPERATIONS, isHookOperation, versionRefused } from "../plugin.ts";
 import { RETRY_AFTER_SECONDS } from "../problems.ts";
-import { incident, logUnhandled, logUnsaid, notConfigured, retryLater } from "../run.ts";
+import {
+	edgeRuntime,
+	incident,
+	logUnhandled,
+	logUnsaid,
+	notConfigured,
+	retryLater,
+	run,
+} from "../run.ts";
 import { checkOn, waitOn } from "../wait.ts";
 import type { Departure } from "../wait.ts";
 import { VERSION } from "../../log/generated/version.gen.ts";
@@ -236,19 +244,35 @@ type ToolConfig<InputArgs, OutputArgs> = Omit<
 
 /**
  * The MCP server the edge builds for each request, as the SDK requires, which converts each tool's
- * input schema to JSON Schema once per isolate rather than once per request.
+ * schemas to JSON Schema once per isolate rather than once per request, and serves only the tools
+ * the deployment has what they need for.
  *
  * `McpServer` converts a tool's schemas each time it lists them, and keeps the result only for the
  * life of the server, which here is one request: every `tools/list` would convert every tool's
- * schema again, on CPU a request is billed for. So each input schema is registered as its stand-in,
- * which converts once and keeps the result for every server after. No tool publishes an output
- * schema, since every tool answers in text.
+ * schema again, on CPU a request is billed for. So each schema, a tool's input and the output
+ * `submit_feedback` publishes for its receipt, is registered as its stand-in, which converts once and
+ * keeps the result for every server after. Every other tool answers in text, and publishes none.
  *
- * The tool emitter should do this itself: work out each tool schema's JSON Schema once per module
- * and keep it. When the emitted schemas carry their own, this override is deleted, and the edge
- * builds a plain `McpServer`.
+ * A tool named in `withheld` is registered, as the generated tools register every one, and removed
+ * at once, through the SDK's own `RegisteredTool.remove`: it isn't listed, and a call to it is
+ * answered as a call to a tool there is none of. `submit_feedback` is, on a deployment with no
+ * feedback sink.
+ *
+ * The tool emitter should convert once itself: work out each tool schema's JSON Schema once per
+ * module and keep it. When the emitted schemas carry their own, the stand-ins are deleted.
  */
 export class LoopbackMcpServer extends McpServer {
+	readonly #withheld: ReadonlyArray<string>;
+
+	constructor(
+		serverInfo: ConstructorParameters<typeof McpServer>[0],
+		options?: ConstructorParameters<typeof McpServer>[1],
+		withheld: ReadonlyArray<string> = [],
+	) {
+		super(serverInfo, options);
+		this.#withheld = withheld;
+	}
+
 	override registerTool<
 		OutputArgs extends StandardSchemaWithJSON,
 		InputArgs extends StandardSchemaWithJSON | undefined = undefined,
@@ -261,13 +285,24 @@ export class LoopbackMcpServer extends McpServer {
 			? { ...config, _meta: { ...config._meta, ...HIDDEN } }
 			: { ...config };
 
-		return super.registerTool<OutputArgs, InputArgs>(
-			name,
+		const withInput =
 			config.inputSchema === undefined
 				? listed
-				: { ...listed, inputSchema: standInFor(name, config.inputSchema) },
+				: { ...listed, inputSchema: standInFor(name, config.inputSchema) };
+
+		const tool = super.registerTool<OutputArgs, InputArgs>(
+			name,
+			config.outputSchema === undefined
+				? withInput
+				: { ...withInput, outputSchema: standInFor(name, config.outputSchema) },
 			cb,
 		);
+
+		if (this.#withheld.includes(name)) {
+			tool.remove();
+		}
+
+		return tool;
 	}
 }
 
@@ -393,7 +428,7 @@ const agentOf = (request: McpRequest, context: ServerContext, budgets: Budgets):
 
 	const reached: Pick<
 		AgentCaller,
-		"surface" | "access" | "caller" | "core" | "origin" | "inbox" | "client"
+		"surface" | "access" | "caller" | "core" | "origin" | "inbox" | "feedback" | "run" | "client"
 	> = {
 		surface: "mcp",
 		access: call.access,
@@ -401,6 +436,8 @@ const agentOf = (request: McpRequest, context: ServerContext, budgets: Budgets):
 		core,
 		origin: call.origin,
 		inbox: call.inbox,
+		feedback: call.feedback,
+		run: (effect) => run(edgeRuntime, call.signal, call.requestId, effect),
 	};
 
 	return {
@@ -472,6 +509,7 @@ const hooksAlone = (refused: Refusal): typeof TOOLS => {
 		read_ask: refuse,
 		open_inbox: refuse,
 		create_upload: refuse,
+		submit_feedback: refuse,
 		review_plan: TOOLS.review_plan,
 		ask_permission: TOOLS.ask_permission,
 		permission_denied: TOOLS.permission_denied,
@@ -482,7 +520,8 @@ const hooksAlone = (refused: Refusal): typeof TOOLS => {
 
 /**
  * The server for one request: the contract's agent operations, as the tools generated from it. The
- * gate has let the caller in, and every tool is open to everyone it lets in.
+ * gate has let the caller in, and every tool is open to everyone it lets in, but `submit_feedback`,
+ * which is no tool where the deployment has nowhere to send feedback.
  *
  * A request that declares the Tasks extension has its asks answered as tasks. The extension is made
  * for each request, over a store that calls the request's core as the request's caller, so a task is
@@ -503,6 +542,8 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 	const server = new LoopbackMcpServer(
 		{ name: "loopback", version: VERSION },
 		{ instructions: INSTRUCTIONS },
+		// With nowhere to send feedback, the deployment has no tool for it.
+		request.call.feedback === undefined ? ["submit_feedback"] : [],
 	);
 
 	// Loopback's tools and skills change only with a release, and it publishes no change between

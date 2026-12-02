@@ -8,6 +8,7 @@ import type {
 	Cores,
 	EdgeEnv,
 	EdgePorts,
+	FeedbackSink,
 	Gate,
 	Inbox,
 	Meter,
@@ -34,6 +35,8 @@ export interface Deployment {
 	readonly people: People;
 	readonly admit: Admit | undefined;
 	readonly meter: Meter | undefined;
+	/** Where agents' feedback goes, or none, when the deployment has nowhere to send it. */
+	readonly feedback: FeedbackSink | undefined;
 	/**
 	 * Whether a workspace's core speaks this edge's revision: asked once for a workspace a gate vouched
 	 * for, and on each call for one read from an address.
@@ -59,6 +62,7 @@ export const deploymentFrom = <E extends EdgeEnv>(ports: EdgePorts<E>, env: E): 
 		people: ports.people(env),
 		admit: ports.admit?.(env),
 		meter: ports.meter?.(env),
+		feedback: ports.feedback?.(env),
 		checkRevision: revisionCheck(),
 		mcp: mcpOf(budgets),
 		build: buildOf(env),
@@ -119,6 +123,7 @@ export const callFor = (
 	requestId: scope.requestId,
 	inbox: deployment.inbox,
 	people: deployment.people,
+	feedback: deployment.feedback,
 	budgets: deployment.budgets,
 	build: deployment.build,
 });

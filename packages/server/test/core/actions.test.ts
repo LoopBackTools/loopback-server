@@ -6,6 +6,7 @@ import type { AskOutcome, Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { ok } from "./answered.ts";
+import { Effect } from "effect";
 
 /**
  * Actions: something only the person can do, outside the inbox, through the binding as an edge
@@ -433,6 +434,8 @@ const refusedNewAsks = (caller: Caller): AgentCaller => ({
 	core: async () => core(),
 	origin: "https://loopback.test",
 	inbox: { home: (origin) => origin, url: ({ origin }) => origin },
+	feedback: undefined,
+	run: Effect.runPromise,
 	wait: waiting(300),
 	failed: (error) => {
 		throw error;

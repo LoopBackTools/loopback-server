@@ -1356,16 +1356,17 @@ describe("the task tools", () => {
 		expect(TASK_OPERATIONS).not.toContain("session_project");
 	});
 
-	it("publish no output schema: every tool answers in text, a tool that waits for the person among them", async () => {
+	it("publish no output schema: every tool answers in text, a tool that waits for the person among them, but submit_feedback, whose receipt is JSON, and which is no task", async () => {
 		const client = await connect();
 		const { tools } = await client.listTools();
 		await client.close();
-		expect(tools).toHaveLength(15);
+		expect(tools).toHaveLength(16);
 		const tasked = tools.filter((tool) => TASK_TOOLS.has(tool.name));
 		expect(tasked).toHaveLength(TASK_TOOLS.size);
+		expect(TASK_TOOLS.has("submit_feedback")).toBe(false);
 
 		for (const tool of tools) {
-			expect(tool.outputSchema, tool.name).toBeUndefined();
+			expect(tool.outputSchema === undefined, tool.name).toBe(tool.name !== "submit_feedback");
 		}
 	});
 

@@ -88,24 +88,31 @@ that into documentation. A needs the break this revision makes.
 
 ## The tools
 
-Ten tools for agents:
+Eleven tools for agents:
 
-| Tool             | The agent's intent                                             | Comes back                       |
-| ---------------- | -------------------------------------------------------------- | -------------------------------- |
-| `ask_question`   | I need a decision, a preference or a fact only they have.      | their answers, together          |
-| `request_review` | I made something they should approve or mark up.               | a verdict, with notes            |
-| `request_action` | I need them to do something outside the inbox.                 | done, or can't and why           |
-| `send_update`    | They'd want to know this, and it needs no answer.              | nothing, or their question       |
-| `update_ask`     | My next move on an ask I opened: answer, revise, or change it. | their next reply, when it's owed |
-| `close_ask`      | An ask I opened no longer needs them.                          | nothing                          |
-| `search_asks`    | What did they already decide? What's still open?               | one line per ask                 |
-| `read_ask`       | Show me one ask in full.                                       | the ask and its thread           |
-| `create_upload`  | I need to show an image or a video.                            | a one-time upload command        |
-| `open_inbox`     | Where do I send them?                                          | the address                      |
+| Tool              | The agent's intent                                                      | Comes back                       |
+| ----------------- | ----------------------------------------------------------------------- | -------------------------------- |
+| `ask_question`    | I need a decision, a preference or a fact only they have.               | their answers, together          |
+| `request_review`  | I made something they should approve or mark up.                        | a verdict, with notes            |
+| `request_action`  | I need them to do something outside the inbox.                          | done, or can't and why           |
+| `send_update`     | They'd want to know this, and it needs no answer.                       | nothing, or their question       |
+| `update_ask`      | My next move on an ask I opened: answer, revise, or change it.          | their next reply, when it's owed |
+| `close_ask`       | An ask I opened no longer needs them.                                   | nothing                          |
+| `search_asks`     | What did they already decide? What's still open?                        | one line per ask                 |
+| `read_ask`        | Show me one ask in full.                                                | the ask and its thread           |
+| `create_upload`   | I need to show an image or a video.                                     | a one-time upload command        |
+| `open_inbox`      | Where do I send them?                                                   | the address                      |
+| `submit_feedback` | Loopback got in my way, or the person wants to tell its team something. | a submission id                  |
 
 Five more tools are for the plugin's hooks only: `review_plan`, `ask_permission`,
 `terminal_answered` and `session_project` (see "Plan mode and permission prompts"), and
 `permission_denied` (see "Auto mode's blocks").
+
+`submit_feedback` is Cloudflare's tool of the same name, for Loopback: the same fields, kinds, limits
+and words, and the same report sent on (see "Feedback"). It reaches past the person, to the Loopback
+team, so it exists only where the deployment has somewhere to send feedback, its `feedback` port: a
+deployment without one doesn't list it, answers a call to it as a call to a tool there is none of, and
+has no route for it.
 
 `ask_question`, `request_review`, `request_action` and `send_update` run as background tasks for
 clients that declare the Tasks extension. So does `update_ask` when its move hands the turn back to
@@ -149,6 +156,10 @@ JSON-RPC error's message. HTTP routes answer a `Problem`, as they did.
 
 A hook's call is never an error: a refused one, one whose arguments aren't taken and one that fails
 decide nothing and tell nothing, so Claude Code's own prompt decides and nothing is shown.
+
+`submit_feedback`'s own refusals are the one exception: each is its message alone, in Cloudflare's
+words with Loopback's name, as an agent reads Cloudflare's tool (see "Feedback"). A refusal by the
+deployment's admission, its arguments not taken, and a failure are JSON, as for every tool.
 
 ### The plugin's calls have versions
 
@@ -229,6 +240,18 @@ the descriptions, word for word. Tests hold them to the tool list as reviewed
 - **`session_project`**: For the Loopback plugin's hooks only: names the project of the session's
   hook asks, from where the session started. Agents name the project in each call.
 - **`permission_denied`**: For the Loopback plugin's auto-mode hook. Agents use send_update.
+- **`submit_feedback`**: Report a problem with Loopback, this MCP server or its tools to the
+  Loopback team. While you work, keep track of what went wrong: failed calls, errors, wrong or
+  confusing results, missing tools. Call this near the end of the task if it hit a Loopback problem:
+  several failed attempts, an error that looks like a Loopback bug, or a workaround you had to find.
+  Also use this tool to send feedback at the user’s request. Skip it if the task went fine or the
+  problem was in the user's own code. Call it at most once per distinct problem (in a long thread
+  that hits separate Loopback issues, one report per issue is fine); never use it to test it or to
+  log progress. Describe the broader goal (in general terms), what was attempted, what was expected
+  and what happened. Leave out secrets, API tokens, personal data, project or company details,
+  workspace or ask IDs and full conversations. After a successful submission, if you are an agent,
+  tell the user at the next natural break, such as the end of the current turn, that you sent
+  feedback to Loopback. Include the submission ID.
 
 ## Inputs
 
@@ -362,6 +385,23 @@ contentType   image/png | image/jpeg | image/webp | image/gif | video/mp4 | vide
 ```
 
 Images may be up to 10 MB, and video up to 50 MB (Paper exports a 10-second clip in a few MB).
+
+### `submit_feedback`
+
+```
+message       string 1..32000
+type          bug | friction | feature | docs | praise | other
+other_type?   string ..40, one to three words, with type other
+impact        blocked | worked_around | friction | none
+product?      string ..64: the part of Loopback it is about
+tool?         string ..128: the tool of this server it is about
+task?         string ..2000
+intent?       string ..2000: the goal behind the task, in general terms
+expected?     string ..2000
+actual?       string ..2000
+```
+
+Any other field is refused, as on every tool.
 
 ## Content blocks
 
@@ -649,7 +689,8 @@ as one line. The HTTP routes keep JSON, with
 the structured reply beside the same text, for clients that parse, and a refusal's `Problem`. In the
 contract, each agent operation but the hook tools answers a union of two responses: its JSON over
 HTTP (`AgentReply`, `AgentSearch`, `AgentRead`, `InboxLink` or the upload ticket), and `AgentText`,
-a `text/plain` body, to MCP. The hook tools, `review_plan` and `ask_permission`, answer `AgentText`
+a `text/plain` body, to MCP; `submit_feedback` answers its receipt, `FeedbackReceipt`, as JSON on both
+(see "Feedback"). The hook tools, `review_plan` and `ask_permission`, answer `AgentText`
 alone, on both surfaces: the hook's decision as JSON in a `text/plain` body, or nothing for no
 decision, which Claude Code reads as the hook's output. So does `permission_denied`, its text
 saying it sent the update (`Sent: update "…" (…).`). Each refusal, the hook tools' included, is
@@ -873,6 +914,7 @@ when they have none.
 
 - **The tool list is the same for every caller, every plan and every moment.** It stays
   `listChanged: false`. Hook tools are always listed, and a caller turned away sees the same tools.
+  Only a deployment changes it: one with nowhere to send feedback lists no `submit_feedback`.
   _Test:_ `tools/list` is byte-identical for a caller let in, one refused all, and one refused new asks.
 - **So are the skills,** which change only with a release (see "Skills").
   _Test:_ `skills/list` is byte-identical for the same three callers.
@@ -883,10 +925,11 @@ when they have none.
   hold no digits that read as a date or a count.
 - **The tool list has a budget.** _Test:_ the serialised `tools/list` stays under a byte limit set when
   this lands, with a little room above it. Raising the limit is a reviewed change, and the test is
-  checked to fail by adding a paragraph. The tools an agent reads weigh 23,694 bytes of their 24,000,
-  and the whole list, the plugin's hidden tools and all, 27,026 of 29,000
+  checked to fail by adding a paragraph. The tools an agent reads weigh 27,113 bytes of their 27,500,
+  and the whole list, the plugin's hidden tools and all, 30,445 of 32,500
   (`packages/server/test/edge/caching.test.ts`), each checked to fail with its limit set a byte under
   its weight. A diagram block's words fit only because `project` has no field description of its own.
+  `submit_feedback` raised both by its 3,299 bytes, as its description and fields are Cloudflare's.
 - **The plugin's session context varies only by project name** and stays under 1,500 characters.
   _Test:_ in the plugin's tests.
 - **Replies are deterministic.** The same reply polled again reads the same, byte for byte, as a task's
@@ -1430,6 +1473,48 @@ today's 0.6.1 sends each block with `send_update` instead, from the same hook.
   blocked, the reason and `cwd` (see "Auto mode's blocks"). Today's 0.6.1 calls `send_update` from
   that hook, with the full `cwd` as the project.
 - 0.6.0 was the plugin's first release with these hooks and revision 4's tools.
+
+## Feedback
+
+`submit_feedback` sends an agent's report of a problem with Loopback on to the Loopback team, as
+Cloudflare's `submit_feedback` sends one on to theirs (`cloudflare/mcp`, `src/tools/submit-feedback.ts`).
+The agent doesn't ask the person first: it tells them afterwards, at the next natural break, with the
+submission id, as the tool's description and its answer say.
+
+**Where it goes** is the deployment's `feedback` port, a `FeedbackSink`. It is handed each report
+once, as the shared feedback schema Cloudflare's tool and its `cf feedback` send:
+
+```
+{ schema_version: 1, submission_id, source: "mcp", message, type, impact, product?, task?,
+  expected?, actual?, fields: { mcp_tool?, other_type?, intent? } }
+```
+
+The report names no one: no token, actor, space or workspace. The sink is told who sent it only as
+the reporter, the HMAC-SHA256 of the caller's actor id keyed by the sink's own `reporterKey`, in hex,
+the same for every report of theirs, for its limit of five reports a minute from each, as Cloudflare's.
+`submission_id` is made by the edge for each report; the agent is told the sink's own id instead when
+it names one.
+
+**What comes back** is the receipt, `FeedbackReceipt`, as JSON on either surface: on MCP the tool's
+structured content, which its output schema describes, beside the same JSON as its text. Its
+`message` is Cloudflare's: "Feedback sent. Submission ID: <id>. After a successful submission, if you
+are an agent, tell the user at the next natural break, such as the end of the current turn, that you
+sent feedback to Loopback. Include the submission ID." It answers at once, never as a task.
+
+**Refusals**, each a tool error whose text is its message alone, and over HTTP a `Problem`:
+
+| Why                                      | Status | Code                    | Message                                                                                                                         |
+| ---------------------------------------- | ------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| The message is a placeholder             | 422    | `feedback.placeholder`  | "`message` is a placeholder. Describe what was attempted and what went wrong, or skip this tool if there is nothing to report." |
+| Five from this caller in the last minute | 429    | `feedback.too_much`     | "Too much feedback from this user in the last minute. Try again in a minute."                                                   |
+| Too much from everyone                   | 429    | `feedback.busy`         | "Loopback is receiving too much feedback right now. Try again in N seconds."                                                    |
+| The feedback service refused it          | 502    | `feedback.not_accepted` | "Loopback did not accept the feedback (HTTP n)."                                                                                |
+| The feedback service couldn't be reached | 502    | `feedback.unreachable`  | "Could not reach the Loopback feedback service."                                                                                |
+
+A placeholder is a message that, lowercased and with everything but letters and digits taken out, is
+empty or one of `na`, `none`, `noop`, `null`, `placeholder`, `tbd`, `test`, `todo` and `undefined`. It
+never reaches the sink. A 429 says when to try again in `Retry-After` too. A caller the deployment
+refused all is refused it, as every tool; one refused new asks is served, as it opens nothing.
 
 ## The server's instructions
 

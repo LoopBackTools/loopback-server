@@ -888,6 +888,91 @@
 			}
 		},
 		{
+			"name": "submit_feedback",
+			"title": "Send Feedback to Loopback",
+			"description": "Report a problem with Loopback, this MCP server or its tools to the Loopback team. While you work, keep track of what went wrong: failed calls, errors, wrong or confusing results, missing tools. Call this near the end of the task if it hit a Loopback problem: several failed attempts, an error that looks like a Loopback bug, or a workaround you had to find. Also use this tool to send feedback at the user’s request. Skip it if the task went fine or the problem was in the user's own code. Call it at most once per distinct problem (in a long thread that hits separate Loopback issues, one report per issue is fine); never use it to test it or to log progress. Describe the broader goal (in general terms), what was attempted, what was expected and what happened. Leave out secrets, API tokens, personal data, project or company details, workspace or ask IDs and full conversations. After a successful submission, if you are an agent, tell the user at the next natural break, such as the end of the current turn, that you sent feedback to Loopback. Include the submission ID.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"message": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 32000,
+						"description": "The feedback, in plain words."
+					},
+					"type": {
+						"type": "string",
+						"enum": ["bug", "friction", "feature", "docs", "praise", "other"],
+						"description": "What kind of feedback this is."
+					},
+					"other_type": {
+						"description": "Only with type \"other\": a 1-3 word label for the kind of feedback, e.g. \"billing\", \"account access\".",
+						"type": "string",
+						"maxLength": 40,
+						"pattern": "^\\S+(?:\\s+\\S+){0,2}$"
+					},
+					"impact": {
+						"type": "string",
+						"enum": ["blocked", "worked_around", "friction", "none"],
+						"description": "How much the problem got in the way."
+					},
+					"product": {
+						"description": "The part of Loopback it is about, e.g. \"inbox\", \"agent-tools\", \"plugin\", \"self-host\", \"hosted\", \"api\".",
+						"type": "string",
+						"maxLength": 64
+					},
+					"tool": {
+						"description": "The tool of this server the feedback is about, e.g. \"ask_question\".",
+						"type": "string",
+						"maxLength": 128
+					},
+					"task": {
+						"description": "The specific operation or step being attempted.",
+						"type": "string",
+						"maxLength": 2000
+					},
+					"intent": {
+						"description": "The broader outcome or goal behind the task, in general terms without project or company details (the \"why\", not just the failing step or workaround).",
+						"type": "string",
+						"maxLength": 2000
+					},
+					"expected": {
+						"description": "What should have happened.",
+						"type": "string",
+						"maxLength": 2000
+					},
+					"actual": {
+						"description": "What happened instead.",
+						"type": "string",
+						"maxLength": 2000
+					}
+				},
+				"required": ["message", "type", "impact"],
+				"$schema": "https://json-schema.org/draft/2020-12/schema",
+				"additionalProperties": false
+			},
+			"outputSchema": {
+				"type": "object",
+				"properties": {
+					"submission_id": {
+						"type": "string",
+						"description": "The report's id, for the person to quote to the Loopback team."
+					},
+					"message": {
+						"type": "string",
+						"description": "That it was sent, its id, and that the agent tells the person so at the next natural break."
+					}
+				},
+				"required": ["submission_id", "message"],
+				"$schema": "https://json-schema.org/draft/2020-12/schema",
+				"additionalProperties": false,
+				"description": "A report sent on: its submission id, the feedback service's own when it names one, and what the\nagent does now, in words."
+			},
+			"annotations": {
+				"idempotentHint": false
+			}
+		},
+		{
 			"name": "terminal_answered",
 			"title": "Terminal hook",
 			"description": "For the Loopback plugin's hooks only: closes their asks once Claude Code's own prompt answered first. Agents close asks with close_ask.",

@@ -869,6 +869,10 @@ describe("an agent's credential", () => {
 			["read_ask", () => ({ askId: asked })],
 			["open_inbox", () => ({})],
 			["create_upload", () => ({ contentType: "image/png" })],
+			[
+				"submit_feedback",
+				() => ({ message: "Called as an agent, to see it sent.", type: "other", impact: "none" }),
+			],
 			["close_ask", () => ({ askId: asked, reason: "Settled it in the code." })],
 			[
 				"review_plan",

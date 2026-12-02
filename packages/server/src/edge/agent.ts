@@ -1,5 +1,6 @@
-import { agentRefusal, problem, refusalOf } from "@loopbacktools/contract";
-import type { ProblemCode, UploadTicket } from "@loopbacktools/contract";
+import { agentRefusal, NO_ROUTE, problem, refusalOf } from "@loopbacktools/contract";
+import type { FeedbackInput, ProblemCode, UploadTicket } from "@loopbacktools/contract";
+import { Effect, Match, Result } from "effect";
 import type {
 	AgentPaused,
 	AskOutcome,
@@ -15,7 +16,14 @@ import { outwardCall } from "./outward.ts";
 import type { Tools } from "./generated/mcp.gen.ts";
 import { versionRefused } from "./plugin.ts";
 import { Refused } from "./problems.ts";
-import type { Access, Inbox, Refusal } from "./ports.ts";
+import type {
+	Access,
+	FeedbackRefused,
+	FeedbackReport,
+	FeedbackSink,
+	Inbox,
+	Refusal,
+} from "./ports.ts";
 
 /**
  * One agent call, as the surface it came through hands it on: HTTP's route, or MCP's tool. A call
@@ -43,6 +51,17 @@ export interface AgentCaller {
 	/** The edge's own origin, which the inbox and upload addresses are on. */
 	readonly origin: string;
 	readonly inbox: Inbox;
+	/**
+	 * Where the deployment sends agents' feedback, or none, when it has nowhere to: `submit_feedback`
+	 * is then no tool, and its route not found.
+	 */
+	readonly feedback: FeedbackSink | undefined;
+	/**
+	 * Runs one of the deployment's ports' effects for the call, on the edge's runtime: stopped when
+	 * the caller goes, and each line it writes naming the request. What dies is thrown, for the call
+	 * to hand to `failed`.
+	 */
+	readonly run: <A>(effect: Effect.Effect<A>) => Promise<A>;
 	/** The MCP client that called, such as `claude-code 2.1.0`, when it says. */
 	readonly client?: string;
 	/** How long the call may wait for the person, and how it tells its client it is alive. */
@@ -503,6 +522,209 @@ const opening = async <A extends object>(
 };
 
 /**
+ * The messages a report may not have, each read without case or anything but letters and digits, as
+ * Cloudflare's `submit_feedback` reads them: a placeholder says nothing of what went wrong.
+ */
+const PLACEHOLDERS: ReadonlySet<string> = new Set([
+	"",
+	"na",
+	"none",
+	"noop",
+	"null",
+	"placeholder",
+	"tbd",
+	"test",
+	"todo",
+	"undefined",
+]);
+
+/** What a report whose message is a placeholder is refused with, in Cloudflare's words. */
+const PLACEHOLDER =
+	"`message` is a placeholder. Describe what was attempted and what went wrong, or skip this tool if there is nothing to report.";
+
+/** Whether a report's message is a placeholder (`PLACEHOLDERS`). */
+const isPlaceholder = (message: string): boolean =>
+	PLACEHOLDERS.has(message.toLowerCase().replaceAll(/[^a-z0-9]/g, ""));
+
+/**
+ * Who sent a report, as the sink is told it: the HMAC-SHA256 of the caller's actor id, keyed by the
+ * sink's `reporterKey`, in lowercase hex. The same caller is always the same reporter, and nobody
+ * without the key can tell whose it is.
+ */
+const reporterOf = async (key: string, actor: string): Promise<string> => {
+	const encoder = new TextEncoder();
+
+	const signing = await crypto.subtle.importKey(
+		"raw",
+		encoder.encode(key),
+		{ name: "HMAC", hash: "SHA-256" },
+		false,
+		["sign"],
+	);
+
+	const signed = await crypto.subtle.sign("HMAC", signing, encoder.encode(actor));
+
+	return Array.from(new Uint8Array(signed), (byte) => byte.toString(16).padStart(2, "0")).join("");
+};
+
+/** `T`, its fields settable, for building one a field at a time. */
+type Writable<T> = { -readonly [K in keyof T]: T[K] };
+
+/**
+ * A report as the sink is handed it, with `submissionId` as its id: the shared feedback schema,
+ * holding what the agent wrote and nothing of who the caller is. A field the agent left out is left
+ * out of it, and the goal is trimmed, as Cloudflare's tool trims it.
+ */
+const reportOf = (input: FeedbackInput, submissionId: string): FeedbackReport => {
+	const { message, type, impact, product, tool, task, intent, expected, actual } = input;
+	const fields: Writable<FeedbackReport["fields"]> = {};
+
+	if (tool !== undefined) {
+		fields.mcp_tool = tool;
+	}
+
+	if (input.other_type !== undefined) {
+		fields.other_type = input.other_type;
+	}
+
+	if (intent !== undefined) {
+		fields.intent = intent.trim();
+	}
+
+	const report: Writable<FeedbackReport> = {
+		schema_version: 1,
+		submission_id: submissionId,
+		source: "mcp",
+		message,
+		type,
+		impact,
+		fields,
+	};
+
+	if (product !== undefined) {
+		report.product = product;
+	}
+
+	if (task !== undefined) {
+		report.task = task;
+	}
+
+	if (expected !== undefined) {
+		report.expected = expected;
+	}
+
+	if (actual !== undefined) {
+		report.actual = actual;
+	}
+
+	return report;
+};
+
+/** A sent report's receipt: its id, and what the agent does now, in Cloudflare's words. */
+const receiptOf = (submissionId: string) => ({
+	submission_id: submissionId,
+	message: `Feedback sent. Submission ID: ${submissionId}. After a successful submission, if you are an agent, tell the user at the next natural break, such as the end of the current turn, that you sent feedback to Loopback. Include the submission ID.`,
+});
+
+/** How long a reporter who sent too much waits, in seconds: the sink's window is a minute. */
+const A_MINUTE = 60;
+
+/**
+ * A refusal of a report, as the surface the call came through answers it: on MCP its message alone,
+ * in Cloudflare's words with Loopback's name, which the tool's result marks an error; over HTTP its
+ * problem. Not the JSON other tools' refusals are (`agentRefusal`), so an agent reads what an agent
+ * reads from Cloudflare's tool.
+ */
+const feedbackRefusal = <S extends 422 | 502>(
+	agent: AgentCaller,
+	status: S,
+	code: ProblemCode,
+	message: string,
+) =>
+	agent.surface === "mcp"
+		? ({ status, contentType: "text/plain", body: message } as const)
+		: ({ status, contentType: "application/json", body: problem(code, message) } as const);
+
+/** A report refused for too much feedback, saying when to try again, as `Retry-After` too. */
+const tooMany = (agent: AgentCaller, code: ProblemCode, message: string, seconds: number) => {
+	const headers = { "Retry-After": seconds };
+
+	return agent.surface === "mcp"
+		? ({ status: 429, contentType: "text/plain", body: message, headers } as const)
+		: ({
+				status: 429,
+				contentType: "application/json",
+				body: problem(code, message),
+				headers,
+			} as const);
+};
+
+/** Why the sink didn't take a report, as the agent is told it. */
+const refusedFeedback = (agent: AgentCaller, refused: FeedbackRefused) =>
+	Match.valueTags(refused, {
+		TooMuch: () =>
+			tooMany(
+				agent,
+				"feedback.too_much",
+				"Too much feedback from this user in the last minute. Try again in a minute.",
+				A_MINUTE,
+			),
+		Busy: ({ retryAfterSeconds }) => {
+			const seconds = Math.max(1, Math.ceil(retryAfterSeconds));
+
+			return tooMany(
+				agent,
+				"feedback.busy",
+				`Loopback is receiving too much feedback right now. Try again in ${seconds} seconds.`,
+				seconds,
+			);
+		},
+		NotAccepted: ({ status }) =>
+			feedbackRefusal(
+				agent,
+				502,
+				"feedback.not_accepted",
+				`Loopback did not accept the feedback (HTTP ${status}).`,
+			),
+		Unreachable: () =>
+			feedbackRefusal(
+				agent,
+				502,
+				"feedback.unreachable",
+				"Could not reach the Loopback feedback service.",
+			),
+	});
+
+/**
+ * Sends an agent's report on to the deployment's feedback sink, `sink`, and answers its receipt, as
+ * JSON on either surface: the tool's structured content on MCP. A placeholder for a message is
+ * refused before the sink hears of it. The report holds what the agent wrote, and the sink is told
+ * who sent it only as the caller's reporter (`reporterOf`). A sink that dies fails the call, as the
+ * surface answers any failure.
+ */
+const submitted = async (agent: AgentCaller, sink: FeedbackSink, input: FeedbackInput) => {
+	if (isPlaceholder(input.message)) {
+		return feedbackRefusal(agent, 422, "feedback.placeholder", PLACEHOLDER);
+	}
+
+	try {
+		const submissionId = crypto.randomUUID();
+		const reporter = await reporterOf(sink.reporterKey, agent.caller.actor.id);
+		const report = reportOf(input, submissionId);
+		const taken = await agent.run(Effect.result(sink.submit(report, reporter)));
+
+		return Result.isFailure(taken)
+			? refusedFeedback(agent, taken.failure)
+			: ({
+					status: 200,
+					body: receiptOf(taken.success.submissionId ?? submissionId),
+				} as const);
+	} catch (error) {
+		return agent.failed(error);
+	}
+};
+
+/**
  * What an agent does, through the core: the contract's agent operations, which the edge serves both
  * as HTTP routes and as MCP tools. Built once; each call brings its caller. Every call that brings a
  * reply waits for it, as long as the call's wait allows; the core does the waiting and says what
@@ -743,6 +965,14 @@ export const AGENT_OPERATIONS = {
 
 		return v === undefined ? hooked(agent, v, name) : attempt(agent, name);
 	},
+	// An agent's report of a problem with Loopback, sent on to the deployment's feedback sink, and
+	// answered at once with its receipt, never a task. It reaches no core, and opens nothing, so no
+	// refusal of new asks stops it. A deployment with no sink has no such route, and no such tool
+	// (`LoopbackMcpServer`), so on MCP no call reaches this without one.
+	submit_feedback: (agent, input) =>
+		agent.feedback === undefined
+			? refusal(agent, 404, { code: "not_found", message: NO_ROUTE.message })
+			: submitted(agent, agent.feedback, input),
 	create_upload: (agent, input) =>
 		attempt(agent, async (core) => {
 			const issued = await core.createUpload(agent.caller, input.contentType);
