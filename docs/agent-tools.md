@@ -196,14 +196,17 @@ the descriptions, word for word. Tests hold them to the tool list as reviewed
 - **`send_update`**: Tell the person something that needs no answer: progress on long work, that you
   have finished, something they would want to know while away. Nothing comes back unless they ask you
   something about it.
-- **`update_ask`**: Your next move on an ask you opened. Use it to:
+- **`update_ask`**: Your next move on an ask you opened, and how you revise something you already
+  sent. Use it to:
   - answer what the person asked back;
   - send the next round of a review, or new steps for an action, after they asked for changes or
     said they couldn't;
-  - change an update you sent, such as its progress line, or any open ask, when what you know
-    changes.
+  - revise an update you sent, such as its progress line or body, or any ask still open, when what
+    you know changes.
 
-  When it's their move next, their reply reaches you the way the ask's first one did.
+  To change something you sent, revise it here, not with send_update: send_update starts a new
+  thread, and the one you sent would stay as it was. When it's their move next, their reply reaches
+  you the way the ask's first one did.
 
 - **`close_ask`**: Close an ask you opened that no longer needs the person: you settled it another
   way, or it no longer applies.

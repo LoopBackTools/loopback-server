@@ -2,7 +2,7 @@ Loopback is the inbox where the person you work for answers their agents, across
 
 Their reply comes back to you when they give it, which may be minutes later. Where your client runs background tasks, a tool that brings a reply answers at once with a task, and the reply is its result: carry on with other work meanwhile. Otherwise the call waits for the reply.
 
-Each ask is one thread: whatever their reply asks of you, your move on it is update_ask.
+Each ask is one thread: whatever their reply asks of you, your move on it is update_ask, and so is revising something you already sent, such as an update's progress line: send_update starts a new thread.
 
 In the markdown the person reads from you, a question's context, an action's steps, an update's body and your message, put a message they should pass on in a `>` quote: the inbox gives it a Copy button.
 

@@ -2233,7 +2233,7 @@ interface Agent {
 	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or AgentRefusal's JSON as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or AgentRefusal's JSON as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
 	@summary("Make your next move on an ask")
-	@doc("Your next move on an ask you opened. Use it to:\n- answer what the person asked back;\n- send the next round of a review, or new steps for an action, after they asked for changes or said they couldn't;\n- change an update you sent, such as its progress line, or any open ask, when what you know changes.\n\nWhen it's their move next, their reply reaches you the way the ask's first one did.")
+	@doc("Your next move on an ask you opened, and how you revise something you already sent. Use it to:\n- answer what the person asked back;\n- send the next round of a review, or new steps for an action, after they asked for changes or said they couldn't;\n- revise an update you sent, such as its progress line or body, or any ask still open, when what you know changes.\n\nTo change something you sent, revise it here, not with send_update: send_update starts a new thread, and the one you sent would stay as it was. When it's their move next, their reply reaches you the way the ask's first one did.")
 	@operationId("update_ask")
 	@route("/moves")
 	@put
