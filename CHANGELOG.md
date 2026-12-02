@@ -965,7 +965,9 @@ The sections below say what changed, in full.
   diagrams is held to 256 KiB as any reply is.
 - The contract exports what a diagram's text gives a front end, with no Mermaid in it:
   `diagramPositions` (the front matter's `positions`, in the one form the canvas writes),
-  `withoutPositions`, `lineDiff` (a line diff, its hunks numbered on each side), `diagramEdits` (the
+  `withoutPositions`, `diagramPositionsLines` (the lines `withoutPositions` takes out, numbered as an
+  editor numbers them, so an inbox hides only what the agent doesn't read), `isDiagramPositionLine`
+  and `isDiagramSidesLine` (a box's position and a line's sides, in the forms the inbox writes), `lineDiff` (a line diff, its hunks numbered on each side), `diagramEdits` (the
   hunks, the count of edits and the boxes moved, as the core tells them) and `diagramText` (the
   changes as the agent reads them); and `MAX_ASK_BYTES` and `bytesOf`, which `checkReplySize`
   measures with, so an inbox measures a reply as the core does. The client re-exports each by name,

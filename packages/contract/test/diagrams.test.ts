@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
 	diagramEdits,
 	diagramPositions,
+	diagramPositionsLines,
 	diagramText,
+	isDiagramPositionLine,
+	isDiagramSidesLine,
 	lineDiff,
 	withoutPositions,
 } from "../src/diagrams.ts";
@@ -69,6 +72,75 @@ const positioned = (positions: string, rest: string) =>
 
 const flow = (...lines: ReadonlyArray<string>) =>
 	`flowchart LR\n${lines.map((line) => `  ${line}\n`).join("")}`;
+
+describe("diagramPositionsLines", () => {
+	it("finds the block from its `positions:` line to the line after its last, numbered from 1", () => {
+		expect(diagramPositionsLines(EDITED)).toEqual({ head: 2, stop: 10 });
+	});
+
+	it("names exactly the lines withoutPositions strips, where the front matter keeps a key", () => {
+		const titled = EDITED.replace("---\npositions:", "---\ntitle: Billing\npositions:\n\n");
+		const lines = titled.split("\n");
+		const block = diagramPositionsLines(titled);
+		expect(block).toEqual({ head: 3, stop: 13 });
+
+		const kept = lines.filter(
+			(_, index) => block === undefined || index + 1 < block.head || index + 1 >= block.stop,
+		);
+
+		expect(withoutPositions(titled)).toBe(kept.join("\n"));
+	});
+
+	it("stops the block at the first line under no key", () => {
+		const keyed = EDITED.replace(
+			"  dead_letters: [750, 350]\n",
+			"title: x\n  dead_letters: [750, 350]\n",
+		);
+
+		expect(diagramPositionsLines(keyed)).toEqual({ head: 2, stop: 8 });
+	});
+
+	it.each([
+		["a head with anything after its colon", EDITED.replace("positions:", "positions: # layout")],
+		["no front matter", BOARD],
+		["a front matter never closed", EDITED.replace(/\n---\nflowchart/, "\nflowchart")],
+		["a `positions:` line past the front matter", `${BOARD}positions:\n  stripe: [0, 170]\n`],
+	])("finds none in %s", (_, source) => {
+		expect(diagramPositionsLines(source)).toBeUndefined();
+	});
+});
+
+describe("isDiagramPositionLine and isDiagramSidesLine", () => {
+	it.each([
+		"  stripe: [0, 170]",
+		"  stripe: [0, 170, 220, 80]",
+		"  stripe: [-40, 170]",
+		'  "billing.retrier": [750, 170]',
+	])("read %j as a box's position", (line) => {
+		expect(isDiagramPositionLine(line)).toBe(true);
+		expect(isDiagramSidesLine(line)).toBe(false);
+	});
+
+	it("reads a line's sides as no position", () => {
+		const line = '  "push->plan#0": [right, left]';
+		expect(isDiagramSidesLine(line)).toBe(true);
+		expect(isDiagramPositionLine(line)).toBe(false);
+	});
+
+	it.each([
+		"stripe: [0, 170]",
+		"  stripe:[0, 170]",
+		"  stripe: [0, 170",
+		"  stripe: [0, 170, 220]",
+		"  stripe: 0, 170",
+		'  "push->plan#0": [right, middle]',
+		'  "push->plan": [right, left]',
+		"  # a comment",
+	])("read %j as neither", (line) => {
+		expect(isDiagramPositionLine(line)).toBe(false);
+		expect(isDiagramSidesLine(line)).toBe(false);
+	});
+});
 
 describe("diagramPositions", () => {
 	it("reads the written form, a quoted id, and positions beside the agent's own keys", () => {

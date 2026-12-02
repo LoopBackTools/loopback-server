@@ -17,8 +17,11 @@ import {
 	diagramEdits,
 	diagramPositions,
 	diagramText,
+	diagramPositionsLines,
 	diffFiles,
 	foldWord,
+	isDiagramPositionLine,
+	isDiagramSidesLine,
 	lineDiff,
 	MAX_ASK_BYTES,
 	MAX_EDIT_INSERT_BYTES,
@@ -34,6 +37,7 @@ import type {
 	DiagramEdits,
 	DiagramHunk,
 	DiagramPosition,
+	DiagramPositionsLines,
 	DiffFile,
 	Edited,
 	EditIn,
@@ -933,6 +937,9 @@ describe("what a diagram's canvas imports through the client", () => {
 	it("re-exports the diagram functions, the sizes and the room's constants by name", () => {
 		const exported = [
 			diagramPositions,
+			diagramPositionsLines,
+			isDiagramPositionLine,
+			isDiagramSidesLine,
 			withoutPositions,
 			lineDiff,
 			diagramEdits,
@@ -950,6 +957,7 @@ describe("what a diagram's canvas imports through the client", () => {
 		// Each type is named once, so typecheck fails where the client leaves one out.
 		type Named = [
 			DiagramPosition,
+			DiagramPositionsLines,
 			LineHunk,
 			DiagramHunk,
 			DiagramEdits,

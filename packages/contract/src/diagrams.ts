@@ -41,10 +41,29 @@ const frontMatterEnd = (lines: ReadonlyArray<string>): number | undefined => {
 const POSITION =
 	/^ {2}(?:([A-Za-z0-9_-]+)|"((?:[^"\\]|\\.)*)"): [ \t]*\[[ \t]*(-?\d+)[ \t]*,[ \t]*(-?\d+)(?:[ \t]*,[ \t]*\d+[ \t]*,[ \t]*\d+)?[ \t]*\][ \t]*$/;
 
+/**
+ * One line's sides, as the inbox writes them: `  "push->plan#0": [right, left]`, the line's two ends'
+ * ids and its index among their lines, then the side of each box it leaves and reaches.
+ */
+const SIDES =
+	/^ {2}"[^\s"\\]+->[^\s"\\]+#\d+": \[(?:top|right|bottom|left), (?:top|right|bottom|left)\][ \t]*$/;
+
+/**
+ * Whether a line is a box's position, in a form the inbox writes (`  stripe: [0, 170]`, or
+ * `  stripe: [0, 170, 220, 80]` for a box the person resized): what `diagramPositions` reads.
+ */
+export const isDiagramPositionLine = (line: string): boolean => POSITION.test(line);
+
+/** Whether a line is a line's sides, in the form the inbox writes (`  "push->plan#0": [right, left]`). */
+export const isDiagramSidesLine = (line: string): boolean => SIDES.test(line);
+
 /** Whether a line sits under a key: indented. */
 const indented = (line: string): boolean => /^[ \t]+\S/.test(line) || line.trim() === "";
 
-/** The front matter's `positions` block: where it starts and stops in the lines, or undefined. */
+/**
+ * The front matter's `positions` block: the index of its `positions:` line, and of the line after
+ * its last, or undefined.
+ */
 const positionsBlock = (
 	lines: ReadonlyArray<string>,
 ): { readonly start: number; readonly stop: number } | undefined => {
@@ -84,6 +103,27 @@ const idOf = (bare: string | undefined, quoted: string | undefined): string | un
 	} catch {
 		return undefined;
 	}
+};
+
+/** Where a source's `positions` block is, its lines numbered from 1, as an editor numbers them. */
+export interface DiagramPositionsLines {
+	/** The block's `positions:` line. */
+	readonly head: number;
+	/** The line after its last: the front matter's closing fence, or its next key. */
+	readonly stop: number;
+}
+
+/**
+ * Where the front matter's `positions` block is: the lines `withoutPositions` takes out of what an
+ * agent reads, from `head` up to `stop`, and only those. The block is the front matter's own
+ * `positions:` line, with nothing after its colon but blanks, and every line under it that is
+ * indented or blank. Whatever a block holds, positions, sides or words, goes with it, so an inbox
+ * that hides any of it from the person reads where it is here, and from nowhere else.
+ */
+export const diagramPositionsLines = (source: string): DiagramPositionsLines | undefined => {
+	const block = positionsBlock(linesOf(source));
+
+	return block === undefined ? undefined : { head: block.start + 1, stop: block.stop + 1 };
 };
 
 /**
