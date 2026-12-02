@@ -54,8 +54,9 @@
 	"scripts": {
 		"generate": "tsp compile spec/main.tsp --config tspconfig.yaml --warn-as-error && node scripts/version.ts && node scripts/skills.ts",
 		"types": "cd test/core && cf workers types && cd ../edge && cf workers types",
-		"typecheck": "pnpm generate && pnpm types && tsc --noEmit && tsc --noEmit -p test/edge && tsc --noEmit -p test/arch && tsc --noEmit -p test/release && tsc --noEmit -p scripts",
+		"typecheck": "pnpm generate && pnpm types && tsc --noEmit && tsc --noEmit -p test/edge && tsc --noEmit -p test/arch && tsc --noEmit -p test/release && tsc --noEmit -p scripts && tsc --noEmit -p tla",
 		"test": "pnpm generate && pnpm types && vitest run",
+		"test:tla": "vitest run --config tla/vitest.config.ts",
 		"build": "pnpm generate && tsc -p tsconfig.build.json && tsc -p tsconfig.release.json",
 		"pin:edge": "node scripts/pin-edge.ts",
 		"freeze:migrations": "node scripts/freeze-migrations.ts"
@@ -87,6 +88,7 @@
 		"archunit": "catalog:",
 		"cf": "catalog:",
 		"effect": "catalog:",
+		"everystate": "catalog:",
 		"rolldown": "catalog:",
 		"typescript": "catalog:",
 		"typespec-hono": "catalog:",

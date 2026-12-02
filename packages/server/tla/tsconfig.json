@@ -1,0 +1,9 @@
+{
+	"extends": "../../../tsconfig.base.json",
+	"compilerOptions": {
+		"lib": ["ES2024"],
+		"types": ["node"]
+	},
+	// The models run on Node, never in a Worker, so their checks are checked with Node's types.
+	"include": ["."]
+}

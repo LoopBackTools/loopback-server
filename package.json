@@ -11,6 +11,7 @@
 		"format": "oxfmt",
 		"format:check": "oxfmt --check",
 		"test": "vitest run scripts tools/architecture && pnpm -r test",
+		"test:tla": "pnpm --filter @loopbacktools/server test:tla",
 		"build": "pnpm -r build",
 		"pack:release": "node scripts/pack-release.ts",
 		"pack:unreleased": "node scripts/pack-unreleased.ts"
