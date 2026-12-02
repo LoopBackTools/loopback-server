@@ -1,10 +1,14 @@
 # Changelog
 
-## [Unreleased]
+## [0.8.1] - 2026-12-03
+
+The contract is unchanged, at revision 4.
 
 - **A permission prompt is over once its turn ends.** A plugin prompt's try after its turn's end, as
   `/exit` sends one again after a silent drop, opens no ask and takes no decision, where it opened
   an ask no one waited on. A store migration (`0031_prompt_ended`) adds the column that records it.
+  A prompt the server first hears of after its turn's end still opens one: the server can't tell
+  it from a prompt of the next turn.
 - **A decision a turn's end cancelled reaches no call.** An Allow voided by its turn's end while a
   call was handing it over is no longer handed to that call.
 - **One Allow never runs two calls across a turn's end.** A settings hook's call on a prompt's ask is
@@ -12,6 +16,9 @@
   turn has ended for the prompt, its decision is no call's.
 - **Models of the core's designs** in `packages/server/tla`, checked by the everystate model checker
   (`pnpm test:tla`), in a CI job that doesn't decide the gate yet.
+- **A release whose notes are longer than GitHub takes** links to the changelog at its tag instead.
+- **Community files:** a security policy, a contributing guide, a code of conduct, and issue and pull
+  request forms.
 
 ## [0.8.0] - 2026-12-02
 
