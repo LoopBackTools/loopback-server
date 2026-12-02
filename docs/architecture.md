@@ -1487,12 +1487,12 @@ it("runs the releases it pins", async () => {
 	const app = new URL("../apps/app", import.meta.url).pathname;
 	// As each line's `pnpm pack:release` printed it.
 	const server = {
-		version: "0.8.0-dev.0",
+		version: "0.8.0",
 		commit: "<the loopback-server commit the release was packed from>",
 		manifest: "<the sha256 of its release.json>",
 	};
 	const ui = {
-		version: "0.8.0-dev.0",
+		version: "0.8.0",
 		commit: "<the loopback-ui commit the release was packed from>",
 		manifest: "<the sha256 of its release.json>",
 	};

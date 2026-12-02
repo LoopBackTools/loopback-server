@@ -331,7 +331,7 @@ user meets them as a breaking change.
    Done.
 5. The reload signal, and the refusals after a rollback. Done.
 6. Release revision 4: freeze it, set `OPEN_REVISION` to `undefined`, and pack it with
-   `pnpm pack:release`.
+   `pnpm pack:release`. Done, in 0.8.0.
 
 Each step is tested by making the failure happen first. One test replays the incident itself: a call
 from a newer build reaches a space on an older one, which must refuse it as `Outdated` and restart

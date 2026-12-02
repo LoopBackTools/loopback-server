@@ -1,8 +1,29 @@
 # Changelog
 
-## Unreleased (0.8.0-dev.0)
+## [0.8.0] - 2026-12-02
 
-The three packages share one version.
+The first release of the server line as three packages: `@loopbacktools/contract`, the API's
+TypeSpec contract and its types; `@loopbacktools/server`, the core and the shared edge a deployment
+serves; and `@loopbacktools/client`, the typed client an inbox reads it with. They share one version.
+
+- **Revision 4 of the contract, frozen.** Every message is versioned, a caller on another revision
+  is refused before anything runs, and a change to the contract opens revision 5.
+- **A store for each person.** Each person's asks live in a Durable Object of their own, and an
+  inbox follows two feeds: its person's own asks and the ones shared with them.
+- **Sharing.** An ask can be shared with groups or named people of the workspace, who read it in a
+  thread's room, live beside each other.
+- **Editable diagrams.** An agent sends a Mermaid diagram for review, and the person's edits come
+  back as its new source.
+- **The agent's tools.** Generated from the contract, with MCP annotations stating each tool's
+  hints, MCP Tasks where the client declares them, the Skills extension, and `submit_feedback`
+  where a deployment gives it somewhere to send.
+- **Release lines.** `pnpm pack:release` packs the line with a manifest of every file, and a
+  deployment holds its install to the release's pin with `checkReleases`.
+
+Versions 0.4.0 to 0.7.1 were tagged before this changelog was kept, under the package names below.
+Their packages are deprecated: install 0.8.0.
+
+The sections below say what changed, in full.
 
 ### Packages
 
@@ -206,7 +227,7 @@ The three packages share one version.
   meter is. `@loopbacktools/contract` exports `terminalProblem(answered)`, why what the plugin's
   hooks say the terminal answered doesn't fit its event, which the core refuses by.
 
-### Contract revision 4 (being built)
+### Contract revision 4
 
 - Revision 4 is the contract's first and only revision. The three before it, from before launch, are
   gone: their specs, frozen documents and examples, every upgrade that read what they wrote, in the
@@ -231,9 +252,11 @@ The three packages share one version.
   holds no ticket for with 404 `upload.not_found`, as the edge answers one for a workspace with no
   core, where it said `not_found`, so the code tells a stranger nothing of whether the workspace
   has a core. `EventTicket` is opaque: its description no longer says what it holds.
-- Revision 4 is open: `OPEN_REVISION` names it, `pnpm freeze` skips it, and its examples grow until
-  it is released. `pnpm pack:release` refuses to pack while it is (`PackOptions.openRevision`,
-  which the server line sets from it), as a published revision can't be taken back.
+- Revision 4 is released, and frozen in `revisions/4.json`: a change to the contract now opens
+  revision 5. While a revision is open, `OPEN_REVISION` names it, `pnpm freeze` skips it, and its
+  examples grow until it is released. `pnpm pack:release` refuses to pack while one is
+  (`PackOptions.openRevision`, which the server line sets from it), as a published revision can't be
+  taken back.
 - `pnpm pack:unreleased` packs the server line while a revision is open, for vendoring it into the
   UI line and the deployments, never for publishing (`PackOptions.unreleased`). It builds the
   tarballs, manifest and pin as `pnpm pack:release` does, with every package at a prerelease naming
