@@ -1,64 +1,60 @@
 name: Release
 
 # **Publishing is deliberate and can't happen by accident.** It runs only when a `v*` tag is pushed,
-# or when someone dispatches it by hand. A merge to `main` publishes nothing.
+# or when someone dispatches it by hand on one. A merge to `main` publishes nothing.
+#
+# Four jobs, each holding only what it needs. `verify` and `pack` run the repository's own code and
+# its dependencies, so they can write nothing. `publish` holds the identity npm trusts, in the `npm`
+# environment, and runs no code of the repository's: it publishes the tarballs `pack` made, as they
+# are. `release` holds the right to write the repository, to make its GitHub release.
+#
+# Every action is pinned to a commit, its tag beside it, so a moved tag changes nothing here.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
 
+permissions: {}
+
 jobs:
-  # **The gate runs where nothing can be written.** `pnpm test` runs third-party code (the dev
-  # dependencies and the workerd the Workers projects start), so it holds no token that can push,
-  # release or mint a publishing identity: read-only permissions, and a checkout that keeps no
-  # credentials in `.git/config`.
+  # **The full gate, against the exact commit being published.** CI passing on a branch is not the
+  # same claim, as a tag can point anywhere.
   verify:
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
-
-      # The full gate, against the exact commit being published: CI passing on a branch is not the
-      # same claim, as a tag can point anywhere.
       - run: pnpm generate
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm format:check
       - run: pnpm test
 
-  # **Publishing holds the write and identity permissions, and runs no tests.** It installs from the
-  # lockfile and packs, so only pinned code runs beside those permissions, and only once the gate
-  # above passed for this commit.
-  publish:
+  # **Packs the release where nothing can be written**, and hands the tarballs and their pin on.
+  pack:
     needs: verify
     runs-on: ubuntu-latest
     permissions:
-      # `write`: the last step creates the GitHub release.
-      contents: write
-      # npm's trusted publishing: npm exchanges this for a short-lived publish credential, and signs
-      # the provenance that ties each tarball to this commit and workflow. No npm token is stored.
-      id-token: write
+      contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@v6
-      # Node 24 bundles npm 11.21, past the 11.5.1 trusted publishing needs.
-      - uses: actions/setup-node@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
-          registry-url: https://registry.npmjs.org
 
       - run: pnpm install --frozen-lockfile
 
@@ -74,43 +70,100 @@ jobs:
             fi
           done
 
-      # `pnpm pack:release` builds the three packages and packs them, with the release's manifest in
-      # the server's tarball. It refuses while the contract has a revision open. Each tarball it
-      # writes is published as it is, so what the registry holds is exactly what a deployment's pin
-      # (`checkReleases` from `@loopbacktools/server/release`) checks.
-      # **The pin is what a deployment holds its install to** (`checkReleases`): the version, the
-      # commit and the sha256 of the release's manifest, which no one can work out from the version
-      # alone. It is printed here, in the job's summary, and in the release's notes. The manifest
-      # hashes each file the tarballs hold, so a build of the same commit anywhere gives the same pin:
-      # measured on macOS and in a Linux container, where the tarballs' bytes differ and the pin doesn't.
+      # `pnpm pack:release` builds the three packages and packs them, with the release's manifest
+      # (`release.json`) in the server's tarball, and refuses while the contract has a revision
+      # open. Its last line is the pin a deployment holds its install to (`checkReleases`): the
+      # version, the commit and the manifest's sha256, which no one can work out from the version
+      # alone. The manifest hashes each file the tarballs hold, so a build of the same commit
+      # anywhere gives the same pin: measured on macOS and in a Linux container, where the tarballs'
+      # bytes differ and the pin doesn't.
       - name: Pack the release, and print its pin
         run: |
           pnpm pack:release | tee /tmp/pack.log
-          pin="$(tail -n 1 /tmp/pack.log | sed 's/^ *//')"
-          case "$pin" in
-            "{ version: \"${GITHUB_REF_NAME#v}\", commit: \"$GITHUB_SHA\", manifest: "*) ;;
-            *) echo "::error::pnpm pack:release printed no pin for this tag and commit: $pin"; exit 1 ;;
-          esac
-          echo "$pin" > /tmp/pin.txt
+          tail -n 1 /tmp/pack.log | sed 's/^ *//' > release/pin.txt
           {
             echo "### The release's pin"
             echo
             echo '```'
-            echo "$pin"
+            cat release/pin.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # The contract first, then what depends on it. Provenance is generated by trusted publishing
-      # for a public package from a public repository; `--provenance` says so where a reader looks.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+
+  # **Publishes exactly what `pack` made**, with npm's trusted publishing: npm exchanges this job's
+  # identity, in the `npm` environment, for a short-lived publish credential, and signs the
+  # provenance that ties each tarball to this commit and workflow. No npm token is stored. It checks
+  # out nothing and installs nothing, so no code of the repository's or its dependencies' runs here.
+  publish:
+    needs: pack
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      id-token: write
+    steps:
+      # Node 24 bundles npm 11.21, past the 11.5.1 trusted publishing needs. No cache: nothing is
+      # installed.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+
+      # **The pin is for this tag and this commit, and for these tarballs.** Its manifest is the
+      # sha256 of the `release.json` the server's tarball carries, which holds the hash of every file
+      # of all three.
+      - name: Check the pin against the tag, the commit and the tarballs
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          pin="$(cat release/pin.txt)"
+          case "$pin" in
+            "{ version: \"$version\", commit: \"$GITHUB_SHA\", manifest: \""*) ;;
+            *) echo "::error::The pin isn't for $GITHUB_REF_NAME at $GITHUB_SHA: $pin"; exit 1 ;;
+          esac
+          manifest="$(tar -xOzf "release/loopbacktools-server-$version.tgz" package/release.json | sha256sum | cut -d' ' -f1)"
+          case "$pin" in
+            *"manifest: \"$manifest\" }") ;;
+            *) echo "::error::The server's release.json hashes to $manifest, which isn't the pin's: $pin"; exit 1 ;;
+          esac
+
+      # The contract first, then what depends on it. **A re-run finishes a partial publish**: a
+      # version npm already holds is skipped, as npm would refuse it again.
       - name: Publish the contract, the server and the client
         run: |
+          version="${GITHUB_REF_NAME#v}"
           for package in contract server client; do
-            pnpm publish "release/loopbacktools-$package-${GITHUB_REF_NAME#v}.tgz" \
-              --access public --provenance --no-git-checks
+            if npm view "@loopbacktools/$package@$version" version >/dev/null 2>&1; then
+              echo "@loopbacktools/$package@$version is already published: skipped."
+              continue
+            fi
+            npm publish "release/loopbacktools-$package-$version.tgz" --access public --provenance
           done
 
-      # **A tag is not a release.** The notes are the changelog's section for the version, taken as
-      # it is: two accounts of one release would drift apart.
+  # **A tag is not a release.** The notes are the changelog's section for the version, taken as it
+  # is, and the pin, where a deployment's maintainer reads it to repoint.
+  release:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+
       - name: Publish the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -119,7 +172,6 @@ jobs:
           awk -v v="## [$version]" 'index($0,v)==1{f=1;next} f&&/^## \[/{exit} f' CHANGELOG.md > /tmp/notes.md
           # Fails rather than publishing an empty release.
           test -s /tmp/notes.md
-          # The pin goes with the notes, where a deployment's maintainer reads it to repoint.
           {
             echo
             echo "## Pin"
@@ -127,9 +179,9 @@ jobs:
             echo "A deployment holds its install of this release to this pin (\`checkReleases\`):"
             echo
             echo '```'
-            cat /tmp/pin.txt
+            cat release/pin.txt
             echo '```'
           } >> /tmp/notes.md
-          # Idempotent: a publish that failed is run again against a tag that already exists.
+          # Idempotent: a run that failed is run again against a tag that already exists.
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
             || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file /tmp/notes.md
