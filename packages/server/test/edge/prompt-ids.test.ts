@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { budgetsFor } from "../../src/edge/index.ts";
 import type { JsonObject } from "../json.ts";
 import { TEST_BUDGETS } from "./deployment.ts";
-import { callTool, deploy, opened, reply, textOf } from "./helpers.ts";
+import { callTool, deploy, opened, refusedIn, reply, textOf } from "./helpers.ts";
 
 /**
  * A prompt's id (`promptId`), which the plugin's mod sends with every try of one prompt. An answer
@@ -280,9 +280,31 @@ describe("a decision a call on PreToolUse took", () => {
 });
 
 describe("a prompt's id", () => {
-	it.each(["short", "x".repeat(65)])("is refused as %j, deciding nothing", async (promptId) => {
-		const { permission, plan } = session();
-		expect(await permission({ promptId })).toBe("");
-		expect(await plan({ promptId })).toBe("");
+	const calls = [
+		["ask_permission", { tool: "Bash", input: "{}" }],
+		["review_plan", { plan: "# Plan", planFile: "/p.md" }],
+	] as const;
+
+	it.each(["", "x".repeat(15), "x".repeat(65), 7, null])(
+		"is refused as %j, saying so, where a call that names none is answered nothing",
+		async (promptId) => {
+			for (const [tool, input] of calls) {
+				const args = { v: 1, session: crypto.randomUUID(), cwd: "/w", ...input, promptId };
+				// oxlint-disable-next-line no-await-in-loop -- one call after another
+				const { result } = await callTool(tool, args, { declare: false });
+				const refused = refusedIn(result);
+				expect(refused["code"], tool).toBe("request.invalid");
+				expect(refused["message"], tool).toContain("promptId");
+			}
+		},
+	);
+
+	it("has its call's other faults told too: a version this server doesn't serve", async () => {
+		for (const [tool, input] of calls) {
+			const args = { v: 99, session: crypto.randomUUID(), cwd: "/w", ...input, promptId: newId() };
+			// oxlint-disable-next-line no-await-in-loop -- one call after another
+			const { result } = await callTool(tool, args, { declare: false });
+			expect(refusedIn(result)["code"], tool).toBe("plugin.version_unsupported");
+		}
 	});
 });

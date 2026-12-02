@@ -329,6 +329,18 @@ const repliesOn = (caller: Caller, askId: string) =>
 			.toArray(),
 	);
 
+/** The prompt each of the person's replies on an ask was handed to, or null, as the store keeps it. */
+const promptsOn = (caller: Caller, askId: string) =>
+	runInDurableObject(personStub(caller.space, caller.actor.id), (_object, state) =>
+		state.storage.sql
+			.exec(
+				"SELECT prompt_id FROM entries WHERE ask_id = ? AND author = 'human' ORDER BY seq",
+				askId,
+			)
+			.toArray()
+			.map((row) => row["prompt_id"]),
+	);
+
 /**
  * What a hook's call on a plan, made with `input`, is answered once the space gave it `ask`: the
  * reply its wait takes, the first after the agent's latest move on the ask, as the hook's decision,
@@ -2163,6 +2175,25 @@ describe("ask_permission from PreToolUse: the hand-off", () => {
 		holdWorkspace(caller.space, start + 5000);
 
 		expect(await askPermission(caller, asked, waiting(300))).toEqual(handed);
+	});
+
+	it("forgets whose prompt a reply was handed to once it is too old to hand again, at any turn's end", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const start = Date.now();
+		holdWorkspace(caller.space, start);
+		const asked = { ...PUSH, promptId: crypto.randomUUID() };
+		const first = await askPermission(caller, asked, waiting(300));
+		const askId = first.outcome === "waiting" ? first.askId : "";
+		await reply(caller, askId, ALLOW_REPLY);
+		await askPermission(caller, asked, waiting(300));
+		expect(await promptsOn(caller, askId)).toEqual([asked.promptId]);
+
+		const another = { event: "turn", session: "another-session" } as const;
+		await core().terminalAnswered(caller, another);
+		expect(await promptsOn(caller, askId)).toEqual([asked.promptId]);
+		holdWorkspace(caller.space, start + TEN_MINUTES + 1000);
+		await core().terminalAnswered(caller, another);
+		expect(await promptsOn(caller, askId)).toEqual([null]);
 	});
 
 	it("takes an Allow up to ten minutes old", async () => {

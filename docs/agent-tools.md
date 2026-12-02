@@ -183,7 +183,8 @@ doesn't read `_meta.ui` lists it too. A settings hook still calls a hidden tool;
 can't, so the four the mod calls, `review_plan`, `ask_permission`, `terminal_answered` and
 `session_project`, stay visible to every client, and the plugin blocks the model's calls of the first
 two. A refused call of `review_plan`, `ask_permission` or `permission_denied` (`QUIET_OPERATIONS`) is
-answered nothing, never an error, as a settings hook makes it too. A call of any of the five that names
+answered nothing, never an error, as a settings hook makes it too, unless it names its prompt
+(`promptId`). A call of any of the five that names
 a version this server doesn't serve is refused (`plugin.version_unsupported`); one that names none runs
 as the plugin's call would, behind the same gate as every tool.
 
@@ -1243,6 +1244,9 @@ in `ask_permission` and `review_plan`, the same in every try of one prompt and i
   it joined never both take one decision.
 - **PreToolUse names none.** A decision it took is handed back to the prompt Claude Code shows next, as
   above, and an ask it only opened becomes that prompt's own.
+- **A call that names one and is refused** is told why, as an error (`request.invalid`, or
+  `plugin.version_unsupported`), which the mod reads, and doesn't try again. Settings hooks' calls name
+  none, and are answered nothing, as before.
 - **A try waits at most 100 s** (`TRY_MS`), as Claude Code moves a call into the background at two
   minutes. One the person hasn't answered is told `{"v":1,"waiting":true}`, which the mod reads, and
   tries again: the ask stays open. A call that names no prompt waits, and is told, as before.

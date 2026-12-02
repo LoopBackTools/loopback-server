@@ -744,7 +744,7 @@ export const terminal = Effect.fn("Space.terminal")(function* (request: Terminal
 		const takenSince = new Date(Date.parse(at) - TAKE_BACK_WINDOW_MS).toISOString();
 		yield* store.voidReplies(scope, since, takenSince, at);
 		// No try after the turn is handed its decisions again.
-		yield* store.endPrompts(scope);
+		yield* store.endPrompts(scope, new Date(Date.parse(at) - DECISION_WINDOW_MS).toISOString());
 	}
 
 	if (closed > 0) {

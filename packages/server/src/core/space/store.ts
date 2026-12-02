@@ -576,8 +576,11 @@ export class AskStore extends Context.Service<
 		) => Effect.Effect<Option.Option<AskRecord>, never, Reader | StoreOwner>;
 		/** Makes the permission prompt `id` the prompt's whose key is `key`, put from PermissionRequest. */
 		readonly adopt: (id: string, key: string) => Effect.Effect<void>;
-		/** Forgets which prompts the replies of an agent's turn, `scope`, were handed to, as it ends. */
-		readonly endPrompts: (scope: string) => Effect.Effect<void>;
+		/**
+		 * Forgets which prompts the replies of an agent's turn, `scope`, were handed to, as it ends, and
+		 * any handed over before `before`, too old to be handed again, as of a turn that never ended.
+		 */
+		readonly endPrompts: (scope: string, before: string) => Effect.Effect<void>;
 		/**
 		 * Marks every human entry on the ask as handed to the agent, which its move on the ask shows it
 		 * had: none can be taken back after. One already handed over for good is left as it is, and so
@@ -868,12 +871,18 @@ export class AskStore extends Context.Service<
 						stored,
 					),
 
-				endPrompts: (scope) =>
+				// Read through `entries_prompted`, which holds the few there are: each one's ask by its id.
+				endPrompts: (scope, before) =>
 					sql`
-						UPDATE entries SET prompt_id = NULL
+						UPDATE entries INDEXED BY entries_prompted SET prompt_id = NULL
 						WHERE prompt_id IS NOT NULL
-							AND ask_id IN (
-								SELECT id FROM asks WHERE key > ${`${scope}.`} AND key < ${`${scope}/`}
+							AND (
+								delivered_at < ${before}
+								OR EXISTS (
+									SELECT 1 FROM asks
+									WHERE asks.id = entries.ask_id
+										AND +asks.key > ${`${scope}.`} AND +asks.key < ${`${scope}/`}
+								)
 							)
 					`.pipe(Effect.asVoid, stored),
 
@@ -1095,8 +1104,7 @@ export class AskStore extends Context.Service<
 
 				markDelivered: (askId, seq, at, to, promptId) =>
 					sql`
-						UPDATE entries
-						SET delivered_at = ${at}, delivered_to = ${to}, prompt_id = ${promptId}
+						UPDATE entries SET delivered_at = ${at}, delivered_to = ${to}, prompt_id = ${promptId}
 						WHERE ask_id = ${askId} AND seq = ${seq} AND delivered_at IS NULL
 					`.pipe(Effect.asVoid, stored),
 

@@ -1499,7 +1499,7 @@ The sections below say what changed, in full.
 - `ask_permission` and `review_plan` take `promptId`, the plugin's id of one prompt: the same id is
   handed the same decision again for ten minutes or until the turn ends, so an answer lost on its way
   reaches its next try, and no other call is. Such a call waits at most 100 s, then answers
-  `{"v":1,"waiting":true}`.
+  `{"v":1,"waiting":true}`. One that is refused is told why, as an error.
 - `permission_denied` is hidden from Claude (`HIDDEN_OPERATIONS`); `review_plan` and `ask_permission`
   are listed, as the plugin's mod calls them, and a refused call of any of the three is answered
   nothing (`QUIET_OPERATIONS`).

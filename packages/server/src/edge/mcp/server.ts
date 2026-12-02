@@ -113,6 +113,13 @@ const versionOf = <Value>(value: Value) =>
 	Predicate.isObject(value) && "v" in value ? value.v : undefined;
 
 /**
+ * Whether a call names the prompt it is a try of, before anything of it is checked. Only the plugin's
+ * mod names one, and reads what it is answered.
+ */
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- conflict: no-unknown-parameters refuses unknown for a call's arguments, of any kind a client sends, and no declared type takes every one
+const namesPrompt = <Value>(value: Value) => Predicate.isObject(value) && "promptId" in value;
+
+/**
  * What marks the arguments a refused call of the plugin's is handed on with, in place of its own, so
  * its handler answers it nothing (`quietly`): the hook that made it is never answered an error, which
  * Claude Code would show, or drop, and its own prompt decides. No call's arguments can hold it.
@@ -127,7 +134,8 @@ const REFUSED: unique symbol = Symbol("refused");
  *
  * A call of the plugin's that names a version this server doesn't serve is refused before its other
  * arguments are read, which may be a later version's. A refused call of a hook's is none (`quiet`):
- * one of a tool a settings hook calls (`QUIET_OPERATIONS`) always, and those of its mod's own, `terminal_answered` and
+ * one of a tool a settings hook calls (`QUIET_OPERATIONS`), unless it names its prompt (`promptId`),
+ * as only the mod's does, which reads the refusal; and those of its mod's own, `terminal_answered` and
  * `session_project`, that name no version, as from a plugin before versions, whose hook Claude Code
  * shows an error of. The mod's calls, which name theirs, read the refusal.
  */
@@ -137,7 +145,9 @@ const refusingInvalid =
 		const v = versionOf(value);
 
 		const refuse = (refused: Refused) => {
-			if (isHookOperation(tool) && (QUIET_OPERATIONS.includes(tool) || v === undefined)) {
+			const quiet = QUIET_OPERATIONS.includes(tool) ? !namesPrompt(value) : v === undefined;
+
+			if (isHookOperation(tool) && quiet) {
 				return { value: { [REFUSED]: true } };
 			}
 

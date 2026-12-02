@@ -617,6 +617,12 @@ export const MIGRATIONS = {
 		if (entries.length === 0) {
 			yield* sql`ALTER TABLE entries ADD COLUMN prompt_id TEXT`;
 		}
+
+		// The replies handed to a prompt, which a turn's end reads to forget them: it holds those alone,
+		// so no other reply writes it.
+		yield* sql`
+			CREATE INDEX IF NOT EXISTS entries_prompted ON entries (ask_id) WHERE prompt_id IS NOT NULL
+		`;
 	}),
 };
 
