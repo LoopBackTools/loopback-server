@@ -20,7 +20,8 @@ CONSTANTS
     Named,       \* the edge names each call (`Wait.call`), so a turn's end voids a reply one took lately
     MaxSends,    \* requests one caller puts on the wire, repeats included
     MaxAsks,     \* prompts the store may hold, to keep the model finite
-    \* The designs to try. Today is Refuse = "no", TurnIds = FALSE, CheckVoid = FALSE, Forget = "none".
+    \* The designs to try. The core as it is: Refuse = "known", TurnIds = FALSE, CheckVoid = TRUE,
+    \* Forget = "spent". Before 0.8.1: Refuse = "no", CheckVoid = FALSE, Forget = "none".
     Refuse,      \* a call the server refuses after a Stop: "no" (none); "known" (one naming an id it had
                  \* seen before a Stop came); "turn" (one naming a turn a Stop named); "all" (any naming an
                  \* id, once a Stop came)

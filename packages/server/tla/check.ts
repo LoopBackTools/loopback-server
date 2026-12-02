@@ -13,7 +13,7 @@ export const MODEL = readFileSync(new URL("PromptReplay.tla", import.meta.url), 
 /** One caller of the tool call: its name, the turn it calls in, and the promptId it names, or "none". */
 export type Caller = readonly [name: string, turn: 1 | 2, id: string];
 
-/** A run: who calls, the promises to check, and the design, today's where left out. */
+/** A run: who calls, the promises to check, and the design, the core's as it is where left out. */
 export interface Run {
 	readonly callers: ReadonlyArray<Caller>;
 	readonly promises: ReadonlyArray<string>;
@@ -25,9 +25,12 @@ export interface Run {
 	readonly sends?: number;
 	/** Prompts the store may hold: 3 unless given. */
 	readonly asks?: number;
+	/** Which calls the server refuses after a Stop: "known", as the core does, unless given. */
 	readonly refuse?: "no" | "known" | "turn" | "all";
 	readonly turnIds?: boolean;
+	/** Whether `markDelivered` refuses a voided reply: as the core does, unless given. */
 	readonly checkVoid?: boolean;
+	/** What a turn's end leaves of a decision a prompt took: "spent", as the core does, unless given. */
 	readonly forget?: "none" | "spent";
 	/** The model's text, for a run on a model broken on purpose. */
 	readonly model?: string;
@@ -68,10 +71,10 @@ export const checkModel = (run: Run): Found => {
 		`  Named = ${bool(run.named ?? false)}`,
 		`  MaxSends = ${run.sends ?? 2}`,
 		`  MaxAsks = ${run.asks ?? 3}`,
-		`  Refuse = ${string(run.refuse ?? "no")}`,
+		`  Refuse = ${string(run.refuse ?? "known")}`,
 		`  TurnIds = ${bool(run.turnIds ?? false)}`,
-		`  CheckVoid = ${bool(run.checkVoid ?? false)}`,
-		`  Forget = ${string(run.forget ?? "none")}`,
+		`  CheckVoid = ${bool(run.checkVoid ?? true)}`,
+		`  Forget = ${string(run.forget ?? "spent")}`,
 		...run.promises.map((promise) => `INVARIANT ${promise}`),
 	].join("\n");
 

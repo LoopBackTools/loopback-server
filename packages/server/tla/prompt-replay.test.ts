@@ -3,10 +3,10 @@ import { breaking, checkModel } from "./check.ts";
 import type { Caller, Found } from "./check.ts";
 
 /**
- * What PromptReplay.tla finds, for today's server and for each design it tries. Each promise kept is
- * also shown broken, by the same run on a design or a model that lacks what keeps it, so no check here
- * passes for want of a way to fail. A break is pinned to its steps, the shortest the checker found, so
- * a model that drifts from what it found says so. See README.md.
+ * What PromptReplay.tla finds, for the core as it is and for each design it tries. Each promise kept
+ * is also shown broken, by the same run on a design or a model that lacks what keeps it, so no check
+ * here passes for want of a way to fail. A break the core has is pinned to its steps, the shortest the
+ * checker found, so a model that drifts from what it found says so. See README.md.
  */
 
 /** The mod's prompt for the call, in the first turn. */
@@ -30,16 +30,23 @@ const breaks = (promise: string, steps: ReadonlyArray<string>): Found => ({
 	steps,
 });
 
-describe("today's server", () => {
+/** `promise` broken, by whichever steps. */
+const broken = (promise: string) => ({ broken: promise });
+
+describe("the core as it is", () => {
 	it("lets a call run at all", () => {
 		expect(checkModel({ callers: [PROMPT_1], promises: ["NobodyRuns"] })).toEqual(
 			breaks("NobodyRuns", ["Ask", "Arrive", "PersonDecides", "ServerTakes", "ServerHands"]),
 		);
 	});
 
-	it("asks a prompt once in its turn, and runs one call on its Allow, however its requests fare", () => {
+	it("asks a prompt once in its turn, runs one call on its Allow, and hands over nothing voided, however its requests fare", () => {
 		expect(
-			checkModel({ callers: [PROMPT_1], promises: ["NotAskedTwice", "OneAllowOneRun"], sends: 3 }),
+			checkModel({
+				callers: [PROMPT_1],
+				promises: ["NotAskedTwice", "OneAllowOneRun", "NothingLate"],
+				sends: 3,
+			}),
 		).toMatchObject(KEPT);
 	});
 
@@ -52,6 +59,7 @@ describe("today's server", () => {
 				sends: 1,
 			}),
 		).toMatchObject(KEPT);
+
 		expect(
 			checkModel({ callers: [PROMPT_1, HOOK_1], promises: ["OneAllowOneRun"], sends: 1 }),
 		).toMatchObject(KEPT);
@@ -75,14 +83,85 @@ describe("today's server", () => {
 		);
 	});
 
-	it("leaves a prompt open when a call first reaches the server after its turn's Stop, as /exit sends one", () => {
-		expect(checkModel({ callers: [PROMPT_1], promises: ["NoLeftoverAsk"], sends: 3 })).toEqual(
-			breaks("NoLeftoverAsk", ["Ask", "EndTurn", "StopReaches", "Arrive"]),
-		);
+	it("keeps each turn's prompts to that turn: one call on an Allow, none on an earlier turn's, nothing voided handed over", () => {
+		expect(
+			checkModel({
+				callers: [PROMPT_1, PROMPT_2],
+				promises: ["OneAllowOneRun", "NoStaleRun", "NothingLate"],
+				asks: 2,
+			}),
+		).toMatchObject(KEPT);
 	});
 
-	it("hands over an Allow its turn's end voided while the call was handing it over", () => {
-		expect(checkModel({ callers: [PROMPT_1], promises: ["NothingLate"], sends: 3 })).toEqual(
+	it("runs one call on an Allow however late the last turn's Stop, a prompt's and a settings hook's", () => {
+		expect(
+			checkModel({ callers: [PROMPT_2, HOOK_2], promises: ["OneAllowOneRun"], sends: 1 }),
+		).toMatchObject(KEPT);
+	});
+
+	it("asks the next turn's prompt once, however late the last turn's Stop", () => {
+		expect(
+			checkModel({ callers: [PROMPT_1, PROMPT_2], promises: ["NotAskedTwice"], asks: 2 }),
+		).toMatchObject(KEPT);
+	});
+
+	describe("can't tell a late call or a late Stop from the next turn's, as it has no turn's id", () => {
+		it("leaves a prompt open when a call first reaches it after its turn's Stop", () => {
+			expect(checkModel({ callers: [PROMPT_1], promises: ["NoLeftoverAsk"], sends: 3 })).toEqual(
+				breaks("NoLeftoverAsk", ["Ask", "EndTurn", "StopReaches", "Arrive"]),
+			);
+		});
+
+		it("closes the next turn's prompt when the last turn's Stop is late", () => {
+			expect(checkModel({ callers: [PROMPT_1, PROMPT_2], promises: ["NoWrongEnd"] })).toEqual(
+				breaks("NoWrongEnd", ["EndTurn", "Ask", "Arrive", "StopReaches"]),
+			);
+		});
+
+		it("so refuses that prompt's next try as over", () => {
+			expect(checkModel({ callers: [PROMPT_1, PROMPT_2], promises: ["NoWrongRefusal"] })).toEqual(
+				breaks("NoWrongRefusal", ["EndTurn", "Ask", "Ask", "Arrive", "StopReaches", "Arrive"]),
+			);
+		});
+
+		it("runs the next turn's settings hook call on the last turn's Allow, before that turn's Stop", () => {
+			expect(checkModel({ callers: [PROMPT_1, HOOK_2], promises: ["NoStaleRun"] })).toEqual(
+				breaks("NoStaleRun", [
+					"Ask",
+					"Arrive",
+					"PersonDecides",
+					"EndTurn",
+					"Ask",
+					"Arrive",
+					"ServerTakes",
+					"ServerHands",
+				]),
+			);
+		});
+	});
+});
+
+describe("the core before 0.8.1, without each of its fixes", () => {
+	/** The model with every call's first request reaching the server before its turn's Stop. */
+	const seenFirst = breaking([
+		String.raw`/\ wire[c] > 0 /\ wire' = [wire EXCEPT ![c] = @ - 1]`,
+		String.raw`/\ (TurnOf[c] \notin ended \/ IdOf[c] \in seen) /\ wire[c] > 0 /\ wire' = [wire EXCEPT ![c] = @ - 1]`,
+	]);
+
+	it("refusing an ended prompt's try: no prompt left open by a late repeat, as /exit sends one, or asked twice", () => {
+		const late = { callers: [PROMPT_1], promises: ["NoLeftoverAsk"], sends: 3, model: seenFirst };
+		expect(checkModel(late)).toMatchObject(KEPT);
+		expect(checkModel({ ...late, refuse: "no" })).toMatchObject(broken("NoLeftoverAsk"));
+
+		expect(
+			checkModel({ callers: [PROMPT_1, PROMPT_2], promises: ["NotAskedTwice"], refuse: "no" }),
+		).toMatchObject(broken("NotAskedTwice"));
+	});
+
+	it("markDelivered refusing a voided reply: none handed over", () => {
+		expect(
+			checkModel({ callers: [PROMPT_1], promises: ["NothingLate"], sends: 3, checkVoid: false }),
+		).toEqual(
 			breaks("NothingLate", [
 				"Ask",
 				"Arrive",
@@ -95,86 +174,13 @@ describe("today's server", () => {
 		);
 	});
 
-	it("keeps each turn's prompts to that turn, when Stop reaches the server before the next turn's calls", () => {
-		expect(
-			checkModel({
-				callers: [PROMPT_1, PROMPT_2],
-				promises: ["OneAllowOneRun", "NoStaleRun"],
-				asks: 2,
-			}),
-		).toMatchObject(KEPT);
-	});
-
-	it("closes the next turn's prompt when the last turn's Stop reaches the server late", () => {
-		expect(checkModel({ callers: [PROMPT_1, PROMPT_2], promises: ["NoWrongEnd"] })).toEqual(
-			breaks("NoWrongEnd", ["EndTurn", "Ask", "Arrive", "StopReaches"]),
-		);
-	});
-
-	it("so asks the next turn's prompt twice", () => {
-		expect(checkModel({ callers: [PROMPT_1, PROMPT_2], promises: ["NotAskedTwice"] })).toEqual(
-			breaks("NotAskedTwice", ["EndTurn", "Ask", "Ask", "Arrive", "StopReaches", "Arrive"]),
-		);
-	});
-
-	it("so runs a prompt's Allow and a settings hook's call on it too, in the next turn", () => {
-		expect(
-			checkModel({ callers: [PROMPT_2, HOOK_2], promises: ["OneAllowOneRun"], sends: 1 }),
-		).toEqual(
-			breaks("OneAllowOneRun", [
-				"EndTurn",
-				"Ask",
-				"Arrive",
-				"Ask",
-				"Arrive",
-				"PersonDecides",
-				"ServerTakes",
-				"ServerTakes",
-				"ServerHands",
-				"StopReaches",
-				"ServerHands",
-			]),
-		);
-	});
-
-	it("so runs the next turn's settings hook call on the last turn's Allow", () => {
-		expect(checkModel({ callers: [PROMPT_1, HOOK_2], promises: ["NoStaleRun"] })).toEqual(
-			breaks("NoStaleRun", [
-				"Ask",
-				"Arrive",
-				"PersonDecides",
-				"EndTurn",
-				"Ask",
-				"Arrive",
-				"ServerTakes",
-				"ServerHands",
-			]),
-		);
-	});
-});
-
-describe("markDelivered refusing a voided reply (CheckVoid)", () => {
-	it("hands over no Allow a turn's end voided", () => {
-		expect(
-			checkModel({ callers: [PROMPT_1], promises: ["NothingLate"], sends: 3, checkVoid: true }),
-		).toMatchObject(KEPT);
-		expect(
-			checkModel({
-				callers: [PROMPT_1, PROMPT_2],
-				promises: ["NothingLate"],
-				asks: 2,
-				checkVoid: true,
-			}),
-		).toMatchObject(KEPT);
-	});
-
-	it("still runs a settings hook's call on a prompt's Allow when the last turn's Stop is late", () => {
+	it("an ended prompt's decision spent: no settings hook's call runs on the Allow the prompt took", () => {
 		expect(
 			checkModel({
 				callers: [PROMPT_2, HOOK_2],
 				promises: ["OneAllowOneRun"],
 				sends: 1,
-				checkVoid: true,
+				forget: "none",
 			}),
 		).toEqual(
 			breaks("OneAllowOneRun", [
@@ -191,93 +197,6 @@ describe("markDelivered refusing a voided reply (CheckVoid)", () => {
 				"ServerHands",
 			]),
 		);
-	});
-
-	it("stops that only for a named call, and only within the take-back window", () => {
-		expect(
-			checkModel({
-				callers: [PROMPT_2, HOOK_2],
-				promises: ["OneAllowOneRun"],
-				sends: 1,
-				checkVoid: true,
-				named: true,
-			}),
-		).toEqual(
-			breaks("OneAllowOneRun", [
-				"EndTurn",
-				"Ask",
-				"Arrive",
-				"Ask",
-				"Arrive",
-				"PersonDecides",
-				"ServerTakes",
-				"ServerTakes",
-				"ServerHands",
-				"ThirtySecondsPass",
-				"StopReaches",
-				"ServerHands",
-			]),
-		);
-	});
-});
-
-describe("endPrompts leaving a decision it forgets spent, not a settings hook's (Forget)", () => {
-	it("runs one call on an Allow, however late the last turn's Stop", () => {
-		expect(
-			checkModel({
-				callers: [PROMPT_2, HOOK_2],
-				promises: ["OneAllowOneRun"],
-				sends: 1,
-				forget: "spent",
-			}),
-		).toMatchObject(KEPT);
-	});
-});
-
-describe("the agreed /exit fix: refusing an id the server saw before a Stop (Refuse known)", () => {
-	/** The model with every call's first request reaching the server before its turn's Stop. */
-	const seenFirst = breaking([
-		String.raw`/\ wire[c] > 0 /\ wire' = [wire EXCEPT ![c] = @ - 1]`,
-		String.raw`/\ (TurnOf[c] \notin ended \/ IdOf[c] \in seen) /\ wire[c] > 0 /\ wire' = [wire EXCEPT ![c] = @ - 1]`,
-	]);
-
-	it("leaves no prompt open when the late call is one the server saw before", () => {
-		expect(
-			checkModel({
-				callers: [PROMPT_1],
-				promises: ["NoLeftoverAsk"],
-				sends: 3,
-				refuse: "known",
-				model: seenFirst,
-			}),
-		).toMatchObject(KEPT);
-		expect(
-			checkModel({ callers: [PROMPT_1], promises: ["NoLeftoverAsk"], sends: 3, model: seenFirst }),
-		).toEqual(
-			breaks("NoLeftoverAsk", ["Ask", "Ask", "Arrive", "EndTurn", "StopReaches", "Arrive"]),
-		);
-	});
-
-	it("still leaves one open when the late call is the first the server hears of it", () => {
-		expect(
-			checkModel({ callers: [PROMPT_1], promises: ["NoLeftoverAsk"], sends: 3, refuse: "known" }),
-		).toEqual(breaks("NoLeftoverAsk", ["Ask", "EndTurn", "StopReaches", "Arrive"]));
-	});
-
-	it("refuses the next turn's prompt when the last turn's Stop is late", () => {
-		expect(
-			checkModel({ callers: [PROMPT_1, PROMPT_2], promises: ["NoWrongRefusal"], refuse: "known" }),
-		).toEqual(
-			breaks("NoWrongRefusal", ["EndTurn", "Ask", "Ask", "Arrive", "StopReaches", "Arrive"]),
-		);
-	});
-});
-
-describe("refusing every id once a Stop has come (Refuse all)", () => {
-	it("refuses the next turn's prompt", () => {
-		expect(
-			checkModel({ callers: [PROMPT_1, PROMPT_2], promises: ["NoWrongRefusal"], refuse: "all" }),
-		).toEqual(breaks("NoWrongRefusal", ["EndTurn", "Ask", "StopReaches", "Arrive"]));
 	});
 });
 
@@ -296,26 +215,21 @@ describe("turn ids: the mod names its turn in its calls and in Stop (TurnIds, Re
 
 	it("can't keep them for a settings hook's call, which names no turn", () => {
 		const late = { callers: [PROMPT_1, HOOK_2], ...turnIds } as const;
-		expect(checkModel({ ...late, promises: ["NoWrongEnd"] })).toEqual(
-			breaks("NoWrongEnd", ["EndTurn", "Ask", "Arrive", "StopReaches"]),
+		expect(checkModel({ ...late, promises: ["NoWrongEnd"] })).toMatchObject(broken("NoWrongEnd"));
+
+		expect(checkModel({ ...late, promises: ["NoLeftoverAsk"] })).toMatchObject(
+			broken("NoLeftoverAsk"),
 		);
 
-		expect(checkModel({ ...late, promises: ["NoLeftoverAsk"] })).toEqual(
-			breaks("NoLeftoverAsk", ["EndTurn", "Ask", "EndTurn", "StopReaches", "Arrive"]),
-		);
+		expect(checkModel({ ...late, promises: ["NoStaleRun"] })).toMatchObject(broken("NoStaleRun"));
+	});
+});
 
-		expect(checkModel({ ...late, promises: ["NoStaleRun"] })).toEqual(
-			breaks("NoStaleRun", [
-				"Ask",
-				"Arrive",
-				"PersonDecides",
-				"EndTurn",
-				"Ask",
-				"Arrive",
-				"ServerTakes",
-				"ServerHands",
-			]),
-		);
+describe("refusing every id once a Stop has come (Refuse all)", () => {
+	it("refuses the next turn's prompt", () => {
+		expect(
+			checkModel({ callers: [PROMPT_1, PROMPT_2], promises: ["NoWrongRefusal"], refuse: "all" }),
+		).toMatchObject(broken("NoWrongRefusal"));
 	});
 });
 
@@ -325,17 +239,7 @@ describe("each promise kept can break", () => {
 
 		expect(
 			checkModel({ callers: [PROMPT_1], promises: ["NotAskedTwice"], sends: 3, model: noReplay }),
-		).toEqual(
-			breaks("NotAskedTwice", [
-				"Ask",
-				"Ask",
-				"Arrive",
-				"PersonDecides",
-				"ServerTakes",
-				"ServerHands",
-				"Arrive",
-			]),
-		);
+		).toMatchObject(broken("NotAskedTwice"));
 	});
 
 	it("OneAllowOneRun, without the check of who took a decision (decidedFor)", () => {
@@ -343,19 +247,7 @@ describe("each promise kept can break", () => {
 
 		expect(
 			checkModel({ callers: [PROMPT_1, HOOK_1], promises: ["OneAllowOneRun"], model: noSpent }),
-		).toEqual(
-			breaks("OneAllowOneRun", [
-				"Ask",
-				"Arrive",
-				"Ask",
-				"Arrive",
-				"PersonDecides",
-				"ServerTakes",
-				"ServerTakes",
-				"ServerHands",
-				"ServerHands",
-			]),
-		);
+		).toMatchObject(broken("OneAllowOneRun"));
 	});
 
 	it("OneAllowOneRun and NoStaleRun, with every call taken for one prompt's", () => {
@@ -370,7 +262,7 @@ describe("each promise kept can break", () => {
 				promises: ["OneAllowOneRun"],
 				model: onePrompt,
 			}),
-		).toMatchObject({ broken: "OneAllowOneRun" });
+		).toMatchObject(broken("OneAllowOneRun"));
 
 		expect(
 			checkModel({
@@ -379,6 +271,6 @@ describe("each promise kept can break", () => {
 				asks: 2,
 				model: onePrompt,
 			}),
-		).toMatchObject({ broken: "NoStaleRun" });
+		).toMatchObject(broken("NoStaleRun"));
 	});
 });
