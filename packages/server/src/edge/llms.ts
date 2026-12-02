@@ -29,6 +29,12 @@ ${
 ${commands.installPlugin}
 \`\`\`
 
+Until 0.8.4 the plugin was installed from \`LoopBackTools/loopback\`, whose marketplace has the same name, and Claude Code won't add a second marketplace of one name. If the person installed it from there, remove the old marketplace first, then install as above. Removing it uninstalls the plugin and deletes its saved options, so they set again any they changed:
+
+\`\`\`sh
+claude plugin marketplace remove loopback
+\`\`\`
+
 Then the person runs /mcp in Claude Code, chooses ${commands.server} and signs in in their browser. Signing in is theirs to do: you cannot do it for them. If their login has several workspaces, they pick the one you ask in.
 
 As a session starts the plugin tells you to ask through Loopback and names the project; Claude Code's built-in question prompt is turned away to Loopback; and a turn that ends with a question in the conversation is sent back once, to ask it through Loopback. The hooks need jq and git.

@@ -2307,6 +2307,10 @@ describe("a JWT-gated deployment", () => {
 		// One who added the server themselves before removes it: at the plugin's address, it takes the
 		// plugin's server's place.
 		expect(text).toContain("claude mcp remove --scope user loopback");
+		// One who installed the plugin from self-host's old marketplace, of the same name, removes it
+		// first: Claude Code won't add a second marketplace named loopback.
+		expect(text).toContain("LoopBackTools/loopback`, whose marketplace has the same name");
+		expect(text).toContain("claude plugin marketplace remove loopback\n");
 		expect(text).not.toContain("claude mcp add");
 		expect(text).not.toContain("LOOPBACK_TOKEN");
 	});
