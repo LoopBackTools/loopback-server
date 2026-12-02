@@ -367,6 +367,9 @@ model PlanReviewInput {
 	/** The version of the plugin's calls. */
 	v?: int32;
 
+	/** The prompt's id, the same in every try of it. */
+	@minLength(16) @maxLength(64) promptId?: string;
+
 	/** `${tool_input.plan}` */
 	@minLength(1) plan: string;
 
@@ -402,6 +405,9 @@ model PermissionInput {
 	/** The version of the plugin's calls. */
 	v?: int32;
 
+	/** The prompt's id, the same in every try of it. */
+	@minLength(16) @maxLength(64) promptId?: string;
+
 	/** `${tool_name}` */
 	@minLength(1) tool: string;
 
@@ -429,7 +435,7 @@ model PermissionInput {
  * as `[Destructive or Unwanted Actions]`, which may be empty.
  */
 model PermissionDeniedInput {
-	...OmitProperties<PermissionInput, "cwd" | "event">;
+	...OmitProperties<PermissionInput, "cwd" | "event" | "promptId">;
 
 	/** `${cwd}`: its last part names the project of a session given none (`session_project`). */
 	@minLength(1) cwd: string;

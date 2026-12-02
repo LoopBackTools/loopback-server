@@ -197,6 +197,28 @@ const decidedLongAgo = Effect.fnUntraced(function* (record: AskRecord, at: strin
 });
 
 /**
+ * The closed ask under `key` whose decision was handed to the prompt `promptId`, as a try whose answer
+ * was lost on its way finds it: good for `DECISION_WINDOW_MS` from the person's reply, as any decision
+ * is, and gone once the turn ends (`endPrompts`).
+ */
+const answeredFor = Effect.fnUntraced(function* (key: string, promptId: string, at: string) {
+	const store = yield* AskStore;
+	const found = yield* store.findAnswered(key, promptId);
+
+	if (Option.isNone(found)) {
+		return found;
+	}
+
+	const rows = yield* store.thread(found.value);
+	const decided = rows.findLast((row) => row.entry.author === "human");
+
+	return decided !== undefined &&
+		Date.parse(decided.entry.at) >= Date.parse(at) - DECISION_WINDOW_MS
+		? found
+		: Option.none<AskRecord>();
+});
+
+/**
  * The permission prompt whose decision a call on PreToolUse took, handed back once to the call on
  * PermissionRequest for the same tool call (`AskStore.findHandBack`, `AskStore.handBack`), if it
  * is that call: as it stands once handed back, its reply untaken. A call that finds none writes
@@ -246,8 +268,23 @@ export const plan = Effect.fn("Space.plan")(function* (request: HookRequest<Plan
 	const store = yield* AskStore;
 	const at = yield* now;
 	const shown = planPrompt(request.input);
+	const { promptId } = request.input;
 	const scope = yield* scopeOf(request.actor.id, request.input.session, request.input.agent);
 	const key = yield* keyIn(scope, { hook: "plan" });
+
+	// The same prompt, decided on the same plan, and the answer lost: it is this try's again.
+	if (promptId !== undefined) {
+		const answered = yield* answeredFor(key, promptId, at);
+
+		if (
+			Option.isSome(answered) &&
+			answered.value.kind === "review" &&
+			equivalent(answered.value.prompt.content, shown.content)
+		) {
+			return yield* rejoin(answered.value, at);
+		}
+	}
+
 	const found = yield* rejoinable(key, at);
 
 	if (Option.isSome(found) && found.value.kind === "review") {
@@ -318,6 +355,48 @@ export const plan = Effect.fn("Space.plan")(function* (request: HookRequest<Plan
 });
 
 /**
+ * The ask a call that names no prompt joins, of the ones prompts opened for the same call, as a
+ * settings hook's call does once the plugin's mod has let go: the only one still to be answered, or
+ * answered and handed to no call. It takes the answer only if the prompt hasn't (`markDelivered`).
+ */
+const prompted = Effect.fnUntraced(function* (call: string, at: string) {
+	const store = yield* AskStore;
+
+	return yield* store.findPrompted(call, rejoinableSince(at, yield* askClock));
+});
+
+/**
+ * The ask a prompt's try finds that isn't open under its own key (`key`): the one whose decision the
+ * prompt was handed, or one put from PreToolUse for the same call and still to be taken, which it
+ * makes its own, so the person isn't asked twice.
+ */
+const promptOf = Effect.fnUntraced(function* (
+	call: string,
+	key: string,
+	promptId: string,
+	at: string,
+) {
+	const answered = yield* answeredFor(key, promptId, at);
+
+	if (Option.isSome(answered)) {
+		return answered;
+	}
+
+	const put = yield* rejoinable(call, at);
+
+	if (Option.isNone(put) || put.value.hookRequest?.event !== "PreToolUse") {
+		return Option.none<AskRecord>();
+	}
+
+	yield* (yield* AskStore).adopt(put.value.id, key);
+
+	return Option.some({
+		...put.value,
+		hookRequest: { ...put.value.hookRequest, event: "PermissionRequest" as const },
+	});
+});
+
+/**
  * The person's permission for a tool call Claude Code asks it for, from the permission hook: a
  * question offering Allow and Deny, keyed by the agent, the session, the subagent it is from, if
  * any, the tool, its input exactly as the hook passed it and the working directory, so the same call
@@ -355,14 +434,24 @@ export const permission = Effect.fn("Space.permission")(function* (
 
 	// The event is no part of what the prompt asks: the same call from PreToolUse and then from
 	// PermissionRequest is one prompt.
-	const key = yield* keyIn(yield* scopeOf(request.actor.id, session, agent), {
+	const callKey = yield* keyIn(yield* scopeOf(request.actor.id, session, agent), {
 		hook: "permission",
 		tool,
 		input,
 		cwd,
 	});
 
+	// A prompt the plugin names is its own: an identical call that names another is asked apart, so
+	// one Allow never answers both. PreToolUse's calls name none.
+	const promptId = event === "PreToolUse" ? undefined : request.input.promptId;
+	const key = promptId === undefined ? callKey : `${callKey}.${yield* fingerprint(promptId)}`;
 	let found = yield* rejoinable(key, at);
+
+	if (Option.isNone(found) && event === "PermissionRequest") {
+		found = yield* promptId === undefined
+			? prompted(callKey, at)
+			: promptOf(callKey, key, promptId, at);
+	}
 
 	// A decision long past is none: it is voided, so no call takes it, and the call is asked afresh.
 	if (Option.isSome(found) && (yield* decidedLongAgo(found.value, at))) {
@@ -389,9 +478,13 @@ export const permission = Effect.fn("Space.permission")(function* (
 	// The prompt Claude Code shows after PreToolUse let the call on, as an `ask` rule has it do: the
 	// decision PreToolUse took is this call's too, so the person isn't asked twice.
 	if (event === "PermissionRequest") {
-		const handed = yield* handedBack(key, at);
+		const handed = yield* handedBack(callKey, at);
 
 		if (Option.isSome(handed)) {
+			if (promptId !== undefined) {
+				yield* (yield* AskStore).adopt(handed.value.id, key);
+			}
+
 			return yield* rejoin(handed.value, at);
 		}
 	}
@@ -437,6 +530,7 @@ export const decision = Effect.fn("Space.decision")(function* (
 	askId: string,
 	afterSeq: number,
 	call?: string,
+	promptId?: string,
 ) {
 	const store = yield* AskStore;
 
@@ -452,7 +546,7 @@ export const decision = Effect.fn("Space.decision")(function* (
 			const row = rows.find((each) => each.seq === delivery.seq);
 
 			if (row !== undefined && untaken(row)) {
-				yield* store.markDelivered(askId, delivery.seq, yield* now, call ?? null);
+				yield* store.markDelivered(askId, delivery.seq, yield* now, call ?? null, promptId ?? null);
 
 				return delivery;
 			}
@@ -649,6 +743,8 @@ export const terminal = Effect.fn("Space.terminal")(function* (request: Terminal
 		const since = rejoinableSince(at, yield* askClock);
 		const takenSince = new Date(Date.parse(at) - TAKE_BACK_WINDOW_MS).toISOString();
 		yield* store.voidReplies(scope, since, takenSince, at);
+		// No try after the turn is handed its decisions again.
+		yield* store.endPrompts(scope);
 	}
 
 	if (closed > 0) {

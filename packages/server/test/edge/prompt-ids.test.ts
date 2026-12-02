@@ -1,0 +1,288 @@
+import { ALLOW } from "@loopbacktools/contract";
+import type { Ask, Reply } from "@loopbacktools/contract";
+import { describe, expect, it } from "vitest";
+import { budgetsFor } from "../../src/edge/index.ts";
+import type { JsonObject } from "../json.ts";
+import { TEST_BUDGETS } from "./deployment.ts";
+import { callTool, deploy, opened, reply, textOf } from "./helpers.ts";
+
+/**
+ * A prompt's id (`promptId`), which the plugin's mod sends with every try of one prompt. An answer
+ * the server handed over may never reach the mod, as when its connection dies: the same id's next
+ * try is handed it again, and no other call is. Each call here is answered in full, and the test lets
+ * that answer go, as a dead connection would: the server can't tell the two apart.
+ */
+
+const decided = (decision: JsonObject) =>
+	JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision } });
+
+const ALLOWED = decided({ behavior: "allow" });
+const DENIED = decided({ behavior: "deny", message: "Denied in Loopback." });
+
+/** What a call that named a prompt is told while the person hasn't decided. */
+const STILL_WAITING = JSON.stringify({ v: 1, waiting: true });
+
+/** What a call that named none is told then. */
+const ASK_AGAIN = decided({
+	behavior: "deny",
+	message: "Waiting for permission in Loopback. Make the same call again to keep waiting.",
+});
+
+const answered = (choice: string): Reply => ({
+	outcome: "answered",
+	version: 1,
+	answers: [{ question: "1", selected: [choice] }],
+});
+
+const IMPATIENT = budgetsFor("free", { ...TEST_BUDGETS, waitMs: 300 });
+
+/** One agent's session: its calls, and the asks they open. */
+const session = () => {
+	const id = crypto.randomUUID();
+	const cwd = `/w/${id}`;
+	const impatient = deploy({ budgets: () => IMPATIENT });
+	const patient = deploy({});
+
+	const call = async (tool: string, input: JsonObject, edge = impatient) => {
+		const answer = await callTool(
+			tool,
+			{ v: 1, session: id, cwd, ...input },
+			{ edge, declare: false },
+		);
+
+		return textOf(answer.result ?? {});
+	};
+
+	const permission = (more: JsonObject = {}, edge = impatient) =>
+		call("ask_permission", { tool: "Bash", input: '{"command":"git push"}', ...more }, edge);
+
+	const plan = (more: JsonObject = {}, edge = impatient) =>
+		call("review_plan", { plan: `# Plan ${id}`, planFile: "/p.md", ...more }, edge);
+
+	const mine = (ask: Ask) =>
+		(ask.kind === "question" && ask.permission?.cwd === cwd) ||
+		(ask.kind === "review" && ask.prompt.title.startsWith(`Plan ${id}`));
+
+	return {
+		permission,
+		plan,
+		patient,
+		/** The session's open ask, but for the ones named. */
+		ask: (but: ReadonlyArray<string> = []) => opened((ask) => mine(ask) && !but.includes(ask.id)),
+		endTurn: async () => {
+			const ended = await callTool("terminal_answered", { v: 1, event: "turn", session: id });
+			expect(textOf(ended.result ?? {})).toBe(JSON.stringify({ v: 1, refused: null }));
+		},
+	};
+};
+
+const newId = () => crypto.randomUUID();
+
+const say = async (id: string, words: Reply) => {
+	expect((await reply(id, words)).status).toBe(200);
+};
+
+/** Each decision, as the person gives it, and what the call that asked is told. */
+const DECISIONS: ReadonlyArray<readonly [string, Reply, string]> = [
+	["an Allow", answered(ALLOW), ALLOWED],
+	["a Deny", answered("Deny"), DENIED],
+	["a dismissal", { outcome: "dismissed" }, ""],
+];
+
+describe("a permission prompt's answer, handed over and lost on its way", () => {
+	it.each(DECISIONS)("is %s again to the same prompt's next try", async (_, words, told) => {
+		const { permission, patient, ask } = session();
+		const promptId = newId();
+		const first = permission({ promptId }, patient);
+		await say((await ask()).id, words);
+		expect(await first).toBe(told);
+
+		expect(await permission({ promptId })).toBe(told);
+		expect(await permission({ promptId })).toBe(told);
+	});
+
+	it("is never another prompt's: the same call with another id is asked afresh", async () => {
+		const { permission, patient, ask } = session();
+		const first = permission({ promptId: newId() }, patient);
+		const { id } = await ask();
+		await say(id, answered(ALLOW));
+		expect(await first).toBe(ALLOWED);
+
+		expect(await permission({ promptId: newId() })).toBe(STILL_WAITING);
+		expect((await ask([id])).id).not.toBe(id);
+	});
+
+	it("is never a call's that names no prompt: it is asked afresh", async () => {
+		const { permission, patient, ask } = session();
+		const first = permission({ promptId: newId() }, patient);
+		const { id } = await ask();
+		await say(id, answered(ALLOW));
+		expect(await first).toBe(ALLOWED);
+
+		expect(await permission()).toBe(ASK_AGAIN);
+		expect((await ask([id])).id).not.toBe(id);
+	});
+
+	it("is gone once the turn ends: the same try is asked afresh", async () => {
+		const { permission, patient, ask, endTurn } = session();
+		const promptId = newId();
+		const first = permission({ promptId }, patient);
+		const { id } = await ask();
+		await say(id, answered(ALLOW));
+		expect(await first).toBe(ALLOWED);
+		await endTurn();
+
+		expect(await permission({ promptId })).toBe(STILL_WAITING);
+		expect((await ask([id])).id).not.toBe(id);
+	});
+
+	it("is handed on, given while no call waited", async () => {
+		const { permission, ask } = session();
+		const promptId = newId();
+		expect(await permission({ promptId })).toBe(STILL_WAITING);
+		await say((await ask()).id, answered(ALLOW));
+
+		expect(await permission({ promptId })).toBe(ALLOWED);
+		expect(await permission({ promptId })).toBe(ALLOWED);
+	});
+});
+
+describe("two identical permission calls at once, each a prompt of its own", () => {
+	it("are asked apart, and one Allow answers one of them", async () => {
+		const { permission, patient, ask } = session();
+		const one = newId();
+		const other = newId();
+		const first = permission({ promptId: one }, patient);
+		const { id } = await ask();
+		expect(await permission({ promptId: other })).toBe(STILL_WAITING);
+		const second = await ask([id]);
+		await say(id, answered(ALLOW));
+		expect(await first).toBe(ALLOWED);
+
+		expect(await permission({ promptId: other })).toBe(STILL_WAITING);
+		await say(second.id, answered("Deny"));
+		expect(await permission({ promptId: other })).toBe(DENIED);
+		expect(await permission({ promptId: one })).toBe(ALLOWED);
+	});
+});
+
+describe("a call that names no prompt, as a settings hook's", () => {
+	it("joins the one open ask of the same call, and takes an answer its prompt hasn't", async () => {
+		const { permission, ask } = session();
+		const promptId = newId();
+		expect(await permission({ promptId })).toBe(STILL_WAITING);
+		const { id } = await ask();
+		expect(await permission()).toBe(ASK_AGAIN);
+		await say(id, answered(ALLOW));
+		expect(await permission()).toBe(ALLOWED);
+
+		// The hook's now: the prompt's own try is asked afresh.
+		expect(await permission({ promptId })).toBe(STILL_WAITING);
+		expect((await ask([id])).id).not.toBe(id);
+	});
+
+	it("shares no Allow with the prompt it joined, both waiting as it lands", async () => {
+		const { permission, patient, ask } = session();
+		const promptId = newId();
+		expect(await permission({ promptId })).toBe(STILL_WAITING);
+		const { id } = await ask();
+		const both = [permission({}, patient), permission({ promptId }, patient)];
+		// Long enough for both calls to be waiting on the one ask.
+		await new Promise((resolve) => {
+			setTimeout(resolve, 500);
+		});
+		await say(id, answered(ALLOW));
+		const told = await Promise.all(both);
+
+		expect(told.filter((each) => each === ALLOWED)).toHaveLength(1);
+		expect([ASK_AGAIN, STILL_WAITING]).toContain(told.find((each) => each !== ALLOWED));
+	});
+
+	it("opens its own where two are open, as it can't tell them apart", async () => {
+		const { permission, ask } = session();
+		await permission({ promptId: newId() });
+		const one = await ask();
+		await permission({ promptId: newId() });
+		const two = await ask([one.id]);
+
+		expect(await permission()).toBe(ASK_AGAIN);
+		expect((await ask([one.id, two.id])).id).not.toBe(one.id);
+	});
+});
+
+describe("a plan's approval, handed over and lost on its way", () => {
+	it("is the same prompt's again, for the same plan", async () => {
+		const { plan, patient, ask } = session();
+		const promptId = newId();
+		const first = plan({ promptId }, patient);
+		await say((await ask()).id, { outcome: "approved", version: 1 });
+		const told = await first;
+		expect(told).toContain('"behavior":"allow"');
+
+		expect(await plan({ promptId })).toBe(told);
+		expect(await plan({ promptId })).toBe(told);
+	});
+
+	it("is never another prompt's, nor a call's that names none", async () => {
+		const { plan, patient, ask } = session();
+		const first = plan({ promptId: newId() }, patient);
+		const { id } = await ask();
+		await say(id, { outcome: "approved", version: 1 });
+		await first;
+
+		expect(await plan({ promptId: newId() })).toBe(STILL_WAITING);
+		const next = await ask([id]);
+		await say(next.id, { outcome: "dismissed" });
+	});
+
+	it("is gone once the turn ends", async () => {
+		const { plan, patient, ask, endTurn } = session();
+		const promptId = newId();
+		const first = plan({ promptId }, patient);
+		const { id } = await ask();
+		await say(id, { outcome: "approved", version: 1 });
+		await first;
+		await endTurn();
+
+		expect(await plan({ promptId })).toBe(STILL_WAITING);
+		expect((await ask([id])).id).not.toBe(id);
+	});
+});
+
+describe("a decision a call on PreToolUse took", () => {
+	it("is handed to the prompt Claude Code shows next for the same call, and to its tries after", async () => {
+		const { permission, ask } = session();
+		const before = { event: "PreToolUse" };
+		const promptId = newId();
+		expect(await permission(before)).toContain('"permissionDecision":"deny"');
+		await say((await ask()).id, answered(ALLOW));
+		expect(await permission(before)).toContain('"permissionDecision":"allow"');
+
+		expect(await permission({ promptId })).toBe(ALLOWED);
+		expect(await permission({ promptId })).toBe(ALLOWED);
+		expect(await permission({ promptId: newId() })).toBe(STILL_WAITING);
+	});
+
+	it("is still to be taken where PreToolUse only asked: the prompt makes that ask its own", async () => {
+		const { permission, ask } = session();
+		const promptId = newId();
+		await permission({ event: "PreToolUse" });
+		const { id } = await ask();
+		expect(await permission({ promptId })).toBe(STILL_WAITING);
+		expect(await permission({ promptId })).toBe(STILL_WAITING);
+		await say(id, answered(ALLOW));
+
+		expect(await permission({ promptId })).toBe(ALLOWED);
+		expect(await permission({ promptId })).toBe(ALLOWED);
+		// The prompt's alone: another run of the command is asked afresh.
+		expect(await permission({ event: "PreToolUse" })).toContain('"permissionDecision":"deny"');
+	});
+});
+
+describe("a prompt's id", () => {
+	it.each(["short", "x".repeat(65)])("is refused as %j, deciding nothing", async (promptId) => {
+		const { permission, plan } = session();
+		expect(await permission({ promptId })).toBe("");
+		expect(await plan({ promptId })).toBe("");
+	});
+});

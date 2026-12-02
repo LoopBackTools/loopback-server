@@ -4,6 +4,7 @@ import {
 	HIDDEN_OPERATIONS,
 	HOOK_OPERATIONS,
 	PLUGIN_VERSIONS,
+	QUIET_OPERATIONS,
 	rpcOf,
 } from "../../src/edge/index.ts";
 import type { Refusal } from "../../src/edge/index.ts";
@@ -77,9 +78,11 @@ describe("the plugin's own tools", () => {
 			"terminal_answered",
 		]);
 
-		expect(HOOK_OPERATIONS.filter((name) => !HIDDEN_OPERATIONS.includes(name)).toSorted()).toEqual([
-			"session_project",
-			"terminal_answered",
+		expect(HIDDEN_OPERATIONS).toEqual(["permission_denied"]);
+		expect([...QUIET_OPERATIONS].toSorted()).toEqual([
+			"ask_permission",
+			"permission_denied",
+			"review_plan",
 		]);
 	});
 
@@ -128,7 +131,7 @@ describe("a versioned call of the plugin's", () => {
 	it("is served as the call without its version is, from the hooks whose decision Claude Code reads", async () => {
 		const { edge } = refusing(WALL);
 
-		for (const [tool, input] of calls().filter(([name]) => HIDDEN_OPERATIONS.includes(name))) {
+		for (const [tool, input] of calls().filter(([name]) => QUIET_OPERATIONS.includes(name))) {
 			// oxlint-disable-next-line no-await-in-loop -- one call after another
 			const answer = await callTool(tool, { v: 1, ...input }, { edge, declare: false });
 			expect(withoutMeta(answer.result), tool).toEqual(NOTHING);
@@ -162,9 +165,9 @@ describe("a versioned call of the plugin's", () => {
 					],
 				};
 
-				// The mod's calls read the refusal; a hidden tool's, a hook's, is answered nothing.
+				// The mod's other calls read the refusal; one a hook makes too is answered nothing.
 				expect(withoutMeta(answer.result), `${tool} ${v}`).toEqual(
-					HIDDEN_OPERATIONS.includes(tool) ? NOTHING : refused,
+					QUIET_OPERATIONS.includes(tool) ? NOTHING : refused,
 				);
 			}
 		}

@@ -510,13 +510,19 @@ export const stopWaiting = Effect.fn("Space.stopWaiting")(
  * call its edge named hands it over as `call`, a hash of who called and that name, so its cancel can
  * take the reply back. False, and nothing recorded, when the caller has cancelled that call: then it
  * isn't handed over at all, and stays for the retry.
+ *
+ * A call that named its prompt (`promptId`) hands it over as that prompt's, whose next try may be
+ * handed it again. A decision handed to one prompt is no other call's, nor is one handed to a call
+ * that named none a prompt's: `"spent"`, and nothing recorded, so one Allow never answers two calls.
  */
 export const markDelivered = Effect.fn("Space.markDelivered")(function* (
 	askId: string,
 	seq: number,
 	call?: string,
+	promptId?: string,
 ) {
 	const store = yield* AskStore;
+	const prompt = promptId ?? null;
 
 	return yield* transaction(
 		Effect.gen(function* () {
@@ -524,7 +530,13 @@ export const markDelivered = Effect.fn("Space.markDelivered")(function* (
 				return false;
 			}
 
-			yield* store.markDelivered(askId, seq, yield* now, call ?? null);
+			const decided = yield* store.decidedFor(askId, seq);
+
+			if (Option.isSome(decided) && decided.value !== prompt) {
+				return "spent" as const;
+			}
+
+			yield* store.markDelivered(askId, seq, yield* now, call ?? null, prompt);
 
 			return true;
 		}),
@@ -704,7 +716,7 @@ export const followTask = Effect.fn("Space.followTask")(function* (
 		const at = yield* now;
 
 		if (!answer.delivered && record.hook !== "permission") {
-			yield* store.markDelivered(askId, answer.seq, at, null);
+			yield* store.markDelivered(askId, answer.seq, at, null, null);
 		}
 
 		// The agent has its reply: it isn't following the ask any more.

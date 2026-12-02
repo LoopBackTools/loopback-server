@@ -16,7 +16,7 @@ import {
 } from "cloudflare:test";
 import { Context, Effect, Layer, Option, Predicate } from "effect";
 import { describe, expect, it } from "vitest";
-import { permissionAnswer, planAnswer } from "../../src/core/hooks.ts";
+import { permissionAnswer, planAnswer, TRY_MS, tryOf } from "../../src/core/hooks.ts";
 import { Reader, StoreOwner } from "../../src/core/domain/reader.ts";
 import { projectOf, TURN_ENDED } from "../../src/core/domain/hooks.ts";
 import { permission, plan, terminal } from "../../src/core/space/hooks.ts";
@@ -402,6 +402,18 @@ const bash = (command: string, session = "session-1"): PermissionInput => ({
 	input: JSON.stringify({ command, description: "Run the tests" }),
 	session,
 	cwd: "/Users/ada/projects/loopback",
+});
+
+describe("a try of a prompt the plugin names", () => {
+	it("waits less than the two minutes Claude Code gives a call, and no longer than its edge allows", () => {
+		expect(TRY_MS).toBeLessThan(120_000);
+		expect(tryOf(waiting(Infinity), "a prompt's id").budgetMs).toBe(TRY_MS);
+		expect(tryOf(waiting(5000), "a prompt's id").budgetMs).toBe(5000);
+	});
+
+	it("is the only call held to it: one that names no prompt waits as long as its edge allows", () => {
+		expect(tryOf(waiting(Infinity), undefined).budgetMs).toBe(Infinity);
+	});
 });
 
 describe("a hook's project", () => {
@@ -2110,6 +2122,47 @@ describe("ask_permission from PreToolUse: the hand-off", () => {
 		}
 
 		expect(await before(caller)).toEqual({ askId: first.askId, answer: ALLOW_ANSWER });
+	});
+
+	it("hands a prompt's Allow to its next try up to ten minutes after the reply, and asks afresh after", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const start = Date.now();
+		holdWorkspace(caller.space, start);
+		const asked = { ...PUSH, promptId: crypto.randomUUID() };
+		const first = await askPermission(caller, asked, waiting(300));
+		const askId = first.outcome === "waiting" ? first.askId : "";
+		await reply(caller, askId, ALLOW_REPLY);
+
+		const message = JSON.stringify({
+			hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow" } },
+		});
+
+		const allowed = { outcome: "replied", askId, message };
+		holdWorkspace(caller.space, start + 1000);
+		expect(await askPermission(caller, asked, waiting(300))).toMatchObject(allowed);
+		holdWorkspace(caller.space, start + TEN_MINUTES);
+		expect(await askPermission(caller, asked, waiting(300))).toMatchObject(allowed);
+
+		holdWorkspace(caller.space, start + TEN_MINUTES + 1000);
+		const later = await askPermission(caller, asked, waiting(300));
+		expect(later.outcome).toBe("waiting");
+		expect(later.outcome === "waiting" && later.askId).not.toBe(askId);
+	});
+
+	it("makes an ask put from PreToolUse the prompt's own: its Allow is the prompt's next try's, past the hand-back's two seconds", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const start = Date.now();
+		holdWorkspace(caller.space, start);
+		const first = await before(caller);
+		const asked = { ...PUSH, event: "PermissionRequest" as const, promptId: crypto.randomUUID() };
+		const joined = await askPermission(caller, asked, waiting(300));
+		expect(joined).toMatchObject({ outcome: "waiting", askId: first.askId });
+		await reply(caller, first.askId, ALLOW_REPLY);
+		const handed = await askPermission(caller, asked, waiting(300));
+		expect(handed).toMatchObject({ outcome: "replied", askId: first.askId });
+		holdWorkspace(caller.space, start + 5000);
+
+		expect(await askPermission(caller, asked, waiting(300))).toEqual(handed);
 	});
 
 	it("takes an Allow up to ten minutes old", async () => {

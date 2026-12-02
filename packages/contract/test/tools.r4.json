@@ -15,6 +15,12 @@
 						"minimum": -2147483648,
 						"maximum": 2147483647
 					},
+					"promptId": {
+						"type": "string",
+						"minLength": 16,
+						"maxLength": 64,
+						"description": "The prompt's id, the same in every try of it."
+					},
 					"tool": {
 						"type": "string",
 						"minLength": 1,
@@ -53,11 +59,6 @@
 				"idempotentHint": true,
 				"destructiveHint": false,
 				"openWorldHint": false
-			},
-			"_meta": {
-				"ui": {
-					"visibility": ["app"]
-				}
 			}
 		},
 		{
@@ -589,6 +590,12 @@
 						"minimum": -2147483648,
 						"maximum": 2147483647
 					},
+					"promptId": {
+						"type": "string",
+						"minLength": 16,
+						"maxLength": 64,
+						"description": "The prompt's id, the same in every try of it."
+					},
 					"plan": {
 						"type": "string",
 						"minLength": 1,
@@ -623,11 +630,6 @@
 				"idempotentHint": true,
 				"destructiveHint": false,
 				"openWorldHint": false
-			},
-			"_meta": {
-				"ui": {
-					"visibility": ["app"]
-				}
 			}
 		},
 		{

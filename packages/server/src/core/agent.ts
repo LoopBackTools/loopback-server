@@ -26,7 +26,14 @@ import type {
 	SpaceErasing,
 	SpacePaused,
 } from "./domain/errors.ts";
-import { answerSent, handOff, permissionAnswer, planAnswer } from "./hooks.ts";
+import {
+	answerSent,
+	handOff,
+	permissionAnswer,
+	planAnswer,
+	STILL_WAITING,
+	tryOf,
+} from "./hooks.ts";
 import { POLL_INTERVALS, pollEvery } from "./domain/polling.ts";
 import { DEPARTURES } from "../rpc.ts";
 import type {
@@ -140,11 +147,14 @@ const toolTells = (tool: Tool): Telling => ({
 
 /**
  * What a hook's tool is told, either way: the hook's decision, as Claude Code reads it, as `answer`
- * words it for the call.
+ * words it for the call; and, while there is none, to a call that names its prompt, to try again.
  */
-const hookTells = (answer: (ask: Ask, delivery: Delivery | null) => string): Telling => ({
+const hookTells = (
+	answer: (ask: Ask, delivery: Delivery | null) => string,
+	promptId: string | undefined,
+): Telling => ({
 	reply: answer,
-	none: (ask) => answer(ask, null),
+	none: promptId === undefined ? (ask) => answer(ask, null) : () => STILL_WAITING,
 });
 
 const notYet = (tell: Telling, ask: Ask): AskOutcome => ({
@@ -275,7 +285,15 @@ const deadlineOf = (wait: Wait) => Date.now() + wait.budgetMs;
  * and the call is answered 401.
  */
 const replyTo = Effect.fnUntraced(
-	function* (caller: Caller, ask: Ask, turn: number, tell: Telling, wait: Wait, takes = true) {
+	function* (
+		caller: Caller,
+		ask: Ask,
+		turn: number,
+		tell: Telling,
+		wait: Wait,
+		takes = true,
+		promptId?: string,
+	) {
 		const until = deadlineOf(wait);
 		const askId = ask.id;
 		const spaces = yield* Spaces;
@@ -351,7 +369,14 @@ const replyTo = Effect.fnUntraced(
 							yield* stillThere(true);
 
 							// The space hands it over only if the caller hasn't cancelled the call meanwhile.
-							if (!(yield* space.markDelivered(askId, delivery.seq, call))) {
+							const handed = yield* space.markDelivered(askId, delivery.seq, call, promptId);
+
+							// Another call's decision: this one is told there is none yet, and its next asks afresh.
+							if (handed === "spent") {
+								return notYet(tell, ask);
+							}
+
+							if (!handed) {
 								return yield* new CallerLeft({
 									cause: CANCELLED,
 									lap: step - 1,
@@ -473,12 +498,14 @@ const hooked = Effect.fnUntraced(
 			space: PersonClient,
 		) => Effect.Effect<Ask, ContentInvalid | NotOpened | SpaceErasing | SpacePaused>,
 		wait: Wait,
+		promptId?: string,
 	) {
 		const space = yield* spaceOf(caller);
 		const ask = yield* open(space);
 		const [turn] = latestTurn(ask);
+		const tells = hookTells(answer, promptId);
 
-		return yield* replyTo(caller, ask, turn, hookTells(answer), wait);
+		return yield* replyTo(caller, ask, turn, tells, tryOf(wait, promptId), true, promptId);
 	},
 	Effect.catchTags({
 		ContentInvalid: invalid,
@@ -514,6 +541,7 @@ export const reviewPlan = Effect.fn("Agent.reviewPlan")(
 					// One the person decided since is a new review's plan, which the space opens.
 					.pipe(Effect.catchTag("AskNotFound", Effect.die)),
 			wait,
+			input.promptId,
 		),
 );
 
@@ -599,7 +627,7 @@ const onRequest = Effect.fnUntraced(
 
 		if (ask.status === "closed") {
 			const call = wait.call === undefined ? undefined : yield* callKeyOf(caller, wait.call);
-			const taken = yield* space.decision(ask.id, turn, call);
+			const taken = yield* space.decision(ask.id, turn, call, input.promptId);
 
 			if (taken !== null && taken !== "spent") {
 				const told = yield* replied(space, taken, tell);
@@ -614,7 +642,11 @@ const onRequest = Effect.fnUntraced(
 			}
 		}
 
-		return yield* replyTo(caller, ask, turn, hookTells(tell), wait);
+		const tells = hookTells(tell, input.promptId);
+
+		const held = tryOf(wait, input.promptId);
+
+		return yield* replyTo(caller, ask, turn, tells, held, true, input.promptId);
 	},
 	Effect.catchTags({
 		ContentInvalid: invalid,

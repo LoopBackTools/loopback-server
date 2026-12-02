@@ -116,7 +116,8 @@ const taking = {
 	plan: Schema.Tuple([hooking(PlanReviewInput)]),
 	permission: Schema.Tuple([hooking(PermissionInput)]),
 	// A call its edge named, as an MCP call is, takes the decision as it, as `markDelivered` does.
-	decision: Schema.Tuple([Id, Count, Schema.optional(Id)]),
+	// One that named its prompt takes it as that prompt's.
+	decision: Schema.Tuple([Id, Count, Schema.optional(Id), Schema.optional(Id)]),
 	hookOf: Schema.Tuple([Id]),
 	// A review, and the version its read read it at.
 	workingOf: Schema.Tuple([Id, Count]),
@@ -131,7 +132,8 @@ const taking = {
 	takeReply: Schema.Tuple([Id, Count]),
 	// A call its edge named, as an MCP call is, names it, so its cancel can take the reply back; one
 	// over HTTP names none.
-	markDelivered: Schema.Tuple([Id, Count, Schema.optional(Id)]),
+	// One that named its prompt takes it as that prompt's.
+	markDelivered: Schema.Tuple([Id, Count, Schema.optional(Id), Schema.optional(Id)]),
 	cancelCall: Schema.Tuple([Id]),
 	// A call that names no poll intervals follows the task at the store's own (`POLL_INTERVALS`).
 	followTask: Schema.Tuple([

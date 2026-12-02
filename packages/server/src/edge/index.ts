@@ -69,7 +69,7 @@ export { AGENT_OPERATIONS, type AgentCaller } from "./agent.ts";
 
 export { ASKING_OPERATIONS, OPENING_OPERATIONS, TASK_OPERATIONS } from "./mcp/tasks.ts";
 
-export { HIDDEN_OPERATIONS, HOOK_OPERATIONS } from "./plugin.ts";
+export { HIDDEN_OPERATIONS, HOOK_OPERATIONS, QUIET_OPERATIONS } from "./plugin.ts";
 
 export { PLUGIN_VERSIONS } from "@loopbacktools/contract";
 

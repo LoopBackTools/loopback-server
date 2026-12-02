@@ -25,7 +25,7 @@ import type { Edge } from "./helpers.ts";
  * weighs 3,299 of them, and every tool's annotations, its title and the hints it states, 983.
  * Raising it is a reviewed change.
  */
-const TOOLS_BUDGET_BYTES = 28_500;
+const TOOLS_BUDGET_BYTES = 31_000;
 
 /**
  * The most the whole `tools/list` may weigh, in bytes, the plugin's hidden tools and all, as a client

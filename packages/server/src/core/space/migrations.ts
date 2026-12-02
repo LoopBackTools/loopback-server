@@ -604,6 +604,20 @@ export const MIGRATIONS = {
 			)
 		`;
 	}),
+	"0030_prompt_ids": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+
+		// The plugin's id of the prompt a person's reply was handed to (`promptId`), until its agent's
+		// turn ends: that prompt's next try may be handed it again. Safe to run again. Rolled back, code
+		// before this neither reads nor writes it, and hands no reply twice.
+		const entries = yield* sql<{ readonly name: string }>`
+			SELECT name FROM pragma_table_info('entries') WHERE name = 'prompt_id'
+		`;
+
+		if (entries.length === 0) {
+			yield* sql`ALTER TABLE entries ADD COLUMN prompt_id TEXT`;
+		}
+	}),
 };
 
 /** The migrations as Effect's migrator runs them, those newer than the newest a store recorded. */

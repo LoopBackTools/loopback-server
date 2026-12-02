@@ -18,6 +18,7 @@ import type {
 	ReviewAsk,
 	TurnAnchor,
 } from "@loopbacktools/contract";
+import type { Wait } from "../rpc.ts";
 import type { Hook } from "./domain/ask.ts";
 import { askedBack, describeReply, named, oneLine, quoted } from "./replies.ts";
 import type { Delivery } from "./space/operations.ts";
@@ -195,6 +196,22 @@ const closedInTerminal = (ask: Ask, delivery: Delivery): boolean => {
 
 	return entry?.author === "agent" && entry.closed !== undefined && entry.origin === "terminal";
 };
+
+/**
+ * What a try of a prompt the plugin names is told while the person hasn't decided: to try again. The
+ * plugin reads it, and never hands it to Claude Code.
+ */
+export const STILL_WAITING = JSON.stringify({ v: 1, waiting: true });
+
+/**
+ * The longest one try of a prompt the plugin names waits: 100 s. Claude Code moves a call into the
+ * background at two minutes, so the plugin is told to try again before then.
+ */
+export const TRY_MS = 100_000;
+
+/** A call's wait, cut to a try's (`TRY_MS`) when the call names its prompt. */
+export const tryOf = (wait: Wait, promptId: string | undefined): Wait =>
+	promptId === undefined ? wait : { ...wait, budgetMs: Math.min(wait.budgetMs, TRY_MS) };
 
 /**
  * What plan mode's hook is answered for its review `ask`, from what ended the wait of its `call`:

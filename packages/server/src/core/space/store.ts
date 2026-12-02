@@ -76,6 +76,7 @@ interface EntryRow {
 	readonly body: string;
 	readonly deliveredAt: string | null;
 	readonly voidedAt: string | null;
+	readonly promptId: string | null;
 	readonly revision: number;
 }
 
@@ -241,6 +242,7 @@ const entryOf = (row: EntryRow): Result.Result<EntryRecord, string> =>
 					entry: entry as Entry,
 					deliveredAt: row.deliveredAt,
 					voidedAt: row.voidedAt,
+					promptId: row.promptId,
 				}),
 			);
 
@@ -545,7 +547,37 @@ export class AskStore extends Context.Service<
 			seq: number,
 			at: string,
 			to: string | null,
+			promptId: string | null,
 		) => Effect.Effect<void>;
+		/**
+		 * The prompt the reply at `seq` was handed to, or `null` for a call that named none: on a closed
+		 * ask, whose reply is a decision, once it has been handed over. None otherwise.
+		 */
+		readonly decidedFor: (
+			askId: string,
+			seq: number,
+		) => Effect.Effect<Option.Option<string | null>>;
+		/**
+		 * The newest closed ask under `key` whose latest reply was handed to the prompt `promptId` and
+		 * voided by nothing. Only one the reader may see.
+		 */
+		readonly findAnswered: (
+			key: string,
+			promptId: string,
+		) => Effect.Effect<Option.Option<AskRecord>, never, Reader | StoreOwner>;
+		/**
+		 * The one ask a retry may rejoin (`findRetry`) that a prompt opened for the call `key` names, as
+		 * a prompt's key is its call's, then its own (`${key}.…`). None where there are two: nothing
+		 * tells a call that names no prompt which is its own.
+		 */
+		readonly findPrompted: (
+			key: string,
+			since: string,
+		) => Effect.Effect<Option.Option<AskRecord>, never, Reader | StoreOwner>;
+		/** Makes the permission prompt `id` the prompt's whose key is `key`, put from PermissionRequest. */
+		readonly adopt: (id: string, key: string) => Effect.Effect<void>;
+		/** Forgets which prompts the replies of an agent's turn, `scope`, were handed to, as it ends. */
+		readonly endPrompts: (scope: string) => Effect.Effect<void>;
 		/**
 		 * Marks every human entry on the ask as handed to the agent, which its move on the ask shows it
 		 * had: none can be taken back after. One already handed over for good is left as it is, and so
@@ -642,7 +674,8 @@ export class AskStore extends Context.Service<
 			`);
 
 			const entryColumns = sql.literal(`
-				ask_id AS askId, seq, body, delivered_at AS deliveredAt, voided_at AS voidedAt, revision
+				ask_id AS askId, seq, body, delivered_at AS deliveredAt, voided_at AS voidedAt,
+				prompt_id AS promptId, revision
 			`);
 
 			/** The entries on the asks named, in order. */
@@ -774,6 +807,76 @@ export class AskStore extends Context.Service<
 						`),
 					),
 
+				findAnswered: (key, promptId) =>
+					firstSeen(
+						asks(sql<AskRow>`
+							SELECT ${columns} FROM asks
+							WHERE key = ${key} AND revision <= ${REVISION} AND status = 'closed'
+								AND EXISTS (
+									SELECT 1 FROM entries
+									WHERE entries.ask_id = asks.id
+										AND entries.prompt_id = ${promptId}
+										AND entries.voided_at IS NULL
+										AND entries.seq = (
+											SELECT MAX(seq) FROM entries AS latest
+											WHERE latest.ask_id = asks.id AND latest.author = 'human'
+										)
+								)
+							ORDER BY created_at DESC
+							LIMIT 1
+						`),
+					),
+
+				findPrompted: (key, since) =>
+					Effect.flatMap(
+						asks(sql<AskRow>`
+							SELECT ${columns} FROM asks
+							WHERE key > ${`${key}.`} AND key < ${`${key}/`}
+								AND revision <= ${REVISION}
+								AND last_waited_at >= ${since}
+								AND (
+									status != 'closed'
+									OR EXISTS (
+										SELECT 1 FROM entries
+										WHERE entries.ask_id = asks.id
+											AND entries.author = 'human'
+											AND entries.delivered_at IS NULL
+											AND entries.voided_at IS NULL
+									)
+								)
+							LIMIT 2
+						`),
+						(found) => first(seen(found.length === 1 ? found : [])),
+					),
+
+				adopt: (id, key) =>
+					sql`
+						UPDATE asks
+						SET key = ${key},
+							hook_request = json_set(hook_request, '$.event', 'PermissionRequest')
+						WHERE id = ${id}
+					`.pipe(Effect.asVoid, stored),
+
+				decidedFor: (askId, seq) =>
+					sql<{ readonly promptId: string | null }>`
+						SELECT entries.prompt_id AS promptId FROM entries
+						JOIN asks ON asks.id = entries.ask_id
+						WHERE entries.ask_id = ${askId} AND entries.seq = ${seq}
+							AND entries.delivered_at IS NOT NULL AND asks.status = 'closed'
+					`.pipe(
+						Effect.map((rows) => Option.map(Option.fromNullishOr(rows[0]), (row) => row.promptId)),
+						stored,
+					),
+
+				endPrompts: (scope) =>
+					sql`
+						UPDATE entries SET prompt_id = NULL
+						WHERE prompt_id IS NOT NULL
+							AND ask_id IN (
+								SELECT id FROM asks WHERE key > ${`${scope}.`} AND key < ${`${scope}/`}
+							)
+					`.pipe(Effect.asVoid, stored),
+
 				findHandBack: (key, since) =>
 					firstSeen(
 						asks(sql<AskRow>`
@@ -804,7 +907,7 @@ export class AskStore extends Context.Service<
 				handBack: (id) =>
 					Effect.all([
 						sql`
-							UPDATE entries SET delivered_at = NULL, delivered_to = NULL
+							UPDATE entries SET delivered_at = NULL, delivered_to = NULL, prompt_id = NULL
 							WHERE ask_id = ${id}
 								AND seq = (
 									SELECT MAX(seq) FROM entries AS latest
@@ -966,7 +1069,7 @@ export class AskStore extends Context.Service<
 								delivered_at: null,
 								revision: REVISION,
 							})}`;
-							moved.push({ askId, seq, entry, deliveredAt: null, voidedAt: null });
+							moved.push({ askId, seq, entry, deliveredAt: null, voidedAt: null, promptId: null });
 						}
 
 						// Closing is the one turn that moves the ask in the inbox, and it is computed here, in
@@ -990,9 +1093,10 @@ export class AskStore extends Context.Service<
 						return moved;
 					}).pipe(stored),
 
-				markDelivered: (askId, seq, at, to) =>
+				markDelivered: (askId, seq, at, to, promptId) =>
 					sql`
-						UPDATE entries SET delivered_at = ${at}, delivered_to = ${to}
+						UPDATE entries
+						SET delivered_at = ${at}, delivered_to = ${to}, prompt_id = ${promptId}
 						WHERE ask_id = ${askId} AND seq = ${seq} AND delivered_at IS NULL
 					`.pipe(Effect.asVoid, stored),
 
@@ -1027,7 +1131,7 @@ export class AskStore extends Context.Service<
 
 				takeBack: (call, since) =>
 					sql`
-						UPDATE entries SET delivered_at = NULL, delivered_to = NULL
+						UPDATE entries SET delivered_at = NULL, delivered_to = NULL, prompt_id = NULL
 						WHERE delivered_to = ${call} AND delivered_at >= ${since} AND voided_at IS NULL
 					`.pipe(Effect.asVoid, stored),
 

@@ -206,6 +206,8 @@ export interface EntryRecord {
 	 * having taken it: it reaches nothing after, from any reader.
 	 */
 	readonly voidedAt: string | null;
+	/** The plugin's id of the prompt the reply was handed to, until the turn ends. */
+	readonly promptId: string | null;
 }
 
 /** Whether a human reply is still its agent's to take: handed to no call, and not voided. */

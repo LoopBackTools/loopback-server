@@ -22,7 +22,13 @@ import { TasksExtension } from "../generated/mcp-runtime.gen.ts";
 import type { ToolDeps } from "../generated/mcp-runtime.gen.ts";
 import { INSTRUCTIONS } from "../instructions.ts";
 import type { Access, Refusal } from "../ports.ts";
-import { HIDDEN, HIDDEN_OPERATIONS, isHookOperation, versionRefused } from "../plugin.ts";
+import {
+	HIDDEN,
+	HIDDEN_OPERATIONS,
+	isHookOperation,
+	QUIET_OPERATIONS,
+	versionRefused,
+} from "../plugin.ts";
 import { RETRY_AFTER_SECONDS } from "../problems.ts";
 import {
 	edgeRuntime,
@@ -121,7 +127,7 @@ const REFUSED: unique symbol = Symbol("refused");
  *
  * A call of the plugin's that names a version this server doesn't serve is refused before its other
  * arguments are read, which may be a later version's. A refused call of a hook's is none (`quiet`):
- * the plugin's hidden tools' always, and those of the tools its mod calls, `terminal_answered` and
+ * one of a tool a settings hook calls (`QUIET_OPERATIONS`) always, and those of its mod's own, `terminal_answered` and
  * `session_project`, that name no version, as from a plugin before versions, whose hook Claude Code
  * shows an error of. The mod's calls, which name theirs, read the refusal.
  */
@@ -131,7 +137,7 @@ const refusingInvalid =
 		const v = versionOf(value);
 
 		const refuse = (refused: Refused) => {
-			if (isHookOperation(tool) && (HIDDEN_OPERATIONS.includes(tool) || v === undefined)) {
+			if (isHookOperation(tool) && (QUIET_OPERATIONS.includes(tool) || v === undefined)) {
 				return { value: { [REFUSED]: true } };
 			}
 

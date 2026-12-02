@@ -18,12 +18,20 @@ type HookOperation = (typeof HOOK_OPERATIONS)[number];
 /**
  * The plugin's tools that Claude Code keeps from the model, so no agent reads or calls one: they are
  * listed with `_meta.ui.visibility` of `app` alone. A settings hook still calls a hidden tool; a mod
- * can't, so the ones the mod calls, `terminal_answered` and `session_project`, stay visible (Claude
- * Code 2.1.331, measured).
+ * can't, so the ones the mod calls stay visible (Claude Code 2.1.331, measured), and the plugin itself
+ * blocks the model's calls of `ask_permission` and `review_plan`.
  */
-export const HIDDEN_OPERATIONS: ReadonlyArray<string> = HOOK_OPERATIONS.filter(
-	(name: HookOperation) => name !== "terminal_answered" && name !== "session_project",
-);
+export const HIDDEN_OPERATIONS: ReadonlyArray<string> = ["permission_denied"];
+
+/**
+ * The plugin's tools a settings hook calls for a decision, or to tell of one: a refused call of one is
+ * answered nothing, never an error, which Claude Code would show, so its own prompt decides.
+ */
+export const QUIET_OPERATIONS: ReadonlyArray<string> = [
+	"review_plan",
+	"ask_permission",
+	"permission_denied",
+];
 
 /** Whether a tool is the plugin's own. */
 export const isHookOperation = (name: string): name is HookOperation =>
