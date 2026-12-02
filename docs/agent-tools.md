@@ -1535,9 +1535,9 @@ sent feedback to Loopback. Include the submission ID." It answers at once, never
 | The feedback service refused it          | 502    | `feedback.not_accepted` | "Loopback did not accept the feedback (HTTP n)."                                                                                |
 | The feedback service couldn't be reached | 502    | `feedback.unreachable`  | "Could not reach the Loopback feedback service."                                                                                |
 
-A placeholder is a message that, lowercased and with everything but letters and digits taken out, is
-empty or one of `na`, `none`, `noop`, `null`, `placeholder`, `tbd`, `test`, `todo` and `undefined`. It
-never reaches the sink. A 429 says when to try again in `Retry-After` too. A caller the deployment
+A placeholder is a message that, lowercased and with everything but letters, digits and symbols taken
+out, in every script, is empty or one of `na`, `none`, `noop`, `null`, `placeholder`, `tbd`, `test`, `todo` and `undefined`, so a report in Cyrillic, Chinese or emoji
+alone is read, and `…` is not. A placeholder never reaches the sink. A 429 says when to try again in `Retry-After` too. A caller the deployment
 refused all is refused it, as every tool; one refused new asks is served, as it opens nothing.
 
 ## The server's instructions

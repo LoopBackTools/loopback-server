@@ -220,7 +220,7 @@ describe("submit_feedback, on a deployment with a feedback sink", () => {
 		});
 	});
 
-	it.each(["TODO", " n/a ", "test", "N.A.", "null"])(
+	it.each(["TODO", " n/a ", "test", "N.A.", "null", "…", " — ", "t o d o"])(
 		"refuses the placeholder %j, and the sink never hears of it",
 		async (message) => {
 			const { edge, sent } = recording();
@@ -232,6 +232,20 @@ describe("submit_feedback, on a deployment with a feedback sink", () => {
 			expect(sent).toEqual([]);
 		},
 	);
+
+	it.each([
+		"Ошибка при вызове инструмента",
+		"Σφάλμα κατά την κλήση του εργαλείου",
+		"调用工具时出错",
+		"🔥💥🙃",
+	])("takes a report written wholly in a script but Latin, or in emoji, %j", async (message) => {
+		const { edge, sent } = recording();
+		const answer = await callTool("submit_feedback", { ...REPORT, message }, { edge });
+		const result = resultOf(answer.result);
+
+		expect(result.isError).toBeFalsy();
+		expect(sent.map((each) => each.report.message)).toEqual([message]);
+	});
 
 	it.each<readonly [string, () => FeedbackRefused, string]>([
 		[

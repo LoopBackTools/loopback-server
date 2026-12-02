@@ -522,8 +522,9 @@ const opening = async <A extends object>(
 };
 
 /**
- * The messages a report may not have, each read without case or anything but letters and digits, as
- * Cloudflare's `submit_feedback` reads them: a placeholder says nothing of what went wrong.
+ * The messages a report may not have, each read without case, spaces or punctuation, as Cloudflare's
+ * `submit_feedback` reads them: a placeholder says nothing of what went wrong. Letters, digits and
+ * symbols of every script count, so a report in Cyrillic, Greek, Chinese or emoji alone is read.
  */
 const PLACEHOLDERS: ReadonlySet<string> = new Set([
 	"",
@@ -544,7 +545,7 @@ const PLACEHOLDER =
 
 /** Whether a report's message is a placeholder (`PLACEHOLDERS`). */
 const isPlaceholder = (message: string): boolean =>
-	PLACEHOLDERS.has(message.toLowerCase().replaceAll(/[^a-z0-9]/g, ""));
+	PLACEHOLDERS.has(message.toLowerCase().replaceAll(/[^\p{L}\p{N}\p{S}]/gu, ""));
 
 /**
  * Who sent a report, as the sink is told it: the HMAC-SHA256 of the caller's actor id, keyed by the
