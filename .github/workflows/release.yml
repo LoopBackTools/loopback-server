@@ -30,7 +30,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 24.23.0
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
@@ -41,6 +41,10 @@ jobs:
       - run: pnpm test
 
   # **Packs the release where nothing can be written**, and hands the tarballs and their pin on.
+  # **Node is pinned to the patch:** a build of one commit on Linux with Node 24.23.0 is the same
+  # tarballs byte for byte, measured twice, so a lockfile written against them holds for what npm
+  # serves. Another Node's zlib may compress them differently: the pin would hold, the lockfiles
+  # wouldn't.
   pack:
     needs: verify
     runs-on: ubuntu-latest
@@ -53,7 +57,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 24.23.0
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
@@ -101,16 +105,18 @@ jobs:
   # out nothing and installs nothing, so no code of the repository's or its dependencies' runs here.
   publish:
     needs: pack
+    # Only a version tag publishes, whatever the run was started on.
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     environment: npm
     permissions:
       id-token: write
     steps:
-      # Node 24 bundles npm 11.21, past the 11.5.1 trusted publishing needs. No cache: nothing is
+      # Node 24.23 bundles npm 11.21, past the 11.5.1 trusted publishing needs. No cache: nothing is
       # installed.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 24.23.0
           registry-url: https://registry.npmjs.org
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -118,10 +124,13 @@ jobs:
           name: release
           path: release
 
-      # **The pin is for this tag and this commit, and for these tarballs.** Its manifest is the
-      # sha256 of the `release.json` the server's tarball carries, which holds the hash of every file
-      # of all three.
-      - name: Check the pin against the tag, the commit and the tarballs
+      # **The pin is for this tag and this commit, and for every tarball.** Its manifest is the
+      # sha256 of the `release.json` the server's tarball carries, and that holds the sha256 of every
+      # file of each package: each tarball must hold exactly those files, with nothing added.
+      - name: Check the pin against the tag, the commit and every tarball
+        env:
+          PACKAGES: contract server client
+          CARRIER: server
         run: |
           version="${GITHUB_REF_NAME#v}"
           pin="$(cat release/pin.txt)"
@@ -129,30 +138,85 @@ jobs:
             "{ version: \"$version\", commit: \"$GITHUB_SHA\", manifest: \""*) ;;
             *) echo "::error::The pin isn't for $GITHUB_REF_NAME at $GITHUB_SHA: $pin"; exit 1 ;;
           esac
-          manifest="$(tar -xOzf "release/loopbacktools-server-$version.tgz" package/release.json | sha256sum | cut -d' ' -f1)"
+          for package in $PACKAGES; do
+            mkdir -p "unpacked/$package"
+            tar -xzf "release/loopbacktools-$package-$version.tgz" -C "unpacked/$package"
+          done
+          manifest="$(sha256sum "unpacked/$CARRIER/package/release.json" | cut -d' ' -f1)"
           case "$pin" in
             *"manifest: \"$manifest\" }") ;;
-            *) echo "::error::The server's release.json hashes to $manifest, which isn't the pin's: $pin"; exit 1 ;;
+            *) echo "::error::release.json hashes to $manifest, which isn't the pin's: $pin"; exit 1 ;;
           esac
+          node --input-type=module <<'EOF'
+          import { createHash } from "node:crypto";
+          import { readFileSync, readdirSync } from "node:fs";
+          import { join } from "node:path";
+
+          const { CARRIER, PACKAGES } = process.env;
+          const release = JSON.parse(readFileSync(`unpacked/${CARRIER}/package/release.json`, "utf8"));
+          const wrong = [];
+
+          for (const folder of PACKAGES.split(" ")) {
+            const name = `@loopbacktools/${folder}`;
+            const listed = release.packages.find((each) => each.name === name)?.files;
+            const root = `unpacked/${folder}/package`;
+            const held = Object.fromEntries(
+              readdirSync(root, { recursive: true, withFileTypes: true })
+                .filter((entry) => entry.isFile())
+                .map((entry) => join(entry.parentPath, entry.name).slice(root.length + 1))
+                .filter((path) => !(folder === CARRIER && path === "release.json"))
+                .map((path) => [path, createHash("sha256").update(readFileSync(join(root, path))).digest("hex")]),
+            );
+
+            if (listed === undefined) {
+              wrong.push(`${name} isn't in release.json`);
+              continue;
+            }
+
+            for (const path of new Set([...Object.keys(listed), ...Object.keys(held)])) {
+              if (listed[path] !== held[path]) {
+                wrong.push(`${name} ${path}: release.json says ${listed[path]}, the tarball holds ${held[path]}`);
+              }
+            }
+          }
+
+          if (wrong.length > 0) {
+            for (const line of wrong) console.log(`::error::${line}`);
+            process.exit(1);
+          }
+
+          console.log(`Every file of ${PACKAGES} is as release.json says.`);
+          EOF
 
       # The contract first, then what depends on it. **A re-run finishes a partial publish**: a
-      # version npm already holds is skipped, as npm would refuse it again. Each tarball is named
-      # from `./`: npm reads `release/<file>.tgz` as a GitHub repository, `release`'s.
+      # version npm already holds is skipped, but only when npm holds these very bytes, and a version
+      # npm holds as anything else fails the run. Each tarball is named from `./`: npm reads
+      # `release/<file>.tgz` as a GitHub repository, `release`'s.
       - name: Publish the contract, the server and the client
+        env:
+          PACKAGES: contract server client
         run: |
           version="${GITHUB_REF_NAME#v}"
-          for package in contract server client; do
-            if npm view "@loopbacktools/$package@$version" version >/dev/null 2>&1; then
-              echo "@loopbacktools/$package@$version is already published: skipped."
-              continue
+          for package in $PACKAGES; do
+            tarball="./release/loopbacktools-$package-$version.tgz"
+            integrity="sha512-$(openssl dgst -sha512 -binary "$tarball" | base64 -w0)"
+            held="$(npm view "@loopbacktools/$package@$version" dist.integrity 2>/dev/null || true)"
+            if [ "$held" = "$integrity" ]; then
+              echo "@loopbacktools/$package@$version is already published, as these bytes: skipped."
+            elif [ -n "$held" ]; then
+              echo "::error::npm holds @loopbacktools/$package@$version as $held, and this run packed $integrity."
+              exit 1
+            else
+              npm publish "$tarball" --access public --provenance
             fi
-            npm publish "./release/loopbacktools-$package-$version.tgz" --access public --provenance
+            echo "- \`@loopbacktools/$package@$version\`: \`$integrity\`" >> "$GITHUB_STEP_SUMMARY"
           done
 
   # **A tag is not a release.** The notes are the changelog's section for the version, taken as it
   # is, and the pin, where a deployment's maintainer reads it to repoint.
   release:
     needs: publish
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -185,4 +249,4 @@ jobs:
           } >> /tmp/notes.md
           # Idempotent: a run that failed is run again against a tag that already exists.
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
-            || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file /tmp/notes.md
+            || gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file /tmp/notes.md
