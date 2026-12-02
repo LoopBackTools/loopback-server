@@ -136,7 +136,8 @@ jobs:
           esac
 
       # The contract first, then what depends on it. **A re-run finishes a partial publish**: a
-      # version npm already holds is skipped, as npm would refuse it again.
+      # version npm already holds is skipped, as npm would refuse it again. Each tarball is named
+      # from `./`: npm reads `release/<file>.tgz` as a GitHub repository, `release`'s.
       - name: Publish the contract, the server and the client
         run: |
           version="${GITHUB_REF_NAME#v}"
@@ -145,7 +146,7 @@ jobs:
               echo "@loopbacktools/$package@$version is already published: skipped."
               continue
             fi
-            npm publish "release/loopbacktools-$package-$version.tgz" --access public --provenance
+            npm publish "./release/loopbacktools-$package-$version.tgz" --access public --provenance
           done
 
   # **A tag is not a release.** The notes are the changelog's section for the version, taken as it
