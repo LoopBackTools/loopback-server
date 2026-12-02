@@ -624,6 +624,20 @@ export const MIGRATIONS = {
 			CREATE INDEX IF NOT EXISTS entries_prompted ON entries (ask_id) WHERE prompt_id IS NOT NULL
 		`;
 	}),
+	"0031_prompt_ended": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+
+		// When the agent's turn ended for the permission prompt a plugin's prompt opened: a try of that
+		// prompt after it opens nothing. Safe to run again. Rolled back, code before this neither reads
+		// nor writes it, and opens a new ask for such a try, as before.
+		const asks = yield* sql<{ readonly name: string }>`
+			SELECT name FROM pragma_table_info('asks') WHERE name = 'prompt_ended_at'
+		`;
+
+		if (asks.length === 0) {
+			yield* sql`ALTER TABLE asks ADD COLUMN prompt_ended_at TEXT`;
+		}
+	}),
 };
 
 /** The migrations as Effect's migrator runs them, those newer than the newest a store recorded. */

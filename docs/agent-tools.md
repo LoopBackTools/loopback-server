@@ -1236,6 +1236,11 @@ in `ask_permission` and `review_plan`, the same in every try of one prompt and i
 
 - **The same id is handed the same decision again**, for ten minutes from the person's reply or until
   the agent's turn ends, whichever is first; for a plan, only for the same plan.
+- **A permission prompt is over once its turn ends.** A try of it after the turn's end, as `/exit`
+  sends one again after a silent drop, opens no ask and takes no decision. The server knows the turn
+  ended from `terminal_answered`, which the plugin sends without waiting, so a try that first reaches
+  the server after it still opens an ask, and one that arrives after the next turn began ends that
+  turn's prompts too.
 - **Another id is another prompt.** Its identical permission call is asked apart, so one Allow never
   answers two calls. A plan's review is the session's one thread, which any id joins while it is open;
   its decision is handed to one.

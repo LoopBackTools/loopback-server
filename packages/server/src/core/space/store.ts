@@ -582,6 +582,15 @@ export class AskStore extends Context.Service<
 		 */
 		readonly endPrompts: (scope: string, before: string) => Effect.Effect<void>;
 		/**
+		 * Writes down, at `at`, that the turn of one agent, `scope`, has ended for each permission
+		 * prompt a plugin's prompt opened in it, as their keys say (`${call}.${prompt}`), that a call
+		 * waited on since `since`, as `voidReplies` reads them: no try of one opens an ask after it
+		 * (`promptEnded`). One written down already is left as it is.
+		 */
+		readonly endPromptAsks: (scope: string, since: string, at: string) => Effect.Effect<void>;
+		/** Whether the turn has ended for a permission prompt under `key` (`endPromptAsks`). */
+		readonly promptEnded: (key: string) => Effect.Effect<boolean>;
+		/**
 		 * Marks every human entry on the ask as handed to the agent, which its move on the ask shows it
 		 * had: none can be taken back after. One already handed over for good is left as it is, and so
 		 * is one a turn's end voided, which nothing delivered.
@@ -885,6 +894,30 @@ export class AskStore extends Context.Service<
 								)
 							)
 					`.pipe(Effect.asVoid, stored),
+
+				// The scope's asks are read by their keys, as `voidReplies` reads them. A prompt's key holds
+				// one more segment than its call's: a dot past the call's. (A GLOB pattern as long as a
+				// scope is longer than the store allows one.)
+				endPromptAsks: (scope, since, at) =>
+					sql`
+						UPDATE asks SET prompt_ended_at = ${at}
+						WHERE key > ${`${scope}.`} AND key < ${`${scope}/`}
+							AND instr(substr(key, ${scope.length + 2}), '.') > 0
+							AND +hook = 'permission' AND prompt_ended_at IS NULL
+							AND last_waited_at >= ${since}
+							AND revision <= ${REVISION}
+					`.pipe(Effect.asVoid, stored),
+
+				promptEnded: (key) =>
+					sql<{ readonly ended: number }>`
+						SELECT EXISTS (
+							SELECT 1 FROM asks
+							WHERE key = ${key} AND prompt_ended_at IS NOT NULL AND revision <= ${REVISION}
+						) AS ended
+					`.pipe(
+						Effect.map((rows) => rows[0]?.ended === 1),
+						stored,
+					),
 
 				findHandBack: (key, since) =>
 					firstSeen(

@@ -3,13 +3,16 @@ import type { Ask, Reply } from "@loopbacktools/contract";
 import { describe, expect, it } from "vitest";
 import { budgetsFor, rpcOf } from "../../src/edge/index.ts";
 import type { JsonObject } from "../json.ts";
+import { ok } from "../core/answered.ts";
 import { TEST_BUDGETS } from "./deployment.ts";
 import {
 	breaking,
 	callTool,
+	core,
 	deploy,
 	NOTHING,
 	opened,
+	OWNER,
 	refusedIn,
 	reply,
 	textOf,
@@ -79,6 +82,12 @@ const session = () => {
 		patient,
 		/** The session's open ask, but for the ones named. */
 		ask: (but: ReadonlyArray<string> = []) => opened((ask) => mine(ask) && !but.includes(ask.id)),
+		/** How many of the session's asks are open. */
+		openNow: async () => {
+			const { body } = ok(await core().Snapshots_read(OWNER, {}));
+
+			return body.open.filter(mine).length;
+		},
 		endTurn: async () => {
 			const ended = await callTool("terminal_answered", { v: 1, event: "turn", session: id });
 			expect(textOf(ended.result ?? {})).toBe(JSON.stringify({ v: 1, refused: null }));
@@ -133,16 +142,61 @@ describe("a permission prompt's answer, handed over and lost on its way", () => 
 		expect((await ask([id])).id).not.toBe(id);
 	});
 
-	it("is gone once the turn ends: the same try is asked afresh", async () => {
-		const { permission, patient, ask, endTurn } = session();
+	it("is over once the turn ends: the same try, as /exit sends it again, opens no ask and takes no decision", async () => {
+		const { permission, patient, ask, endTurn, openNow } = session();
 		const promptId = newId();
 		const first = permission({ promptId }, patient);
-		const { id } = await ask();
-		await say(id, answered(ALLOW));
+		await say((await ask()).id, answered(ALLOW));
 		expect(await first).toBe(ALLOWED);
 		await endTurn();
 
+		expect(await permission({ promptId })).toBe("");
+		expect(await permission({ promptId })).toBe("");
+		expect(await openNow()).toBe(0);
+	});
+
+	it("was never given, and its turn ended: the same try opens no ask", async () => {
+		const { permission, ask, endTurn, openNow } = session();
+		const promptId = newId();
 		expect(await permission({ promptId })).toBe(STILL_WAITING);
+		await ask();
+		await endTurn();
+
+		expect(await permission({ promptId })).toBe("");
+		expect(await openNow()).toBe(0);
+	});
+
+	it.each(DECISIONS)(
+		"was %s no call took, and its turn ended: the same try opens no ask",
+		async (_, words) => {
+			const { permission, ask, endTurn, openNow } = session();
+			const promptId = newId();
+			expect(await permission({ promptId })).toBe(STILL_WAITING);
+			await say((await ask()).id, words);
+			await endTurn();
+
+			expect(await permission({ promptId })).toBe("");
+			expect(await openNow()).toBe(0);
+		},
+	);
+
+	// A known gap (packages/server/tla): the server can't tell a prompt it never heard of from a new
+	// turn's, so a try that first reaches it after its turn ended still opens an ask.
+	it("opens an ask for a prompt's first try after its turn ended, which the server never saw", async () => {
+		const { permission, endTurn, openNow } = session();
+		await endTurn();
+
+		expect(await permission({ promptId: newId() })).toBe(STILL_WAITING);
+		expect(await openNow()).toBe(1);
+	});
+
+	it("leaves a call that names no prompt as it was: the same call after its turn ended is asked afresh", async () => {
+		const { permission, ask, endTurn } = session();
+		expect(await permission()).toBe(ASK_AGAIN);
+		const { id } = await ask();
+		await endTurn();
+
+		expect(await permission()).toBe(ASK_AGAIN);
 		expect((await ask([id])).id).not.toBe(id);
 	});
 

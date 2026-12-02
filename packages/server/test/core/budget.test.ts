@@ -994,14 +994,16 @@ describe("what sharing and the port cost a change", () => {
 			lines.map((line) => [line.sql.trim().slice(0, 60), line.rowsRead, line.rowsWritten]),
 		);
 
-		// Three statements: the open hooks' asks, through their partial index, a row each (2); and the
+		// Four statements: the open hooks' asks, through their partial index, a row each (2); and the
 		// turn's own prompts, by their keys, each closed one a call waited on within the hour with its
 		// one turn, the close, looked through for a reply no call took, or one a call took within the
 		// take-back window (22, for its five); and the replies handed to a prompt the plugin named, through
-		// their partial index, of which there are none (2, however many asks the store keeps). The store's other asks, open or closed, and
-		// the other session's, are never read.
-		expect(lines, said).toHaveLength(3);
-		expect(rowsRead, said).toBe(26);
+		// their partial index, of which there are none (2, however many asks the store keeps); and the
+		// turn's own prompts again, by their keys, for those a plugin's prompt opened, to write down that
+		// their turn ended, of which there are none (6, for its five). The store's other asks, open or
+		// closed, and the other session's, are never read.
+		expect(lines, said).toHaveLength(4);
+		expect(rowsRead, said).toBe(32);
 		expect(rowsWritten, said).toBe(0);
 	});
 

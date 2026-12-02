@@ -489,6 +489,16 @@ export const permission = Effect.fn("Space.permission")(function* (
 		}
 	}
 
+	// A try of a prompt whose turn has ended, as /exit sends one again after its connection dropped
+	// silently: nothing waits on it, so it opens nothing, and the call takes no decision. The server
+	// knows a turn has ended only from its Stop, which the plugin sends without waiting. So a try that
+	// first reaches the server after its turn's Stop still opens an ask, and a Stop that arrives after
+	// the next turn has begun ends that turn's prompts too, whose next try is then refused as over.
+	// The models in packages/server/tla show both.
+	if (promptId !== undefined && (yield* (yield* AskStore).promptEnded(key))) {
+		return yield* new NotOpened();
+	}
+
 	if (request.mode === "continue") {
 		return yield* new NotOpened();
 	}
@@ -671,7 +681,8 @@ export interface TerminalRequest {
  *   call rejoins its prompt for it, so the same call in a later turn asks afresh. So is one a named
  *   call took within the take-back window (`TAKE_BACK_WINDOW_MS`), so that call's cancel after the
  *   turn can't hand it back for a later call to rejoin. Within the turn, a late Allow still reaches
- *   the next identical call, as a retry rejoins.
+ *   the next identical call, as a retry rejoins. And each prompt a plugin's prompt opened is written
+ *   down as ended (`endPromptAsks`), so a try of it after the turn opens nothing (`permission`).
  * - **A plan's review can span turns**, as a conversation: either turn leaves one that owes its
  *   agent a reply no call has taken (`closeUnlessOwed`, which decides it inside the close's own
  *   transaction), for the agent's next call, or the hour's expiry.
@@ -743,8 +754,9 @@ export const terminal = Effect.fn("Space.terminal")(function* (request: Terminal
 		const since = rejoinableSince(at, yield* askClock);
 		const takenSince = new Date(Date.parse(at) - TAKE_BACK_WINDOW_MS).toISOString();
 		yield* store.voidReplies(scope, since, takenSince, at);
-		// No try after the turn is handed its decisions again.
+		// No try after the turn is handed its decisions again, nor opens a prompt afresh.
 		yield* store.endPrompts(scope, new Date(Date.parse(at) - DECISION_WINDOW_MS).toISOString());
+		yield* store.endPromptAsks(scope, since, at);
 	}
 
 	if (closed > 0) {

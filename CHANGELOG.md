@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+- **A permission prompt is over once its turn ends.** A plugin prompt's try after its turn's end, as
+  `/exit` sends one again after a silent drop, opens no ask and takes no decision, where it opened
+  an ask no one waited on. A store migration (`0031_prompt_ended`) adds the column that records it.
+- **Models of the core's designs** in `packages/server/tla`, checked by the everystate model checker
+  (`pnpm test:tla`), in a CI job that doesn't decide the gate yet.
+
 ## [0.8.0] - 2026-12-02
 
 The first release of the server line as three packages: `@loopbacktools/contract`, the API's
