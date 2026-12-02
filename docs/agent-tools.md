@@ -177,13 +177,15 @@ all, or new asks, is refused it before any core hears of it, and one whose perso
 their core says within a second, with the code, so the mod leaves the command to Claude Code's own check
 and says why. A core that can't say in time stops no one.
 
-Every tools/list carries the plugin's five tools. Three, `review_plan`, `ask_permission` and
-`permission_denied` (`HIDDEN_OPERATIONS`), are listed with `_meta.ui.visibility` of `["app"]`, so
-Claude Code keeps them from the model; a client that doesn't read `_meta.ui` lists them too. A settings
-hook still calls a hidden tool; a mod's `$.mcp.call` can't, so `terminal_answered` and
-`session_project`, which the mod calls, stay visible to every client. A call of any of the five that
-names a version this server doesn't serve is refused (`plugin.version_unsupported`); one that names
-none runs as the plugin's call would, behind the same gate as every tool.
+Every tools/list carries the plugin's five tools. One, `permission_denied` (`HIDDEN_OPERATIONS`), is
+listed with `_meta.ui.visibility` of `["app"]`, so Claude Code keeps it from the model; a client that
+doesn't read `_meta.ui` lists it too. A settings hook still calls a hidden tool; a mod's `$.mcp.call`
+can't, so the four the mod calls, `review_plan`, `ask_permission`, `terminal_answered` and
+`session_project`, stay visible to every client, and the plugin blocks the model's calls of the first
+two. A refused call of `review_plan`, `ask_permission` or `permission_denied` (`QUIET_OPERATIONS`) is
+answered nothing, never an error, as a settings hook makes it too. A call of any of the five that names
+a version this server doesn't serve is refused (`plugin.version_unsupported`); one that names none runs
+as the plugin's call would, behind the same gate as every tool.
 
 ### Annotations
 
@@ -949,8 +951,8 @@ when they have none.
   hold no digits that read as a date or a count.
 - **The tool list has a budget.** _Test:_ the serialised `tools/list` stays under a byte limit set when
   this lands, with a little room above it. Raising the limit is a reviewed change, and the test is
-  checked to fail by adding a paragraph. The tools an agent reads weigh 28,096 bytes of their 28,500,
-  and the whole list, the plugin's hidden tools and all, 31,642 of 32,500
+  checked to fail by adding a paragraph. The tools an agent reads weigh 30,689 bytes of their 31,000,
+  and the whole list, the plugin's hidden tool and all, 31,808 of 32,500
   (`packages/server/test/edge/caching.test.ts`), each checked to fail with its limit set a byte under
   its weight. A diagram block's words fit only because `project` has no field description of its own.
   `submit_feedback` raised both by its 3,299 bytes, as its description and fields are Cloudflare's.
@@ -1226,6 +1228,24 @@ plugin puts to the person before Claude Code's own check:
     the turn ends (`terminal_answered`), as a PermissionRequest prompt does, so it never stays the
     person's to answer.
 - "Always allow" is left for later.
+
+**A prompt's id.** An answer handed over may never arrive, as when the connection dies on the way, and
+the server can't tell. So the plugin's mod names each prompt: `promptId`, 16 to 64 characters, random,
+in `ask_permission` and `review_plan`, the same in every try of one prompt and in no other.
+
+- **The same id is handed the same decision again**, for ten minutes from the person's reply or until
+  the agent's turn ends, whichever is first; for a plan, only for the same plan.
+- **Another id is another prompt.** Its identical permission call is asked apart, so one Allow never
+  answers two calls. A plan's review is the session's one thread, which any id joins while it is open;
+  its decision is handed to one.
+- **A call that names none**, as a settings hook's, joins the one ask of the same call still to be
+  answered, or answered and handed to no call. Where there are two it opens its own. It and the prompt
+  it joined never both take one decision.
+- **PreToolUse names none.** A decision it took is handed back to the prompt Claude Code shows next, as
+  above, and an ask it only opened becomes that prompt's own.
+- **A try waits at most 100 s** (`TRY_MS`), as Claude Code moves a call into the background at two
+  minutes. One the person hasn't answered is told `{"v":1,"waiting":true}`, which the mod reads, and
+  tries again: the ask stays open. A call that names no prompt waits, and is told, as before.
 
 **Keyed by the subagent too.** Inside a subagent, PermissionRequest carries the subagent's `agent_id`,
 and `${agent_id}` passes it on; in the main agent it is absent, and the hook passes `""`, which the

@@ -1496,7 +1496,13 @@ The sections below say what changed, in full.
   `terminal_answered` with it answers whether the caller's new asks are refused, and why.
 - `open_inbox` is refused to a caller refused new asks, on both surfaces, as to one refused all: the
   plugin's mod calls it to learn whether asks are taken.
-- `review_plan`, `ask_permission` and `permission_denied` are hidden from Claude (`HIDDEN_OPERATIONS`).
+- `ask_permission` and `review_plan` take `promptId`, the plugin's id of one prompt: the same id is
+  handed the same decision again for ten minutes or until the turn ends, so an answer lost on its way
+  reaches its next try, and no other call is. Such a call waits at most 100 s, then answers
+  `{"v":1,"waiting":true}`.
+- `permission_denied` is hidden from Claude (`HIDDEN_OPERATIONS`); `review_plan` and `ask_permission`
+  are listed, as the plugin's mod calls them, and a refused call of any of the three is answered
+  nothing (`QUIET_OPERATIONS`).
 - A fourth hook tool, `permission_denied` (`PUT /api/v1/agent/denials`, `PermissionDeniedInput`:
   `PermissionInput`'s fields, its own `cwd` doc, and `reason`), tells the person of a tool call
   Claude Code's auto mode blocked, for the plugin's PermissionDenied hook, which calls it from the
