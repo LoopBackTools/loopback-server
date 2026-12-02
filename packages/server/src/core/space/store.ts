@@ -556,7 +556,10 @@ export class AskStore extends Context.Service<
 		readonly isVoided: (askId: string, seq: number) => Effect.Effect<boolean>;
 		/**
 		 * The prompt the reply at `seq` was handed to, or `null` for a call that named none: on a closed
-		 * ask, whose reply is a decision, once it has been handed over. None otherwise.
+		 * ask, whose reply is a decision, once it has been handed over. None otherwise. Once the turn has
+		 * ended for a prompt's ask (`endPromptAsks`), `""`, a prompt no call names: its decision is no
+		 * call's after, though the turn's end forgot which prompt took it (`endPrompts`), which would
+		 * leave it reading as a call's that named none.
 		 */
 		readonly decidedFor: (
 			askId: string,
@@ -885,7 +888,9 @@ export class AskStore extends Context.Service<
 
 				decidedFor: (askId, seq) =>
 					sql<{ readonly promptId: string | null }>`
-						SELECT entries.prompt_id AS promptId FROM entries
+						SELECT
+							CASE WHEN asks.prompt_ended_at IS NULL THEN entries.prompt_id ELSE '' END AS promptId
+						FROM entries
 						JOIN asks ON asks.id = entries.ask_id
 						WHERE entries.ask_id = ${askId} AND entries.seq = ${seq}
 							AND entries.delivered_at IS NOT NULL AND asks.status = 'closed'

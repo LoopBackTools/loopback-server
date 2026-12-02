@@ -5,6 +5,11 @@
 - **A permission prompt is over once its turn ends.** A plugin prompt's try after its turn's end, as
   `/exit` sends one again after a silent drop, opens no ask and takes no decision, where it opened
   an ask no one waited on. A store migration (`0031_prompt_ended`) adds the column that records it.
+- **A decision a turn's end cancelled reaches no call.** An Allow voided by its turn's end while a
+  call was handing it over is no longer handed to that call.
+- **One Allow never runs two calls across a turn's end.** A settings hook's call on a prompt's ask is
+  no longer handed the Allow the prompt took when a turn's end comes while it hands it over: once the
+  turn has ended for the prompt, its decision is no call's.
 - **Models of the core's designs** in `packages/server/tla`, checked by the everystate model checker
   (`pnpm test:tla`), in a CI job that doesn't decide the gate yet.
 

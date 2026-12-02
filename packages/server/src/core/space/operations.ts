@@ -513,7 +513,8 @@ export const stopWaiting = Effect.fn("Space.stopWaiting")(
  *
  * A call that named its prompt (`promptId`) hands it over as that prompt's, whose next try may be
  * handed it again. A decision handed to one prompt is no other call's, nor is one handed to a call
- * that named none a prompt's: `"spent"`, and nothing recorded, so one Allow never answers two calls.
+ * that named none a prompt's, nor, once the prompt's turn has ended, any call's (`decidedFor`):
+ * `"spent"`, and nothing recorded, so one Allow never answers two calls.
  * Nor is one voided since the call took it, as a turn's end voids one while the call checks that its
  * caller is still there: `"spent"` too, so a decision the turn's end cancelled reaches no call.
  */
