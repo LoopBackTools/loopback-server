@@ -105,6 +105,46 @@ describe("diagramPositions", () => {
 	});
 });
 
+describe("a resized box's and a line's sides, under positions", () => {
+	it("reads a resized box's position from its four numbers, x and y first", () => {
+		expect(diagramPositions(positioned("  stripe: [0, 170, 220, 80]", "flowchart LR\n"))).toEqual(
+			new Map([["stripe", { x: 0, y: 170 }]]),
+		);
+		expect(
+			diagramPositions(positioned('  "billing.retrier": [750, 170, 160, 60]', "flowchart LR\n")),
+		).toEqual(new Map([["billing.retrier", { x: 750, y: 170 }]]));
+	});
+
+	it("tells a resized box that moved as moved, and one only resized as neither moved nor edited", () => {
+		const before = positioned("  stripe: [0, 170]", flow("stripe"));
+		const moved = diagramEdits(before, positioned("  stripe: [40, 170, 220, 80]", flow("stripe")));
+		expect(moved.moved).toEqual(["stripe"]);
+		expect(moved.hunks).toEqual([]);
+
+		const resized = diagramEdits(
+			positioned("  stripe: [0, 170, 220, 80]", flow("stripe")),
+			positioned("  stripe: [0, 170, 300, 90]", flow("stripe")),
+		);
+
+		expect(resized.moved).toEqual([]);
+		expect(resized.hunks).toEqual([]);
+		expect(resized.count).toBe(0);
+	});
+
+	it("takes a line's sides as no position and no edit", () => {
+		const sides = positioned('  stripe: [0, 170]\n  "push->plan#0": [right, left]', flow("stripe"));
+		expect(diagramPositions(sides)).toEqual(new Map([["stripe", { x: 0, y: 170 }]]));
+
+		const turned = diagramEdits(
+			sides,
+			positioned('  stripe: [0, 170]\n  "push->plan#0": [left, right]', flow("stripe")),
+		);
+
+		expect(turned.hunks).toEqual([]);
+		expect(turned.moved).toEqual([]);
+	});
+});
+
 describe("withoutPositions", () => {
 	it("drops the positions lines, and a front matter they leave empty", () => {
 		expect(withoutPositions(EDITED)).toBe(EDITED.split("\n").slice(10).join("\n"));

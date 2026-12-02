@@ -34,11 +34,12 @@ const frontMatterEnd = (lines: ReadonlyArray<string>): number | undefined => {
 };
 
 /**
- * One position line, as §4.6 writes it: `  id: [x, y]`, the id quoted when it isn't
- * `[A-Za-z0-9_-]+`, and a space after its colon, without which YAML reads no key.
+ * One position line, as §4.6 writes it: `  id: [x, y]`, or `  id: [x, y, w, h]` for a box the
+ * person resized, the id quoted when it isn't `[A-Za-z0-9_-]+`, and a space after its colon,
+ * without which YAML reads no key. Its position is `x` and `y` either way: a size is no move.
  */
 const POSITION =
-	/^ {2}(?:([A-Za-z0-9_-]+)|"((?:[^"\\]|\\.)*)"): [ \t]*\[[ \t]*(-?\d+)[ \t]*,[ \t]*(-?\d+)[ \t]*\][ \t]*$/;
+	/^ {2}(?:([A-Za-z0-9_-]+)|"((?:[^"\\]|\\.)*)"): [ \t]*\[[ \t]*(-?\d+)[ \t]*,[ \t]*(-?\d+)(?:[ \t]*,[ \t]*\d+[ \t]*,[ \t]*\d+)?[ \t]*\][ \t]*$/;
 
 /** Whether a line sits under a key: indented. */
 const indented = (line: string): boolean => /^[ \t]+\S/.test(line) || line.trim() === "";
@@ -86,8 +87,9 @@ const idOf = (bare: string | undefined, quoted: string | undefined): string | un
 };
 
 /**
- * Where each box is, as the front matter's `positions` say, read in exactly the form the inbox
- * writes (`  stripe: [0, 170]`). Anything else under `positions` is not a position.
+ * Where each box is, as the front matter's `positions` say, read in exactly the forms the inbox
+ * writes (`  stripe: [0, 170]`, or `  stripe: [0, 170, 220, 80]` for a resized box). Anything else
+ * under `positions`, a line's sides (`  "push->plan#0": [right, left]`) among them, is not a position.
  */
 export const diagramPositions = (source: string): ReadonlyMap<string, DiagramPosition> => {
 	const lines = linesOf(source);
