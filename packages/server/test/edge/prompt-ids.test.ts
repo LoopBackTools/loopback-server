@@ -1,10 +1,20 @@
 import { ALLOW } from "@loopbacktools/contract";
 import type { Ask, Reply } from "@loopbacktools/contract";
 import { describe, expect, it } from "vitest";
-import { budgetsFor } from "../../src/edge/index.ts";
+import { budgetsFor, rpcOf } from "../../src/edge/index.ts";
 import type { JsonObject } from "../json.ts";
 import { TEST_BUDGETS } from "./deployment.ts";
-import { callTool, deploy, opened, refusedIn, reply, textOf } from "./helpers.ts";
+import {
+	breaking,
+	callTool,
+	deploy,
+	NOTHING,
+	opened,
+	refusedIn,
+	reply,
+	textOf,
+	withoutMeta,
+} from "./helpers.ts";
 
 /**
  * A prompt's id (`promptId`), which the plugin's mod sends with every try of one prompt. An answer
@@ -276,6 +286,53 @@ describe("a decision a call on PreToolUse took", () => {
 		expect(await permission({ promptId })).toBe(ALLOWED);
 		// The prompt's alone: another run of the command is asked afresh.
 		expect(await permission({ event: "PreToolUse" })).toContain('"permissionDecision":"deny"');
+	});
+});
+
+/** A plugin call's arguments, in a session of its own. */
+const made = (input: JsonObject) => ({
+	v: 1,
+	session: crypto.randomUUID(),
+	cwd: "/w",
+	...input,
+});
+
+describe("a try of a prompt, as the server fails", () => {
+	const calls = [
+		["ask_permission", { tool: "Bash", input: "{}" }, "askPermission"],
+		["review_plan", { plan: "# Plan", planFile: "/p.md" }, "reviewPlan"],
+	] as const;
+
+	it("is told to try again, and when, while its core is being updated", async () => {
+		const edge = deploy({ cores: (bound) => ({ of: () => rpcOf(bound.OLD_CORE) }) });
+
+		for (const [tool, input] of calls) {
+			const args = made({ ...input, promptId: newId() });
+			// oxlint-disable-next-line no-await-in-loop -- one call after another
+			const { result } = await callTool(tool, args, { edge, declare: false });
+			const refused = refusedIn(result);
+			expect(refused["code"], tool).toBe("core.retry_later");
+			expect(refused["retryAfter"], tool).toBeGreaterThan(0);
+		}
+	}, 30_000);
+
+	it("is told of a failure, never that the person decided nothing", async () => {
+		for (const [tool, input, broken] of calls) {
+			const edge = breaking(new Error("broken"), broken);
+			const args = made({ ...input, promptId: newId() });
+			// oxlint-disable-next-line no-await-in-loop -- one call after another
+			const { result } = await callTool(tool, args, { edge, declare: false });
+			expect(refusedIn(result)["code"], tool).toBe("server.defect");
+		}
+	});
+
+	it("is answered nothing, as before, where its call names no prompt", async () => {
+		for (const [tool, input, broken] of calls) {
+			const edge = breaking(new Error("broken"), broken);
+			// oxlint-disable-next-line no-await-in-loop -- one call after another
+			const { result } = await callTool(tool, made(input), { edge, declare: false });
+			expect(withoutMeta(result), tool).toEqual(NOTHING);
+		}
 	});
 });
 

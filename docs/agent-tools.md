@@ -1245,7 +1245,8 @@ in `ask_permission` and `review_plan`, the same in every try of one prompt and i
 - **PreToolUse names none.** A decision it took is handed back to the prompt Claude Code shows next, as
   above, and an ask it only opened becomes that prompt's own.
 - **A call that names one and is refused** is told why, as an error (`request.invalid`, or
-  `plugin.version_unsupported`), which the mod reads, and doesn't try again. Settings hooks' calls name
+  `plugin.version_unsupported`), which the mod reads, and doesn't try again. One the server fails is an
+  error too (`core.retry_later`, with `retryAfter`, or `server.defect`), and the mod tries again. Settings hooks' calls name
   none, and are answered nothing, as before.
 - **A try waits at most 100 s** (`TRY_MS`), as Claude Code moves a call into the background at two
   minutes. One the person hasn't answered is told `{"v":1,"waiting":true}`, which the mod reads, and

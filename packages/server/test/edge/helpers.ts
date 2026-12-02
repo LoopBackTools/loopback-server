@@ -366,14 +366,14 @@ export const refusedIn = (
 	return JSON.parse(textOf(result ?? {})) as JsonObject;
 };
 
-/** A deployment whose core throws `error` when asked a question, and answers everything else. */
-export const breaking = (error: Error) =>
+/** A deployment whose core throws `error` at one call, a question's unless named, and answers everything else. */
+export const breaking = (error: Error, broken = "askQuestion") =>
 	deploy({
 		cores: (bound) => ({
 			of: () =>
 				new Proxy(rpcOf(bound.CORE), {
 					get(target, name) {
-						if (name === "askQuestion") {
+						if (name === broken) {
 							return async () => {
 								throw error;
 							};

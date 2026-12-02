@@ -303,12 +303,14 @@ const unanswered = <S extends 401 | 422>(
 /**
  * A hook's call, `work`, of the version `v`. One of a version the server doesn't serve is answered as
  * a refused one is (`unanswered`). One that fails is answered nothing on MCP, the failure logged as any
- * is (`AgentCaller.failed`), and over HTTP as any failure.
+ * is (`AgentCaller.failed`), and over HTTP as any failure. So is one that names its prompt (`promptId`),
+ * on either: the plugin's mod reads it, and tries again, where no decision would end its wait.
  */
 const hooked = async <A extends object>(
 	agent: AgentCaller,
 	v: number | undefined,
 	work: (core: CoreRpc) => Promise<A>,
+	promptId?: string,
 ) => {
 	const unserved = versionRefused(v);
 
@@ -319,7 +321,7 @@ const hooked = async <A extends object>(
 		});
 	}
 
-	if (agent.surface === "http") {
+	if (agent.surface === "http" || promptId !== undefined) {
 		return attempt(agent, work);
 	}
 
@@ -398,9 +400,17 @@ const deciding = (
 	agent: AgentCaller,
 	v: number | undefined,
 	decide: (core: CoreRpc, mode: OpenMode | undefined) => Promise<AskOutcome>,
+	promptId: string | undefined,
 ) =>
-	hooked(agent, v, async (core) =>
-		decision(agent, await decide(core, agent.refuseNewAsk === undefined ? undefined : "continue")),
+	hooked(
+		agent,
+		v,
+		async (core) =>
+			decision(
+				agent,
+				await decide(core, agent.refuseNewAsk === undefined ? undefined : "continue"),
+			),
+		promptId,
 	);
 
 /**
@@ -846,8 +856,11 @@ export const AGENT_OPERATIONS = {
 	},
 	// The plugin's hooks: plan mode's plan, and a tool call's permission, for the person to decide.
 	review_plan: (agent, input) =>
-		deciding(agent, input.v, (core, mode) =>
-			core.reviewPlan(agent.caller, input, agent.client, agent.wait, mode),
+		deciding(
+			agent,
+			input.v,
+			(core, mode) => core.reviewPlan(agent.caller, input, agent.client, agent.wait, mode),
+			input.promptId,
 		),
 	// The hook before Claude Code's own check sends every command the agent runs: only an outward
 	// one (`OUTWARD_COMMANDS`) is put to the person. Any other is matched here, in memory, and
@@ -861,7 +874,7 @@ export const AGENT_OPERATIONS = {
 			core.askPermission(agent.caller, input, agent.client, agent.wait, mode);
 
 		if (input.event !== "PreToolUse") {
-			return deciding(agent, input.v, asking);
+			return deciding(agent, input.v, asking, input.promptId);
 		}
 
 		if (!outwardCall(input.tool, input.input)) {
