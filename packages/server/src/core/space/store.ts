@@ -550,6 +550,11 @@ export class AskStore extends Context.Service<
 			promptId: string | null,
 		) => Effect.Effect<void>;
 		/**
+		 * Whether the reply at `seq` is voided (`voided_at`): a turn's end, or a close the server made,
+		 * has it reach no call.
+		 */
+		readonly isVoided: (askId: string, seq: number) => Effect.Effect<boolean>;
+		/**
 		 * The prompt the reply at `seq` was handed to, or `null` for a call that named none: on a closed
 		 * ask, whose reply is a decision, once it has been handed over. None otherwise.
 		 */
@@ -868,6 +873,15 @@ export class AskStore extends Context.Service<
 							hook_request = json_set(hook_request, '$.event', 'PermissionRequest')
 						WHERE id = ${id}
 					`.pipe(Effect.asVoid, stored),
+
+				isVoided: (askId, seq) =>
+					sql<{ readonly voided: number }>`
+						SELECT voided_at IS NOT NULL AS voided FROM entries
+						WHERE ask_id = ${askId} AND seq = ${seq}
+					`.pipe(
+						Effect.map((rows) => rows[0]?.voided === 1),
+						stored,
+					),
 
 				decidedFor: (askId, seq) =>
 					sql<{ readonly promptId: string | null }>`
