@@ -1,0 +1,40 @@
+name: Bug report
+description: Something in the API, the server or the client doesn't work.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Found a security problem? Don't report it here. Use [a private report](https://github.com/LoopBackTools/loopback-server/security/advisories/new).
+  - type: textarea
+    id: did
+    attributes:
+      label: What did you do?
+      description: The steps that make it happen. Leave out tokens and keys.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened instead?
+      description: Include the error message, if there was one.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Which version?
+      description: "The version of the @loopbacktools packages."
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: What are you running it with?
+      description: Your agent, your browser, Node and your operating system, where they matter.

@@ -30,4 +30,11 @@ manifest into `release/`, from a clean checkout. While a revision of the contrac
 `pnpm pack:unreleased` packs them for vendoring instead, at a prerelease naming the revision and the
 commit, and private, so they can't be published.
 
-MIT licensed.
+## Contributing
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately, as [SECURITY.md](SECURITY.md) describes. Everyone
+taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
+
+## Licence
+
+[MIT](LICENSE)
