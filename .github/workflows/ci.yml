@@ -1,0 +1,34 @@
+name: CI
+
+# The full gate, on every push to `main` and every pull request. Publishing is the release
+# workflow's alone (`release.yml`), on a version tag.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # **Generate first.** The server's routes, tools and schemas are generated from the contract and
+      # aren't committed, so a fresh clone fails to typecheck or build until they are.
+      - run: pnpm generate
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm test

@@ -1,9 +1,9 @@
 # anti-slop
 
 `anti-slop/` holds the Oxlint plugins of [dmmulroy/anti-slop](https://github.com/dmmulroy/anti-slop),
-by Dillon Mulroy, as the install-anti-slop skill installs them.
+by Dillon Mulroy, as that repository's installer copies them.
 
-- Source: that repository's `skills/install-anti-slop/assets/anti-slop`, the skill's own copy, at
+- Source: that repository's `skills/install-anti-slop/assets/anti-slop`, the installer's own copy, at
   commit `d2a9aea3b896ffcb291a85f2c1301aa2543ad8c8` (2026-09-13), unchanged through upstream
   `63dbb09` (2026-11-20).
 - Identity: `anti-slop/` is that path's git tree, `54b50f11bed7f52ca1948f8802f4df591644762f`, byte
