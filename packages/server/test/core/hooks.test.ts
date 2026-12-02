@@ -3371,6 +3371,39 @@ describe("terminal_answered", () => {
 		expect(await asksIn(caller)).toEqual([askId]);
 	});
 
+	it("runs no settings hook's call on an Allow its prompt took, when a turn's end comes while the call hands it over", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const prompt = { ...prompted("rm -rf build"), promptId: crypto.randomUUID() };
+		const promptCall = askPermission(caller, prompt);
+		const askId = await openedIn(caller);
+		const { promise: joined, resolve: join } = Promise.withResolvers<void>();
+		let ended: Promise<unknown> | undefined;
+
+		// The settings hook's call joins the prompt's ask (`findPrompted`). Its laps never come round
+		// within its budget, so its second call of `progress` is the check before it hands the Allow
+		// over: there it waits for the prompt's call to be handed the Allow, and the turn ends.
+		const hookCall = askPermission(caller, prompted("rm -rf build"), {
+			budgetMs: 10_000,
+			keepAliveMs: 60_000,
+			progress: async (lap) => {
+				if (lap === 0) {
+					join();
+				} else if (ended === undefined) {
+					await promptCall;
+					ended = answered(caller, stop());
+					await ended;
+				}
+			},
+		});
+
+		await joined;
+		await reply(caller, askId, ALLOW);
+		expect(answerOf(await promptCall)).toBe(decided({ behavior: "allow" }));
+		const hooked = await hookCall;
+		expect(await ended, "the turn ended in the hand-over").toEqual(closed(0));
+		expect(answerOf(hooked)).not.toBe(decided({ behavior: "allow" }));
+	});
+
 	it("ends a subagent's prompts for good at its turn's end, as SubagentStop sends it, and no other agent's", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const a1 = await allowedLate(caller, prompted("rm -rf build", "a1"));
