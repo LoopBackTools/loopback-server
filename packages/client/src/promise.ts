@@ -98,11 +98,15 @@ const settle = async <A>(effect: Effect.Effect<A, ApiError>): Promise<A> => {
 	throw Cause.squash(exit.cause);
 };
 
-/** A stream followed while anything listens, starting over from `initial` each time it is followed anew. */
-const storeOf = <A>(stream: Stream.Stream<A>, initial: A): Store<A> => {
+/**
+ * A stream followed while anything listens, starting over from `initial` each time it is followed
+ * anew. One that fails, as the inbox does on a refusal no wait would change, is followed no more,
+ * and its last value stays until the last listener leaves.
+ */
+const storeOf = <A, E>(stream: Stream.Stream<A, E>, initial: A): Store<A> => {
 	const listeners = new Set<() => void>();
 	let state = initial;
-	let following: Fiber.Fiber<void> | undefined;
+	let following: Fiber.Fiber<void, E> | undefined;
 
 	return {
 		subscribe: (listener) => {

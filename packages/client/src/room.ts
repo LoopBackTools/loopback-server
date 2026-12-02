@@ -4,7 +4,7 @@ import type { AskRef } from "@loopbacktools/contract";
 import { Effect, Fiber, Predicate, Queue, Result, Stream } from "effect";
 import type { Scope } from "effect";
 import type { ApiError } from "./errors.ts";
-import { reconnecting, SocketClosed } from "./socket.ts";
+import { passes, reconnecting, SocketClosed } from "./socket.ts";
 
 /** What a room asks of the caller's documents each time it connects. */
 export interface RoomOptions {
@@ -66,13 +66,6 @@ export interface RoomConnection {
 
 /** The close code of a socket closed as it should be: a room's once its thread has closed. */
 const NORMAL_CLOSURE = 1000;
-
-/**
- * The statuses a room's ticket is refused with that no wait would change: 403 for a credential
- * that isn't the person's, 404 for a thread they may not see, or no longer may, and 409 for a
- * thread that has closed, or a client the server no longer serves.
- */
-const LASTING_REFUSALS: ReadonlySet<number> = new Set([403, 404, 409]);
 
 /**
  * The platform's way to report an error no caller catches, where it has one: a page's and a
@@ -225,7 +218,10 @@ export const roomOver =
 				if (Result.isFailure(closed)) {
 					const { failure } = closed;
 
-					if (!Predicate.isTagged(failure, "ApiError") || !LASTING_REFUSALS.has(failure.status)) {
+					// A refusal no wait would change (`passes`), as 403 for a credential that isn't the
+					// person's, 404 for a thread they may no longer see, or 409 for one that has closed,
+					// ends the room; anything else is reconnected, as the socket's own reconnects are.
+					if (!Predicate.isTagged(failure, "ApiError") || passes(failure)) {
 						// Retried, and never sooner than the refusal's `retryAfter` (RECONNECT).
 						return yield* Effect.fail(failure);
 					}

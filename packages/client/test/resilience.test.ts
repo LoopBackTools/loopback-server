@@ -124,6 +124,56 @@ const advance = (millis: number) =>
 		}
 	});
 
+/** A refusal from a sign-in service, as the error its client throws carries the status it answered. */
+class TokenRefused extends Error {
+	constructor(
+		readonly status: number,
+		message: string,
+	) {
+		super(message);
+	}
+}
+
+/**
+ * Both feeds followed by a client whose token source is refused with `status` every time it's
+ * asked, onto `socket`: the fiber following them, and how many times a token was asked for.
+ */
+const followingRefused = (status: number, socket: ReturnType<typeof refusing>) =>
+	Effect.gen(function* () {
+		let asked = 0;
+
+		const client = make({
+			baseUrl: "https://loopback.test",
+			token: () => {
+				asked += 1;
+
+				return Promise.reject(new TokenRefused(status, "No token was issued."));
+			},
+			fetch: ticketing,
+			WebSocket: socket.WebSocket,
+		});
+
+		const following = yield* Effect.forkChild(Stream.runDrain(client.events));
+
+		return { following, asked: () => asked };
+	});
+
+/** What a token source's error carries of the refusal it met, read or not. */
+interface RefusalFields {
+	readonly status?: number | string;
+	readonly code?: number | string;
+}
+
+/** The `ApiError` a whoami fails with when the token source throws an error carrying `refusal`. */
+const refusedWith = (refusal: RefusalFields) =>
+	Effect.flip(
+		make({
+			baseUrl: "https://loopback.test",
+			token: () => Promise.reject(Object.assign(new Error("No token was issued."), refusal)),
+			fetch: notFetching,
+		}).whoami,
+	);
+
 describe("the client, when things go wrong", () => {
 	it.effect("waits longer after each refused connection", () =>
 		Effect.gen(function* () {
@@ -167,6 +217,55 @@ describe("the client, when things go wrong", () => {
 			expect(asked).toBeGreaterThan(1);
 			expect(socket.attempts.length).toBeGreaterThan(0);
 			yield* Fiber.interrupt(following);
+		}),
+	);
+
+	it.effect("stops following the feeds when a token is refused for good, as 403", () =>
+		Effect.gen(function* () {
+			const socket = refusing();
+			const followed = yield* followingRefused(403, socket);
+			// The backoff alone would have asked for a token three times on each feed by now.
+			yield* advance(2000);
+			// One attempt on each feed, and none of them got as far as a socket.
+			expect(followed.asked()).toBe(2);
+			expect(socket.attempts).toEqual([]);
+			const exit = yield* Fiber.await(followed.following);
+			const failure = Exit.isFailure(exit) && Cause.squash(exit.cause);
+			expect(failure).toBeInstanceOf(ApiError);
+			expect(failure).toMatchObject({ status: 403, code: "token" });
+		}),
+	);
+
+	for (const status of [503, 429, 401]) {
+		it.effect(`keeps reconnecting when a token is refused for now, as ${status}`, () =>
+			Effect.gen(function* () {
+				const socket = refusing();
+				const followed = yield* followingRefused(status, socket);
+				yield* advance(2000);
+				// Two seconds hold each feed's first attempt and two retries, never a third.
+				expect(followed.asked()).toBeGreaterThanOrEqual(4);
+				expect(followed.following.pollUnsafe()).toBeUndefined();
+				yield* Fiber.interrupt(followed.following);
+			}),
+		);
+	}
+
+	it.effect("fails with the status and code a token source's refusal carries", () =>
+		Effect.gen(function* () {
+			expect(yield* refusedWith({ status: 403 })).toMatchObject({
+				status: 403,
+				code: "token",
+				message: "No token was issued.",
+			});
+			expect(yield* refusedWith({ status: 403, code: "not_a_member" })).toMatchObject({
+				status: 403,
+				code: "not_a_member",
+			});
+			// A status that isn't one, or a code that isn't a string, says nothing.
+			expect(yield* refusedWith({ status: "403", code: 7 })).toMatchObject({
+				status: 0,
+				code: "token",
+			});
 		}),
 	);
 

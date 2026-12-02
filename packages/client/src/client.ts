@@ -162,7 +162,10 @@ export interface LoopbackConfig {
 	/**
 	 * The credential the deployment's gate accepts, or a function that fetches a fresh one. Leave it
 	 * out where something in front of Loopback already signs requests in, as a Worker that vouches
-	 * for its callers does: requests then carry no credential of their own.
+	 * for its callers does: requests then carry no credential of their own. A function whose service
+	 * refuses it should throw an error carrying the refusal's HTTP status as `status`, and its code
+	 * as `code` where it has one: a refusal no wait would change, as 403, stops the feeds' sockets
+	 * reconnecting, where any other error is retried.
 	 */
 	readonly token?: string | (() => string | Promise<string>);
 	/** A `fetch` to use instead of the global one. */
@@ -290,13 +293,16 @@ export interface LoopbackApi {
 	 * The frames of both of the inbox's feeds, each from a socket of its own and named with its
 	 * feed, each socket reconnecting for as long as the stream runs: backing off, and never sooner
 	 * than the `retryAfter` of a refused ticket. A version frame is `update`'s, and isn't among them.
+	 * A refusal no wait would change, of a ticket or of the token one is asked for with, as a 403
+	 * for a person no longer in the workspace, ends the reconnects: the stream fails with it.
 	 */
-	readonly events: Stream.Stream<FeedEvent>;
+	readonly events: Stream.Stream<FeedEvent, ApiError>;
 	/**
 	 * The inbox, kept current from both feeds of `events`, merged (`mergeInboxes`), and from the
-	 * pages `more` loads: one state per change.
+	 * pages `more` loads: one state per change. It fails as `events` does, with a refusal no wait
+	 * would change.
 	 */
-	readonly inbox: Stream.Stream<InboxState>;
+	readonly inbox: Stream.Stream<InboxState, ApiError>;
 	/**
 	 * Whether Loopback has been updated under this client, as every response says, the one each
 	 * connection of `events` begins with included, and the build in every version frame a feed's
@@ -500,10 +506,21 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 
 	const token = Effect.tryPromise({
 		try: async () => (source === undefined || Predicate.isString(source) ? source : source()),
+		// What the source threw, with the HTTP status its service refused it with and the code it gave,
+		// where the error carries them as `status` and `code`, as a sign-in service's refusal does. One
+		// with no status never reached a service as far as the client can tell, and is status 0, as is
+		// one whose status isn't a number. The status decides whether a socket reconnects: a 403 for a
+		// person no longer in the workspace is final, where a 503 passes.
 		catch: (error) =>
 			new ApiError({
-				status: 0,
-				code: "token",
+				status:
+					Predicate.hasProperty(error, "status") && Predicate.isNumber(error.status)
+						? error.status
+						: 0,
+				code:
+					Predicate.hasProperty(error, "code") && Predicate.isString(error.code)
+						? error.code
+						: "token",
 				message: error instanceof Error ? error.message : String(error),
 			}),
 	});
@@ -705,7 +722,7 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 			}),
 		);
 
-	/** A feed's frames, reconnecting for as long as the stream runs. */
+	/** A feed's frames, reconnecting for as long as the stream runs and each failure passes. */
 	const followFeed = (feed: Feed) => reconnecting(connection(feed));
 
 	const events = Stream.merge(followFeed("own"), followFeed("workspace"));

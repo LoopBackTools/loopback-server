@@ -311,6 +311,8 @@ describe("a thread's room", () => {
 		[403, "reply.not_a_person", "the credential isn't the person's"],
 		[404, "not_found", "no thread: the person may no longer see it"],
 		[409, "ask.closed", "a closed thread: it has no room"],
+		[410, "gone", "a room that's gone"],
+		[422, "reply.invalid", "a ticket no wait would make valid"],
 	])(
 		"ends, asking for no more passes, once one is refused with %i %s, for %s",
 		async (status, code) => {
