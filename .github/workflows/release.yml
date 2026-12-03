@@ -34,6 +34,9 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+      # **No known advisory goes unanswered.** It fails on any the lockfile resolves, but for those
+      # accepted in pnpm-workspace.yaml's `auditConfig.ignoreGhsas`, each with why it can't be fixed.
+      - run: pnpm audit
       - run: pnpm generate
       - run: pnpm typecheck
       - run: pnpm lint
