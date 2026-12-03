@@ -387,11 +387,24 @@ const heldCheck = async (fresh: Fresh, askId: string) => {
 	return openWait(fresh.stub, askId);
 };
 
+/** A window of a thread's life that wrote, as its line says it: each statement and its rows. */
+const wrote = (window: string, lines: ReadonlyArray<MeterLine>): Array<string> => {
+	const writes = lines.filter((line) => line.rowsWritten > 0);
+
+	return writes.length === 0
+		? []
+		: [
+				`${window}: ${writes.map((line) => `+${line.rowsWritten} ${line.sql.replaceAll(/\s+/g, " ").trim()}`).join("; ")}`,
+			];
+};
+
 /**
  * A thread's life as the store design measured it: opened by a task, waited on for `seconds`,
  * answered, and taken. Each check is held 30 s and the next one comes a second after it, opening
  * its socket before the last one's closes, as the core keeps a quiet check's socket open past its
- * answer. Hosted, the outbox's rows and the alarm calls that hand each change over count too.
+ * answer. Hosted, the outbox's rows and the alarm calls that hand each change over count too. With
+ * the counts come the windows that wrote, each statement and its rows, for a count that's off to
+ * say which write it was.
  */
 const waitedLife = async (namespace: "MeteredPerson" | "RecordingPerson", seconds: number) => {
 	const fresh = await counted(namespace);
@@ -400,11 +413,14 @@ const waitedLife = async (namespace: "MeteredPerson" | "RecordingPerson", second
 	let calls = 0;
 	let checks = 0;
 	let askId = "";
+	const windows: Array<string> = [];
 
-	/** Counts the rows `act` writes, and its calls on the store's alarm. */
-	const part = async (act: () => Promise<void>) => {
+	/** Counts the rows `act` writes, and its calls on the store's alarm, as the window `named`. */
+	const part = async (named: string, act: () => Promise<void>) => {
 		calls += await fresh.alarmCalls(async () => {
-			rows += (await rowsDuring(fresh.stub, act)).rowsWritten;
+			const during = await rowsDuring(fresh.stub, act);
+			rows += during.rowsWritten;
+			windows.push(...wrote(named, during.lines));
 		});
 	};
 
@@ -414,11 +430,13 @@ const waitedLife = async (namespace: "MeteredPerson" | "RecordingPerson", second
 	 */
 	const handOver = async () => {
 		if (namespace === "RecordingPerson") {
-			rows += (await rowsDuring(fresh.stub, () => drain(fresh.stub, "outbox"))).rowsWritten;
+			const during = await rowsDuring(fresh.stub, () => drain(fresh.stub, "outbox"));
+			rows += during.rowsWritten;
+			windows.push(...wrote("hand over", during.lines));
 		}
 	};
 
-	await part(async () => {
+	await part("open", async () => {
 		({ id: askId } = await Effect.runPromise(
 			fresh.space.open({ actor: OWNER, kind: "question", input: colour, asTask: true }),
 		));
@@ -432,7 +450,7 @@ const waitedLife = async (namespace: "MeteredPerson" | "RecordingPerson", second
 		const held = last;
 
 		// oxlint-disable-next-line no-await-in-loop -- one check after another, each once the one before it has been answered, as a client's are
-		await part(async () => {
+		await part(`check ${checks}`, async () => {
 			last = await heldCheck(fresh, askId);
 			held?.socket.close(1000, "held");
 			await settle();
@@ -441,7 +459,7 @@ const waitedLife = async (namespace: "MeteredPerson" | "RecordingPerson", second
 	}
 
 	fresh.hold(start + seconds * 1000);
-	await part(async () => {
+	await part("reply", async () => {
 		await Effect.runPromise(
 			fresh.space.reply(
 				askId,
@@ -454,7 +472,7 @@ const waitedLife = async (namespace: "MeteredPerson" | "RecordingPerson", second
 	expect(last?.frames).toContain("reply");
 
 	// The held check heard the news and ends; a fresh check takes the reply.
-	await part(async () => {
+	await part("take", async () => {
 		last?.socket.close(1000, "news");
 		await settle();
 		const taken = await Effect.runPromise(fresh.space.followTask(askId, 0, POLL_INTERVALS, true));
@@ -462,7 +480,7 @@ const waitedLife = async (namespace: "MeteredPerson" | "RecordingPerson", second
 	});
 	await handOver();
 
-	return { rows, calls, checks };
+	return { life: { rows, calls, checks }, windows };
 };
 
 describe("what waiting writes", () => {
@@ -470,7 +488,8 @@ describe("what waiting writes", () => {
 	 * Measured on this code, the store design's lives (results.md): 5 minutes, 30 and 8 hours. Waiting
 	 * writes the row its first check writes down its agent in (`left_at` cleared), then only the stamp
 	 * a retry's window needs, every ten minutes, and sets no alarm: today's following wrote 54 rows
-	 * and 26 alarms over 30 minutes. Each fails with one more row or call.
+	 * and 26 alarms over 30 minutes. Each fails with one more row or call, and names the windows that
+	 * wrote, each statement and its rows.
 	 */
 	it.each([
 		["MeteredPerson", 300, { rows: 12, calls: 0, checks: 10 }],
@@ -482,7 +501,9 @@ describe("what waiting writes", () => {
 	] as const)(
 		"writes what %s's thread waited on for %i s writes, and no more",
 		async (namespace, seconds, measured) => {
-			expect(await waitedLife(namespace, seconds)).toEqual(measured);
+			const { life, windows } = await waitedLife(namespace, seconds);
+
+			expect(life, windows.join("\n")).toEqual(measured);
 		},
 		120_000,
 	);
