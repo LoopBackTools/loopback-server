@@ -20,6 +20,9 @@ The contract moves to revision 6, which adds `client` to `ask_permission`.
   call of the 2025 era names none of its own.
 - **`GET /api/v1/version` names the server's release and its commit** (`server`, `commit`), so a
   deployment can be told from outside to run the release it should. The commit is written at build.
+- **Codex's turn's end closes its open prompts.** `terminal_answered` takes `client` too, and Codex's Stop
+  hook names only the session, as its hooks name no agent. It is answered exactly `{}`, refused or failed
+  alike, which Codex reads as a quiet Stop; anything else it reports as a failed hook.
 - **Revision 6.** Pages from revision 5 reload onto the revision 6 page as they meet a server on
   revision 6. The core still serves edges at revision 5 while a deployment moves its cores first.
 - **A thread's write-budget test** names each window that wrote when its count is off.

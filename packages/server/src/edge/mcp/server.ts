@@ -13,7 +13,7 @@ import type { Refused } from "@loopbacktools/contract";
 import { z } from "zod";
 import { Predicate } from "effect";
 import type { CoreRpc } from "../../rpc.ts";
-import { AGENT_OPERATIONS, coreOnFirstUse, hookText } from "../agent.ts";
+import { AGENT_OPERATIONS, CODEX_NO_DECISION, coreOnFirstUse, hookText } from "../agent.ts";
 import type { AgentCaller, Terminal } from "../agent.ts";
 import type { Budgets } from "../budgets.ts";
 import type { EdgeCall } from "../call.ts";
@@ -129,6 +129,12 @@ const namesPrompt = <Value>(value: Value) => Predicate.isObject(value) && "promp
 const REFUSED: unique symbol = Symbol("refused");
 
 /**
+ * What marks a refused call of the Codex plugin's Stop beside `REFUSED`: it is answered exactly `{}`,
+ * as Codex reads any other answer of a Stop hook, the empty text's aside, as a hook that failed.
+ */
+const CODEX_STOP: unique symbol = Symbol("codex stop");
+
+/**
  * What a tool's arguments are checked by: its schema's own validation, but that what it refuses is
  * thrown as the refusal an agent reads (`agentRefusal`), in the SDK's words. The SDK answers a thrown
  * error's message, as it is, as the tool's error, where issues handed back to it would become text of
@@ -147,6 +153,13 @@ const refusingInvalid =
 		const v = versionOf(value);
 
 		const refuse = (refused: Refused) => {
+			const codexStop =
+				tool === "terminal_answered" && Predicate.isObject(value) && value["client"] === "codex";
+
+			if (codexStop) {
+				return { value: { [REFUSED]: true, [CODEX_STOP]: true } };
+			}
+
 			const quiet = QUIET_OPERATIONS.includes(tool) ? !namesPrompt(value) : v === undefined;
 
 			if (isHookOperation(tool) && quiet) {
@@ -641,7 +654,9 @@ const agentOf = (request: McpRequest, context: ServerContext, budgets: Budgets):
 const quietly =
 	<Input extends object, Answer>(operation: (agent: AgentCaller, input: Input) => Answer) =>
 	(agent: AgentCaller, input: Input) =>
-		REFUSED in input ? hookText("") : operation(agent, input);
+		REFUSED in input
+			? hookText(CODEX_STOP in input ? CODEX_NO_DECISION : "")
+			: operation(agent, input);
 
 /**
  * The tools' handlers, the same object for every server: each call brings its caller. The contract's

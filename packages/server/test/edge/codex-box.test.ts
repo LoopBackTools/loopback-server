@@ -6,6 +6,7 @@ import { HAND_BACK_GAP_MS } from "../../src/edge/agent.ts";
 import { TEST_BUDGETS } from "./deployment.ts";
 import {
 	BASE,
+	breaking,
 	core,
 	deploy,
 	fetchEdge,
@@ -48,10 +49,13 @@ const codex = async (options: {
 	readonly version?: string;
 	readonly waitMs?: number;
 	readonly person?: "owner" | "ada";
+	readonly edge?: ReturnType<typeof deploy>;
 }) => {
-	const edge = deploy({
-		budgets: () => budgetsFor("free", { ...TEST_BUDGETS, waitMs: options.waitMs ?? 10_000 }),
-	});
+	const edge =
+		options.edge ??
+		deploy({
+			budgets: () => budgetsFor("free", { ...TEST_BUDGETS, waitMs: options.waitMs ?? 10_000 }),
+		});
 
 	const seen: Array<{ readonly what: string; readonly at: number; readonly id?: string }> = [];
 	const start = Date.now();
@@ -139,7 +143,14 @@ const codex = async (options: {
 
 	const answered = (result: Called) => ({ ...result, at: Date.now() - start });
 
-	return { ask, asked, seen, answered, edge };
+	/** Codex's Stop, as its hook can say it: only the session it fills in, and what its arguments name. */
+	const stopped = (session: string = id) =>
+		client.callTool({
+			name: "terminal_answered",
+			arguments: { v: 1, event: "turn", session, client: "codex" },
+		});
+
+	return { ask, asked, seen, answered, edge, stopped };
 };
 
 /** An ask's status, the last entry of its thread, and whether anyone but an agent wrote in it. */
@@ -364,4 +375,39 @@ describe("Codex's approvals, turned off in the person's settings", () => {
 			await adaSettings({ codexApprovals: true });
 		}
 	}, 30_000);
+});
+
+describe("Codex's turn, ended", () => {
+	it("closes the session's open prompt, from the Stop as Codex's hook can send it", async () => {
+		const { ask, asked, stopped } = await codex({ answer: "never" });
+		const pending = ask();
+		const { id } = await asked();
+
+		const told = await stopped();
+		expect(told).toEqual({ content: [{ type: "text", text: "{}" }] });
+
+		expect(textOf(await pending)).toBe("{}");
+		expect(await standing(id)).toMatchObject({
+			status: "closed",
+			last: { closed: "Closed when the agent's turn ended.", origin: "terminal" },
+			people: 0,
+		});
+	}, 30_000);
+
+	it.each([
+		["nothing open", async () => (await codex({})).stopped()],
+		["refused, as with no session", async () => (await codex({})).stopped("")],
+		[
+			"failed in the core",
+			async () =>
+				(
+					await codex({ edge: breaking(new Error("The core broke."), "terminalAnswered") })
+				).stopped(),
+		],
+	] as const)(
+		"is answered exactly {} when %s, which Codex reads as a quiet Stop",
+		async (_, stop) => {
+			expect(await stop()).toEqual({ content: [{ type: "text", text: "{}" }] });
+		},
+	);
 });

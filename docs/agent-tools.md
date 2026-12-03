@@ -1542,6 +1542,14 @@ call of the 2025 era carries no `clientInfo` of its own.
   `{ "outcome": "undecided" }`, which Codex reads past, so Codex's own prompt decides; and the ask closes
   "Handed back to the terminal.". Nothing said after decides it: the inbox's answer is refused as on any
   closed ask, and an answer in an old box is no answer.
+- **Its turn's end.** Codex's Stop hook calls `terminal_answered` with `event: "turn"` and `client:
+  "codex"`, and only the session it fills in (`${session_id}`): it names no agent, as Codex's hooks have
+  none to give, so its turn is the session's main agent's, and every hook ask of the session still open
+  closes "Closed when the agent's turn ended.", as Claude Code's do. A held call on one is answered `{}`.
+  The Stop is answered exactly `{}`, whatever came of it, closed, nothing open, refused or failed: Codex
+  reads any other answer of a Stop hook as a hook that failed, at the end of every turn. What refused it,
+  or failed, is logged.
+  Codex's plan isn't in what its Stop is given, so there is no plan review from Codex.
 - **The person's switch.** "Send Codex approvals to Loopback" (`PersonSettings.codexApprovals`, on until
   they turn it off, in their store) is read before a Codex prompt opens: off, the call is answered `{}` at
   once and nothing opens, not even an update, so Codex asks, or reviews the call itself, as it would

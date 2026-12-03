@@ -502,6 +502,9 @@ model TerminalAnsweredInput {
 	@minLength(16)
 	@maxLength(64)
 	promptId?: string;
+
+	/** The plugin whose hook says so: `"codex"` from the Codex plugin's, whose Stop names no agent, so its turn is the session's; the Claude Code plugin's when absent. */
+	@added(Revisions.r6) client?: "claude-code" | "codex";
 }
 
 /**

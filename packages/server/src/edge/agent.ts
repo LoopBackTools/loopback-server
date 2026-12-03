@@ -3,6 +3,7 @@ import type {
 	FeedbackInput,
 	PermissionInput,
 	ProblemCode,
+	TerminalAnsweredInput,
 	UploadTicket,
 } from "@loopbacktools/contract";
 import { Effect, Match, Option, Result, Schema } from "effect";
@@ -440,7 +441,7 @@ const deciding = (
  * What Codex's hook reads as no decision: exactly `{}`, which leaves the call to Codex's own prompt
  * (`CODEX_NO_DECISION` in the core, which answers a Codex call so).
  */
-const CODEX_NO_DECISION = "{}";
+export const CODEX_NO_DECISION = "{}";
 
 /**
  * How long a call of the Codex plugin's permission hook holds for the person in all, inside Codex's own
@@ -560,6 +561,27 @@ const codexDeciding = async (agent: AgentCaller, input: PermissionInput) =>
 			return hookText(CODEX_NO_DECISION);
 		}),
 	);
+
+/**
+ * The Codex plugin's Stop (`client: "codex"`), answered exactly `{}`, whatever came of it: Codex reads any
+ * other answer of a Stop hook, a refusal's or an error's among them, as a hook that failed, and says so at
+ * the end of every turn. What refused it, or failed, is logged, never answered.
+ */
+const codexStopped = async (agent: AgentCaller, input: TerminalAnsweredInput) => {
+	if (agent.refusedAll !== true) {
+		try {
+			const outcome = await (await agent.core()).terminalAnswered(agent.caller, input);
+
+			if (outcome.outcome === "refused") {
+				agent.unsaid(new Error(`Codex's Stop was refused: ${outcome.status} ${outcome.code}`));
+			}
+		} catch (error) {
+			agent.unsaid(error);
+		}
+	}
+
+	return hookText(CODEX_NO_DECISION);
+};
 
 /**
  * A value as a POSIX shell reads it whole: in single quotes, each `'` in it closed, escaped and
@@ -1069,6 +1091,10 @@ export const AGENT_OPERATIONS = {
 	// so the plugin can say so in the terminal, and a refusal as an agent reads one. One from a plugin
 	// before versions, whose hooks Claude Code would show an error of, is answered nothing.
 	terminal_answered: async (agent, input) => {
+		if (input.client === "codex") {
+			return codexStopped(agent, input);
+		}
+
 		const { v } = input;
 		const unserved = versionRefused(v);
 
