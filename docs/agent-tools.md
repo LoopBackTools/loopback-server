@@ -155,7 +155,8 @@ now, a deployment's own words when its `Refusal` has them. Arguments a tool does
 JSON-RPC error's message. HTTP routes answer a `Problem`, as they did.
 
 A hook's call is never an error: a refused one, one whose arguments aren't taken and one that fails
-decide nothing and tell nothing, so Claude Code's own prompt decides and nothing is shown.
+decide nothing and tell nothing, `{}` from a deciding hook (`review_plan`, `ask_permission`) and no
+text from any other, so the harness's own prompt decides and nothing is shown.
 
 `submit_feedback`'s own refusals are the one exception: each is its message alone, in Cloudflare's
 words with Loopback's name, as an agent reads Cloudflare's tool (see "Feedback"). A refusal by the
@@ -188,8 +189,8 @@ doesn't read `_meta.ui` lists it too. A settings hook still calls a hidden tool;
 can't, so the four the mod calls, `review_plan`, `ask_permission`, `terminal_answered` and
 `session_project`, stay visible to every client, and the plugin blocks the model's calls of the first
 two. A refused call of `review_plan`, `ask_permission` or `permission_denied` (`QUIET_OPERATIONS`) is
-answered nothing, never an error, as a settings hook makes it too, unless it names its prompt
-(`promptId`). A call of any of the five that names
+answered no decision, `{}`, from the first two and nothing from the third, never an error, as a
+settings hook makes it too, unless it names its prompt (`promptId`). A call of any of the five that names
 a version this server doesn't serve is refused (`plugin.version_unsupported`); one that names none runs
 as the plugin's call would, behind the same gate as every tool.
 
@@ -1143,9 +1144,9 @@ plugin puts to the person before Claude Code's own check:
   names (`src/edge/outward.ts`), matched in every command of the line, past assignments, `command`,
   `env` and the other wrappers, by the program's name, through `bash -c`, git's global options and
   each program's own, as whole words. Every other call from PreToolUse, and every other tool, is
-  answered no opinion, empty, by the edge, in memory: no core, store, meter or line hears of it, and
-  nothing of the command comes back. Claude Code 2.1.331 reads the empty answer as no decision, and
-  its own flow runs.
+  answered no opinion, `{}`, by the edge, in memory: no core, store, meter or line hears of it, and
+  nothing of the command comes back. Claude Code reads it as no decision, and its own flow runs:
+  2.1.333 and 2.1.335 act on `{}` there as on the empty answer, and as on no hook at all.
 
 - **Input:** `tool` (`${tool_name}`), `input` (`${tool_input}`: one string of the input's compact
   JSON), `session`, `agent` and `cwd`, required; the project is the session's, as `review_plan`'s is.
@@ -1217,9 +1218,10 @@ plugin puts to the person before Claude Code's own check:
   - no reply within the wait, on PermissionRequest: deny, "Waiting for permission in Loopback. Make
     the same call again to keep waiting."; on PreToolUse, which never waits, the hand-off;
   - dismissed, closed by an agent's `close_ask`, expired, closed by the terminal, or a caller turned
-    away: no decision. On PermissionRequest that is nothing, so Claude Code's own prompt, showing
+    away: no decision. On PermissionRequest that is `{}`, so the harness's own prompt, showing
     already, decides. On PreToolUse it is `ask`, "Loopback gave no decision, so Claude Code asks
-    here.", which brings up Claude Code's own prompt: nothing there would leave the call to its own
+    here.", naming the harness as its client's profile does ("the agent" from an older edge, which
+    names none), which brings up the harness's own prompt: nothing there would leave the call to its own
     check, and in auto mode to its classifier. A prompt it leaves open closes as the terminal's when
     the turn ends (`terminal_answered`), as a PermissionRequest prompt does, so it never stays the
     person's to answer.
@@ -1247,7 +1249,7 @@ in `ask_permission` and `review_plan`, the same in every try of one prompt and i
 - **A call that names one and is refused** is told why, as an error (`request.invalid`, or
   `plugin.version_unsupported`), which the mod reads, and doesn't try again. One the server fails is an
   error too (`core.retry_later`, with `retryAfter`, or `server.defect`), and the mod tries again. Settings hooks' calls name
-  none, and are answered nothing, as before.
+  none, and are answered no decision, `{}`, as every deciding hook's refused call is.
 - **A try waits at most 100 s** (`TRY_MS`), as Claude Code moves a call into the background at two
   minutes. One the person hasn't answered is told `{"v":1,"waiting":true}`, which the mod reads, and
   tries again: the ask stays open. A call that names no prompt waits, and is told, as before.
@@ -1430,7 +1432,8 @@ and the terminal's own dialog is for the plugin's real session to confirm.
    JSON, with `hookSpecificOutput.hookEventName` `"PermissionRequest"`, and applies allow, deny,
    `updatedInput` and `updatedPermissions`, for ExitPlanMode and for other tools alike. Text that holds
    no decision (the spike tried a sentence and `{}`) leaves it to Claude Code's own prompt. The tools
-   answer nothing for no decision. PreToolUse isn't needed as a fallback.
+   answered nothing for no decision until 0.8.5, and `{}` since, which every harness's hook reads as
+   none. PreToolUse isn't needed as a fallback.
 2. **No Tasks, no progress.** A hook's call never declares the Tasks extension, and carries no
    `progressToken`, yet a silent 20-minute wait on it held: the hook's `timeout` is its limit, not
    the idle abort an agent's own calls meet. The edge answers both tools inline whatever a client
@@ -1510,59 +1513,77 @@ today's 0.6.1 sends each block with `send_update` instead, from the same hook.
   same block's update is open to rejoin. Only a reason too large for an ask, which Claude Code never
   passes, is refused, with 422, as any update is.
 
-### Codex's permission prompt (from revision 6)
+### Each client's permission prompt (from revision 6)
 
-The Codex plugin's hook calls `ask_permission` with `client: "codex"` (Claude Code's plugin names none,
-or `"claude-code"`). Codex's hook makes one call and reads exactly `{}` as no decision, so such a call is
-answered differently from Claude Code's, and its `input` is trimmed first, as Codex's hook sends it with a
-space before it (`" ${tool_input}"`), so the same call is one prompt and shows as it is.
-Every ask from Codex names its client as `codex <version>`, from its MCP client's `User-Agent`, as a
-call of the 2025 era carries no `clientInfo` of its own.
+A plugin's permission hook names its client (`client`): `"codex"` from the Codex plugin's, while
+Claude Code's plugin names none, or `"claude-code"`. The server serves a client by its profile
+(`src/edge/clients/`, see docs/architecture.md, "Each agent's harness"), which says what only testing
+tells of its harness. A name it has no profile for is refused, as an error the plugin's maker sees,
+422 `plugin.client_unsupported`, naming the clients it serves, and opens nothing. Every call's `input`
+is trimmed first, as Codex's hook sends it with a space before it (`" ${tool_input}"`), so the same
+call is one prompt and shows as it is. An ask from a client whose requests name it in their
+`User-Agent` names its client as `<client> <version>`, `codex 0.173.0` among them, as a call of the 2025
+era carries no `clientInfo` of its own.
 
-- **A box in Codex's terminal.** Where the call's client can answer one, the edge puts a box beside the
-  held call (an MCP elicitation, an empty form): Codex's MCP client says `codex-mcp-client/<version>` in its
-  `User-Agent` (or its turn's metadata on an agent's call), and the box is shown from 0.173.0, the version
-  Codex's plugin's tests cover; a client on the per-request protocol that declares `elicitation.form` gets
-  one too. Both are the client's word: they choose what it is shown, and protect nothing. The box says the
-  tool, the command and the reason, cut to 600 characters, and is written down in the person's store
-  before the call waits (`elicitations`). Its answer comes as a request of its own, a JSON-RPC response to
-  the box's id, which the edge takes before the MCP SDK and hands to the store, wherever the call is held:
-  Allow allows, Deny denies "Denied in the terminal.", and Cancel or Esc denies "Cancelled in the terminal.",
-  so nothing runs by accident (Codex's own prompt, which would come next, offers to run it first). It
-  decides that call alone, for the person whose call it was, once: the ask closes "Answered in the
-  terminal.", origin `terminal`, as Claude Code's own prompt's answer closes one, never as the person's
-  reply. The person's answer in the inbox first takes the box away (`notifications/cancelled`) before the
-  call is answered.
-- **Its wait.** As long as the plan allows and the token lasts, up to 3490 s, inside Codex's own limit of
-  3600 s on a hook and on a tool call, with progress every lap. When it runs out, the box is taken away
-  first, and the call waits on 5 s more, in which the person's answer in the inbox still decides it, while
-  a key meant for the box, pressed as it went, never lands in Codex's prompt, where the same key means
-  something else (pressing Deny's "2" as Codex's prompt appeared once allowed the call and saved a rule).
-  Then the call is handed back, undecided: exactly `{}`, with `structuredContent`
-  `{ "outcome": "undecided" }`, which Codex reads past, so Codex's own prompt decides; and the ask closes
-  "Handed back to the terminal.". Nothing said after decides it: the inbox's answer is refused as on any
-  closed ask, and an answer in an old box is no answer.
-- **Its turn's end.** Codex's Stop hook calls `terminal_answered` with `event: "turn"` and `client:
-  "codex"`, and only the session it fills in (`${session_id}`): it names no agent, as Codex's hooks have
-  none to give, so its turn is the session's main agent's, and every hook ask of the session still open
-  closes "Closed when the agent's turn ended.", as Claude Code's do. A held call on one is answered `{}`.
-  The Stop is answered exactly `{}`, whatever came of it, closed, nothing open, refused or failed: Codex
-  reads any other answer of a Stop hook as a hook that failed, at the end of every turn. What refused it,
-  or failed, is logged.
-  Codex's plan isn't in what its Stop is given, so there is no plan review from Codex.
-- **Its listing.** Every one of the plugin's hook tools is listed to Codex with `_meta.ui.visibility` of
-  `app` alone, so its model never sees one, while its hooks still call them. It hides, and protects
-  nothing: Codex says who it is, in its user-agent. Claude Code's mod can't call a hidden tool, so any
-  other client's listing is as it was, `permission_denied` alone hidden.
-- **The person's switch.** "Send Codex approvals to Loopback" (`PersonSettings.codexApprovals`, on until
-  they turn it off, in their store) is read before a Codex prompt opens: off, the call is answered `{}` at
-  once and nothing opens, not even an update, so Codex asks, or reviews the call itself, as it would
-  without Loopback. `GET /api/v1/settings` reads it; `PATCH /api/v1/settings` changes it, with the
+No decision is exactly `{}` for every client, wherever a deciding hook (`review_plan`,
+`ask_permission`) is answered it: Codex's hooks read only that as none, and Claude Code's read it as
+the empty answer they were sent until 0.8.5 (measured on 2.1.333 and 2.1.335, on PermissionRequest
+and PreToolUse).
+
+- **A client whose hook makes one call.** Codex's hook calls once and is never told to call again:
+  Claude Code's plugin calls again on "Waiting for permission in Loopback", and Codex's would take it
+  as the person's deny. So its profile holds the call for the person: as long as the plan allows and
+  the token lasts, up to 3490 s, inside Codex's own limit of 3600 s on a hook and on a tool call, with
+  progress every lap. When it runs out, the box is taken away first, and the call waits on 5 s more,
+  in which the person's answer in the inbox still decides it, while a key meant for the box, pressed as
+  it went, never lands in Codex's prompt, where the same key means something else (pressing Deny's "2"
+  as Codex's prompt appeared once allowed the call and saved a rule). Then the call is handed back,
+  undecided: exactly `{}`, with `structuredContent` `{ "outcome": "undecided" }`, which Codex reads
+  past, so its own prompt decides; and the ask closes "Handed back to the terminal.". Nothing said after
+  decides it: the inbox's answer is refused as on any closed ask, and an answer in an old box is no
+  answer. Only such a client's `{}` carries `structuredContent`; every other answer is text alone, as
+  the tool declares no output schema.
+- **A box in its terminal.** Where the call's client can answer one, the edge puts a box beside the
+  held call (an MCP elicitation, an empty form): for a client whose profile names the version whose box
+  is tested, as its requests say it, Codex's from 0.173.0 (its MCP client says
+  `codex-mcp-client/<version>` in its `User-Agent`, or its turn's metadata on an agent's call); and for
+  a client on the per-request protocol that declares `elicitation.form`. Both are the client's word:
+  they choose what it is shown, and protect nothing. The box says the tool, and a shell call's command
+  and reason, cut to 600 characters, and is written down in the person's store before the call waits
+  (`elicitations`). Its answer comes as a request of its own, a JSON-RPC response to the box's id,
+  which the edge takes before the MCP SDK and hands to the store, wherever the call is held: Allow
+  allows, Deny denies "Denied in the terminal.", and Cancel or Esc denies "Cancelled in the terminal.",
+  so nothing runs by accident (the harness's own prompt, which would come next, offers to run it
+  first). It decides that call alone, for the person whose call it was, once: the ask closes "Answered
+  in the terminal.", origin `terminal`, as the harness's own prompt's answer closes one, never as the
+  person's reply. The person's answer in the inbox first takes the box away (`notifications/cancelled`)
+  before the call is answered.
+- **A turn's end, and who reads its answer.** `terminal_answered` says who reads its answer (`reply`).
+  `"none"`, a hook reading it as its own output, is answered exactly `{}`, whatever came of the call:
+  closed, nothing open, refused, failed, or refused before it was read; what refused it, or failed, is
+  logged. Codex's Stop hook sends it, with `event: "turn"` and only the session it fills in
+  (`${session_id}`): it names no agent, as Codex's hooks have none to give, so its turn is the session's
+  main agent's, and every hook ask of the session still open closes "Closed when the agent's turn
+  ended.", as Claude Code's do; a held call on one is answered `{}`. Codex reads any other answer of a
+  Stop hook as a hook that failed, at the end of every turn. `"status"`, the plugin's own code, is told
+  whether new asks are taken, `{"v":1,"refused":null}` or the refusal, as a call naming `v` is, whether
+  it names one or not. With no `reply` the call is answered as before. Codex's plan isn't in what its
+  Stop is given, so there is no plan review from Codex.
+- **Its listing.** A client whose hooks can call a tool hidden from its model, as its profile says,
+  Codex's, is listed every one of the plugin's hook tools with `_meta.ui.visibility` of `app` alone, so
+  its model never sees one, while its hooks still call them. It hides, and protects nothing: the client
+  says who it is, in its user-agent. Claude Code's mod can't call a hidden tool, so any other client's
+  listing is as it was, `permission_denied` alone hidden.
+- **The person's switch, for each client.** `PersonSettings.approvals` says, by the client's name,
+  whether its permission prompts come to Loopback, each on until the person turns it off, in their
+  store. It is read before a client's prompt opens: off, the call is answered `{}` at once and nothing
+  opens, not even an update, so the harness asks, or reviews the call itself, as it would without
+  Loopback. The edge names the client to the core, `claude-code` for a call naming none, so the released
+  Claude Code plugin's prompts follow Claude Code's; a call from an older edge names none, and is taken.
+  `GET /api/v1/settings` reads them; `PATCH /api/v1/settings` changes the clients it names, with the
   person's own credential only: an agent's is refused 403 `reply.not_a_person`, as an agent can't turn
-  off its own approvals.
-- **Never told to call again.** Claude Code's plugin calls again on "Waiting for permission in Loopback";
-  Codex's would take it as the person's deny. Any no decision is `{}`. The tool declares no output schema,
-  so every other answer is text alone, as Claude Code's hook reads it.
+  off its own approvals, and a client the server has no profile for 422 `plugin.client_unsupported`,
+  changing nothing.
 
 ## The plugin's other hooks
 

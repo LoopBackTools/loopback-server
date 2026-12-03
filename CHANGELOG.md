@@ -2,31 +2,47 @@
 
 ## [Unreleased]
 
-The contract moves to revision 6, which adds `client` to `ask_permission`.
+The contract moves to revision 6, which adds `client` to `ask_permission`, `reply` to
+`terminal_answered`, and a person's settings.
 
-- **Codex's permission prompt, in its terminal and the inbox.** The Codex plugin's hook names itself
-  (`client: "codex"`). From Codex 0.173.0, read from its MCP client's user-agent, the prompt also shows
-  as a box in Codex's terminal, and the first answer wins: the box's decides that call alone, Cancel and
-  Esc deny, and the ask closes "Answered in the terminal.", never as the person's reply; the inbox's takes
-  the box away first. A call waits up to 3490 s, and is never told to call again: when its wait runs out,
-  the box goes, the inbox may still decide for 5 s, then the call is handed back to Codex's own prompt
-  with exactly `{}` (`structuredContent` `{ "outcome": "undecided" }`), and the ask closes "Handed back to
-  the terminal.". Claude Code's plugin's calls are answered as before.
+- **Each client is served by its profile.** A plugin's permission hook names its client (`client`, a
+  free name): the Codex plugin's `"codex"`, while the released Claude Code plugin names none, as before.
+  What only testing tells of each harness, how its hook waits, whether its terminal shows a box and from
+  which version, whether its hooks can call a hidden tool, is held in the server's profile for it. A
+  name the server has no profile for is refused, 422 `plugin.client_unsupported`, naming the clients it
+  serves, rather than served as another client's.
+- **No decision is `{}` for every client.** `review_plan` and `ask_permission` answer exactly `{}` where
+  they answered no text: dismissed, closed, refused, failed, and an ordinary command before Claude Code's
+  own check. Claude Code reads it as it read no text (measured on 2.1.333 and 2.1.335, PermissionRequest
+  and PreToolUse alike); Codex reads only it as none. The other hooks still answer no text.
+- **A one-call client's prompt, in its terminal and the inbox.** For a client whose hook makes one call,
+  Codex's: from Codex 0.173.0, read from its MCP client's user-agent, the prompt also shows as a box in
+  its terminal, and the first answer wins: the box's decides that call alone, Cancel and Esc deny, and
+  the ask closes "Answered in the terminal.", never as the person's reply; the inbox's takes the box away
+  first. A call waits up to 3490 s, and is never told to call again: when its wait runs out, the box goes,
+  the inbox may still decide for 5 s, then the call is handed back to the harness's own prompt with
+  exactly `{}` (`structuredContent` `{ "outcome": "undecided" }`), and the ask closes "Handed back to the
+  terminal.".
 - **A permission prompt's tool input is trimmed**, as Codex's hook sends it with a space before it.
-- **"Send Codex approvals to Loopback"**, a person's own setting, on until they turn it off: off, a Codex
-  permission prompt is answered `{}` at once and nothing opens. `GET` and `PATCH /api/v1/settings` read
-  and change it; only the person's own credential changes it.
-- **The client reads and changes a person's settings**: `settings()` and `changeSettings(change)`, in
-  the Effect client and the promise one.
-- **Codex's model is shown none of the plugin's hook tools**: each is listed to Codex as the app's alone
-  (`_meta.ui.visibility`), and its hooks still call them. Every other client's listing is unchanged.
-- **An ask from Codex names its client**, `codex <version>`, from its MCP client's user-agent, as a
-  call of the 2025 era names none of its own.
+- **Each client's approvals**, a person's own setting, by the client's name, each on until they turn it
+  off: off, that client's permission prompt is answered `{}` at once and nothing opens. `GET` and
+  `PATCH /api/v1/settings` read and change them; only the person's own credential changes them, and a
+  client with no profile is refused.
+- **The client reads and changes a person's settings**: `settings()` and `changeSettings({ approvals })`,
+  in the Effect client and the promise one.
+- **A turn's end says who reads its answer.** `terminal_answered` takes `reply`: `"none"`, for a hook
+  reading it as its own output, is answered exactly `{}` whatever came of it, as Codex's Stop needs;
+  `"status"`, for the plugin's own code, is told whether new asks are taken. With none, it is answered as
+  before. Codex's Stop names only the session, as its hooks name no agent, and closes its open prompts.
+- **A client whose hooks call hidden tools has its model shown none of the plugin's hook tools**, Codex's:
+  each is listed to it as the app's alone (`_meta.ui.visibility`), and its hooks still call them. Every
+  other client's listing is unchanged.
+- **An ask names its client** from its MCP client's user-agent, where that names it, `codex <version>`,
+  as a call of the 2025 era names none of its own.
 - **`GET /api/v1/version` names the server's release and its commit** (`server`, `commit`), so a
   deployment can be told from outside to run the release it should. The commit is written at build.
-- **Codex's turn's end closes its open prompts.** `terminal_answered` takes `client` too, and Codex's Stop
-  hook names only the session, as its hooks name no agent. It is answered exactly `{}`, refused or failed
-  alike, which Codex reads as a quiet Stop; anything else it reports as a failed hook.
+- **The core names the harness to its person only as the edge hands it over** (`Wait.harness`, which a
+  meter passes on with the wait), and says the agent where an older edge hands none.
 - **Revision 6.** Pages from revision 5 reload onto the revision 6 page as they meet a server on
   revision 6. The core still serves edges at revision 5 while a deployment moves its cores first.
 - **A thread's write-budget test** names each window that wrote when its count is off.
