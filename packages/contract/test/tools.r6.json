@@ -1022,7 +1022,7 @@
 		{
 			"name": "terminal_answered",
 			"title": "Terminal hook",
-			"description": "For the Loopback plugin's hooks only: closes their asks once Claude Code's own prompt answered first.",
+			"description": "For the Loopback plugin's hooks only: closes their asks once the harness's own prompt answered first.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -1035,7 +1035,7 @@
 					"event": {
 						"type": "string",
 						"enum": ["plan", "turn", "subagent_turn", "prompt"],
-						"description": "`\"plan\"` on PostToolUse for ExitPlanMode; `\"turn\"` on Stop; `\"subagent_turn\"` on SubagentStop, StopFailure and TeammateIdle; `\"prompt\"` as Claude Code's own prompt is answered."
+						"description": "`\"plan\"` on PostToolUse for ExitPlanMode; `\"turn\"` on Stop; `\"subagent_turn\"` on SubagentStop, StopFailure and TeammateIdle; `\"prompt\"` as the harness's own prompt is answered."
 					},
 					"session": {
 						"type": "string",

@@ -263,8 +263,8 @@ the descriptions, word for word. Tests hold them to the tool list as reviewed
   address.
 - **`review_plan`**: For the Loopback plugin's plan-mode hook.
 - **`ask_permission`**: For the Loopback plugin's permission hook.
-- **`terminal_answered`**: For the Loopback plugin's hooks only: closes their asks once Claude
-  Code's own prompt answered first.
+- **`terminal_answered`**: For the Loopback plugin's hooks only: closes their asks once the
+  harness's own prompt answered first.
 - **`session_project`**: For the Loopback plugin's hooks only: names the project of the session's
   hook asks, from where the session started.
 - **`permission_denied`**: For the Loopback plugin's auto-mode hook.

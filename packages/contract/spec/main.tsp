@@ -43,15 +43,17 @@ enum Revisions {
 	r4: "4",
 
 	/**
-	 * The plugin closes one permission prompt's ask as soon as Claude Code's own prompt answers it
+	 * The plugin closes one permission prompt's ask as soon as the harness's own prompt answers it
 	 * (`terminal_answered`'s `prompt`, naming the prompt's `promptId`). Released in 0.8.3.
 	 */
 	r5: "5",
 
 	/**
-	 * A permission prompt names the plugin whose hook asks (`ask_permission`'s `client`): Codex's can
-	 * also be answered in Codex's own terminal, and is handed back to it undecided when its wait runs
-	 * out. Being built: not frozen until released.
+	 * A permission prompt names the client whose plugin's hook asks (`ask_permission`'s `client`): one
+	 * whose hook makes one call can also be answered in its own terminal, and is handed back to it
+	 * undecided when its wait runs out. A turn's end says who reads its answer (`terminal_answered`'s
+	 * `reply`). A person's settings hold each client's approvals (`/settings`). Being built: not frozen
+	 * until released.
 	 */
 	r6: "6",
 }
@@ -95,7 +97,7 @@ union UploadType {
 
 /**
  * Who closed an ask without the person's reply: its agent (`close_ask`), the hooks job, when nothing
- * waited on a hook's ask for an hour (`expiry`), or Claude Code's own prompt, which answered a hook's
+ * waited on a hook's ask for an hour (`expiry`), or the harness's own prompt, which answered a hook's
  * ask first (`terminal`, through `terminal_answered`). Only the server records the last two.
  */
 union CloseOrigin {
@@ -105,7 +107,7 @@ union CloseOrigin {
 }
 
 /**
- * The mode Claude Code works in once the person approves its plan: asking before each edit and
+ * The mode the agent works in once the person approves its plan: asking before each edit and
  * command, as by default; accepting edits; or deciding for itself, as `auto` does.
  */
 union PermissionMode {
@@ -373,7 +375,7 @@ model CloseAskInput {
 }
 
 /**
- * The plan Claude Code's plan mode would leave with, as the Loopback plugin's hook passes it on. A
+ * The plan the agent would leave plan mode with, as the Loopback plugin's hook passes it on. A
  * session's plan reviews are one thread: a changed plan is the open review's next round.
  */
 model PlanReviewInput {
@@ -400,8 +402,8 @@ model PlanReviewInput {
 }
 
 /**
- * The Claude Code hook event a permission prompt is put to the person from: `PermissionRequest`, as
- * Claude Code's own prompt shows in the terminal, or `PreToolUse`, before Claude Code's own check,
+ * The hook event a permission prompt is put to the person from: `PermissionRequest`, as
+ * the harness's own prompt shows in the terminal, or `PreToolUse`, before the harness's own check,
  * where no prompt shows and the hook's decision is the call's.
  */
 union PermissionEvent {
@@ -410,7 +412,7 @@ union PermissionEvent {
 }
 
 /**
- * A tool call Claude Code asks permission for, as the Loopback plugin's hook passes it on. The same
+ * A tool call the harness asks permission for, as the Loopback plugin's hook passes it on. The same
  * call from either event is one prompt: a call from `PreToolUse`, then from `PermissionRequest`,
  * rejoins the one ask.
  */
@@ -447,7 +449,7 @@ model PermissionInput {
 }
 
 /**
- * A tool call Claude Code's auto mode blocked, as the Loopback plugin's hook passes it on: the
+ * A tool call the harness's auto mode blocked, as the Loopback plugin's hook passes it on: the
  * person is told of it in an update, and the same block again, while that update is unread, is
  * told once. `PermissionInput`'s fields but `cwd`, whose doc is its own, as nothing here asks, and
  * `event`, as no hook event but PermissionDenied calls it, then why the classifier blocked it, such
@@ -464,7 +466,7 @@ model PermissionDeniedInput {
 }
 
 /**
- * What Claude Code's own prompt answered before the Loopback plugin's hooks did, as they pass it
+ * What the harness's own prompt answered before the Loopback plugin's hooks did, as they pass it
  * on. Each close is the terminal's (`CloseOrigin`), and never an allow; with nothing to close, it
  * changes nothing.
  *
@@ -477,7 +479,7 @@ model PermissionDeniedInput {
  *   subagent's asks never close with it.
  * - `subagent_turn`: the same for the subagent or teammate `agent` names. With no agent, it closes
  *   nothing, as it can't be told from the main agent's.
- * - `prompt`: Claude Code's own prompt answered the permission prompt `promptId` names, of the agent
+ * - `prompt`: the harness's own prompt answered the permission prompt `promptId` names, of the agent
  *   `agent` names (none for the main agent) in that session, so its ask closes "Answered in the
  *   terminal." at once, without waiting for the turn to end, and the prompt is over: a try of it
  *   after opens nothing. Only an ask of the caller's own session and agent can match, so a prompt
@@ -487,7 +489,7 @@ model TerminalAnsweredInput {
 	/** The version of the plugin's calls. */
 	v?: int32;
 
-	/** `"plan"` on PostToolUse for ExitPlanMode; `"turn"` on Stop; `"subagent_turn"` on SubagentStop, StopFailure and TeammateIdle; `"prompt"` as Claude Code's own prompt is answered. */
+	/** `"plan"` on PostToolUse for ExitPlanMode; `"turn"` on Stop; `"subagent_turn"` on SubagentStop, StopFailure and TeammateIdle; `"prompt"` as the harness's own prompt is answered. */
 	@typeChangedFrom(Revisions.r5, "plan" | "turn" | "subagent_turn")
 	event: "plan" | "turn" | "subagent_turn" | "prompt";
 
@@ -689,7 +691,7 @@ model Approved {
 	diagrams?: EditedDiagram[];
 
 	/**
-	 * For a plan only: the mode Claude Code works in from here on, which the plan-mode hook sets for
+	 * For a plan only: the mode the agent works in from here on, which the plan-mode hook sets for
 	 * the session. Left out, it works as it did before plan mode.
 	 */
 	mode?: PermissionMode;
@@ -1177,15 +1179,15 @@ model AskCommon {
 model PermissionRequest {
 	tool: string;
 
-	/** The tool's input as Claude Code passed it: compact JSON, whole. */
+	/** The tool's input as the harness passed it: compact JSON, whole. */
 	input: string;
 
 	cwd: string;
 
 	/**
-	 * The hook event that put it to the person. `PreToolUse`: before Claude Code's own check, so no
-	 * prompt of Claude Code's shows in the terminal while it waits, and the person's answer here is
-	 * the call's. `PermissionRequest`, or absent where the hook named none: as Claude Code's own
+	 * The hook event that put it to the person. `PreToolUse`: before the harness's own check, so no
+	 * prompt of its own shows in the terminal while it waits, and the person's answer here is
+	 * the call's. `PermissionRequest`, or absent where the hook named none: as the harness's own
 	 * prompt shows in the terminal, which may answer first.
 	 */
 	event?: PermissionEvent;
@@ -1208,8 +1210,8 @@ model ReviewAsk {
 	prompt: ReviewPrompt;
 
 	/**
-	 * Whether it is a plan Claude Code's plan mode put to the person, through the Loopback plugin's
-	 * hook: its approval may choose the mode Claude Code works in next (`Approved.mode`).
+	 * Whether it is a plan the agent's plan mode put to the person, through the Loopback plugin's
+	 * hook: its approval may choose the mode the agent works in next (`Approved.mode`).
 	 */
 	plan: boolean;
 
@@ -1229,7 +1231,7 @@ model UpdateAsk {
 	prompt: UpdatePrompt;
 
 	/**
-	 * Whether it tells the person of a tool call Claude Code's auto mode blocked, from the Loopback
+	 * Whether it tells the person of a tool call the harness's auto mode blocked, from the Loopback
 	 * plugin's auto-mode hook. No agent follows it, and it opens while the person's asks are paused,
 	 * so a deployment that counts the asks agents open leaves it out. Left out, it doesn't.
 	 */
@@ -1735,7 +1737,7 @@ model AudienceChange {
 /**
  * The ask closed: by the person's reply, the `replied` change before it; by the agent, with its
  * reason; by the hooks job, when nothing waited on a hook's ask for an hour; or, for a hook's ask,
- * when Claude Code's own prompt answered it first (`terminal_answered`).
+ * when the harness's own prompt answered it first (`terminal_answered`).
  */
 model ClosedChange {
 	type: "closed";
@@ -2408,12 +2410,12 @@ interface Uploads {
  * it may answers with no reply yet, and calling it again with the same arguments rejoins the same ask.
  *
  * Five operations are for the Loopback plugin, not for agents: `review_plan` puts the plan
- * Claude Code's plan mode would leave with to the person, and `ask_permission` a tool call it asks
+ * the agent would leave plan mode with to the person, and `ask_permission` a tool call it asks
  * permission for. Each waits for the person, as a blocking call, never a task, and answers with the
- * hook's decision as its JSON, as text on either surface, or nothing for no decision, so Claude
- * Code's own prompt decides. `terminal_answered` closes their asks once Claude Code's own prompt
+ * hook's decision as its JSON, as text on either surface, or `{}` for no decision, so the
+ * harness's own prompt decides. `terminal_answered` closes their asks once the harness's own prompt
  * has answered first, as the plan goes ahead or the agent's turn ends, and answers nothing, at once.
- * `permission_denied` tells the person, in an update, of a tool call Claude Code's auto mode
+ * `permission_denied` tells the person, in an update, of a tool call the harness's auto mode
  * blocked, and answers at once, as text on either surface, that it sent it: never a decision, nor
  * anything that asks the agent to try again. `session_project` names the project of a session's
  * hook asks, from where the session started, and answers nothing, at once.
@@ -2594,7 +2596,7 @@ interface Agent {
 	#suppress "typespec-hono/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or AgentRefusal's JSON as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or AgentRefusal's JSON as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
 	@summary("Terminal hook")
-	@doc("For the Loopback plugin's hooks only: closes their asks once Claude Code's own prompt answered first.")
+	@doc("For the Loopback plugin's hooks only: closes their asks once the harness's own prompt answered first.")
 	@operationId("terminal_answered")
 	@extension("x-mcp-annotations", #{ destructiveHint: true, openWorldHint: false })
 	@route("/terminal")
