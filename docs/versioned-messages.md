@@ -2,8 +2,9 @@
 
 **Status:** built. Revision 4 is the contract's first revision: the three numbered before it were
 never launched, and nothing reads them. Revision 5, released in 0.8.3, adds `terminal_answered`'s `prompt`
-event and its `promptId`. Revision 6, being built, adds `ask_permission`'s `client`. The rules below are
-how every later revision works.
+event and its `promptId`. Revision 6, released in 0.8.5, adds `ask_permission`'s `client`,
+`terminal_answered`'s `reply`, a person's own settings (`/settings`), and the server's release and
+commit in `GET /api/v1/version`'s answer. The rules below are how every later revision works.
 
 For a while after every deploy, the parts of a Loopback deployment run different versions of the
 code. Anything a deploy changes can then reach a part that doesn't understand it. This note is how

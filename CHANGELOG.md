@@ -1,9 +1,9 @@
 # Changelog
 
-## [Unreleased]
+## [0.8.5] - 2026-12-03
 
-The contract moves to revision 6, which adds `client` to `ask_permission`, `reply` to
-`terminal_answered`, and a person's settings.
+The contract moves to revision 6: `client` on `ask_permission`, `reply` on `terminal_answered`, a
+person's own settings, and the server's release and commit in the version answer.
 
 - **Each client is served by its profile.** A plugin's permission hook names its client (`client`, a
   free name): the Codex plugin's `"codex"`, while the released Claude Code plugin names none, as before.
@@ -45,6 +45,8 @@ The contract moves to revision 6, which adds `client` to `ask_permission`, `repl
   meter passes on with the wait), and says the agent where an older edge hands none.
 - **Revision 6.** Pages from revision 5 reload onto the revision 6 page as they meet a server on
   revision 6. The core still serves edges at revision 5 while a deployment moves its cores first.
+- **`pnpm audit` runs in the CI gate and before a release**, so a dependency with an advisory nobody
+  accepted stops the build.
 - **A thread's write-budget test** names each window that wrote when its count is off.
 
 ## [0.8.4] - 2026-12-03

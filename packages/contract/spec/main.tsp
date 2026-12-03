@@ -52,8 +52,8 @@ enum Revisions {
 	 * A permission prompt names the client whose plugin's hook asks (`ask_permission`'s `client`): one
 	 * whose hook makes one call can also be answered in its own terminal, and is handed back to it
 	 * undecided when its wait runs out. A turn's end says who reads its answer (`terminal_answered`'s
-	 * `reply`). A person's settings hold each client's approvals (`/settings`). Being built: not frozen
-	 * until released.
+	 * `reply`). A person's settings hold each client's approvals (`/settings`), and the version answer
+	 * names the server's release and commit. Released in 0.8.5.
 	 */
 	r6: "6",
 }
