@@ -54,7 +54,7 @@ import { Waiting } from "./services.ts";
 import { SessionProjects } from "./sessions.ts";
 import type { Transactions } from "./storage.ts";
 import { AskStore } from "./store.ts";
-import { codexApprovals } from "./settings.ts";
+import { approves } from "./settings.ts";
 import type { MarkStore } from "./store.ts";
 
 /**
@@ -432,9 +432,12 @@ const promptOf = Effect.fnUntraced(function* (
 export const permission = Effect.fn("Space.permission")(function* (
 	request: HookRequest<PermissionInput>,
 ) {
-	// The person turned off Codex's approvals ("Send Codex approvals to Loopback"): Codex asks, or
-	// reviews the call itself, as it would without Loopback, and nothing opens, not even an update.
-	if (request.input.client === "codex" && !(yield* codexApprovals)) {
+	// The person turned off the approvals of the call's client: its harness asks, or reviews the call
+	// itself, as it would without Loopback, and nothing opens, not even an update. A call from an older
+	// edge names no client, and is taken, as every call was before the setting.
+	const { client } = request.input;
+
+	if (client !== undefined && !(yield* approves(client))) {
 		return yield* new NotOpened();
 	}
 

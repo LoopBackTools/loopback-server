@@ -1,4 +1,4 @@
-import type { PersonSettings, SettingsChange } from "@loopbacktools/contract";
+import type { SettingsChange } from "@loopbacktools/contract";
 import { Effect } from "effect";
 import { AskStore } from "./store.ts";
 
@@ -15,8 +15,9 @@ export const changeSettings = Effect.fn("Space.changeSettings")(function* (chang
 	return yield* store.settings;
 });
 
-/** Whether the person has Codex's permission prompts sent to Loopback: on unless they turned it off. */
-export const codexApprovals = Effect.map(
-	settings(),
-	(person: PersonSettings) => person.codexApprovals,
-);
+/**
+ * Whether the person has `client`'s permission prompts sent to Loopback, by the client's name: on
+ * unless they turned it off.
+ */
+export const approves = (client: string) =>
+	Effect.map(settings(), (person) => person.approvals[client] !== false);

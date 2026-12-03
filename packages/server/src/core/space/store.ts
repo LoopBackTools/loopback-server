@@ -81,6 +81,9 @@ interface EntryRow {
 	readonly revision: number;
 }
 
+/** The head of the name a client's approvals are kept under in the settings, before the client's. */
+const APPROVALS = "approvals:";
+
 /** A column holding JSON, parsed. */
 const parsedJson = (json: string): Result.Result<Schema.Json, string> => {
 	try {
@@ -1011,23 +1014,28 @@ export class AskStore extends Context.Service<
 						stored,
 					),
 
+				// A client's approvals are kept as `approvals:<client>`, each as the person set it.
 				settings: sql<{ readonly name: string; readonly value: number }>`
-					SELECT name, value FROM settings
+					SELECT name, value FROM settings WHERE name LIKE 'approvals:%'
 				`.pipe(
 					Effect.map((rows) => ({
-						codexApprovals: rows.find((row) => row.name === "codex_approvals")?.value !== 0,
+						approvals: Object.fromEntries(
+							rows.map((row) => [row.name.slice(APPROVALS.length), row.value !== 0]),
+						),
 					})),
 					stored,
 				),
 
 				changeSettings: (change) =>
-					change.codexApprovals === undefined
-						? Effect.void
-						: sql`
-								INSERT INTO settings (name, value)
-								VALUES ('codex_approvals', ${change.codexApprovals ? 1 : 0})
-								ON CONFLICT (name) DO UPDATE SET value = excluded.value
-							`.pipe(Effect.asVoid, stored),
+					Effect.forEach(
+						Object.entries(change.approvals ?? {}),
+						([client, on]) => sql`
+							INSERT INTO settings (name, value)
+							VALUES (${`${APPROVALS}${client}`}, ${on ? 1 : 0})
+							ON CONFLICT (name) DO UPDATE SET value = excluded.value
+						`,
+						{ discard: true },
+					).pipe(stored),
 
 				elicited: (id) =>
 					sql<{ readonly decision: string | null }>`

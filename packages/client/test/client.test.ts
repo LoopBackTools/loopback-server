@@ -491,15 +491,15 @@ describe("a workspace's groups", () => {
 describe("a person's own settings", () => {
 	it("reads and changes them through their route", async () => {
 		const { calls, fetch } = recording({
-			"GET /api/v1/settings": () => Response.json({ codexApprovals: true }),
-			"PATCH /api/v1/settings": () => Response.json({ codexApprovals: false }),
+			"GET /api/v1/settings": () => Response.json({ approvals: {} }),
+			"PATCH /api/v1/settings": () => Response.json({ approvals: { codex: false } }),
 		});
 
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
 
-		expect(await client.settings()).toEqual({ codexApprovals: true });
-		expect(await client.changeSettings({ codexApprovals: false })).toEqual({
-			codexApprovals: false,
+		expect(await client.settings()).toEqual({ approvals: {} });
+		expect(await client.changeSettings({ approvals: { codex: false } })).toEqual({
+			approvals: { codex: false },
 		});
 
 		const [read, changed] = calls;
@@ -510,7 +510,7 @@ describe("a person's own settings", () => {
 		expect([changed?.init?.method, changed?.url, changed?.init?.body]).toEqual([
 			"PATCH",
 			"https://lb.test/api/v1/settings",
-			JSON.stringify({ codexApprovals: false }),
+			JSON.stringify({ approvals: { codex: false } }),
 		]);
 		expect(new Headers(changed?.init?.headers).get("Content-Type")).toBe("application/json");
 	});
@@ -528,7 +528,7 @@ describe("a person's own settings", () => {
 		});
 
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "agents", fetch });
-		const error = await settled(client.changeSettings({ codexApprovals: false }));
+		const error = await settled(client.changeSettings({ approvals: { codex: false } }));
 		expect(error).toBeInstanceOf(ApiError);
 		expect(error).toMatchObject({ status: 403, code: "reply.not_a_person" });
 	});

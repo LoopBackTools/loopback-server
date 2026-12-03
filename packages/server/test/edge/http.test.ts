@@ -649,7 +649,7 @@ describe("an agent's credential", () => {
 		],
 		Files_read: () => [`${BASE}/files/missing`, {}],
 		Settings_read: () => [`${BASE}/settings`, {}],
-		Settings_update: () => [`${BASE}/settings`, json({ codexApprovals: true }, "PATCH")],
+		Settings_update: () => [`${BASE}/settings`, json({ approvals: { codex: true } }, "PATCH")],
 		Groups_list: () => [`${BASE}/groups`, {}],
 		Groups_create: () => [`${BASE}/groups`, json({ name: "Backend" })],
 		Groups_rename: () => [`${BASE}/groups/nogroup0000`, json({ name: "Platform" }, "PUT")],

@@ -325,7 +325,7 @@ describe("a Codex permission prompt whose wait runs out", () => {
 });
 
 /** Ada's own settings, as her inbox reads and changes them. */
-const adaSettings = async (change?: { readonly codexApprovals: boolean }) => {
+const adaSettings = async (change?: { readonly approvals: Readonly<Record<string, boolean>> }) => {
 	const headers = {
 		Authorization: `Bearer ${TOKENS.ada.inbox}`,
 		"Content-Type": "application/json",
@@ -339,31 +339,45 @@ const adaSettings = async (change?: { readonly codexApprovals: boolean }) => {
 	return { status: answer.status, body: await answer.json() };
 };
 
-describe("Codex's approvals, turned off in the person's settings", () => {
-	it("are on until the person turns them off, and only the person can", async () => {
-		expect(await adaSettings()).toEqual({ status: 200, body: { codexApprovals: true } });
+describe("a client's approvals, turned off in the person's settings", () => {
+	it("are each on until the person turns them off, by the client's name, and only the person can", async () => {
+		expect(await adaSettings()).toEqual({ status: 200, body: { approvals: {} } });
 
 		const byAgent = await fetchEdge(`${BASE}/settings`, {
-			...json({ codexApprovals: false }, "PATCH"),
+			...json({ approvals: { codex: false } }, "PATCH"),
 			headers: { Authorization: `Bearer ${TOKENS.ada.agents}`, "Content-Type": "application/json" },
 		});
 
 		expect(byAgent.status).toBe(403);
-		expect(await adaSettings()).toEqual({ status: 200, body: { codexApprovals: true } });
+		expect(await adaSettings()).toEqual({ status: 200, body: { approvals: {} } });
 
 		try {
-			expect(await adaSettings({ codexApprovals: false })).toEqual({
+			expect(await adaSettings({ approvals: { codex: false } })).toEqual({
 				status: 200,
-				body: { codexApprovals: false },
+				body: { approvals: { codex: false } },
 			});
-			expect(await adaSettings()).toEqual({ status: 200, body: { codexApprovals: false } });
+			expect(await adaSettings({ approvals: { "claude-code": true } })).toEqual({
+				status: 200,
+				body: { approvals: { codex: false, "claude-code": true } },
+			});
 		} finally {
-			await adaSettings({ codexApprovals: true });
+			await adaSettings({ approvals: { codex: true, "claude-code": true } });
 		}
 	});
 
+	it("are refused for a client Loopback has no profile for, changing nothing", async () => {
+		const refused = await adaSettings({ approvals: { codex: false, cursor: false } });
+
+		expect(refused.status).toBe(422);
+		expect(refused.body).toMatchObject({
+			code: "plugin.client_unsupported",
+			message: expect.stringContaining('"cursor"'),
+		});
+		expect((await adaSettings()).body).not.toMatchObject({ approvals: { codex: false } });
+	});
+
 	it("hand Codex's prompt back undecided at once, with no box and no ask", async () => {
-		await adaSettings({ codexApprovals: false });
+		await adaSettings({ approvals: { codex: false } });
 
 		try {
 			const { ask, seen, answered } = await codex({ answer: "accept", person: "ada" });
@@ -382,7 +396,37 @@ describe("Codex's approvals, turned off in the person's settings", () => {
 			expect(listed.status).toBe(200);
 			expect(await listed.text()).not.toContain("git push");
 		} finally {
-			await adaSettings({ codexApprovals: true });
+			await adaSettings({ approvals: { codex: true } });
+		}
+	}, 30_000);
+
+	it("answer the released Claude Code plugin's prompt, which names no client, no decision at once, as Claude Code's", async () => {
+		await adaSettings({ approvals: { "claude-code": false } });
+
+		try {
+			const project = crypto.randomUUID();
+
+			const { result } = await callTool(
+				"ask_permission",
+				{
+					v: 1,
+					session: crypto.randomUUID(),
+					cwd: `/w/${project}`,
+					tool: "Bash",
+					input: '{"command":"git push"}',
+				},
+				{ token: TOKENS.ada.agents, declare: false },
+			);
+
+			expect(textOf(result ?? {})).toBe("{}");
+
+			const listed = await fetchEdge(`${BASE}/asks?open=true`, {
+				headers: { Authorization: `Bearer ${TOKENS.ada.inbox}` },
+			});
+
+			expect(await listed.text()).not.toContain(project);
+		} finally {
+			await adaSettings({ approvals: { "claude-code": true } });
 		}
 	}, 30_000);
 });

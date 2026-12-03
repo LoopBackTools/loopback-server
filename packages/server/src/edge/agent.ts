@@ -1039,15 +1039,17 @@ export const AGENT_OPERATIONS = {
 	// the tool's input (`" ${tool_input}"`, so that Codex sends it as text), which is trimmed before
 	// anything reads it, so the same call is one prompt and shows as it is, whoever's hook sent it.
 	ask_permission: (agent, given) => {
-		const input = { ...given, input: given.input.trim() };
-
-		const profile = profileOf(input.client);
+		const profile = profileOf(given.client);
 
 		// A client is served on purpose, by its profile: one the server has none for is refused, so its
 		// plugin's maker sees it at once, never served as another client is.
 		if (profile === undefined) {
-			return refusal(agent, 422, unknownClient(input.client ?? ""));
+			return refusal(agent, 422, unknownClient(given.client ?? ""));
 		}
+
+		// The core is told the client by name, the one a call naming none implies among them, so the
+		// person's approvals for it are read (`PersonSettings.approvals`).
+		const input = { ...given, input: given.input.trim(), client: profile.name };
 
 		// What the core says to the person in the harness's terminal names it as its profile does.
 		const wait = { ...agent.wait, harness: profile.title };

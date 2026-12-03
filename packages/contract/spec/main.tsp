@@ -2280,18 +2280,23 @@ model PeopleList {
 @added(Revisions.r6)
 model PersonSettings {
 	/**
-	 * "Send Codex approvals to Loopback": whether Codex's permission prompts come to their inbox as well
-	 * as Codex's terminal. Off, the Codex plugin's hook is answered no decision at once, and nothing
-	 * opens, so Codex asks, or reviews the call itself, as it would without Loopback.
+	 * Whether each client's permission prompts come to the person's inbox as well as its own terminal,
+	 * by the client's name (`"claude-code"`, `"codex"`), as the person set them: a client not named is
+	 * on. Off, that client's permission hook is answered no decision at once, and nothing opens, so its
+	 * harness asks, or reviews the call itself, as it would without Loopback.
 	 */
-	codexApprovals: boolean;
+	approvals: Record<boolean>;
 }
 
 /** A change to a person's settings: each named is set, and every other kept as it was. */
 @added(Revisions.r6)
 model SettingsChange {
-	/** "Send Codex approvals to Loopback" (`PersonSettings.codexApprovals`). */
-	codexApprovals?: boolean;
+	/**
+	 * Clients' approvals to set (`PersonSettings.approvals`), by name; each client not named is kept as
+	 * it was. A name the server has no profile for is refused with 422 `plugin.client_unsupported`, and
+	 * nothing changes.
+	 */
+	approvals?: Record<boolean>;
 }
 
 @added(Revisions.r6)
@@ -2306,7 +2311,7 @@ interface Settings {
 	 * person, with their own credential: an agent's is refused with 403 `reply.not_a_person`, as an
 	 * agent can't turn off its own approvals.
 	 */
-	@patch update(@body change: SettingsChange): PersonSettings | Unauthorized | Forbidden;
+	@patch update(@body change: SettingsChange): PersonSettings | Unauthorized | Forbidden | Unprocessable;
 }
 
 @route("/groups")

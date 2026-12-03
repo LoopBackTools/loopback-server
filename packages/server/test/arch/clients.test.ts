@@ -138,9 +138,6 @@ const countsOf = (found: ReadonlyArray<string>) => {
  * goes once it is empty.
  */
 const LEFT = {
-	"src/core/space/hooks.ts": 3,
-	"src/core/space/settings.ts": 3,
-	"src/core/space/store.ts": 3,
 	"src/edge/llms.ts": 3,
 };
 

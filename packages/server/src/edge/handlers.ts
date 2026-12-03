@@ -6,6 +6,7 @@ import { wrapTicket } from "./addresses.ts";
 import { AGENT_OPERATIONS, coreOnFirstUse } from "./agent.ts";
 import type { AgentCaller } from "./agent.ts";
 import type { EdgeCall } from "./call.ts";
+import { profileOf, unknownClient } from "./clients/profiles.ts";
 import type { Operations } from "./generated/app.gen.ts";
 import type { AppEnv } from "./generated/runtime.gen.ts";
 import type { Access } from "./ports.ts";
@@ -217,8 +218,21 @@ export const HANDLERS = {
 	// The person's own settings: an agent's credential reads them, and only the person's changes them,
 	// so an agent can't turn off its own approvals.
 	Settings_read: async (call, input) => (await coreOf(call)).Settings_read(call.caller, input),
+	// A client's approvals are set by its name: one the server has no profile for changes nothing.
 	Settings_update: (call, input) =>
-		asPerson(call, CHANGING_SETTINGS, (core) => core.Settings_update(call.caller, input)),
+		asPerson(call, CHANGING_SETTINGS, async (core) => {
+			const unknown = Object.keys(input.approvals ?? {}).find(
+				(client) => profileOf(client) === undefined,
+			);
+
+			if (unknown === undefined) {
+				return core.Settings_update(call.caller, input);
+			}
+
+			const { code, message } = unknownClient(unknown);
+
+			return { status: 422 as const, body: problem(code, message) };
+		}),
 	Groups_list: async (call, input) => (await coreOf(call)).Groups_list(call.caller, input),
 	// Only the person changes who is in a group, and so who sees what: an agent's credential is
 	// refused. Whether their role lets them is the core's to say.

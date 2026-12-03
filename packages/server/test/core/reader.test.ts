@@ -513,7 +513,7 @@ const guarded = (askId: string, reader: string) =>
 		elicited: (store) => store.elicited("lb-elicit-reader"),
 		elicitationAnswered: (store) => store.elicitationAnswered("lb-elicit-reader", reader, "allow"),
 		settings: (store) => store.settings(),
-		changeSettings: (store) => store.changeSettings({ codexApprovals: false }),
+		changeSettings: (store) => store.changeSettings({ approvals: { codex: false } }),
 		sessionProject: (store) =>
 			store.sessionProject({ input: { session: "s", project: "reader" }, actor: { id: reader } }),
 		update: (store) => store.update({ askId, message: "Still on it." }),
