@@ -17,6 +17,7 @@ import { AGENT_OPERATIONS, CODEX_NO_DECISION, coreOnFirstUse, hookText } from ".
 import type { AgentCaller, Terminal } from "../agent.ts";
 import type { Budgets } from "../budgets.ts";
 import type { EdgeCall } from "../call.ts";
+import { boxes, recognised } from "../clients/profiles.ts";
 import { registerTools } from "../generated/mcp.gen.ts";
 import type { ToolCall, Tools } from "../generated/mcp.gen.ts";
 import { TasksExtension } from "../generated/mcp-runtime.gen.ts";
@@ -441,83 +442,34 @@ type ServerMessage =
 			readonly params: { readonly requestId: string; readonly reason: string };
 	  };
 
-/** Codex's turn's metadata on an agent's call, which says its version. */
-const codexTurnSchema = z.object({ codex_version: z.string() });
-
 /** A request's per-request client capabilities that say it can answer a box with a form. */
 const formElicitationSchema = z.object({ elicitation: z.object({ form: z.object({}) }) });
 
-/** The least version of Codex whose box in its terminal is tested with Loopback's, by Codex's plugin. */
-export const CODEX_ELICITS_FROM = "0.173.0";
-
-/** A version's numbers, `0.173.0` as `[0, 173, 0]`, where it reads as one. */
-const versionNumbers = (version: string | undefined): ReadonlyArray<number> | undefined => {
-	const read = /^(\d+)\.(\d+)\.(\d+)/.exec(version ?? "");
-
-	return read === null ? undefined : [Number(read[1]), Number(read[2]), Number(read[3])];
-};
-
-/** Whether `version` is `floor` or later; a version that doesn't read as one isn't. */
-const atLeast = (version: string | undefined, floor: string): boolean => {
-	const [given, least] = [versionNumbers(version), versionNumbers(floor)];
-
-	if (given === undefined || least === undefined) {
-		return false;
-	}
-
-	const differs = given.findIndex((part, at) => part !== least[at]);
-
-	return differs === -1 || (given[differs] ?? 0) > (least[differs] ?? 0);
-};
-
 /**
- * Codex's own version, as its MCP client says it on every request: `codex-mcp-client/<version>` in its
- * `User-Agent`, or its turn's metadata on an agent's call. The client's word: it chooses what the server
- * does for it, and protects nothing.
+ * The MCP client a request's user-agent names, `<client> <version>`, where a client says itself in
+ * every request's (`recognised`): a client of the 2025 era names itself only as it connects, so a
+ * call says nothing of it otherwise.
  */
-const codexVersion = (userAgent: string | undefined, meta: MetaObject): string | undefined => {
-	const said = /codex-mcp-client\/(\d+\.\d+\.\d+)/.exec(userAgent ?? "")?.[1];
+const namedBy = (userAgent: string | undefined): string | undefined => {
+	const known = recognised(userAgent);
 
-	if (said !== undefined) {
-		return said;
-	}
-
-	const turn = codexTurnSchema.safeParse(meta["x-codex-turn-metadata"]);
-
-	return turn.success ? turn.data.codex_version : undefined;
-};
-
-/**
- * The MCP client Codex's is, `codex <version>`, from its user-agent: a client of the 2025 era names
- * itself only as it connects, so a call says nothing of it, but Codex's says it in every request.
- */
-const codexClient = (userAgent: string | undefined): string | undefined => {
-	const version = /codex-mcp-client\/(\d+\.\d+\.\d+)/.exec(userAgent ?? "")?.[1];
-
-	return version === undefined ? undefined : `codex ${version}`;
+	return known === undefined ? undefined : `${known.profile.name} ${known.version}`;
 };
 
 /**
  * The client's own terminal for one call (`Terminal`): a box there for a client whose request says it
- * can answer one, in its per-request capabilities, or for Codex's plugin's hook, from the Codex version
- * whose box is tested (`CODEX_ELICITS_FROM`). The box is an elicitation with an empty form, whose
- * Allow, Deny and Cancel are the answer, with the id the edge gives it, which routes the answer, that
- * comes on a request of its own, to the store (`answered`).
+ * can answer one, in its per-request capabilities, or for a client whose box is tested, from the
+ * version its profile names (`boxes`). The box is an elicitation with an empty form, whose Allow,
+ * Deny and Cancel are the answer, with the id the edge gives it, which routes the answer, that comes
+ * on a request of its own, to the store (`answered`).
  */
 const terminalOf = (request: McpRequest, context: ServerContext): Terminal => ({
-	elicits: (client) => {
+	elicits: (profile) => {
 		const envelope: MetaObject = context.mcpReq.envelope ?? {};
 
-		if (
-			formElicitationSchema.safeParse(envelope["io.modelcontextprotocol/clientCapabilities"])
-				.success
-		) {
-			return true;
-		}
-
 		return (
-			client === "codex" &&
-			atLeast(codexVersion(request.userAgent, context.mcpReq._meta ?? {}), CODEX_ELICITS_FROM)
+			formElicitationSchema.safeParse(envelope["io.modelcontextprotocol/clientCapabilities"])
+				.success || boxes(profile, request.userAgent, context.mcpReq._meta ?? {})
 		);
 	},
 	raise: (id, message) => {
@@ -630,7 +582,7 @@ const sdkEnded = (context: ServerContext): Departure => ({
  */
 const agentOf = (request: McpRequest, context: ServerContext, budgets: Budgets): AgentCaller => {
 	const { call, core, session } = request;
-	const client = clientOf(context) ?? codexClient(request.userAgent);
+	const client = clientOf(context) ?? namedBy(request.userAgent);
 
 	const reached: Pick<
 		AgentCaller,
@@ -758,8 +710,8 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 			// A website runs no hooks, so it has no tool of the plugin's.
 			...(request.call.website ? HOOK_OPERATIONS : []),
 		],
-		// Codex's hooks call a hidden tool, so its model is shown none of the plugin's.
-		codexClient(request.userAgent) !== undefined,
+		// A client whose hooks call a hidden tool has its model shown none of the plugin's.
+		recognised(request.userAgent)?.profile.hooksCallHidden === true,
 	);
 
 	// Loopback's tools and skills change only with a release, and it publishes no change between

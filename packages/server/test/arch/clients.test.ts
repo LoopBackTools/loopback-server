@@ -18,11 +18,11 @@ import { ImportReader, within } from "../../../../tools/architecture/imports.ts"
 /**
  * The server's paradigms are its own, and no agent's: a plugin is idiomatic to its harness, and the
  * server's concepts fit each harness's conceptually, without mapping one for one. So a client is
- * named in one place, its folder (`src/edge/clients`): the profile that recognises it, and the
- * adapter that reads its calls and renders its replies, where a harness reads a reply directly and
- * needs it different. Anywhere else, no code names a client or writes a harness's reply shape, and
- * the core names no client even in its comments. The code generated from the contract is the
- * contract's, which says what its `client` field takes.
+ * named in one place, its folder (`src/edge/clients`): its profile, which says what only testing
+ * tells of its harness, and how its requests are recognised. Anywhere else no code names a client,
+ * and the core names none even in its comments: what the core says to a harness's person names the
+ * harness only as the call hands its name over. The code generated from the contract is the
+ * contract's.
  */
 const CLIENTS = "src/edge/clients";
 
@@ -31,8 +31,8 @@ const GENERATED = "src/edge/generated";
 /** The core, and the RPC it answers: the folders whose words, comments too, name no client. */
 const CORE = ["src/core", "src/rpc.ts"] as const;
 
-/** A client's name, or a key of a harness's reply. */
-const CLIENT_WORD = /codex|claude[\s_-]?code|hookSpecificOutput|hookEventName|permissionDecision/i;
+/** A client's name. */
+const CLIENT_WORD = /codex|claude[\s_-]?code/i;
 
 // The package's own files, read with TypeScript's own parser, which runs in a process of its own.
 const reader = new ImportReader(join(import.meta.dirname, "../.."));
@@ -61,7 +61,7 @@ const wordsOf = (node: Node): string | undefined =>
 		: undefined;
 
 /**
- * Each line of one file's code that names a client or a harness's reply key, as `"<file>:<line>"`,
+ * Each line of one file's code that names a client, as `"<file>:<line>"`,
  * read from the syntax tree TypeScript's own parser builds (`api`), so a comment is none.
  */
 const namedInCode = (api: API, file: string, source: string): Array<string> => {
@@ -89,7 +89,7 @@ const namedInCode = (api: API, file: string, source: string): Array<string> => {
 	}
 };
 
-/** Each line of one file, comments too, that names a client or a harness's reply key. */
+/** Each line of one file, comments too, that names a client. */
 const namedAnywhere = (file: string, source: string): Array<string> =>
 	source.split("\n").flatMap((line, at) => (CLIENT_WORD.test(line) ? [`${file}:${at + 1}`] : []));
 
@@ -133,16 +133,16 @@ const countsOf = (found: ReadonlyArray<string>) => {
 };
 
 /**
- * The lines that still name a client, by file, as the hook replies move into the clients' adapters:
- * each step of the move lowers its files' counts here, so the rule holds every step to what's left,
- * and the list goes once it is empty.
+ * The lines that still name a client, by file, as the clients move into their folder: each step of
+ * the move lowers its files' counts here, so the rule holds every step to what's left, and the list
+ * goes once it is empty.
  */
 const LEFT = {
 	"src/core/agent.ts": 10,
 	"src/core/domain/ask.ts": 6,
 	"src/core/domain/errors.ts": 1,
 	"src/core/domain/hooks.ts": 9,
-	"src/core/hooks.ts": 37,
+	"src/core/hooks.ts": 30,
 	"src/core/replies.ts": 2,
 	"src/core/space/hooks.ts": 22,
 	"src/core/space/moves.ts": 2,
@@ -150,9 +150,9 @@ const LEFT = {
 	"src/core/space/settings.ts": 3,
 	"src/core/space/store.ts": 6,
 	"src/core/space/tables.ts": 1,
-	"src/edge/agent.ts": 19,
+	"src/edge/agent.ts": 15,
 	"src/edge/llms.ts": 3,
-	"src/edge/mcp/server.ts": 20,
+	"src/edge/mcp/server.ts": 7,
 	"src/rpc.ts": 5,
 };
 
@@ -165,10 +165,10 @@ describe("a client", () => {
 		const edge = [
 			'const codexDeciding = () => "";',
 			'if (input.client === "claude-code") {}',
-			'const said = `{"hookSpecificOutput":${decision}}`;',
+			"const said = `${who} asks Claude Code here`;",
 			String.raw`const ua = /codex-mcp-client\/(\d+)/;`,
 			"// Codex's hook reads this as no decision: a comment.",
-			'const neutral = "{}";',
+			'const neutral = JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse" } });',
 		].join("\n");
 
 		expect(namedInCode(parser, "src/edge/fixture.ts", edge)).toEqual([

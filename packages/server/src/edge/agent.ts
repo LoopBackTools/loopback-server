@@ -18,6 +18,8 @@ import type {
 	Wait,
 } from "../rpc.ts";
 import { uploadPath } from "./addresses.ts";
+import { profileOf, unknownClient } from "./clients/profiles.ts";
+import type { ClientProfile } from "./clients/profiles.ts";
 import { outwardCall } from "./outward.ts";
 import type { Tools } from "./generated/mcp.gen.ts";
 import { versionRefused } from "./plugin.ts";
@@ -36,8 +38,8 @@ import type {
  * person can answer too (`Wait.elicit`), first answer winning.
  */
 export interface Terminal {
-	/** Whether this call's client can answer a box in its terminal, for the plugin `client` names. */
-	readonly elicits: (client: string | undefined) => boolean;
+	/** Whether this call's client can answer a box in its terminal, as `profile`'s client. */
+	readonly elicits: (profile: ClientProfile) => boolean;
 	/** Puts the box `id` in the terminal, saying `message`. */
 	readonly raise: (id: string, message: string) => void;
 	/** Takes the box `id` away: once it is, an answer in it decides nothing. */
@@ -510,7 +512,13 @@ const codexDeciding = async (agent: AgentCaller, input: PermissionInput) =>
 		await hooked(agent, input.v, async (core) => {
 			const mode = agent.refuseNewAsk === undefined ? undefined : "continue";
 			const box = `lb-elicit-${crypto.randomUUID()}`;
-			const terminal = agent.terminal?.elicits(input.client) === true ? agent.terminal : undefined;
+			const profile = profileOf(input.client);
+
+			const terminal =
+				profile !== undefined && agent.terminal?.elicits(profile) === true
+					? agent.terminal
+					: undefined;
+
 			let raised = false;
 
 			const first = await core.askPermission(
@@ -1043,6 +1051,12 @@ export const AGENT_OPERATIONS = {
 	// anything reads it, so the same call is one prompt and shows as it is, whoever's hook sent it.
 	ask_permission: (agent, given) => {
 		const input = { ...given, input: given.input.trim() };
+
+		// A client is served on purpose, by its profile: one the server has none for is refused, so its
+		// plugin's maker sees it at once, never served as another client is.
+		if (profileOf(input.client) === undefined) {
+			return refusal(agent, 422, unknownClient(input.client ?? ""));
+		}
 
 		const asking = (core: CoreRpc, mode: OpenMode | undefined) =>
 			core.askPermission(agent.caller, input, agent.client, agent.wait, mode);

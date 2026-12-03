@@ -296,7 +296,7 @@ export const permissionAnswer = (
 };
 
 /** The plugin whose hook asks (`PermissionInput.client`), Claude Code's when it names none. */
-export type PermissionClient = "claude-code" | "codex";
+export type PermissionClient = string;
 
 /**
  * What Codex's hook reads as no decision: exactly `{}`, which leaves the call to Codex's own prompt.

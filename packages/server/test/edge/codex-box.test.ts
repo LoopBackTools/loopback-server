@@ -9,6 +9,7 @@ import { TEST_BUDGETS } from "./deployment.ts";
 import {
 	BASE,
 	breaking,
+	callTool,
 	core,
 	deploy,
 	fetchEdge,
@@ -441,5 +442,34 @@ describe("Loopback's tools, as Codex lists them", () => {
 		expect(HOOK_OPERATIONS.map((name) => [name, hidden[name]])).toEqual(
 			HOOK_OPERATIONS.map((name) => [name, name === "permission_denied"]),
 		);
+	});
+});
+
+describe("a permission hook's call naming a client Loopback has no profile for", () => {
+	it("is refused, saying so and naming the clients it serves, not served as another client's", async () => {
+		const impatient = deploy({
+			budgets: () => budgetsFor("free", { ...TEST_BUDGETS, waitMs: 300 }),
+		});
+
+		const { result } = await callTool(
+			"ask_permission",
+			{
+				v: 1,
+				session: crypto.randomUUID(),
+				cwd: "/w/unknown-client",
+				tool: "Bash",
+				input: '{"command":"git push"}',
+				client: "cursor",
+			},
+			{ edge: impatient, declare: false },
+		);
+
+		expect(result?.isError).toBe(true);
+		expect(JSON.parse(textOf(result ?? {}))).toMatchObject({
+			v: 1,
+			code: "plugin.client_unsupported",
+			message:
+				'Loopback has no profile for the client "cursor", so it can\'t serve its plugin\'s hooks. It serves "claude-code" and "codex".',
+		});
 	});
 });

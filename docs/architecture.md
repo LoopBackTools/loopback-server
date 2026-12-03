@@ -1218,19 +1218,21 @@ a permission request, held for the answer or checked first; a decision, allow, d
 for review; a turn ended; a request answered in the harness itself; a call the harness's own check
 blocked; a session's project.
 
-So a client is named in one place, `src/edge/clients/`:
+So a client is named in one place, `src/edge/clients/`, a file for each with its profile, which
+`profileOf` finds from the call. It says what only testing tells of the client's harness: whether its
+permission hook calls again or makes one call, held, whether its hooks read an elicitation box beside
+that call, and from which version, and whether its hooks can call a tool hidden from the model; how
+its requests name it; and what the person calls it. What a plugin knows of itself it states on its
+calls. A hook's call that names no `client` is the released Claude Code plugin's; one naming a client
+with no profile is refused, saying so.
 
-- **Its profile**, which `profileOf` finds from the call, says what only testing tells of its
-  harness: whether its hooks read an elicitation box, how long it holds a call, whether its hooks
-  can call a tool hidden from the model. What a plugin knows of itself it states on its calls. A
-  hook's call that names no `client` is the released Claude Code plugin's; one naming a client with
-  no profile is refused, saying so.
-- **Its adapter** exists only where a harness reads a reply directly and needs it different. A hook
-  of type `mcp_tool` reads the tool's reply as its own output, with no plugin code between, so the
-  reply is in the harness's form there. A reply that plugin code reads is the server's own.
+The replies a hook reads are the server's own, in the one form both harnesses read
+(`hookSpecificOutput`, with `{}` for no decision), so the core words them for every client. Where one
+names the harness to its person, the edge hands the core the name from the client's profile, and the
+core names the agent where none is handed, as an older edge's call during a rollout hands none.
 
-Anywhere else no code names a client or writes a harness's reply shape, and the core names no client
-even in a comment: `test/arch/clients.test.ts` holds both.
+Anywhere else no code names a client, and the core names none even in a comment:
+`test/arch/clients.test.ts` holds it.
 
 ## MCP Tasks
 

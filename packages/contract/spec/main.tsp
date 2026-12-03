@@ -439,8 +439,11 @@ model PermissionInput {
 	/** `${hook_event_name}`: the event the hook runs on, whose shape its decision takes. `PermissionRequest` when absent. */
 	event?: PermissionEvent;
 
-	/** The plugin whose hook asks: `"codex"` from the Codex plugin's, whose prompt Codex's own terminal can answer too, in a box beside it, and which is handed back to it undecided when its wait runs out, answered exactly `{}`, with `structuredContent` `{ "outcome": "undecided" }`, so that Codex's own prompt decides; the Claude Code plugin's when absent. */
-	@added(Revisions.r6) client?: "claude-code" | "codex";
+	/** The client whose plugin's hook asks, by the name the server has a profile for: `"codex"` from the Codex plugin's. The Claude Code plugin's when absent, as the released one names none. A name the server has no profile for is refused (`plugin.client_unsupported`). A client whose hook makes one call has it held for the person, with a box in its own terminal beside it where its client can answer one, and handed back undecided when its wait runs out, answered exactly `{}`, with `structuredContent` `{ "outcome": "undecided" }`, so that its own prompt decides. */
+	@added(Revisions.r6)
+	@minLength(1)
+	@maxLength(64)
+	client?: string;
 }
 
 /**
@@ -1863,6 +1866,13 @@ enum ProblemCode {
 	 * refusal's `supported` lists the ones it does.
 	 */
 	pluginVersionUnsupported: "plugin.version_unsupported",
+
+	/**
+	 * A call of a Loopback plugin's names a client the server has no profile for, so it can't serve
+	 * that plugin's hooks. The refusal names the clients it serves.
+	 */
+	@added(Revisions.r6)
+	pluginClientUnsupported: "plugin.client_unsupported",
 
 	/**
 	 * A report to `submit_feedback` whose `message` is a placeholder, such as "TODO" or "n/a", read
