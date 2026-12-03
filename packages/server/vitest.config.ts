@@ -92,6 +92,7 @@ export default defineConfig({
 					name: "edge-workers",
 					include: [
 						"test/edge/admit.test.ts",
+						"test/edge/claude-code-replies.test.ts",
 						"test/edge/codex-box.test.ts",
 						"test/edge/audience-people.test.ts",
 						"test/edge/caching.test.ts",
@@ -136,6 +137,7 @@ export default defineConfig({
 					// The ones that need the Workers runtime run in a project of theirs.
 					exclude: [
 						"test/edge/admit.test.ts",
+						"test/edge/claude-code-replies.test.ts",
 						"test/edge/codex-box.test.ts",
 						"test/edge/audience-people.test.ts",
 						"test/edge/caching.test.ts",
