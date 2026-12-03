@@ -1516,6 +1516,8 @@ The Codex plugin's hook calls `ask_permission` with `client: "codex"` (Claude Co
 or `"claude-code"`). Codex's hook makes one call and reads exactly `{}` as no decision, so such a call is
 answered differently from Claude Code's, and its `input` is trimmed first, as Codex's hook sends it with a
 space before it (`" ${tool_input}"`), so the same call is one prompt and shows as it is.
+Every ask from Codex names its client as `codex <version>`, from its MCP client's `User-Agent`, as a
+call of the 2025 era carries no `clientInfo` of its own.
 
 - **A box in Codex's terminal.** Where the call's client can answer one, the edge puts a box beside the
   held call (an MCP elicitation, an empty form): Codex's MCP client says `codex-mcp-client/<version>` in its

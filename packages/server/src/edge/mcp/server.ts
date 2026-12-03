@@ -464,6 +464,16 @@ const codexVersion = (userAgent: string | undefined, meta: MetaObject): string |
 };
 
 /**
+ * The MCP client Codex's is, `codex <version>`, from its user-agent: a client of the 2025 era names
+ * itself only as it connects, so a call says nothing of it, but Codex's says it in every request.
+ */
+const codexClient = (userAgent: string | undefined): string | undefined => {
+	const version = /codex-mcp-client\/(\d+\.\d+\.\d+)/.exec(userAgent ?? "")?.[1];
+
+	return version === undefined ? undefined : `codex ${version}`;
+};
+
+/**
  * The client's own terminal for one call (`Terminal`): a box there for a client whose request says it
  * can answer one, in its per-request capabilities, or for Codex's plugin's hook, from the Codex version
  * whose box is tested (`CODEX_ELICITS_FROM`). The box is an elicitation with an empty form, whose
@@ -596,7 +606,7 @@ const sdkEnded = (context: ServerContext): Departure => ({
  */
 const agentOf = (request: McpRequest, context: ServerContext, budgets: Budgets): AgentCaller => {
 	const { call, core, session } = request;
-	const client = clientOf(context);
+	const client = clientOf(context) ?? codexClient(request.userAgent);
 
 	const reached: Pick<
 		AgentCaller,

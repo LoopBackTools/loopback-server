@@ -160,7 +160,9 @@ describe("a box in Codex's terminal beside its permission prompt", () => {
 			expect(seen.map(({ what }) => what)).toEqual([
 				"box Allow Bash?\n\ngit push\n\nWhy: Push the branch\n\nLoopback has asked in your inbox too.",
 			]);
-			expect(await standing((await asked()).id)).toEqual({
+			const asked_ = await asked();
+			expect(asked_.client).toBe("codex 0.173.0");
+			expect(await standing(asked_.id)).toEqual({
 				status: "closed",
 				last: { author: "agent", closed: "Answered in the terminal.", origin: "terminal" },
 				people: 0,

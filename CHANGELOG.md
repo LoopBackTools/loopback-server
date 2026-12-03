@@ -13,6 +13,8 @@ The contract moves to revision 6, which adds `client` to `ask_permission`.
   with exactly `{}` (`structuredContent` `{ "outcome": "undecided" }`), and the ask closes "Handed back to
   the terminal.". Claude Code's plugin's calls are answered as before.
 - **A permission prompt's tool input is trimmed**, as Codex's hook sends it with a space before it.
+- **An ask from Codex names its client**, `codex <version>`, from its MCP client's user-agent, as a
+  call of the 2025 era names none of its own.
 - **`GET /api/v1/version` names the server's release and its commit** (`server`, `commit`), so a
   deployment can be told from outside to run the release it should. The commit is written at build.
 - **Revision 6.** Pages from revision 5 reload onto the revision 6 page as they meet a server on
