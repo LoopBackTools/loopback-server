@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.8.2] - 2026-12-03
 
 The contract is unchanged, at revision 4: only the tools' descriptions and one title change.
 

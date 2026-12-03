@@ -1,6 +1,6 @@
 {
 	"name": "@loopbacktools/server",
-	"version": "0.8.1",
+	"version": "0.8.2",
 	"description": "The Loopback server: the core that holds every space's asks, its RPC, the edge every deployment serves in front of it, and the check that an install is the release.",
 	"homepage": "https://github.com/LoopBackTools/loopback-server/tree/main/packages/server#readme",
 	"license": "MIT",
