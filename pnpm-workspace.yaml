@@ -158,7 +158,7 @@ catalog:
   "@modelcontextprotocol/client": 2.4.0
   zod: 4.6.7
   jose: 6.2.13
-  hono: 4.13.14
+  hono: 4.13.16
   "@hono/zod-validator": 0.9.1
   secure-json-parse: 4.1.1
   semver: 7.8.6
