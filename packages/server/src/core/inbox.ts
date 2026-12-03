@@ -1,3 +1,4 @@
+import type { SettingsChange } from "@loopbacktools/contract";
 import {
 	askKey,
 	askPosition,
@@ -274,6 +275,26 @@ const pageOf = Effect.fnUntraced(function* (
 
 export const whoami = Effect.fn("Inbox.whoami")((caller: Caller) =>
 	Effect.succeed(answer(200, { space: caller.space, actor: caller.actor, role: caller.role })),
+);
+
+/** The caller's own settings, from their store (`Settings_read`). */
+export const readSettings = Effect.fn("Inbox.readSettings")(
+	function* (caller: Caller) {
+		const { own } = yield* storesOf(caller);
+
+		return answer(200, yield* own.settings());
+	},
+	(effect) => Effect.catchTags(effect, { SpaceErasing: unauthorized }),
+);
+
+/** Changes the caller's own settings, each `change` names, and answers them (`Settings_update`). */
+export const updateSettings = Effect.fn("Inbox.updateSettings")(
+	function* (caller: Caller, change: SettingsChange) {
+		const { own } = yield* storesOf(caller);
+
+		return answer(200, yield* own.changeSettings(change));
+	},
+	(effect) => Effect.catchTags(effect, { SpaceErasing: unauthorized }),
 );
 
 /**

@@ -94,6 +94,8 @@ describe("the core's entrypoints", () => {
 				EventTickets_issue: true,
 				Files_read: true,
 				Groups_create: true,
+				Settings_read: true,
+				Settings_update: true,
 				Groups_list: true,
 				Groups_remove: true,
 				Groups_rename: true,

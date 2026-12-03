@@ -58,6 +58,7 @@ import {
 	pause,
 	read,
 	readFile,
+	readSettings,
 	ready,
 	removeGroup,
 	removePerson,
@@ -69,6 +70,7 @@ import {
 	snooze,
 	storeUpload,
 	unarchive,
+	updateSettings,
 	wake,
 	whoami,
 } from "./inbox.ts";
@@ -369,6 +371,14 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 
 	Groups_list(caller: Caller, _input: Record<string, never>) {
 		return this.#run("Groups_list", caller, listGroups(caller));
+	}
+
+	Settings_read(caller: Caller, _input: Record<string, never>) {
+		return this.#run("Settings_read", caller, readSettings(caller));
+	}
+
+	Settings_update(caller: Caller, input: Parameters<InboxOperations["Settings_update"]>[1]) {
+		return this.#run("Settings_update", caller, updateSettings(caller, input));
 	}
 
 	Groups_create(caller: Caller, input: Parameters<InboxOperations["Groups_create"]>[1]) {

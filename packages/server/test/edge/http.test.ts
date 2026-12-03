@@ -569,6 +569,11 @@ describe("an agent's credential", () => {
 		message: "Only the person can change groups: this credential is an agent's.",
 	};
 
+	const NOT_A_PERSON_FOR_SETTINGS = {
+		code: "reply.not_a_person",
+		message: "Only the person can change their settings: this credential is an agent's.",
+	};
+
 	/** What an agent's credential is told when it tries to set an ask's audience. */
 	const NOT_A_PERSON_FOR_AUDIENCE = {
 		code: "reply.not_a_person",
@@ -601,6 +606,8 @@ describe("an agent's credential", () => {
 		// Setting an ask's audience changes who sees it: the person's alone.
 		Asks_setAudience: "person",
 		Files_read: "either",
+		Settings_read: "either",
+		Settings_update: "person",
 		Groups_list: "either",
 		// Changing who is in a group changes who sees what: the person's alone.
 		Groups_create: "person",
@@ -641,6 +648,8 @@ describe("an agent's credential", () => {
 			json({ workspace: true, groups: [], canDecide: false }, "PUT"),
 		],
 		Files_read: () => [`${BASE}/files/missing`, {}],
+		Settings_read: () => [`${BASE}/settings`, {}],
+		Settings_update: () => [`${BASE}/settings`, json({ codexApprovals: true }, "PATCH")],
 		Groups_list: () => [`${BASE}/groups`, {}],
 		Groups_create: () => [`${BASE}/groups`, json({ name: "Backend" })],
 		Groups_rename: () => [`${BASE}/groups/nogroup0000`, json({ name: "Platform" }, "PUT")],
@@ -673,6 +682,7 @@ describe("an agent's credential", () => {
 			"Asks_archive",
 			"Asks_unarchive",
 			"Asks_setAudience",
+			"Settings_update",
 			"Groups_create",
 			"Groups_rename",
 			"Groups_remove",
@@ -705,11 +715,13 @@ describe("an agent's credential", () => {
 							refused: true,
 							body: operation.startsWith("Groups_")
 								? NOT_A_PERSON_FOR_GROUPS
-								: operation === "Asks_setAudience"
-									? NOT_A_PERSON_FOR_AUDIENCE
-									: operation === "RoomTickets_issue"
-										? NOT_A_PERSON_FOR_ROOM
-										: NOT_A_PERSON,
+								: operation === "Settings_update"
+									? NOT_A_PERSON_FOR_SETTINGS
+									: operation === "Asks_setAudience"
+										? NOT_A_PERSON_FOR_AUDIENCE
+										: operation === "RoomTickets_issue"
+											? NOT_A_PERSON_FOR_ROOM
+											: NOT_A_PERSON,
 							reachedCore: false,
 						}
 					: { operation, refused: false },

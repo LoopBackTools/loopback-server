@@ -2260,6 +2260,42 @@ model PeopleList {
  * and only with the person's own credential: a member is refused with 403 `groups.not_allowed`, and
  * an agent's credential with 403 `reply.not_a_person`, so an agent can't change who sees what.
  */
+/**
+ * A person's own settings for how Loopback reaches them, from revision 6. Each is on until they turn it
+ * off.
+ */
+@added(Revisions.r6)
+model PersonSettings {
+	/**
+	 * "Send Codex approvals to Loopback": whether Codex's permission prompts come to their inbox as well
+	 * as Codex's terminal. Off, the Codex plugin's hook is answered no decision at once, and nothing
+	 * opens, so Codex asks, or reviews the call itself, as it would without Loopback.
+	 */
+	codexApprovals: boolean;
+}
+
+/** A change to a person's settings: each named is set, and every other kept as it was. */
+@added(Revisions.r6)
+model SettingsChange {
+	/** "Send Codex approvals to Loopback" (`PersonSettings.codexApprovals`). */
+	codexApprovals?: boolean;
+}
+
+@added(Revisions.r6)
+@route("/settings")
+@useAuth(BearerAuth)
+interface Settings {
+	/** The caller's own settings. */
+	@get read(): PersonSettings | Unauthorized;
+
+	/**
+	 * Change the caller's own settings, each named here, and answer them as they now are. Only the
+	 * person, with their own credential: an agent's is refused with 403 `reply.not_a_person`, as an
+	 * agent can't turn off its own approvals.
+	 */
+	@patch update(@body change: SettingsChange): PersonSettings | Unauthorized | Forbidden;
+}
+
 @route("/groups")
 @useAuth(BearerAuth)
 interface Groups {

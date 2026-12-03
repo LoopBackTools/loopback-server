@@ -54,6 +54,7 @@ import { Waiting } from "./services.ts";
 import { SessionProjects } from "./sessions.ts";
 import type { Transactions } from "./storage.ts";
 import { AskStore } from "./store.ts";
+import { codexApprovals } from "./settings.ts";
 import type { MarkStore } from "./store.ts";
 
 /**
@@ -431,6 +432,12 @@ const promptOf = Effect.fnUntraced(function* (
 export const permission = Effect.fn("Space.permission")(function* (
 	request: HookRequest<PermissionInput>,
 ) {
+	// The person turned off Codex's approvals ("Send Codex approvals to Loopback"): Codex asks, or
+	// reviews the call itself, as it would without Loopback, and nothing opens, not even an update.
+	if (request.input.client === "codex" && !(yield* codexApprovals)) {
+		return yield* new NotOpened();
+	}
+
 	const at = yield* now;
 	const { tool, input, session, agent, cwd } = request.input;
 	const event = request.input.event ?? "PermissionRequest";

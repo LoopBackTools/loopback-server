@@ -1542,6 +1542,12 @@ call of the 2025 era carries no `clientInfo` of its own.
   `{ "outcome": "undecided" }`, which Codex reads past, so Codex's own prompt decides; and the ask closes
   "Handed back to the terminal.". Nothing said after decides it: the inbox's answer is refused as on any
   closed ask, and an answer in an old box is no answer.
+- **The person's switch.** "Send Codex approvals to Loopback" (`PersonSettings.codexApprovals`, on until
+  they turn it off, in their store) is read before a Codex prompt opens: off, the call is answered `{}` at
+  once and nothing opens, not even an update, so Codex asks, or reviews the call itself, as it would
+  without Loopback. `GET /api/v1/settings` reads it; `PATCH /api/v1/settings` changes it, with the
+  person's own credential only: an agent's is refused 403 `reply.not_a_person`, as an agent can't turn
+  off its own approvals.
 - **Never told to call again.** Claude Code's plugin calls again on "Waiting for permission in Loopback";
   Codex's would take it as the person's deny. Any no decision is `{}`. The tool declares no output schema,
   so every other answer is text alone, as Claude Code's hook reads it.
@@ -1738,6 +1744,8 @@ its `promptId`, and revision 6 only `ask_permission`'s `client`, inputs no store
 written at any of them reads alike: there is nothing to upgrade. A box beside a held permission call is
 kept in a table of its own, `elicitations` (`0032_elicitations`): its id, its ask, whose call it was,
 and, once settled, what became of it.
+A person's settings are kept in `settings` (`0033_settings`), one row a setting, 1 on and 0 off; a
+setting with no row is on.
 
 The columns `version`, `blocking` and `hook` on asks (`plan` for plan mode's review,
 `permission` for a permission prompt; a review reads `plan: true` from it), `hook_request` (a

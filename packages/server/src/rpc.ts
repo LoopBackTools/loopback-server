@@ -1,3 +1,4 @@
+import type { PersonSettings, SettingsChange } from "@loopbacktools/contract";
 import type {
 	ActionInput,
 	Actor,
@@ -350,6 +351,19 @@ export interface InboxOperations {
 	 * `auth.reauthenticate`, to an owner or admin whose sign-in is no longer recent enough
 	 * (`Caller.freshUntil`), changing nothing.
 	 */
+	/** The caller's own settings (`PersonSettings`): each on unless they turned it off. */
+	Settings_read(
+		caller: Caller,
+		input: Record<string, never>,
+	): Promise<Answer<200, PersonSettings> | Refusal<401>>;
+	/**
+	 * Changes the caller's own settings, each named, and answers them as they now are. The edge lets
+	 * only the person's own credential call it, so an agent can't turn off its own approvals.
+	 */
+	Settings_update(
+		caller: Caller,
+		input: SettingsChange,
+	): Promise<Answer<200, PersonSettings> | Refusal<401>>;
 	Groups_create(
 		caller: Caller,
 		input: { readonly name: string },
@@ -406,6 +420,8 @@ export const OPERATIONS = [
 	"Asks_unarchive",
 	"Asks_setAudience",
 	"Files_read",
+	"Settings_read",
+	"Settings_update",
 	"Groups_list",
 	"Groups_create",
 	"Groups_rename",
@@ -441,6 +457,8 @@ export const operationsOf = (core: InboxOperations): InboxOperations => ({
 	Asks_unarchive: (caller, input) => core.Asks_unarchive(caller, input),
 	Asks_setAudience: (caller, input) => core.Asks_setAudience(caller, input),
 	Files_read: (caller, input) => core.Files_read(caller, input),
+	Settings_read: (caller, input) => core.Settings_read(caller, input),
+	Settings_update: (caller, input) => core.Settings_update(caller, input),
 	Groups_list: (caller, input) => core.Groups_list(caller, input),
 	Groups_create: (caller, input) => core.Groups_create(caller, input),
 	Groups_rename: (caller, input) => core.Groups_rename(caller, input),

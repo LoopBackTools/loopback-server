@@ -656,6 +656,15 @@ export const MIGRATIONS = {
 		`;
 		yield* sql`CREATE INDEX IF NOT EXISTS elicitations_by_ask ON elicitations (ask_id)`;
 	}),
+	"0033_settings": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+
+		// The person's own settings, each by name, 1 on and 0 off; one with no row is on. Safe to run
+		// again. Rolled back, code before this neither reads nor writes it, and each setting is on.
+		yield* sql`
+			CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value INTEGER NOT NULL) WITHOUT ROWID
+		`;
+	}),
 };
 
 /** The migrations as Effect's migrator runs them, those newer than the newest a store recorded. */

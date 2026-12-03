@@ -503,6 +503,8 @@ describe("the core, through its binding", () => {
 			"Groups_setMembers",
 			"RoomTickets_issue",
 			"Session_whoami",
+			"Settings_read",
+			"Settings_update",
 			"Snapshots_read",
 			"Uploads_store",
 		]);

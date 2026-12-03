@@ -32,6 +32,10 @@ const ANSWERING = "Only the person can answer an ask: this credential is an agen
 /** What it is told when it tries to make, rename, fill or remove a group. */
 const CHANGING_GROUPS = "Only the person can change groups: this credential is an agent's.";
 
+/** What a credential that isn't the person's is told when it tries to change their settings. */
+const CHANGING_SETTINGS =
+	"Only the person can change their settings: this credential is an agent's.";
+
 /** What it is told when it tries to set an ask's audience. */
 const AUDIENCE_SETTING = "Only the person can share an ask: this credential is an agent's.";
 
@@ -210,6 +214,11 @@ export const HANDLERS = {
 				};
 	},
 	Files_read: async (call, input) => (await coreOf(call)).Files_read(call.caller, input),
+	// The person's own settings: an agent's credential reads them, and only the person's changes them,
+	// so an agent can't turn off its own approvals.
+	Settings_read: async (call, input) => (await coreOf(call)).Settings_read(call.caller, input),
+	Settings_update: (call, input) =>
+		asPerson(call, CHANGING_SETTINGS, (core) => core.Settings_update(call.caller, input)),
 	Groups_list: async (call, input) => (await coreOf(call)).Groups_list(call.caller, input),
 	// Only the person changes who is in a group, and so who sees what: an agent's credential is
 	// refused. Whether their role lets them is the core's to say.

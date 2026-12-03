@@ -22,6 +22,7 @@ import {
 	UpdatePrompt as UpdatePromptSchema,
 } from "@loopbacktools/contract/schema";
 import { cursorOf, positionOf } from "@loopbacktools/contract";
+import type { PersonSettings, SettingsChange } from "@loopbacktools/contract";
 import { Context, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import type { SqlError } from "effect/sql";
@@ -635,6 +636,10 @@ export class AskStore extends Context.Service<
 		) => Effect.Effect<string | undefined>;
 		/** What the terminal decided in the box `id`, if it answered it. */
 		readonly elicited: (id: string) => Effect.Effect<string | undefined>;
+		/** The person's settings: each on unless they turned it off. */
+		readonly settings: Effect.Effect<PersonSettings>;
+		/** Sets each of the person's settings `change` names, and keeps the rest. */
+		readonly changeSettings: (change: SettingsChange) => Effect.Effect<void>;
 		/**
 		 * Marks every human entry on the ask as handed to the agent, which its move on the ask shows it
 		 * had: none can be taken back after. One already handed over for good is left as it is, and so
@@ -1005,6 +1010,24 @@ export class AskStore extends Context.Service<
 						Effect.map((rows) => rows[0]?.askId),
 						stored,
 					),
+
+				settings: sql<{ readonly name: string; readonly value: number }>`
+					SELECT name, value FROM settings
+				`.pipe(
+					Effect.map((rows) => ({
+						codexApprovals: rows.find((row) => row.name === "codex_approvals")?.value !== 0,
+					})),
+					stored,
+				),
+
+				changeSettings: (change) =>
+					change.codexApprovals === undefined
+						? Effect.void
+						: sql`
+								INSERT INTO settings (name, value)
+								VALUES ('codex_approvals', ${change.codexApprovals ? 1 : 0})
+								ON CONFLICT (name) DO UPDATE SET value = excluded.value
+							`.pipe(Effect.asVoid, stored),
 
 				elicited: (id) =>
 					sql<{ readonly decision: string | null }>`

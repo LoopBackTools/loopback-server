@@ -12,6 +12,7 @@ import {
 	Reply,
 	ReviewInput,
 	SessionProjectInput,
+	SettingsChange,
 	TerminalAnsweredInput,
 	UpdateAskInput,
 	UpdateInput,
@@ -136,6 +137,9 @@ const taking = {
 		Schema.Literals(["allow", "deny", "cancel", "withdrawn", "undecided"]),
 	]),
 	sessionProject: Schema.Tuple([Schema.Struct({ input: SessionProjectInput, actor: Actor })]),
+	// The person's own settings, read and changed.
+	settings: Schema.Tuple([]),
+	changeSettings: Schema.Tuple([SettingsChange]),
 	update: Schema.Tuple([UpdateAskInput]),
 	close: Schema.Tuple([Id, Schema.String]),
 	takeReply: Schema.Tuple([Id, Count]),

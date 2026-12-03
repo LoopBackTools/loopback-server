@@ -4,7 +4,18 @@ import { describe, expect, it } from "vitest";
 import { budgetsFor } from "../../src/edge/index.ts";
 import { HAND_BACK_GAP_MS } from "../../src/edge/agent.ts";
 import { TEST_BUDGETS } from "./deployment.ts";
-import { core, deploy, fetchEdge, ORIGIN, OWNER, reply, textOf, TOKENS } from "./helpers.ts";
+import {
+	BASE,
+	core,
+	deploy,
+	fetchEdge,
+	json,
+	ORIGIN,
+	OWNER,
+	reply,
+	textOf,
+	TOKENS,
+} from "./helpers.ts";
 
 /**
  * A permission prompt of Codex's plugin (`client: "codex"`), whose box in Codex's own terminal (an MCP
@@ -36,6 +47,7 @@ const codex = async (options: {
 	readonly answer?: BoxAnswer;
 	readonly version?: string;
 	readonly waitMs?: number;
+	readonly person?: "owner" | "ada";
 }) => {
 	const edge = deploy({
 		budgets: () => budgetsFor("free", { ...TEST_BUDGETS, waitMs: options.waitMs ?? 10_000 }),
@@ -73,7 +85,7 @@ const codex = async (options: {
 			fetch: (url, init) => fetchEdge(String(url), init, edge),
 			requestInit: {
 				headers: {
-					Authorization: `Bearer ${TOKENS.owner.agents}`,
+					Authorization: `Bearer ${TOKENS[options.person ?? "owner"].agents}`,
 					"User-Agent": `codex-mcp-client/${options.version ?? "0.173.0"}`,
 				},
 			},
@@ -288,5 +300,68 @@ describe("a Codex permission prompt whose wait runs out", () => {
 			last: { closed: "Handed back to the terminal." },
 			people: 0,
 		});
+	}, 30_000);
+});
+
+/** Ada's own settings, as her inbox reads and changes them. */
+const adaSettings = async (change?: { readonly codexApprovals: boolean }) => {
+	const headers = {
+		Authorization: `Bearer ${TOKENS.ada.inbox}`,
+		"Content-Type": "application/json",
+	};
+
+	const answer = await fetchEdge(
+		`${BASE}/settings`,
+		change === undefined ? { headers } : { headers, method: "PATCH", body: JSON.stringify(change) },
+	);
+
+	return { status: answer.status, body: await answer.json() };
+};
+
+describe("Codex's approvals, turned off in the person's settings", () => {
+	it("are on until the person turns them off, and only the person can", async () => {
+		expect(await adaSettings()).toEqual({ status: 200, body: { codexApprovals: true } });
+
+		const byAgent = await fetchEdge(`${BASE}/settings`, {
+			...json({ codexApprovals: false }, "PATCH"),
+			headers: { Authorization: `Bearer ${TOKENS.ada.agents}`, "Content-Type": "application/json" },
+		});
+
+		expect(byAgent.status).toBe(403);
+		expect(await adaSettings()).toEqual({ status: 200, body: { codexApprovals: true } });
+
+		try {
+			expect(await adaSettings({ codexApprovals: false })).toEqual({
+				status: 200,
+				body: { codexApprovals: false },
+			});
+			expect(await adaSettings()).toEqual({ status: 200, body: { codexApprovals: false } });
+		} finally {
+			await adaSettings({ codexApprovals: true });
+		}
+	});
+
+	it("hand Codex's prompt back undecided at once, with no box and no ask", async () => {
+		await adaSettings({ codexApprovals: false });
+
+		try {
+			const { ask, seen, answered } = await codex({ answer: "accept", person: "ada" });
+			const started = Date.now();
+			const result = await ask().then(answered);
+
+			expect(result.content).toEqual([{ type: "text", text: "{}" }]);
+			expect(result.structuredContent).toEqual({ outcome: "undecided" });
+			expect(Date.now() - started).toBeLessThan(HAND_BACK_GAP_MS);
+			expect(seen).toEqual([]);
+
+			const listed = await fetchEdge(`${BASE}/asks?open=true`, {
+				headers: { Authorization: `Bearer ${TOKENS.ada.inbox}` },
+			});
+
+			expect(listed.status).toBe(200);
+			expect(await listed.text()).not.toContain("git push");
+		} finally {
+			await adaSettings({ codexApprovals: true });
+		}
 	}, 30_000);
 });

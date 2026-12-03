@@ -67,6 +67,7 @@ import {
 	takeReply,
 } from "./operations.ts";
 import { leaveRooms } from "./rooms.ts";
+import { changeSettings, settings } from "./settings.ts";
 import { workingOf } from "./working.ts";
 
 /**
@@ -154,6 +155,9 @@ export const personOperations = {
 	// A session's project is kept while the store is paused too: it opens nothing, and a block's update
 	// is filed under it.
 	sessionProject: ownerOnly(sessionProject),
+	// The person's own settings: kept while the store is paused too, as nothing opens of them.
+	settings: ownerOnly(settings),
+	changeSettings: ownerOnly(changeSettings),
 	update: ownerOnly(unpaused(update)),
 	close: ownerOnly(unpaused(close)),
 	takeReply: ownerOnly(unpaused(takeReply)),
