@@ -1,6 +1,6 @@
 {
 	"name": "@loopbacktools/contract",
-	"version": "0.8.3",
+	"version": "0.8.4",
 	"description": "The Loopback API contract: the TypeSpec definition, its generated types and the OpenAPI document.",
 	"homepage": "https://github.com/LoopBackTools/loopback-server/tree/main/packages/contract#readme",
 	"license": "MIT",

@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.8.4] - 2026-12-03
 
 The contract is unchanged, at revision 5: only dependencies change.
 
