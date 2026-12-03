@@ -483,7 +483,8 @@ export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 
 	// The agent's tools, over MCP, for a caller the gate let in. One the deployment turns away is
 	// still served, so its agent stays connected: each tool call the refusal covers is told why, as a
-	// tool error the agent reads, where refusing the request would only drop its connection.
+	// tool error the agent reads, where refusing the request would only drop its connection. A
+	// website's client is served none of the plugin's tools (`Admitted.website`).
 	app.all(EDGE_ROUTES.mcp, async (c) => {
 		const admitted = await authenticate(c);
 
@@ -493,9 +494,15 @@ export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 
 		const refused = await admit(c, admitted.success);
 
-		return c
-			.get("deployment")
-			.mcp(c.req.raw, { ...callOf(c, admitted.success), access: admitted.success.access }, refused);
+		return c.get("deployment").mcp(
+			c.req.raw,
+			{
+				...callOf(c, admitted.success),
+				access: admitted.success.access,
+				website: admitted.success.website === true,
+			},
+			refused,
+		);
 	});
 
 	return registerRoutes(app, handlersFor, deps);

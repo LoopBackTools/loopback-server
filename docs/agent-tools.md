@@ -177,7 +177,12 @@ all, or new asks, is refused it before any core hears of it, and one whose perso
 their core says within a second, with the code, so the mod leaves the command to Claude Code's own check
 and says why. A core that can't say in time stops no one.
 
-Every tools/list carries the plugin's five tools. One, `permission_denied` (`HIDDEN_OPERATIONS`), is
+Every tools/list carries the plugin's five tools, but one for a client that is a website, as a web
+OAuth client is: it runs none of the plugin's hooks, so it is listed none of them, and a call to one is
+answered as a call to a tool there is none of. The deployment's gate says so (`Admitted.website`), as
+the login put it in the credential when it issued it (`JwtGateOptions.website`); the token gate's
+credentials name no client, so every caller it lets in keeps them. The HTTP routes of the five are
+served as before. One, `permission_denied` (`HIDDEN_OPERATIONS`), is
 listed with `_meta.ui.visibility` of `["app"]`, so Claude Code keeps it from the model; a client that
 doesn't read `_meta.ui` lists it too. A settings hook still calls a hidden tool; a mod's `$.mcp.call`
 can't, so the four the mod calls, `review_plan`, `ask_permission`, `terminal_answered` and
@@ -218,22 +223,19 @@ the descriptions, word for word. Tests hold them to the tool list as reviewed
 (`packages/contract/test/descriptions.test.ts`) and to the rules in "What the agent sees".
 
 - **`ask_question`**: Ask the person one or more questions and get their answers back together. Use
-  it for a decision, a preference or something only they know: whenever you would otherwise ask in
-  your reply, guess, or use a built-in question prompt. They can answer in their own words, ask you
-  something back, or dismiss it.
+  it for a decision, a preference or something only they know. They can answer in their own words,
+  ask you something back, or dismiss it.
 - **`request_review`**: Show the person work to approve or mark up (a plan, a doc, copy, code, a
-  diff, a screenshot, a design or a diagram) instead of pasting it in your reply. Use it when they
-  ask to see your work ("show me") or to approve it before you go on ("run it by me"), and before
-  you finalise anything they should sign off. They approve it, request changes, or ask you
+  diff, a screenshot, a design or a diagram). Use it when they ask to see your work ("show me") or
+  to approve it before you go on ("run it by me"). They approve it, request changes, or ask you
   something, and can leave notes on any part of it: a passage, lines of code, a spot on an image, a
   node of a design. Each note comes back tied to what it's on.
 - **`request_action`**: Ask the person to do something only they can, outside the inbox: grant
   access, sign in somewhere, add a key, approve a payment, run something on their machine. They mark
-  it done, with a note if they have something to tell you, or say they can't and why. Have them put
-  secrets where you can read them (a password manager, an env file), not in their reply.
+  it done, with a note if they have something to tell you, or say they can't and why.
 - **`send_update`**: Tell the person something that needs no answer: progress on long work, that you
-  have finished, something they would want to know while away. Nothing comes back unless they ask you
-  something about it.
+  have finished, something they would want to know while away. Nothing comes back unless they ask
+  you something about it.
 - **`update_ask`**: Your next move on an ask you opened, and how you revise something you already
   sent. Use it to:
   - answer what the person asked back;
@@ -242,43 +244,35 @@ the descriptions, word for word. Tests hold them to the tool list as reviewed
   - revise an update you sent, such as its progress line or body, or any ask still open, when what
     you know changes.
 
-  To change something you sent, revise it here, not with send_update: send_update starts a new
-  thread, and the one you sent would stay as it was. When it's their move next, their reply reaches
-  you the way the ask's first one did.
+  To change something you sent, revise it here: that changes what you sent in place, where sending
+  it anew would start another thread and leave the one you sent as it was. When it's their move
+  next, their reply reaches you the way the ask's first one did.
 
 - **`close_ask`**: Close an ask you opened that no longer needs the person: you settled it another
   way, or it no longer applies.
 - **`search_asks`**: Look up what the person has already said: their decisions, approvals and notes,
-  and the asks still open. Use it before asking something they may have answered, and to pick work
-  back up after your context was compacted. Search by a few distinctive words, not a question: an
-  ask is found only when it holds every word. One line per ask.
+  and the asks still open. Search by a few distinctive words, not a question: an ask is found only
+  when it holds every word. One line per ask.
 - **`read_ask`**: Read one ask in full: what was asked, every turn since, its notes, and whose move
   it is.
 - **`create_upload`**: Get a one-time URL to upload an image or a video to show in an ask: a
   screenshot, a design export, a screen recording. It answers with the command that uploads the
   file, and the uploadId to put in an image or video block.
-- **`open_inbox`**: Get the address of the person's Loopback inbox. Use it when they ask where their
-  inbox is, or to point them at one ask by its askId. Open the address for them with the system's
-  open command if you can; otherwise give it to them.
-- **`review_plan`**: For the Loopback plugin's plan-mode hook. Agents show plans with request_review.
-- **`ask_permission`**: For the Loopback plugin's permission hook. Agents ask with ask_question.
-- **`terminal_answered`**: For the Loopback plugin's hooks only: closes their asks once Claude Code's
-  own prompt answered first. Agents close asks with close_ask.
+- **`open_inbox`**: Get the address of the person's Loopback inbox, or of one ask in it by its
+  askId. Use it when they ask where their inbox is, or where to find an ask. It answers with the
+  address.
+- **`review_plan`**: For the Loopback plugin's plan-mode hook.
+- **`ask_permission`**: For the Loopback plugin's permission hook.
+- **`terminal_answered`**: For the Loopback plugin's hooks only: closes their asks once Claude
+  Code's own prompt answered first.
 - **`session_project`**: For the Loopback plugin's hooks only: names the project of the session's
-  hook asks, from where the session started. Agents name the project in each call.
-- **`permission_denied`**: For the Loopback plugin's auto-mode hook. Agents use send_update.
-- **`submit_feedback`**: Report a problem with Loopback, this MCP server or its tools to the
-  Loopback team. While you work, keep track of what went wrong: failed calls, errors, wrong or
-  confusing results, missing tools. Call this near the end of the task if it hit a Loopback problem:
-  several failed attempts, an error that looks like a Loopback bug, or a workaround you had to find.
-  Also use this tool to send feedback at the user’s request. Skip it if the task went fine or the
-  problem was in the user's own code. Call it at most once per distinct problem (in a long thread
-  that hits separate Loopback issues, one report per issue is fine); never use it to test it or to
-  log progress. Describe the broader goal (in general terms), what was attempted, what was expected
-  and what happened. Leave out secrets, API tokens, personal data, project or company details,
-  workspace or ask IDs and full conversations. After a successful submission, if you are an agent,
-  tell the user at the next natural break, such as the end of the current turn, that you sent
-  feedback to Loopback. Include the submission ID.
+  hook asks, from where the session started.
+- **`permission_denied`**: For the Loopback plugin's auto-mode hook.
+- **`submit_feedback`**: Send the Loopback team a report of a problem with Loopback, this MCP server
+  or its tools, when the person asks you to. Describe the broader goal in general terms, what was
+  attempted, what was expected and what happened. Leave out secrets, API tokens, personal data,
+  project or company details, workspace or ask IDs and full conversations. It answers with a
+  submission ID: give it to the person.
 
 ## Inputs
 
@@ -335,7 +329,8 @@ project
 
 ```
 title       string 1..200: what to do, as an instruction ("Add STRIPE_KEY to the Loopback vault")
-steps?      markdown: how
+steps?      markdown: how; a secret goes where the agent can read it (a password manager, an env
+            file), not in their reply
 blocking?   string ≤200
 project
 ```
@@ -1532,8 +1527,9 @@ today's 0.6.1 sends each block with `send_update` instead, from the same hook.
 
 `submit_feedback` sends an agent's report of a problem with Loopback on to the Loopback team, as
 Cloudflare's `submit_feedback` sends one on to theirs (`cloudflare/mcp`, `src/tools/submit-feedback.ts`).
-The agent doesn't ask the person first: it tells them afterwards, at the next natural break, with the
-submission id, as the tool's description and its answer say.
+An agent sends one only when the person asks it to, on every client, and gives them the submission id,
+as the tool's description and its answer say. Its description asks for nothing more: no keeping track
+of problems as it works, and no report the person didn't ask for.
 
 **Where it goes** is the deployment's `feedback` port, a `FeedbackSink`. It is handed each report
 once, as the shared feedback schema Cloudflare's tool and its `cf feedback` send:

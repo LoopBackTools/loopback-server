@@ -1,5 +1,26 @@
 # Changelog
 
+## [Unreleased]
+
+The contract is unchanged, at revision 4: only the tools' descriptions and one title change.
+
+- **No plugin tools for a website's client.** A client whose code goes to a website, as a web OAuth
+  client's does, runs none of the plugin's hooks, so `/mcp` lists it none of the plugin's five
+  tools, and answers a call to one as a call to a tool there is none of. A JWT gate reads it from a
+  verified token's claims with the new `website(claims)` option, and says it on `Admitted.website`;
+  without the option, and on the token gate, every caller keeps them. The HTTP routes don't change.
+- **Tool descriptions say what each tool does, and nothing more.** None tells an agent when to use
+  another tool or a built-in one, to run anything, or to act unasked: `ask_question` no longer
+  steers off a built-in question prompt, `request_review` no longer asks for a review before
+  anything is finalised, `open_inbox` no longer opens the address itself and is titled for getting
+  it, `search_asks` no longer asks to be searched before asking, `update_ask` and the plugin's tools
+  no longer name other tools, and `request_action`'s rule for secrets moves to its `steps` field.
+- **`submit_feedback` only when the person asks.** Its description no longer asks an agent to keep
+  track of problems and report them unasked. It keeps what a report leaves out, and the submission
+  id the person is given.
+- **The server's instructions** no longer name a git command, nor tell an agent what to do while a
+  reply is on its way.
+
 ## [0.8.1] - 2026-12-03
 
 The contract is unchanged, at revision 4.

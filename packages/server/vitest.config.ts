@@ -119,6 +119,7 @@ export default defineConfig({
 						"test/edge/skills.test.ts",
 						"test/edge/sockets.test.ts",
 						"test/edge/tasks.test.ts",
+						"test/edge/website.test.ts",
 					],
 					setupFiles: ["./test/edge/setup.ts"],
 					// A slot for every file, in a group of its own, as the core's projects have.
@@ -162,6 +163,7 @@ export default defineConfig({
 						"test/edge/skills.test.ts",
 						"test/edge/sockets.test.ts",
 						"test/edge/tasks.test.ts",
+						"test/edge/website.test.ts",
 					],
 					environment: "node",
 					// With the architecture rules' group: both take the default number of workers.

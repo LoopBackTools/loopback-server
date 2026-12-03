@@ -5,7 +5,7 @@
 		{
 			"name": "ask_permission",
 			"title": "Permission hook",
-			"description": "For the Loopback plugin's permission hook. Agents ask with ask_question.",
+			"description": "For the Loopback plugin's permission hook.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -64,7 +64,7 @@
 		{
 			"name": "ask_question",
 			"title": "Ask the person a question",
-			"description": "Ask the person one or more questions and get their answers back together. Use it for a decision, a preference or something only they know: whenever you would otherwise ask in your reply, guess, or use a built-in question prompt. They can answer in their own words, ask you something back, or dismiss it.",
+			"description": "Ask the person one or more questions and get their answers back together. Use it for a decision, a preference or something only they know. They can answer in their own words, ask you something back, or dismiss it.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -214,8 +214,8 @@
 		},
 		{
 			"name": "open_inbox",
-			"title": "Open the person's inbox",
-			"description": "Get the address of the person's Loopback inbox. Use it when they ask where their inbox is, or to point them at one ask by its askId. Open the address for them with the system's open command if you can; otherwise give it to them.",
+			"title": "Get the address of the person's inbox",
+			"description": "Get the address of the person's Loopback inbox, or of one ask in it by its askId. Use it when they ask where their inbox is, or where to find an ask. It answers with the address.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -228,7 +228,7 @@
 				"additionalProperties": false
 			},
 			"annotations": {
-				"title": "Open the person's inbox",
+				"title": "Get the address of the person's inbox",
 				"readOnlyHint": true,
 				"idempotentHint": true,
 				"openWorldHint": false
@@ -237,7 +237,7 @@
 		{
 			"name": "permission_denied",
 			"title": "Auto-mode hook",
-			"description": "For the Loopback plugin's auto-mode hook. Agents use send_update.",
+			"description": "For the Loopback plugin's auto-mode hook.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -316,7 +316,7 @@
 		{
 			"name": "request_action",
 			"title": "Ask the person to do something",
-			"description": "Ask the person to do something only they can, outside the inbox: grant access, sign in somewhere, add a key, approve a payment, run something on their machine. They mark it done, with a note if they have something to tell you, or say they can't and why. Have them put secrets where you can read them (a password manager, an env file), not in their reply.",
+			"description": "Ask the person to do something only they can, outside the inbox: grant access, sign in somewhere, add a key, approve a payment, run something on their machine. They mark it done, with a note if they have something to tell you, or say they can't and why.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -327,7 +327,7 @@
 						"description": "What to do, as an instruction, such as \"Add STRIPE_KEY to the Loopback vault\"."
 					},
 					"steps": {
-						"description": "How, as markdown.",
+						"description": "How, as markdown. Have them put a secret where you can read it (a password manager, an env file), not in their reply.",
 						"type": "string"
 					},
 					"blocking": {
@@ -354,7 +354,7 @@
 		{
 			"name": "request_review",
 			"title": "Show the person work for review",
-			"description": "Show the person work to approve or mark up (a plan, a doc, copy, code, a diff, a screenshot, a design or a diagram) instead of pasting it in your reply. Use it when they ask to see your work (\"show me\") or to approve it before you go on (\"run it by me\"), and before you finalise anything they should sign off. They approve it, request changes, or ask you something, and can leave notes on any part of it: a passage, lines of code, a spot on an image, a node of a design. Each note comes back tied to what it's on.",
+			"description": "Show the person work to approve or mark up (a plan, a doc, copy, code, a diff, a screenshot, a design or a diagram). Use it when they ask to see your work (\"show me\") or to approve it before you go on (\"run it by me\"). They approve it, request changes, or ask you something, and can leave notes on any part of it: a passage, lines of code, a spot on an image, a node of a design. Each note comes back tied to what it's on.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -580,7 +580,7 @@
 		{
 			"name": "review_plan",
 			"title": "Plan-mode hook",
-			"description": "For the Loopback plugin's plan-mode hook. Agents show plans with request_review.",
+			"description": "For the Loopback plugin's plan-mode hook.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -635,7 +635,7 @@
 		{
 			"name": "search_asks",
 			"title": "Search the person's asks",
-			"description": "Look up what the person has already said: their decisions, approvals and notes, and the asks still open. Use it before asking something they may have answered, and to pick work back up after your context was compacted. Search by a few distinctive words, not a question: an ask is found only when it holds every word. One line per ask.",
+			"description": "Look up what the person has already said: their decisions, approvals and notes, and the asks still open. Search by a few distinctive words, not a question: an ask is found only when it holds every word. One line per ask.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -893,7 +893,7 @@
 		{
 			"name": "session_project",
 			"title": "Project hook",
-			"description": "For the Loopback plugin's hooks only: names the project of the session's hook asks, from where the session started. Agents name the project in each call.",
+			"description": "For the Loopback plugin's hooks only: names the project of the session's hook asks, from where the session started.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -928,7 +928,7 @@
 		{
 			"name": "submit_feedback",
 			"title": "Send Feedback to Loopback",
-			"description": "Report a problem with Loopback, this MCP server or its tools to the Loopback team. While you work, keep track of what went wrong: failed calls, errors, wrong or confusing results, missing tools. Call this near the end of the task if it hit a Loopback problem: several failed attempts, an error that looks like a Loopback bug, or a workaround you had to find. Also use this tool to send feedback at the user’s request. Skip it if the task went fine or the problem was in the user's own code. Call it at most once per distinct problem (in a long thread that hits separate Loopback issues, one report per issue is fine); never use it to test it or to log progress. Describe the broader goal (in general terms), what was attempted, what was expected and what happened. Leave out secrets, API tokens, personal data, project or company details, workspace or ask IDs and full conversations. After a successful submission, if you are an agent, tell the user at the next natural break, such as the end of the current turn, that you sent feedback to Loopback. Include the submission ID.",
+			"description": "Send the Loopback team a report of a problem with Loopback, this MCP server or its tools, when the person asks you to. Describe the broader goal in general terms, what was attempted, what was expected and what happened. Leave out secrets, API tokens, personal data, project or company details, workspace or ask IDs and full conversations. It answers with a submission ID: give it to the person.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -1016,7 +1016,7 @@
 		{
 			"name": "terminal_answered",
 			"title": "Terminal hook",
-			"description": "For the Loopback plugin's hooks only: closes their asks once Claude Code's own prompt answered first. Agents close asks with close_ask.",
+			"description": "For the Loopback plugin's hooks only: closes their asks once Claude Code's own prompt answered first.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -1059,7 +1059,7 @@
 		{
 			"name": "update_ask",
 			"title": "Make your next move on an ask",
-			"description": "Your next move on an ask you opened, and how you revise something you already sent. Use it to:\n- answer what the person asked back;\n- send the next round of a review, or new steps for an action, after they asked for changes or said they couldn't;\n- revise an update you sent, such as its progress line or body, or any ask still open, when what you know changes.\n\nTo change something you sent, revise it here, not with send_update: send_update starts a new thread, and the one you sent would stay as it was. When it's their move next, their reply reaches you the way the ask's first one did.",
+			"description": "Your next move on an ask you opened, and how you revise something you already sent. Use it to:\n- answer what the person asked back;\n- send the next round of a review, or new steps for an action, after they asked for changes or said they couldn't;\n- revise an update you sent, such as its progress line or body, or any ask still open, when what you know changes.\n\nTo change something you sent, revise it here: that changes what you sent in place, where sending it anew would start another thread and leave the one you sent as it was. When it's their move next, their reply reaches you the way the ask's first one did.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {

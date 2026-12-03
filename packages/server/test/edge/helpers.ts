@@ -100,11 +100,12 @@ export const MAX_LIFETIME_SECONDS = 300;
  * person's role in the workspace alone, `member` when absent. A token runs out in five minutes, the
  * most the gate takes (`MAX_LIFETIME_SECONDS`), unless `expires` says otherwise, and `null` signs
  * one with no `exp`. Any other port it is given replaces the test Worker's, and the gate takes the
- * most age of a sign-in it is given (`maxAuthAgeSeconds`), and asks for none without it.
+ * most age of a sign-in it is given (`maxAuthAgeSeconds`), and asks for none without it. It reads
+ * a token's client as a website's where it is given how (`website`), and none as one without.
  */
 export const jwtDeployment = async (
 	ports: Partial<EdgePorts<Env>> = {},
-	gate: Pick<JwtGateOptions, "maxAuthAgeSeconds"> = {},
+	gate: Pick<JwtGateOptions, "maxAuthAgeSeconds" | "website"> = {},
 ) => {
 	const login = await generateKeyPair("EdDSA", { extractable: true });
 	const keys = { keys: [{ ...(await exportJWK(login.publicKey)), kid: "login-1", alg: "EdDSA" }] };

@@ -45,6 +45,15 @@ export interface JwtGateOptions {
 	// oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type, quality/no-unsafe-dictionary-type -- published: a deployment's own gate types its claims, and a type fixed to jose's JWTPayload would refuse a claim typed otherwise
 	readonly as: (claims: Readonly<Record<string, unknown>>) => "person" | "agent";
 	/**
+	 * Whether a verified token was issued to a client whose code goes to a website, as a web OAuth
+	 * client's does, read from its claims: the login knows the client's redirects when it issues the
+	 * token, and the edge sees none. Such a client runs none of the plugin's hooks, so it is listed
+	 * none of the plugin's tools (`Admitted.website`). Read a token as a website's only when the login
+	 * says so: a caller read as one only loses tools it can't use. Unset, no token is.
+	 */
+	// oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type, quality/no-unsafe-dictionary-type -- published: a deployment's own gate types its claims, and a type fixed to jose's JWTPayload would refuse a claim typed otherwise
+	readonly website?: (claims: Readonly<Record<string, unknown>>) => boolean;
+	/**
 	 * The most a token may be issued to live, in seconds, as its login's own clock says it, `exp`
 	 * less `iat`, and the most its `iat` may be ahead of the edge's clock. Set, every token must
 	 * carry an `iat`, and one issued to live longer, however little of it is left, or stamped as
@@ -183,9 +192,10 @@ const KEYS_OUT_OF_REACH =
  * deletes or moves authority, which the core holds them to, and a token whose sign-in is later than
  * its issue is refused; without it, their freshness is unbounded.
  * Every claim of the verified token is handed on, for a deployment's admission to read what the
- * login put there. Keys are fetched from the key set and cached by the isolate. A key set out of
- * reach is not the caller's fault, so it refuses nothing: the request dies as `RetryLater`, which
- * asks the caller to try again and is logged as a warning, never paging. A
+ * login put there, and whether its client is a website's, as `website` reads it. Keys are fetched
+ * from the key set and cached by the isolate. A key set out of reach is not the caller's fault, so
+ * it refuses nothing: the request dies as `RetryLater`, which asks the caller to try again and is
+ * logged as a warning, never paging. A
  * `maxLifetimeSeconds` or a `maxAuthAgeSeconds` that is no positive number of seconds, `NaN` among
  * them, which would let any token in unbounded, or hold no sign-in to anything, refuses the gate as
  * it is made (`NotConfigured`).
@@ -371,6 +381,7 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 				expiresAt: exp * 1000,
 				freshUntil: freshness(signedIn, now),
 				claims: verified.payload,
+				website: options.website?.(verified.payload) === true,
 			};
 
 			return admitted;

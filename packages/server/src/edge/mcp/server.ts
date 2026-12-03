@@ -25,6 +25,7 @@ import type { Access, Refusal } from "../ports.ts";
 import {
 	HIDDEN,
 	HIDDEN_OPERATIONS,
+	HOOK_OPERATIONS,
 	isHookOperation,
 	QUIET_OPERATIONS,
 	versionRefused,
@@ -272,7 +273,7 @@ type ToolConfig<InputArgs, OutputArgs> = Omit<
  * A tool named in `withheld` is registered, as the generated tools register every one, and removed
  * at once, through the SDK's own `RegisteredTool.remove`: it isn't listed, and a call to it is
  * answered as a call to a tool there is none of. `submit_feedback` is, on a deployment with no
- * feedback sink.
+ * feedback sink, and so are the plugin's tools, for a client that is a website.
  *
  * The tool emitter should convert once itself: work out each tool schema's JSON Schema once per
  * module and keep it. When the emitted schemas carry their own, the stand-ins are deleted.
@@ -323,6 +324,12 @@ export class LoopbackMcpServer extends McpServer {
 }
 
 /**
+ * What a `/mcp` request's call holds beside every route's: the access the gate let it in with, and
+ * whether its client is a website's (`Admitted.website`), which is listed none of the plugin's tools.
+ */
+type McpCall = EdgeCall & { readonly access: Access; readonly website: boolean };
+
+/**
  * One `/mcp` request, as the gate let it in: its call, its workspace's core, reached the first time
  * anything serving the request needs it, and why the deployment turned its caller away, from all or
  * from new asks, if it did. The call was built from the request the edge received, so its `signal`
@@ -335,7 +342,7 @@ export class LoopbackMcpServer extends McpServer {
  * are the isolate's one catalog (`./skills.ts`), loaded before the request is served.
  */
 interface McpRequest {
-	readonly call: EdgeCall & { readonly access: Access };
+	readonly call: McpCall;
 	readonly core: () => Promise<CoreRpc>;
 	readonly refused: Refusal | undefined;
 	readonly session: string | undefined;
@@ -537,7 +544,8 @@ const hooksAlone = (refused: Refusal): typeof TOOLS => {
 /**
  * The server for one request: the contract's agent operations, as the tools generated from it. The
  * gate has let the caller in, and every tool is open to everyone it lets in, but `submit_feedback`,
- * which is no tool where the deployment has nowhere to send feedback.
+ * which is no tool where the deployment has nowhere to send feedback, and the plugin's tools, which
+ * are none for a client that is a website: it runs none of the plugin's hooks.
  *
  * A request that declares the Tasks extension has its asks answered as tasks. The extension is made
  * for each request, over a store that calls the request's core as the request's caller, so a task is
@@ -558,8 +566,12 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 	const server = new LoopbackMcpServer(
 		{ name: "loopback", version: VERSION },
 		{ instructions: INSTRUCTIONS },
-		// With nowhere to send feedback, the deployment has no tool for it.
-		request.call.feedback === undefined ? ["submit_feedback"] : [],
+		[
+			// With nowhere to send feedback, the deployment has no tool for it.
+			...(request.call.feedback === undefined ? ["submit_feedback"] : []),
+			// A website runs no hooks, so it has no tool of the plugin's.
+			...(request.call.website ? HOOK_OPERATIONS : []),
+		],
 	);
 
 	// Loopback's tools and skills change only with a release, and it publishes no change between
@@ -687,7 +699,7 @@ export const mcpOf = (budgets: Budgets) => {
 	// `call` is `request`'s, built from the request as the runtime handed it to the edge.
 	return async (
 		request: Request,
-		call: EdgeCall & { readonly access: Access },
+		call: McpCall,
 		refused: Refusal | undefined,
 	): Promise<Response> => {
 		const authInfo: AuthInfo = { token: "", clientId: call.access.actor.id, scopes: [] };

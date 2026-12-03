@@ -90,7 +90,9 @@ never find that person to remove them. It holds each name to the rule a display 
 inbox's token answers an ask, snoozes, archives or shares one, or changes the workspace's groups: an
 agent's is refused with 403 `reply.not_a_person`, so an agent can't approve its own plan or
 permission, nor change who sees what. It may do everything else. A gate behind a login, `jwtGate`,
-says which a token is with its required `as(claims)`. It refuses a token without an `exp` that is a
+says which a token is with its required `as(claims)`, and, given `website(claims)`, whether it was
+issued to a client whose code goes to a website, which runs no hooks and so is listed none of the
+plugin's tools on `/mcp`; without it, no token is. It refuses a token without an `exp` that is a
 finite time, and, given `maxLifetimeSeconds`, one without an `iat`, issued to live longer than that,
 or stamped as issued further ahead of the edge's clock than that. Without `maxLifetimeSeconds`, any
 `exp` is taken, and a removal rests on the login's own lifetimes: the host waits out the longest

@@ -273,7 +273,7 @@ model ActionInput {
 	/** What to do, as an instruction, such as "Add STRIPE_KEY to the Loopback vault". */
 	@minLength(1) @maxLength(200) title: string;
 
-	/** How, as markdown. */
+	/** How, as markdown. Have them put a secret where you can read it (a password manager, an env file), not in their reply. */
 	steps?: string;
 
 	/** What you can't carry on with until they answer, if anything is. */
@@ -2325,11 +2325,12 @@ interface Uploads {
  * anything that asks the agent to try again. `session_project` names the project of a session's
  * hook asks, from where the session started, and answers nothing, at once.
  *
- * One reaches past the person, to the Loopback team: `submit_feedback` sends an agent's report of a
- * problem with Loopback on to the deployment's feedback service, as Cloudflare's tool of the same
- * name does, and answers at once with its receipt as JSON, on either surface, so the receipt is the
- * tool's structured content. A refusal is its message alone, in Cloudflare's words, as the tool
- * error. A deployment with no feedback service has neither the tool nor its route.
+ * One reaches past the person, to the Loopback team: `submit_feedback` sends on a report of a
+ * problem with Loopback that the person asked their agent for, to the deployment's feedback
+ * service, as Cloudflare's tool of the same name sends one on, and answers at once with its
+ * receipt as JSON, on either surface, so the receipt is the tool's structured content. A refusal
+ * is its message alone, in Cloudflare's words, as the tool error. A deployment with no feedback
+ * service has neither the tool nor its route.
  */
 @tag("Agent")
 @route("/agent")
@@ -2338,7 +2339,7 @@ interface Agent {
 	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or AgentRefusal's JSON as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or AgentRefusal's JSON as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
 	@summary("Ask the person a question")
-	@doc("Ask the person one or more questions and get their answers back together. Use it for a decision, a preference or something only they know: whenever you would otherwise ask in your reply, guess, or use a built-in question prompt. They can answer in their own words, ask you something back, or dismiss it.")
+	@doc("Ask the person one or more questions and get their answers back together. Use it for a decision, a preference or something only they know. They can answer in their own words, ask you something back, or dismiss it.")
 	@operationId("ask_question")
 	@extension("x-mcp-annotations", #{ destructiveHint: false, openWorldHint: false })
 	@route("/questions")
@@ -2348,7 +2349,7 @@ interface Agent {
 	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or AgentRefusal's JSON as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or AgentRefusal's JSON as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
 	@summary("Show the person work for review")
-	@doc("Show the person work to approve or mark up (a plan, a doc, copy, code, a diff, a screenshot, a design or a diagram) instead of pasting it in your reply. Use it when they ask to see your work (\"show me\") or to approve it before you go on (\"run it by me\"), and before you finalise anything they should sign off. They approve it, request changes, or ask you something, and can leave notes on any part of it: a passage, lines of code, a spot on an image, a node of a design. Each note comes back tied to what it's on.")
+	@doc("Show the person work to approve or mark up (a plan, a doc, copy, code, a diff, a screenshot, a design or a diagram). Use it when they ask to see your work (\"show me\") or to approve it before you go on (\"run it by me\"). They approve it, request changes, or ask you something, and can leave notes on any part of it: a passage, lines of code, a spot on an image, a node of a design. Each note comes back tied to what it's on.")
 	@operationId("request_review")
 	@extension("x-mcp-annotations", #{ destructiveHint: false, openWorldHint: false })
 	@route("/reviews")
@@ -2358,7 +2359,7 @@ interface Agent {
 	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or AgentRefusal's JSON as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or AgentRefusal's JSON as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
 	@summary("Ask the person to do something")
-	@doc("Ask the person to do something only they can, outside the inbox: grant access, sign in somewhere, add a key, approve a payment, run something on their machine. They mark it done, with a note if they have something to tell you, or say they can't and why. Have them put secrets where you can read them (a password manager, an env file), not in their reply.")
+	@doc("Ask the person to do something only they can, outside the inbox: grant access, sign in somewhere, add a key, approve a payment, run something on their machine. They mark it done, with a note if they have something to tell you, or say they can't and why.")
 	@operationId("request_action")
 	@extension("x-mcp-annotations", #{ destructiveHint: false, openWorldHint: false })
 	@route("/actions")
@@ -2378,7 +2379,7 @@ interface Agent {
 	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or AgentRefusal's JSON as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or AgentRefusal's JSON as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
 	@summary("Make your next move on an ask")
-	@doc("Your next move on an ask you opened, and how you revise something you already sent. Use it to:\n- answer what the person asked back;\n- send the next round of a review, or new steps for an action, after they asked for changes or said they couldn't;\n- revise an update you sent, such as its progress line or body, or any ask still open, when what you know changes.\n\nTo change something you sent, revise it here, not with send_update: send_update starts a new thread, and the one you sent would stay as it was. When it's their move next, their reply reaches you the way the ask's first one did.")
+	@doc("Your next move on an ask you opened, and how you revise something you already sent. Use it to:\n- answer what the person asked back;\n- send the next round of a review, or new steps for an action, after they asked for changes or said they couldn't;\n- revise an update you sent, such as its progress line or body, or any ask still open, when what you know changes.\n\nTo change something you sent, revise it here: that changes what you sent in place, where sending it anew would start another thread and leave the one you sent as it was. When it's their move next, their reply reaches you the way the ask's first one did.")
 	@operationId("update_ask")
 	@extension("x-mcp-annotations", #{ destructiveHint: false, openWorldHint: false })
 	@route("/moves")
@@ -2400,7 +2401,7 @@ interface Agent {
 	#suppress "typespec-hono/unvalidated-response-media-type" "What search_asks answers is AgentSearch as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "What search_asks answers is AgentSearch as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
 	@summary("Search the person's asks")
-	@doc("Look up what the person has already said: their decisions, approvals and notes, and the asks still open. Use it before asking something they may have answered, and to pick work back up after your context was compacted. Search by a few distinctive words, not a question: an ask is found only when it holds every word. One line per ask.")
+	@doc("Look up what the person has already said: their decisions, approvals and notes, and the asks still open. Search by a few distinctive words, not a question: an ask is found only when it holds every word. One line per ask.")
 	@operationId("search_asks")
 	@extension("x-mcp-annotations", #{ openWorldHint: false })
 	@route("/asks")
@@ -2430,8 +2431,8 @@ interface Agent {
 
 	#suppress "typespec-hono/unvalidated-response-media-type" "What open_inbox answers is InboxLink as JSON, or its URL alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "What open_inbox answers is InboxLink as JSON, or its URL alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
-	@summary("Open the person's inbox")
-	@doc("Get the address of the person's Loopback inbox. Use it when they ask where their inbox is, or to point them at one ask by its askId. Open the address for them with the system's open command if you can; otherwise give it to them.")
+	@summary("Get the address of the person's inbox")
+	@doc("Get the address of the person's Loopback inbox, or of one ask in it by its askId. Use it when they ask where their inbox is, or where to find an ask. It answers with the address.")
 	@operationId("open_inbox")
 	@extension("x-mcp-annotations", #{ openWorldHint: false })
 	@route("/inbox")
@@ -2454,7 +2455,7 @@ interface Agent {
 	#suppress "typespec-hono/unvalidated-response-media-type" "A refusal of feedback is its Problem as JSON over HTTP, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "A refusal of feedback is its Problem as JSON over HTTP, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
 	@summary("Send Feedback to Loopback")
-	@doc("Report a problem with Loopback, this MCP server or its tools to the Loopback team. While you work, keep track of what went wrong: failed calls, errors, wrong or confusing results, missing tools. Call this near the end of the task if it hit a Loopback problem: several failed attempts, an error that looks like a Loopback bug, or a workaround you had to find. Also use this tool to send feedback at the user’s request. Skip it if the task went fine or the problem was in the user's own code. Call it at most once per distinct problem (in a long thread that hits separate Loopback issues, one report per issue is fine); never use it to test it or to log progress. Describe the broader goal (in general terms), what was attempted, what was expected and what happened. Leave out secrets, API tokens, personal data, project or company details, workspace or ask IDs and full conversations. After a successful submission, if you are an agent, tell the user at the next natural break, such as the end of the current turn, that you sent feedback to Loopback. Include the submission ID.")
+	@doc("Send the Loopback team a report of a problem with Loopback, this MCP server or its tools, when the person asks you to. Describe the broader goal in general terms, what was attempted, what was expected and what happened. Leave out secrets, API tokens, personal data, project or company details, workspace or ask IDs and full conversations. It answers with a submission ID: give it to the person.")
 	@operationId("submit_feedback")
 	@extension("x-mcp-annotations", #{ destructiveHint: false, openWorldHint: true })
 	@route("/feedback")
@@ -2466,7 +2467,7 @@ interface Agent {
 	#suppress "typespec-hono/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or AgentRefusal's JSON as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or AgentRefusal's JSON as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
 	@summary("Plan-mode hook")
-	@doc("For the Loopback plugin's plan-mode hook. Agents show plans with request_review.")
+	@doc("For the Loopback plugin's plan-mode hook.")
 	@operationId("review_plan")
 	@extension("x-mcp-annotations", #{ destructiveHint: false, openWorldHint: false })
 	@route("/plans")
@@ -2476,7 +2477,7 @@ interface Agent {
 	#suppress "typespec-hono/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or AgentRefusal's JSON as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or AgentRefusal's JSON as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
 	@summary("Permission hook")
-	@doc("For the Loopback plugin's permission hook. Agents ask with ask_question.")
+	@doc("For the Loopback plugin's permission hook.")
 	@operationId("ask_permission")
 	@extension("x-mcp-annotations", #{ destructiveHint: false, openWorldHint: false })
 	@route("/permissions")
@@ -2488,7 +2489,7 @@ interface Agent {
 	#suppress "typespec-hono/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or AgentRefusal's JSON as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or AgentRefusal's JSON as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
 	@summary("Auto-mode hook")
-	@doc("For the Loopback plugin's auto-mode hook. Agents use send_update.")
+	@doc("For the Loopback plugin's auto-mode hook.")
 	@operationId("permission_denied")
 	@extension("x-mcp-annotations", #{ destructiveHint: false, openWorldHint: false })
 	@route("/denials")
@@ -2500,7 +2501,7 @@ interface Agent {
 	#suppress "typespec-hono/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or AgentRefusal's JSON as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or AgentRefusal's JSON as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
 	@summary("Terminal hook")
-	@doc("For the Loopback plugin's hooks only: closes their asks once Claude Code's own prompt answered first. Agents close asks with close_ask.")
+	@doc("For the Loopback plugin's hooks only: closes their asks once Claude Code's own prompt answered first.")
 	@operationId("terminal_answered")
 	@extension("x-mcp-annotations", #{ destructiveHint: true, openWorldHint: false })
 	@route("/terminal")
@@ -2512,7 +2513,7 @@ interface Agent {
 	#suppress "typespec-hono/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or AgentRefusal's JSON as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or AgentRefusal's JSON as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
 	@summary("Project hook")
-	@doc("For the Loopback plugin's hooks only: names the project of the session's hook asks, from where the session started. Agents name the project in each call.")
+	@doc("For the Loopback plugin's hooks only: names the project of the session's hook asks, from where the session started.")
 	@operationId("session_project")
 	@extension("x-mcp-annotations", #{ destructiveHint: false, openWorldHint: false })
 	@route("/projects")

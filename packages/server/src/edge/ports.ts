@@ -49,6 +49,14 @@ export interface Admitted {
 	 */
 	// oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type, quality/no-unsafe-dictionary-type -- published: a deployment's own gate types its claims, and a type fixed to jose's JWTPayload would refuse a claim typed otherwise
 	readonly claims: Readonly<Record<string, unknown>>;
+	/**
+	 * Whether the credential was issued to a client whose code goes to a website, as a web OAuth
+	 * client's does, as the login put it in the credential when it issued it. Such a client runs none
+	 * of the plugin's hooks, so on `/mcp` it is listed none of the plugin's tools, and a call to one is
+	 * answered as a call to a tool there is none of. Absent, it is not: the token gate's credentials
+	 * name no client, and a JWT gate's only where it is told how to read one (`JwtGateOptions.website`).
+	 */
+	readonly website?: boolean;
 }
 
 /** A request the gate turned away, with the reason its caller is told. */

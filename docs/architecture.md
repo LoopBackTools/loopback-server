@@ -665,7 +665,10 @@ every time.
     sign-in, so every caller it lets in is fresh without bound (`"unbounded"`).
   - `jwtGate(options)` takes `as(claims)`, which says from a verified token's claims whether it is
     the person's or an agent's. It is required: read a token as the person's only when the login
-    says so. The caller's role is the one value the login signed in the `role` claim (`roleClaim`
+    says so. Given `website(claims)`, it says too whether the token was issued to a client whose
+    code goes to a website (`Admitted.website`), which runs none of the plugin's hooks, so `/mcp`
+    lists it none of the plugin's tools and answers a call to one as a call to a tool there is none
+    of; without it, no token is, and every token gate's caller keeps them. The caller's role is the one value the login signed in the `role` claim (`roleClaim`
     names another), and `member` for anything else, a list of roles among it. Every token must carry
     an `exp` that is a finite time, which is when its admission runs out, and one without is
     refused. With `maxLifetimeSeconds`, every token must carry an `iat` too, and one issued to live
