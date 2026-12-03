@@ -1,5 +1,23 @@
 # Changelog
 
+## [Unreleased]
+
+The contract is unchanged, at revision 5: only dependencies change.
+
+- **hono 4.13.19**, from 4.13.14, the version the server holds every deployment to. It fixes
+  GHSA-46wx-v44x-9hh2 (`csrf()` and hyperlink auditing), GHSA-4h7h-rv7c-7m2v (`validator('form')`
+  and multipart bodies), GHSA-4m76-xfj5-7975 (`mount()`), GHSA-h7mg-cq63-vhpq (RegExpRouter and
+  wildcard middleware) and GHSA-3gg2-335m-rxc6 (the `css` helper). The server uses none of
+  `csrf()`, `validator('form')`, `mount()` or `css`, and checks who is calling in each route, not
+  in wildcard middleware. A path that matched no route was answered its 404 without the edge's
+  response headers.
+- **Development dependencies:** cross-spawn 7.1.2 (GHSA-ghv9-86vm-4v8m), undici 7.30.2 under
+  `@scalar/json-magic` (its 29 advisories), ws 8.23.0 under miniflare (GHSA-37g9-w4hg-h9qr) and tar
+  7.5.24 (GHSA-ph3c-p786-j4rp). tar's other advisories are fixed only in tar 8, which no TypeSpec
+  release takes yet; the TypeSpec compiler uses tar only for `tsp install` and `tsp init`. Those of
+  minimatch, which only the architecture tests use, through archunit, are fixed only in minimatch 11,
+  which no archunit release takes.
+
 ## [0.8.3] - 2026-12-03
 
 The contract moves to revision 5, which adds one event to `terminal_answered`.

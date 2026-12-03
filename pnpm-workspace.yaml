@@ -5,6 +5,10 @@ packages:
 overrides:
   "@effect/platform-node": 4.1.4
   "@effect/platform-node-shared": 4.1.4
+  # Security fixes a parent can't take: @scalar/json-magic 0.13 (through @typespec/openapi3) and miniflare
+  # pin undici and ws exactly.
+  "@scalar/json-magic@0.13>undici": 7.30.2
+  "miniflare>ws": 8.23.0
 
 # A release must be two weeks old (in minutes) before a resolution may pick it.
 minimumReleaseAge: 20160
@@ -12,7 +16,8 @@ minimumReleaseAge: 20160
 # fails on them otherwise; the rule was set aside on 2026-11-21 for the oxlint config's, see the
 # catalog). Each is excluded by its exact version, with the day it was published and the day it is
 # two weeks old: drop it from this list then, the last on 2026-12-04. A version that isn't in the
-# lockfile has no place here.
+# lockfile has no place here. A security fix inside the window is excluded the same way, set aside
+# for it on 2026-12-03: cross-spawn 7.1.2 and tar 7.5.24.
 minimumReleaseAgeExclude:
   - "@cloudflare/oxlint-config@0.1.0" # published 2026-11-20, two weeks old on 2026-12-04
   - "@effect/openapi-generator@4.1.4" # published 2026-11-11, two weeks old on 2026-11-25
@@ -92,6 +97,7 @@ minimumReleaseAgeExclude:
   - "@typescript-eslint/utils@8.73.0" # published 2026-11-16, two weeks old on 2026-11-30
   - "@typescript-eslint/visitor-keys@8.73.0" # published 2026-11-16, two weeks old on 2026-11-30
   - "brace-expansion@5.0.13" # published 2026-11-11, two weeks old on 2026-11-25
+  - "cross-spawn@7.1.2" # published 2026-11-29, two weeks old on 2026-12-13
   - "effect@4.1.4" # published 2026-11-11, two weeks old on 2026-11-25
   - "eslint-plugin-perfectionist@5.14.0" # published 2026-11-15, two weeks old on 2026-11-29
   - "eslint@10.15.0" # published 2026-11-13, two weeks old on 2026-11-27
@@ -100,11 +106,44 @@ minimumReleaseAgeExclude:
   - "oxlint@1.94.0" # published 2026-11-16, two weeks old on 2026-11-30
   - "prettier@3.10.1" # published 2026-11-12, two weeks old on 2026-11-26
   - "rolldown@1.2.19" # published 2026-11-11, two weeks old on 2026-11-25
-  - "tar@7.5.23" # published 2026-11-11, two weeks old on 2026-11-25
+  - "tar@7.5.24" # published 2026-11-26, two weeks old on 2026-12-10
   - "tsrs@0.25.0-ts7.1.0-beta" # published 2026-11-12, two weeks old on 2026-11-26
   - "typespec-http-mcp@0.10.0" # published 2026-12-02, two weeks old on 2026-12-16
   - "vite@8.3.8" # published 2026-11-11, two weeks old on 2026-11-25
   - "ws@8.23.0" # published 2026-11-12, two weeks old on 2026-11-26
+
+# tar's advisories fixed only in tar 8. tar comes in only through the TypeSpec compiler, which uses it to
+# unpack packages for `tsp install` and `tsp init`, never run here. It asks for tar ^7.5.22, in 1.18.0,
+# its latest, and in its newest 1.19 preview, and its CLI imports `tar/extract`, which tar 8 no longer exports.
+# Drop these once a TypeSpec release takes tar 8.
+#
+# minimatch's advisories fixed only in minimatch 11. minimatch 10 comes in only through archunit, which
+# the architecture tests use: it asks for minimatch ^10, in 2.5.5, its latest, and calls
+# `minimatch.makeRe`, which 11 no longer has, on the tests' own globs. Drop these once an archunit
+# release takes minimatch 11.
+auditConfig:
+  ignoreGhsas:
+    - GHSA-c859-jr93-m5j4
+    - GHSA-g3hv-75wg-m249
+    - GHSA-25mm-r35j-6hgm
+    - GHSA-3wwj-8j6r-q339
+    - GHSA-4pf9-5fpx-xmr6
+    - GHSA-6wwr-g865-f46r
+    - GHSA-72fp-85cc-g945
+    - GHSA-7c32-79xj-j3jp
+    - GHSA-98v3-7xjr-fg83
+    - GHSA-9hmx-4f52-v64x
+    - GHSA-ffhw-4r4q-5cwv
+    - GHSA-gvrf-jx37-rjv5
+    - GHSA-hqgx-p3r3-2cfg
+    - GHSA-jmj2-9c5q-vw73
+    - GHSA-mhqm-9wj8-w7r4
+    - GHSA-mpg7-vg3p-wc3m
+    - GHSA-p96f-8xj2-g85p
+    - GHSA-qv2w-fc3h-pm27
+    - GHSA-rgjp-p5j7-w36x
+    - GHSA-wpwg-r92p-fjjh
+    - GHSA-xm6h-2993-3ch9
 
 allowBuilds:
   esbuild: true
@@ -158,7 +197,7 @@ catalog:
   "@modelcontextprotocol/client": 2.4.0
   zod: 4.6.7
   jose: 6.2.13
-  hono: 4.13.14
+  hono: 4.13.19
   "@hono/zod-validator": 0.9.1
   secure-json-parse: 4.1.1
   semver: 7.8.6
