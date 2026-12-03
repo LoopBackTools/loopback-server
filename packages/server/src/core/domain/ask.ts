@@ -100,7 +100,7 @@ interface AskHead {
 	readonly leftAt: string | null;
 	/**
 	 * The Loopback plugin's hook that opened the ask, when one did: a plan's review, or a permission
-	 * prompt. What it shows is the hook's, and its decision reaches Claude Code through the hook alone.
+	 * prompt. What it shows is the hook's, and its decision reaches the harness through the hook alone.
 	 */
 	readonly hook: Hook | null;
 	/**
@@ -122,7 +122,7 @@ export const unheard = (record: Pick<AskRecord, "kind" | "hookRequest">): boolea
 	record.kind === "update" && record.hookRequest !== null;
 
 /**
- * What an agent reads where a hook's tool call was: no agent's call names the Claude Code session
+ * What an agent reads where a hook's tool call was: no agent's call names the harness's session
  * that made the call, and its input may hold what that session alone was given.
  */
 export const WITHHELD = "The tool call shows in the person's inbox only, never to an agent.";
@@ -395,8 +395,8 @@ const HOOK_FIELDS: ReadonlySet<string> = new Set(["askId", "message", "notes"]);
 
 /**
  * Why an agent's move doesn't fit a hook's ask, if it doesn't: the first field that would change
- * what the ask shows, or what blocks the agent. What a hook's ask shows is the hook's, as Claude Code
- * gave it, so the person decides on the plan or the tool call Claude Code will act on: a plan's next
+ * what the ask shows, or what blocks the agent. What a hook's ask shows is the hook's, as the harness
+ * gave it, so the person decides on the plan or the tool call the harness will act on: a plan's next
  * round comes through ExitPlanMode, and a permission prompt never changes.
  */
 export const hookFieldsProblem = (
@@ -419,7 +419,7 @@ export const hookFieldsProblem = (
 	}
 
 	if (hook === null) {
-		return `"${given}" isn't for an update auto mode's block told: it shows the call as Claude Code passed it.`;
+		return `"${given}" isn't for an update auto mode's block told: it shows the call as the harness passed it.`;
 	}
 
 	return hook === "plan"
@@ -850,7 +850,7 @@ export const checkHeard = (
 /**
  * Why notes, or replies on notes, are refused on an ask whatever they are on: an action takes none,
  * as its moves carry none (`FIELD_KINDS`), and nor does a permission prompt, whose answer reaches
- * Claude Code alone, which can't carry them. None for any other ask.
+ * the harness alone, which can't carry them. None for any other ask.
  */
 const notesRefused = (record: AskRecord): string | undefined => {
 	if (record.kind === "action") {

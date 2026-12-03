@@ -138,22 +138,12 @@ const countsOf = (found: ReadonlyArray<string>) => {
  * goes once it is empty.
  */
 const LEFT = {
-	"src/core/agent.ts": 10,
-	"src/core/domain/ask.ts": 6,
-	"src/core/domain/errors.ts": 1,
-	"src/core/domain/hooks.ts": 9,
-	"src/core/hooks.ts": 30,
-	"src/core/replies.ts": 2,
-	"src/core/space/hooks.ts": 22,
-	"src/core/space/moves.ts": 2,
-	"src/core/space/operations.ts": 1,
+	"src/core/space/hooks.ts": 3,
 	"src/core/space/settings.ts": 3,
-	"src/core/space/store.ts": 6,
-	"src/core/space/tables.ts": 1,
-	"src/edge/agent.ts": 15,
+	"src/core/space/store.ts": 3,
+	"src/edge/agent.ts": 9,
 	"src/edge/llms.ts": 3,
-	"src/edge/mcp/server.ts": 7,
-	"src/rpc.ts": 5,
+	"src/edge/mcp/server.ts": 6,
 };
 
 describe("a client", () => {

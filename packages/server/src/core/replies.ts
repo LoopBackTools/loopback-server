@@ -926,11 +926,11 @@ const replyHeld = (ask: Ask, thread: ReadonlyArray<Entry>, where: string): strin
 
 /**
  * Why the person dismissed a permission prompt a hook put to them, and the agent's move: they chose
- * to answer the call in the terminal, so the agent makes it again, and Claude Code's own prompt puts
+ * to answer the call in the terminal, so the agent makes it again, and the harness's own prompt puts
  * it to them there, as the call takes the dismissal as no decision (`permissionAnswer`).
  */
 const IN_THE_TERMINAL =
-	"to answer it in the terminal instead. Next: make the same call again, and Claude Code asks them there.";
+	"to answer it in the terminal instead. Next: make the same call again, and the agent's own prompt asks them there.";
 
 /**
  * What ended the agent's wait at thread entry `seq`, for the agent: the person's reply, or a close

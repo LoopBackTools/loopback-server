@@ -8,9 +8,10 @@ import { callTool, deploy, opened, reply, textOf } from "./helpers.ts";
 
 /**
  * Every reply the released Claude Code plugin (0.10.0) reads from the server, its settings hooks' and
- * its mod's, byte for byte, as recorded from the server before its hook replies moved into client
- * adapters (54efe1b). The adapters must answer each one exactly so. An ask's id, which differs on each
- * run, reads as `<ask>`.
+ * its mod's, byte for byte, as recorded from the server before the client profiles (54efe1b). Each
+ * reply changed since is changed on purpose, and the file says so beside it (`changed`), with what was
+ * measured of Claude Code that makes the change safe. An ask's id, and a session's, which differ on
+ * each run, read as `<ask>` and `<session>`.
  */
 
 const patient = deploy({});
@@ -183,7 +184,13 @@ const replies = async () => {
 };
 
 describe("the replies Claude Code's plugin reads", () => {
-	it("are each, byte for byte, the reply recorded before the hook replies moved into adapters", async () => {
-		expect(await replies()).toEqual(golden);
+	it("are each, byte for byte, the reply recorded, or the one it was changed to on purpose", async () => {
+		expect(await replies()).toEqual(golden.replies);
 	}, 60_000);
+
+	it("say why each changed one changed, beside a reply that is recorded", () => {
+		const recorded = Object.keys(golden.replies);
+
+		expect(Object.keys(golden.changed).filter((name) => !recorded.includes(name))).toEqual([]);
+	});
 });

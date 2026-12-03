@@ -15,6 +15,7 @@ import {
 	fetchEdge,
 	json,
 	jwtDeployment,
+	NO_DECISION,
 	NOTHING,
 	opened,
 	OWNER,
@@ -880,7 +881,7 @@ describe("the hooks' tools", () => {
 			status: "closed",
 			last: { author: "agent", closed: "Approved in the terminal.", origin: "terminal" },
 		});
-		expect(withoutMeta((await waited).result)).toEqual(NOTHING);
+		expect(withoutMeta((await waited).result)).toEqual(NO_DECISION);
 	});
 
 	it("close through terminal_answered, as Stop sends it, the main agent's hook asks of a turn that ended, answering nothing, over MCP and HTTP alike", async () => {
@@ -918,7 +919,7 @@ describe("the hooks' tools", () => {
 			status: "closed",
 			last: { author: "agent", closed: "Closed when the agent's turn ended.", origin: "terminal" },
 		});
-		expect(withoutMeta((await waited).result)).toEqual(NOTHING);
+		expect(withoutMeta((await waited).result)).toEqual(NO_DECISION);
 
 		const subagents = await opened(
 			(open) =>

@@ -17,10 +17,12 @@ import {
 	fetchEdge,
 	json,
 	jwtDeployment,
+	NO_DECISION,
 	opened,
 	ORIGIN,
 	OWNER,
 	question,
+	quietFor,
 	reply,
 	rpc,
 	textOf,
@@ -611,17 +613,14 @@ describe('a refusal of "new asks"', () => {
 				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 				const answer = await callTool(tool, input, { edge, declare });
 				expect(answer.error, tool).toBeUndefined();
-				expect(withoutMeta(answer.result), tool).toEqual({
-					resultType: "complete",
-					content: [{ type: "text", text: "" }],
-				});
+				expect(withoutMeta(answer.result), tool).toEqual(quietFor(tool));
 			}
 
 			// Over HTTP the same: no decision, as text.
 			const planned = await api("/agent/plans", { ...json(hooks[0][1], "PUT"), edge });
 			expect(planned.status).toBe(200);
 			expect(planned.headers.get("Content-Type")).toMatch(/^text\/plain/);
-			expect(await planned.text()).toBe("");
+			expect(await planned.text()).toBe("{}");
 			const denied = await api("/agent/denials", { ...json(hooks[2][1], "PUT"), edge });
 			expect(denied.status).toBe(200);
 			expect(await denied.text()).toBe("");
@@ -1050,15 +1049,12 @@ describe("a walled agent's calls before Claude Code's own check", () => {
 		for (const declare of [true, false]) {
 			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const answer = await callTool("ask_permission", input, { edge, declare });
-			expect(withoutMeta(answer.result)).toEqual({
-				resultType: "complete",
-				content: [{ type: "text", text: "" }],
-			});
+			expect(withoutMeta(answer.result)).toEqual(NO_DECISION);
 		}
 
 		const routed = await api("/agent/permissions", { ...json(input, "PUT"), edge });
 		expect(routed.status).toBe(200);
-		expect(await routed.text()).toBe("");
+		expect(await routed.text()).toBe("{}");
 		expect(calls).toEqual([]);
 	});
 
@@ -1115,7 +1111,7 @@ describe("a walled agent's calls before Claude Code's own check", () => {
 		};
 
 		const answer = await callTool("ask_permission", input, { edge, declare: false });
-		expect(textOf(answer.result ?? {})).toBe("");
+		expect(textOf(answer.result ?? {})).toBe("{}");
 		expect(await asksIn(project)).toEqual([]);
 	});
 });
@@ -1165,10 +1161,7 @@ describe("a refusal of all, to the hooks' calls", () => {
 					// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 					const answer = await callTool(tool, input, { edge, declare });
 					expect(answer.error, tool).toBeUndefined();
-					expect(withoutMeta(answer.result), tool).toEqual({
-						resultType: "complete",
-						content: [{ type: "text", text: "" }],
-					});
+					expect(withoutMeta(answer.result), tool).toEqual(quietFor(tool));
 				}
 
 				// An outward command before Claude Code's own check: `ask`, with the wall's words.
@@ -1185,7 +1178,7 @@ describe("a refusal of all, to the hooks' calls", () => {
 				expect(routed.status, path).toBe(200);
 				expect(routed.headers.get("Content-Type"), path).toMatch(/^text\/plain/);
 				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
-				expect(await routed.text(), path).toBe("");
+				expect(await routed.text(), path).toBe("{}");
 			}
 
 			const routed = await api("/agent/permissions", { ...json(outward, "PUT"), edge });

@@ -22,12 +22,12 @@ import type {
 /**
  * What the Loopback plugin's hooks open: plan mode's plan as a review, a permission prompt as a
  * question offering Allow and Deny, and a call auto mode blocked as an update. The hook passes on
- * what Claude Code gave it, and the server says what the person is shown, so an agent can't word a
+ * what the harness gave it, and the server says what the person is shown, so an agent can't word a
  * gate it wants opened. See docs/agent-tools.md, "Plan mode and permission prompts".
  */
 
 /**
- * How long a hook's ask stays open with nothing waiting on it: an hour. Claude Code neither cancels
+ * How long a hook's ask stays open with nothing waiting on it: an hour. The harness neither cancels
  * nor waits for a hook's call once its own prompt has decided, and ignores a late answer. The
  * plugin's hooks say when its own prompt answered first (`terminal_answered`): a plan's review closes
  * as the plan goes ahead, and every other hook's ask when the agent's turn ends. One they never
@@ -45,14 +45,14 @@ export const EXPIRED = "Expired: nothing waited on it for an hour.";
 export const APPROVED_IN_TERMINAL = "Approved in the terminal.";
 
 /**
- * Why a permission prompt's ask closed as Claude Code's own prompt was answered, as the person sees
+ * Why a permission prompt's ask closed as the harness's own prompt was answered, as the person sees
  * it. The plugin hears that it was answered, not how: Allow and Deny read alike.
  */
 export const ANSWERED_IN_TERMINAL = "Answered in the terminal.";
 
 /**
  * How a held permission call's ask closes when its wait ran out and it was handed back to its client's
- * own terminal undecided, as Codex's is: its prompt is there now, and nothing the inbox says decides it.
+ * own terminal undecided, as a client's that makes one call is: its prompt is there now, and nothing the inbox says decides it.
  */
 export const HANDED_BACK = "Handed back to the terminal.";
 
@@ -127,7 +127,7 @@ export const planTitle = (plan: string): string => {
 
 /**
  * What a plan's review shows: the plan, as one markdown block, from its file. The file is the one
- * plan mode wrote, and an approval names it back to Claude Code.
+ * plan mode wrote, and an approval names it back to the harness.
  */
 export const planPrompt = (input: PlanReviewInput): ReviewPrompt => {
 	const block: MarkdownBlock = { type: "markdown", text: input.plan, filename: input.planFile };
@@ -265,7 +265,7 @@ const fenced = (text: string, info = ""): string => {
  * ("Other input"). An input that isn't a JSON object is shown whole, as the hook passed it. Every part
  * of the input is fenced, so nothing in it, such as an unclosed comment, can hide what follows it in
  * the inbox. Nothing is cut: an input too large for an ask is refused as any is (`checkSize`), which
- * leaves the decision to Claude Code's own prompt.
+ * leaves the decision to the harness's own prompt.
  */
 export const permissionPrompt = (input: PermissionInput): QuestionPrompt => {
 	const { tool, cwd } = input;
@@ -406,17 +406,17 @@ export const deniesCall = (reply: Reply): boolean =>
 	reply.outcome === "answered" && !allowsCall(reply);
 
 /**
- * What the person is told of a tool call Claude Code's auto mode blocked, as an update: titled
+ * What the person is told of a tool call auto mode blocked, as an update: titled
  * "Auto mode blocked: <tool>", cut to 200 characters as an update's title may be; its body draws the
  * call as a permission prompt's context does (`drawnCall`), but for a file's path, shown from the
  * working directory when it is inside it, as a prompt's question shows it, nothing riding on the
  * whole path, as no Allow does; then why the classifier blocked it, fenced as every part is, when
- * Claude Code said.
+ * the harness said.
  *
  * It is never refused for the size of the call: nothing is decided on it, so unlike a permission
  * prompt it need not show all of it. A call too large to show whole shows the most of it that fits
  * an ask (`fitting`), each part longer than that cut to it and said to be cut, the title and the
- * reason whole. Only a reason too large for an ask, which Claude Code never passes, is refused, as
+ * reason whole. Only a reason too large for an ask, which the harness never passes, is refused, as
  * any update is (`checkSize`). A call larger than an MCP request may be, 4 MiB, is refused with 413
  * before it reaches the server, so the person is never told of it: the plugin's hook can't cut it.
  */

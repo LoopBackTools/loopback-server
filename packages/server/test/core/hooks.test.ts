@@ -1049,7 +1049,7 @@ describe("review_plan", () => {
 		const call = reviewPlan(caller, planned(PLAN));
 		const askId = await openedIn(caller);
 		await reply(caller, askId, { outcome: "dismissed" });
-		expect(await call).toMatchObject({ outcome: "replied", askId, message: "" });
+		expect(await call).toMatchObject({ outcome: "replied", askId, message: "{}" });
 	});
 
 	it("answers a wait with no reply as deny, saying calling again keeps waiting, and the call again rejoins", async () => {
@@ -1886,12 +1886,12 @@ describe("ask_permission", () => {
 		const dismissed = askPermission(caller, bash("pnpm test"));
 		const askId = await openedIn(caller);
 		await reply(caller, askId, { outcome: "dismissed" });
-		expect(answerOf(await dismissed)).toBe("");
+		expect(answerOf(await dismissed)).toBe("{}");
 
 		const elsewhere = callerIn(crypto.randomUUID());
 		const closed = askPermission(elsewhere, bash("pnpm build"));
 		await core().closeAsk(elsewhere, { askId: await openedIn(elsewhere), reason: "Not needed." });
-		expect(answerOf(await closed)).toBe("");
+		expect(answerOf(await closed)).toBe("{}");
 	});
 
 	it("answers a wait with no reply as deny, and the same call again rejoins the ask", async () => {
@@ -2012,9 +2012,15 @@ describe("ask_permission from PreToolUse: the hand-off", () => {
 	 * A call on PreToolUse, made with the plan's whole wait, as its hook makes it, which answers at
 	 * once all the same: the ask it is about, and its answer.
 	 */
-	const before = async (caller: Caller, input: PermissionInput = PUSH_FIRST) => {
+	const before = async (caller: Caller, input: PermissionInput = PUSH_FIRST, harness?: string) => {
 		const started = Date.now();
-		const outcome = await askPermission(caller, input, waiting(10_000));
+
+		const outcome = await askPermission(
+			caller,
+			input,
+			harness === undefined ? waiting(10_000) : { ...waiting(10_000), harness },
+		);
+
 		expect(Date.now() - started).toBeLessThan(5000);
 
 		if (outcome.outcome !== "replied" && outcome.outcome !== "waiting") {
@@ -2267,12 +2273,12 @@ describe("ask_permission from PreToolUse: the hand-off", () => {
 		);
 	});
 
-	it("answers a dismissal with ask, so Claude Code's own prompt decides, once", async () => {
+	it("answers a dismissal with ask, so the harness's own prompt decides, once, naming the harness as the edge names it", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const first = await before(caller);
 		await reply(caller, first.askId, { outcome: "dismissed" });
 
-		expect(await before(caller)).toEqual({
+		expect(await before(caller, PUSH_FIRST, "Claude Code")).toEqual({
 			askId: first.askId,
 			answer: preDecided({
 				permissionDecision: "ask",
@@ -2282,6 +2288,19 @@ describe("ask_permission from PreToolUse: the hand-off", () => {
 
 		const after = await before(caller);
 		expect(after.askId).not.toBe(first.askId);
+	});
+
+	it("names the agent in its ask where the edge names no harness, as an older edge's call names none", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const first = await before(caller);
+		await reply(caller, first.askId, { outcome: "dismissed" });
+
+		expect((await before(caller)).answer).toBe(
+			preDecided({
+				permissionDecision: "ask",
+				permissionDecisionReason: "Loopback gave no decision, so the agent asks here.",
+			}),
+		);
 	});
 
 	it("answers asked back as deny, with the question and the update_ask move", async () => {
@@ -2483,12 +2502,12 @@ describe("read_ask on a permission prompt a hook put to the person", () => {
 		const shown = await reading;
 
 		expect(shown.outcome === "read" && shown.message.split("\n\n").at(-1)).toBe(
-			"They dismissed it to answer it in the terminal instead. Next: make the same call again, and Claude Code asks them there.",
+			"They dismissed it to answer it in the terminal instead. Next: make the same call again, and the agent's own prompt asks them there.",
 		);
 
 		const done = await core().followTask(caller, `${askId}:0`);
 		expect(done?.status === "completed" && done.message).toBe(
-			`Dismissed: question "Use Bash?" (${askId}), to answer it in the terminal instead. Next: make the same call again, and Claude Code asks them there.`,
+			`Dismissed: question "Use Bash?" (${askId}), to answer it in the terminal instead. Next: make the same call again, and the agent's own prompt asks them there.`,
 		);
 	});
 
@@ -3126,8 +3145,8 @@ describe("terminal_answered", () => {
 		expect(await standing(caller, askId)).toEqual(OPEN);
 		expect(await answered(caller, exitPlanMode(PLAN))).toEqual(closed(1));
 		expect(await standing(caller, askId)).toEqual(closedAs("Approved in the terminal."));
-		// Not the deny an agent's close or an expiry gives a plan: Claude Code decided already.
-		expect(answerOf(await waited)).toBe("");
+		// Not the deny an agent's close or an expiry gives a plan: the harness decided already.
+		expect(answerOf(await waited)).toBe("{}");
 	});
 
 	it("closes a subagent's plan review by its own plan, leaving the main agent's", async () => {
@@ -3266,7 +3285,7 @@ describe("terminal_answered", () => {
 		const waited = askPermission(caller, prompted("rm -rf build"));
 		const askId = await openedIn(caller);
 		expect(await answered(caller, stop())).toEqual(closed(1));
-		expect(answerOf(await waited)).toBe("");
+		expect(answerOf(await waited)).toBe("{}");
 		// The person, still looking at it in the inbox, allows it: too late to reach anything.
 		expect(await replyFared(caller, askId, ALLOW)).toBe("409 ask.closed");
 		const again = await askPermission(caller, prompted("rm -rf build"), waiting(300));
@@ -3529,7 +3548,7 @@ describe("terminal_answered", () => {
 		const waited = reviewPlan(caller, plannedBy(PLAN));
 		await openedIn(caller);
 		expect(await answered(caller, stop())).toEqual(closed(1));
-		expect(answerOf(await waited)).toBe("");
+		expect(answerOf(await waited)).toBe("{}");
 	});
 
 	it("records who closed an ask, so an agent's close worded as the terminal's stays the agent's", async () => {

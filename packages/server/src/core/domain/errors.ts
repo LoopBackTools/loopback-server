@@ -95,7 +95,7 @@ export class WorkspaceGroupsFull extends Schema.TaggedError<WorkspaceGroupsFull>
 
 /**
  * An audience that would let others decide an ask a hook opened, a permission prompt or a plan's
- * review: only the person decides what their own Claude Code runs and how it works next, so it is
+ * review: only the person decides what their own agent runs and how it works next, so it is
  * set nowhere. Sharing one for others to see is allowed, and that is all they may do with it
  * (`permissionsOf`).
  */

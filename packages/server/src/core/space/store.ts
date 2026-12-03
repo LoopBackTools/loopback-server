@@ -416,7 +416,7 @@ export class AskStore extends Context.Service<
 		/**
 		 * The permission prompt whose decision a hook's call on PreToolUse took, which the call Claude
 		 * Code makes on PermissionRequest for the same tool call right after it may be handed again, as
-		 * an `ask` rule of the person's settings, or plan mode, has Claude Code show its own prompt even
+		 * an `ask` rule of the person's settings, or plan mode, has the harness show its own prompt even
 		 * after PreToolUse allowed: the newest ask under `key`, when it is a closed permission prompt put
 		 * from PreToolUse whose latest reply was handed over at or after `since` and voided by nothing.
 		 * Only one the reader may see.
@@ -433,7 +433,7 @@ export class AskStore extends Context.Service<
 		readonly handBack: (id: string) => Effect.Effect<void>;
 		/**
 		 * Records the hook event a permission prompt is put to the person from, as it now is: as a
-		 * call from PermissionRequest rejoins one put from PreToolUse, Claude Code's own prompt shows
+		 * call from PermissionRequest rejoins one put from PreToolUse, the harness's own prompt shows
 		 * too.
 		 */
 		readonly setPermissionEvent: (id: string, event: PermissionEvent) => Effect.Effect<void>;
@@ -608,7 +608,7 @@ export class AskStore extends Context.Service<
 			since: string,
 		) => Effect.Effect<ReadonlyArray<{ readonly id: string; readonly status: string }>>;
 		/**
-		 * Writes down, at `at`, that the permission prompt whose ask is `id` is over, as Claude Code's own
+		 * Writes down, at `at`, that the permission prompt whose ask is `id` is over, as the harness's own
 		 * prompt answered it, as its turn's end would (`endPromptAsks`, `endPrompts`): no try of it opens an
 		 * ask after it (`promptEnded`), and which prompt its replies were handed to is forgotten, so none is
 		 * handed again. One written down already is left as it is.

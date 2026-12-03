@@ -13,11 +13,11 @@ import type { Refused } from "@loopbacktools/contract";
 import { z } from "zod";
 import { Predicate } from "effect";
 import type { CoreRpc } from "../../rpc.ts";
-import { AGENT_OPERATIONS, CODEX_NO_DECISION, coreOnFirstUse, hookText } from "../agent.ts";
+import { AGENT_OPERATIONS, coreOnFirstUse, hookText, NO_DECISION } from "../agent.ts";
 import type { AgentCaller, Terminal } from "../agent.ts";
 import type { Budgets } from "../budgets.ts";
 import type { EdgeCall } from "../call.ts";
-import { boxes, recognised } from "../clients/profiles.ts";
+import { boxes, profileOf, recognised } from "../clients/profiles.ts";
 import { registerTools } from "../generated/mcp.gen.ts";
 import type { ToolCall, Tools } from "../generated/mcp.gen.ts";
 import { TasksExtension } from "../generated/mcp-runtime.gen.ts";
@@ -274,14 +274,17 @@ type ToolConfig<InputArgs, OutputArgs> = Omit<
 	"inputSchema" | "outputSchema"
 > & { inputSchema?: InputArgs; outputSchema?: OutputArgs };
 
-/** What a call handed back to Codex's own prompt is (`codexDeciding`), beside its `{}`. */
+/** What a call handed back to the harness's own prompt is, beside its `{}`. */
 const UNDECIDED = { outcome: "undecided" } as const;
 
+/** The client a permission hook's call names, if it names one. */
+const clientArgsSchema = z.object({ client: z.string().optional() });
+
 /**
- * `ask_permission`'s answers, with the one Codex reads as no decision, exactly `{}`, named `undecided`
- * beside it in `structuredContent`, which Codex reads past. Only a call of Codex's plugin is answered
- * `{}`: Claude Code's no decision is no text. The tool declares no output schema, so every other answer
- * stays text alone, as Claude Code's hook reads it.
+ * `ask_permission`'s answers, with no decision, exactly `{}`, named `undecided` beside it in
+ * `structuredContent` for a client whose hook makes one call, which alone is ever handed back, and
+ * which reads past it. The tool declares no output schema, so every other answer stays text alone,
+ * as a hook reads it.
  */
 const namingUndecided = <InputArgs extends StandardSchemaWithJSON | undefined>(
 	cb: ToolCallback<InputArgs>,
@@ -294,8 +297,10 @@ const namingUndecided = <InputArgs extends StandardSchemaWithJSON | undefined>(
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the SDK's callback type is a union of its two shapes; this calls whichever it is with what it was given
 		const result = await (cb as (...args: typeof given) => Promise<CallToolResult>)(...given);
 		const [only] = result.content;
+		const client = clientArgsSchema.safeParse(given[0]).data?.client;
 
-		return result.isError !== true &&
+		return profileOf(client)?.holdsOnce !== undefined &&
+			result.isError !== true &&
 			result.content.length === 1 &&
 			only?.type === "text" &&
 			only.text === "{}"
@@ -613,12 +618,18 @@ const agentOf = (request: McpRequest, context: ServerContext, budgets: Budgets):
 	};
 };
 
-/** An operation of the plugin's, answering a call refused before it was made (`REFUSED`) nothing. */
+/**
+ * An operation of the plugin's, answering a call refused before it was made (`REFUSED`) `quiet`: no
+ * decision from a deciding hook, and nothing from one that tells.
+ */
 const quietly =
-	<Input extends object, Answer>(operation: (agent: AgentCaller, input: Input) => Answer) =>
+	<Input extends object, Answer>(
+		operation: (agent: AgentCaller, input: Input) => Answer,
+		quiet: string,
+	) =>
 	(agent: AgentCaller, input: Input) =>
 		REFUSED in input
-			? hookText(CODEX_STOP in input ? CODEX_NO_DECISION : "")
+			? hookText(CODEX_STOP in input ? NO_DECISION : quiet)
 			: operation(agent, input);
 
 /**
@@ -628,11 +639,11 @@ const quietly =
  */
 const TOOLS = {
 	...AGENT_OPERATIONS,
-	review_plan: quietly(AGENT_OPERATIONS.review_plan),
-	ask_permission: quietly(AGENT_OPERATIONS.ask_permission),
-	permission_denied: quietly(AGENT_OPERATIONS.permission_denied),
-	terminal_answered: quietly(AGENT_OPERATIONS.terminal_answered),
-	session_project: quietly(AGENT_OPERATIONS.session_project),
+	review_plan: quietly(AGENT_OPERATIONS.review_plan, NO_DECISION),
+	ask_permission: quietly(AGENT_OPERATIONS.ask_permission, NO_DECISION),
+	permission_denied: quietly(AGENT_OPERATIONS.permission_denied, ""),
+	terminal_answered: quietly(AGENT_OPERATIONS.terminal_answered, ""),
+	session_project: quietly(AGENT_OPERATIONS.session_project, ""),
 } satisfies Tools<AgentCaller>;
 
 const handlers = () => TOOLS;

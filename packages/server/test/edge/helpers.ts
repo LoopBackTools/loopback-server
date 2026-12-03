@@ -346,8 +346,18 @@ export const withoutMeta = (result: Result | undefined): Result => {
 	return rest;
 };
 
-/** A hook's call answered nothing: no decision, and nothing to tell. Never an error. */
+/** A hook's call that decides nothing answered nothing: nothing to tell. Never an error. */
 export const NOTHING = { resultType: "complete", content: [{ type: "text", text: "" }] };
+
+/**
+ * A deciding hook's call, `review_plan`'s or `ask_permission`'s, answered no decision: exactly `{}`,
+ * which every harness's hook reads as none. Never an error.
+ */
+export const NO_DECISION = { resultType: "complete", content: [{ type: "text", text: "{}" }] };
+
+/** What a hook's quiet call is answered: no decision from a deciding hook, nothing from another. */
+export const quietFor = (tool: string) =>
+	tool === "review_plan" || tool === "ask_permission" ? NO_DECISION : NOTHING;
 
 /** The text a tool answered with, its blocks joined. */
 export const textOf = (result: { readonly content?: unknown }) =>

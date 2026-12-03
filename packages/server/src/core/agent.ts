@@ -148,7 +148,7 @@ const toolTells = (tool: Tool): Telling => ({
 });
 
 /**
- * What a hook's tool is told, either way: the hook's decision, as Claude Code reads it, as `answer`
+ * What a hook's tool is told, either way: the hook's decision, as the harness reads it, as `answer`
  * words it for the call; and, while there is none, to a call that names its prompt, to try again.
  */
 const hookTells = (
@@ -518,7 +518,7 @@ const hooked = Effect.fnUntraced(
 );
 
 /**
- * Plan mode's hook: the plan Claude Code would leave plan mode with, put to the person as a review,
+ * Plan mode's hook: the plan the harness would leave plan mode with, put to the person as a review,
  * round after round. It is answered the hook's decision (`planAnswer`), an approval naming the plan
  * file this call names.
  */
@@ -548,7 +548,7 @@ export const reviewPlan = Effect.fn("Agent.reviewPlan")(
 );
 
 /**
- * The hook on PreToolUse's call, answered at once: Claude Code gives the hook a few seconds, so the
+ * The hook on PreToolUse's call, answered at once: the harness gives the hook a few seconds, so the
  * call never waits for the person. It opens the prompt, or rejoins it, and takes the person's decision
  * when there is one (`Space.decision`): their Allow once, answered allow; their Deny, with their
  * words, the same to every identical call after it; and no decision, answered `ask`. Before they
@@ -584,7 +584,7 @@ const atOnce = Effect.fnUntraced(
 			}
 
 			const told = yield* replied(space, taken, (asked, delivery) =>
-				permissionAnswer(asked, delivery, "PreToolUse"),
+				permissionAnswer(asked, delivery, "PreToolUse", wait.harness),
 			);
 
 			const outcome: AskOutcome = { outcome: "replied", ...aboutOf(ask), ...told };
@@ -603,7 +603,7 @@ const atOnce = Effect.fnUntraced(
 );
 
 /**
- * The hook on PermissionRequest's call, which waits for the person, as Claude Code's own prompt does
+ * The hook on PermissionRequest's call, which waits for the person, as the harness's own prompt does
  * beside it. A prompt it rejoins already decided, as one handed back after PreToolUse's Allow, or one
  * a call dropped before it took the decision, is answered from that decision, taken in one
  * transaction (`Space.decision`), as PreToolUse's call takes it: of two identical calls made at the
@@ -622,7 +622,7 @@ const onRequest = Effect.fnUntraced(
 		const { elicit } = wait;
 
 		const tell = (ask: Ask, delivery: Delivery | null) =>
-			permissionAnswer(ask, delivery, input.event, input.client);
+			permissionAnswer(ask, delivery, input.event, wait.harness);
 
 		const open = () => space.permission({ input, ...raisedBy(caller, client, mode) });
 		let ask = yield* open();
@@ -679,10 +679,10 @@ const onRequest = Effect.fnUntraced(
 );
 
 /**
- * The permission hook: a tool call Claude Code asks permission for, put to the person as a question
+ * The permission hook: a tool call the harness asks permission for, put to the person as a question
  * offering Allow and Deny. It is answered the hook's decision (`permissionAnswer`), in the shape of
  * the event the hook runs on, PermissionRequest's when it names none. On PermissionRequest the call
- * waits for the person, as Claude Code's own prompt does beside it (`onRequest`); on PreToolUse it
+ * waits for the person, as the harness's own prompt does beside it (`onRequest`); on PreToolUse it
  * answers at once (`atOnce`).
  */
 export const askPermission = Effect.fn("Agent.askPermission")(
@@ -699,7 +699,7 @@ export const askPermission = Effect.fn("Agent.askPermission")(
 );
 
 /**
- * The auto-mode hook: a tool call Claude Code's auto mode blocked, told to the person as an update,
+ * The auto-mode hook: a tool call auto mode blocked, told to the person as an update,
  * or the unread one the same block sent rejoined. Nothing waits on it, so it is answered at once,
  * saying it was sent, never with a task, and never with anything that asks the agent to try again.
  * A pause doesn't stop it: the person hears of every block, their asks paused or not. A call that
@@ -729,7 +729,7 @@ export const permissionDenied = Effect.fn("Agent.permissionDenied")(
 const NONE_CLOSED: TerminalOutcome = { outcome: "closed", closed: 0 };
 
 /**
- * The plugin's hooks, when Claude Code's own prompt answered first: closes the hook's asks it
+ * The plugin's hooks, when the harness's own prompt answered first: closes the hook's asks it
  * answered, in the caller's own store, at once. An input that doesn't fit its event is refused, and
  * two that can match no ask close nothing, each reaching no store: a subagent's turn naming no agent,
  * and a plan larger than any review can show, which never opened one.
@@ -940,7 +940,7 @@ const noAsk = (askId: string) => Effect.succeed(refused(404, "not_found", `No as
  * or a blocking call whose wait ran out once it is made again.
  *
  * On a hook's ask, a move that hands it back is done at once too: the person's decision is the
- * hook's, and reaches Claude Code only through the hook's call, which the agent makes again.
+ * hook's, and reaches the harness only through the hook's call, which the agent makes again.
  */
 export const updateAsk = Effect.fn("Agent.updateAsk")(
 	function* (caller: Caller, input: UpdateAskInput, wait: Wait | undefined) {
@@ -1065,7 +1065,7 @@ const editable = (ask: Ask): boolean =>
  * and then reads the prompt; given none, it starts a task that follows the prompt to their reply,
  * as an opening does, which takes nothing either (`Space.followTask`). Every other read answers at
  * once. Once the person dismissed such a prompt, the read, and the task, tell the agent to make the
- * call again, which Claude Code's own prompt puts to them in the terminal.
+ * call again, which the harness's own prompt puts to them in the terminal.
  */
 export const readAsk = Effect.fn("Agent.readAsk")(
 	function* (caller: Caller, input: { readonly askId: string }, wait?: Wait) {

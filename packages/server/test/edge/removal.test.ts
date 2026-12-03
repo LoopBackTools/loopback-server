@@ -10,7 +10,7 @@ import { personName, personRef, spaceClient } from "../../src/core/space/rpc.ts"
 import { Spaces } from "../../src/core/spaces.ts";
 import { eventsUpgrade } from "../../src/rpc.ts";
 import type { Caller } from "../../src/rpc.ts";
-import { api, callTool, core, json, NOTHING, refusedIn, TOKENS, withoutMeta } from "./helpers.ts";
+import { api, callTool, core, json, quietFor, refusedIn, TOKENS, withoutMeta } from "./helpers.ts";
 import type { JsonObject } from "../json.ts";
 import { issuedUpload, ok } from "../core/answered.ts";
 import { heldAt, holdWorkspace } from "../core/clock.ts";
@@ -690,7 +690,7 @@ describe("removing a person from a workspace", () => {
 			for (const [name, input] of hooked) {
 				// oxlint-disable-next-line no-await-in-loop -- one call after another
 				const answer = await callTool(name, input, { token: TOKENS.ada.agents, declare: false });
-				expect(withoutMeta(answer.result), name).toEqual(NOTHING);
+				expect(withoutMeta(answer.result), name).toEqual(quietFor(name));
 			}
 		} finally {
 			// Her removal finished whatever happened, so the workspace is as it was for the tests after.

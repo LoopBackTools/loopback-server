@@ -291,8 +291,14 @@ const refusedNow = (refused: Refusal) => {
 	return said;
 };
 
-/** No decision, as a hook's tool answers it: nothing, so Claude Code's own prompt decides. */
-const NO_DECISION = "";
+/**
+ * No decision, as a deciding hook's tool answers it, `review_plan`'s and `ask_permission`'s: exactly
+ * `{}`, which every harness's hook reads as none, so the harness's own prompt decides.
+ */
+export const NO_DECISION = "{}";
+
+/** Nothing to tell, as a hook's tool that decides nothing answers it: no text. */
+const NOTHING = "";
 
 /** Why an outward command opened no prompt, for the terminal to say: paused, or refused new asks. */
 const saidWhy = (outcome: AskOutcome, refused: Refusal | undefined): string | undefined => {
@@ -317,34 +323,38 @@ const askedInTerminal = (reason: string) =>
 	});
 
 /**
- * A hook's refused call: on MCP no decision, and nothing told, as a hook's call is never an error, so
- * Claude Code's own prompt decides and nothing is shown; over HTTP its problem.
+ * A hook's refused call: on MCP `quiet`, no decision or nothing told, as a hook's call is never an
+ * error, so the harness's own prompt decides and nothing is shown; over HTTP its problem.
  */
 const unanswered = <S extends 401 | 422>(
 	agent: AgentCaller,
 	status: S,
 	refused: { readonly code: ProblemCode; readonly message: string },
-) => (agent.surface === "mcp" ? hookText(NO_DECISION) : refusal(agent, status, refused));
+	quiet: string,
+) => (agent.surface === "mcp" ? hookText(quiet) : refusal(agent, status, refused));
 
 /**
  * A hook's call, `work`, of the version `v`. One of a version the server doesn't serve is answered as
- * a refused one is (`unanswered`). One that fails is answered nothing on MCP, the failure logged as any
+ * a refused one is (`unanswered`), `quiet` on MCP. One that fails is answered `quiet` on MCP, the failure logged as any
  * is (`AgentCaller.failed`), and over HTTP as any failure. So is one that names its prompt (`promptId`),
  * on either: the plugin's mod reads it, and tries again, where no decision would end its wait.
  */
 const hooked = async <A extends object>(
 	agent: AgentCaller,
 	v: number | undefined,
+	quiet: string,
 	work: (core: CoreRpc) => Promise<A>,
 	promptId?: string,
 ) => {
 	const unserved = versionRefused(v);
 
 	if (unserved !== undefined) {
-		return unanswered(agent, 422, {
-			code: "plugin.version_unsupported",
-			message: unserved.message,
-		});
+		return unanswered(
+			agent,
+			422,
+			{ code: "plugin.version_unsupported", message: unserved.message },
+			quiet,
+		);
 	}
 
 	if (agent.surface === "http" || promptId !== undefined) {
@@ -354,7 +364,7 @@ const hooked = async <A extends object>(
 	try {
 		return await attempt(agent, work);
 	} catch {
-		return hookText(NO_DECISION);
+		return hookText(quiet);
 	}
 };
 
@@ -369,7 +379,7 @@ export const hookText = (text: string) =>
  */
 const decision = (agent: AgentCaller, outcome: AskOutcome) => {
 	switch (outcome.outcome) {
-		// Claude Code's own prompt decides, and nothing is told, on either surface.
+		// The harness's own prompt decides, and nothing is told, on either surface.
 		case "paused":
 			return hookText(NO_DECISION);
 		case "replied":
@@ -382,7 +392,7 @@ const decision = (agent: AgentCaller, outcome: AskOutcome) => {
 				return unexpected(outcome);
 			}
 
-			return unanswered(agent, outcome.status, outcome);
+			return unanswered(agent, outcome.status, outcome, NO_DECISION);
 		case "started":
 		case "done":
 			return unexpected(outcome);
@@ -396,19 +406,19 @@ const decision = (agent: AgentCaller, outcome: AskOutcome) => {
  */
 const told = (agent: AgentCaller, outcome: AskOutcome) => {
 	switch (outcome.outcome) {
-		// Claude Code's own prompt decides, and nothing is told, on either surface.
+		// The harness's own prompt decides, and nothing is told, on either surface.
 		case "paused":
-			return hookText("");
+			return hookText(NOTHING);
 		case "done":
 			return hookText(outcome.message);
 		case "not_opened":
-			return hookText("");
+			return hookText(NOTHING);
 		case "refused":
 			if (outcome.status === 404 || outcome.status === 409) {
 				return unexpected(outcome);
 			}
 
-			return unanswered(agent, outcome.status, outcome);
+			return unanswered(agent, outcome.status, outcome, NOTHING);
 		case "started":
 		case "replied":
 		case "waiting":
@@ -431,6 +441,7 @@ const deciding = (
 	hooked(
 		agent,
 		v,
+		NO_DECISION,
 		async (core) =>
 			decision(
 				agent,
@@ -438,12 +449,6 @@ const deciding = (
 			),
 		promptId,
 	);
-
-/**
- * What Codex's hook reads as no decision: exactly `{}`, which leaves the call to Codex's own prompt
- * (`CODEX_NO_DECISION` in the core, which answers a Codex call so).
- */
-export const CODEX_NO_DECISION = "{}";
 
 /**
  * How long a call of the Codex plugin's permission hook holds for the person in all, inside Codex's own
@@ -492,10 +497,6 @@ const boxMessage = (input: PermissionInput): string => {
 	);
 };
 
-/** A Codex call's answer: Codex reads exactly `{}` as no decision, never the empty text. */
-const codexAnswer = <A extends object>(said: A): A | ReturnType<typeof hookText> =>
-	"body" in said && said.body === NO_DECISION ? hookText(CODEX_NO_DECISION) : said;
-
 /**
  * The Codex plugin's permission hook on PermissionRequest (`client: "codex"`). Codex's hook makes one
  * call, so the call is never told to call again: it holds for the person (`CODEX_HOLD_MS`), with a box
@@ -508,67 +509,65 @@ const codexAnswer = <A extends object>(said: A): A | ReturnType<typeof hookText>
  * Codex call, shown or not, so the hand-back finds its ask by it.
  */
 const codexDeciding = async (agent: AgentCaller, input: PermissionInput) =>
-	codexAnswer(
-		await hooked(agent, input.v, async (core) => {
-			const mode = agent.refuseNewAsk === undefined ? undefined : "continue";
-			const box = `lb-elicit-${crypto.randomUUID()}`;
-			const profile = profileOf(input.client);
+	hooked(agent, input.v, NO_DECISION, async (core) => {
+		const mode = agent.refuseNewAsk === undefined ? undefined : "continue";
+		const box = `lb-elicit-${crypto.randomUUID()}`;
+		const profile = profileOf(input.client);
 
-			const terminal =
-				profile !== undefined && agent.terminal?.elicits(profile) === true
-					? agent.terminal
-					: undefined;
+		const terminal =
+			profile !== undefined && agent.terminal?.elicits(profile) === true
+				? agent.terminal
+				: undefined;
 
-			let raised = false;
+		let raised = false;
 
-			const first = await core.askPermission(
-				agent.caller,
-				input,
-				agent.client,
-				{
-					...agent.wait,
-					budgetMs: Math.min(agent.wait.budgetMs, CODEX_HOLD_MS),
-					elicit: box,
-					// Its first lap comes once the box is written down, so an answer in it finds it.
-					progress: async (step) => {
-						await agent.wait.progress(step);
+		const first = await core.askPermission(
+			agent.caller,
+			input,
+			agent.client,
+			{
+				...agent.wait,
+				budgetMs: Math.min(agent.wait.budgetMs, CODEX_HOLD_MS),
+				elicit: box,
+				// Its first lap comes once the box is written down, so an answer in it finds it.
+				progress: async (step) => {
+					await agent.wait.progress(step);
 
-						if (terminal !== undefined && !raised) {
-							raised = true;
-							terminal.raise(box, boxMessage(input));
-						}
-					},
+					if (terminal !== undefined && !raised) {
+						raised = true;
+						terminal.raise(box, boxMessage(input));
+					}
 				},
-				mode,
-			);
+			},
+			mode,
+		);
 
-			if (raised) {
-				terminal?.withdraw(box);
-			}
+		if (raised) {
+			terminal?.withdraw(box);
+		}
 
-			if (first.outcome !== "waiting") {
-				return decision(agent, first);
-			}
+		if (first.outcome !== "waiting") {
+			return decision(agent, first);
+		}
 
-			await core.elicitationAnswered(agent.caller, box, "withdrawn");
+		await core.elicitationAnswered(agent.caller, box, "withdrawn");
 
-			const gap = await core.askPermission(
-				agent.caller,
-				input,
-				agent.client,
-				{ ...agent.wait, budgetMs: HAND_BACK_GAP_MS },
-				"continue",
-			);
+		const gap = await core.askPermission(
+			agent.caller,
+			input,
+			agent.client,
+			{ ...agent.wait, budgetMs: HAND_BACK_GAP_MS },
+			"continue",
+		);
 
-			if (gap.outcome !== "waiting") {
-				return decision(agent, gap);
-			}
+		if (gap.outcome !== "waiting") {
+			return decision(agent, gap);
+		}
 
-			await core.elicitationAnswered(agent.caller, box, "undecided");
+		await core.elicitationAnswered(agent.caller, box, "undecided");
 
-			return hookText(CODEX_NO_DECISION);
-		}),
-	);
+		return hookText(NO_DECISION);
+	});
 
 /**
  * The Codex plugin's Stop (`client: "codex"`), answered exactly `{}`, whatever came of it: Codex reads any
@@ -588,7 +587,7 @@ const codexStopped = async (agent: AgentCaller, input: TerminalAnsweredInput) =>
 		}
 	}
 
-	return hookText(CODEX_NO_DECISION);
+	return hookText(NO_DECISION);
 };
 
 /**
@@ -1052,14 +1051,19 @@ export const AGENT_OPERATIONS = {
 	ask_permission: (agent, given) => {
 		const input = { ...given, input: given.input.trim() };
 
+		const profile = profileOf(input.client);
+
 		// A client is served on purpose, by its profile: one the server has none for is refused, so its
 		// plugin's maker sees it at once, never served as another client is.
-		if (profileOf(input.client) === undefined) {
+		if (profile === undefined) {
 			return refusal(agent, 422, unknownClient(input.client ?? ""));
 		}
 
+		// What the core says to the person in the harness's terminal names it as its profile does.
+		const wait = { ...agent.wait, harness: profile.title };
+
 		const asking = (core: CoreRpc, mode: OpenMode | undefined) =>
-			core.askPermission(agent.caller, input, agent.client, agent.wait, mode);
+			core.askPermission(agent.caller, input, agent.client, wait, mode);
 
 		if (input.event !== "PreToolUse") {
 			return input.client === "codex"
@@ -1071,7 +1075,7 @@ export const AGENT_OPERATIONS = {
 			return hookText(NO_DECISION);
 		}
 
-		return hooked(agent, input.v, async (core) => {
+		return hooked(agent, input.v, NO_DECISION, async (core) => {
 			const outcome = await asking(core, agent.refuseNewAsk === undefined ? undefined : "continue");
 
 			// Refused new asks, or paused by its core: nothing here would leave the command to Claude Code's
@@ -1087,8 +1091,8 @@ export const AGENT_OPERATIONS = {
 	// caller refused all it is answered nothing at once, and no core hears of it.
 	permission_denied: (agent, input) =>
 		agent.refusedAll === true
-			? hookText("")
-			: hooked(agent, input.v, async (core) =>
+			? hookText(NOTHING)
+			: hooked(agent, input.v, NOTHING, async (core) =>
 					told(
 						agent,
 						await core.permissionDenied(
@@ -1132,7 +1136,7 @@ export const AGENT_OPERATIONS = {
 
 			return outcome.outcome === "refused"
 				? v === undefined
-					? unanswered(agent, outcome.status, outcome)
+					? unanswered(agent, outcome.status, outcome, NOTHING)
 					: refusal(agent, outcome.status, outcome)
 				: answered(
 						agent.refused ??
@@ -1140,7 +1144,7 @@ export const AGENT_OPERATIONS = {
 					);
 		};
 
-		return v === undefined ? hooked(agent, v, close) : attempt(agent, close);
+		return v === undefined ? hooked(agent, v, NOTHING, close) : attempt(agent, close);
 	},
 	// The plugin's mod, naming the project of a session's hook asks from where the session started:
 	// answered nothing, at once. It opens nothing, so no refusal of new asks stops it. For a caller
@@ -1156,22 +1160,22 @@ export const AGENT_OPERATIONS = {
 		}
 
 		if (agent.refusedAll === true) {
-			return hookText("");
+			return hookText(NOTHING);
 		}
 
 		const name = async (core: CoreRpc) => {
 			const outcome = await core.sessionProject(agent.caller, input);
 
 			if (outcome.outcome === "named") {
-				return hookText("");
+				return hookText(NOTHING);
 			}
 
 			return v === undefined
-				? unanswered(agent, outcome.status, outcome)
+				? unanswered(agent, outcome.status, outcome, NOTHING)
 				: refusal(agent, outcome.status, outcome);
 		};
 
-		return v === undefined ? hooked(agent, v, name) : attempt(agent, name);
+		return v === undefined ? hooked(agent, v, NOTHING, name) : attempt(agent, name);
 	},
 	// An agent's report of a problem with Loopback, sent on to the deployment's feedback sink, and
 	// answered at once with its receipt, never a task. It reaches no core, and opens nothing, so no

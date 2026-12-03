@@ -24,7 +24,7 @@ import { askedBack, describeReply, named, oneLine, quoted } from "./replies.ts";
 import type { Delivery } from "./space/operations.ts";
 
 /**
- * What the Loopback plugin's hooks are answered: Claude Code's PermissionRequest decision, as the
+ * What the Loopback plugin's hooks are answered: the PermissionRequest decision, as the
  * JSON it reads from an `mcp_tool` hook's text, or nothing, for no decision, so its own prompt
  * decides. A permission prompt put from PreToolUse is answered PreToolUse's decision instead, whose
  * no decision is `ask`, at once, and before the person decides with the hand-off (`handOff`). Only
@@ -32,14 +32,17 @@ import type { Delivery } from "./space/operations.ts";
  * a dismissal and no reply yet never do. See docs/agent-tools.md, "Plan mode and
  * permission prompts".
  *
- * Claude Code reads a decision's shape strictly: a mode it doesn't take voids the whole decision,
+ * The harness reads a decision's shape strictly: a mode it doesn't take voids the whole decision,
  * the allow with it. So a mode is sent only as one of the names it takes (`SET_MODES`).
  */
 
-/** No decision: the hook says nothing, and Claude Code's own prompt decides. */
-export const NO_DECISION = "";
+/**
+ * No decision: exactly `{}`, which every harness's hook reads as none, so the harness's own prompt
+ * decides. A harness that reads only some text as none reads this as none too.
+ */
+export const NO_DECISION = "{}";
 
-/** What the person's decision on a PermissionRequest is, as Claude Code reads it. */
+/** What the person's decision on a PermissionRequest is, as the harness reads it. */
 type Decision =
 	| {
 			readonly behavior: "allow";
@@ -52,7 +55,7 @@ type Decision =
 	  }
 	| { readonly behavior: "deny"; readonly message: string };
 
-/** A decision as the hook answers it: its JSON, which Claude Code reads as the hook's output. */
+/** A decision as the hook answers it: its JSON, which the harness reads as the hook's output. */
 const decided = (decision: Decision): string =>
 	JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision } });
 
@@ -71,14 +74,16 @@ export const PERMISSION_WAITING =
 export const DENIED = "Denied in Loopback.";
 
 /**
- * Why a call PreToolUse asked about goes to Claude Code's own prompt: Loopback gave no decision. It
- * is the reason of PreToolUse's `ask`, which Claude Code shows with its prompt.
+ * Why a call PreToolUse asked about goes to the harness's own prompt: Loopback gave no decision. It
+ * is the reason of PreToolUse's `ask`, which the harness shows with its prompt, naming the harness
+ * as the call's edge named it (`Wait.harness`), or the agent where it named none.
  */
-export const NO_DECISION_ASKS = "Loopback gave no decision, so Claude Code asks here.";
+export const noDecisionAsks = (harness: string | undefined): string =>
+	`Loopback gave no decision, so ${harness ?? "the agent"} asks here.`;
 
 /**
  * What the person's decision on a permission prompt is: allow, deny with what the agent is told, or
- * none, which leaves the call to Claude Code's own prompt.
+ * none, which leaves the call to the harness's own prompt.
  */
 type Permission =
 	| { readonly behavior: "allow" }
@@ -86,19 +91,19 @@ type Permission =
 	| { readonly behavior: "none" };
 
 /**
- * A permission decision as the hook on `event` answers it, the JSON Claude Code reads from it.
+ * A permission decision as the hook on `event` answers it, the JSON the harness reads from it.
  *
  * - **PermissionRequest:** its `decision`, `allow` or `deny` with the message, and nothing for no
  *   decision, so its own prompt, showing already, decides.
  * - **PreToolUse:** its `permissionDecision`, `allow`, `deny` with the message as the reason, and
- *   `ask` for no decision, with the reason it asks (`NO_DECISION_ASKS`). Before Claude Code's own
+ *   `ask` for no decision, with the reason it asks (`noDecisionAsks`). Before the harness's own
  *   check nothing is showing yet: no decision there would leave the call to the check, and to auto
- *   mode's classifier, where `ask` brings up Claude Code's own prompt.
+ *   mode's classifier, where `ask` brings up the harness's own prompt.
  */
-const permissionOn = (event: PermissionEvent, permission: Permission): string => {
+const permissionOn = (event: PermissionEvent, permission: Permission, harness?: string): string => {
 	if (event === "PreToolUse") {
 		return JSON.stringify({
-			hookSpecificOutput: { hookEventName: "PreToolUse", ...beforeCheck(permission) },
+			hookSpecificOutput: { hookEventName: "PreToolUse", ...beforeCheck(permission, harness) },
 		});
 	}
 
@@ -106,19 +111,19 @@ const permissionOn = (event: PermissionEvent, permission: Permission): string =>
 };
 
 /** PreToolUse's decision, and its reason where it gives one. */
-const beforeCheck = (permission: Permission) => {
+const beforeCheck = (permission: Permission, harness: string | undefined) => {
 	switch (permission.behavior) {
 		case "allow":
 			return { permissionDecision: "allow" };
 		case "deny":
 			return { permissionDecision: "deny", permissionDecisionReason: permission.message };
 		case "none":
-			return { permissionDecision: "ask", permissionDecisionReason: NO_DECISION_ASKS };
+			return { permissionDecision: "ask", permissionDecisionReason: noDecisionAsks(harness) };
 	}
 };
 
 /**
- * The modes the server asks Claude Code to work in after plan mode, by setting the session's: every
+ * The modes the server asks the harness to work in after plan mode, by setting the session's: every
  * one the person may choose. `default` is set too: left unset, the session goes back to the mode it
  * had before plan mode, which may be `acceptEdits` or bypass. `dontAsk` and `bypassPermissions` are
  * never offered: bypass can't be granted from afar.
@@ -143,7 +148,7 @@ const onWhat = (thread: ReadonlyArray<Entry>, on: Anchor | TurnAnchor): string =
  * said of it after it under "Notes from review", their comment and then each note, and each reply in
  * words on one already made, on what it quotes.
  * An allow carries no message, so this is how their words reach the agent, which reads it as its
- * approved plan; Claude Code writes it back to the plan's file. That file is the one the waiting
+ * approved plan; the harness writes it back to the plan's file. That file is the one the waiting
  * `call` names, the one its own plan mode wrote: never a round's, which any call of `review_plan` in
  * the session may have sent, naming any file.
  */
@@ -188,7 +193,7 @@ const approvedPlan = (review: ReviewAsk, verdict: Approved, call: PlanReviewInpu
 
 /**
  * Whether what ended a call's wait is the terminal's close (`origin`, which only the server
- * records): Claude Code's own prompt answered first, so the call's answer reaches no one, and
+ * records): the harness's own prompt answered first, so the call's answer reaches no one, and
  * decides nothing. An agent's close is the agent's, whatever its reason says.
  */
 const closedInTerminal = (ask: Ask, delivery: Delivery): boolean => {
@@ -199,12 +204,12 @@ const closedInTerminal = (ask: Ask, delivery: Delivery): boolean => {
 
 /**
  * What a try of a prompt the plugin names is told while the person hasn't decided: to try again. The
- * plugin reads it, and never hands it to Claude Code.
+ * plugin reads it, and never hands it to the harness.
  */
 export const STILL_WAITING = JSON.stringify({ v: 1, waiting: true });
 
 /**
- * The longest one try of a prompt the plugin names waits: 100 s. Claude Code moves a call into the
+ * The longest one try of a prompt the plugin names waits: 100 s. The harness moves a call into the
  * background at two minutes, so the plugin is told to try again before then.
  */
 export const TRY_MS = 100_000;
@@ -222,9 +227,9 @@ export const tryOf = (wait: Wait, promptId: string | undefined): Wait =>
  *   sets none.
  * - **Changes requested, or asked back:** deny, with what the agent is told of it as the message, so
  *   it revises the plan, or answers with `update_ask`, and calls ExitPlanMode again.
- * - **Dismissed:** no decision, so Claude Code's own prompt shows.
+ * - **Dismissed:** no decision, so the harness's own prompt shows.
  * - **Closed by an agent, or expired:** deny, saying it was closed.
- * - **Closed as answered in the terminal:** no decision: Claude Code's own prompt decided already.
+ * - **Closed as answered in the terminal:** no decision: the harness's own prompt decided already.
  * - **No reply within the wait:** deny, saying the plan is waiting and calling again keeps waiting.
  */
 export const planAnswer = (ask: Ask, delivery: Delivery | null, call: PlanReviewInput): string => {
@@ -277,7 +282,7 @@ export const planAnswer = (ask: Ask, delivery: Delivery | null, call: PlanReview
  * - **Asked back:** deny, with the question and how to answer it, so the agent answers with
  *   `update_ask` and makes the call again.
  * - **Dismissed, closed by an agent, expired, or closed as answered in the terminal:** no decision,
- *   so Claude Code's own prompt shows, or has decided already.
+ *   so the harness's own prompt shows, or has decided already.
  * - **No reply within the wait:** on PermissionRequest, deny, saying it is waiting and the same call
  *   again keeps waiting. A call on PreToolUse never waits (`Agent.askPermission`): it is handed off
  *   before a decision (`handOff`); were it ever answered so, it would be no decision, as every other.
@@ -286,31 +291,16 @@ export const permissionAnswer = (
 	ask: Ask,
 	delivery: Delivery | null,
 	event: PermissionEvent = "PermissionRequest",
-	client: PermissionClient = "claude-code",
-): string => {
-	const permission = permissionOf(ask, delivery, event);
-
-	return client === "codex" && permission.behavior === "none"
-		? CODEX_NO_DECISION
-		: permissionOn(event, permission);
-};
-
-/** The plugin whose hook asks (`PermissionInput.client`), Claude Code's when it names none. */
-export type PermissionClient = string;
-
-/**
- * What Codex's hook reads as no decision: exactly `{}`, which leaves the call to Codex's own prompt.
- * Anything else it can't read fails the hook, which then shows that prompt too, but says it failed.
- */
-export const CODEX_NO_DECISION = "{}";
+	harness?: string,
+): string => permissionOn(event, permissionOf(ask, delivery, event), harness);
 
 /** What the terminal can decide in the box beside a held permission call (`elicitationAnswered`). */
 export type TerminalDecision = "allow" | "deny" | "cancel";
 
 /**
  * The terminal's decision in the box beside a held permission call, as the hook on `event` reads it:
- * Allow allows; Deny, and Cancel or Esc, deny, in plain words, which Codex shows. Cancel is a deny so
- * that nothing runs by accident: Codex's own prompt, which would come next, offers to run it first.
+ * Allow allows; Deny, and Cancel or Esc, deny, in plain words, which the harness shows. Cancel is a deny so
+ * that nothing runs by accident: the harness's own prompt, which would come next, offers to run it first.
  */
 export const terminalAnswer = (
 	decision: TerminalDecision,
@@ -330,9 +320,9 @@ export const terminalAnswer = (
  * What a call on PreToolUse is told at once while the person hasn't decided on its prompt `ask`:
  * PreToolUse's deny, its reason naming the prompt, and telling the agent to wait for their answer with
  * Loopback's `read_ask`, then to make the same call again, which takes their decision
- * (`permissionAnswer`). Claude Code gives the hook a few seconds, so the call never waits for the
+ * (`permissionAnswer`). The harness gives the hook a few seconds, so the call never waits for the
  * person: the agent does, in `read_ask`, which waits on the prompt and never takes their decision. A
- * deny, not `ask`, which would put the call to Claude Code's own prompt as well.
+ * deny, not `ask`, which would put the call to the harness's own prompt as well.
  */
 export const handOff = (ask: Pick<Ask, "id">): string =>
 	permissionOn("PreToolUse", {

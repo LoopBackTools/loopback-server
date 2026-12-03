@@ -148,7 +148,7 @@ export const personOperations = {
 	denied: ownerOnly(denied),
 	terminal: ownerOnly(terminal),
 	// The terminal's box beside a held permission call. Its answer decides that call while the store is
-	// paused too, as Claude Code's own prompt's answer does (`terminal`).
+	// paused too, as the harness's own prompt's answer does (`terminal`).
 	elicit: ownerOnly(elicit),
 	elicited: ownerOnly(elicited),
 	elicitationAnswered: ownerOnly(elicitationAnswered),

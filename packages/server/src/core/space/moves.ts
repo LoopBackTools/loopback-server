@@ -403,7 +403,7 @@ export const update = Effect.fn("Space.update")(function* (input: UpdateAskInput
 });
 
 /**
- * The next round of a plan's review, from plan mode's hook: the plan Claude Code would now leave
+ * The next round of a plan's review, from plan mode's hook: the plan the harness would now leave
  * with, made as the agent's move on the review (`update`), which only the hook may make. It is
  * never read as a retry of an earlier round: the hook's call rejoins the review when the plan is
  * the one it shows, so a plan it reaches here with is always a new round, even one an earlier round
@@ -432,7 +432,7 @@ export const close = Effect.fn("Space.close")(function* (askId: string, reason: 
 
 /**
  * Closes an ask with no one's decision, with the reason the person sees and who closed it
- * (`origin`): its agent, the hooks job's expiry, or Claude Code's own prompt answering a hook's ask
+ * (`origin`): its agent, the hooks job's expiry, or the harness's own prompt answering a hook's ask
  * first. Every agent waiting on one of its turns that the person hasn't replied to is woken, and
  * told it closed. Closing it again with the same reason and origin is a retry, and answers the ask
  * as it was closed; any other move on a closed ask is refused. A close of a shared ask queues its

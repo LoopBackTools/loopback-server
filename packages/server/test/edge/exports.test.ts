@@ -21,7 +21,7 @@ import {
 	deploy,
 	fetchEdge,
 	json,
-	NOTHING,
+	NO_DECISION,
 	opened,
 	OWNER,
 	reply,
@@ -237,8 +237,8 @@ describe("a hook's project", () => {
 
 		const tool = await callTool("ask_permission", permission, { edge, declare: false });
 
-		// The hook's call is never an error: it decides nothing, so Claude Code's own prompt does.
-		expect(withoutMeta(tool.result)).toEqual(NOTHING);
+		// The hook's call is never an error: it decides nothing, so the harness's own prompt does.
+		expect(withoutMeta(tool.result)).toEqual(NO_DECISION);
 
 		const named = await callTool(
 			"ask_permission",
@@ -246,7 +246,7 @@ describe("a hook's project", () => {
 			{ edge, declare: false },
 		);
 
-		expect(withoutMeta(named.result)).toEqual(NOTHING);
+		expect(withoutMeta(named.result)).toEqual(NO_DECISION);
 
 		const asks = await openAsks();
 		expect(asks.filter((ask) => ask.kind === "review" && ask.prompt.title === title)).toEqual([]);

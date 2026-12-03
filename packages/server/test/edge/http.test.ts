@@ -957,8 +957,8 @@ describe("an agent's credential", () => {
 			blocking: "the release",
 		});
 		expect(hookAnswers).toEqual({
-			review_plan: [{ type: "text", text: "" }],
-			ask_permission: [{ type: "text", text: "" }],
+			review_plan: [{ type: "text", text: "{}" }],
+			ask_permission: [{ type: "text", text: "{}" }],
 		});
 
 		// The person dismisses what the other tools opened, leaving the space as the test found it.
@@ -2431,8 +2431,8 @@ describe("the plugin's hook before Claude Code's own check", () => {
 			answers.push(await rest.text());
 		});
 
-		// No opinion, so Claude Code's own flow runs: nothing of the command comes back.
-		expect(answers).toEqual(["", ""]);
+		// No opinion, so the harness's own flow runs: nothing of the command comes back.
+		expect(answers).toEqual(["{}", "{}"]);
 		// Matched in memory and dropped: no core was reached, so nothing is stored, metered or asked.
 		expect(calls).toEqual([]);
 		expect(lines.filter((line) => line.includes(canary))).toEqual([]);

@@ -61,7 +61,7 @@ import type { MarkStore } from "./store.ts";
  * The asks the Loopback plugin's hooks open, and how long they stay open: plan mode's plan as a
  * review, round after round, and a permission prompt as a question offering Allow and Deny. The
  * hook's call always waits for the person, and is the only thing that takes their decision to
- * Claude Code. Beside them, the update that tells the person of a call auto mode blocked, which
+ * the harness. Beside them, the update that tells the person of a call auto mode blocked, which
  * nothing waits on (`denied`). See docs/agent-tools.md, "Plan mode and permission prompts".
  */
 
@@ -130,7 +130,7 @@ const headOf =
 
 /**
  * The head of the key every hook's ask is kept under: the agent's actor, the session, and the
- * subagent it is from, when it is from one. Claude Code names the main agent's as "", which is
+ * subagent it is from, when it is from one. The harness names the main agent's as "", which is
  * none. Every hook's ask of one agent's turn shares it, so the turn's end finds them by it
  * (`terminal`), and a subagent's never shares the main agent's.
  */
@@ -162,8 +162,8 @@ const rejoinable = Effect.fnUntraced(function* (key: string, at: string) {
 
 /**
  * How long after a call on PreToolUse took the person's decision on a permission prompt the call on
- * PermissionRequest for the same tool call may be handed it again (`handBack`). Claude Code makes
- * that call as it shows its own prompt, at once after PreToolUse's hooks answer. On Claude Code
+ * PermissionRequest for the same tool call may be handed it again (`handBack`). The harness makes
+ * that call as it shows its own prompt, at once after PreToolUse's hooks answer. Measured on its
  * 2.1.331 against a server on the same machine, over 15 runs, it came 7.4 ms after that answer at
  * least, 15.3 at the median and 49.3 at most on the client's clock, and 21, 51 and 101 ms on the
  * server's own, the clock this is read against. Three times the most, about 300 ms, leaves out the
@@ -246,7 +246,7 @@ const handedBack = Effect.fnUntraced(function* (key: string, at: string) {
 });
 
 /**
- * The review of the plan Claude Code's plan mode would leave with, from plan mode's hook. A session's
+ * The review of the plan plan mode would leave with, from plan mode's hook. A session's
  * plan reviews are one thread, keyed by its agent, the session and the subagent it is from, if any.
  *
  * - **The same plan** as the open review shows rejoins it, so the call takes the person's decision
@@ -344,7 +344,7 @@ export const plan = Effect.fn("Space.plan")(function* (request: HookRequest<Plan
 		return yield* new NotOpened();
 	}
 
-	yield* checkSize(shown, "Claude Code's own prompt decides it.");
+	yield* checkSize(shown, "The agent's own prompt decides it.");
 	// A review the call found decided, and passed over, is no twin's: only one opened since is.
 	const passed = Option.map(found, (review) => review.id);
 	const project = yield* projectIn(request);
@@ -401,7 +401,7 @@ const promptOf = Effect.fnUntraced(function* (
 });
 
 /**
- * The person's permission for a tool call Claude Code asks it for, from the permission hook: a
+ * The person's permission for a tool call the harness asks it for, from the permission hook: a
  * question offering Allow and Deny, keyed by the agent, the session, the subagent it is from, if
  * any, the tool, its input exactly as the hook passed it and the working directory, so the same call
  * again rejoins it, as does one made at the same moment (`keepNew`), and the same command run from
@@ -415,13 +415,13 @@ const promptOf = Effect.fnUntraced(function* (
  *
  * The hook's event is no part of the key: the same call from PreToolUse, then from PermissionRequest,
  * is one prompt, which the second rejoins. And the decision a call on PreToolUse took is handed back
- * once, within `HAND_BACK_WINDOW_MS`, to the call on PermissionRequest that Claude Code makes for the
+ * once, within `HAND_BACK_WINDOW_MS`, to the call on PermissionRequest that the harness makes for the
  * same tool call when it still shows its own prompt, as an `ask` rule has it do after PreToolUse's
  * allow, so the person is asked once.
  *
  * The question carries the tool call itself (`QuestionAsk.permission`): the tool, its input as the
  * hook passed it, the working directory, which the inbox draws, beside the question the server
- * words from them, and the event it was put from, which says whether Claude Code's own prompt shows
+ * words from them, and the event it was put from, which says whether the harness's own prompt shows
  * in the terminal too, when the call said it. A call that said none is kept saying none, which reads
  * as `PermissionRequest`: an edge older than the event, whose core is deployed before it, sends none,
  * and refuses to answer with an ask that says one. Only the question is refused for its size, as
@@ -473,7 +473,7 @@ export const permission = Effect.fn("Space.permission")(function* (
 	if (Option.isSome(found)) {
 		const record = found.value;
 
-		// A call from PermissionRequest rejoining a prompt put from PreToolUse: Claude Code's own prompt
+		// A call from PermissionRequest rejoining a prompt put from PreToolUse: the harness's own prompt
 		// shows too, from now on.
 		if (event === "PermissionRequest" && record.hookRequest?.event === "PreToolUse") {
 			const store = yield* AskStore;
@@ -485,7 +485,7 @@ export const permission = Effect.fn("Space.permission")(function* (
 		return yield* rejoin(record, at);
 	}
 
-	// The prompt Claude Code shows after PreToolUse let the call on, as an `ask` rule has it do: the
+	// The prompt the harness shows after PreToolUse let the call on, as an `ask` rule has it do: the
 	// decision PreToolUse took is this call's too, so the person isn't asked twice.
 	if (event === "PermissionRequest") {
 		const handed = yield* handedBack(callKey, at);
@@ -514,7 +514,7 @@ export const permission = Effect.fn("Space.permission")(function* (
 	}
 
 	const prompt = permissionPrompt(request.input);
-	yield* checkSize(prompt, "Claude Code's own prompt decides it.");
+	yield* checkSize(prompt, "The agent's own prompt decides it.");
 
 	const call: PermissionRequest =
 		request.input.event === undefined ? { tool, input, cwd } : { tool, input, cwd, event };
@@ -586,9 +586,9 @@ export const hookOf = Effect.fn("Space.hookOf")(function* (askId: string) {
 });
 
 /**
- * A tool call Claude Code's auto mode blocked, from the auto-mode hook, told to the person as an
+ * A tool call auto mode blocked, from the auto-mode hook, told to the person as an
  * update (`deniedUpdate`) in its session's project (`projectIn`). It is no hook's ask: nothing
- * of the person's reaches Claude Code through it, so it is an update, which they read or dismiss,
+ * of the person's reaches the harness through it, so it is an update, which they read or dismiss,
  * and which neither the turn's end nor the hour closes. No agent follows it, as the hook's call
  * answers at once: it keeps the call it tells of (`blockedCall`), which marks it so (`unheard`), so
  * no one may ask back on it, and no wait is ever noted on it. It is keyed as a permission prompt is,
@@ -660,7 +660,7 @@ export const sessionProject = Effect.fn("Space.sessionProject")(function* (
 });
 
 /**
- * Closes the ask of the one permission prompt Claude Code's own prompt answered, as the plugin says it
+ * Closes the ask of the one permission prompt the harness's own prompt answered, as the plugin says it
  * did (`prompt`), and answers how many it closed: one, or none where it is closed already, never
  * opened, or no prompt of the caller's. The prompt's ask is kept under its call's key, then the
  * prompt's own (`${call}.${prompt}`), in the scope of the caller's actor, session and agent, so only
@@ -746,7 +746,7 @@ export const elicited = Effect.fn("Space.elicited")(function* (id: string) {
  * terminal (an MCP elicitation), `id` as the edge named it, from `actor`: allow, deny, or cancel,
  * which denies, for that call alone, which reads it as its ask closes (`elicited`). Written down
  * once, and only for the person whose call it was: an id of another's, one answered already or one
- * never raised decides nothing. Its ask closes as Claude Code's own prompt's answer closes one
+ * never raised decides nothing. Its ask closes as the harness's own prompt's answer closes one
  * (`promptAnswered`): "Answered in the terminal.", origin `terminal`, a decision on it no call took
  * voided, and never as the person's reply. One closed already keeps its close: the call that raised
  * the box was answered, or handed back, first. Answers whether it closed the ask.
@@ -784,14 +784,14 @@ export const elicitationAnswered = Effect.fn("Space.elicitationAnswered")(functi
 	return closed;
 });
 
-/** What the plugin's hooks say Claude Code's own prompt answered first, for whose agent. */
+/** What the plugin's hooks say the harness's own prompt answered first, for whose agent. */
 export interface TerminalRequest {
 	readonly input: TerminalAnsweredInput;
 	readonly actor: Actor;
 }
 
 /**
- * Closes the hooks' asks whose prompt Claude Code's own prompt answered first, as the plugin's hooks
+ * Closes the hooks' asks whose prompt the harness's own prompt answered first, as the plugin's hooks
  * tell it (`terminal_answered`), and answers how many it closed. Each is the terminal's close
  * (`closeVoiding`, origin `terminal`, a reply no call took voided with it), as an expiry is the
  * hooks job's, never an allow: a hook's call still waiting on one is handed the close, which decides
@@ -909,7 +909,7 @@ export const terminal = Effect.fn("Space.terminal")(function* (request: Terminal
 
 /**
  * The hooks job: closes every hook's ask nothing has waited on for an hour (`HOOK_TTL_MS`), as the
- * agent's close whose reason is `EXPIRED`: never an allow. Claude Code neither cancels nor waits for
+ * agent's close whose reason is `EXPIRED`: never an allow. The harness neither cancels nor waits for
  * a hook's call once its own prompt has decided, and ignores a late answer, so a call answered in
  * the terminal leaves its ask open until the plugin's hooks say so (`terminal`), or, when they
  * never do, until this closes it, as the hooks job's close (`closeVoiding`, origin `expiry`, a reply

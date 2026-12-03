@@ -124,7 +124,7 @@ describe("ask_permission's Allow, for one call's input exactly", () => {
 			expect((await reply(prompt.id, ALLOW_REPLY)).status).toBe(200);
 			expect(await both[0]).toBe(ALLOWED);
 			expect((await reply(asked.id, { outcome: "dismissed" })).status).toBe(200);
-			expect(await both[1]).toBe("");
+			expect(await both[1]).toBe("{}");
 		},
 	);
 });

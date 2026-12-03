@@ -916,7 +916,7 @@ export const cancelTask = Effect.fn("Space.cancelTask")(function* (
  * The person replying, `by`, is the call's reader (`marksFor`), and replies as the ask's audience
  * lets them (`allows`): someone it is shared with may ask back, and give a final answer only when
  * its asker let them decide, and never dismiss it; on an ask a hook opened they may only see it, as
- * only the person's words reach what their Claude Code runs. A reply they may not give fails
+ * only the person's words reach what their agent runs. A reply they may not give fails
  * `AskDenied` before anything is written, whoever's turn it is. A question back on an update no
  * agent follows, which no one may give, fails `ReplyInvalid` first, saying no agent hears it
  * (`checkHeard`). A reply larger than an ask may be fails `ReplyTooLarge` before anything is read

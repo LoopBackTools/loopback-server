@@ -17,7 +17,9 @@ import {
 	counted,
 	deploy,
 	json,
+	NO_DECISION,
 	NOTHING,
+	quietFor,
 	ORIGIN,
 	OWNER,
 	refusedIn,
@@ -112,7 +114,7 @@ describe("a hook's call that is refused", () => {
 		for (const [tool] of calls()) {
 			// oxlint-disable-next-line no-await-in-loop -- one call after another
 			const answer = await callTool(tool, { nothing: "of it" }, { declare: false });
-			expect(withoutMeta(answer.result), tool).toEqual(NOTHING);
+			expect(withoutMeta(answer.result), tool).toEqual(quietFor(tool));
 		}
 	});
 
@@ -122,7 +124,7 @@ describe("a hook's call that is refused", () => {
 		for (const [tool, input] of calls()) {
 			// oxlint-disable-next-line no-await-in-loop -- one call after another
 			const answer = await callTool(tool, input, { edge, declare: false });
-			expect(withoutMeta(answer.result), tool).toEqual(NOTHING);
+			expect(withoutMeta(answer.result), tool).toEqual(quietFor(tool));
 		}
 	}, 30_000);
 });
@@ -134,7 +136,7 @@ describe("a versioned call of the plugin's", () => {
 		for (const [tool, input] of calls().filter(([name]) => QUIET_OPERATIONS.includes(name))) {
 			// oxlint-disable-next-line no-await-in-loop -- one call after another
 			const answer = await callTool(tool, { v: 1, ...input }, { edge, declare: false });
-			expect(withoutMeta(answer.result), tool).toEqual(NOTHING);
+			expect(withoutMeta(answer.result), tool).toEqual(quietFor(tool));
 		}
 	});
 
@@ -167,7 +169,7 @@ describe("a versioned call of the plugin's", () => {
 
 				// The mod's other calls read the refusal; one a hook makes too is answered nothing.
 				expect(withoutMeta(answer.result), `${tool} ${v}`).toEqual(
-					QUIET_OPERATIONS.includes(tool) ? NOTHING : refused,
+					QUIET_OPERATIONS.includes(tool) ? quietFor(tool) : refused,
 				);
 			}
 		}
@@ -352,10 +354,10 @@ describe("open_inbox, as the plugin's mod asks whether Loopback takes calls", ()
 		expect(textOf(answer.result ?? {})).toBe(`${ORIGIN}/w/default`);
 	});
 
-	it("leaves a permission prompt of one refused new asks to Claude Code's own, as its hook decides nothing", async () => {
+	it("leaves a permission prompt of one refused new asks to the harness's own, as its hook decides nothing", async () => {
 		const { edge } = refusing(WALL);
 		const prompt = { tool: "Bash", input: '{"command":"git push"}', session: "s", cwd };
 		const answer = await callTool("ask_permission", { v: 1, ...prompt }, { edge, declare: false });
-		expect(withoutMeta(answer.result)).toEqual(NOTHING);
+		expect(withoutMeta(answer.result)).toEqual(NO_DECISION);
 	});
 });

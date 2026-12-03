@@ -1,62 +1,69 @@
 {
-	"ask_permission, settings hook, Allow": {
-		"isError": false,
-		"text": "{\"hookSpecificOutput\":{\"hookEventName\":\"PermissionRequest\",\"decision\":{\"behavior\":\"allow\"}}}"
+	"recorded": "From the server at 54efe1b, before the client profiles: every reply the released Claude Code plugin (0.10.0) reads, byte for byte.",
+	"changed": {
+		"ask_permission, settings hook, dismissed": "Was \"\". No decision is now exactly {} for every client, the one form every harness's hook reads as none. Measured on real Claude Code 2.1.335 and 2.1.333 (3 Dec 2026): a PermissionRequest hook answered {}, with or without structuredContent undecided, leaves Claude Code's own prompt showing and runs nothing, exactly as \"\" does.",
+		"ask_permission, PreToolUse, a command not outward": "Was \"\". No opinion is now exactly {}, as no decision is. Measured on real Claude Code 2.1.335 and 2.1.333 (3 Dec 2026): a PreToolUse hook answered {} acts as \"\" does, and as no hook at all: a command that needs permission shows Claude Code's own prompt and runs nothing; a read-only one, or one a rule allows, runs with no prompt. The only difference is a debug-log line that the hook's JSON was parsed."
 	},
-	"ask_permission, settings hook, Deny": {
-		"isError": false,
-		"text": "{\"hookSpecificOutput\":{\"hookEventName\":\"PermissionRequest\",\"decision\":{\"behavior\":\"deny\",\"message\":\"Denied in Loopback.\"}}}"
-	},
-	"ask_permission, settings hook, dismissed": {
-		"isError": false,
-		"text": ""
-	},
-	"ask_permission, settings hook, its wait run out": {
-		"isError": false,
-		"text": "{\"hookSpecificOutput\":{\"hookEventName\":\"PermissionRequest\",\"decision\":{\"behavior\":\"deny\",\"message\":\"Waiting for permission in Loopback. Make the same call again to keep waiting.\"}}}"
-	},
-	"ask_permission, mod, Allow": {
-		"isError": false,
-		"text": "{\"hookSpecificOutput\":{\"hookEventName\":\"PermissionRequest\",\"decision\":{\"behavior\":\"allow\"}}}"
-	},
-	"ask_permission, mod, its wait run out": {
-		"isError": false,
-		"text": "{\"v\":1,\"waiting\":true}"
-	},
-	"ask_permission, PreToolUse, a command not outward": {
-		"isError": false,
-		"text": ""
-	},
-	"ask_permission, PreToolUse, an outward command": {
-		"isError": false,
-		"text": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"This command reaches outside the machine, so Loopback put it to the person (ask <ask>). Wait for their answer with Loopback's read_ask tool, askId \\\"<ask>\\\": it answers when they decide. Then make the same call again.\"}}"
-	},
-	"review_plan, approved": {
-		"isError": false,
-		"text": "{\"hookSpecificOutput\":{\"hookEventName\":\"PermissionRequest\",\"decision\":{\"behavior\":\"allow\",\"updatedInput\":{\"plan\":\"# Plan <session>\\n\\nShip it.\",\"planFilePath\":\"/p.md\"}}}}"
-	},
-	"review_plan, its wait run out": {
-		"isError": false,
-		"text": "{\"hookSpecificOutput\":{\"hookEventName\":\"PermissionRequest\",\"decision\":{\"behavior\":\"deny\",\"message\":\"The plan is waiting in Loopback. Call ExitPlanMode again to keep waiting.\"}}}"
-	},
-	"permission_denied": {
-		"isError": false,
-		"text": "Sent: update \"Auto mode blocked: Bash\" (<ask>)."
-	},
-	"terminal_answered, turn, v 1": {
-		"isError": false,
-		"text": "{\"v\":1,\"refused\":null}"
-	},
-	"terminal_answered, turn, no v": {
-		"isError": false,
-		"text": ""
-	},
-	"terminal_answered, a prompt with no promptId, v 1": {
-		"isError": true,
-		"text": "{\"v\":1,\"code\":\"content.invalid\",\"message\":\"A \\\"prompt\\\" names the promptId of the prompt Claude Code's own prompt answered, and no plan.\",\"retryAfter\":null,\"next\":\"Correct the call as the message says, then make it again.\"}"
-	},
-	"session_project, v 1": {
-		"isError": false,
-		"text": ""
+	"replies": {
+		"ask_permission, settings hook, Allow": {
+			"isError": false,
+			"text": "{\"hookSpecificOutput\":{\"hookEventName\":\"PermissionRequest\",\"decision\":{\"behavior\":\"allow\"}}}"
+		},
+		"ask_permission, settings hook, Deny": {
+			"isError": false,
+			"text": "{\"hookSpecificOutput\":{\"hookEventName\":\"PermissionRequest\",\"decision\":{\"behavior\":\"deny\",\"message\":\"Denied in Loopback.\"}}}"
+		},
+		"ask_permission, settings hook, dismissed": {
+			"isError": false,
+			"text": "{}"
+		},
+		"ask_permission, settings hook, its wait run out": {
+			"isError": false,
+			"text": "{\"hookSpecificOutput\":{\"hookEventName\":\"PermissionRequest\",\"decision\":{\"behavior\":\"deny\",\"message\":\"Waiting for permission in Loopback. Make the same call again to keep waiting.\"}}}"
+		},
+		"ask_permission, mod, Allow": {
+			"isError": false,
+			"text": "{\"hookSpecificOutput\":{\"hookEventName\":\"PermissionRequest\",\"decision\":{\"behavior\":\"allow\"}}}"
+		},
+		"ask_permission, mod, its wait run out": {
+			"isError": false,
+			"text": "{\"v\":1,\"waiting\":true}"
+		},
+		"ask_permission, PreToolUse, a command not outward": {
+			"isError": false,
+			"text": "{}"
+		},
+		"ask_permission, PreToolUse, an outward command": {
+			"isError": false,
+			"text": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"This command reaches outside the machine, so Loopback put it to the person (ask <ask>). Wait for their answer with Loopback's read_ask tool, askId \\\"<ask>\\\": it answers when they decide. Then make the same call again.\"}}"
+		},
+		"review_plan, approved": {
+			"isError": false,
+			"text": "{\"hookSpecificOutput\":{\"hookEventName\":\"PermissionRequest\",\"decision\":{\"behavior\":\"allow\",\"updatedInput\":{\"plan\":\"# Plan <session>\\n\\nShip it.\",\"planFilePath\":\"/p.md\"}}}}"
+		},
+		"review_plan, its wait run out": {
+			"isError": false,
+			"text": "{\"hookSpecificOutput\":{\"hookEventName\":\"PermissionRequest\",\"decision\":{\"behavior\":\"deny\",\"message\":\"The plan is waiting in Loopback. Call ExitPlanMode again to keep waiting.\"}}}"
+		},
+		"permission_denied": {
+			"isError": false,
+			"text": "Sent: update \"Auto mode blocked: Bash\" (<ask>)."
+		},
+		"terminal_answered, turn, v 1": {
+			"isError": false,
+			"text": "{\"v\":1,\"refused\":null}"
+		},
+		"terminal_answered, turn, no v": {
+			"isError": false,
+			"text": ""
+		},
+		"terminal_answered, a prompt with no promptId, v 1": {
+			"isError": true,
+			"text": "{\"v\":1,\"code\":\"content.invalid\",\"message\":\"A \\\"prompt\\\" names the promptId of the prompt Claude Code's own prompt answered, and no plan.\",\"retryAfter\":null,\"next\":\"Correct the call as the message says, then make it again.\"}"
+		},
+		"session_project, v 1": {
+			"isError": false,
+			"text": ""
+		}
 	}
 }

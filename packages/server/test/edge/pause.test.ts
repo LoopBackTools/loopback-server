@@ -7,7 +7,8 @@ import {
 	core,
 	json,
 	jwtDeployment,
-	NOTHING,
+	NO_DECISION,
+	quietFor,
 	refusedIn,
 	rpc,
 	textOf,
@@ -159,7 +160,7 @@ describe("an agent of a person whose asks are paused", () => {
 			const held = callTool("ask_permission", prompt, { ...someone.agent, declare: false });
 			const promptId = await openedWith(someone, session);
 			await someone.pause();
-			expect(withoutMeta((await held).result)).toEqual(NOTHING);
+			expect(withoutMeta((await held).result)).toEqual(NO_DECISION);
 
 			const holding = [
 				["update_ask", { askId, message: "The build cache." }],
@@ -227,12 +228,12 @@ describe("an agent of a person whose asks are paused", () => {
 		for (const [name, path, input] of hooks()) {
 			// oxlint-disable-next-line no-await-in-loop -- one call after another
 			const answer = await callTool(name, { v: 1, ...input }, { ...someone.agent, declare: false });
-			expect(withoutMeta(answer.result), name).toEqual(NOTHING);
+			expect(withoutMeta(answer.result), name).toEqual(quietFor(name));
 			// oxlint-disable-next-line no-await-in-loop -- one call after another
 			const routed = await api(path, { ...json({ v: 1, ...input }, "PUT"), ...someone.agent });
 			expect(routed.status, path).toBe(200);
 			// oxlint-disable-next-line no-await-in-loop -- one call after another
-			expect(await routed.text(), path).toBe("");
+			expect(await routed.text(), path).toBe(quietFor(name).content[0]?.text);
 		}
 	});
 
@@ -277,7 +278,7 @@ describe("an agent of a person whose asks are paused", () => {
 
 		for (const [command, answer] of [
 			["git push", asked],
-			["git status", ""],
+			["git status", "{}"],
 		] as const) {
 			const called = { v: 1, ...before(command) };
 			// oxlint-disable-next-line no-await-in-loop -- one call after another

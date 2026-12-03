@@ -135,6 +135,12 @@ export interface Wait {
 	 * terminal, never as the person's reply.
 	 */
 	readonly elicit?: string;
+	/**
+	 * What the person calls the harness a hook's call came from, as its client's profile on the edge
+	 * names it, for what the core says to them in that harness's terminal. Where none is given, as an
+	 * older edge's call gives none, the core says the agent.
+	 */
+	readonly harness?: string;
 }
 
 /**
@@ -723,14 +729,14 @@ export interface AgentOperations {
 		mode: OpenMode | undefined,
 	): Promise<AskOutcome>;
 	/**
-	 * Plan mode's hook, through the Loopback plugin: the plan Claude Code would leave plan mode with,
+	 * Plan mode's hook, through the Loopback plugin: the plan the harness would leave plan mode with,
 	 * put to the person as a review marked `plan`, keyed by the caller's actor and the session. The
 	 * same plan again rejoins the review; a changed one is its next round, on whoever's move, and on
 	 * the agent's after a request for changes it settles every note with the agent; otherwise it opens
 	 * a new review.
 	 *
 	 * Always blocking: it waits for the person, as long as `wait` allows, and never starts a task.
-	 * Its outcome's `message` is the hook's answer, `replied` or `waiting`: Claude Code's
+	 * Its outcome's `message` is the hook's answer, `replied` or `waiting`: the harness's
 	 * PermissionRequest decision as JSON, or `""` for no decision. Only the person's approval allows.
 	 * `mode` is as the openings': with `"continue"` a first round answers `not_opened`, and a later
 	 * round, or a rejoin, is served.
@@ -743,7 +749,7 @@ export interface AgentOperations {
 		mode: OpenMode | undefined,
 	): Promise<AskOutcome>;
 	/**
-	 * The permission hook, through the Loopback plugin: a tool call Claude Code asks permission for,
+	 * The permission hook, through the Loopback plugin: a tool call the harness asks permission for,
 	 * put to the person as a question offering Allow and Deny, keyed by the caller's actor, the
 	 * session, the tool and its input, so the same call again rejoins it. Always blocking, and
 	 * answered as `reviewPlan` is: its `message` is the hook's answer. Only the person's Allow allows.
@@ -756,7 +762,7 @@ export interface AgentOperations {
 		mode: OpenMode | undefined,
 	): Promise<AskOutcome>;
 	/**
-	 * The auto-mode hook, through the Loopback plugin: a tool call Claude Code's auto mode blocked,
+	 * The auto-mode hook, through the Loopback plugin: a tool call auto mode blocked,
 	 * told to the person as an update, keyed by the caller's actor, the session, the subagent, the
 	 * tool, its input, the working directory and the reason, so the same block again while the update
 	 * is unread rejoins it. It waits for nothing: `done` at once, its `message` saying it was sent,
@@ -771,7 +777,7 @@ export interface AgentOperations {
 		mode: OpenMode | undefined,
 	): Promise<AskOutcome>;
 	/**
-	 * The plugin's hooks, when Claude Code's own prompt answered first. A plan that went ahead
+	 * The plugin's hooks, when the harness's own prompt answered first. A plan that went ahead
 	 * (`"plan"`) closes the open plan review showing it; the end of the main agent's turn (`"turn"`)
 	 * closes every hook's ask of it still open, and of a subagent's or a teammate's turn
 	 * (`"subagent_turn"`) of the agent it names, leaving one that owes its agent a reply no call has

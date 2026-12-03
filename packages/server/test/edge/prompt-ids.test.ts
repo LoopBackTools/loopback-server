@@ -10,7 +10,7 @@ import {
 	callTool,
 	core,
 	deploy,
-	NOTHING,
+	quietFor,
 	opened,
 	OWNER,
 	refusedIn,
@@ -127,7 +127,7 @@ const say = async (id: string, words: Reply) => {
 const DECISIONS: ReadonlyArray<readonly [string, Reply, string]> = [
 	["an Allow", answered(ALLOW), ALLOWED],
 	["a Deny", answered("Deny"), DENIED],
-	["a dismissal", { outcome: "dismissed" }, ""],
+	["a dismissal", { outcome: "dismissed" }, "{}"],
 ];
 
 describe("a permission prompt's answer, handed over and lost on its way", () => {
@@ -172,8 +172,8 @@ describe("a permission prompt's answer, handed over and lost on its way", () => 
 		expect(await first).toBe(ALLOWED);
 		await endTurn();
 
-		expect(await permission({ promptId })).toBe("");
-		expect(await permission({ promptId })).toBe("");
+		expect(await permission({ promptId })).toBe("{}");
+		expect(await permission({ promptId })).toBe("{}");
 		expect(await openNow()).toBe(0);
 	});
 
@@ -184,7 +184,7 @@ describe("a permission prompt's answer, handed over and lost on its way", () => 
 		await ask();
 		await endTurn();
 
-		expect(await permission({ promptId })).toBe("");
+		expect(await permission({ promptId })).toBe("{}");
 		expect(await openNow()).toBe(0);
 	});
 
@@ -197,7 +197,7 @@ describe("a permission prompt's answer, handed over and lost on its way", () => 
 			await say((await ask()).id, words);
 			await endTurn();
 
-			expect(await permission({ promptId })).toBe("");
+			expect(await permission({ promptId })).toBe("{}");
 			expect(await openNow()).toBe(0);
 		},
 	);
@@ -407,7 +407,7 @@ describe("a try of a prompt, as the server fails", () => {
 			const edge = breaking(new Error("broken"), broken);
 			// oxlint-disable-next-line no-await-in-loop -- one call after another
 			const { result } = await callTool(tool, made(input), { edge, declare: false });
-			expect(withoutMeta(result), tool).toEqual(NOTHING);
+			expect(withoutMeta(result), tool).toEqual(quietFor(tool));
 		}
 	});
 });
@@ -450,7 +450,7 @@ describe("a permission prompt Claude Code's own prompt answered", () => {
 		const { id } = await ask();
 
 		expect(textOf((await answeredThere(promptId)).result ?? {})).toBe(TAKEN);
-		expect(await waiting).toBe("");
+		expect(await waiting).toBe("{}");
 		expect(await standing(id)).toEqual({
 			status: "closed",
 			last: { author: "agent", closed: "Answered in the terminal.", origin: "terminal" },
@@ -464,7 +464,7 @@ describe("a permission prompt Claude Code's own prompt answered", () => {
 		await ask();
 		await answeredThere(promptId);
 
-		expect(await permission({ promptId })).toBe("");
+		expect(await permission({ promptId })).toBe("{}");
 		expect(await openNow()).toBe(0);
 	});
 
@@ -491,7 +491,7 @@ describe("a permission prompt Claude Code's own prompt answered", () => {
 		await say(id, answered(ALLOW));
 		await answeredThere(promptId);
 
-		expect(await permission({ promptId })).toBe("");
+		expect(await permission({ promptId })).toBe("{}");
 		expect(await permission()).toBe(ASK_AGAIN);
 		expect((await ask([id])).id).not.toBe(id);
 	});
@@ -504,7 +504,7 @@ describe("a permission prompt Claude Code's own prompt answered", () => {
 		expect(await first).toBe(ALLOWED);
 		await answeredThere(promptId);
 
-		expect(await permission({ promptId })).toBe("");
+		expect(await permission({ promptId })).toBe("{}");
 	});
 
 	it("is the caller's own session's alone: another session's close of its id closes nothing", async () => {
