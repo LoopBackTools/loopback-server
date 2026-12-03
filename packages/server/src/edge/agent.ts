@@ -868,8 +868,12 @@ export const AGENT_OPERATIONS = {
 	// own flow runs, for a caller refused new asks as for any. An outward one a caller refused new
 	// asks would open a new prompt for opens nothing and is answered `ask`, the refusal's words its
 	// reason: no decision there would leave the call to Claude Code's own check, and in auto mode to
-	// its classifier. A call from PermissionRequest asks for any tool.
-	ask_permission: (agent, input) => {
+	// its classifier. A call from PermissionRequest asks for any tool. Codex's hook puts a space before
+	// the tool's input (`" ${tool_input}"`, so that Codex sends it as text), which is trimmed before
+	// anything reads it, so the same call is one prompt and shows as it is, whoever's hook sent it.
+	ask_permission: (agent, given) => {
+		const input = { ...given, input: given.input.trim() };
+
 		const asking = (core: CoreRpc, mode: OpenMode | undefined) =>
 			core.askPermission(agent.caller, input, agent.client, agent.wait, mode);
 

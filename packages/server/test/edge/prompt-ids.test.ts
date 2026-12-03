@@ -567,3 +567,17 @@ describe("a permission prompt Claude Code's own prompt answered", () => {
 		expect(refusedIn(ended.result)).toMatchObject({ code: "content.invalid" });
 	});
 });
+
+describe("a permission prompt's input, as Codex's hook sends it", () => {
+	it("is the same call with the space Codex's hook puts before it, and is shown without it", async () => {
+		const { permission, ask, openNow } = session();
+
+		expect(await permission({ input: ' {"command":"git push"}' })).toBe(ASK_AGAIN);
+		const asked = await ask();
+		expect(asked.kind === "question" ? asked.permission?.input : asked.kind).toBe(
+			'{"command":"git push"}',
+		);
+		expect(await permission({ input: '{"command":"git push"}' })).toBe(ASK_AGAIN);
+		expect(await openNow()).toBe(1);
+	});
+});
