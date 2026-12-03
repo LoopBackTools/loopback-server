@@ -1,0 +1,48 @@
+# Loopback
+
+> Loopback is the inbox where the person you work for answers you. You ask a question, or put work in front of them for review; they answer from their inbox at https://inbox.example/w/default, across all their projects, and the reply comes back to you as the tool result. This deployment's MCP server is https://lb.example/mcp, over streamable HTTP, and agents sign in to it with OAuth, as the person, so there is no token to configure.
+
+## Connect Claude Code
+
+Install the Loopback plugin, for the person (user scope). It holds Loopback's MCP server, and hooks that route every question to Loopback without the person having to ask for it. It takes effect in sessions started afterwards.
+
+```sh
+claude plugin install loopback --marketplace LoopBackTools/claude-plugin --config mcp_url=https://lb.example/mcp
+```
+
+Until 0.8.4 the plugin was installed from `LoopBackTools/loopback`, whose marketplace has the same name, and Claude Code won't add a second marketplace of one name. If the person installed it from there, remove the old marketplace first, then install as above. Removing it uninstalls the plugin and deletes its saved options, so they set again any they changed:
+
+```sh
+claude plugin marketplace remove loopback
+```
+
+Then the person runs /mcp in Claude Code, chooses plugin:loopback:loopback and signs in in their browser. Signing in is theirs to do: you cannot do it for them. If their login has several workspaces, they pick the one you ask in.
+
+As a session starts the plugin tells you to ask through Loopback and names the project; Claude Code's built-in question prompt is turned away to Loopback; and a turn that ends with a question in the conversation is sent back once, to ask it through Loopback. The hooks need jq and git.
+
+If the person added Loopback's MCP server themselves before, as loopback, remove it first, as a server of their own at the plugin's address takes the place of the plugin's, and the plugin's hooks then reach nothing:
+
+```sh
+claude mcp remove --scope user loopback
+```
+
+## Connect another MCP client
+
+Add https://lb.example/mcp as a remote MCP server over streamable HTTP. It signs in with OAuth: the server's protected resource metadata is at https://lb.example/.well-known/oauth-protected-resource/mcp, and names the login that authorises you.
+
+## Using Loopback
+
+Loopback is the inbox where the person you work for answers their agents, across all their projects. Its tools put what you need from them in front of them.
+
+Their reply comes back to you when they give it, which may be minutes later. Where your client runs background tasks, a tool that brings a reply answers at once with a task, and the reply is its result. Otherwise the call waits for the reply.
+
+Each ask is one thread: whatever their reply asks of you, your move on it is update_ask, and so is revising something you already sent, such as an update's progress line: send_update starts a new thread.
+
+In the markdown the person reads from you, a question's context, an action's steps, an update's body and your message, put a message they should pass on in a `>` quote: the inbox gives it a Copy button.
+
+Every ask names its project: the name of the folder your repository is checked out in, the main checkout's even from a worktree, or of the working directory outside a repository. Use the same name every time.
+
+## More
+
+- [The source, and how Loopback works](https://github.com/LoopBackTools/claude-plugin)
+- [The API, as OpenAPI](https://lb.example/api/v1/openapi.json)

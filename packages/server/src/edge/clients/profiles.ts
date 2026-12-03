@@ -6,7 +6,7 @@ import type { ClientProfile, RequestMeta } from "./profile.ts";
 export type { ClientProfile, RequestMeta } from "./profile.ts";
 
 /** Every client the server has a profile for. A client is served on purpose, by adding its profile. */
-const PROFILES: ReadonlyArray<ClientProfile> = [CLAUDE_CODE, CODEX];
+export const CLIENTS: ReadonlyArray<ClientProfile> = [CLAUDE_CODE, CODEX];
 
 /**
  * The profile of the client a hook's call names (`client`): Claude Code's for a call naming none, as
@@ -14,7 +14,7 @@ const PROFILES: ReadonlyArray<ClientProfile> = [CLAUDE_CODE, CODEX];
  * which is refused (`unknownClient`), never served as another client is.
  */
 export const profileOf = (name: string | undefined): ClientProfile | undefined =>
-	name === undefined ? CLAUDE_CODE : PROFILES.find((profile) => profile.name === name);
+	name === undefined ? CLAUDE_CODE : CLIENTS.find((profile) => profile.name === name);
 
 /**
  * Why a call naming a client with no profile is refused: clearly, so whoever builds that client's
@@ -23,7 +23,7 @@ export const profileOf = (name: string | undefined): ClientProfile | undefined =
 export const unknownClient = (name: string) =>
 	({
 		code: "plugin.client_unsupported",
-		message: `Loopback has no profile for the client "${name}", so it can't serve its plugin's hooks. It serves ${PROFILES.map(
+		message: `Loopback has no profile for the client "${name}", so it can't serve its plugin's hooks. It serves ${CLIENTS.map(
 			(profile) => `"${profile.name}"`,
 		).join(" and ")}.`,
 	}) as const;
@@ -35,7 +35,7 @@ export const unknownClient = (name: string) =>
 export const recognised = (
 	userAgent: string | undefined,
 ): { readonly profile: ClientProfile; readonly version: string } | undefined => {
-	for (const profile of PROFILES) {
+	for (const profile of CLIENTS) {
 		const version = profile.versionOf(userAgent, {});
 
 		if (version !== undefined) {

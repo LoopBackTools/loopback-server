@@ -1,3 +1,4 @@
+import type { ConnectCommands } from "@loopbacktools/contract";
 import type { MetaObject } from "@modelcontextprotocol/server";
 
 /** A request's metadata, as an MCP call carries it (`_meta`). */
@@ -33,6 +34,12 @@ export interface ClientProfile {
 	 * plugin's own tools.
 	 */
 	readonly hooksCallHidden: boolean;
+	/**
+	 * How an agent connects the client to a deployment, for the way its agents sign in, as the
+	 * deployment's `/llms.txt` tells it under a heading naming the client. Absent for a client whose
+	 * plugin isn't published yet.
+	 */
+	readonly connect?: (commands: ConnectCommands) => string;
 }
 
 /** A version's numbers, `0.173.0` as `[0, 173, 0]`, where it reads as one. */

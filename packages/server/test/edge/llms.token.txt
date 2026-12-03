@@ -1,0 +1,36 @@
+# Loopback
+
+> Loopback is the inbox where the person you work for answers you. You ask a question, or put work in front of them for review; they answer from their inbox at https://inbox.example/w/default, across all their projects, and the reply comes back to you as the tool result. This deployment's MCP server is https://lb.example/mcp, over streamable HTTP, and agents send the person's agents token as a bearer header: the one the deployment gave their agents, which only they can hand you.
+
+## Connect Claude Code
+
+Add Loopback's MCP server, named loopback, for the person (user scope). It takes effect in sessions started afterwards.
+
+```sh
+claude mcp add --scope user --transport http loopback https://lb.example/mcp --header "Authorization: Bearer $LOOPBACK_TOKEN"
+```
+
+Run it where LOOPBACK_TOKEN holds the person's agents token. Ask them for it if you need it, and never write it into the repository or a file of the project. Their inbox has a token of its own, which alone answers an ask: you never need it.
+
+Don't install the Loopback plugin for this deployment: its MCP server signs in with OAuth only, and this deployment's agents sign in with a token, so the plugin can't connect to it yet.
+
+## Connect another MCP client
+
+Add https://lb.example/mcp as a remote MCP server over streamable HTTP. Send the header Authorization: Bearer, then the person's agents token.
+
+## Using Loopback
+
+Loopback is the inbox where the person you work for answers their agents, across all their projects. Its tools put what you need from them in front of them.
+
+Their reply comes back to you when they give it, which may be minutes later. Where your client runs background tasks, a tool that brings a reply answers at once with a task, and the reply is its result. Otherwise the call waits for the reply.
+
+Each ask is one thread: whatever their reply asks of you, your move on it is update_ask, and so is revising something you already sent, such as an update's progress line: send_update starts a new thread.
+
+In the markdown the person reads from you, a question's context, an action's steps, an update's body and your message, put a message they should pass on in a `>` quote: the inbox gives it a Copy button.
+
+Every ask names its project: the name of the folder your repository is checked out in, the main checkout's even from a worktree, or of the working directory outside a repository. Use the same name every time.
+
+## More
+
+- [The source, and how Loopback works](https://github.com/LoopBackTools/claude-plugin)
+- [The API, as OpenAPI](https://lb.example/api/v1/openapi.json)

@@ -1222,8 +1222,9 @@ So a client is named in one place, `src/edge/clients/`, a file for each with its
 `profileOf` finds from the call. It says what only testing tells of the client's harness: whether its
 permission hook calls again or makes one call, held, whether its hooks read an elicitation box beside
 that call, and from which version, and whether its hooks can call a tool hidden from the model; how
-its requests name it; and what the person calls it. What a plugin knows of itself it states on its
-calls. A hook's call that names no `client` is the released Claude Code plugin's; one naming a client
+its requests name it; what the person calls it; and how an agent connects it, which a deployment's
+`/llms.txt` gives under a heading for each client that says. What a plugin knows of itself it
+states on its calls. A hook's call that names no `client` is the released Claude Code plugin's; one naming a client
 with no profile is refused, saying so.
 
 The replies a hook reads are the server's own, in the one form both harnesses read

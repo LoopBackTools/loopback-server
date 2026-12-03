@@ -114,36 +114,15 @@ const findings = async (): Promise<Array<string>> => {
 	return [...found];
 };
 
-/** How many lines of each file a finding names. */
-const countsOf = (found: ReadonlyArray<string>) => {
-	const counts: Array<readonly [string, number]> = [];
-
-	for (const each of found) {
-		const file = each.slice(0, each.lastIndexOf(":"));
-		const last = counts.at(-1);
-
-		if (last?.[0] === file) {
-			counts[counts.length - 1] = [file, last[1] + 1];
-		} else {
-			counts.push([file, 1]);
-		}
-	}
-
-	return Object.fromEntries(counts);
-};
-
-/**
- * The lines that still name a client, by file, as the clients move into their folder: each step of
- * the move lowers its files' counts here, so the rule holds every step to what's left, and the list
- * goes once it is empty.
- */
-const LEFT = {
-	"src/edge/llms.ts": 3,
-};
-
 describe("a client", () => {
+	// A rule over a folder that does not exist passes by matching nothing: the clients' folder must
+	// exist, and hold code, or a renamed folder would disarm the rule without a word.
+	it("has its own folder, with code in it", async () => {
+		expect((await reader.modulesIn(CLIENTS)).length).toBeGreaterThan(0);
+	});
+
 	it("is named only in its own folder, and the core names none even in a comment", async () => {
-		expect(countsOf(await findings())).toEqual(LEFT);
+		expect(await findings()).toEqual([]);
 	});
 
 	it("is found in a name, a string, a template and a pattern, and the core's comments, but not the edge's", () => {
