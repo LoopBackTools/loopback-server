@@ -3,7 +3,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import type { Tool } from "@modelcontextprotocol/client";
 import { describe, expect, it } from "vitest";
 import { budgetsFor } from "../../src/edge/index.ts";
-import { HAND_BACK_GAP_MS } from "../../src/edge/agent.ts";
+import { CODEX } from "../../src/edge/clients/codex.ts";
 import { HOOK_OPERATIONS } from "../../src/edge/plugin.ts";
 import { TEST_BUDGETS } from "./deployment.ts";
 import {
@@ -20,6 +20,9 @@ import {
 	textOf,
 	TOKENS,
 } from "./helpers.ts";
+
+/** How long a Codex call waits on once its box is taken away, as Codex's profile says. */
+const HAND_BACK_GAP_MS = CODEX.holdsOnce?.handBackGapMs ?? Number.NaN;
 
 /**
  * A permission prompt of Codex's plugin (`client: "codex"`), whose box in Codex's own terminal (an MCP

@@ -450,28 +450,14 @@ const deciding = (
 		promptId,
 	);
 
-/**
- * How long a call of the Codex plugin's permission hook holds for the person in all, inside Codex's own
- * limit on a hook and on a tool call, 3600 s: its wait, the gap before it is handed back
- * (`HAND_BACK_GAP_MS`), and room to answer.
- */
-export const CODEX_HOLD_MS = 3_490_000;
-
-/**
- * How long a Codex call waits on once the box in its terminal is taken away, before it is handed back to
- * Codex's own prompt: the person's answer in the inbox still decides it, and a key meant for the box,
- * pressed as it went, never lands in Codex's prompt, where the same key means something else.
- */
-export const HAND_BACK_GAP_MS = 5000;
-
-/** The most of a box's words: Codex shows them whole, and a terminal is only so tall. */
+/** The most of a box's words: its client shows them whole, and a terminal is only so tall. */
 const BOX_CHARS = 600;
 
 /** A text cut to `most` characters, marked where it was cut. */
 const cut = (text: string, most: number) =>
 	text.length <= most ? text : `${text.slice(0, most - 1)}…`;
 
-/** Codex's shell call, as its input names the command and the reason for it. */
+/** A shell call, as its input names the command and the reason for it. */
 const shellCallIn = Schema.decodeUnknownOption(
 	Schema.fromJsonString(
 		Schema.Struct({ command: Schema.String, description: Schema.optionalKey(Schema.String) }),
@@ -479,8 +465,8 @@ const shellCallIn = Schema.decodeUnknownOption(
 );
 
 /**
- * What the box in Codex's terminal says of a call: the tool, and the command and the reason, where its
- * input names them (Codex's shell tool's `command` and `description`), or its input as sent.
+ * What the box in a client's terminal says of a call: the tool, and the command and the reason, where
+ * its input names them as a shell call's does (`command` and `description`), or its input as sent.
  */
 const boxMessage = (input: PermissionInput): string => {
 	const call = Option.getOrUndefined(shellCallIn(input.input));
@@ -498,27 +484,28 @@ const boxMessage = (input: PermissionInput): string => {
 };
 
 /**
- * The Codex plugin's permission hook on PermissionRequest (`client: "codex"`). Codex's hook makes one
- * call, so the call is never told to call again: it holds for the person (`CODEX_HOLD_MS`), with a box
- * in Codex's terminal beside it where the client can answer one (`Terminal.elicits`), and the first
- * answer wins. The box's answer decides this call alone, and the ask closes as answered in the terminal
- * (`elicitationAnswered`). Whatever decides the call takes the box away first. A wait that runs out takes
- * it away, and waits on a moment more (`HAND_BACK_GAP_MS`), in which the person's answer in the inbox
- * still decides; then it hands the call back undecided, `{}`, so Codex's own prompt decides, and the ask
- * closes as handed back to the terminal: nothing said after decides it. A box is written down for every
- * Codex call, shown or not, so the hand-back finds its ask by it.
+ * The permission hook of a client whose hook makes one call on PermissionRequest
+ * (`ClientProfile.holdsOnce`): the call is never told to call again. It holds for the person
+ * (`holdMs`), with a box in the client's terminal beside it where the client can answer one
+ * (`Terminal.elicits`), and the first answer wins. The box's answer decides this call alone, and the
+ * ask closes as answered in the terminal (`elicitationAnswered`). Whatever decides the call takes the
+ * box away first. A wait that runs out takes it away, and waits on a moment more (`handBackGapMs`), in
+ * which the person's answer in the inbox still decides; then it hands the call back undecided, `{}`, so
+ * the harness's own prompt decides, and the ask closes as handed back to the terminal: nothing said
+ * after decides it. A box is written down for every such call, shown or not, so the hand-back finds
+ * its ask by it.
  */
-const codexDeciding = async (agent: AgentCaller, input: PermissionInput) =>
+const heldOnce = async (
+	agent: AgentCaller,
+	input: PermissionInput,
+	wait: Wait,
+	profile: ClientProfile,
+	{ holdMs, handBackGapMs }: NonNullable<ClientProfile["holdsOnce"]>,
+) =>
 	hooked(agent, input.v, NO_DECISION, async (core) => {
 		const mode = agent.refuseNewAsk === undefined ? undefined : "continue";
 		const box = `lb-elicit-${crypto.randomUUID()}`;
-		const profile = profileOf(input.client);
-
-		const terminal =
-			profile !== undefined && agent.terminal?.elicits(profile) === true
-				? agent.terminal
-				: undefined;
-
+		const terminal = agent.terminal?.elicits(profile) === true ? agent.terminal : undefined;
 		let raised = false;
 
 		const first = await core.askPermission(
@@ -526,12 +513,12 @@ const codexDeciding = async (agent: AgentCaller, input: PermissionInput) =>
 			input,
 			agent.client,
 			{
-				...agent.wait,
-				budgetMs: Math.min(agent.wait.budgetMs, CODEX_HOLD_MS),
+				...wait,
+				budgetMs: Math.min(wait.budgetMs, holdMs),
 				elicit: box,
 				// Its first lap comes once the box is written down, so an answer in it finds it.
 				progress: async (step) => {
-					await agent.wait.progress(step);
+					await wait.progress(step);
 
 					if (terminal !== undefined && !raised) {
 						raised = true;
@@ -556,7 +543,7 @@ const codexDeciding = async (agent: AgentCaller, input: PermissionInput) =>
 			agent.caller,
 			input,
 			agent.client,
-			{ ...agent.wait, budgetMs: HAND_BACK_GAP_MS },
+			{ ...wait, budgetMs: handBackGapMs },
 			"continue",
 		);
 
@@ -1066,9 +1053,9 @@ export const AGENT_OPERATIONS = {
 			core.askPermission(agent.caller, input, agent.client, wait, mode);
 
 		if (input.event !== "PreToolUse") {
-			return input.client === "codex"
-				? codexDeciding(agent, input)
-				: deciding(agent, input.v, asking, input.promptId);
+			return profile.holdsOnce === undefined
+				? deciding(agent, input.v, asking, input.promptId)
+				: heldOnce(agent, input, wait, profile, profile.holdsOnce);
 		}
 
 		if (!outwardCall(input.tool, input.input)) {

@@ -141,7 +141,7 @@ const LEFT = {
 	"src/core/space/hooks.ts": 3,
 	"src/core/space/settings.ts": 3,
 	"src/core/space/store.ts": 3,
-	"src/edge/agent.ts": 9,
+	"src/edge/agent.ts": 4,
 	"src/edge/llms.ts": 3,
 	"src/edge/mcp/server.ts": 6,
 };
