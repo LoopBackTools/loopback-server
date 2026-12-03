@@ -1210,6 +1210,28 @@ updates").
 A ticket or an address that names no workspace is refused: the ticket with 401, as the core
 refuses one it can't read, and the address as no route.
 
+## Each agent's harness
+
+The server's paradigms are its own, and no harness's. A plugin is idiomatic to its harness, Claude
+Code's or Codex's; the server's concepts fit each harness conceptually, without mapping one for one:
+a permission request, held for the answer or checked first; a decision, allow, deny or none; a plan
+for review; a turn ended; a request answered in the harness itself; a call the harness's own check
+blocked; a session's project.
+
+So a client is named in one place, `src/edge/clients/`:
+
+- **Its profile**, which `profileOf` finds from the call, says what only testing tells of its
+  harness: whether its hooks read an elicitation box, how long it holds a call, whether its hooks
+  can call a tool hidden from the model. What a plugin knows of itself it states on its calls. A
+  hook's call that names no `client` is the released Claude Code plugin's; one naming a client with
+  no profile is refused, saying so.
+- **Its adapter** exists only where a harness reads a reply directly and needs it different. A hook
+  of type `mcp_tool` reads the tool's reply as its own output, with no plugin code between, so the
+  reply is in the harness's form there. A reply that plugin code reads is the server's own.
+
+Anywhere else no code names a client or writes a harness's reply shape, and the core names no client
+even in a comment: `test/arch/clients.test.ts` holds both.
+
 ## MCP Tasks
 
 Four tools wait for the person: `ask_question`, `request_review` and `request_action`, which open an
