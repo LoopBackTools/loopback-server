@@ -1550,6 +1550,10 @@ call of the 2025 era carries no `clientInfo` of its own.
   reads any other answer of a Stop hook as a hook that failed, at the end of every turn. What refused it,
   or failed, is logged.
   Codex's plan isn't in what its Stop is given, so there is no plan review from Codex.
+- **Its listing.** Every one of the plugin's hook tools is listed to Codex with `_meta.ui.visibility` of
+  `app` alone, so its model never sees one, while its hooks still call them. It hides, and protects
+  nothing: Codex says who it is, in its user-agent. Claude Code's mod can't call a hidden tool, so any
+  other client's listing is as it was, `permission_denied` alone hidden.
 - **The person's switch.** "Send Codex approvals to Loopback" (`PersonSettings.codexApprovals`, on until
   they turn it off, in their store) is read before a Codex prompt opens: off, the call is answered `{}` at
   once and nothing opens, not even an update, so Codex asks, or reviews the call itself, as it would

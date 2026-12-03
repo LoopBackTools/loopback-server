@@ -16,6 +16,8 @@ The contract moves to revision 6, which adds `client` to `ask_permission`.
 - **"Send Codex approvals to Loopback"**, a person's own setting, on until they turn it off: off, a Codex
   permission prompt is answered `{}` at once and nothing opens. `GET` and `PATCH /api/v1/settings` read
   and change it; only the person's own credential changes it.
+- **Codex's model is shown none of the plugin's hook tools**: each is listed to Codex as the app's alone
+  (`_meta.ui.visibility`), and its hooks still call them. Every other client's listing is unchanged.
 - **An ask from Codex names its client**, `codex <version>`, from its MCP client's user-agent, as a
   call of the 2025 era names none of its own.
 - **`GET /api/v1/version` names the server's release and its commit** (`server`, `commit`), so a

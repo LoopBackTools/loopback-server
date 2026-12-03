@@ -324,13 +324,23 @@ const namingUndecided = <InputArgs extends StandardSchemaWithJSON | undefined>(
 export class LoopbackMcpServer extends McpServer {
 	readonly #withheld: ReadonlyArray<string>;
 
+	readonly #hidesHooks: boolean;
+
+	/**
+	 * `hidesHooks` keeps every one of the plugin's hook tools from the model (`HIDDEN`), for a client
+	 * whose hooks still call a hidden tool, as Codex's do. It hides, and protects nothing: the client
+	 * says who it is. Claude Code's mod can't call a hidden tool, so its listing hides only what its
+	 * settings hooks alone call (`HIDDEN_OPERATIONS`).
+	 */
 	constructor(
 		serverInfo: ConstructorParameters<typeof McpServer>[0],
 		options?: ConstructorParameters<typeof McpServer>[1],
 		withheld: ReadonlyArray<string> = [],
+		hidesHooks = false,
 	) {
 		super(serverInfo, options);
 		this.#withheld = withheld;
+		this.#hidesHooks = hidesHooks;
 	}
 
 	override registerTool<
@@ -341,9 +351,10 @@ export class LoopbackMcpServer extends McpServer {
 		config: ToolConfig<InputArgs, OutputArgs>,
 		cb: ToolCallback<InputArgs>,
 	): RegisteredTool {
-		const listed = HIDDEN_OPERATIONS.includes(name)
-			? { ...config, _meta: { ...config._meta, ...HIDDEN } }
-			: { ...config };
+		const listed =
+			HIDDEN_OPERATIONS.includes(name) || (this.#hidesHooks && isHookOperation(name))
+				? { ...config, _meta: { ...config._meta, ...HIDDEN } }
+				: { ...config };
 
 		const withInput =
 			config.inputSchema === undefined
@@ -747,6 +758,8 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 			// A website runs no hooks, so it has no tool of the plugin's.
 			...(request.call.website ? HOOK_OPERATIONS : []),
 		],
+		// Codex's hooks call a hidden tool, so its model is shown none of the plugin's.
+		codexClient(request.userAgent) !== undefined,
 	);
 
 	// Loopback's tools and skills change only with a release, and it publishes no change between

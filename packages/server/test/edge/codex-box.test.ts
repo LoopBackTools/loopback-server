@@ -1,8 +1,10 @@
 import type { Ask } from "@loopbacktools/contract";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import type { Tool } from "@modelcontextprotocol/client";
 import { describe, expect, it } from "vitest";
 import { budgetsFor } from "../../src/edge/index.ts";
 import { HAND_BACK_GAP_MS } from "../../src/edge/agent.ts";
+import { HOOK_OPERATIONS } from "../../src/edge/plugin.ts";
 import { TEST_BUDGETS } from "./deployment.ts";
 import {
 	BASE,
@@ -50,6 +52,7 @@ const codex = async (options: {
 	readonly waitMs?: number;
 	readonly person?: "owner" | "ada";
 	readonly edge?: ReturnType<typeof deploy>;
+	readonly userAgent?: string;
 }) => {
 	const edge =
 		options.edge ??
@@ -90,7 +93,7 @@ const codex = async (options: {
 			requestInit: {
 				headers: {
 					Authorization: `Bearer ${TOKENS[options.person ?? "owner"].agents}`,
-					"User-Agent": `codex-mcp-client/${options.version ?? "0.173.0"}`,
+					"User-Agent": options.userAgent ?? `codex-mcp-client/${options.version ?? "0.173.0"}`,
 				},
 			},
 		}),
@@ -150,7 +153,7 @@ const codex = async (options: {
 			arguments: { v: 1, event: "turn", session, client: "codex" },
 		});
 
-	return { ask, asked, seen, answered, edge, stopped };
+	return { ask, asked, seen, answered, edge, stopped, tools: () => client.listTools() };
 };
 
 /** An ask's status, the last entry of its thread, and whether anyone but an agent wrote in it. */
@@ -410,4 +413,33 @@ describe("Codex's turn, ended", () => {
 			expect(await stop()).toEqual({ content: [{ type: "text", text: "{}" }] });
 		},
 	);
+});
+
+/** Each tool's name, and whether its listing keeps it from the model (`_meta.ui.visibility` of `app`). */
+const hiding = async (tools: () => Promise<{ readonly tools: ReadonlyArray<Tool> }>) =>
+	Object.fromEntries(
+		(await tools()).tools.map((tool) => [
+			tool.name,
+			JSON.stringify(tool._meta?.["ui"]) === JSON.stringify({ visibility: ["app"] }),
+		]),
+	);
+
+describe("Loopback's tools, as Codex lists them", () => {
+	it("keep every one of the plugin's hook tools from Codex's model, and no other tool", async () => {
+		const hidden = await hiding((await codex({})).tools);
+
+		expect(HOOK_OPERATIONS.map((name) => [name, hidden[name]])).toEqual(
+			HOOK_OPERATIONS.map((name) => [name, true]),
+		);
+		expect(hidden["ask_question"]).toBe(false);
+		expect(hidden["read_ask"]).toBe(false);
+	});
+
+	it("are listed to any other client as they were, the hook tools but permission_denied visible", async () => {
+		const hidden = await hiding((await codex({ userAgent: "another-client/1.0" })).tools);
+
+		expect(HOOK_OPERATIONS.map((name) => [name, hidden[name]])).toEqual(
+			HOOK_OPERATIONS.map((name) => [name, name === "permission_denied"]),
+		);
+	});
 });
