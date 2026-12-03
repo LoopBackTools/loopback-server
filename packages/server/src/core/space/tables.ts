@@ -20,7 +20,18 @@ import {
 	setMembers,
 	unknownGroups,
 } from "./groups.ts";
-import { decision, denied, hookOf, permission, plan, sessionProject, terminal } from "./hooks.ts";
+import {
+	decision,
+	denied,
+	elicit,
+	elicitationAnswered,
+	elicited,
+	hookOf,
+	permission,
+	plan,
+	sessionProject,
+	terminal,
+} from "./hooks.ts";
 import { beginRemoval, endRemoval, sharingWith } from "./removal.ts";
 import { unpaused } from "./pauses.ts";
 import { archive, snooze, unarchive, wake } from "./marks.ts";
@@ -135,6 +146,11 @@ export const personOperations = {
 	// A block's update is told while the store is paused too: it opens nothing an agent follows.
 	denied: ownerOnly(denied),
 	terminal: ownerOnly(terminal),
+	// The terminal's box beside a held permission call. Its answer decides that call while the store is
+	// paused too, as Claude Code's own prompt's answer does (`terminal`).
+	elicit: ownerOnly(elicit),
+	elicited: ownerOnly(elicited),
+	elicitationAnswered: ownerOnly(elicitationAnswered),
 	// A session's project is kept while the store is paused too: it opens nothing, and a block's update
 	// is filed under it.
 	sessionProject: ownerOnly(sessionProject),

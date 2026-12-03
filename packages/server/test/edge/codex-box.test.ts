@@ -1,0 +1,290 @@
+import type { Ask } from "@loopbacktools/contract";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { describe, expect, it } from "vitest";
+import { budgetsFor } from "../../src/edge/index.ts";
+import { HAND_BACK_GAP_MS } from "../../src/edge/agent.ts";
+import { TEST_BUDGETS } from "./deployment.ts";
+import { core, deploy, fetchEdge, ORIGIN, OWNER, reply, textOf, TOKENS } from "./helpers.ts";
+
+/**
+ * A permission prompt of Codex's plugin (`client: "codex"`), whose box in Codex's own terminal (an MCP
+ * elicitation) the person can answer as well as the inbox, first answer winning; and whose wait, run
+ * out, hands the call back to Codex's own prompt, undecided. Codex's MCP client is the SDK's, in the
+ * 2025 era, saying Codex's version in its user-agent as Codex's does, and answering each box as the
+ * test says.
+ */
+
+type BoxAnswer = "accept" | "decline" | "cancel" | "never";
+
+/** What a tool call of the client's answers. */
+type Called = Awaited<ReturnType<Client["callTool"]>>;
+
+const ALLOWED = JSON.stringify({
+	hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow" } },
+});
+
+const denied = (message: string) =>
+	JSON.stringify({
+		hookSpecificOutput: {
+			hookEventName: "PermissionRequest",
+			decision: { behavior: "deny", message },
+		},
+	});
+
+/** One Codex session's client, its boxes as they came and went, and what it answers each. */
+const codex = async (options: {
+	readonly answer?: BoxAnswer;
+	readonly version?: string;
+	readonly waitMs?: number;
+}) => {
+	const edge = deploy({
+		budgets: () => budgetsFor("free", { ...TEST_BUDGETS, waitMs: options.waitMs ?? 10_000 }),
+	});
+
+	const seen: Array<{ readonly what: string; readonly at: number; readonly id?: string }> = [];
+	const start = Date.now();
+	const answer = options.answer ?? "never";
+
+	const client = new Client(
+		{ name: "codex-mcp-client", version: options.version ?? "0.173.0" },
+		{ capabilities: { elicitation: { form: {} } }, versionNegotiation: { mode: "legacy" } },
+	);
+
+	client.setRequestHandler("elicitation/create", async (request, context) => {
+		const id = String(context.mcpReq.id);
+		seen.push({ what: `box ${request.params.message}`, at: Date.now() - start, id });
+
+		if (answer === "never") {
+			await new Promise<void>((resolve) => {
+				context.mcpReq.signal.addEventListener("abort", () => {
+					seen.push({ what: "box withdrawn", at: Date.now() - start, id });
+					resolve();
+				});
+			});
+
+			return { action: "cancel" };
+		}
+
+		return answer === "accept" ? { action: "accept", content: {} } : { action: answer };
+	});
+
+	await client.connect(
+		new StreamableHTTPClientTransport(new URL(`${ORIGIN}/mcp`), {
+			fetch: (url, init) => fetchEdge(String(url), init, edge),
+			requestInit: {
+				headers: {
+					Authorization: `Bearer ${TOKENS.owner.agents}`,
+					"User-Agent": `codex-mcp-client/${options.version ?? "0.173.0"}`,
+				},
+			},
+		}),
+	);
+
+	const id = crypto.randomUUID();
+	const cwd = `/w/${id}`;
+
+	const ask = (client_: "codex" | "claude-code" = "codex") =>
+		client.callTool(
+			{
+				name: "ask_permission",
+				arguments: {
+					v: 1,
+					session: id,
+					cwd,
+					tool: "Bash",
+					input: ' {"command":"git push","description":"Push the branch"}',
+					client: client_,
+				},
+			},
+			{ onprogress: () => {}, resetTimeoutOnProgress: true, timeout: 60_000 },
+		);
+
+	/** The session's prompt's ask, open or closed: the newest of them, read once it is there. */
+	const asked = async (): Promise<Ask> => {
+		for (let tries = 0; tries < 100; tries += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- read again until the ask is there, as `opened` does
+			const lists = await Promise.all([
+				core().Asks_list(OWNER, { open: true }),
+				core().Asks_list(OWNER, {}),
+			]);
+
+			const mine = lists
+				.flatMap((listed) => (listed.status === 200 ? listed.body.items : []))
+				.find((each) => each.kind === "question" && each.permission?.cwd === cwd);
+
+			if (mine !== undefined) {
+				return mine;
+			}
+
+			// oxlint-disable-next-line no-await-in-loop -- read again until the ask is there, as `opened` does
+			await new Promise((resolve) => {
+				setTimeout(resolve, 50);
+			});
+		}
+
+		throw new Error("The ask never opened.");
+	};
+
+	const answered = (result: Called) => ({ ...result, at: Date.now() - start });
+
+	return { ask, asked, seen, answered, edge };
+};
+
+/** An ask's status, the last entry of its thread, and whether anyone but an agent wrote in it. */
+const standing = async (askId: string) => {
+	const read = await core().Asks_read(OWNER, { id: askId, owner: "owner" });
+
+	if (read.status !== 200) {
+		throw new Error(JSON.stringify(read));
+	}
+
+	const { thread, status } = read.body;
+	const { at: _at, ...last } = thread.at(-1) ?? { at: "" };
+
+	return { status, last, people: thread.filter((entry) => entry.author === "human").length };
+};
+
+describe("a box in Codex's terminal beside its permission prompt", () => {
+	it.each<readonly [BoxAnswer, string]>([
+		["accept", ALLOWED],
+		["decline", denied("Denied in the terminal.")],
+		["cancel", denied("Cancelled in the terminal.")],
+	])(
+		"answered %s there, decides that call alone, closing the ask as answered in the terminal",
+		async (answer, told) => {
+			const { ask, asked, seen } = await codex({ answer });
+
+			const result = await ask();
+
+			expect(textOf(result)).toBe(told);
+			expect(seen.map(({ what }) => what)).toEqual([
+				"box Allow Bash?\n\ngit push\n\nWhy: Push the branch\n\nLoopback has asked in your inbox too.",
+			]);
+			expect(await standing((await asked()).id)).toEqual({
+				status: "closed",
+				last: { author: "agent", closed: "Answered in the terminal.", origin: "terminal" },
+				people: 0,
+			});
+		},
+	);
+
+	it("is taken away before the person's answer in the inbox decides the call", async () => {
+		const { ask, asked, seen, answered } = await codex({ answer: "never" });
+		const pending = ask().then(answered);
+
+		const { id } = await asked();
+		expect(
+			(
+				await reply(id, {
+					outcome: "answered",
+					version: 1,
+					answers: [{ question: "1", selected: ["Allow"] }],
+				})
+			).status,
+		).toBe(200);
+		const result = await pending;
+
+		expect(textOf(result)).toBe(ALLOWED);
+		const withdrawn = seen.find(({ what }) => what === "box withdrawn");
+		expect(withdrawn).toBeDefined();
+		expect(withdrawn?.at).toBeLessThanOrEqual(result.at);
+	});
+
+	it.each([
+		["Codex before 0.173.0", { version: "0.172.9" }, "codex"],
+		["Claude Code's plugin", {}, "claude-code"],
+	] as const)("is never put in the terminal of %s", async (_, options, client_) => {
+		const { ask, asked, seen } = await codex({ ...options, answer: "accept" });
+		const pending = ask(client_);
+
+		await reply((await asked()).id, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Deny"] }],
+		});
+
+		expect(textOf(await pending)).toContain('"behavior":"deny"');
+		expect(seen).toEqual([]);
+	});
+});
+
+describe("a Codex permission prompt whose wait runs out", () => {
+	it("takes the box away, waits on a moment, then hands the call back undecided, closing the ask", async () => {
+		const { ask, asked, seen, answered } = await codex({ answer: "never", waitMs: 1000 });
+
+		const result = await ask().then(answered);
+
+		expect(result.content).toEqual([{ type: "text", text: "{}" }]);
+		expect(result.isError).not.toBe(true);
+		expect(result.structuredContent).toEqual({ outcome: "undecided" });
+		const withdrawn = seen.find(({ what }) => what === "box withdrawn");
+		expect(result.at - (withdrawn?.at ?? Infinity)).toBeGreaterThanOrEqual(HAND_BACK_GAP_MS);
+		expect(await standing((await asked()).id)).toMatchObject({
+			status: "closed",
+			last: { closed: "Handed back to the terminal.", origin: "terminal" },
+			people: 0,
+		});
+	}, 30_000);
+
+	it("is still decided by the person's answer in the inbox in the moment after the box went", async () => {
+		const { ask, asked, seen } = await codex({ answer: "never", waitMs: 1000 });
+		const pending = ask();
+		const { id } = await asked();
+
+		await expect
+			.poll(() => seen.some(({ what }) => what === "box withdrawn"), { timeout: 10_000 })
+			.toBe(true);
+		expect(
+			(
+				await reply(id, {
+					outcome: "answered",
+					version: 1,
+					answers: [{ question: "1", selected: ["Allow"] }],
+				})
+			).status,
+		).toBe(200);
+
+		expect(textOf(await pending)).toBe(ALLOWED);
+	}, 30_000);
+
+	it("decides nothing after it is handed back, through the inbox or the old box", async () => {
+		const { ask, asked, seen, edge } = await codex({ answer: "never", waitMs: 1000 });
+		await ask();
+		const { id } = await asked();
+		const box = seen.find(({ id: boxId }) => boxId !== undefined)?.id ?? "";
+
+		const late = await reply(id, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Allow"] }],
+		});
+
+		expect(late.status).not.toBe(200);
+
+		const answeredLate = await fetchEdge(
+			`${ORIGIN}/mcp`,
+			{
+				method: "POST",
+				headers: {
+					Authorization: `Bearer ${TOKENS.owner.agents}`,
+					"Content-Type": "application/json",
+					Accept: "application/json, text/event-stream",
+					"MCP-Protocol-Version": "2025-06-18",
+				},
+				body: JSON.stringify({
+					jsonrpc: "2.0",
+					id: box,
+					result: { action: "accept", content: {} },
+				}),
+			},
+			edge,
+		);
+
+		expect(answeredLate.status).toBe(202);
+		expect(await standing(id)).toMatchObject({
+			status: "closed",
+			last: { closed: "Handed back to the terminal." },
+			people: 0,
+		});
+	}, 30_000);
+});

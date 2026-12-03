@@ -40,7 +40,7 @@
 						"type": "string"
 					},
 					"client": {
-						"description": "The plugin whose hook asks: `\"codex\"` from the Codex plugin's, whose prompt Codex's own terminal can answer too and which is handed back to it undecided when its wait runs out; the Claude Code plugin's when absent.",
+						"description": "The plugin whose hook asks: `\"codex\"` from the Codex plugin's, whose prompt Codex's own terminal can answer too, in a box beside it, and which is handed back to it undecided when its wait runs out, answered exactly `{}`, with `structuredContent` `{ \"outcome\": \"undecided\" }`, so that Codex's own prompt decides; the Claude Code plugin's when absent.",
 						"enum": ["claude-code", "codex"],
 						"type": "string"
 					},

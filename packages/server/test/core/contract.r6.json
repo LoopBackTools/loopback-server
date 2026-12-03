@@ -27,6 +27,7 @@
 		"closeAsk",
 		"createUpload",
 		"edgeBuild",
+		"elicitationAnswered",
 		"erase",
 		"fetch",
 		"followTask",

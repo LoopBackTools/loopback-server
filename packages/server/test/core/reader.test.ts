@@ -509,6 +509,9 @@ const guarded = (askId: string, reader: string) =>
 			}),
 		terminal: (store) =>
 			store.terminal({ input: { event: "turn", session: "s" }, actor: { id: reader } }),
+		elicit: (store) => store.elicit("lb-elicit-reader", askId, reader),
+		elicited: (store) => store.elicited("lb-elicit-reader"),
+		elicitationAnswered: (store) => store.elicitationAnswered("lb-elicit-reader", reader, "allow"),
 		sessionProject: (store) =>
 			store.sessionProject({ input: { session: "s", project: "reader" }, actor: { id: reader } }),
 		update: (store) => store.update({ askId, message: "Still on it." }),

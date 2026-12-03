@@ -1,5 +1,22 @@
 # Changelog
 
+## [Unreleased]
+
+The contract moves to revision 6, which adds `client` to `ask_permission`.
+
+- **Codex's permission prompt, in its terminal and the inbox.** The Codex plugin's hook names itself
+  (`client: "codex"`). From Codex 0.173.0, read from its MCP client's user-agent, the prompt also shows
+  as a box in Codex's terminal, and the first answer wins: the box's decides that call alone, Cancel and
+  Esc deny, and the ask closes "Answered in the terminal.", never as the person's reply; the inbox's takes
+  the box away first. A call waits up to 3490 s, and is never told to call again: when its wait runs out,
+  the box goes, the inbox may still decide for 5 s, then the call is handed back to Codex's own prompt
+  with exactly `{}` (`structuredContent` `{ "outcome": "undecided" }`), and the ask closes "Handed back to
+  the terminal.". Claude Code's plugin's calls are answered as before.
+- **A permission prompt's tool input is trimmed**, as Codex's hook sends it with a space before it.
+- **Revision 6.** Pages from revision 5 reload onto the revision 6 page as they meet a server on
+  revision 6. The core still serves edges at revision 5 while a deployment moves its cores first.
+- **A thread's write-budget test** names each window that wrote when its count is off.
+
 ## [0.8.4] - 2026-12-03
 
 The contract is unchanged, at revision 5: only dependencies change.

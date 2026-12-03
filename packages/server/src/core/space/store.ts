@@ -616,6 +616,26 @@ export class AskStore extends Context.Service<
 		/** Whether the turn has ended for a permission prompt under `key` (`endPromptAsks`, `endPromptAsk`). */
 		readonly promptEnded: (key: string) => Effect.Effect<boolean>;
 		/**
+		 * Writes down the box a held permission call put in its client's terminal (an MCP elicitation),
+		 * `id` as the edge named it, for the ask `askId`, raised for `actor`'s call, at `at` (ms). The
+		 * same id again is left as it is.
+		 */
+		readonly elicit: (id: string, askId: string, actor: string, at: number) => Effect.Effect<void>;
+		/**
+		 * What became of the box `id`, `decision`, from `actor`: the terminal's answer, or `withdrawn`
+		 * as the edge took it away. Written down once, and only for the person whose call it was. Answers
+		 * the box's ask, or `undefined` where nothing was written: no such box, another person's, or one
+		 * settled already. `undecided`, the call handed back, writes nothing, and answers the ask of a box
+		 * of the person's whatever became of it.
+		 */
+		readonly answerElicitation: (
+			id: string,
+			actor: string,
+			decision: string,
+		) => Effect.Effect<string | undefined>;
+		/** What the terminal decided in the box `id`, if it answered it. */
+		readonly elicited: (id: string) => Effect.Effect<string | undefined>;
+		/**
 		 * Marks every human entry on the ask as handed to the agent, which its move on the ask shows it
 		 * had: none can be taken back after. One already handed over for good is left as it is, and so
 		 * is one a turn's end voided, which nothing delivered.
@@ -964,6 +984,35 @@ export class AskStore extends Context.Service<
 						`,
 						sql`UPDATE entries SET prompt_id = NULL WHERE ask_id = ${id} AND prompt_id IS NOT NULL`,
 					]).pipe(Effect.asVoid, stored),
+
+				elicit: (id, askId, actor, at) =>
+					sql`
+						INSERT INTO elicitations (id, ask_id, actor, at) VALUES (${id}, ${askId}, ${actor}, ${at})
+						ON CONFLICT (id) DO NOTHING
+					`.pipe(Effect.asVoid, stored),
+
+				answerElicitation: (id, actor, decision) =>
+					(decision === "undecided"
+						? sql<{ readonly askId: string }>`
+								SELECT ask_id AS askId FROM elicitations WHERE id = ${id} AND actor = ${actor}
+							`
+						: sql<{ readonly askId: string }>`
+								UPDATE elicitations SET decision = ${decision}
+								WHERE id = ${id} AND actor = ${actor} AND decision IS NULL
+								RETURNING ask_id AS askId
+							`
+					).pipe(
+						Effect.map((rows) => rows[0]?.askId),
+						stored,
+					),
+
+				elicited: (id) =>
+					sql<{ readonly decision: string | null }>`
+						SELECT decision FROM elicitations WHERE id = ${id}
+					`.pipe(
+						Effect.map((rows) => rows[0]?.decision ?? undefined),
+						stored,
+					),
 
 				promptEnded: (key) =>
 					sql<{ readonly ended: number }>`

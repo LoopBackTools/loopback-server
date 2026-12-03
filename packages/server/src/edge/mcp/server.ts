@@ -1,6 +1,7 @@
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import type {
 	AuthInfo,
+	CallToolResult,
 	MetaObject,
 	RegisteredTool,
 	ServerContext,
@@ -13,7 +14,7 @@ import { z } from "zod";
 import { Predicate } from "effect";
 import type { CoreRpc } from "../../rpc.ts";
 import { AGENT_OPERATIONS, coreOnFirstUse, hookText } from "../agent.ts";
-import type { AgentCaller } from "../agent.ts";
+import type { AgentCaller, Terminal } from "../agent.ts";
 import type { Budgets } from "../budgets.ts";
 import type { EdgeCall } from "../call.ts";
 import { registerTools } from "../generated/mcp.gen.ts";
@@ -259,6 +260,35 @@ type ToolConfig<InputArgs, OutputArgs> = Omit<
 	"inputSchema" | "outputSchema"
 > & { inputSchema?: InputArgs; outputSchema?: OutputArgs };
 
+/** What a call handed back to Codex's own prompt is (`codexDeciding`), beside its `{}`. */
+const UNDECIDED = { outcome: "undecided" } as const;
+
+/**
+ * `ask_permission`'s answers, with the one Codex reads as no decision, exactly `{}`, named `undecided`
+ * beside it in `structuredContent`, which Codex reads past. Only a call of Codex's plugin is answered
+ * `{}`: Claude Code's no decision is no text. The tool declares no output schema, so every other answer
+ * stays text alone, as Claude Code's hook reads it.
+ */
+const namingUndecided = <InputArgs extends StandardSchemaWithJSON | undefined>(
+	cb: ToolCallback<InputArgs>,
+): ToolCallback<InputArgs> =>
+	// SAFETY: the wrapper takes the arguments the SDK gives a tool's callback and answers what the callback
+	// answered, its text alone or with `structuredContent`, which every tool answer may carry.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the SDK's callback type is a union of its two shapes, which a wrapper of the same arguments and answer is one of
+	(async (...given: Parameters<ToolCallback<InputArgs>>) => {
+		// SAFETY: a tool's callback answers a `CallToolResult`, whichever of the SDK's two shapes it has.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the SDK's callback type is a union of its two shapes; this calls whichever it is with what it was given
+		const result = await (cb as (...args: typeof given) => Promise<CallToolResult>)(...given);
+		const [only] = result.content;
+
+		return result.isError !== true &&
+			result.content.length === 1 &&
+			only?.type === "text" &&
+			only.text === "{}"
+			? { ...result, structuredContent: UNDECIDED }
+			: result;
+	}) as ToolCallback<InputArgs>;
+
 /**
  * The MCP server the edge builds for each request, as the SDK requires, which converts each tool's
  * schemas to JSON Schema once per isolate rather than once per request, and serves only the tools
@@ -312,7 +342,7 @@ export class LoopbackMcpServer extends McpServer {
 			config.outputSchema === undefined
 				? withInput
 				: { ...withInput, outputSchema: standInFor(name, config.outputSchema) },
-			cb,
+			name === "ask_permission" ? namingUndecided(cb) : cb,
 		);
 
 		if (this.#withheld.includes(name)) {
@@ -348,11 +378,130 @@ interface McpRequest {
 	readonly session: string | undefined;
 	readonly skills: Skills;
 	/**
-	 * Aborts once the client cancels the response stream (`watchingCancel`), which a task's check
+	 * Aborts once the client cancels the response stream (`streaming`), which a task's check
 	 * hears as its client gone: `tasks/get` reaches the task store with no SDK end of its own.
 	 */
 	readonly streamEnded: AbortSignal;
+	/** The client's `User-Agent`, where Codex's MCP client says its version (`codexVersion`). */
+	readonly userAgent: string | undefined;
+	/** Writes a message of the server's own on the response stream (`streaming`), between the SDK's. */
+	readonly outlet: Outlet;
 }
+
+/**
+ * Where the edge writes messages of its own on a call's response stream, beside the SDK's: a box in the
+ * client's terminal (`elicitation/create`) and its withdrawal (`notifications/cancelled`). The SDK
+ * writes each message as one whole SSE event, so one of the edge's never lands inside one of its.
+ */
+interface Outlet {
+	readonly send: (message: ServerMessage) => void;
+}
+
+/** A message of the edge's own on a call's response stream: a box, or its withdrawal. */
+type ServerMessage =
+	| {
+			readonly jsonrpc: "2.0";
+			readonly id: string;
+			readonly method: "elicitation/create";
+			readonly params: {
+				readonly message: string;
+				readonly requestedSchema: {
+					readonly type: "object";
+					readonly properties: Readonly<Record<string, never>>;
+				};
+			};
+	  }
+	| {
+			readonly jsonrpc: "2.0";
+			readonly method: "notifications/cancelled";
+			readonly params: { readonly requestId: string; readonly reason: string };
+	  };
+
+/** Codex's turn's metadata on an agent's call, which says its version. */
+const codexTurnSchema = z.object({ codex_version: z.string() });
+
+/** A request's per-request client capabilities that say it can answer a box with a form. */
+const formElicitationSchema = z.object({ elicitation: z.object({ form: z.object({}) }) });
+
+/** The least version of Codex whose box in its terminal is tested with Loopback's, by Codex's plugin. */
+export const CODEX_ELICITS_FROM = "0.173.0";
+
+/** A version's numbers, `0.173.0` as `[0, 173, 0]`, where it reads as one. */
+const versionNumbers = (version: string | undefined): ReadonlyArray<number> | undefined => {
+	const read = /^(\d+)\.(\d+)\.(\d+)/.exec(version ?? "");
+
+	return read === null ? undefined : [Number(read[1]), Number(read[2]), Number(read[3])];
+};
+
+/** Whether `version` is `floor` or later; a version that doesn't read as one isn't. */
+const atLeast = (version: string | undefined, floor: string): boolean => {
+	const [given, least] = [versionNumbers(version), versionNumbers(floor)];
+
+	if (given === undefined || least === undefined) {
+		return false;
+	}
+
+	const differs = given.findIndex((part, at) => part !== least[at]);
+
+	return differs === -1 || (given[differs] ?? 0) > (least[differs] ?? 0);
+};
+
+/**
+ * Codex's own version, as its MCP client says it on every request: `codex-mcp-client/<version>` in its
+ * `User-Agent`, or its turn's metadata on an agent's call. The client's word: it chooses what the server
+ * does for it, and protects nothing.
+ */
+const codexVersion = (userAgent: string | undefined, meta: MetaObject): string | undefined => {
+	const said = /codex-mcp-client\/(\d+\.\d+\.\d+)/.exec(userAgent ?? "")?.[1];
+
+	if (said !== undefined) {
+		return said;
+	}
+
+	const turn = codexTurnSchema.safeParse(meta["x-codex-turn-metadata"]);
+
+	return turn.success ? turn.data.codex_version : undefined;
+};
+
+/**
+ * The client's own terminal for one call (`Terminal`): a box there for a client whose request says it
+ * can answer one, in its per-request capabilities, or for Codex's plugin's hook, from the Codex version
+ * whose box is tested (`CODEX_ELICITS_FROM`). The box is an elicitation with an empty form, whose
+ * Allow, Deny and Cancel are the answer, with the id the edge gives it, which routes the answer, that
+ * comes on a request of its own, to the store (`answered`).
+ */
+const terminalOf = (request: McpRequest, context: ServerContext): Terminal => ({
+	elicits: (client) => {
+		const envelope: MetaObject = context.mcpReq.envelope ?? {};
+
+		if (
+			formElicitationSchema.safeParse(envelope["io.modelcontextprotocol/clientCapabilities"])
+				.success
+		) {
+			return true;
+		}
+
+		return (
+			client === "codex" &&
+			atLeast(codexVersion(request.userAgent, context.mcpReq._meta ?? {}), CODEX_ELICITS_FROM)
+		);
+	},
+	raise: (id, message) => {
+		request.outlet.send({
+			jsonrpc: "2.0",
+			id,
+			method: "elicitation/create",
+			params: { message, requestedSchema: { type: "object", properties: {} } },
+		});
+	},
+	withdraw: (id) => {
+		request.outlet.send({
+			jsonrpc: "2.0",
+			method: "notifications/cancelled",
+			params: { requestId: id, reason: "Decided, or handed back to the terminal." },
+		});
+	},
+});
 
 const clientInfoSchema = z.object({ name: z.string(), version: z.string().optional() });
 
@@ -465,6 +614,7 @@ const agentOf = (request: McpRequest, context: ServerContext, budgets: Budgets):
 
 	return {
 		...(client === undefined ? reached : { ...reached, client }),
+		terminal: terminalOf(request, context),
 		wait: waitOn(
 			{ signal: call.signal, budgets, expiresAt: call.expiresAt },
 			progressTo(context),
@@ -638,10 +788,12 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 };
 
 /**
- * `response` with its body passed on as it streams, and `ended` aborted once the client cancels it:
- * how a runtime stops a stream to a client that has gone, which the request's signal may not say.
+ * `response` with its body passed on as it streams, the edge's own messages written between the SDK's
+ * as `outlet` gets them, and `ended` aborted once the client cancels it: how a runtime stops a stream to
+ * a client that has gone, which the request's signal may not say. A message for a stream that has no
+ * body, or that has ended, goes nowhere.
  */
-const watchingCancel = (response: Response, ended: AbortController): Response => {
+const streaming = (response: Response, ended: AbortController, outlet: OutletOf): Response => {
 	// SAFETY: a response's body is a byte stream, whose every chunk is a Uint8Array; the platform's
 	// types give it as `ReadableStream<any>`.
 	const stream = response.body as ReadableStream<Uint8Array> | null;
@@ -651,18 +803,44 @@ const watchingCancel = (response: Response, ended: AbortController): Response =>
 	}
 
 	const reader = stream.getReader();
+	const encoder = new TextEncoder();
+	let open = true;
 
 	const body = new ReadableStream<Uint8Array>({
-		pull: async (controller) => {
-			const { done, value } = await reader.read();
+		start: (controller) => {
+			outlet.attach((message) => {
+				if (open) {
+					controller.enqueue(
+						encoder.encode(`event: message\ndata: ${JSON.stringify(message)}\n\n`),
+					);
+				}
+			});
 
-			if (done) {
-				controller.close();
-			} else {
-				controller.enqueue(value);
-			}
+			const pump = async () => {
+				try {
+					for (;;) {
+						// oxlint-disable-next-line no-await-in-loop -- each chunk is passed on before the next is read, in order
+						const { done, value } = await reader.read();
+
+						if (done) {
+							open = false;
+							controller.close();
+
+							return;
+						}
+
+						controller.enqueue(value);
+					}
+				} catch (error) {
+					open = false;
+					controller.error(error);
+				}
+			};
+
+			void pump();
 		},
 		cancel: async (reason) => {
+			open = false;
 			ended.abort();
 			await reader.cancel(reason);
 		},
@@ -670,6 +848,54 @@ const watchingCancel = (response: Response, ended: AbortController): Response =>
 
 	return new Response(body, response);
 };
+
+/**
+ * An outlet a call's tools write to before its response stream exists (`Outlet`): what it is sent
+ * then is held, and written as the stream starts.
+ */
+interface OutletOf extends Outlet {
+	readonly attach: (write: (message: ServerMessage) => void) => void;
+}
+
+const outletOf = (): OutletOf => {
+	let write: ((message: ServerMessage) => void) | undefined;
+	const held: Array<ServerMessage> = [];
+
+	return {
+		send: (message) => {
+			if (write === undefined) {
+				held.push(message);
+			} else {
+				write(message);
+			}
+		},
+		attach: (writer) => {
+			write = writer;
+
+			for (const message of held.splice(0)) {
+				writer(message);
+			}
+		},
+	};
+};
+
+/**
+ * The client's answer to a box in its terminal (`terminalOf`), which comes as a request of its own: a
+ * JSON-RPC response to the box's id, and nothing else, as `method` would make it a request. Its result
+ * says what the person chose; an error answer has none.
+ */
+const boxReplySchema = z.strictObject({
+	jsonrpc: z.literal("2.0"),
+	id: z.string().startsWith("lb-elicit-"),
+	result: z.object({ action: z.enum(["accept", "decline", "cancel"]) }).optional(),
+	error: z.object({}).optional(),
+});
+
+/**
+ * What a box's answer decides: Allow is `accept`, Deny `decline`, and Cancel, Esc or an error a deny
+ * too, `cancel`, so that nothing runs by accident.
+ */
+const BOX_ENDS = { accept: "allow", decline: "deny", cancel: "cancel" } as const;
 
 /**
  * The MCP endpoint, for a deployment's budgets: built once for each environment, by the deployment
@@ -702,8 +928,29 @@ export const mcpOf = (budgets: Budgets) => {
 		call: McpCall,
 		refused: Refusal | undefined,
 	): Promise<Response> => {
+		// The answer to a box in the client's terminal is the store's, never the SDK's, which would drop it:
+		// the call that raised the box is held on another request, perhaps in another isolate.
+		if (request.method === "POST") {
+			const answer = boxReplySchema.safeParse(
+				await request
+					.clone()
+					.json()
+					.catch(() => undefined),
+			);
+
+			if (answer.success) {
+				const { id, result } = answer.data;
+				const end = result === undefined ? "cancel" : BOX_ENDS[result.action];
+				const reached = await coreOnFirstUse(() => call.core(call.access.workspace))();
+				await reached.elicitationAnswered(call.caller, id, end);
+
+				return new Response(null, { status: 202 });
+			}
+		}
+
 		const authInfo: AuthInfo = { token: "", clientId: call.access.actor.id, scopes: [] };
 		const ended = new AbortController();
+		const outlet = outletOf();
 
 		const served: McpRequest = {
 			call,
@@ -712,6 +959,8 @@ export const mcpOf = (budgets: Budgets) => {
 			session: sessionOf(request),
 			skills: await skills(),
 			streamEnded: ended.signal,
+			userAgent: request.headers.get("user-agent") ?? undefined,
+			outlet,
 		};
 
 		requests.set(authInfo, served);
@@ -726,6 +975,6 @@ export const mcpOf = (budgets: Budgets) => {
 			() => handler.fetch(request, { authInfo }),
 		);
 
-		return watchingCancel(response, ended);
+		return streaming(response, ended, outlet);
 	};
 };

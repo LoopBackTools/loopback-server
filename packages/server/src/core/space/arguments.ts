@@ -126,6 +126,15 @@ const taking = {
 	setPause: Schema.Tuple([Schema.NullOr(Pause), Count]),
 	denied: Schema.Tuple([hooking(PermissionDeniedInput)]),
 	terminal: Schema.Tuple([Schema.Struct({ input: TerminalAnsweredInput, actor: Actor })]),
+	// The box a held permission call put in its client's terminal: raised (its id, its ask, whose call),
+	// read by that call, and answered there (its id, who answered, allow or deny).
+	elicit: Schema.Tuple([Id, Id, Id]),
+	elicited: Schema.Tuple([Id]),
+	elicitationAnswered: Schema.Tuple([
+		Id,
+		Id,
+		Schema.Literals(["allow", "deny", "cancel", "withdrawn", "undecided"]),
+	]),
 	sessionProject: Schema.Tuple([Schema.Struct({ input: SessionProjectInput, actor: Actor })]),
 	update: Schema.Tuple([UpdateAskInput]),
 	close: Schema.Tuple([Id, Schema.String]),

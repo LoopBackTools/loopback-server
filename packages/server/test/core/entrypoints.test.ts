@@ -129,6 +129,7 @@ describe("the core's entrypoints", () => {
 				sessionProject: true,
 				setPicture: true,
 				terminalAnswered: true,
+				elicitationAnswered: true,
 				updateAsk: true,
 			}),
 		);

@@ -126,6 +126,14 @@ export interface Wait {
 	 * over.
 	 */
 	readonly call?: string;
+	/**
+	 * The id the edge gave the box it puts in the client's own terminal beside this call (an MCP
+	 * elicitation), for a permission prompt whose client can answer there. The core writes it down
+	 * before the call waits, and the terminal's answer to it, which reaches the store on another
+	 * request, decides this call alone (`elicitationAnswered`); the ask closes as answered in the
+	 * terminal, never as the person's reply.
+	 */
+	readonly elicit?: string;
 }
 
 /**
@@ -757,6 +765,21 @@ export interface AgentOperations {
 	 */
 	terminalAnswered(caller: Caller, input: TerminalAnsweredInput): Promise<TerminalOutcome>;
 	/**
+	 * The terminal's answer to the box the edge put in a client's own terminal beside a held
+	 * permission call (`Wait.elicit`), `id` as the edge named it: allow, deny, or cancel, which denies;
+	 * or the edge's own: `withdrawn` as it takes the box away, `undecided` as it hands the call back.
+	 * It decides that call alone, and only for the caller's own person: an id of another's, one
+	 * answered already or one never raised decides nothing. The ask closes as answered in the terminal
+	 * (`CloseOrigin`), never as the person's reply, and the call, woken by the close, answers the
+	 * decision. One closed already, as by the person's own answer in the inbox, keeps its close.
+	 * Answers whether it closed the ask.
+	 */
+	elicitationAnswered(
+		caller: Caller,
+		id: string,
+		decision: "allow" | "deny" | "cancel" | "withdrawn" | "undecided",
+	): Promise<boolean>;
+	/**
 	 * The plugin's mod, naming the project of a session's hook asks: the project it worked out from
 	 * where the session started. Kept for the caller's actor and the session, in place of any named
 	 * before, every plan review, permission prompt and auto-mode block's update of the session opened
@@ -1081,6 +1104,7 @@ export const CORE_CALLS = [
 	"askPermission",
 	"permissionDenied",
 	"terminalAnswered",
+	"elicitationAnswered",
 	"sessionProject",
 	"updateAsk",
 	"closeAsk",

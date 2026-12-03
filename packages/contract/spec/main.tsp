@@ -439,7 +439,7 @@ model PermissionInput {
 	/** `${hook_event_name}`: the event the hook runs on, whose shape its decision takes. `PermissionRequest` when absent. */
 	event?: PermissionEvent;
 
-	/** The plugin whose hook asks: `"codex"` from the Codex plugin's, whose prompt Codex's own terminal can answer too and which is handed back to it undecided when its wait runs out; the Claude Code plugin's when absent. */
+	/** The plugin whose hook asks: `"codex"` from the Codex plugin's, whose prompt Codex's own terminal can answer too, in a box beside it, and which is handed back to it undecided when its wait runs out, answered exactly `{}`, with `structuredContent` `{ "outcome": "undecided" }`, so that Codex's own prompt decides; the Claude Code plugin's when absent. */
 	@added(Revisions.r6) client?: "claude-code" | "codex";
 }
 

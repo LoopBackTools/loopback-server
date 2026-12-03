@@ -1,6 +1,11 @@
 import { agentRefusal, NO_ROUTE, problem, refusalOf } from "@loopbacktools/contract";
-import type { FeedbackInput, ProblemCode, UploadTicket } from "@loopbacktools/contract";
-import { Effect, Match, Result } from "effect";
+import type {
+	FeedbackInput,
+	PermissionInput,
+	ProblemCode,
+	UploadTicket,
+} from "@loopbacktools/contract";
+import { Effect, Match, Option, Result, Schema } from "effect";
 import type {
 	AgentPaused,
 	AskOutcome,
@@ -24,6 +29,19 @@ import type {
 	Inbox,
 	Refusal,
 } from "./ports.ts";
+
+/**
+ * A client's own terminal, as a held permission call reaches it beside the inbox: a box there that the
+ * person can answer too (`Wait.elicit`), first answer winning.
+ */
+export interface Terminal {
+	/** Whether this call's client can answer a box in its terminal, for the plugin `client` names. */
+	readonly elicits: (client: string | undefined) => boolean;
+	/** Puts the box `id` in the terminal, saying `message`. */
+	readonly raise: (id: string, message: string) => void;
+	/** Takes the box `id` away: once it is, an answer in it decides nothing. */
+	readonly withdraw: (id: string) => void;
+}
 
 /**
  * One agent call, as the surface it came through hands it on: HTTP's route, or MCP's tool. A call
@@ -86,6 +104,11 @@ export interface AgentCaller {
 	 * answers `ask` with the refusal's words (`refused`).
 	 */
 	readonly refuseNewAsk?: () => never;
+	/**
+	 * The client's own terminal, where a surface that streams its answer can put a box beside a held
+	 * permission call (an MCP elicitation), for the person to answer there as well as in the inbox.
+	 */
+	readonly terminal?: Terminal;
 	/**
 	 * Whether the deployment refused the caller all. The hooks that only tell, `permission_denied`,
 	 * `terminal_answered` and `session_project`, are then answered nothing, at once, and no core hears
@@ -411,6 +434,131 @@ const deciding = (
 				await decide(core, agent.refuseNewAsk === undefined ? undefined : "continue"),
 			),
 		promptId,
+	);
+
+/**
+ * What Codex's hook reads as no decision: exactly `{}`, which leaves the call to Codex's own prompt
+ * (`CODEX_NO_DECISION` in the core, which answers a Codex call so).
+ */
+const CODEX_NO_DECISION = "{}";
+
+/**
+ * How long a call of the Codex plugin's permission hook holds for the person in all, inside Codex's own
+ * limit on a hook and on a tool call, 3600 s: its wait, the gap before it is handed back
+ * (`HAND_BACK_GAP_MS`), and room to answer.
+ */
+export const CODEX_HOLD_MS = 3_490_000;
+
+/**
+ * How long a Codex call waits on once the box in its terminal is taken away, before it is handed back to
+ * Codex's own prompt: the person's answer in the inbox still decides it, and a key meant for the box,
+ * pressed as it went, never lands in Codex's prompt, where the same key means something else.
+ */
+export const HAND_BACK_GAP_MS = 5000;
+
+/** The most of a box's words: Codex shows them whole, and a terminal is only so tall. */
+const BOX_CHARS = 600;
+
+/** A text cut to `most` characters, marked where it was cut. */
+const cut = (text: string, most: number) =>
+	text.length <= most ? text : `${text.slice(0, most - 1)}…`;
+
+/** Codex's shell call, as its input names the command and the reason for it. */
+const shellCallIn = Schema.decodeUnknownOption(
+	Schema.fromJsonString(
+		Schema.Struct({ command: Schema.String, description: Schema.optionalKey(Schema.String) }),
+	),
+);
+
+/**
+ * What the box in Codex's terminal says of a call: the tool, and the command and the reason, where its
+ * input names them (Codex's shell tool's `command` and `description`), or its input as sent.
+ */
+const boxMessage = (input: PermissionInput): string => {
+	const call = Option.getOrUndefined(shellCallIn(input.input));
+	const shown = call?.command ?? input.input;
+
+	const why =
+		call?.description === undefined || call.description === ""
+			? ""
+			: `\n\nWhy: ${call.description}`;
+
+	return cut(
+		`Allow ${input.tool}?\n\n${shown}${why}\n\nLoopback has asked in your inbox too.`,
+		BOX_CHARS,
+	);
+};
+
+/** A Codex call's answer: Codex reads exactly `{}` as no decision, never the empty text. */
+const codexAnswer = <A extends object>(said: A): A | ReturnType<typeof hookText> =>
+	"body" in said && said.body === NO_DECISION ? hookText(CODEX_NO_DECISION) : said;
+
+/**
+ * The Codex plugin's permission hook on PermissionRequest (`client: "codex"`). Codex's hook makes one
+ * call, so the call is never told to call again: it holds for the person (`CODEX_HOLD_MS`), with a box
+ * in Codex's terminal beside it where the client can answer one (`Terminal.elicits`), and the first
+ * answer wins. The box's answer decides this call alone, and the ask closes as answered in the terminal
+ * (`elicitationAnswered`). Whatever decides the call takes the box away first. A wait that runs out takes
+ * it away, and waits on a moment more (`HAND_BACK_GAP_MS`), in which the person's answer in the inbox
+ * still decides; then it hands the call back undecided, `{}`, so Codex's own prompt decides, and the ask
+ * closes as handed back to the terminal: nothing said after decides it. A box is written down for every
+ * Codex call, shown or not, so the hand-back finds its ask by it.
+ */
+const codexDeciding = async (agent: AgentCaller, input: PermissionInput) =>
+	codexAnswer(
+		await hooked(agent, input.v, async (core) => {
+			const mode = agent.refuseNewAsk === undefined ? undefined : "continue";
+			const box = `lb-elicit-${crypto.randomUUID()}`;
+			const terminal = agent.terminal?.elicits(input.client) === true ? agent.terminal : undefined;
+			let raised = false;
+
+			const first = await core.askPermission(
+				agent.caller,
+				input,
+				agent.client,
+				{
+					...agent.wait,
+					budgetMs: Math.min(agent.wait.budgetMs, CODEX_HOLD_MS),
+					elicit: box,
+					// Its first lap comes once the box is written down, so an answer in it finds it.
+					progress: async (step) => {
+						await agent.wait.progress(step);
+
+						if (terminal !== undefined && !raised) {
+							raised = true;
+							terminal.raise(box, boxMessage(input));
+						}
+					},
+				},
+				mode,
+			);
+
+			if (raised) {
+				terminal?.withdraw(box);
+			}
+
+			if (first.outcome !== "waiting") {
+				return decision(agent, first);
+			}
+
+			await core.elicitationAnswered(agent.caller, box, "withdrawn");
+
+			const gap = await core.askPermission(
+				agent.caller,
+				input,
+				agent.client,
+				{ ...agent.wait, budgetMs: HAND_BACK_GAP_MS },
+				"continue",
+			);
+
+			if (gap.outcome !== "waiting") {
+				return decision(agent, gap);
+			}
+
+			await core.elicitationAnswered(agent.caller, box, "undecided");
+
+			return hookText(CODEX_NO_DECISION);
+		}),
 	);
 
 /**
@@ -878,7 +1026,9 @@ export const AGENT_OPERATIONS = {
 			core.askPermission(agent.caller, input, agent.client, agent.wait, mode);
 
 		if (input.event !== "PreToolUse") {
-			return deciding(agent, input.v, asking, input.promptId);
+			return input.client === "codex"
+				? codexDeciding(agent, input)
+				: deciding(agent, input.v, asking, input.promptId);
 		}
 
 		if (!outwardCall(input.tool, input.input)) {

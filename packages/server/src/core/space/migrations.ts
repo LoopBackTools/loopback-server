@@ -638,6 +638,24 @@ export const MIGRATIONS = {
 			yield* sql`ALTER TABLE asks ADD COLUMN prompt_ended_at TEXT`;
 		}
 	}),
+	"0032_elicitations": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+
+		// The box a held permission call put in its client's own terminal (an MCP elicitation), by the id
+		// the edge gave it: the ask it is for, the agent's person whose call it was, and, once the
+		// terminal answered it, what it decided, for that call alone. Safe to run again. Rolled back, code
+		// before this neither reads nor writes it, and puts no box in a terminal.
+		yield* sql`
+			CREATE TABLE IF NOT EXISTS elicitations (
+				id TEXT PRIMARY KEY,
+				ask_id TEXT NOT NULL,
+				actor TEXT NOT NULL,
+				decision TEXT,
+				at INTEGER NOT NULL
+			) WITHOUT ROWID
+		`;
+		yield* sql`CREATE INDEX IF NOT EXISTS elicitations_by_ask ON elicitations (ask_id)`;
+	}),
 };
 
 /** The migrations as Effect's migrator runs them, those newer than the newest a store recorded. */

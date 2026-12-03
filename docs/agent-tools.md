@@ -1510,6 +1510,40 @@ today's 0.6.1 sends each block with `send_update` instead, from the same hook.
   same block's update is open to rejoin. Only a reason too large for an ask, which Claude Code never
   passes, is refused, with 422, as any update is.
 
+### Codex's permission prompt (from revision 6)
+
+The Codex plugin's hook calls `ask_permission` with `client: "codex"` (Claude Code's plugin names none,
+or `"claude-code"`). Codex's hook makes one call and reads exactly `{}` as no decision, so such a call is
+answered differently from Claude Code's, and its `input` is trimmed first, as Codex's hook sends it with a
+space before it (`" ${tool_input}"`), so the same call is one prompt and shows as it is.
+
+- **A box in Codex's terminal.** Where the call's client can answer one, the edge puts a box beside the
+  held call (an MCP elicitation, an empty form): Codex's MCP client says `codex-mcp-client/<version>` in its
+  `User-Agent` (or its turn's metadata on an agent's call), and the box is shown from 0.173.0, the version
+  Codex's plugin's tests cover; a client on the per-request protocol that declares `elicitation.form` gets
+  one too. Both are the client's word: they choose what it is shown, and protect nothing. The box says the
+  tool, the command and the reason, cut to 600 characters, and is written down in the person's store
+  before the call waits (`elicitations`). Its answer comes as a request of its own, a JSON-RPC response to
+  the box's id, which the edge takes before the MCP SDK and hands to the store, wherever the call is held:
+  Allow allows, Deny denies "Denied in the terminal.", and Cancel or Esc denies "Cancelled in the terminal.",
+  so nothing runs by accident (Codex's own prompt, which would come next, offers to run it first). It
+  decides that call alone, for the person whose call it was, once: the ask closes "Answered in the
+  terminal.", origin `terminal`, as Claude Code's own prompt's answer closes one, never as the person's
+  reply. The person's answer in the inbox first takes the box away (`notifications/cancelled`) before the
+  call is answered.
+- **Its wait.** As long as the plan allows and the token lasts, up to 3490 s, inside Codex's own limit of
+  3600 s on a hook and on a tool call, with progress every lap. When it runs out, the box is taken away
+  first, and the call waits on 5 s more, in which the person's answer in the inbox still decides it, while
+  a key meant for the box, pressed as it went, never lands in Codex's prompt, where the same key means
+  something else (pressing Deny's "2" as Codex's prompt appeared once allowed the call and saved a rule).
+  Then the call is handed back, undecided: exactly `{}`, with `structuredContent`
+  `{ "outcome": "undecided" }`, which Codex reads past, so Codex's own prompt decides; and the ask closes
+  "Handed back to the terminal.". Nothing said after decides it: the inbox's answer is refused as on any
+  closed ask, and an answer in an old box is no answer.
+- **Never told to call again.** Claude Code's plugin calls again on "Waiting for permission in Loopback";
+  Codex's would take it as the person's deny. Any no decision is `{}`. The tool declares no output schema,
+  so every other answer is text alone, as Claude Code's hook reads it.
+
 ## The plugin's other hooks
 
 - **SessionStart** says only what it alone can: the person answers from their Loopback inbox, not
@@ -1695,11 +1729,13 @@ These operations are for people, not agents. The UI session builds on them.
   the agent gave it.
 - The client (`packages/client`) has all of these, and decodes every kind, reply and block.
 
-## Revisions 4 and 5, and what's stored
+## Revisions 4, 5 and 6, and what's stored
 
 Revision 4 is the contract's first revision. Revision 5 adds only `terminal_answered`'s `prompt` and
-its `promptId`, an input no stored row holds, so a row written at either reads alike: there is
-nothing to upgrade.
+its `promptId`, and revision 6 only `ask_permission`'s `client`, inputs no stored row holds, so a row
+written at any of them reads alike: there is nothing to upgrade. A box beside a held permission call is
+kept in a table of its own, `elicitations` (`0032_elicitations`): its id, its ask, whose call it was,
+and, once settled, what became of it.
 
 The columns `version`, `blocking` and `hook` on asks (`plan` for plan mode's review,
 `permission` for a permission prompt; a review reads `plan: true` from it), `hook_request` (a

@@ -39,6 +39,7 @@ import {
 	sendUpdate,
 	sessionProject,
 	terminalAnswered,
+	elicitationAnswered,
 	updateAsk,
 } from "./agent.ts";
 import { POLL_INTERVALS } from "./domain/polling.ts";
@@ -474,6 +475,14 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 
 	terminalAnswered(caller: Caller, input: TerminalAnsweredInput) {
 		return this.#run("terminalAnswered", caller, terminalAnswered(caller, input));
+	}
+
+	elicitationAnswered(
+		caller: Caller,
+		id: string,
+		decision: "allow" | "deny" | "cancel" | "withdrawn" | "undecided",
+	) {
+		return this.#run("elicitationAnswered", caller, elicitationAnswered(caller, id, decision));
 	}
 
 	sessionProject(caller: Caller, input: SessionProjectInput) {

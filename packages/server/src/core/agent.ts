@@ -1,4 +1,5 @@
 import { bytesOf, MAX_ASK_BYTES, terminalProblem } from "@loopbacktools/contract";
+import type { ElicitationEnd } from "./domain/hooks.ts";
 import type {
 	ActionInput,
 	Ask,
@@ -30,6 +31,7 @@ import {
 	answerSent,
 	handOff,
 	permissionAnswer,
+	terminalAnswer,
 	planAnswer,
 	STILL_WAITING,
 	tryOf,
@@ -617,9 +619,10 @@ const onRequest = Effect.fnUntraced(
 		mode: OpenMode | undefined,
 	) {
 		const space = yield* spaceOf(caller);
+		const { elicit } = wait;
 
 		const tell = (ask: Ask, delivery: Delivery | null) =>
-			permissionAnswer(ask, delivery, input.event);
+			permissionAnswer(ask, delivery, input.event, input.client);
 
 		const open = () => space.permission({ input, ...raisedBy(caller, client, mode) });
 		let ask = yield* open();
@@ -646,7 +649,24 @@ const onRequest = Effect.fnUntraced(
 
 		const held = tryOf(wait, input.promptId);
 
-		return yield* replyTo(caller, ask, turn, tells, held, true, input.promptId);
+		// The box the edge puts in the client's own terminal beside this call: written down before the
+		// call waits, so its answer, which may reach another of the store's calls first, finds it.
+		if (elicit !== undefined) {
+			yield* space.elicit(elicit, ask.id, caller.actor.id);
+		}
+
+		const outcome = yield* replyTo(caller, ask, turn, tells, held, true, input.promptId);
+
+		// The ask closed with no reply: if the terminal answered this call's box, that is its decision.
+		if (elicit !== undefined && outcome.outcome === "replied" && outcome.reply === null) {
+			const decided = yield* space.elicited(elicit);
+
+			if (decided === "allow" || decided === "deny" || decided === "cancel") {
+				return { ...outcome, message: terminalAnswer(decided, input.event) };
+			}
+		}
+
+		return outcome;
 	},
 	Effect.catchTags({
 		ContentInvalid: invalid,
@@ -749,6 +769,19 @@ export const terminalAnswered = Effect.fn("Agent.terminalAnswered")(
 		return pause === null ? closed : { ...closed, pause };
 	},
 	Effect.catchTag("SpaceErasing", unauthorized),
+);
+
+/**
+ * The terminal's answer to the box beside a held permission call (`Wait.elicit`), from the caller's
+ * own client: it decides that call alone, for the caller's own person (`Space.elicitationAnswered`).
+ */
+export const elicitationAnswered = Effect.fn("Agent.elicitationAnswered")(
+	function* (caller: Caller, id: string, decision: ElicitationEnd) {
+		const space = yield* spaceOf(caller);
+
+		return yield* space.elicitationAnswered(id, caller.actor.id, decision);
+	},
+	Effect.catchTag("SpaceErasing", () => Effect.succeed(false)),
 );
 
 /** A session's project kept: what `sessionProject` answers. */

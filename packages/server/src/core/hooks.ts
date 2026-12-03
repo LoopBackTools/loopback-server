@@ -286,7 +286,45 @@ export const permissionAnswer = (
 	ask: Ask,
 	delivery: Delivery | null,
 	event: PermissionEvent = "PermissionRequest",
-): string => permissionOn(event, permissionOf(ask, delivery, event));
+	client: PermissionClient = "claude-code",
+): string => {
+	const permission = permissionOf(ask, delivery, event);
+
+	return client === "codex" && permission.behavior === "none"
+		? CODEX_NO_DECISION
+		: permissionOn(event, permission);
+};
+
+/** The plugin whose hook asks (`PermissionInput.client`), Claude Code's when it names none. */
+export type PermissionClient = "claude-code" | "codex";
+
+/**
+ * What Codex's hook reads as no decision: exactly `{}`, which leaves the call to Codex's own prompt.
+ * Anything else it can't read fails the hook, which then shows that prompt too, but says it failed.
+ */
+export const CODEX_NO_DECISION = "{}";
+
+/** What the terminal can decide in the box beside a held permission call (`elicitationAnswered`). */
+export type TerminalDecision = "allow" | "deny" | "cancel";
+
+/**
+ * The terminal's decision in the box beside a held permission call, as the hook on `event` reads it:
+ * Allow allows; Deny, and Cancel or Esc, deny, in plain words, which Codex shows. Cancel is a deny so
+ * that nothing runs by accident: Codex's own prompt, which would come next, offers to run it first.
+ */
+export const terminalAnswer = (
+	decision: TerminalDecision,
+	event: PermissionEvent = "PermissionRequest",
+): string =>
+	permissionOn(
+		event,
+		decision === "allow"
+			? { behavior: "allow" }
+			: {
+					behavior: "deny",
+					message: decision === "deny" ? "Denied in the terminal." : "Cancelled in the terminal.",
+				},
+	);
 
 /**
  * What a call on PreToolUse is told at once while the person hasn't decided on its prompt `ask`:

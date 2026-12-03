@@ -15,6 +15,7 @@ import type { OpenMode } from "../../rpc.ts";
 import { NotOpened } from "../domain/errors.ts";
 import {
 	ANSWERED_IN_TERMINAL,
+	HANDED_BACK,
 	APPROVED_IN_TERMINAL,
 	blockedCall,
 	deniedUpdate,
@@ -26,6 +27,7 @@ import {
 	projectOf,
 	TURN_ENDED,
 } from "../domain/hooks.ts";
+import type { ElicitationEnd } from "../domain/hooks.ts";
 import type { Hook } from "../domain/ask.ts";
 import type { Reader, StoreOwner } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
@@ -706,6 +708,69 @@ const promptAnswered = Effect.fnUntraced(function* ({ input, actor }: TerminalRe
 	}
 
 	if (closed > 0) {
+		yield* dueHooks;
+	}
+
+	return closed;
+});
+
+/**
+ * Writes down the box a held permission call put in its client's own terminal (an MCP elicitation),
+ * `id` as the edge named it, for the ask `askId`, raised for `actor`'s call: the terminal's answer to
+ * it then decides that call alone (`elicitationAnswered`).
+ */
+export const elicit = Effect.fn("Space.elicit")(function* (
+	id: string,
+	askId: string,
+	actor: string,
+) {
+	yield* (yield* AskStore).elicit(id, askId, actor, Date.parse(yield* now));
+
+	return null;
+});
+
+/** What the terminal decided in the box `id`, if it answered it: read by the call that raised it. */
+export const elicited = Effect.fn("Space.elicited")(function* (id: string) {
+	return (yield* (yield* AskStore).elicited(id)) ?? null;
+});
+
+/**
+ * The terminal's answer, `end`, to the box a held permission call put in its client's own
+ * terminal (an MCP elicitation), `id` as the edge named it, from `actor`: allow, deny, or cancel,
+ * which denies, for that call alone, which reads it as its ask closes (`elicited`). Written down
+ * once, and only for the person whose call it was: an id of another's, one answered already or one
+ * never raised decides nothing. Its ask closes as Claude Code's own prompt's answer closes one
+ * (`promptAnswered`): "Answered in the terminal.", origin `terminal`, a decision on it no call took
+ * voided, and never as the person's reply. One closed already keeps its close: the call that raised
+ * the box was answered, or handed back, first. Answers whether it closed the ask.
+ *
+ * The edge settles a box too: `withdrawn` as it takes the box away, once the call's wait runs out,
+ * so a late answer in it decides nothing, and the ask stays open for the person's answer a moment
+ * longer; `undecided` as it hands the call back to the terminal, which closes the ask "Handed back
+ * to the terminal.", whatever became of the box, so nothing the inbox says after decides it.
+ */
+export const elicitationAnswered = Effect.fn("Space.elicitationAnswered")(function* (
+	id: string,
+	actor: string,
+	end: ElicitationEnd,
+) {
+	const askId = yield* (yield* AskStore).answerElicitation(id, actor, end);
+
+	if (askId === undefined || end === "withdrawn") {
+		return false;
+	}
+
+	const reason = end === "undecided" ? HANDED_BACK : ANSWERED_IN_TERMINAL;
+
+	const closed = yield* closeVoiding(askId, reason, "terminal").pipe(
+		Effect.as(true),
+		Effect.catchTags({
+			AskNotFound: () => Effect.succeed(false),
+			AskClosed: () => Effect.succeed(false),
+		}),
+	);
+
+	if (closed) {
 		yield* dueHooks;
 	}
 

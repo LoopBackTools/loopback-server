@@ -51,6 +51,19 @@ export const APPROVED_IN_TERMINAL = "Approved in the terminal.";
 export const ANSWERED_IN_TERMINAL = "Answered in the terminal.";
 
 /**
+ * How a held permission call's ask closes when its wait ran out and it was handed back to its client's
+ * own terminal undecided, as Codex's is: its prompt is there now, and nothing the inbox says decides it.
+ */
+export const HANDED_BACK = "Handed back to the terminal.";
+
+/**
+ * What becomes of the box beside a held permission call (`Space.elicitationAnswered`): the terminal's
+ * answer, allow, deny, or cancel, which denies; or the edge's, `withdrawn` as it takes the box away,
+ * `undecided` as it hands the call back.
+ */
+export type ElicitationEnd = "allow" | "deny" | "cancel" | "withdrawn" | "undecided";
+
+/**
  * Why a hook's ask closed at the end of its agent's turn, as the person sees it. All the turn's end
  * says is that the ask's prompt is behind it: answered in the terminal either way, or ended by
  * Loopback's own answer to its call, which no one made again.
