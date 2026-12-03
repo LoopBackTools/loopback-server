@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 /**
  * `docs/agent-tools.md` is the reference for the agent's tools, and its "Descriptions" section gives
  * each tool's description word for word. This holds that list to the listing as reviewed,
- * `tools.r4.json`, so the reference can't say one thing while the tools say another.
+ * `tools.r5.json`, so the reference can't say one thing while the tools say another.
  *
  * Each bullet is `- **\`name\`**: ` and the description, wrapped to the page. Unwrapping it: a line
  * that carries on the one before joins it with a space; a line starting `- ` starts an item of a list
@@ -18,7 +18,7 @@ const {
 	tools: listing,
 }: {
 	readonly tools: ReadonlyArray<{ readonly name: string; readonly description?: string }>;
-} = JSON.parse(readFileSync(join(root, "test/tools.r4.json"), "utf8"));
+} = JSON.parse(readFileSync(join(root, "test/tools.r5.json"), "utf8"));
 
 const reference = readFileSync(join(root, "../../docs/agent-tools.md"), "utf8");
 

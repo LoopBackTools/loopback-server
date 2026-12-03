@@ -596,7 +596,24 @@ export class AskStore extends Context.Service<
 		 * (`promptEnded`). One written down already is left as it is.
 		 */
 		readonly endPromptAsks: (scope: string, since: string, at: string) => Effect.Effect<void>;
-		/** Whether the turn has ended for a permission prompt under `key` (`endPromptAsks`). */
+		/**
+		 * The asks of one agent's turn, `scope`, the head of their keys, that the plugin's prompt whose
+		 * key ends `own` (`${call}.${prompt}`) opened or made its own, open or closed, that a call waited
+		 * on since `since`, as `voidReplies` reads them.
+		 */
+		readonly promptAsks: (
+			scope: string,
+			own: string,
+			since: string,
+		) => Effect.Effect<ReadonlyArray<{ readonly id: string; readonly status: string }>>;
+		/**
+		 * Writes down, at `at`, that the permission prompt whose ask is `id` is over, as Claude Code's own
+		 * prompt answered it, as its turn's end would (`endPromptAsks`, `endPrompts`): no try of it opens an
+		 * ask after it (`promptEnded`), and which prompt its replies were handed to is forgotten, so none is
+		 * handed again. One written down already is left as it is.
+		 */
+		readonly endPromptAsk: (id: string, at: string) => Effect.Effect<void>;
+		/** Whether the turn has ended for a permission prompt under `key` (`endPromptAsks`, `endPromptAsk`). */
 		readonly promptEnded: (key: string) => Effect.Effect<boolean>;
 		/**
 		 * Marks every human entry on the ask as handed to the agent, which its move on the ask shows it
@@ -926,6 +943,27 @@ export class AskStore extends Context.Service<
 							AND last_waited_at >= ${since}
 							AND revision <= ${REVISION}
 					`.pipe(Effect.asVoid, stored),
+
+				// The scope's asks are read by their keys, as `endPromptAsks` reads them, and the prompt's by
+				// its key's last segment.
+				promptAsks: (scope, own, since) =>
+					sql<{ readonly id: string; readonly status: string }>`
+						SELECT id, status FROM asks
+						WHERE key > ${`${scope}.`} AND key < ${`${scope}/`}
+							AND substr(key, ${-own.length}) = ${own}
+							AND +hook = 'permission'
+							AND last_waited_at >= ${since}
+							AND revision <= ${REVISION}
+					`.pipe(stored),
+
+				endPromptAsk: (id, at) =>
+					Effect.all([
+						sql`
+							UPDATE asks SET prompt_ended_at = ${at}
+							WHERE id = ${id} AND +hook = 'permission' AND prompt_ended_at IS NULL
+						`,
+						sql`UPDATE entries SET prompt_id = NULL WHERE ask_id = ${id} AND prompt_id IS NOT NULL`,
+					]).pipe(Effect.asVoid, stored),
 
 				promptEnded: (key) =>
 					sql<{ readonly ended: number }>`

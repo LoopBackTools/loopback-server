@@ -67,11 +67,16 @@ export const answersProblem = (
 
 /**
  * Why what the plugin's hooks say the terminal answered doesn't fit its event, if it doesn't: a plan
- * names its plan; the main agent's turn names no agent and no plan; a subagent's turn names no plan.
- * A subagent's turn naming no agent fits, and closes nothing. The server refuses what doesn't fit
- * with this, and a hook's own check can hold its calls to it.
+ * names its plan; the main agent's turn names no agent and no plan; a subagent's turn names no plan;
+ * a prompt names its prompt's id and no plan; and only a prompt names a prompt's id. A subagent's
+ * turn naming no agent fits, and closes nothing. The server refuses what doesn't fit with this, and a
+ * hook's own check can hold its calls to it.
  */
 export const terminalProblem = (answered: TerminalAnsweredInput): string | undefined => {
+	if (answered.event !== "prompt" && answered.promptId !== undefined) {
+		return 'Only a "prompt" names a promptId.';
+	}
+
 	switch (answered.event) {
 		case "plan":
 			return answered.plan === undefined ? 'A "plan" names the plan that went ahead.' : undefined;
@@ -81,5 +86,9 @@ export const terminalProblem = (answered: TerminalAnsweredInput): string | undef
 				: undefined;
 		case "subagent_turn":
 			return answered.plan === undefined ? undefined : 'A "subagent_turn" names no plan.';
+		case "prompt":
+			return answered.promptId === undefined || answered.plan !== undefined
+				? 'A "prompt" names the promptId of the prompt Claude Code\'s own prompt answered, and no plan.'
+				: undefined;
 	}
 };

@@ -2,6 +2,7 @@ import { REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "vitest";
 import { Core } from "../../src/core/core.ts";
 import r4 from "./contract.r4.json" with { type: "json" };
+import r5 from "./contract.r5.json" with { type: "json" };
 
 /**
  * What the core serves an edge over RPC, held to the contract's revisions. A core is deployed before
@@ -26,6 +27,7 @@ interface Recorded {
  */
 const recorded: Recorded = {
 	4: r4,
+	5: r5,
 };
 
 /** The oldest revision whose edges this core still serves: the first, 4. */

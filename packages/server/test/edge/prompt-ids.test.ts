@@ -92,8 +92,30 @@ const session = () => {
 			const ended = await callTool("terminal_answered", { v: 1, event: "turn", session: id });
 			expect(textOf(ended.result ?? {})).toBe(JSON.stringify({ v: 1, refused: null }));
 		},
+		/** Claude Code's own prompt answered the prompt `promptId`, or one it names none of, as the plugin tells it. */
+		answeredThere: (promptId: string | undefined, more: JsonObject = {}) =>
+			promptId === undefined
+				? callTool("terminal_answered", { v: 1, event: "prompt", session: id, ...more })
+				: callTool("terminal_answered", { v: 1, event: "prompt", session: id, promptId, ...more }),
+		id,
 	};
 };
+
+/** An ask's status, and the last thing its thread says. */
+const standing = async (askId: string) => {
+	const read = await core().Asks_read(OWNER, { id: askId, owner: "owner" });
+
+	if (read.status !== 200) {
+		throw new Error(JSON.stringify(read));
+	}
+
+	const { at: _at, ...last } = read.body.thread.at(-1) ?? { at: "" };
+
+	return { status: read.body.status, last };
+};
+
+/** What terminal_answered tells the plugin when new asks are taken. */
+const TAKEN = JSON.stringify({ v: 1, refused: null });
 
 const newId = () => crypto.randomUUID();
 
@@ -417,5 +439,131 @@ describe("a prompt's id", () => {
 			const { result } = await callTool(tool, args, { declare: false });
 			expect(refusedIn(result)["code"], tool).toBe("plugin.version_unsupported");
 		}
+	});
+});
+
+describe("a permission prompt Claude Code's own prompt answered", () => {
+	it("has its ask closed at once, as answered in the terminal, and the call waiting on it handed nothing", async () => {
+		const { permission, patient, ask, answeredThere } = session();
+		const promptId = newId();
+		const waiting = permission({ promptId }, patient);
+		const { id } = await ask();
+
+		expect(textOf((await answeredThere(promptId)).result ?? {})).toBe(TAKEN);
+		expect(await waiting).toBe("");
+		expect(await standing(id)).toEqual({
+			status: "closed",
+			last: { author: "agent", closed: "Answered in the terminal.", origin: "terminal" },
+		});
+	});
+
+	it("is over: the same prompt's try after opens no ask", async () => {
+		const { permission, ask, answeredThere, openNow } = session();
+		const promptId = newId();
+		expect(await permission({ promptId })).toBe(STILL_WAITING);
+		await ask();
+		await answeredThere(promptId);
+
+		expect(await permission({ promptId })).toBe("");
+		expect(await openNow()).toBe(0);
+	});
+
+	it("closes that prompt's ask alone: another prompt of the same call stays open", async () => {
+		const { permission, ask, answeredThere, openNow } = session();
+		const [first, second] = [newId(), newId()];
+		expect(await permission({ promptId: first })).toBe(STILL_WAITING);
+		const { id } = await ask();
+		expect(await permission({ promptId: second })).toBe(STILL_WAITING);
+		await ask([id]);
+		expect(await openNow()).toBe(2);
+
+		await answeredThere(first);
+		expect(await openNow()).toBe(1);
+		expect((await standing(id)).status).toBe("closed");
+		expect(await permission({ promptId: second })).toBe(STILL_WAITING);
+	});
+
+	it("has a decision no call took voided: neither its try nor a call that names no prompt is handed it", async () => {
+		const { permission, ask, answeredThere } = session();
+		const promptId = newId();
+		expect(await permission({ promptId })).toBe(STILL_WAITING);
+		const { id } = await ask();
+		await say(id, answered(ALLOW));
+		await answeredThere(promptId);
+
+		expect(await permission({ promptId })).toBe("");
+		expect(await permission()).toBe(ASK_AGAIN);
+		expect((await ask([id])).id).not.toBe(id);
+	});
+
+	it("leaves a decision a call took as it was", async () => {
+		const { permission, patient, ask, answeredThere } = session();
+		const promptId = newId();
+		const first = permission({ promptId }, patient);
+		await say((await ask()).id, answered(ALLOW));
+		expect(await first).toBe(ALLOWED);
+		await answeredThere(promptId);
+
+		expect(await permission({ promptId })).toBe("");
+	});
+
+	it("is the caller's own session's alone: another session's close of its id closes nothing", async () => {
+		const { permission, ask, openNow } = session();
+		const other = session();
+		const promptId = newId();
+		expect(await permission({ promptId })).toBe(STILL_WAITING);
+		const { id } = await ask();
+
+		expect(textOf((await other.answeredThere(promptId)).result ?? {})).toBe(TAKEN);
+		expect(await openNow()).toBe(1);
+		expect((await standing(id)).status).not.toBe("closed");
+	});
+
+	it("is its agent's alone: a subagent's prompt closes for that subagent, never for the main agent", async () => {
+		const { permission, ask, answeredThere, openNow } = session();
+		const promptId = newId();
+		expect(await permission({ promptId, agent: "a1" })).toBe(STILL_WAITING);
+		const { id } = await ask();
+
+		await answeredThere(promptId);
+		expect(await openNow()).toBe(1);
+		await answeredThere(promptId, { agent: "a2" });
+		expect(await openNow()).toBe(1);
+		await answeredThere(promptId, { agent: "a1" });
+		expect(await openNow()).toBe(0);
+		expect((await standing(id)).last).toMatchObject({ closed: "Answered in the terminal." });
+	});
+
+	it("never closes a plan's review, which spans the agent's turns", async () => {
+		const { plan, ask, answeredThere, openNow } = session();
+		const promptId = newId();
+		await plan({ promptId });
+		await ask();
+
+		await answeredThere(promptId);
+		expect(await openNow()).toBe(1);
+	});
+
+	it.each<readonly [string, string | undefined, JsonObject]>([
+		["names no promptId", undefined, {}],
+		["names a plan", "0b8f6c1e-2d4a-4f7e-9c3b-5a6d7e8f9a0b", { plan: "# Plan" }],
+	])("is refused when it %s", async (_, promptId, more) => {
+		const { answeredThere } = session();
+		expect(refusedIn((await answeredThere(promptId, more)).result)).toMatchObject({
+			code: "content.invalid",
+		});
+	});
+
+	it("is the only event that names a promptId", async () => {
+		const { id } = session();
+
+		const ended = await callTool("terminal_answered", {
+			v: 1,
+			event: "turn",
+			session: id,
+			promptId: newId(),
+		});
+
+		expect(refusedIn(ended.result)).toMatchObject({ code: "content.invalid" });
 	});
 });

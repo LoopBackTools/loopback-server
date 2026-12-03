@@ -22,7 +22,10 @@ afterEach(() => {
 	}
 });
 
-/** A package's generated folders, holding the latest revision and `stale`'s leftovers. */
+/** The documents of the revisions the spec declares, oldest first. */
+const declaredDocuments = OPENAPI_VERSIONS.map((revision) => `openapi.${revision}.json`);
+
+/** A package's generated folders, holding every revision the spec declares and `stale`'s leftovers. */
 const checkout = (stale: {
 	readonly documents: ReadonlyArray<number | string>;
 	readonly modules: ReadonlyArray<number | string>;
@@ -31,9 +34,15 @@ const checkout = (stale: {
 	made.push(folder);
 	mkdirSync(join(folder, "openapi"));
 	mkdirSync(join(folder, "src", "generated"), { recursive: true });
-	const latest = `openapi.${OPENAPI_VERSIONS.at(-1)}.json`;
-	const document = readFileSync(join(root, "openapi", latest), "utf8");
-	writeFileSync(join(folder, "openapi", latest), document);
+
+	for (const declared of declaredDocuments) {
+		writeFileSync(
+			join(folder, "openapi", declared),
+			readFileSync(join(root, "openapi", declared), "utf8"),
+		);
+	}
+
+	const document = readFileSync(join(root, "openapi", declaredDocuments.at(-1) ?? ""), "utf8");
 	// A revision from before the changes to an ask were declared: its document has none.
 	const parsed: { components: { schemas: Schema.JsonObject } } = JSON.parse(document);
 	const { AskChange: _, ...older } = parsed.components.schemas;
@@ -56,9 +65,7 @@ describe("generating the schemas", () => {
 	it("writes the revisions the spec declares, and takes away an earlier compile's others", () => {
 		const folder = checkout({ documents: [1, 3], modules: [1, 2, 3] });
 		generateSchemas(folder, declaredRevisions(OPENAPI_VERSIONS));
-		expect(readdirSync(join(folder, "openapi"))).toEqual([
-			`openapi.${OPENAPI_VERSIONS.at(-1)}.json`,
-		]);
+		expect(readdirSync(join(folder, "openapi")).toSorted()).toEqual(declaredDocuments.toSorted());
 		expect(readdirSync(join(folder, "src", "generated")).toSorted()).toEqual(
 			[
 				"schemas.gen.ts",
@@ -80,9 +87,12 @@ describe("generating the schemas", () => {
 
 		generateSchemas(folder, declaredRevisions(OPENAPI_VERSIONS));
 
-		expect(readdirSync(join(folder, "openapi"))).toEqual([`openapi.${latest}.json`]);
+		expect(readdirSync(join(folder, "openapi")).toSorted()).toEqual(declaredDocuments.toSorted());
 		expect(readdirSync(join(folder, "src", "generated")).toSorted()).toEqual(
-			["schemas.gen.ts", `schemas.r${latest}.gen.ts`].toSorted(),
+			[
+				"schemas.gen.ts",
+				...OPENAPI_VERSIONS.map((revision) => `schemas.r${revision}.gen.ts`),
+			].toSorted(),
 		);
 	});
 

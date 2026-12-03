@@ -1,6 +1,6 @@
 {
-	"revision": 4,
-	"source": "tools/list as the edge serves it to every caller (packages/server/test/edge/caching.test.ts holds the edge to this, and to the server's instructions in packages/server/test/edge/instructions.r4.txt)",
+	"revision": 5,
+	"source": "tools/list as the edge serves it to every caller (packages/server/test/edge/caching.test.ts holds the edge to this, and to the server's instructions in packages/server/test/edge/instructions.r5.txt)",
 	"tools": [
 		{
 			"name": "ask_permission",
@@ -1028,8 +1028,8 @@
 					},
 					"event": {
 						"type": "string",
-						"enum": ["plan", "turn", "subagent_turn"],
-						"description": "`\"plan\"` on PostToolUse for ExitPlanMode; `\"turn\"` on Stop; `\"subagent_turn\"` on SubagentStop, StopFailure and TeammateIdle."
+						"enum": ["plan", "turn", "subagent_turn", "prompt"],
+						"description": "`\"plan\"` on PostToolUse for ExitPlanMode; `\"turn\"` on Stop; `\"subagent_turn\"` on SubagentStop, StopFailure and TeammateIdle; `\"prompt\"` as Claude Code's own prompt is answered."
 					},
 					"session": {
 						"type": "string",
@@ -1037,12 +1037,18 @@
 						"description": "`${session_id}`"
 					},
 					"agent": {
-						"description": "For a plan or a subagent's turn: `${agent_id}`, empty for the main agent.",
+						"description": "For a plan, a subagent's turn or a prompt: `${agent_id}`, empty for the main agent.",
 						"type": "string"
 					},
 					"plan": {
 						"description": "For a plan: `${tool_response.plan}`.",
 						"type": "string"
+					},
+					"promptId": {
+						"description": "For a prompt: the id the plugin gave it, as its calls of `ask_permission` named it.",
+						"type": "string",
+						"minLength": 16,
+						"maxLength": 64
 					}
 				},
 				"required": ["event", "session"],

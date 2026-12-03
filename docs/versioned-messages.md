@@ -1,7 +1,8 @@
 # Versioned messages between Loopback's parts
 
-**Status:** built. Revision 4 is the contract's first and only revision: the three numbered before
-it were never launched, and nothing reads them. The rules below are how every later revision works.
+**Status:** built. Revision 4 is the contract's first revision: the three numbered before it were
+never launched, and nothing reads them. Revision 5, being built, adds `terminal_answered`'s `prompt`
+event and its `promptId`. The rules below are how every later revision works.
 
 For a while after every deploy, the parts of a Loopback deployment run different versions of the
 code. Anything a deploy changes can then reach a part that doesn't understand it. This note is how
@@ -59,9 +60,11 @@ Frontends built on the SDK, including a host's own, meet crossings 2 and 3 throu
    write is checked strictly, as now.
 6. **Every revision's messages are kept as frozen examples,** and current code must read all of them.
 
-Revision 4 is the first. A caller naming any other revision in `Loopback-Revision`, or naming it
-other than as code writes it (`04`, `4.0`), is refused with `409` and the code `reload` before
-anything runs. Every part writes a revision and reads one by the contract's one rule,
+Revision 4 is the first. A caller naming any revision but the server's own in `Loopback-Revision`,
+or naming it other than as code writes it (`04`, `4.0`), is refused with `409` and the code `reload`
+before anything runs. Revision 5 changes only an agent's input, which names no revision, so a page
+from revision 4 meeting a server on 5 reloads onto the page that server's deployment serves, and no
+request body needs upgrading. Every part writes a revision and reads one by the contract's one rule,
 `writeRevision` and `readRevision`: its exact decimal, and nothing else. There is nothing to upgrade
 from: no frozen older revision, no upgrade function, no row written at another revision.
 

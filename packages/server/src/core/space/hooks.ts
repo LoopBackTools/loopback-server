@@ -14,6 +14,7 @@ import type { AskRecord } from "../domain/ask.ts";
 import type { OpenMode } from "../../rpc.ts";
 import { NotOpened } from "../domain/errors.ts";
 import {
+	ANSWERED_IN_TERMINAL,
 	APPROVED_IN_TERMINAL,
 	blockedCall,
 	deniedUpdate,
@@ -649,6 +650,68 @@ export const sessionProject = Effect.fn("Space.sessionProject")(function* (
 	return null;
 });
 
+/**
+ * Closes the ask of the one permission prompt Claude Code's own prompt answered, as the plugin says it
+ * did (`prompt`), and answers how many it closed: one, or none where it is closed already, never
+ * opened, or no prompt of the caller's. The prompt's ask is kept under its call's key, then the
+ * prompt's own (`${call}.${prompt}`), in the scope of the caller's actor, session and agent, so only
+ * an ask of the caller's own session and agent can match: a prompt id of another session's, or
+ * another person's, which another store keeps, closes nothing. It closes as a turn's end closes one
+ * (`closeVoiding`, origin `terminal`, a reply no call took voided with it), "Answered in the
+ * terminal.". One the person decided already that no call took has that decision voided
+ * (`voidUntakenOn`): the terminal decided the call, so no other call, as a settings hook's identical
+ * call that names no prompt, is handed it. Either way the prompt is over (`endPromptAsk`): a try of
+ * it after opens nothing, as after its turn's end. The person answered it, so it closes while the
+ * store is paused too, as a plan that went ahead does. A plan's review is never one: it spans the
+ * agent's turns, keyed by its agent, and closes as the plan goes ahead (`plan`). The asks are found
+ * by the scope's keys among those a call waited on within the reattach window, as a turn's end finds
+ * its closed prompts.
+ */
+const promptAnswered = Effect.fnUntraced(function* ({ input, actor }: TerminalRequest) {
+	const { session, agent, promptId } = input;
+
+	if (promptId === undefined) {
+		return 0;
+	}
+
+	const store = yield* AskStore;
+	const at = yield* now;
+	const scope = yield* scopeOf(actor.id, session, agent);
+	const own = `.${yield* fingerprint(promptId)}`;
+	let closed = 0;
+
+	for (const { id, status } of yield* store.promptAsks(
+		scope,
+		own,
+		rejoinableSince(at, yield* askClock),
+	)) {
+		const done =
+			status !== "closed" &&
+			(yield* closeVoiding(id, ANSWERED_IN_TERMINAL, "terminal").pipe(
+				Effect.as(true),
+				// Decided, or closed, since it was found open: its decision is voided below, as one found closed.
+				Effect.catchTags({
+					AskNotFound: () => Effect.succeed(false),
+					AskClosed: () => Effect.succeed(false),
+				}),
+			));
+
+		if (done) {
+			closed += 1;
+		} else {
+			yield* transaction(store.voidUntakenOn(id, at));
+		}
+
+		yield* store.endPromptAsk(id, at);
+	}
+
+	if (closed > 0) {
+		yield* dueHooks;
+	}
+
+	return closed;
+});
+
 /** What the plugin's hooks say Claude Code's own prompt answered first, for whose agent. */
 export interface TerminalRequest {
 	readonly input: TerminalAnsweredInput;
@@ -686,6 +749,8 @@ export interface TerminalRequest {
  * - **A plan's review can span turns**, as a conversation: either turn leaves one that owes its
  *   agent a reply no call has taken (`closeUnlessOwed`, which decides it inside the close's own
  *   transaction), for the agent's next call, or the hour's expiry.
+ * - **One permission prompt** was answered in the terminal (`prompt`): its ask closes at once
+ *   (`promptAnswered`), without waiting for the turn to end.
  *
  * The open asks are found among the open hooks' asks alone (`openHooks`), and a turn's closed
  * prompts by the scope's keys, among those a call waited on within the reattach window, as a retry
@@ -700,6 +765,10 @@ export const terminal = Effect.fn("Space.terminal")(function* (request: Terminal
 
 	if (event === "subagent_turn" && (agent === undefined || agent === "")) {
 		return 0;
+	}
+
+	if (event === "prompt") {
+		return yield* promptAnswered(request);
 	}
 
 	const scope = yield* scopeOf(request.actor.id, session, event === "turn" ? undefined : agent);

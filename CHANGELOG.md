@@ -1,5 +1,19 @@
 # Changelog
 
+## [Unreleased]
+
+The contract moves to revision 5, which adds one event to `terminal_answered`.
+
+- **A permission prompt answered in the terminal closes in the inbox at once.** The plugin's mod
+  says so through `terminal_answered`'s new `prompt` event, naming the prompt's `promptId`, as soon
+  as Claude Code's own prompt is answered, so the person no longer sees a live ask for a prompt they
+  answered, until the turn ended. The ask closes "Answered in the terminal.", a decision on it no
+  call took is voided, and the prompt is over, as after its turn's end. Only the caller's own
+  session and agent's prompt can close so; a plan's review never does. A server before revision 5
+  refuses the event, and a plugin then leaves the ask to the turn's end, as before.
+- **Revision 5.** Pages from revision 4 reload onto the revision 5 page as they meet a server on
+  revision 5. The core still serves edges at revision 4 while a deployment moves its cores first.
+
 ## [0.8.2] - 2026-12-03
 
 The contract is unchanged, at revision 4: only the tools' descriptions and one title change.

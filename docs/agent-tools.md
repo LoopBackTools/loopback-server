@@ -2,7 +2,7 @@
 
 **Status:** built, in revision 4 of the contract, its first. This is the reference for the agent's
 tools and the plugin's hooks: what each is for, what it takes and what it answers, and why they are
-shaped so. The tool list as reviewed is `packages/contract/test/tools.r4.json`, which the edge serves
+shaped so. The tool list as reviewed is `packages/contract/test/tools.r5.json`, which the edge serves
 exactly.
 
 ## Goals
@@ -942,8 +942,8 @@ when they have none.
   _Test:_ `skills/list` is byte-identical for the same three callers.
 - **Descriptions, field descriptions and the server's instructions hold nothing variable.** No dates, no
   counts, nothing about the caller.
-  _Test:_ snapshots of `tools/list` (`packages/contract/test/tools.r4.json`) and `instructions`
-  (`packages/server/test/edge/instructions.r4.txt`), reviewed when they change. The instructions
+  _Test:_ snapshots of `tools/list` (`packages/contract/test/tools.r5.json`) and `instructions`
+  (`packages/server/test/edge/instructions.r5.txt`), reviewed when they change. The instructions
   hold no digits that read as a date or a count.
 - **The tool list has a budget.** _Test:_ the serialised `tools/list` stays under a byte limit set when
   this lands, with a little room above it. Raising the limit is a reviewed change, and the test is
@@ -1260,18 +1260,20 @@ is of: the agent's actor, the session and the subagent, if any.
 
 **`terminal_answered`** closes a hook's ask once Claude Code's own prompt has answered it first. Nothing
 goes to Loopback beyond what the person is asked about: a plan's review closes as soon as the plan goes
-ahead, because its text is in Loopback already, and every other hook's ask when its agent's turn ends.
-No tool's input is sent after it runs, and no tool call waits on Loopback.
+ahead, because its text is in Loopback already, a permission prompt the plugin's mod asked closes as
+soon as the terminal answers it, and every other hook's ask when its agent's turn ends. No tool's input
+is sent after it runs, and no tool call waits on Loopback.
 
 - **Input:** `event`, `session` (`${session_id}`), and as each event takes them, `agent`
-  (`${agent_id}`) and `plan` (`${tool_response.plan}`: ExitPlanMode's `tool_input` is `{}` after it
-  runs). The plugin sends exactly these:
+  (`${agent_id}`), `plan` (`${tool_response.plan}`: ExitPlanMode's `tool_input` is `{}` after it
+  runs) and `promptId` (from revision 5). The plugin sends exactly these:
 
-  | Hook                                    | Sends                                        |
-  | --------------------------------------- | -------------------------------------------- |
-  | PostToolUse on ExitPlanMode             | `{ event: "plan", session, agent, plan }`    |
-  | Stop                                    | `{ event: "turn", session }`                 |
-  | SubagentStop, StopFailure, TeammateIdle | `{ event: "subagent_turn", session, agent }` |
+  | Hook                                         | Sends                                           |
+  | -------------------------------------------- | ----------------------------------------------- |
+  | PostToolUse on ExitPlanMode                  | `{ event: "plan", session, agent, plan }`       |
+  | Stop                                         | `{ event: "turn", session }`                    |
+  | SubagentStop, StopFailure, TeammateIdle      | `{ event: "subagent_turn", session, agent }`    |
+  | The mod, as Claude Code's prompt is answered | `{ event: "prompt", session, agent, promptId }` |
 
   StopFailure is a turn's end on an API error, in the main agent or a subagent alike, with no Stop or
   SubagentStop after it. Sent as a subagent's turn, it closes a subagent's prompts, and the main
@@ -1290,6 +1292,18 @@ No tool's input is sent after it runs, and no tool call waits on Loopback.
   names no agent, or an empty one, can't be told from the main agent's, and closes nothing, reaching
   no store: an internal agent of Claude Code's might stop without an id. (Compaction's carries one of
   its own; `/btw` and prompt suggestions couldn't be observed.)
+- **`"prompt"`** (revision 5): Claude Code's own prompt answered one permission prompt, the one whose
+  `promptId` the plugin's mod named in its `ask_permission` calls, of the agent `agent` names (none
+  for the main agent). Its ask closes "Answered in the terminal." at once, without waiting for the
+  turn to end, a reply on it no call took voided as at a turn's end; one the person decided already
+  that no call took has that decision voided, so no other call, a settings hook's identical call
+  that names no prompt among them, is handed it; and the prompt is over, as after its turn's end: a
+  try of it after opens nothing, and a decision once handed to it is handed to it no more. Only an ask
+  of the caller's own session and agent can match, so a prompt id from another session, or another
+  person, closes nothing. A plan's review never closes so: it spans the agent's turns. It closes while
+  the store is paused too, as the person answered it, as a plan that went ahead does. It names a
+  `promptId` and no plan, and no other event names a `promptId`. A server before revision 5 refuses
+  the event, and the plugin then leaves the ask to its turn's end.
 - **Either turn ends its permission prompts for good.** A permission prompt is about one tool call,
   and that call's life ends with its turn at the latest, so the turn's end closes everything of its
   scope's prompts:
@@ -1681,10 +1695,11 @@ These operations are for people, not agents. The UI session builds on them.
   the agent gave it.
 - The client (`packages/client`) has all of these, and decodes every kind, reply and block.
 
-## Revision 4 and what's stored
+## Revisions 4 and 5, and what's stored
 
-Revision 4 is the contract's first revision, so no row was written at another: there is nothing to
-upgrade.
+Revision 4 is the contract's first revision. Revision 5 adds only `terminal_answered`'s `prompt` and
+its `promptId`, an input no stored row holds, so a row written at either reads alike: there is
+nothing to upgrade.
 
 The columns `version`, `blocking` and `hook` on asks (`plan` for plan mode's review,
 `permission` for a permission prompt; a review reads `plan: true` from it), `hook_request` (a

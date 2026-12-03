@@ -45,6 +45,12 @@ export const EXPIRED = "Expired: nothing waited on it for an hour.";
 export const APPROVED_IN_TERMINAL = "Approved in the terminal.";
 
 /**
+ * Why a permission prompt's ask closed as Claude Code's own prompt was answered, as the person sees
+ * it. The plugin hears that it was answered, not how: Allow and Deny read alike.
+ */
+export const ANSWERED_IN_TERMINAL = "Answered in the terminal.";
+
+/**
  * Why a hook's ask closed at the end of its agent's turn, as the person sees it. All the turn's end
  * says is that the ask's prompt is behind it: answered in the terminal either way, or ended by
  * Loopback's own answer to its call, which no one made again.

@@ -38,9 +38,16 @@ namespace Loopback;
 enum Revisions {
 	/**
 	 * The first revision, numbered 4 after three from before launch that nothing reads any more.
-	 * Being built: not frozen until released.
+	 * Released in 0.8.0.
 	 */
 	r4: "4",
+
+	/**
+	 * The plugin closes one permission prompt's ask as soon as Claude Code's own prompt answers it
+	 * (`terminal_answered`'s `prompt`, naming the prompt's `promptId`). Being built: not frozen until
+	 * released.
+	 */
+	r5: "5",
 }
 
 // --- vocabulary -----------------------------------------------------------------------------------
@@ -458,22 +465,34 @@ model PermissionDeniedInput {
  *   subagent's asks never close with it.
  * - `subagent_turn`: the same for the subagent or teammate `agent` names. With no agent, it closes
  *   nothing, as it can't be told from the main agent's.
+ * - `prompt`: Claude Code's own prompt answered the permission prompt `promptId` names, of the agent
+ *   `agent` names (none for the main agent) in that session, so its ask closes "Answered in the
+ *   terminal." at once, without waiting for the turn to end, and the prompt is over: a try of it
+ *   after opens nothing. Only an ask of the caller's own session and agent can match, so a prompt
+ *   of another closes nothing.
  */
 model TerminalAnsweredInput {
 	/** The version of the plugin's calls. */
 	v?: int32;
 
-	/** `"plan"` on PostToolUse for ExitPlanMode; `"turn"` on Stop; `"subagent_turn"` on SubagentStop, StopFailure and TeammateIdle. */
-	event: "plan" | "turn" | "subagent_turn";
+	/** `"plan"` on PostToolUse for ExitPlanMode; `"turn"` on Stop; `"subagent_turn"` on SubagentStop, StopFailure and TeammateIdle; `"prompt"` as Claude Code's own prompt is answered. */
+	@typeChangedFrom(Revisions.r5, "plan" | "turn" | "subagent_turn")
+	event: "plan" | "turn" | "subagent_turn" | "prompt";
 
 	/** `${session_id}` */
 	@minLength(1) session: string;
 
-	/** For a plan or a subagent's turn: `${agent_id}`, empty for the main agent. */
+	/** For a plan, a subagent's turn or a prompt: `${agent_id}`, empty for the main agent. */
 	agent?: string;
 
 	/** For a plan: `${tool_response.plan}`. */
 	plan?: string;
+
+	/** For a prompt: the id the plugin gave it, as its calls of `ask_permission` named it. */
+	@added(Revisions.r5)
+	@minLength(16)
+	@maxLength(64)
+	promptId?: string;
 }
 
 /**
