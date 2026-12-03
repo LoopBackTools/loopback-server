@@ -488,6 +488,52 @@ describe("a workspace's groups", () => {
 	});
 });
 
+describe("a person's own settings", () => {
+	it("reads and changes them through their route", async () => {
+		const { calls, fetch } = recording({
+			"GET /api/v1/settings": () => Response.json({ codexApprovals: true }),
+			"PATCH /api/v1/settings": () => Response.json({ codexApprovals: false }),
+		});
+
+		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
+
+		expect(await client.settings()).toEqual({ codexApprovals: true });
+		expect(await client.changeSettings({ codexApprovals: false })).toEqual({
+			codexApprovals: false,
+		});
+
+		const [read, changed] = calls;
+		expect([read?.init?.method ?? "GET", read?.url]).toEqual([
+			"GET",
+			"https://lb.test/api/v1/settings",
+		]);
+		expect([changed?.init?.method, changed?.url, changed?.init?.body]).toEqual([
+			"PATCH",
+			"https://lb.test/api/v1/settings",
+			JSON.stringify({ codexApprovals: false }),
+		]);
+		expect(new Headers(changed?.init?.headers).get("Content-Type")).toBe("application/json");
+	});
+
+	it("rejects with 403 reply.not_a_person when an agent's credential tries to change them", async () => {
+		const { fetch } = recording({
+			"PATCH /api/v1/settings": () =>
+				Response.json(
+					{
+						code: "reply.not_a_person",
+						message: "Only the person can change their settings: this credential is an agent's.",
+					},
+					{ status: 403 },
+				),
+		});
+
+		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "agents", fetch });
+		const error = await settled(client.changeSettings({ codexApprovals: false }));
+		expect(error).toBeInstanceOf(ApiError);
+		expect(error).toMatchObject({ status: 403, code: "reply.not_a_person" });
+	});
+});
+
 describe("a message from a newer revision of the contract", () => {
 	it("of a kind of ask the client doesn't know reads as unknown, and the rest as they are", async () => {
 		const { fetch } = recording({

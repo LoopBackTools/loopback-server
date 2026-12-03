@@ -157,6 +157,11 @@ person is in at most a hundred groups: a `setMembers` that would put anyone in m
 422 `groups.too_many`, naming them, and changes nothing. A change to someone's groups closes their
 workspace feed, which reconnects and starts afresh.
 
+`settings()` reads the person's own settings, each on until they turn it off: `codexApprovals`,
+"Send Codex approvals to Loopback". `changeSettings({ codexApprovals })` changes those it names and
+answers them as they now are, with the person's own token only: an agent's is refused with 403
+`reply.not_a_person`, as an agent can't turn off its own approvals.
+
 `setAudience(ask, { workspace, groups, people, canDecide })` shares one of the person's own asks,
 named as every call names one: with the whole workspace, some of its groups, some of its people, or
 no one, and whether those it reaches may give a final answer as well as ask back. `people` is

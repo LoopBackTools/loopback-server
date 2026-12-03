@@ -4,6 +4,7 @@ import type {
 	Audience,
 	List,
 	Reply as ReplyBody,
+	SettingsChange,
 } from "@loopbacktools/contract";
 import type {
 	Ask,
@@ -11,6 +12,7 @@ import type {
 	Group,
 	GroupList,
 	PeopleList,
+	PersonSettings,
 	Snapshot,
 	Whoami,
 } from "@loopbacktools/contract/schema";
@@ -65,6 +67,10 @@ export interface LoopbackPromiseClient {
 	 * `LoopbackApi.more`.
 	 */
 	readonly more: (list: List) => Promise<void>;
+	/** The person's own settings: see `LoopbackApi.settings`. */
+	readonly settings: () => Promise<PersonSettings>;
+	/** Changes the person's own settings: see `LoopbackApi.changeSettings`. */
+	readonly changeSettings: (change: SettingsChange) => Promise<PersonSettings>;
 	/** The workspace's groups: see `LoopbackApi.groups`. */
 	readonly groups: () => Promise<GroupList>;
 	/** Makes, renames, fills and removes a group: see `LoopbackApi.createGroup`. */
@@ -159,6 +165,8 @@ export const createLoopbackClient = (config: LoopbackConfig): LoopbackPromiseCli
 		agentSignIn: () => settle(api.agentSignIn),
 		inbox,
 		more: (list) => settle(api.more(list)),
+		settings: () => settle(api.settings),
+		changeSettings: (change) => settle(api.changeSettings(change)),
 		groups: () => settle(api.groups),
 		createGroup: (name) => settle(api.createGroup(name)),
 		renameGroup: (id, name) => settle(api.renameGroup(id, name)),

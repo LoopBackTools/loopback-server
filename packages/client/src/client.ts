@@ -18,6 +18,7 @@ import type {
 	List,
 	Problem,
 	Reply as ReplyBody,
+	SettingsChange,
 } from "@loopbacktools/contract";
 import {
 	Ask,
@@ -26,6 +27,7 @@ import {
 	Group,
 	GroupList,
 	PeopleList,
+	PersonSettings,
 	REVISION,
 	ServerEvent,
 	ServerVersion,
@@ -329,6 +331,14 @@ export interface LoopbackApi {
 	 * it, and a page that lands once its list carries on from elsewhere is let go too.
 	 */
 	readonly more: (list: List) => Effect.Effect<void, ApiError>;
+	/** The person's own settings (`PersonSettings`): each on unless they turned it off. */
+	readonly settings: Effect.Effect<PersonSettings, ApiError>;
+	/**
+	 * Changes the person's own settings, each `change` names, and answers them as they now are. Only with
+	 * the person's own credential: an agent's is refused with 403 `reply.not_a_person`, as an agent can't
+	 * turn off its own approvals.
+	 */
+	readonly changeSettings: (change: SettingsChange) => Effect.Effect<PersonSettings, ApiError>;
 	/** The workspace's groups, by name, with the people in each. Anyone in it may list them. */
 	readonly groups: Effect.Effect<GroupList, ApiError>;
 	/**
@@ -844,6 +854,8 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 
 				return before === undefined ? Effect.void : loadFrom(which, before, 0);
 			}),
+		settings: read(PersonSettings)("/settings"),
+		changeSettings: (change) => read(PersonSettings)("/settings", sending("PATCH", change)),
 		groups: read(GroupList)("/groups"),
 		createGroup: (name) => read(Group)("/groups", sending("POST", { name })),
 		renameGroup: (id, name) =>
