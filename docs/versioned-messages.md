@@ -1,7 +1,7 @@
 # Versioned messages between Loopback's parts
 
 **Status:** built. Revision 4 is the contract's first revision: the three numbered before it were
-never launched, and nothing reads them. Revision 5, being built, adds `terminal_answered`'s `prompt`
+never launched, and nothing reads them. Revision 5, released in 0.8.3, adds `terminal_answered`'s `prompt`
 event and its `promptId`. The rules below are how every later revision works.
 
 For a while after every deploy, the parts of a Loopback deployment run different versions of the

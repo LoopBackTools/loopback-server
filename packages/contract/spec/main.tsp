@@ -44,8 +44,7 @@ enum Revisions {
 
 	/**
 	 * The plugin closes one permission prompt's ask as soon as Claude Code's own prompt answers it
-	 * (`terminal_answered`'s `prompt`, naming the prompt's `promptId`). Being built: not frozen until
-	 * released.
+	 * (`terminal_answered`'s `prompt`, naming the prompt's `promptId`). Released in 0.8.3.
 	 */
 	r5: "5",
 }

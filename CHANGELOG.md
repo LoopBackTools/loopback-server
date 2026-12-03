@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.8.3] - 2026-12-03
 
 The contract moves to revision 5, which adds one event to `terminal_answered`.
 
