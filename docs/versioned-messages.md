@@ -183,7 +183,8 @@ logic changes as well as shapes. A tab only has to read the messages.
   reload again until the edge was deployed. So the SDK takes a frame's build as an answer's, and a
   later revision in a frame only has it ask the edge (`recheck()`, below), whose answer says whether
   the page it serves is later.
-- **A page can also ask.** `GET /api/v1/version` answers `{ revision, build }` from the edge alone. It
+- **A page can also ask.** `GET /api/v1/version` answers `{ revision, build }` from the edge alone, and from revision 6 the
+  release of `@loopbacktools/server` it runs and the commit it was built from (`server`, `commit`). It
   takes no credential, is never stored, and wakes no store. The SDK's `recheck()` makes that one
   request and folds the answer in like any other, for a page that comes back into view or online
   after a sleep in which it may have missed a frame.

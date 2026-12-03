@@ -13,6 +13,8 @@ The contract moves to revision 6, which adds `client` to `ask_permission`.
   with exactly `{}` (`structuredContent` `{ "outcome": "undecided" }`), and the ask closes "Handed back to
   the terminal.". Claude Code's plugin's calls are answered as before.
 - **A permission prompt's tool input is trimmed**, as Codex's hook sends it with a space before it.
+- **`GET /api/v1/version` names the server's release and its commit** (`server`, `commit`), so a
+  deployment can be told from outside to run the release it should. The commit is written at build.
 - **Revision 6.** Pages from revision 5 reload onto the revision 6 page as they meet a server on
   revision 6. The core still serves edges at revision 5 while a deployment moves its cores first.
 - **A thread's write-budget test** names each window that wrote when its count is off.

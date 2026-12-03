@@ -1561,7 +1561,18 @@ model ServerVersion {
 
 	/** When the deploy was made. Absent where the deployment names no build. */
 	build?: utcDateTime;
+
+	/**
+	 * The version of `@loopbacktools/server` the deployment runs, as its release names it, so that a
+	 * deployment can be told from outside to run the release it should. Said by the edge's answer to
+	 * `GET /api/v1/version`; a store's version frame leaves it out.
+	 */
+	@added(Revisions.r6) server?: string;
+
+	/** The commit the server was built from, in full, where its build named one; said as `server` is. */
+	@added(Revisions.r6) commit?: string;
 }
+
 
 /**
  * Which code serves the inbox (`ServerVersion`), as the socket hears it: sent after the snapshot, and

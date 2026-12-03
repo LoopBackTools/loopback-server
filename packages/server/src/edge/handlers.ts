@@ -10,6 +10,7 @@ import type { Operations } from "./generated/app.gen.ts";
 import type { AppEnv } from "./generated/runtime.gen.ts";
 import type { Access } from "./ports.ts";
 import { Refused } from "./problems.ts";
+import { COMMIT, VERSION } from "../log/generated/version.gen.ts";
 import { edgeRuntime, logUnsaid, noCore, run } from "./run.ts";
 import { waitOn } from "./wait.ts";
 
@@ -142,11 +143,12 @@ const agentOf = (call: EdgeCall): AgentCaller => {
 export const HANDLERS = {
 	// Which code serves the API is the edge's to say, to anyone: no core is reached, and so no store
 	// is woken, as a page asking each time it comes back into view would otherwise wake its own.
-	Versions_read: async (call) => ({
-		status: 200,
-		body:
-			call.build === undefined ? { revision: REVISION } : { revision: REVISION, build: call.build },
-	}),
+	Versions_read: async (call) => {
+		const said = { revision: REVISION, server: VERSION };
+		const built = call.build === undefined ? said : { ...said, build: call.build };
+
+		return { status: 200, body: COMMIT === undefined ? built : { ...built, commit: COMMIT } };
+	},
 	// The core knows who the caller is; only the edge knows which credential they held.
 	Session_whoami: async (call, input) => {
 		const answered = await (await coreOf(call)).Session_whoami(call.caller, input);

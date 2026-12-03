@@ -1,3 +1,4 @@
+import { COMMIT, VERSION } from "../../src/log/generated/version.gen.ts";
 import {
 	agentRefusal,
 	ALLOW,
@@ -1098,7 +1099,7 @@ describe("the version", () => {
 		await expect(connect({ revision: "3" })).rejects.toThrow();
 	});
 
-	it("GET /api/v1/version needs no auth, says no-store, and wakes no store", async () => {
+	it("GET /api/v1/version needs no auth, says no-store, wakes no store, and names the release and its commit", async () => {
 		// A deployment whose every core is out of reach: an answer that needed one would fail.
 		const reached: Array<string> = [];
 
@@ -1122,6 +1123,8 @@ describe("the version", () => {
 			expect(await answer.json()).toEqual({
 				revision: REVISION,
 				build: env.CF_VERSION_METADATA.timestamp,
+				server: VERSION,
+				commit: COMMIT,
 			});
 		}
 
