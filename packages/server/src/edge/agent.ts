@@ -557,17 +557,20 @@ const heldOnce = async (
 	});
 
 /**
- * The Codex plugin's Stop (`client: "codex"`), answered exactly `{}`, whatever came of it: Codex reads any
- * other answer of a Stop hook, a refusal's or an error's among them, as a hook that failed, and says so at
- * the end of every turn. What refused it, or failed, is logged, never answered.
+ * A hook's call of `terminal_answered` that its hook reads as its own output (`reply: "none"`),
+ * answered exactly `{}`, whatever came of it: a hook may read any other answer, a refusal's or an
+ * error's among them, as a hook that failed, and say so at the end of every turn. What refused it,
+ * or failed, is logged, never answered.
  */
-const codexStopped = async (agent: AgentCaller, input: TerminalAnsweredInput) => {
+const endedQuietly = async (agent: AgentCaller, input: TerminalAnsweredInput) => {
 	if (agent.refusedAll !== true) {
 		try {
 			const outcome = await (await agent.core()).terminalAnswered(agent.caller, input);
 
 			if (outcome.outcome === "refused") {
-				agent.unsaid(new Error(`Codex's Stop was refused: ${outcome.status} ${outcome.code}`));
+				agent.unsaid(
+					new Error(`A turn's end read by its hook was refused: ${outcome.status} ${outcome.code}`),
+				);
 			}
 		} catch (error) {
 			agent.unsaid(error);
@@ -1096,8 +1099,8 @@ export const AGENT_OPERATIONS = {
 	// so the plugin can say so in the terminal, and a refusal as an agent reads one. One from a plugin
 	// before versions, whose hooks Claude Code would show an error of, is answered nothing.
 	terminal_answered: async (agent, input) => {
-		if (input.client === "codex") {
-			return codexStopped(agent, input);
+		if (input.reply === "none") {
+			return endedQuietly(agent, input);
 		}
 
 		const { v } = input;
@@ -1107,11 +1110,14 @@ export const AGENT_OPERATIONS = {
 			return refusal(agent, 422, { ...unserved, code: "plugin.version_unsupported" });
 		}
 
+		// The plugin's own code reads whether new asks are taken: one asking for it, or naming its version.
+		const status = input.reply === "status" || v !== undefined;
+
 		const answered = (refused: Refusal | undefined) =>
 			hookText(
-				v === undefined
-					? ""
-					: JSON.stringify({ v: 1, refused: refused === undefined ? null : refusedNow(refused) }),
+				status
+					? JSON.stringify({ v: 1, refused: refused === undefined ? null : refusedNow(refused) })
+					: NOTHING,
 			);
 
 		if (agent.refusedAll === true) {
@@ -1122,16 +1128,16 @@ export const AGENT_OPERATIONS = {
 			const outcome = await core.terminalAnswered(agent.caller, input);
 
 			return outcome.outcome === "refused"
-				? v === undefined
-					? unanswered(agent, outcome.status, outcome, NOTHING)
-					: refusal(agent, outcome.status, outcome)
+				? status
+					? refusal(agent, outcome.status, outcome)
+					: unanswered(agent, outcome.status, outcome, NOTHING)
 				: answered(
 						agent.refused ??
 							(outcome.pause === undefined ? undefined : refusalOfPause(outcome.pause)),
 					);
 		};
 
-		return v === undefined ? hooked(agent, v, NOTHING, close) : attempt(agent, close);
+		return status ? attempt(agent, close) : hooked(agent, v, NOTHING, close);
 	},
 	// The plugin's mod, naming the project of a session's hook asks from where the session started:
 	// answered nothing, at once. It opens nothing, so no refusal of new asks stops it. For a caller

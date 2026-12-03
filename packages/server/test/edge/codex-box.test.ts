@@ -150,11 +150,14 @@ const codex = async (options: {
 
 	const answered = (result: Called) => ({ ...result, at: Date.now() - start });
 
-	/** Codex's Stop, as its hook can say it: only the session it fills in, and what its arguments name. */
-	const stopped = (session: string = id) =>
+	/**
+	 * Codex's Stop, as its hook can say it: only the session it fills in, and what its arguments name,
+	 * its hook reading the answer as its own (`reply: "none"`).
+	 */
+	const stopped = (session: string = id, more: Readonly<Record<string, string>> = {}) =>
 		client.callTool({
 			name: "terminal_answered",
-			arguments: { v: 1, event: "turn", session, client: "codex" },
+			arguments: { v: 1, event: "turn", session, reply: "none", ...more },
 		});
 
 	return { ask, asked, seen, answered, edge, stopped, tools: () => client.listTools() };
@@ -411,12 +414,33 @@ describe("Codex's turn, ended", () => {
 					await codex({ edge: breaking(new Error("The core broke."), "terminalAnswered") })
 				).stopped(),
 		],
+		[
+			"refused before it was read, with a field it doesn't take",
+			async () => (await codex({})).stopped(undefined, { aFieldOfItsOwn: "x" }),
+		],
+		[
+			"refused for an event that doesn't fit",
+			async () => (await codex({})).stopped(undefined, { event: "prompt" }),
+		],
 	] as const)(
 		"is answered exactly {} when %s, which Codex reads as a quiet Stop",
 		async (_, stop) => {
 			expect(await stop()).toEqual({ content: [{ type: "text", text: "{}" }] });
 		},
 	);
+});
+
+describe("a turn's end whose plugin's own code reads the answer (`reply: \"status\"`)", () => {
+	it("is told whether the caller's new asks are taken, as a call naming its version is, though it names none", async () => {
+		const { result } = await callTool(
+			"terminal_answered",
+			{ event: "turn", session: crypto.randomUUID(), reply: "status" },
+			{ declare: false },
+		);
+
+		expect(result?.isError).toBeUndefined();
+		expect(textOf(result ?? {})).toBe(JSON.stringify({ v: 1, refused: null }));
+	});
 });
 
 /** Each tool's name, and whether its listing keeps it from the model (`_meta.ui.visibility` of `app`). */

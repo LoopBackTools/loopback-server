@@ -506,8 +506,8 @@ model TerminalAnsweredInput {
 	@maxLength(64)
 	promptId?: string;
 
-	/** The plugin whose hook says so: `"codex"` from the Codex plugin's, whose Stop names no agent, so its turn is the session's; the Claude Code plugin's when absent. */
-	@added(Revisions.r6) client?: "claude-code" | "codex";
+	/** Who reads the answer. `"none"`: a hook, as its own output, answered exactly `{}` whatever came of the call, a refusal or a failure among them, which the server logs. `"status"`: the plugin's own code, told whether the caller's new asks are taken, `{ "v": 1, "refused": null }` or the refusal, as a call naming `v` is. Absent: a call naming `v` is told so, and one naming none is answered nothing. */
+	@added(Revisions.r6) reply?: "none" | "status";
 }
 
 /**

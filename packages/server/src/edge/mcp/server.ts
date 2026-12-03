@@ -130,10 +130,11 @@ const namesPrompt = <Value>(value: Value) => Predicate.isObject(value) && "promp
 const REFUSED: unique symbol = Symbol("refused");
 
 /**
- * What marks a refused call of the Codex plugin's Stop beside `REFUSED`: it is answered exactly `{}`,
- * as Codex reads any other answer of a Stop hook, the empty text's aside, as a hook that failed.
+ * What marks, beside `REFUSED`, a refused call of `terminal_answered` whose hook reads its answer as
+ * its own (`reply: "none"`): it is answered exactly `{}`, as a hook may read any other answer as a
+ * hook that failed.
  */
-const CODEX_STOP: unique symbol = Symbol("codex stop");
+const READ_BY_HOOK: unique symbol = Symbol("read by its hook");
 
 /**
  * What a tool's arguments are checked by: its schema's own validation, but that what it refuses is
@@ -154,11 +155,11 @@ const refusingInvalid =
 		const v = versionOf(value);
 
 		const refuse = (refused: Refused) => {
-			const codexStop =
-				tool === "terminal_answered" && Predicate.isObject(value) && value["client"] === "codex";
+			const readByHook =
+				tool === "terminal_answered" && Predicate.isObject(value) && value["reply"] === "none";
 
-			if (codexStop) {
-				return { value: { [REFUSED]: true, [CODEX_STOP]: true } };
+			if (readByHook) {
+				return { value: { [REFUSED]: true, [READ_BY_HOOK]: true } };
 			}
 
 			const quiet = QUIET_OPERATIONS.includes(tool) ? !namesPrompt(value) : v === undefined;
@@ -629,7 +630,7 @@ const quietly =
 	) =>
 	(agent: AgentCaller, input: Input) =>
 		REFUSED in input
-			? hookText(CODEX_STOP in input ? NO_DECISION : quiet)
+			? hookText(READ_BY_HOOK in input ? NO_DECISION : quiet)
 			: operation(agent, input);
 
 /**
