@@ -484,23 +484,40 @@ const boxMessage = (input: PermissionInput): string => {
 };
 
 /**
+ * What a one-call client's prompt nobody answered in time is answered: deny, so nothing runs, as a
+ * call that makes the same call again is told when its wait runs out. Never handed back to the
+ * harness's own prompt: its client keeps Loopback's box on screen until the call is answered, and its
+ * own prompt takes the box's place at once, so a key meant for the box would land there and could
+ * allow the call (real Codex, measured).
+ */
+const NOT_ANSWERED = JSON.stringify({
+	hookSpecificOutput: {
+		hookEventName: "PermissionRequest",
+		decision: {
+			behavior: "deny",
+			message:
+				"Nobody answered in Loopback in time, so this wasn't run. Make the same call again if it's still needed.",
+		},
+	},
+});
+
+/**
  * The permission hook of a client whose hook makes one call on PermissionRequest
  * (`ClientProfile.holdsOnce`): the call is never told to call again. It holds for the person
  * (`holdMs`), with a box in the client's terminal beside it where the client can answer one
  * (`Terminal.elicits`), and the first answer wins. The box's answer decides this call alone, and the
  * ask closes as answered in the terminal (`elicitationAnswered`). Whatever decides the call takes the
- * box away first. A wait that runs out takes it away, and waits on a moment more (`handBackGapMs`), in
- * which the person's answer in the inbox still decides; then it hands the call back undecided, `{}`, so
- * the harness's own prompt decides, and the ask closes as handed back to the terminal: nothing said
- * after decides it. A box is written down for every such call, shown or not, so the hand-back finds
- * its ask by it.
+ * box away first. A wait that runs out takes it away and denies the call (`NOT_ANSWERED`), and the
+ * ask closes as not answered in time, as an expiry closes one: nothing said after decides it. A person's
+ * answer that lands as the wait runs out still decides it. A box is written down for every such call,
+ * shown or not, so the close finds its ask by it.
  */
 const heldOnce = async (
 	agent: AgentCaller,
 	input: PermissionInput,
 	wait: Wait,
 	profile: ClientProfile,
-	{ holdMs, handBackGapMs }: NonNullable<ClientProfile["holdsOnce"]>,
+	{ holdMs }: NonNullable<ClientProfile["holdsOnce"]>,
 ) =>
 	hooked(agent, input.v, NO_DECISION, async (core) => {
 		const mode = agent.refuseNewAsk === undefined ? undefined : "continue";
@@ -539,21 +556,21 @@ const heldOnce = async (
 
 		await core.elicitationAnswered(agent.caller, box, "withdrawn");
 
-		const gap = await core.askPermission(
+		if (await core.elicitationAnswered(agent.caller, box, "unanswered")) {
+			return hookText(NOT_ANSWERED);
+		}
+
+		// The ask was closed as the wait ran out: by the person's answer, which decides the call, or
+		// otherwise, which denies it as nobody answered.
+		const late = await core.askPermission(
 			agent.caller,
 			input,
 			agent.client,
-			{ ...wait, budgetMs: handBackGapMs },
+			{ ...wait, budgetMs: 0 },
 			"continue",
 		);
 
-		if (gap.outcome !== "waiting") {
-			return decision(agent, gap);
-		}
-
-		await core.elicitationAnswered(agent.caller, box, "undecided");
-
-		return hookText(NO_DECISION);
+		return late.outcome === "replied" ? decision(agent, late) : hookText(NOT_ANSWERED);
 	});
 
 /**

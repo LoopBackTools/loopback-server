@@ -1534,15 +1534,15 @@ and PreToolUse).
   Claude Code's plugin calls again on "Waiting for permission in Loopback", and Codex's would take it
   as the person's deny. So its profile holds the call for the person: as long as the plan allows and
   the token lasts, up to 3490 s, inside Codex's own limit of 3600 s on a hook and on a tool call, with
-  progress every lap. When it runs out, the box is taken away first, and the call waits on 5 s more,
-  in which the person's answer in the inbox still decides it, while a key meant for the box, pressed as
-  it went, never lands in Codex's prompt, where the same key means something else (pressing Deny's "2"
-  as Codex's prompt appeared once allowed the call and saved a rule). Then the call is handed back,
-  undecided: exactly `{}`, with `structuredContent` `{ "outcome": "undecided" }`, which Codex reads
-  past, so its own prompt decides; and the ask closes "Handed back to the terminal.". Nothing said after
-  decides it: the inbox's answer is refused as on any closed ask, and an answer in an old box is no
-  answer. Only such a client's `{}` carries `structuredContent`; every other answer is text alone, as
-  the tool declares no output schema.
+  progress every lap. When it runs out, the box is taken away and the call is denied, "Nobody answered
+  in Loopback in time, so this wasn't run. Make the same call again if it's still needed.", as a call
+  that is made again is denied when its wait runs out; the ask closes "Not answered in time, so it
+  wasn't run.", as an expiry closes one, so nothing said after decides it: the inbox's answer is
+  refused as on any closed ask, and an answer in an old box is no answer. It is never handed back to
+  Codex's own prompt: Codex keeps Loopback's box on screen until the call is answered, ignoring its
+  withdrawal, and its own prompt takes the box's place at once, so a key meant for the box lands there
+  (a "2" 83 ms after a hand-back ran the command and saved an always-allow rule, measured in 0.8.5,
+  which handed back after 5 s). A person's answer that lands as the wait runs out still decides it.
 - **A box in its terminal.** Where the call's client can answer one, the edge puts a box beside the
   held call (an MCP elicitation, an empty form): for a client whose profile names the version whose box
   is tested, as its requests say it, Codex's from 0.173.0 (its MCP client says

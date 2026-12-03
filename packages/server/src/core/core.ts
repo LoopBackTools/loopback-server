@@ -490,7 +490,7 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 	elicitationAnswered(
 		caller: Caller,
 		id: string,
-		decision: "allow" | "deny" | "cancel" | "withdrawn" | "undecided",
+		decision: "allow" | "deny" | "cancel" | "withdrawn" | "unanswered",
 	) {
 		return this.#run("elicitationAnswered", caller, elicitationAnswered(caller, id, decision));
 	}

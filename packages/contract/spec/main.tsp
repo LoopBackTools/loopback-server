@@ -50,8 +50,8 @@ enum Revisions {
 
 	/**
 	 * A permission prompt names the client whose plugin's hook asks (`ask_permission`'s `client`): one
-	 * whose hook makes one call can also be answered in its own terminal, and is handed back to it
-	 * undecided when its wait runs out. A turn's end says who reads its answer (`terminal_answered`'s
+	 * whose hook makes one call can also be answered in its own terminal, and is denied when nobody
+	 * answers in time. A turn's end says who reads its answer (`terminal_answered`'s
 	 * `reply`). A person's settings hold each client's approvals (`/settings`), and the version answer
 	 * names the server's release and commit. Released in 0.8.5.
 	 */
@@ -441,7 +441,7 @@ model PermissionInput {
 	/** `${hook_event_name}`: the event the hook runs on, whose shape its decision takes. `PermissionRequest` when absent. */
 	event?: PermissionEvent;
 
-	/** The client whose plugin's hook asks, by the name the server has a profile for: `"codex"` from the Codex plugin's. The Claude Code plugin's when absent, as the released one names none. A name the server has no profile for is refused (`plugin.client_unsupported`). A client whose hook makes one call has it held for the person, with a box in its own terminal beside it where its client can answer one, and handed back undecided when its wait runs out, answered exactly `{}`, with `structuredContent` `{ "outcome": "undecided" }`, so that its own prompt decides. */
+	/** The client whose plugin's hook asks, by the name the server has a profile for: `"codex"` from the Codex plugin's. The Claude Code plugin's when absent, as the released one names none. A name the server has no profile for is refused (`plugin.client_unsupported`). A client whose hook makes one call has it held for the person, with a box in its own terminal beside it where its client can answer one, and denied when nobody answers in time, so nothing runs and the agent may ask again, as a call that is made again is denied when its wait runs out. */
 	@added(Revisions.r6)
 	@minLength(1)
 	@maxLength(64)

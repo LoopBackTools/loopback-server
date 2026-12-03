@@ -1000,7 +1000,7 @@ export class AskStore extends Context.Service<
 					`.pipe(Effect.asVoid, stored),
 
 				answerElicitation: (id, actor, decision) =>
-					(decision === "undecided"
+					(decision === "unanswered"
 						? sql<{ readonly askId: string }>`
 								SELECT ask_id AS askId FROM elicitations WHERE id = ${id} AND actor = ${actor}
 							`

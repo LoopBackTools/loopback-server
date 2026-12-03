@@ -20,14 +20,14 @@ const versionOf = (userAgent: string | undefined, meta: RequestMeta): string | u
  * Codex, through the Loopback plugin for it. Its permission hook makes one call, held inside Codex's
  * own limit on a hook and on a tool call, 3600 s, with room to answer, and with a box in its terminal
  * beside it from the version whose box is tested by Codex's plugin, 0.173.0 (real Codex, measured).
- * Once the box is taken away the call waits on 5 s before it is handed back, so a key meant for the
- * box, pressed as it went, never lands in Codex's own prompt, where the same key means something
- * else. Its hooks call a tool hidden from its model, so its model is shown none of the plugin's.
+ * Codex keeps the box on screen until the call is answered, so a call nobody answered is denied, never
+ * handed back to its own prompt, where a key meant for the box would land. Its hooks call a tool
+ * hidden from its model, so its model is shown none of the plugin's.
  */
 export const CODEX: ClientProfile = {
 	name: "codex",
 	title: "Codex",
-	holdsOnce: { holdMs: 3_490_000, handBackGapMs: 5000 },
+	holdsOnce: { holdMs: 3_490_000 },
 	box: "0.173.0",
 	versionOf,
 	hooksCallHidden: true,

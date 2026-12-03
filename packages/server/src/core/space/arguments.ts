@@ -134,7 +134,7 @@ const taking = {
 	elicitationAnswered: Schema.Tuple([
 		Id,
 		Id,
-		Schema.Literals(["allow", "deny", "cancel", "withdrawn", "undecided"]),
+		Schema.Literals(["allow", "deny", "cancel", "withdrawn", "unanswered"]),
 	]),
 	sessionProject: Schema.Tuple([Schema.Struct({ input: SessionProjectInput, actor: Actor })]),
 	// The person's own settings, read and changed.

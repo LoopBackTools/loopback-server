@@ -1,5 +1,19 @@
 # Changelog
 
+## [Unreleased]
+
+The contract is unchanged, at revision 6.
+
+- **A one-call client's prompt nobody answered in time is denied**, so nothing runs: "Nobody answered
+  in Loopback in time, so this wasn't run. Make the same call again if it's still needed.", as a call
+  that is made again is denied when its wait runs out. 0.8.5 handed it back to the client's own prompt
+  after 5 s, undecided, and Codex keeps Loopback's box on screen until the call is answered, so a key
+  meant for the box could land in its prompt and allow the call. The ask closes "Not answered in time,
+  so it wasn't run.", as an expiry closes one; a person's answer before the wait runs out still
+  decides it.
+- **A room's frame-rate test holds its socket's clock**, so a busy machine can't roll its second over
+  between the two batches it sends.
+
 ## [0.8.5] - 2026-12-03
 
 The contract moves to revision 6: `client` on `ask_permission`, `reply` on `terminal_answered`, a

@@ -801,7 +801,7 @@ export interface AgentOperations {
 	elicitationAnswered(
 		caller: Caller,
 		id: string,
-		decision: "allow" | "deny" | "cancel" | "withdrawn" | "undecided",
+		decision: "allow" | "deny" | "cancel" | "withdrawn" | "unanswered",
 	): Promise<boolean>;
 	/**
 	 * The plugin's mod, naming the project of a session's hook asks: the project it worked out from

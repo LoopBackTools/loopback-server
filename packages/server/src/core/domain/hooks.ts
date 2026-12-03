@@ -51,17 +51,17 @@ export const APPROVED_IN_TERMINAL = "Approved in the terminal.";
 export const ANSWERED_IN_TERMINAL = "Answered in the terminal.";
 
 /**
- * How a held permission call's ask closes when its wait ran out and it was handed back to its client's
- * own terminal undecided, as a client's that makes one call is: its prompt is there now, and nothing the inbox says decides it.
+ * How a held permission call's ask closes when nobody answered it in time, as an expiry closes one: the
+ * call was denied, so nothing ran, and nothing said after decides it.
  */
-export const HANDED_BACK = "Handed back to the terminal.";
+export const NOT_ANSWERED_IN_TIME = "Not answered in time, so it wasn't run.";
 
 /**
  * What becomes of the box beside a held permission call (`Space.elicitationAnswered`): the terminal's
  * answer, allow, deny, or cancel, which denies; or the edge's, `withdrawn` as it takes the box away,
- * `undecided` as it hands the call back.
+ * and `unanswered` as it denies the call nobody answered in time.
  */
-export type ElicitationEnd = "allow" | "deny" | "cancel" | "withdrawn" | "undecided";
+export type ElicitationEnd = "allow" | "deny" | "cancel" | "withdrawn" | "unanswered";
 
 /**
  * Why a hook's ask closed at the end of its agent's turn, as the person sees it. All the turn's end

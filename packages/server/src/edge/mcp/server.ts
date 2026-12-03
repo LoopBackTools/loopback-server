@@ -1,7 +1,6 @@
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import type {
 	AuthInfo,
-	CallToolResult,
 	MetaObject,
 	RegisteredTool,
 	ServerContext,
@@ -17,7 +16,7 @@ import { AGENT_OPERATIONS, coreOnFirstUse, hookText, NO_DECISION } from "../agen
 import type { AgentCaller, Terminal } from "../agent.ts";
 import type { Budgets } from "../budgets.ts";
 import type { EdgeCall } from "../call.ts";
-import { boxes, profileOf, recognised } from "../clients/profiles.ts";
+import { boxes, recognised } from "../clients/profiles.ts";
 import { registerTools } from "../generated/mcp.gen.ts";
 import type { ToolCall, Tools } from "../generated/mcp.gen.ts";
 import { TasksExtension } from "../generated/mcp-runtime.gen.ts";
@@ -275,40 +274,6 @@ type ToolConfig<InputArgs, OutputArgs> = Omit<
 	"inputSchema" | "outputSchema"
 > & { inputSchema?: InputArgs; outputSchema?: OutputArgs };
 
-/** What a call handed back to the harness's own prompt is, beside its `{}`. */
-const UNDECIDED = { outcome: "undecided" } as const;
-
-/** The client a permission hook's call names, if it names one. */
-const clientArgsSchema = z.object({ client: z.string().optional() });
-
-/**
- * `ask_permission`'s answers, with no decision, exactly `{}`, named `undecided` beside it in
- * `structuredContent` for a client whose hook makes one call, which alone is ever handed back, and
- * which reads past it. The tool declares no output schema, so every other answer stays text alone,
- * as a hook reads it.
- */
-const namingUndecided = <InputArgs extends StandardSchemaWithJSON | undefined>(
-	cb: ToolCallback<InputArgs>,
-): ToolCallback<InputArgs> =>
-	// SAFETY: the wrapper takes the arguments the SDK gives a tool's callback and answers what the callback
-	// answered, its text alone or with `structuredContent`, which every tool answer may carry.
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the SDK's callback type is a union of its two shapes, which a wrapper of the same arguments and answer is one of
-	(async (...given: Parameters<ToolCallback<InputArgs>>) => {
-		// SAFETY: a tool's callback answers a `CallToolResult`, whichever of the SDK's two shapes it has.
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the SDK's callback type is a union of its two shapes; this calls whichever it is with what it was given
-		const result = await (cb as (...args: typeof given) => Promise<CallToolResult>)(...given);
-		const [only] = result.content;
-		const client = clientArgsSchema.safeParse(given[0]).data?.client;
-
-		return profileOf(client)?.holdsOnce !== undefined &&
-			result.isError !== true &&
-			result.content.length === 1 &&
-			only?.type === "text" &&
-			only.text === "{}"
-			? { ...result, structuredContent: UNDECIDED }
-			: result;
-	}) as ToolCallback<InputArgs>;
-
 /**
  * The MCP server the edge builds for each request, as the SDK requires, which converts each tool's
  * schemas to JSON Schema once per isolate rather than once per request, and serves only the tools
@@ -373,7 +338,7 @@ export class LoopbackMcpServer extends McpServer {
 			config.outputSchema === undefined
 				? withInput
 				: { ...withInput, outputSchema: standInFor(name, config.outputSchema) },
-			name === "ask_permission" ? namingUndecided(cb) : cb,
+			cb,
 		);
 
 		if (this.#withheld.includes(name)) {

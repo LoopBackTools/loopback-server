@@ -8,24 +8,24 @@ import type {
 	SessionProjectInput,
 	TerminalAnsweredInput,
 } from "@loopbacktools/contract";
-import { Effect, Option } from "effect";
+import { Effect, Match, Option } from "effect";
 import { checkSize, equivalent, fingerprint, untaken } from "../domain/ask.ts";
 import type { AskRecord } from "../domain/ask.ts";
 import type { OpenMode } from "../../rpc.ts";
 import { NotOpened } from "../domain/errors.ts";
 import {
 	ANSWERED_IN_TERMINAL,
-	HANDED_BACK,
 	APPROVED_IN_TERMINAL,
+	EXPIRED,
+	HOOK_TTL_MS,
+	NOT_ANSWERED_IN_TIME,
+	TURN_ENDED,
 	blockedCall,
 	deniedUpdate,
 	deniesCall,
-	EXPIRED,
-	HOOK_TTL_MS,
 	permissionPrompt,
 	planPrompt,
 	projectOf,
-	TURN_ENDED,
 } from "../domain/hooks.ts";
 import type { ElicitationEnd } from "../domain/hooks.ts";
 import type { Hook } from "../domain/ask.ts";
@@ -752,12 +752,12 @@ export const elicited = Effect.fn("Space.elicited")(function* (id: string) {
  * never raised decides nothing. Its ask closes as the harness's own prompt's answer closes one
  * (`promptAnswered`): "Answered in the terminal.", origin `terminal`, a decision on it no call took
  * voided, and never as the person's reply. One closed already keeps its close: the call that raised
- * the box was answered, or handed back, first. Answers whether it closed the ask.
+ * the box was answered, or denied as nobody answered, first. Answers whether it closed the ask.
  *
  * The edge settles a box too: `withdrawn` as it takes the box away, once the call's wait runs out,
- * so a late answer in it decides nothing, and the ask stays open for the person's answer a moment
- * longer; `undecided` as it hands the call back to the terminal, which closes the ask "Handed back
- * to the terminal.", whatever became of the box, so nothing the inbox says after decides it.
+ * so a late answer in it decides nothing; `unanswered` as it denies the call nobody answered in time,
+ * which closes the ask "Not answered in time, so it wasn't run.", origin `expiry`, as an expiry closes
+ * one, whatever became of the box, so nothing the inbox says after decides it.
  */
 export const elicitationAnswered = Effect.fn("Space.elicitationAnswered")(function* (
 	id: string,
@@ -770,9 +770,13 @@ export const elicitationAnswered = Effect.fn("Space.elicitationAnswered")(functi
 		return false;
 	}
 
-	const reason = end === "undecided" ? HANDED_BACK : ANSWERED_IN_TERMINAL;
+	// Nobody answered in time: the edge denied the call, so it closes as an expiry closes an ask.
+	const [reason, origin] = Match.value(end).pipe(
+		Match.when("unanswered", () => [NOT_ANSWERED_IN_TIME, "expiry"] as const),
+		Match.orElse(() => [ANSWERED_IN_TERMINAL, "terminal"] as const),
+	);
 
-	const closed = yield* closeVoiding(askId, reason, "terminal").pipe(
+	const closed = yield* closeVoiding(askId, reason, origin).pipe(
 		Effect.as(true),
 		Effect.catchTags({
 			AskNotFound: () => Effect.succeed(false),

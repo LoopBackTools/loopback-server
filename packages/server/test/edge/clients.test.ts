@@ -83,7 +83,7 @@ describe("each client's profile", () => {
 		expect(claude?.box).toBeUndefined();
 		expect(profileOf("codex")).toMatchObject({
 			title: "Codex",
-			holdsOnce: { holdMs: 3_490_000, handBackGapMs: 5000 },
+			holdsOnce: { holdMs: 3_490_000 },
 			box: "0.173.0",
 			hooksCallHidden: true,
 		});

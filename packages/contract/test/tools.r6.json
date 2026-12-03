@@ -40,7 +40,7 @@
 						"type": "string"
 					},
 					"client": {
-						"description": "The client whose plugin's hook asks, by the name the server has a profile for: `\"codex\"` from the Codex plugin's. The Claude Code plugin's when absent, as the released one names none. A name the server has no profile for is refused (`plugin.client_unsupported`). A client whose hook makes one call has it held for the person, with a box in its own terminal beside it where its client can answer one, and handed back undecided when its wait runs out, answered exactly `{}`, with `structuredContent` `{ \"outcome\": \"undecided\" }`, so that its own prompt decides.",
+						"description": "The client whose plugin's hook asks, by the name the server has a profile for: `\"codex\"` from the Codex plugin's. The Claude Code plugin's when absent, as the released one names none. A name the server has no profile for is refused (`plugin.client_unsupported`). A client whose hook makes one call has it held for the person, with a box in its own terminal beside it where its client can answer one, and denied when nobody answers in time, so nothing runs and the agent may ask again, as a call that is made again is denied when its wait runs out.",
 						"maxLength": 64,
 						"minLength": 1,
 						"type": "string"

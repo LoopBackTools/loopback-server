@@ -17,11 +17,10 @@ export interface ClientProfile {
 	readonly title: string;
 	/**
 	 * Where its permission hook makes one call, never told to make it again: how long that call holds
-	 * for the person in all, inside its harness's own limit on a hook, and how long it waits on once
-	 * the box beside it is taken away, before it is handed back to its harness's own prompt. Absent
-	 * where the hook makes the call again while the person decides.
+	 * for the person in all, inside its harness's own limit on a hook, before it is denied as nobody
+	 * answered. Absent where the hook makes the call again while the person decides.
 	 */
-	readonly holdsOnce?: { readonly holdMs: number; readonly handBackGapMs: number };
+	readonly holdsOnce?: { readonly holdMs: number };
 	/**
 	 * The least version of the client whose box in its own terminal, beside a held permission call,
 	 * is tested with the server's. Absent where none is.

@@ -3,7 +3,6 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import type { Tool } from "@modelcontextprotocol/client";
 import { describe, expect, it } from "vitest";
 import { budgetsFor } from "../../src/edge/index.ts";
-import { CODEX } from "../../src/edge/clients/codex.ts";
 import { HOOK_OPERATIONS } from "../../src/edge/plugin.ts";
 import { TEST_BUDGETS } from "./deployment.ts";
 import {
@@ -21,13 +20,10 @@ import {
 	TOKENS,
 } from "./helpers.ts";
 
-/** How long a Codex call waits on once its box is taken away, as Codex's profile says. */
-const HAND_BACK_GAP_MS = CODEX.holdsOnce?.handBackGapMs ?? Number.NaN;
-
 /**
  * A permission prompt of Codex's plugin (`client: "codex"`), whose box in Codex's own terminal (an MCP
  * elicitation) the person can answer as well as the inbox, first answer winning; and whose wait, run
- * out, hands the call back to Codex's own prompt, undecided. Codex's MCP client is the SDK's, in the
+ * out, denies the call, so nothing runs. Codex's MCP client is the SDK's, in the
  * 2025 era, saying Codex's version in its user-agent as Codex's does, and answering each box as the
  * test says.
  */
@@ -243,32 +239,43 @@ describe("a box in Codex's terminal beside its permission prompt", () => {
 	});
 });
 
+/**
+ * What a one-call client's prompt nobody answered in time is told: deny, so nothing runs, as a
+ * Claude Code call is told when its wait runs out, never handed back to the harness's own prompt, where
+ * a key meant for Loopback's box could land and allow it.
+ */
+const NOT_ANSWERED = denied(
+	"Nobody answered in Loopback in time, so this wasn't run. Make the same call again if it's still needed.",
+);
+
+/** How the ask of a prompt nobody answered in time closes, as an expiry closes one. */
+const CLOSED_UNANSWERED = {
+	status: "closed",
+	last: { closed: "Not answered in time, so it wasn't run.", origin: "expiry" },
+	people: 0,
+};
+
 describe("a Codex permission prompt whose wait runs out", () => {
-	it("takes the box away, waits on a moment, then hands the call back undecided, closing the ask", async () => {
+	it("takes the box away and denies the call at once, closing the ask as not answered in time", async () => {
 		const { ask, asked, seen, answered } = await codex({ answer: "never", waitMs: 1000 });
 
 		const result = await ask().then(answered);
 
-		expect(result.content).toEqual([{ type: "text", text: "{}" }]);
+		expect(result.content).toEqual([{ type: "text", text: NOT_ANSWERED }]);
 		expect(result.isError).not.toBe(true);
-		expect(result.structuredContent).toEqual({ outcome: "undecided" });
+		expect(result.structuredContent).toBeUndefined();
 		const withdrawn = seen.find(({ what }) => what === "box withdrawn");
-		expect(result.at - (withdrawn?.at ?? Infinity)).toBeGreaterThanOrEqual(HAND_BACK_GAP_MS);
-		expect(await standing((await asked()).id)).toMatchObject({
-			status: "closed",
-			last: { closed: "Handed back to the terminal.", origin: "terminal" },
-			people: 0,
-		});
+		expect(withdrawn).toBeDefined();
+		// Denied as the box goes, with no wait after it: nothing is handed back to wait on.
+		expect(result.at - (withdrawn?.at ?? -Infinity)).toBeLessThan(2000);
+		expect(await standing((await asked()).id)).toMatchObject(CLOSED_UNANSWERED);
 	}, 30_000);
 
-	it("is still decided by the person's answer in the inbox in the moment after the box went", async () => {
-		const { ask, asked, seen } = await codex({ answer: "never", waitMs: 1000 });
+	it("is decided by the person's answer in the inbox before its wait runs out, the box taken away", async () => {
+		const { ask, asked, seen } = await codex({ answer: "never", waitMs: 10_000 });
 		const pending = ask();
 		const { id } = await asked();
 
-		await expect
-			.poll(() => seen.some(({ what }) => what === "box withdrawn"), { timeout: 10_000 })
-			.toBe(true);
 		expect(
 			(
 				await reply(id, {
@@ -280,9 +287,10 @@ describe("a Codex permission prompt whose wait runs out", () => {
 		).toBe(200);
 
 		expect(textOf(await pending)).toBe(ALLOWED);
+		expect(seen.some(({ what }) => what === "box withdrawn")).toBe(true);
 	}, 30_000);
 
-	it("decides nothing after it is handed back, through the inbox or the old box", async () => {
+	it("decides nothing after it is denied, through the inbox or the old box", async () => {
 		const { ask, asked, seen, edge } = await codex({ answer: "never", waitMs: 1000 });
 		await ask();
 		const { id } = await asked();
@@ -316,12 +324,45 @@ describe("a Codex permission prompt whose wait runs out", () => {
 		);
 
 		expect(answeredLate.status).toBe(202);
-		expect(await standing(id)).toMatchObject({
-			status: "closed",
-			last: { closed: "Handed back to the terminal." },
-			people: 0,
-		});
+		expect(await standing(id)).toMatchObject(CLOSED_UNANSWERED);
 	}, 30_000);
+});
+
+/** A Codex prompt held in its core until its wait ran out, its box taken away, as an edge does. */
+const heldOut = async () => {
+	const box = `lb-elicit-${crypto.randomUUID()}`;
+
+	const outcome = await core().askPermission(
+		OWNER,
+		{
+			v: 1,
+			session: crypto.randomUUID(),
+			cwd: "/w/box-end",
+			tool: "Bash",
+			input: '{"command":"git push"}',
+			client: "codex",
+		},
+		"codex 0.173.0",
+		{ budgetMs: 300, keepAliveMs: 100, progress: async () => {}, elicit: box },
+		undefined,
+	);
+
+	if (outcome.outcome !== "waiting") {
+		throw new Error(outcome.outcome);
+	}
+
+	await core().elicitationAnswered(OWNER, box, "withdrawn");
+
+	return { box, askId: outcome.askId };
+};
+
+describe("a held prompt's box, ended by the edge as nobody answered in time", () => {
+	it("closes the ask as not answered in time, as an expiry closes one, when the edge denies the call", async () => {
+		const { box, askId } = await heldOut();
+
+		expect(await core().elicitationAnswered(OWNER, box, "unanswered")).toBe(true);
+		expect(await standing(askId)).toMatchObject(CLOSED_UNANSWERED);
+	});
 });
 
 /** Ada's own settings, as her inbox reads and changes them. */
@@ -376,7 +417,7 @@ describe("a client's approvals, turned off in the person's settings", () => {
 		expect((await adaSettings()).body).not.toMatchObject({ approvals: { codex: false } });
 	});
 
-	it("hand Codex's prompt back undecided at once, with no box and no ask", async () => {
+	it("hand Codex's prompt to its own at once, with no decision, no box and no ask", async () => {
 		await adaSettings({ approvals: { codex: false } });
 
 		try {
@@ -385,8 +426,8 @@ describe("a client's approvals, turned off in the person's settings", () => {
 			const result = await ask().then(answered);
 
 			expect(result.content).toEqual([{ type: "text", text: "{}" }]);
-			expect(result.structuredContent).toEqual({ outcome: "undecided" });
-			expect(Date.now() - started).toBeLessThan(HAND_BACK_GAP_MS);
+			expect(result.structuredContent).toBeUndefined();
+			expect(Date.now() - started).toBeLessThan(5000);
 			expect(seen).toEqual([]);
 
 			const listed = await fetchEdge(`${BASE}/asks?open=true`, {
