@@ -7,6 +7,7 @@ import type { Caller } from "../../src/rpc.ts";
 import { drain, personStub, spaceClientFor } from "../core/stores.ts";
 import { api, BASE, core, deploy, fetchEdge, json, question, reply, TOKENS } from "./helpers.ts";
 import type { Edge } from "./helpers.ts";
+import { holdRoomSocket, releaseRoomSocket } from "./room-clock.ts";
 
 /**
  * A thread's room is opened from the edge: an inbox asks for a pass into it
@@ -373,11 +374,21 @@ describe("a thread's room's frame rate, as the edge's budgets say it", () => {
 		});
 
 		expect(owner.admitted).toMatchObject({ t: "admitted", hz: 20 });
-		pointers(owner.socket, 41);
-		await settledOn(owner);
-		expect(closedYet).toBe(false);
-		pointers(owner.socket, 40);
 
-		expect(await closed).toBe(1008);
+		// Its frames are counted as of one moment, held, so all of them fall in one second's window,
+		// however long the round trip between the two batches takes on a busy machine.
+		const client = owner.admitted.t === "admitted" ? owner.admitted.client : "";
+		holdRoomSocket(client, Date.now());
+
+		try {
+			pointers(owner.socket, 41);
+			await settledOn(owner);
+			expect(closedYet).toBe(false);
+			pointers(owner.socket, 40);
+
+			expect(await closed).toBe(1008);
+		} finally {
+			releaseRoomSocket(client);
+		}
 	});
 });

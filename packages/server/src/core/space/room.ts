@@ -54,6 +54,13 @@ export const ACCESS_CHANGED = 4001;
 export const TOO_MANY_FRAMES = 1008;
 
 /**
+ * Where a room reads the time a socket's frame is counted at (`Room[roomNowHook]`): the platform's
+ * clock, unless a subclass holds it, as the edge's tests hold one socket's, so that the second its
+ * window counts never runs out on a busy machine while the test still sends into it.
+ */
+export const roomNowHook: unique symbol = Symbol("Room.now");
+
+/**
  * A socket's presence budgets: a bucket for each of pointers and selections, and the window its
  * flood is counted in. Kept in the room's memory alone, never stored: a room that wakes from
  * hibernation starts each socket's afresh.
@@ -272,6 +279,11 @@ export class Room extends DurableObject {
 		sql.exec("CREATE TABLE IF NOT EXISTS frozen (version INTEGER PRIMARY KEY)");
 	}
 
+	/** The time `socket`'s frame is counted at: the platform's clock, unless a subclass holds it. */
+	protected [roomNowHook](_socket: { readonly client: string }): number {
+		return Date.now();
+	}
+
 	/**
 	 * Admits a socket its parent store hands over, for whom the store's admit header names. The
 	 * socket is the event socket a client opened with a room's pass, so it answers with that socket's
@@ -428,7 +440,7 @@ export class Room extends DurableObject {
 		attached: Attached,
 		kind: "pointer" | "select" | "gone" | "hello",
 	): boolean {
-		const now = Date.now();
+		const now = this[roomNowHook](attached);
 		const { hz } = attached;
 
 		const rate = this.#rates.get(socket) ?? {

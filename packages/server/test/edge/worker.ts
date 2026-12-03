@@ -25,6 +25,8 @@ import type { CallEnvelope, OperationName } from "../../src/core/space/rpc.ts";
 import { SpaceUnreachable } from "../../src/core/space/services.ts";
 import type { StoreNamespaces } from "../../src/core/spaces.ts";
 import { createEdge, rpcOf } from "../../src/edge/index.ts";
+import { Room as SharedRoom, roomNowHook } from "../../src/core/space/room.ts";
+import { roomSocketNow } from "./room-clock.ts";
 import type { Caller, CoreRpc } from "../../src/rpc.ts";
 import { storeClock } from "../core/clock.ts";
 import { flaky } from "../core/r2.ts";
@@ -32,7 +34,14 @@ import { PORTS } from "./deployment.ts";
 
 export default createEdge(PORTS);
 
-export { Core, Room } from "../../src/core/index.ts";
+export { Core } from "../../src/core/index.ts";
+
+/** A thread's room, counting each socket's frames by the moment a test holds it at (`./room-clock.ts`). */
+export class Room extends SharedRoom {
+	protected override [roomNowHook](socket: { readonly client: string }): number {
+		return roomSocketNow(socket.client);
+	}
+}
 
 /**
  * What a store a test steers unreachable rejects a call with, as the platform rejects a call to an
