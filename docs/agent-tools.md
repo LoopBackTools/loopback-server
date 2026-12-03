@@ -2,7 +2,7 @@
 
 **Status:** built, in revision 4 of the contract, its first. This is the reference for the agent's
 tools and the plugin's hooks: what each is for, what it takes and what it answers, and why they are
-shaped so. The tool list as reviewed is `packages/contract/test/tools.r5.json`, which the edge serves
+shaped so. The tool list as reviewed is `packages/contract/test/tools.r6.json`, which the edge serves
 exactly.
 
 ## Goals
@@ -942,8 +942,8 @@ when they have none.
   _Test:_ `skills/list` is byte-identical for the same three callers.
 - **Descriptions, field descriptions and the server's instructions hold nothing variable.** No dates, no
   counts, nothing about the caller.
-  _Test:_ snapshots of `tools/list` (`packages/contract/test/tools.r5.json`) and `instructions`
-  (`packages/server/test/edge/instructions.r5.txt`), reviewed when they change. The instructions
+  _Test:_ snapshots of `tools/list` (`packages/contract/test/tools.r6.json`) and `instructions`
+  (`packages/server/test/edge/instructions.r6.txt`), reviewed when they change. The instructions
   hold no digits that read as a date or a count.
 - **The tool list has a budget.** _Test:_ the serialised `tools/list` stays under a byte limit set when
   this lands, with a little room above it. Raising the limit is a reviewed change, and the test is

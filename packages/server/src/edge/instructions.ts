@@ -3,7 +3,7 @@
  * only what spans the tools. What Loopback is, how a reply arrives, that every move after it is
  * `update_ask`, the rule for `project`, and that a `>` quote is a message with Copy. When to use each tool is said once, in its own
  * description. It sits in the cached prefix of every agent's prompt, so it holds nothing that varies
- * (`test/edge/instructions.r5.txt` is it as reviewed). Published for a deployment that checks what
+ * (`test/edge/instructions.r6.txt` is it as reviewed). Published for a deployment that checks what
  * its agents are told, or tells them the same elsewhere.
  */
 export const INSTRUCTIONS = `Loopback is the inbox where the person you work for answers their agents, across all their projects. Its tools put what you need from them in front of them.

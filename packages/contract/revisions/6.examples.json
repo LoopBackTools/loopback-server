@@ -1,0 +1,23 @@
+{
+	"PermissionInput": [
+		{
+			"v": 1,
+			"tool": "Bash",
+			"input": "{\"command\":\"git push\",\"description\":\"Push the branch\"}",
+			"session": "4e67e9aa-2f9c-4756-bf7a-65d45b36923e",
+			"cwd": "/Users/ada/projects/loopback",
+			"client": "codex"
+		},
+		{
+			"v": 1,
+			"promptId": "0b8f6c1e-2d4a-4f7e-9c3b-5a6d7e8f9a0b",
+			"tool": "Bash",
+			"input": "{\"command\":\"git push\"}",
+			"session": "4e67e9aa-2f9c-4756-bf7a-65d45b36923e",
+			"agent": "",
+			"cwd": "/Users/ada/projects/loopback",
+			"event": "PermissionRequest",
+			"client": "claude-code"
+		}
+	]
+}

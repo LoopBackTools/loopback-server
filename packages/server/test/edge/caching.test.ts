@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import snapshot from "../../../contract/test/tools.r5.json" with { type: "json" };
+import snapshot from "../../../contract/test/tools.r6.json" with { type: "json" };
 import { HIDDEN_OPERATIONS } from "../../src/edge/index.ts";
 import type { Refusal } from "../../src/edge/index.ts";
-import instructions from "./instructions.r5.txt?raw";
+import instructions from "./instructions.r6.txt?raw";
 import { callTool, connect, deploy, fetchEdge, opened, ORIGIN, reply, TOKENS } from "./helpers.ts";
 import type { Edge } from "./helpers.ts";
 
@@ -13,7 +13,7 @@ import type { Edge } from "./helpers.ts";
  * and as small as it can be. A tool's result is appended to the conversation, so it is short text,
  * never the same reply twice over as JSON. See docs/agent-tools.md, "What the agent sees".
  *
- * `packages/contract/test/tools.r5.json` is the listing as reviewed, and `instructions.r5.txt` beside
+ * `packages/contract/test/tools.r6.json` is the listing as reviewed, and `instructions.r6.txt` beside
  * this file the server's instructions: a change to either changes its file, in the same commit.
  */
 
@@ -125,7 +125,7 @@ describe("the tool list", () => {
 const VARIES = /\d{4}-\d{2}-\d{2}|\b\d{2,}\b/;
 
 describe("the server's instructions", () => {
-	it("are the reviewed snapshot, instructions.r5.txt, word for word", async () => {
+	it("are the reviewed snapshot, instructions.r6.txt, word for word", async () => {
 		const client = await connect();
 		expect(client.getInstructions()).toBe(instructions);
 		await client.close();

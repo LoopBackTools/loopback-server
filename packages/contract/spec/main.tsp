@@ -47,6 +47,13 @@ enum Revisions {
 	 * (`terminal_answered`'s `prompt`, naming the prompt's `promptId`). Released in 0.8.3.
 	 */
 	r5: "5",
+
+	/**
+	 * A permission prompt names the plugin whose hook asks (`ask_permission`'s `client`): Codex's can
+	 * also be answered in Codex's own terminal, and is handed back to it undecided when its wait runs
+	 * out. Being built: not frozen until released.
+	 */
+	r6: "6",
 }
 
 // --- vocabulary -----------------------------------------------------------------------------------
@@ -431,6 +438,9 @@ model PermissionInput {
 
 	/** `${hook_event_name}`: the event the hook runs on, whose shape its decision takes. `PermissionRequest` when absent. */
 	event?: PermissionEvent;
+
+	/** The plugin whose hook asks: `"codex"` from the Codex plugin's, whose prompt Codex's own terminal can answer too and which is handed back to it undecided when its wait runs out; the Claude Code plugin's when absent. */
+	@added(Revisions.r6) client?: "claude-code" | "codex";
 }
 
 /**
@@ -441,7 +451,7 @@ model PermissionInput {
  * as `[Destructive or Unwanted Actions]`, which may be empty.
  */
 model PermissionDeniedInput {
-	...OmitProperties<PermissionInput, "cwd" | "event" | "promptId">;
+	...OmitProperties<PermissionInput, "cwd" | "event" | "promptId" | "client">;
 
 	/** `${cwd}`: its last part names the project of a session given none (`session_project`). */
 	@minLength(1) cwd: string;

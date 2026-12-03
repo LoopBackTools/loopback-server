@@ -3,4 +3,4 @@
  * revisions test lets only the latest revision be open. Set it to `undefined` when it is released
  * and frozen.
  */
-export const OPEN_REVISION: number | undefined = undefined;
+export const OPEN_REVISION: number | undefined = 6;

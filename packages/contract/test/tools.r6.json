@@ -1,6 +1,6 @@
 {
-	"revision": 5,
-	"source": "tools/list as the edge serves it to every caller (packages/server/test/edge/caching.test.ts holds the edge to this, and to the server's instructions in packages/server/test/edge/instructions.r5.txt)",
+	"revision": 6,
+	"source": "tools/list as the edge serves it to every caller (packages/server/test/edge/caching.test.ts holds the edge to this, and to the server's instructions in packages/server/test/edge/instructions.r6.txt)",
 	"tools": [
 		{
 			"name": "ask_permission",
@@ -37,6 +37,11 @@
 					},
 					"agent": {
 						"description": "`${agent_id}`: the subagent it is from; empty for the main agent.",
+						"type": "string"
+					},
+					"client": {
+						"description": "The plugin whose hook asks: `\"codex\"` from the Codex plugin's, whose prompt Codex's own terminal can answer too and which is handed back to it undecided when its wait runs out; the Claude Code plugin's when absent.",
+						"enum": ["claude-code", "codex"],
 						"type": "string"
 					},
 					"cwd": {

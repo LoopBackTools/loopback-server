@@ -1,6 +1,6 @@
 /**
  * A file imported as its text, which Vite serves for `?raw`: how a test reads a reviewed snapshot,
- * such as `instructions.r5.txt`, in the Workers runtime, which has no file system.
+ * such as `instructions.r6.txt`, in the Workers runtime, which has no file system.
  */
 declare module "*?raw" {
 	const text: string;

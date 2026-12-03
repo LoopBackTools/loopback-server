@@ -12,7 +12,7 @@ import { narrowListing } from "../src/listing.ts";
 /**
  * Agents' tools are generated from the contract's `Agent` operations by `typespec-http-mcp`, which
  * every edge compiles. An agent's client keeps the tool list it fetched when its session started, in
- * the cached prefix of its prompt, so the list changes only on purpose: `tools.r5.json` is the
+ * the cached prefix of its prompt, so the list changes only on purpose: `tools.r6.json` is the
  * listing as reviewed, and the edge serves exactly it to every caller
  * (`packages/server/test/edge/caching.test.ts`). Changing a tool means changing that file, in the
  * same commit, where review sees it.
@@ -31,7 +31,7 @@ interface Snapshot {
 }
 
 const { tools: snapshot }: Snapshot = JSON.parse(
-	readFileSync(join(root, "test/tools.r5.json"), "utf8"),
+	readFileSync(join(root, "test/tools.r6.json"), "utf8"),
 );
 
 /** Generated inside the package, so the generated module resolves the package's dependencies. */
@@ -190,7 +190,7 @@ describe("the agent's tools, generated from the contract", () => {
 		);
 	});
 
-	it("are the reviewed listing, tools.r5.json, word for word, but for the hiding the edge adds", () => {
+	it("are the reviewed listing, tools.r6.json, word for word, but for the hiding the edge adds", () => {
 		const unhidden = snapshot.map(({ _meta: _hidden, ...tool }) => tool);
 		expect(listed).toEqual(unhidden);
 	});

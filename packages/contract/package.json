@@ -20,7 +20,7 @@
 		"./document": "./src/generated/document.gen.ts",
 		"./room": "./src/room.ts",
 		"./schema": "./src/schema.ts",
-		"./openapi.json": "./openapi/openapi.5.json"
+		"./openapi.json": "./openapi/openapi.6.json"
 	},
 	"publishConfig": {
 		"exports": {
@@ -40,7 +40,7 @@
 				"types": "./dist/src/schema.d.ts",
 				"default": "./dist/src/schema.js"
 			},
-			"./openapi.json": "./openapi/openapi.5.json"
+			"./openapi.json": "./openapi/openapi.6.json"
 		},
 		"access": "public"
 	},
