@@ -1,4 +1,4 @@
-import { base64url, calculateJwkThumbprint, exportJWK, SignJWT } from "jose";
+import { base64url, calculateJwkThumbprint, exportJWK, generateKeyPair, SignJWT } from "jose";
 import type { JWK, JWTPayload } from "jose";
 
 /**
@@ -12,9 +12,10 @@ import type { JWK, JWTPayload } from "jose";
  * judges it for itself. A rig that built its proofs from the code under test would agree with it
  * whatever it did.
  *
- * `iat`, `jti` and `typ` are the caller's to set when they are what is under test: a clock a few
- * seconds fast is an `iat` ahead of the gate's. Left out, a proof is fresh: `iat` is now, `jti` is a
- * new UUID and `typ` is `dpop+jwt`.
+ * `iat`, `jti`, `typ`, `exp` and the header's `jwk` are the caller's to set when they are what is
+ * under test: a clock a few seconds fast is an `iat` ahead of the gate's, and a `jwk` a device
+ * would never send is a client's malformed key. Left out, a proof is fresh: `iat` is now, `jti` is a
+ * new UUID, `typ` is `dpop+jwt`, it carries no `exp`, and its `jwk` is the key's public one.
  */
 
 /**
@@ -83,9 +84,16 @@ export interface DpopProofClaims {
 	readonly jti?: string;
 	/** The header's `typ`. Defaults to `dpop+jwt`. */
 	readonly typ?: string;
+	/** An `exp`, in seconds since the epoch, which a proof needn't carry. None unless given. */
+	readonly exp?: number;
+	/** The header's `jwk`, in place of the key's public one, whatever key signs the proof. */
+	readonly jwk?: JWK;
 }
 
-/** One DPoP proof, signed by `key`: header `{ typ: "dpop+jwt", alg: key.alg, jwk }`. */
+/**
+ * One DPoP proof, signed by `key`: header `{ typ: "dpop+jwt", alg: key.alg, jwk }`, its `jwk` the
+ * key's public one unless another is given.
+ */
 export const dpopProof = async (key: DpopKey, claims: DpopProofClaims): Promise<string> => {
 	const payload: JWTPayload = {
 		htm: claims.htm,
@@ -93,6 +101,10 @@ export const dpopProof = async (key: DpopKey, claims: DpopProofClaims): Promise<
 		jti: claims.jti ?? crypto.randomUUID(),
 		iat: claims.iat ?? Math.floor(Date.now() / 1000),
 	};
+
+	if (claims.exp !== undefined) {
+		payload.exp = claims.exp;
+	}
 
 	if (claims.accessToken !== undefined) {
 		payload["ath"] = base64url.encode(
@@ -103,6 +115,39 @@ export const dpopProof = async (key: DpopKey, claims: DpopProofClaims): Promise<
 	}
 
 	return new SignJWT(payload)
-		.setProtectedHeader({ typ: claims.typ ?? "dpop+jwt", alg: key.alg, jwk: key.publicJwk })
+		.setProtectedHeader({
+			typ: claims.typ ?? "dpop+jwt",
+			alg: key.alg,
+			jwk: claims.jwk ?? key.publicJwk,
+		})
 		.sign(key.privateKey);
+};
+
+/**
+ * Public keys that are no point on P-256, as a client's malformed proof might carry in its `jwk`
+ * under ES256, each named: RFC 9449's example key's `x` with a `y` that is no point's on the curve,
+ * a P-384 key, and a P-384 key's coordinates labelled P-256. Node's WebCrypto refuses each as a
+ * `DataError`, and the Workers runtime's as an `OperationError`.
+ */
+export const keysOffP256 = async (): Promise<ReadonlyArray<readonly [string, JWK]>> => {
+	const { publicKey } = await generateKeyPair("ES384", { extractable: true });
+	const { x, y } = await exportJWK(publicKey);
+
+	if (x === undefined || y === undefined) {
+		throw new Error("dpop: WebCrypto exported a P-384 public key without its coordinates");
+	}
+
+	return [
+		[
+			"a point off the curve",
+			{
+				kty: "EC",
+				crv: "P-256",
+				x: "l8tFrhx-34tV3hRICRDY9zCkDlpBhF42UQUfWVAWBFs",
+				y: base64url.encode(new Uint8Array(32).fill(7)),
+			},
+		],
+		["a P-384 key", { kty: "EC", crv: "P-384", x, y }],
+		["a P-384 key labelled P-256", { kty: "EC", crv: "P-256", x, y }],
+	];
 };

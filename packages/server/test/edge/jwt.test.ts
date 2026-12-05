@@ -16,7 +16,7 @@ import type { JwtGateOptions } from "../../src/edge/gates/jwt.ts";
 import { Unauthorized } from "../../src/edge/ports.ts";
 import { NotConfigured, RetryLater } from "../../src/edge/problems.ts";
 import type { Admitted } from "../../src/edge/ports.ts";
-import { createDpopKey, dpopProof } from "./dpop.ts";
+import { createDpopKey, dpopProof, keysOffP256 } from "./dpop.ts";
 
 const ISSUER = "https://login.test";
 const AUDIENCE = "https://edge.test/mcp";
@@ -115,7 +115,7 @@ const admit = (bearer: string | null, options: JwtGateOptions = OPTIONS) =>
 		),
 	);
 
-const refusal = (exit: Exit.Exit<Admitted, unknown>) => {
+const refusal = (exit: Exit.Exit<unknown, unknown>) => {
 	if (Exit.isSuccess(exit)) {
 		throw new Error("expected a failure");
 	}
@@ -128,7 +128,7 @@ const KEYS_OUT_OF_REACH =
 	"This deployment's sign-in keys can't be read just now: try again in a moment.";
 
 /** What the gate died with, when its one failure is a defect, which `run` answers as a fault. */
-const defectOf = (exit: Exit.Exit<Admitted, unknown>): Error => {
+const defectOf = (exit: Exit.Exit<unknown, unknown>): Error => {
 	if (Exit.isSuccess(exit)) {
 		throw new Error("expected the gate to die");
 	}
@@ -1101,16 +1101,106 @@ describe("a JWT gate, for a token bound to a device's key (DPoP, RFC 9449)", () 
 			headers: { Authorization: `DPoP ${RFC_TOKEN}`, DPoP: RFC_PROOF },
 		});
 
-		await expect(verifyDpopRequest(request, RFC_TOKEN, RFC_JKT, RFC_IAT * 1000)).resolves.toBe(
-			undefined,
+		const verified = await Effect.runPromiseExit(
+			verifyDpopRequest(request, RFC_TOKEN, RFC_JKT, RFC_IAT * 1000),
 		);
 
-		const anotherToken = verifyDpopRequest(request, `${RFC_TOKEN}x`, RFC_JKT, RFC_IAT * 1000);
-		await expect(anotherToken).rejects.toBeInstanceOf(Unauthorized);
-		await expect(anotherToken).rejects.toMatchObject({
-			reason: PROOF_TOKEN,
+		expect(Exit.isSuccess(verified)).toBe(true);
+
+		const anotherToken = refusal(
+			await Effect.runPromiseExit(
+				verifyDpopRequest(request, `${RFC_TOKEN}x`, RFC_JKT, RFC_IAT * 1000),
+			),
+		);
+
+		expect(anotherToken).toBeInstanceOf(Unauthorized);
+		expect(anotherToken).toMatchObject({ reason: PROOF_TOKEN, challenge: INVALID_PROOF });
+	});
+
+	it("refuses a proof whose jwk is no point on P-256, as WebCrypto refuses to import it", async () => {
+		const device = await createDpopKey();
+		const bound = await token({ cnf: { jkt: device.jkt } });
+
+		// The device signs; the header names a key that is no P-256 point, which the client chose.
+		for (const [kind, jwk] of await keysOffP256()) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			const proof = await dpopProof(device, { htm: "GET", htu: WHOAMI, accessToken: bound, jwk });
+
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			expect(refusal(await authenticate(presenting("DPoP", bound, [proof]))), kind).toMatchObject({
+				reason: PROOF_INVALID,
+				challenge: INVALID_PROOF,
+			});
+		}
+	});
+
+	it("takes a jwk's key_ops as WebCrypto does: refuses one without verify, admits one with it", async () => {
+		const device = await createDpopKey();
+		const exp = Math.floor(Date.now() / 1000) + 300;
+		const bound = await token({ cnf: { jkt: device.jkt } }, { expires: exp });
+
+		const withKeyOps = async (keyOps: ReadonlyArray<string>) =>
+			outcomeOf(
+				await authenticate(
+					presenting("DPoP", bound, [
+						await dpopProof(device, {
+							htm: "GET",
+							htu: WHOAMI,
+							accessToken: bound,
+							jwk: { ...device.publicJwk, key_ops: [...keyOps] },
+						}),
+					]),
+				),
+			);
+
+		// No use at all, jose's refusal to verify with it, and one WebCrypto won't give a public key.
+		expect({
+			none: await withKeyOps([]),
+			sign: await withKeyOps(["sign"]),
+			verify: await withKeyOps(["verify"]),
+		}).toEqual({
+			none: {
+				refused: expect.objectContaining({ reason: PROOF_INVALID, challenge: INVALID_PROOF }),
+			},
+			sign: {
+				refused: expect.objectContaining({ reason: PROOF_INVALID, challenge: INVALID_PROOF }),
+			},
+			verify: { admitted: exp * 1000 },
+		});
+	});
+
+	it("refuses a proof that carries an exp it is past", async () => {
+		const device = await createDpopKey();
+		const bound = await token({ cnf: { jkt: device.jkt } });
+
+		const proof = await dpopProof(device, {
+			htm: "GET",
+			htu: WHOAMI,
+			accessToken: bound,
+			exp: Math.floor(Date.now() / 1000) - 10,
+		});
+
+		expect(refusal(await authenticate(presenting("DPoP", bound, [proof])))).toMatchObject({
+			reason: PROOF_INVALID,
 			challenge: INVALID_PROOF,
 		});
+	});
+
+	it("dies as itself, not refusing the proof, on a failure in its check that is no fault of the proof's", async () => {
+		const device = await createDpopKey();
+		const bound = await token({ cnf: { jkt: device.jkt } });
+		const proof = await dpopProof(device, { htm: "GET", htu: WHOAMI, accessToken: bound });
+
+		// An edge clock that reads no time, which the check hands jose as `currentDate`: jose throws a
+		// `TypeError` on the bad option, whatever the proof.
+		const broken = defectOf(
+			await Effect.runPromiseExit(
+				verifyDpopRequest(presenting("DPoP", bound, [proof]), bound, device.jkt, Number.NaN),
+			),
+		);
+
+		expect(broken).toBeInstanceOf(TypeError);
+		expect(broken).not.toBeInstanceOf(Unauthorized);
 	});
 
 	it("answers a token presented as DPoP and refused for itself in the DPoP challenge", async () => {

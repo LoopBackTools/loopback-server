@@ -1,5 +1,5 @@
+import { Effect } from "effect";
 import { base64url, calculateJwkThumbprint, EmbeddedJWK, errors, jwtVerify } from "jose";
-import type { JWTVerifyResult } from "jose";
 import { z } from "zod";
 import { Unauthorized } from "../ports.ts";
 
@@ -106,95 +106,150 @@ const athOf = async (token: string) =>
 	);
 
 /**
+ * The key a proof is signed with: its header's `jwk`, as `EmbeddedJWK` takes it, only as a public
+ * key, and under ES256 only as one on P-256. A key WebCrypto won't import as the client sent it, a
+ * point that is not on P-256 among them, or one the client marked for no verifying (`key_ops`
+ * without `verify`), is the proof's fault, as every other `jwk` jose refuses is: jose's
+ * `JWSInvalid`, whatever name the runtime gives its own error. Workers and Node name a point off
+ * the curve differently, `OperationError` and `DataError`.
+ */
+const proofKey: typeof EmbeddedJWK = async (protectedHeader, token) => {
+	let key: CryptoKey;
+
+	try {
+		key = await EmbeddedJWK(protectedHeader, token);
+	} catch (error) {
+		// The only WebCrypto call here imports the client's key, so its error is about that key.
+		if (error instanceof DOMException) {
+			throw new errors.JWSInvalid("The proof's `jwk` is no key WebCrypto imports.", {
+				cause: error,
+			});
+		}
+
+		throw error;
+	}
+
+	if (!key.usages.includes("verify")) {
+		throw new errors.JWSInvalid("The proof's `jwk` is no key for verifying.");
+	}
+
+	return key;
+};
+
+/**
+ * jose's refusals of a proof: those the token's own check lists (`jwt.ts`), and `JWTExpired`, for a
+ * proof that carries an `exp` it is past, which that check answers in its own words first. Anything
+ * else is no fault of the proof's, and dies, as it does for the token.
+ */
+const REFUSALS = [
+	errors.JWTClaimValidationFailed,
+	errors.JWTExpired,
+	errors.JWTInvalid,
+	errors.JWSInvalid,
+	errors.JWSSignatureVerificationFailed,
+	errors.JOSEAlgNotAllowed,
+	errors.JOSENotSupported,
+	errors.JWKSNoMatchingKey,
+	errors.JWKSMultipleMatchingKeys,
+];
+
+/**
  * Checks that `request`, presenting `token` as DPoP, carries a proof of the key whose RFC 7638
  * thumbprint is `jkt`, the token's `cnf.jkt`, made for it, at `now` by the edge's clock (ms since
- * the epoch), or throws the gate's refusal (`Unauthorized`, with the `invalid_dpop_proof`
+ * the epoch), or fails with the gate's refusal (`Unauthorized`, with the `invalid_dpop_proof`
  * challenge), saying why. The proof is the one `DPoP` header's one JWT: its `typ` is `dpop+jwt`
  * and its `alg` ES256, its `jwk` a public P-256 key whose thumbprint is `jkt`, and its signature
  * that key's; it carries `jti`, `htm`, `htu`, `iat` and `ath`; `htm` is the request's method; `htu`
  * is the URL the client called, without its query or fragment; `ath` is the token's hash; and its
  * `iat` is at most 60 seconds behind the edge's clock and 5 ahead, by the whole second. The URL
  * called is the request's own, or, with `publicOrigin`, the request's path at that origin, for a
- * deployment behind a hop that hands the gate another URL than the client called.
+ * deployment behind a hop that hands the gate another URL than the client called. A failure in
+ * checking it that is no refusal of the proof's dies, as the token's own check does.
  */
-export const verifyDpopRequest = async (
+export const verifyDpopRequest = Effect.fnUntraced(function* (
 	request: Request,
 	token: string,
 	jkt: string,
 	now: number,
 	publicOrigin?: string,
-): Promise<void> => {
+): Effect.fn.Return<void, Unauthorized> {
 	const proof = request.headers.get("DPoP");
 
 	if (proof === null || !COMPACT_JWS.test(proof)) {
-		throw refused(NO_PROOF);
+		return yield* refused(NO_PROOF);
 	}
 
-	let verified: JWTVerifyResult;
+	// `typ`, `alg`, and the signature by the header's `jwk`, as `proofKey` takes it.
+	const { payload, protectedHeader } = yield* Effect.tryPromise({
+		try: () =>
+			jwtVerify(proof, proofKey, {
+				typ: "dpop+jwt",
+				algorithms: ALGORITHMS,
+				currentDate: new Date(now),
+			}),
+		catch: (error) => error,
+	}).pipe(
+		// jose's refusal, saying why; any other failure dies, which the edge answers 500 with an
+		// incident id.
+		Effect.catch((error) => {
+			// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
+			if (error instanceof errors.JOSEAlgNotAllowed) {
+				return Effect.fail(refused(PROOF_ALG));
+			}
 
-	// `typ`, `alg`, and the signature by the header's `jwk`, which `EmbeddedJWK` takes only as a public
-	// key, and ES256 only as one on P-256.
-	try {
-		verified = await jwtVerify(proof, EmbeddedJWK, {
-			typ: "dpop+jwt",
-			algorithms: ALGORITHMS,
-			currentDate: new Date(now),
-		});
-	} catch (error) {
-		// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
-		if (error instanceof errors.JOSEAlgNotAllowed) {
-			throw refused(PROOF_ALG);
-		}
+			// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
+			if (error instanceof errors.JWTClaimValidationFailed && error.claim === "typ") {
+				return Effect.fail(refused(PROOF_TYP));
+			}
 
-		// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
-		if (error instanceof errors.JWTClaimValidationFailed && error.claim === "typ") {
-			throw refused(PROOF_TYP);
-		}
+			// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for these classes' own instances; a tag or name test would also take another class's error, or a copy
+			if (REFUSALS.some((refusal) => error instanceof refusal)) {
+				return Effect.fail(refused(PROOF_INVALID));
+			}
 
-		// Checking a proof reaches nothing outside the isolate, so whatever else fails is the proof's,
-		// WebCrypto's refusal of a key that is no point on P-256 among it.
-		throw refused(PROOF_INVALID);
-	}
+			return Effect.die(error);
+		}),
+	);
 
-	const { payload, protectedHeader } = verified;
+	const { jwk } = protectedHeader;
 
 	if (
-		protectedHeader.jwk === undefined ||
-		(await calculateJwkThumbprint(protectedHeader.jwk, "sha256")) !== jkt
+		jwk === undefined ||
+		(yield* Effect.promise(() => calculateJwkThumbprint(jwk, "sha256"))) !== jkt
 	) {
-		throw refused(PROOF_KEY);
+		return yield* refused(PROOF_KEY);
 	}
 
 	const claims = ProofClaims.safeParse(payload);
 
 	if (!claims.success) {
-		throw refused(PROOF_CLAIMS);
+		return yield* refused(PROOF_CLAIMS);
 	}
 
 	const { htm, htu, iat, ath } = claims.data;
 
 	if (htm !== request.method) {
-		throw refused(PROOF_METHOD);
+		return yield* refused(PROOF_METHOD);
 	}
 
 	const target = targetOf(htu);
 
 	if (target === undefined || target !== targetOf(request.url, publicOrigin)) {
-		throw refused(PROOF_URL);
+		return yield* refused(PROOF_URL);
 	}
 
-	if (ath !== (await athOf(token))) {
-		throw refused(PROOF_TOKEN);
+	if (ath !== (yield* Effect.promise(() => athOf(token)))) {
+		return yield* refused(PROOF_TOKEN);
 	}
 
 	// By the whole second, as jose reads the edge's clock for a token's times.
 	const seconds = Math.floor(now / 1000);
 
 	if (seconds - iat > MOST_AGE_SECONDS) {
-		throw refused(PROOF_OLD);
+		return yield* refused(PROOF_OLD);
 	}
 
 	if (iat - seconds > MOST_AHEAD_SECONDS) {
-		throw refused(PROOF_AHEAD);
+		return yield* refused(PROOF_AHEAD);
 	}
-};
+});

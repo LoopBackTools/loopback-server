@@ -432,15 +432,7 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 					return yield* refuse(NOT_BOUND);
 				}
 
-				yield* Effect.tryPromise({
-					try: () => verifyDpopRequest(request, presented.token, jkt, now, publicOrigin),
-					catch: (error) => error,
-				}).pipe(
-					Effect.catch((error) =>
-						// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
-						error instanceof Unauthorized ? Effect.fail(error) : Effect.die(error),
-					),
-				);
+				yield* verifyDpopRequest(request, presented.token, jkt, now, publicOrigin);
 			}
 
 			const { sub, space } = parsed.data;

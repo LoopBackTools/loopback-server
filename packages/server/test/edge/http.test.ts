@@ -44,7 +44,7 @@ import { OPERATIONS } from "../../src/rpc.ts";
 import type { Caller, Operation } from "../../src/rpc.ts";
 import { drain, personStores, personStub, workspaceStub } from "../core/stores.ts";
 import { PORTS, TEST_BUDGETS } from "./deployment.ts";
-import { createDpopKey, dpopProof } from "./dpop.ts";
+import { createDpopKey, dpopProof, keysOffP256 } from "./dpop.ts";
 import {
 	api,
 	AUDIENCE,
@@ -2360,6 +2360,39 @@ describe("a JWT-gated deployment", () => {
 			code: "auth.unauthorized",
 			message: "The DPoP proof is for another URL.",
 		});
+	});
+
+	it("answers a proof whose jwk is no point on P-256 401 invalid_dpop_proof, as the Workers runtime refuses to import it", async () => {
+		const { edge, token } = await jwtDeployment();
+		const device = await createDpopKey();
+		const bound = await token({ cnf: { jkt: device.jkt } });
+		const whoami = `${BASE}/whoami`;
+
+		// The Workers runtime names its refusal of these `OperationError`, where Node says `DataError`.
+		for (const [kind, jwk] of await keysOffP256()) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			const refused = await fetchEdge(
+				whoami,
+				{
+					headers: {
+						Authorization: `DPoP ${bound}`,
+						// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+						DPoP: await dpopProof(device, { htm: "GET", htu: whoami, accessToken: bound, jwk }),
+					},
+				},
+				edge,
+			);
+
+			expect(refused.status, kind).toBe(401);
+			expect(refused.headers.get("WWW-Authenticate"), kind).toBe(
+				'DPoP error="invalid_dpop_proof", algs="ES256"',
+			);
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			expect(await refused.json(), kind).toEqual({
+				code: "auth.unauthorized",
+				message: "The DPoP proof is not valid.",
+			});
+		}
 	});
 
 	it("serves protected resource metadata naming its login, at both well-known paths", async () => {

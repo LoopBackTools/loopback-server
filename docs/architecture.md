@@ -708,12 +708,14 @@ every time.
     (§7.2: "MUST reject"), and so is a token sent as DPoP with no `cnf.jkt`. Every refusal of a
     token sent as DPoP, and of a bound one sent as `Bearer`, is answered 401 with
     `WWW-Authenticate: DPoP error="invalid_token", algs="ES256"`, or `error="invalid_dpop_proof"`
-    when the proof is what failed, the reason in the problem's message. A token with no `cnf.jkt`
-    sent as `Bearer` takes no part in any of it, and its refusals carry the edge's `Bearer`
-    challenge. `htu` is compared with the request's own URL, or, with `publicOrigin`, with the
-    request's path at that origin, for a deployment behind a hop that hands the gate another URL
-    than the one its clients call. A `publicOrigin` that is no origin as `URL` writes one, with no
-    path, query or trailing slash, refuses the gate as it is made.
+    when the proof is what failed, the reason in the problem's message. A failure in checking a
+    proof that is no refusal of it, jose's or WebCrypto's of the key it carries, is no fault of the
+    client's: it dies, 500 with an incident id, as one checking the token does. A token with no
+    `cnf.jkt` sent as `Bearer` takes no part in any of it, and its refusals carry the edge's
+    `Bearer` challenge. `htu` is compared with the request's own URL, or, with `publicOrigin`, with
+    the request's path at that origin, for a deployment behind a hop that hands the gate another
+    URL than the one its clients call. A `publicOrigin` that is no origin as `URL` writes one, with
+    no path, query or trailing slash, refuses the gate as it is made.
 - `cores`: `of(workspace, access)` gives the `CoreRpc` that holds a workspace. `access` is what the
   gate verified, for a call it let into that workspace, or `null` for a workspace read from an
   upload address or an event ticket, which anyone can type. An adapter makes no core, through `of`
