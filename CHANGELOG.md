@@ -19,7 +19,8 @@ The contract is unchanged, at revision 6.
   another URL: the proof's `htu` is compared with the request's path at it. One that is no origin
   refuses the gate as it is made (`NotConfigured`).
 - **A failure in checking a DPoP proof that is no refusal of it dies, 500, as the token's does**,
-  where it was answered 401 `invalid_dpop_proof`; a `jwk` WebCrypto won't import is still refused.
+  where it was answered 401 `invalid_dpop_proof`. A `jwk` WebCrypto won't import is still refused,
+  and so is one without its `crv`, which the Workers runtime imports and the gate answered 500.
 
 ## [0.8.6] - 2026-12-03
 

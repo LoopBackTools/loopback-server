@@ -16,7 +16,7 @@ import type { JwtGateOptions } from "../../src/edge/gates/jwt.ts";
 import { Unauthorized } from "../../src/edge/ports.ts";
 import { NotConfigured, RetryLater } from "../../src/edge/problems.ts";
 import type { Admitted } from "../../src/edge/ports.ts";
-import { createDpopKey, dpopProof, keysOffP256 } from "./dpop.ts";
+import { createDpopKey, dpopProof, keysOffP256, withoutCurve } from "./dpop.ts";
 
 const ISSUER = "https://login.test";
 const AUDIENCE = "https://edge.test/mcp";
@@ -1132,6 +1132,25 @@ describe("a JWT gate, for a token bound to a device's key (DPoP, RFC 9449)", () 
 				challenge: INVALID_PROOF,
 			});
 		}
+	});
+
+	it("refuses a proof whose jwk names no curve", async () => {
+		const device = await createDpopKey();
+		const bound = await token({ cnf: { jkt: device.jkt } });
+
+		const proof = await dpopProof(device, {
+			htm: "GET",
+			htu: WHOAMI,
+			accessToken: bound,
+			jwk: withoutCurve(device.publicJwk),
+		});
+
+		// Node refuses to import it; the Workers runtime imports it, and jose refuses its thumbprint
+		// (http.test.ts).
+		expect(refusal(await authenticate(presenting("DPoP", bound, [proof])))).toMatchObject({
+			reason: PROOF_INVALID,
+			challenge: INVALID_PROOF,
+		});
 	});
 
 	it("takes a jwk's key_ops as WebCrypto does: refuses one without verify, admits one with it", async () => {

@@ -44,7 +44,7 @@ import { OPERATIONS } from "../../src/rpc.ts";
 import type { Caller, Operation } from "../../src/rpc.ts";
 import { drain, personStores, personStub, workspaceStub } from "../core/stores.ts";
 import { PORTS, TEST_BUDGETS } from "./deployment.ts";
-import { createDpopKey, dpopProof, keysOffP256 } from "./dpop.ts";
+import { createDpopKey, dpopProof, keysOffP256, withoutCurve } from "./dpop.ts";
 import {
 	api,
 	AUDIENCE,
@@ -2393,6 +2393,40 @@ describe("a JWT-gated deployment", () => {
 				message: "The DPoP proof is not valid.",
 			});
 		}
+	});
+
+	it("answers a proof whose jwk names no curve 401 invalid_dpop_proof, as jose refuses its thumbprint", async () => {
+		const { edge, token } = await jwtDeployment();
+		const device = await createDpopKey();
+		const bound = await token({ cnf: { jkt: device.jkt } });
+		const whoami = `${BASE}/whoami`;
+
+		// The Workers runtime imports the key on the curve ES256 names, and the device's signature
+		// verifies: jose then refuses to take a thumbprint of a key without its `crv`.
+		const refused = await fetchEdge(
+			whoami,
+			{
+				headers: {
+					Authorization: `DPoP ${bound}`,
+					DPoP: await dpopProof(device, {
+						htm: "GET",
+						htu: whoami,
+						accessToken: bound,
+						jwk: withoutCurve(device.publicJwk),
+					}),
+				},
+			},
+			edge,
+		);
+
+		expect(refused.status).toBe(401);
+		expect(refused.headers.get("WWW-Authenticate")).toBe(
+			'DPoP error="invalid_dpop_proof", algs="ES256"',
+		);
+		expect(await refused.json()).toEqual({
+			code: "auth.unauthorized",
+			message: "The DPoP proof is not valid.",
+		});
 	});
 
 	it("serves protected resource metadata naming its login, at both well-known paths", async () => {

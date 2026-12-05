@@ -137,13 +137,16 @@ const proofKey: typeof EmbeddedJWK = async (protectedHeader, token) => {
 };
 
 /**
- * jose's refusals of a proof: those the token's own check lists (`jwt.ts`), and `JWTExpired`, for a
- * proof that carries an `exp` it is past, which that check answers in its own words first. Anything
- * else is no fault of the proof's, and dies, as it does for the token.
+ * jose's refusals of a proof: those the token's own check lists (`jwt.ts`), `JWTExpired`, for a
+ * proof that carries an `exp` it is past, which that check answers in its own words first, and
+ * `JWKInvalid`, for a `jwk` without a member its thumbprint is taken over, which the Workers runtime
+ * imports without its `crv`. Anything else is no fault of the proof's, and dies, as it does for the
+ * token.
  */
 const REFUSALS = [
 	errors.JWTClaimValidationFailed,
 	errors.JWTExpired,
+	errors.JWKInvalid,
 	errors.JWTInvalid,
 	errors.JWSInvalid,
 	errors.JWSSignatureVerificationFailed,
@@ -213,10 +216,25 @@ export const verifyDpopRequest = Effect.fnUntraced(function* (
 
 	const { jwk } = protectedHeader;
 
-	if (
-		jwk === undefined ||
-		(yield* Effect.promise(() => calculateJwkThumbprint(jwk, "sha256"))) !== jkt
-	) {
+	if (jwk === undefined) {
+		return yield* refused(PROOF_KEY);
+	}
+
+	// The key's thumbprint, from the members of it the client wrote, which is part of reading it:
+	// jose's refusal of one it can't take a thumbprint of is the proof's; any other failure dies.
+	const thumbprint = yield* Effect.tryPromise({
+		try: () => calculateJwkThumbprint(jwk, "sha256"),
+		catch: (error) => error,
+	}).pipe(
+		Effect.catch((error) =>
+			// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for these classes' own instances; a tag or name test would also take another class's error, or a copy
+			REFUSALS.some((refusal) => error instanceof refusal)
+				? Effect.fail(refused(PROOF_INVALID))
+				: Effect.die(error),
+		),
+	);
+
+	if (thumbprint !== jkt) {
 		return yield* refused(PROOF_KEY);
 	}
 

@@ -151,3 +151,11 @@ export const keysOffP256 = async (): Promise<ReadonlyArray<readonly [string, JWK
 		["a P-384 key labelled P-256", { kty: "EC", crv: "P-256", x, y }],
 	];
 };
+
+/**
+ * A public key as a client's malformed proof might carry it, without its `crv`, which its RFC 7638
+ * thumbprint is taken over: Node's WebCrypto refuses to import it, and the Workers runtime imports
+ * it, on the curve ES256 names.
+ */
+export const withoutCurve = (jwk: JWK): JWK =>
+	Object.fromEntries(Object.entries(jwk).filter(([member]) => member !== "crv"));
