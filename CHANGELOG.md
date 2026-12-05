@@ -21,6 +21,8 @@ The contract is unchanged, at revision 6.
 - **A failure in checking a DPoP proof that is no refusal of it dies, 500, as the token's does**,
   where it was answered 401 `invalid_dpop_proof`. A `jwk` WebCrypto won't import is still refused,
   and so is one without its `crv`, which the Workers runtime imports and the gate answered 500.
+- **Development dependencies take minimatch 11.0.10**, for its advisory, and `pnpm audit` accepts tar's
+  newest, fixed only in tar 8, as it does tar's others.
 
 ## [0.8.6] - 2026-12-03
 
