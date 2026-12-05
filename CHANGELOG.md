@@ -1,5 +1,24 @@
 # Changelog
 
+## [Unreleased]
+
+The contract is unchanged, at revision 6.
+
+- **`jwtGate` checks DPoP (RFC 9449).** A token bound to a client's key, one whose `cnf` carries a
+  `jkt`, is let in only as `Authorization: DPoP <token>`, with a proof of that key in a `DPoP`
+  header: one JWT, `typ` `dpop+jwt`, `alg` ES256, signed by the P-256 key in its `jwk`, whose
+  thumbprint is `cnf.jkt`, for the request's method and URL without its query or fragment, carrying
+  the token's hash as `ath`, and dated at most 60 seconds behind the edge's clock and 5 ahead. It
+  keeps no `jti` and issues no nonce. A bound token sent as `Bearer`, which it let in as any other,
+  is refused, and so is a token with no `cnf.jkt` sent as DPoP. A token with no `cnf.jkt` sent as
+  `Bearer` is let in as it was. A refusal of a token sent as DPoP, or of a bound one sent as
+  `Bearer`, is 401 with `WWW-Authenticate: DPoP error="invalid_token", algs="ES256"`, or
+  `error="invalid_dpop_proof"` for its proof. `Unauthorized` takes an optional `challenge`, the
+  `WWW-Authenticate` value its 401 carries in place of the edge's `Bearer` one. `jwtGate` takes
+  `publicOrigin`, the origin clients call, for a deployment behind a hop that hands the gate
+  another URL: the proof's `htu` is compared with the request's path at it. One that is no origin
+  refuses the gate as it is made (`NotConfigured`).
+
 ## [0.8.6] - 2026-12-03
 
 The contract is unchanged, at revision 6.

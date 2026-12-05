@@ -8,7 +8,7 @@ import { Unauthorized } from "../ports.ts";
 import { NotConfigured, RetryLater } from "../problems.ts";
 import type { Admitted, Gate } from "../ports.ts";
 import type { Freshness } from "../../rpc.ts";
-import { credentialOf } from "./tokens.ts";
+import { dpopChallenge, presentedOf, verifyDpopRequest } from "./dpop.ts";
 
 /**
  * How a JWT gate checks a token, and how it reads the caller from the token's claims: who they are,
@@ -84,6 +84,15 @@ export interface JwtGateOptions {
 	 * to be made (`NotConfigured`).
 	 */
 	readonly maxAuthAgeSeconds?: number;
+	/**
+	 * The origin clients call the deployment at, such as `https://api.example.com`, for a deployment
+	 * behind a hop that hands the gate a request at another origin than the one the client called. A
+	 * token bound to the client's key (`cnf.jkt`) comes with a DPoP proof naming the URL called, its
+	 * `htu`, which the gate compares with the request's path at this origin, and, unset, with the
+	 * request's own URL. An origin as `URL` writes one, with no path, query or trailing slash, or the
+	 * gate refuses to be made (`NotConfigured`).
+	 */
+	readonly publicOrigin?: string;
 }
 
 const ROLES = ["owner", "admin", "member"] as const satisfies ReadonlyArray<Role>;
@@ -140,6 +149,31 @@ const MISSING = {
 /** Why a token is refused whose sign-in came after it was issued. */
 const SIGNED_IN_AFTER = "The token says its person signed in after it was issued.";
 
+/** Why a token bound to a key is refused as a bearer token. */
+const BOUND_AS_BEARER =
+	"The token is bound to a key: send it as `Authorization: DPoP`, with a DPoP proof.";
+
+/** Why a token bound to no key is refused as DPoP. */
+const NOT_BOUND = "The token carries no key thumbprint, `cnf.jkt`, for a DPoP proof to match.";
+
+/**
+ * Whether a token is bound to a key: its `cnf` carries a `jkt` (RFC 9449 §6.1), whatever that
+ * holds, so a token whose `jkt` is no thumbprint is bound too, to no key a proof could show.
+ */
+const isBound = (payload: Readonly<JWTPayload>): boolean =>
+	Predicate.isObject(payload.cnf) && "jkt" in payload.cnf;
+
+/** The RFC 7638 thumbprint of the key a token is bound to, its `cnf.jkt`, when that is a string. */
+const jktOf = (payload: Readonly<JWTPayload>): string | undefined => {
+	const read = z.object({ jkt: z.string() }).safeParse(payload.cnf);
+
+	return read.success ? read.data.jkt : undefined;
+};
+
+/** Whether an option the gate takes as an origin is unset, or an origin as `URL` writes one. */
+const originOrUnset = (origin: string | undefined) =>
+	origin === undefined || (URL.canParse(origin) && new URL(origin).origin === origin);
+
 /** Whether an option the gate takes as seconds is unset, or a positive finite number of them. */
 const secondsOrUnset = (seconds: number | undefined) =>
 	seconds === undefined || (Number.isFinite(seconds) && seconds > 0);
@@ -190,7 +224,10 @@ const KEYS_OUT_OF_REACH =
  * the most left. Unset, the login's own lifetimes are the only bound. With `maxAuthAgeSeconds` set,
  * the caller is handed on with until when their sign-in, `auth_time`, is recent enough for what
  * deletes or moves authority, which the core holds them to, and a token whose sign-in is later than
- * its issue is refused; without it, their freshness is unbounded.
+ * its issue is refused; without it, their freshness is unbounded. A token bound to a key, its
+ * `cnf.jkt`, is let in only as DPoP, with a proof of that key made for the request
+ * (`verifyDpopRequest`), and is refused as a bearer token; a refusal of a token sent as DPoP, or of
+ * a bound one sent as a bearer token, carries the DPoP challenge (RFC 9449 §7.1).
  * Every claim of the verified token is handed on, for a deployment's admission to read what the
  * login put there, and whether its client is a website's, as `website` reads it. Keys are fetched
  * from the key set and cached by the isolate. A key set out of reach is not the caller's fault, so
@@ -198,10 +235,10 @@ const KEYS_OUT_OF_REACH =
  * logged as a warning, never paging. A
  * `maxLifetimeSeconds` or a `maxAuthAgeSeconds` that is no positive number of seconds, `NaN` among
  * them, which would let any token in unbounded, or hold no sign-in to anything, refuses the gate as
- * it is made (`NotConfigured`).
+ * it is made (`NotConfigured`), and so does a `publicOrigin` that is no origin.
  */
 export const jwtGate = (options: JwtGateOptions): Gate => {
-	const { fetcher, maxLifetimeSeconds, maxAuthAgeSeconds } = options;
+	const { fetcher, maxLifetimeSeconds, maxAuthAgeSeconds, publicOrigin } = options;
 
 	if (!secondsOrUnset(maxLifetimeSeconds)) {
 		throw new NotConfigured(
@@ -212,6 +249,12 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 	if (!secondsOrUnset(maxAuthAgeSeconds)) {
 		throw new NotConfigured(
 			"The JWT gate's maxAuthAgeSeconds must be a positive number of seconds, or unset.",
+		);
+	}
+
+	if (!originOrUnset(publicOrigin)) {
+		throw new NotConfigured(
+			"The JWT gate's publicOrigin must be an origin, such as https://api.example.com, with no path, query or trailing slash, or unset.",
 		);
 	}
 
@@ -254,19 +297,28 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 
 	return {
 		authenticate: Effect.fnUntraced(function* (request: Request) {
-			const presented = credentialOf(request);
+			const presented = presentedOf(request);
 
 			if (presented === undefined) {
 				return yield* new Unauthorized({ reason: "A bearer token is required." });
 			}
 
-			// The edge's clock, for jose's checks of `exp` and `nbf`, how far ahead `iat` is, and a
-			// sign-in in a token without an `iat`.
+			// A token sent as DPoP is refused in that scheme's challenge, whichever check refuses it: the
+			// scheme the client used is plain, and RFC 9449 §7.2 answers in its challenge.
+			const refuse = (reason: string) =>
+				new Unauthorized(
+					presented.scheme === "DPoP"
+						? { reason, challenge: dpopChallenge("invalid_token") }
+						: { reason },
+				);
+
+			// The edge's clock, for jose's checks of `exp` and `nbf`, how far ahead `iat` is, a sign-in
+			// in a token without an `iat`, and a DPoP proof's `iat`.
 			const now = yield* Clock.currentTimeMillis;
 
 			const verified = yield* Effect.tryPromise({
 				try: () =>
-					jwtVerify(presented, keys, {
+					jwtVerify(presented.token, keys, {
 						issuer: options.issuer,
 						audience,
 						algorithms: ALGORITHMS,
@@ -277,7 +329,7 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 				Effect.catch((error) => {
 					// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
 					if (error instanceof errors.JWTExpired) {
-						return Effect.fail(new Unauthorized({ reason: "The token has expired." }));
+						return Effect.fail(refuse("The token has expired."));
 					}
 
 					// jose refuses a time claim that is there and no number, before `timeIn` reads it.
@@ -286,12 +338,12 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 						error instanceof errors.JWTClaimValidationFailed &&
 						(error.claim === "exp" || error.claim === "iat")
 					) {
-						return Effect.fail(new Unauthorized({ reason: MISSING[error.claim] }));
+						return Effect.fail(refuse(MISSING[error.claim]));
 					}
 
 					// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
 					if (refusals.some((refusal) => error instanceof refusal)) {
-						return Effect.fail(new Unauthorized({ reason: "The token is not valid." }));
+						return Effect.fail(refuse("The token is not valid."));
 					}
 
 					if (
@@ -313,9 +365,9 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 			});
 
 			if (!parsed.success) {
-				return yield* new Unauthorized({
-					reason: `The token must name a person in \`sub\` and a space in \`${options.spaceClaim}\`.`,
-				});
+				return yield* refuse(
+					`The token must name a person in \`sub\` and a space in \`${options.spaceClaim}\`.`,
+				);
 			}
 
 			// The one check that the token runs out: jose takes a token without an `exp`, and any number
@@ -324,31 +376,27 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 			const exp = timeIn(verified.payload, "exp");
 
 			if (exp === undefined) {
-				return yield* new Unauthorized({ reason: MISSING.exp });
+				return yield* refuse(MISSING.exp);
 			}
 
 			if (maxLifetimeSeconds !== undefined) {
 				const iat = timeIn(verified.payload, "iat");
 
 				if (iat === undefined) {
-					return yield* new Unauthorized({ reason: MISSING.iat });
+					return yield* refuse(MISSING.iat);
 				}
 
 				// Its whole life, as the login's own clock gives both ends, so no skew between the
 				// login's clock and the edge's moves it.
 				if (exp - iat > maxLifetimeSeconds) {
-					return yield* new Unauthorized({
-						reason: "The token was issued to live longer than this deployment allows.",
-					});
+					return yield* refuse("The token was issued to live longer than this deployment allows.");
 				}
 
 				// One stamped as issued later than the most from the edge's moment would have up to its
 				// own life left on top of that: refused, so none let in has more than twice the most left,
 				// while a login whose clock runs a little ahead is still taken.
 				if (iat - Math.floor(now / 1000) > maxLifetimeSeconds) {
-					return yield* new Unauthorized({
-						reason: "The token says it was issued later than this deployment allows.",
-					});
+					return yield* refuse("The token says it was issued later than this deployment allows.");
 				}
 			}
 
@@ -364,7 +412,35 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 				signedIn !== undefined &&
 				Math.floor(signedIn) > (timeIn(verified.payload, "iat") ?? Math.floor(now / 1000))
 			) {
-				return yield* new Unauthorized({ reason: SIGNED_IN_AFTER });
+				return yield* refuse(SIGNED_IN_AFTER);
+			}
+
+			// A token bound to a key is let in only as DPoP, with a proof of that key made for this
+			// request (RFC 9449 §7.1): sent as a bearer token, it is refused (§7.2), and one sent as
+			// DPoP that is bound to no key has nothing for a proof to be checked against.
+			if (presented.scheme === "Bearer" && isBound(verified.payload)) {
+				return yield* new Unauthorized({
+					reason: BOUND_AS_BEARER,
+					challenge: dpopChallenge("invalid_token"),
+				});
+			}
+
+			if (presented.scheme === "DPoP") {
+				const jkt = jktOf(verified.payload);
+
+				if (jkt === undefined) {
+					return yield* refuse(NOT_BOUND);
+				}
+
+				yield* Effect.tryPromise({
+					try: () => verifyDpopRequest(request, presented.token, jkt, now, publicOrigin),
+					catch: (error) => error,
+				}).pipe(
+					Effect.catch((error) =>
+						// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
+						error instanceof Unauthorized ? Effect.fail(error) : Effect.die(error),
+					),
+				);
 			}
 
 			const { sub, space } = parsed.data;

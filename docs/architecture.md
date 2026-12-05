@@ -645,7 +645,9 @@ object the Worker is handed, and what it returns serves every request after. Pas
 copy made per request rebuilds its ports, its MCP endpoint and its memory of each core's revision
 every time.
 
-- `gate`: who is calling. `authenticate(request)` answers `Admitted`, or fails `Unauthorized`.
+- `gate`: who is calling. `authenticate(request)` answers `Admitted`, or fails `Unauthorized`, with
+  the reason the caller is told and, when the gate names one, its 401's challenge (`challenge`, the
+  `WWW-Authenticate` value), which the edge sends in place of its own `Bearer realm="loopback"`.
   `Admitted` holds the `access` (`workspace`, `space`, `actor`, `role` and `as`), when the credential
   runs out, and the verified token's `claims`. `role` is what the caller is in the workspace,
   `owner`, `admin` or `member`, which `whoami` answers and the core reads for who may manage groups.
@@ -693,7 +695,25 @@ every time.
     audience that changes who may decide it, which the owner's store judges from the audience the
     ask has. Nothing else is refused for it, an agent's tools among them, and nothing travels over
     the inbox's socket but what the stores send it. The core never learns the option or the claim.
-    One that is no positive number of seconds refuses the gate as it is made.
+    One that is no positive number of seconds refuses the gate as it is made. A token bound to a
+    client's key, one whose `cnf` carries a `jkt` (RFC 9449 §6.1), is let in only as
+    `Authorization: DPoP <token>`, with a proof of that key in a `DPoP` header (RFC 9449 §4.3,
+    §7.1): one JWT, its `typ` `dpop+jwt` and its `alg` ES256, signed by the public P-256 key in its
+    `jwk`, whose RFC 7638 thumbprint is the token's `cnf.jkt`; its `htm` the request's method; its
+    `htu` the URL called, compared as `URL` normalizes it, without query or fragment; its `ath` the
+    token's SHA-256, base64url; and its `iat` at most 60 seconds behind the edge's clock and 5
+    ahead, by the whole second. The gate checks the token and its proof and nothing else: it keeps
+    no `jti` and issues no nonce, so a proof is good for its one method, URL and token for the
+    minute its `iat` allows, and dies with its token. A bound token sent as `Bearer` is refused
+    (§7.2: "MUST reject"), and so is a token sent as DPoP with no `cnf.jkt`. Every refusal of a
+    token sent as DPoP, and of a bound one sent as `Bearer`, is answered 401 with
+    `WWW-Authenticate: DPoP error="invalid_token", algs="ES256"`, or `error="invalid_dpop_proof"`
+    when the proof is what failed, the reason in the problem's message. A token with no `cnf.jkt`
+    sent as `Bearer` takes no part in any of it, and its refusals carry the edge's `Bearer`
+    challenge. `htu` is compared with the request's own URL, or, with `publicOrigin`, with the
+    request's path at that origin, for a deployment behind a hop that hands the gate another URL
+    than the one its clients call. A `publicOrigin` that is no origin as `URL` writes one, with no
+    path, query or trailing slash, refuses the gate as it is made.
 - `cores`: `of(workspace, access)` gives the `CoreRpc` that holds a workspace. `access` is what the
   gate verified, for a call it let into that workspace, or `null` for a workspace read from an
   upload address or an event ticket, which anyone can type. An adapter makes no core, through `of`

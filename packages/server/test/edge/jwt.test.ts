@@ -1,12 +1,22 @@
-import { Cause, Effect, Exit, Predicate } from "effect";
+import { Cause, Clock, Effect, Exit, Predicate } from "effect";
 import type { JWTPayload } from "jose";
-import { CompactSign, errors, exportJWK, generateKeyPair, SignJWT, UnsecuredJWT } from "jose";
+import {
+	CompactSign,
+	decodeJwt,
+	errors,
+	exportJWK,
+	generateKeyPair,
+	SignJWT,
+	UnsecuredJWT,
+} from "jose";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { verifyDpopRequest } from "../../src/edge/gates/dpop.ts";
 import { jwtGate, roleOf } from "../../src/edge/gates/jwt.ts";
 import type { JwtGateOptions } from "../../src/edge/gates/jwt.ts";
 import { Unauthorized } from "../../src/edge/ports.ts";
 import { NotConfigured, RetryLater } from "../../src/edge/problems.ts";
 import type { Admitted } from "../../src/edge/ports.ts";
+import { createDpopKey, dpopProof } from "./dpop.ts";
 
 const ISSUER = "https://login.test";
 const AUDIENCE = "https://edge.test/mcp";
@@ -729,5 +739,421 @@ describe("a JWT gate", () => {
 		expect(through).toEqual([JWKS_URL]);
 		expect(globalThis.fetch).not.toHaveBeenCalled();
 		expect(fetched).toEqual([]);
+	});
+});
+
+/** The challenge a token presented as DPoP is refused with, and a bound one presented as Bearer. */
+const INVALID_TOKEN = 'DPoP error="invalid_token", algs="ES256"';
+
+/** The challenge a token's DPoP proof is refused with. */
+const INVALID_PROOF = 'DPoP error="invalid_dpop_proof", algs="ES256"';
+
+/** Why the gate refuses what it does of a token bound to a key, and of its proof. */
+const BOUND_AS_BEARER =
+	"The token is bound to a key: send it as `Authorization: DPoP`, with a DPoP proof.";
+
+const NOT_BOUND = "The token carries no key thumbprint, `cnf.jkt`, for a DPoP proof to match.";
+const NO_PROOF = "A DPoP-bound token needs one DPoP proof, as one JWT in one `DPoP` header.";
+const PROOF_INVALID = "The DPoP proof is not valid.";
+const PROOF_ALG = "The DPoP proof must be signed with ES256.";
+const PROOF_TYP = "The DPoP proof's `typ` must be `dpop+jwt`.";
+const PROOF_CLAIMS = "The DPoP proof must carry `jti`, `htm`, `htu`, `iat` and `ath`.";
+const PROOF_KEY = "The DPoP proof is signed by a key the token isn't bound to.";
+const PROOF_METHOD = "The DPoP proof is for another method.";
+const PROOF_URL = "The DPoP proof is for another URL.";
+const PROOF_TOKEN = "The DPoP proof is for another token.";
+const PROOF_OLD = "The DPoP proof was made more than 60 seconds ago.";
+const PROOF_AHEAD = "The DPoP proof is dated more than 5 seconds ahead of this server's clock.";
+
+/** The URL the gate's requests are made to, as the gate sees it. */
+const WHOAMI = "https://edge.test/whoami";
+
+/**
+ * RFC 9449 §7.1's example (Figure 13): its access token, the URL it is sent to, the proof that goes
+ * with it and the proof's `iat`, and the key thumbprint §6.1 binds the token to, its proof's key's.
+ */
+const RFC_TOKEN = "Kz~8mXK1EalYznwH-LC-1fBAo.4Ljp~zsPE_NeO.gxU";
+const RFC_URL = "https://resource.example.org/protectedresource";
+
+const RFC_PROOF =
+	"eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Imw4dEZyaHgtMzR0VjNoUklDUkRZOXpDa0RscEJoRjQyVVFVZldWQVdCRnMiLCJ5IjoiOVZFNGpmX09rX282NHpiVFRsY3VOSmFqSG10NnY5VERWclUwQ2R2R1JEQSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJlMWozVl9iS2ljOC1MQUVCIiwiaHRtIjoiR0VUIiwiaHR1IjoiaHR0cHM6Ly9yZXNvdXJjZS5leGFtcGxlLm9yZy9wcm90ZWN0ZWRyZXNvdXJjZSIsImlhdCI6MTU2MjI2MjYxOCwiYXRoIjoiZlVIeU8ycjJaM0RaNTNFc05yV0JiMHhXWG9hTnk1OUlpS0NBcWtzbVFFbyJ9.2oW9RP35yRqzhrtNP86L-Ey71EOptxRimPPToA1plemAgR6pxHF8y6-yqyVnmcw6Fy1dqd-jfxSYoMxhAJpLjA";
+
+const RFC_IAT = 1_562_262_618;
+const RFC_JKT = "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I";
+
+/**
+ * A request presenting `credential` under `scheme`, with each of `proofs` in a `DPoP` header of its
+ * own.
+ */
+const presenting = (
+	scheme: string,
+	credential: string,
+	proofs: ReadonlyArray<string>,
+	{ url = WHOAMI, method = "GET" }: { url?: string; method?: string } = {},
+) => {
+	const headers = new Headers({ Authorization: `${scheme} ${credential}` });
+
+	for (const proof of proofs) {
+		headers.append("DPoP", proof);
+	}
+
+	return new Request(url, { method, headers });
+};
+
+/** A clock that reads `at` (ms) as now, and sleeps as the system's does. */
+const clockAt = (at: number): Clock.Clock => {
+	const system = Clock.Clock.defaultValue();
+
+	return {
+		currentTimeMillisUnsafe: () => at,
+		currentTimeMillis: Effect.succeed(at),
+		currentTimeNanosUnsafe: () => BigInt(at) * 1_000_000n,
+		currentTimeNanos: Effect.succeed(BigInt(at) * 1_000_000n),
+		monotonicTimeNanosUnsafe: () => system.monotonicTimeNanosUnsafe(),
+		monotonicTimeNanos: system.monotonicTimeNanos,
+		sleep: (duration) => system.sleep(duration),
+	};
+};
+
+/** What the gate answers `request`, its clock held at `now` (ms) when one is given. */
+const authenticate = (
+	request: Request,
+	{ options = OPTIONS, now }: { options?: JwtGateOptions; now?: number } = {},
+) => {
+	const authenticating = jwtGate(options).authenticate(request);
+
+	return Effect.runPromiseExit(
+		now === undefined
+			? authenticating
+			: Effect.provideService(authenticating, Clock.Clock, clockAt(now)),
+	);
+};
+
+describe("a JWT gate, for a token bound to a device's key (DPoP, RFC 9449)", () => {
+	it("admits a bound token with its proof", async () => {
+		const device = await createDpopKey();
+		const exp = Math.floor(Date.now() / 1000) + 300;
+		const bound = await token({ cnf: { jkt: device.jkt } }, { expires: exp });
+		const proof = await dpopProof(device, { htm: "GET", htu: WHOAMI, accessToken: bound });
+
+		const exit = await authenticate(presenting("DPoP", bound, [proof]));
+		expect(outcomeOf(exit)).toEqual({ admitted: exp * 1000 });
+		expect(Exit.isSuccess(exit) && exit.value.access).toEqual({
+			workspace: "acme",
+			space: "acme",
+			actor: { id: "person-1", name: "Ada" },
+			role: "member",
+			as: "person",
+		});
+
+		// The scheme's name is any case, as Bearer's is (RFC 9110 §11.1), and a POST takes its own proof.
+		const posted = await dpopProof(device, { htm: "POST", htu: WHOAMI, accessToken: bound });
+		expect(
+			outcomeOf(await authenticate(presenting("dpop", bound, [posted], { method: "POST" }))),
+		).toEqual({ admitted: exp * 1000 });
+	});
+
+	it("refuses a bound token sent as Bearer", async () => {
+		const device = await createDpopKey();
+		const bound = await token({ cnf: { jkt: device.jkt } });
+		const proof = await dpopProof(device, { htm: "GET", htu: WHOAMI, accessToken: bound });
+
+		// RFC 9449 §7.2: a resource that takes both schemes "MUST reject a DPoP-bound access token
+		// received as a bearer token", with its proof beside it or without.
+		for (const proofs of [[], [proof]]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			const refused = refusal(await authenticate(presenting("Bearer", bound, proofs)));
+
+			expect(refused).toBeInstanceOf(Unauthorized);
+			expect(refused).toMatchObject({
+				reason: BOUND_AS_BEARER,
+				challenge: INVALID_TOKEN,
+			});
+		}
+
+		// Whatever its `cnf.jkt` holds binds a token, one that is no thumbprint among it.
+		const odd = await token({ cnf: { jkt: 42 } });
+		expect(refusal(await authenticate(presenting("Bearer", odd, [])))).toMatchObject({
+			reason: BOUND_AS_BEARER,
+			challenge: INVALID_TOKEN,
+		});
+	});
+
+	it("refuses DPoP for a token with no cnf", async () => {
+		const device = await createDpopKey();
+
+		// No `cnf`, a `cnf` binding it no other way the gate knows, and a `jkt` that is no thumbprint.
+		for (const claims of [{}, { cnf: {} }, { cnf: { jkt: 42 } }]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			const unbound = await token(claims);
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			const proof = await dpopProof(device, { htm: "GET", htu: WHOAMI, accessToken: unbound });
+
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			expect(refusal(await authenticate(presenting("DPoP", unbound, [proof])))).toMatchObject({
+				reason: NOT_BOUND,
+				challenge: INVALID_TOKEN,
+			});
+		}
+	});
+
+	it("refuses a bound token with no proof, two proofs, or a proof that is no JWT", async () => {
+		const device = await createDpopKey();
+		const bound = await token({ cnf: { jkt: device.jkt } });
+		const proof = await dpopProof(device, { htm: "GET", htu: WHOAMI, accessToken: bound });
+
+		// RFC 9449 §7.1: the resource "MUST check that a DPoP proof was also received"; §4.3: not more
+		// than one `DPoP` header, and a single, well-formed JWT in it.
+		for (const proofs of [[], [proof, proof], ["no-jwt"]]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			expect(refusal(await authenticate(presenting("DPoP", bound, proofs)))).toMatchObject({
+				reason: NO_PROOF,
+				challenge: INVALID_PROOF,
+			});
+		}
+	});
+
+	it("refuses a proof by another key, for another method or URL, or another token's ath", async () => {
+		const device = await createDpopKey();
+		const thief = await createDpopKey();
+		const bound = await token({ cnf: { jkt: device.jkt } });
+		const another = await token({ cnf: { jkt: device.jkt } }, { subject: "person-2" });
+
+		const proofFor = (claims: Partial<Parameters<typeof dpopProof>[1]>, key = device) =>
+			dpopProof(key, { htm: "GET", htu: WHOAMI, accessToken: bound, ...claims });
+
+		// The device's own proof, its claims and its key named as they are, signed by the thief's key.
+		const forged = await new SignJWT(decodeJwt(await proofFor({})))
+			.setProtectedHeader({ typ: "dpop+jwt", alg: "ES256", jwk: device.publicJwk })
+			.sign(thief.privateKey);
+
+		const cases: ReadonlyArray<readonly [string, string]> = [
+			[await proofFor({}, thief), PROOF_KEY],
+			[forged, PROOF_INVALID],
+			[await proofFor({ htm: "POST" }), PROOF_METHOD],
+			// A method is case-sensitive (RFC 9110 §9.1).
+			[await proofFor({ htm: "get" }), PROOF_METHOD],
+			[await proofFor({ htu: "https://edge.test/asks" }), PROOF_URL],
+			[await proofFor({ htu: "https://elsewhere.test/whoami" }), PROOF_URL],
+			[await proofFor({ htu: "http://edge.test/whoami" }), PROOF_URL],
+			[await proofFor({ htu: "https://edge.test:8443/whoami" }), PROOF_URL],
+			[await proofFor({ htu: "/whoami" }), PROOF_URL],
+			[await proofFor({ accessToken: another }), PROOF_TOKEN],
+			// One made for a token endpoint, which carries no `ath`.
+			[await dpopProof(device, { htm: "GET", htu: WHOAMI }), PROOF_CLAIMS],
+		];
+
+		for (const [proof, reason] of cases) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			expect(refusal(await authenticate(presenting("DPoP", bound, [proof]))), reason).toMatchObject(
+				{ reason, challenge: INVALID_PROOF },
+			);
+		}
+	});
+
+	it("refuses alg other than ES256, and typ other than dpop+jwt", async () => {
+		const ed = await createDpopKey("EdDSA");
+		const edBound = await token({ cnf: { jkt: ed.jkt } });
+		const edProof = await dpopProof(ed, { htm: "GET", htu: WHOAMI, accessToken: edBound });
+		expect(refusal(await authenticate(presenting("DPoP", edBound, [edProof])))).toMatchObject({
+			reason: PROOF_ALG,
+			challenge: INVALID_PROOF,
+		});
+
+		const device = await createDpopKey();
+		const bound = await token({ cnf: { jkt: device.jkt } });
+
+		for (const typ of ["JWT", "at+jwt", "dpop"]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			const proof = await dpopProof(device, { htm: "GET", htu: WHOAMI, accessToken: bound, typ });
+
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			expect(refusal(await authenticate(presenting("DPoP", bound, [proof]))), typ).toMatchObject({
+				reason: PROOF_TYP,
+				challenge: INVALID_PROOF,
+			});
+		}
+	});
+
+	it("accepts iat 5 s ahead and 60 s old, refuses 6 s ahead and 61 s old", async () => {
+		const device = await createDpopKey();
+		const exp = Math.floor(Date.now() / 1000) + 300;
+		const bound = await token({ cnf: { jkt: device.jkt } }, { expires: exp });
+
+		// The gate's clock held half a second into a second: the window is counted in whole seconds of
+		// the edge's clock, as jose counts a token's.
+		const second = Math.floor(Date.now() / 1000);
+		const now = second * 1000 + 500;
+
+		const madeAt = async (iat: number) =>
+			outcomeOf(
+				await authenticate(
+					presenting("DPoP", bound, [
+						await dpopProof(device, { htm: "GET", htu: WHOAMI, accessToken: bound, iat }),
+					]),
+					{ now },
+				),
+			);
+
+		expect({
+			fiveAhead: await madeAt(second + 5),
+			sixtyOld: await madeAt(second - 60),
+			sixAhead: await madeAt(second + 6),
+			sixtyOneOld: await madeAt(second - 61),
+		}).toEqual({
+			fiveAhead: { admitted: exp * 1000 },
+			sixtyOld: { admitted: exp * 1000 },
+			sixAhead: {
+				refused: expect.objectContaining({ reason: PROOF_AHEAD, challenge: INVALID_PROOF }),
+			},
+			sixtyOneOld: {
+				refused: expect.objectContaining({ reason: PROOF_OLD, challenge: INVALID_PROOF }),
+			},
+		});
+	});
+
+	it("ignores the query and fragment in htu", async () => {
+		const device = await createDpopKey();
+		const exp = Math.floor(Date.now() / 1000) + 300;
+		const bound = await token({ cnf: { jkt: device.jkt } }, { expires: exp });
+
+		// RFC 9449 §4.3: htu matches the request's URL "ignoring any query and fragment parts", the
+		// request's or the proof's.
+		for (const [url, htu] of [
+			[`${WHOAMI}?feed=own`, WHOAMI],
+			[WHOAMI, `${WHOAMI}?feed=own#top`],
+			[`${WHOAMI}?feed=own`, `${WHOAMI}?feed=workspace`],
+		] as const) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			const proof = await dpopProof(device, { htm: "GET", htu, accessToken: bound });
+
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			const exit = await authenticate(presenting("DPoP", bound, [proof], { url }));
+
+			expect(outcomeOf(exit), htu).toEqual({ admitted: exp * 1000 });
+		}
+	});
+
+	it("compares htu with the request's URL as URLs, its scheme and host in any case and its default port written or not", async () => {
+		const device = await createDpopKey();
+		const exp = Math.floor(Date.now() / 1000) + 300;
+		const bound = await token({ cnf: { jkt: device.jkt } }, { expires: exp });
+
+		// RFC 9449 §4.3: syntax- and scheme-based normalization (RFC 3986 §6.2.2, §6.2.3) before comparing.
+		for (const htu of ["HTTPS://EDGE.test/whoami", "https://edge.test:443/whoami"]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			const proof = await dpopProof(device, { htm: "GET", htu, accessToken: bound });
+
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			expect(outcomeOf(await authenticate(presenting("DPoP", bound, [proof]))), htu).toEqual({
+				admitted: exp * 1000,
+			});
+		}
+	});
+
+	it("checks htu against the public origin it is given, for a hop that changes the URL it sees", async () => {
+		const device = await createDpopKey();
+		const exp = Math.floor(Date.now() / 1000) + 300;
+		const bound = await token({ cnf: { jkt: device.jkt } }, { expires: exp });
+		const behind = { ...OPTIONS, publicOrigin: "https://edge.test" };
+
+		// The client called https://edge.test/whoami; a hop in front of the gate handed it on to another origin.
+		const seen = "http://internal.test/whoami";
+		const called = await dpopProof(device, { htm: "GET", htu: WHOAMI, accessToken: bound });
+		const asSeen = await dpopProof(device, { htm: "GET", htu: seen, accessToken: bound });
+
+		expect({
+			calledBehind: outcomeOf(
+				await authenticate(presenting("DPoP", bound, [called], { url: seen }), { options: behind }),
+			),
+			seenBehind: outcomeOf(
+				await authenticate(presenting("DPoP", bound, [asSeen], { url: seen }), { options: behind }),
+			),
+			calledWithout: outcomeOf(
+				await authenticate(presenting("DPoP", bound, [called], { url: seen })),
+			),
+		}).toEqual({
+			calledBehind: { admitted: exp * 1000 },
+			seenBehind: { refused: expect.objectContaining({ reason: PROOF_URL }) },
+			calledWithout: { refused: expect.objectContaining({ reason: PROOF_URL }) },
+		});
+	});
+
+	it("refuses, as it is made, a public origin that is no origin", () => {
+		for (const publicOrigin of [
+			"",
+			"edge.test",
+			"https://edge.test/",
+			"https://edge.test/api",
+			"https://edge.test?x=1",
+			"HTTPS://EDGE.TEST",
+		]) {
+			expect(() => jwtGate({ ...OPTIONS, publicOrigin }), publicOrigin).toThrow(NotConfigured);
+		}
+
+		expect(() => jwtGate({ ...OPTIONS, publicOrigin: "https://edge.test:8443" })).not.toThrow();
+	});
+
+	it("matches RFC 9449 §7.1's ath for its example token", async () => {
+		// The RFC's own request and proof, its key the one §6.1 binds the example token to, at the
+		// proof's own `iat`: nothing of this test's or the gate's made any of it.
+		const request = new Request(RFC_URL, {
+			headers: { Authorization: `DPoP ${RFC_TOKEN}`, DPoP: RFC_PROOF },
+		});
+
+		await expect(verifyDpopRequest(request, RFC_TOKEN, RFC_JKT, RFC_IAT * 1000)).resolves.toBe(
+			undefined,
+		);
+
+		const anotherToken = verifyDpopRequest(request, `${RFC_TOKEN}x`, RFC_JKT, RFC_IAT * 1000);
+		await expect(anotherToken).rejects.toBeInstanceOf(Unauthorized);
+		await expect(anotherToken).rejects.toMatchObject({
+			reason: PROOF_TOKEN,
+			challenge: INVALID_PROOF,
+		});
+	});
+
+	it("answers a token presented as DPoP and refused for itself in the DPoP challenge", async () => {
+		const device = await createDpopKey();
+
+		const expired = await token(
+			{ cnf: { jkt: device.jkt } },
+			{ expires: Math.floor(Date.now() / 1000) - 60 },
+		);
+
+		const forged = await token({ cnf: { jkt: device.jkt } }, { key: stranger.privateKey });
+
+		// RFC 9449 §7.2: where the scheme a client used is plain, its challenge carries the error.
+		for (const [bound, reason] of [
+			[expired, "The token has expired."],
+			[forged, "The token is not valid."],
+		] as const) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			const proof = await dpopProof(device, { htm: "GET", htu: WHOAMI, accessToken: bound });
+
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			expect(refusal(await authenticate(presenting("DPoP", bound, [proof])))).toMatchObject({
+				reason,
+				challenge: INVALID_TOKEN,
+			});
+		}
+	});
+
+	it("leaves an unbound Bearer token exactly as before", async () => {
+		const unbound = await token();
+		const plain = await authenticate(presenting("Bearer", unbound, []));
+		expect(Exit.isSuccess(plain)).toBe(true);
+
+		// A `DPoP` header beside an unbound bearer token is no part of it: the token is let in as it is.
+		const device = await createDpopKey();
+		const proof = await dpopProof(device, { htm: "GET", htu: WHOAMI, accessToken: unbound });
+		expect(await authenticate(presenting("Bearer", unbound, [proof]))).toEqual(plain);
+
+		// Its refusals name no challenge of their own, so the edge answers them with its Bearer one.
+		const expired = await token({}, { expires: Math.floor(Date.now() / 1000) - 60 });
+		const refused = refusal(await authenticate(presenting("Bearer", expired, [])));
+		expect(refused).toBeInstanceOf(Unauthorized);
+		expect(refused).toMatchObject({ reason: "The token has expired." });
+		expect(refused).not.toHaveProperty("challenge");
 	});
 });

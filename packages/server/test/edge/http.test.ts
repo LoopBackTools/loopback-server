@@ -44,6 +44,7 @@ import { OPERATIONS } from "../../src/rpc.ts";
 import type { Caller, Operation } from "../../src/rpc.ts";
 import { drain, personStores, personStub, workspaceStub } from "../core/stores.ts";
 import { PORTS, TEST_BUDGETS } from "./deployment.ts";
+import { createDpopKey, dpopProof } from "./dpop.ts";
 import {
 	api,
 	AUDIENCE,
@@ -2286,6 +2287,79 @@ describe("a JWT-gated deployment", () => {
 		});
 
 		expect(answered.status).toBe(200);
+	});
+
+	it("admits a token bound to a device's key with its proof for the URL called, and answers one sent as Bearer with a DPoP challenge", async () => {
+		const { edge, token } = await jwtDeployment();
+		const device = await createDpopKey();
+		const bound = await token({ cnf: { jkt: device.jkt } });
+		const whoami = `${BASE}/whoami`;
+		const proof = await dpopProof(device, { htm: "GET", htu: whoami, accessToken: bound });
+
+		const admitted = await fetchEdge(
+			whoami,
+			{ headers: { Authorization: `DPoP ${bound}`, DPoP: proof } },
+			edge,
+		);
+
+		expect(admitted.status).toBe(200);
+		expect(await admitted.json()).toMatchObject({ actor: { id: "person-1", name: "Ada" } });
+
+		// A POST whose URL carries a query, its proof naming the URL without it (RFC 9449 §4.2).
+		const tickets = `${BASE}/events/tickets`;
+
+		const issued = await fetchEdge(
+			`${tickets}?feed=own`,
+			{
+				method: "POST",
+				headers: {
+					Authorization: `DPoP ${bound}`,
+					DPoP: await dpopProof(device, { htm: "POST", htu: tickets, accessToken: bound }),
+				},
+			},
+			edge,
+		);
+
+		expect(issued.status).toBe(201);
+
+		const asBearer = await fetchEdge(
+			whoami,
+			{ headers: { Authorization: `Bearer ${bound}`, DPoP: proof } },
+			edge,
+		);
+
+		expect(asBearer.status).toBe(401);
+		expect(asBearer.headers.get("WWW-Authenticate")).toBe(
+			'DPoP error="invalid_token", algs="ES256"',
+		);
+		expect(await asBearer.json()).toEqual({
+			code: "auth.unauthorized",
+			message: "The token is bound to a key: send it as `Authorization: DPoP`, with a DPoP proof.",
+		});
+
+		const elsewhere = await fetchEdge(
+			whoami,
+			{
+				headers: {
+					Authorization: `DPoP ${bound}`,
+					DPoP: await dpopProof(device, {
+						htm: "GET",
+						htu: `${BASE}/snapshot`,
+						accessToken: bound,
+					}),
+				},
+			},
+			edge,
+		);
+
+		expect(elsewhere.status).toBe(401);
+		expect(elsewhere.headers.get("WWW-Authenticate")).toBe(
+			'DPoP error="invalid_dpop_proof", algs="ES256"',
+		);
+		expect(await elsewhere.json()).toEqual({
+			code: "auth.unauthorized",
+			message: "The DPoP proof is for another URL.",
+		});
 	});
 
 	it("serves protected resource metadata naming its login, at both well-known paths", async () => {

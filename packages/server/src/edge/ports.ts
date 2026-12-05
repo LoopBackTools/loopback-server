@@ -59,8 +59,15 @@ export interface Admitted {
 	readonly website?: boolean;
 }
 
-/** A request the gate turned away, with the reason its caller is told. */
-export class Unauthorized extends Data.TaggedError("Unauthorized")<{ readonly reason: string }> {}
+/**
+ * A request the gate turned away, with the reason its caller is told, and the challenge its 401
+ * carries, the `WWW-Authenticate` value, when the gate names one: the edge's own `Bearer` challenge
+ * otherwise.
+ */
+export class Unauthorized extends Data.TaggedError("Unauthorized")<{
+	readonly reason: string;
+	readonly challenge?: string;
+}> {}
 
 /** Decides who a request is from. A deployment's gate is a port: the edge asks, and never learns how. */
 export interface Gate {

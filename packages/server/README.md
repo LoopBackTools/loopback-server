@@ -118,6 +118,17 @@ import { nameProblem } from "@loopbacktools/server/names";
 const usable = (name: string) => nameProblem(name) === undefined;
 ```
 
+A login that binds a token to its client's key, as a native app's is with DPoP (RFC 9449), puts the
+key's thumbprint in the token's `cnf.jkt`. `jwtGate` takes such a token only as
+`Authorization: DPoP <token>`, with a proof of that key in a `DPoP` header: ES256, `typ`
+`dpop+jwt`, made for the request's method and URL without its query, for that token, and at most 60
+seconds old or 5 ahead of the edge's clock. It keeps no `jti` and asks for no nonce. Sent as
+`Bearer`, a bound token is refused with 401 and `WWW-Authenticate: DPoP error="invalid_token",
+algs="ES256"`, and a proof that fails says `error="invalid_dpop_proof"`. A token without `cnf.jkt`
+is a bearer token and nothing more. Nothing needs setting for it, unless something in front of the
+Worker hands it another URL than the one the client called: then give `publicOrigin`, the origin the
+clients call, such as `https://api.example.com`, and the gate checks the proof's URL at it.
+
 `admit`, `meter` and `feedback` are optional ports: without `feedback`, the deployment has no
 `submit_feedback` tool. Each port is read once for each `env` object: pass the
 Worker's own `env` to the edge, never a copy. `admit(admitted, request, scope)` is handed the

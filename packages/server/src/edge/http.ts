@@ -97,17 +97,19 @@ export const isEdgePath = (pathname: string): boolean =>
 	);
 
 /**
- * A refused request's 401. When the gate takes credentials from an authorization server, the
- * challenge says where its protected resource metadata is, so an MCP client can go and sign in.
+ * A refused request's 401, with the challenge the gate named for it, or the edge's own `Bearer` one.
+ * When the gate takes credentials from an authorization server, that says where its protected
+ * resource metadata is, so an MCP client can go and sign in.
  */
-const unauthorized = (message: string, resourceMetadata?: string) =>
+const unauthorized = (message: string, resourceMetadata?: string, challenge?: string) =>
 	Response.json(problem("auth.unauthorized", message), {
 		status: 401,
 		headers: {
 			"WWW-Authenticate":
-				resourceMetadata === undefined
+				challenge ??
+				(resourceMetadata === undefined
 					? 'Bearer realm="loopback"'
-					: `Bearer realm="loopback", resource_metadata="${resourceMetadata}"`,
+					: `Bearer realm="loopback", resource_metadata="${resourceMetadata}"`),
 		},
 	});
 
@@ -128,6 +130,7 @@ const authenticate = (c: Context<AppEnv>) => {
 							servers.length === 0
 								? undefined
 								: `${new URL(c.req.url).origin}${EDGE_ROUTES.mcpResourceMetadata}`,
+							refused.challenge,
 						),
 					),
 				),

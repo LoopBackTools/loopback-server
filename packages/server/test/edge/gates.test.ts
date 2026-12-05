@@ -233,6 +233,21 @@ describe("a deployment's tokens", () => {
 		);
 	});
 
+	it("takes its tokens as Bearer only: one presented as DPoP is no bearer token", async () => {
+		// DPoP is a scheme for a token bound to a key, which the JWT gate checks; a deployment's own
+		// tokens are bound to nothing.
+		const presented = new Request("https://edge.test/whoami", {
+			headers: { Authorization: `DPoP ${TOKENS.owner.inbox}` },
+		});
+
+		const refused = failure(
+			await Effect.runPromiseExit(tokensGate(SETTING).authenticate(presented)),
+		);
+
+		expect(refused).toHaveProperty("_tag", "Unauthorized");
+		expect(refused).toMatchObject({ reason: "A bearer token is required." });
+	});
+
 	it("serves no authorization servers", async () => {
 		expect(await Effect.runPromise(tokensGate(SETTING).authorizationServers)).toEqual([]);
 	});
