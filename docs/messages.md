@@ -1,8 +1,8 @@
 # Loopback Messages
 
 **Status:** built through the package's own tests and a development edge that never ships. Messages is
-held out of releases: it is `private` and is not part of the release line until the release that mounts
-it. What deletion can and cannot erase is in "The history" below.
+in the server line from 0.9.0, the release that mounts it, and is released at the line's version. What
+deletion can and cannot erase is in "The history" below.
 
 ## Why
 
@@ -80,7 +80,8 @@ reverse.
   type the HTTP API and the SDK.
 - **Few tools.** Five, in "The tools".
 - **The condition on the shared packages holds:** nothing in them differs between one deployment and another.
-- **Nothing released changes until the mount release.** Messages is new code, held out of releases.
+- **Nothing released changes until the mount release.** Messages is built as new code, held out of
+  releases until that release, 0.9.0.
 
 ## Approaches
 
@@ -367,7 +368,8 @@ It writes its log lines through `@loopbacktools/server/log`, as the inbox's edge
 shared helper rather than a port.
 
 An architecture test holds that Messages imports nothing of the inbox's core or edge, and the inbox
-nothing of Messages. The package is held out of `pack:release` until the mount release.
+nothing of Messages. The package is in the server line: `pack:release` packs it with the contract, the
+server and the client, at their version, and it depends on the server at exactly that version.
 
 **The view** (watch only) is a later package, built on the client and using the inbox's own parts.
 
@@ -402,7 +404,8 @@ this section and the server's code differ, the server's code is the reference
   imports Loopback's contract, so neither product's revisions move with the other's.
 - **Logging** writes the one line through `@loopbacktools/server/log` (`log`, `loggerLayer`,
   `SafeMessage`, `answeredAt`, `isRemote`, `local`). Messages names its own services
-  (`loopback-messages-core`, `loopback-messages-edge`) and keeps its own event names. The logging rules
+  (`loopback-messages-core`, `loopback-messages-edge`), each with the release it ships in as its
+  version, generated from its package.json as the server's is, and keeps its own event names. The logging rules
   in [architecture](architecture.md) hold unchanged: each failure is logged once, where it's handled,
   and no line or error that leaves a boundary holds what an agent wrote.
 - **The edge's own exports** of `@loopbacktools/server` are imported: `/log`, and from `/edge` the

@@ -7,10 +7,11 @@ import { serverLine } from "./server-line.ts";
 describe("the server line, as pnpm pack:release packs it", () => {
 	const line = serverLine("/workspace");
 
-	it("releases the contract, the server and the client, in the order they depend on each other", () => {
+	it("releases the contract, the server, Messages and the client, in the order they depend on each other", () => {
 		expect(Object.entries(line.folders)).toEqual([
 			["@loopbacktools/contract", "packages/contract"],
 			["@loopbacktools/server", "packages/server"],
+			["@loopbacktools/messages", "packages/messages"],
 			["@loopbacktools/client", "packages/client"],
 		]);
 	});
@@ -25,7 +26,7 @@ describe("the server line, as pnpm pack:release packs it", () => {
 		expect(line).toHaveProperty("openRevision", OPEN_REVISION);
 	});
 
-	it("packs packages that are not private, so a release's tarballs can be published", () => {
+	it("packs packages that are not private and publish in public, so a release's tarballs can be published", () => {
 		// Only an unreleased pack marks them private, in the manifests it writes for packing.
 		const root = join(import.meta.dirname, "..");
 
@@ -35,18 +36,9 @@ describe("the server line, as pnpm pack:release packs it", () => {
 			);
 
 			expect(manifest, folder).not.toHaveProperty("private");
+			// A scoped package is published restricted unless its manifest says otherwise.
+			expect(manifest, folder).toHaveProperty(["publishConfig", "access"], "public");
 		}
-	});
-
-	it("holds @loopbacktools/messages out of the release, private until the release that mounts it", () => {
-		const root = join(import.meta.dirname, "..");
-
-		const manifest: { readonly private?: unknown } = JSON.parse(
-			readFileSync(join(root, "packages/messages/package.json"), "utf8"),
-		);
-
-		expect(Object.keys(line.folders)).not.toContain("@loopbacktools/messages");
-		expect(manifest).toHaveProperty("private", true);
 	});
 
 	it("supersedes protocol, core and sdk", () => {
@@ -57,7 +49,7 @@ describe("the server line, as pnpm pack:release packs it", () => {
 		]);
 	});
 
-	it("ships the code generated from the contract and the server's version, and each entry point the server exports", () => {
+	it("ships the code generated from each contract and each package's version, and each entry point the server and Messages export", () => {
 		expect(line.mustShip).toEqual({
 			"@loopbacktools/contract": ["dist/src/generated/", "openapi/"],
 			"@loopbacktools/server": [
@@ -76,25 +68,45 @@ describe("the server line, as pnpm pack:release packs it", () => {
 				"dist/src/rpc.d.ts",
 				"dist/src/rpc.js",
 			],
+			"@loopbacktools/messages": [
+				"dist/openapi/",
+				"dist/src/contract/generated/",
+				"dist/src/edge/generated/",
+				"dist/src/log/generated/",
+				"dist/src/client/index.d.ts",
+				"dist/src/client/index.js",
+				"dist/src/contract/generated/document.gen.d.ts",
+				"dist/src/contract/generated/document.gen.js",
+				"dist/src/contract/index.d.ts",
+				"dist/src/contract/index.js",
+				"dist/src/contract/schema.d.ts",
+				"dist/src/contract/schema.js",
+				"dist/src/core/index.d.ts",
+				"dist/src/core/index.js",
+				"dist/src/edge/index.d.ts",
+				"dist/src/edge/index.js",
+			],
 			"@loopbacktools/client": ["dist/src/"],
 		});
 	});
 
-	it("ships every file the server's published exports name, and no other entry point", () => {
+	it.each([
+		["@loopbacktools/server", "packages/server"],
+		["@loopbacktools/messages", "packages/messages"],
+	])("ships every file %s's published exports name, and no other entry point", (name, folder) => {
 		const root = join(import.meta.dirname, "..");
 
 		const manifest: {
 			readonly publishConfig: { readonly exports: Record<string, Record<string, string>> };
-		} = JSON.parse(readFileSync(join(root, "packages/server/package.json"), "utf8"));
+		} = JSON.parse(readFileSync(join(root, folder, "package.json"), "utf8"));
 
 		const named = Object.values(manifest.publishConfig.exports).flatMap((conditions) =>
 			Object.values(conditions).map((target) => target.replace(/^\.\//, "")),
 		);
 
-		const entries = (line.mustShip["@loopbacktools/server"] ?? []).filter(
-			(path) => !path.endsWith("/"),
-		);
+		const entries = (line.mustShip[name] ?? []).filter((path) => !path.endsWith("/"));
 
+		expect(named.length).toBeGreaterThan(0);
 		expect(entries.toSorted()).toEqual(named.toSorted());
 	});
 });

@@ -5,7 +5,7 @@ import { Clock, Effect, Layer, ManagedRuntime } from "effect";
 import { Migrator, SqlClient } from "effect/sql";
 import type { Boards } from "../contract/index.ts";
 import { CANCEL_KEEP_MS } from "../domain/limits.ts";
-import { MESSAGES_CORE } from "../log.ts";
+import { MESSAGES_CORE } from "../log/index.ts";
 import { stored, transaction, Transactions } from "./storage.ts";
 
 /**

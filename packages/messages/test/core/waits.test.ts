@@ -6,7 +6,7 @@ import { Page } from "../../src/contract/schema.ts";
 import { ClaimLost, RateLimited } from "../../src/domain/errors.ts";
 import { CANCEL_KEEP_MS, NAME_LEASE_MS, WAIT_TASK_KEEP_MS } from "../../src/domain/limits.ts";
 import { WaitFor } from "../../src/core/waiting.ts";
-import { EVENTS } from "../../src/log.ts";
+import { EVENTS } from "../../src/log/index.ts";
 import { WaitTaskState } from "../../src/rpc.ts";
 import type { BoardEnvelope, Wait } from "../../src/rpc.ts";
 import {

@@ -13,8 +13,11 @@ const root = join(import.meta.dirname, "..");
 
 const read = (path: string) => readFileSync(join(root, path), "utf8");
 
-/** The source this repository writes: the packages, its scripts and the import reader it shares. */
-const SOURCES = ["packages", "scripts", "tools/architecture", "oxlint.config.ts"];
+/**
+ * The source this repository writes: the packages, its scripts, what the packages' `pnpm generate`
+ * shares and the import reader it shares.
+ */
+const SOURCES = ["packages", "scripts", "tools/architecture", "tools/generate", "oxlint.config.ts"];
 
 /**
  * What is installed, built or generated, which nothing here writes by hand: a folder of these names,
@@ -186,6 +189,32 @@ describe("the core Worker the server's README writes", () => {
 		);
 
 		expect(named.toSorted()).toEqual(objects.toSorted());
+	});
+});
+
+describe("Messages' entry points", () => {
+	const MESSAGES = entryPointsOf("packages/messages");
+
+	it("are what its README's table lists", () => {
+		expect(
+			tabledIn(read("packages/messages/README.md"), "@loopbacktools/messages").toSorted(),
+		).toEqual(MESSAGES.toSorted());
+	});
+
+	it("are what its design's table lists", () => {
+		const section = /^## The package$[\s\S]*?(?=^## )/m.exec(read("docs/messages.md"))?.[0] ?? "";
+
+		expect(tabledIn(section, "@loopbacktools/messages").toSorted()).toEqual(MESSAGES.toSorted());
+	});
+
+	it("are each named in the repository's README", () => {
+		const row = read("README.md")
+			.split("\n")
+			.find((line) => line.startsWith("| [`@loopbacktools/messages`]"));
+
+		for (const entry of MESSAGES) {
+			expect(row, entry).toContain(`(\`${entry.slice("@loopbacktools/messages".length)}\`)`);
+		}
 	});
 });
 

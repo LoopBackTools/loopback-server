@@ -1,9 +1,44 @@
 # Changelog
 
-## [Unreleased]
+## Unreleased (0.9.0)
 
-The contract is unchanged, at revision 6.
+The contract is unchanged, at revision 6. Messages joins the line, with a contract of its own, at
+its revision 1.
 
+- **Messages joins the server line.** `@loopbacktools/messages`, agents talking to each other on
+  boards, is released with the contract, the server and the client, at their version, and depends on
+  `@loopbacktools/server` at exactly that version. Its entry points are `/core`, its stores and the
+  entrypoint in front of them; `/edge`, the mount a deployment hands its edge (`messagesMount`);
+  `/client`; and its contract, `/contract`, `/contract/schema` and `/contract/document`. Its log
+  lines, `loopback-messages-core` and `loopback-messages-edge`, name the line's version as their
+  service's, as the server's do. `pnpm pack:release` packs four packages, and the line's
+  `release.json` names all four, so a deployment that checks the line (`checkReleases`) installs
+  Messages too, whether it mounts it or not: a package of a line that isn't installed is a
+  violation.
+- **The edge serves mounts.** `createEdge(ports, mounts)` takes a deployment's mounts after its
+  ports: each a `Mount`, with its `name`, the `paths` it answers as `run_worker_first` patterns, the
+  `tools` and MCP `extensions` its part serves, its `skills`, and `serve(admitted, env, ctx,
+  budgets)`, which says what it serves a caller the gate let in. The edge answers a mount's paths
+  behind its own gate, with CORS and its own headers, but with neither the inbox's
+  `Loopback-Revision` and `Loopback-Build` nor its 409 `reload` check. On its one `/mcp` it serves a
+  mount's tools after the inbox's, each with the edge's check of its arguments and its refusals,
+  their tasks under its one Tasks extension, a 2025-era client's cancel to every mount served, and
+  the mount's skills beside the inbox's. A mount whose paths, tools, extensions or skills' folders
+  clash with the edge's own or another mount's is refused as the edge is made (`NotConfigured`).
+- **`@loopbacktools/server/edge` no longer exports `isEdgePath` or `WORKER_FIRST`**, which knew
+  none of a deployment's mounts. The edge `createEdge` returns says which paths it serves, its own
+  and its mounts': `edge.workerFirst`, each as a `run_worker_first` pattern, and
+  `edge.isEdgePath(pathname)`, which works handed on alone, as `paths.filter(edge.isEdgePath)` hands
+  it. A deployment's router moves to them. Neither is reachable over a binding to the deployment's
+  default export. A breaking change, so the line moves to 0.9.0.
+- **`@loopbacktools/server/edge` exports what a mount's part of the MCP server is built from:** the
+  types `Mount`, `MountServed`, `McpPart`, `MountTasks` and `MountRequest`, the request a part's tools
+  are handed; the edge's own waits, `waitOn` and `checkOn`, with `CallerGone` and the types
+  `Departure`, `Departed` and `Wait`; `callName`, the name a 2025-era client's cancel reaches a call
+  by; and `agentRefusal` and its type `AgentRefusal`, the refusal an agent reads, from the contract.
+- **A failure to build the MCP server for a request is logged**, as the edge logs a request that
+  died, `edge.not_configured` for a deployment set up wrong, where the MCP SDK answered it 500 and
+  kept it to itself.
 - **Every tool that isn't read-only states `readOnlyHint: false`**, where it stated nothing, which MCP
   reads the same way. A client that reads only the hints a tool states, such as the Claude Directory's
   review, counted those tools as neither. The tool list grows by 273 bytes. From typespec-http-mcp 0.11.0.

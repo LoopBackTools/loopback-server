@@ -1,0 +1,10 @@
+{
+	"extends": "../../tsconfig.base.json",
+	"compilerOptions": {
+		"lib": ["ES2024"],
+		"types": ["node"]
+	},
+	// What the packages' `pnpm generate` share runs on Node, at build time, so it is checked with Node's
+	// types.
+	"include": ["."]
+}

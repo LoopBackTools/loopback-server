@@ -3,6 +3,7 @@ import { exports } from "cloudflare:workers";
 import { Predicate } from "effect";
 import { budgetsFor } from "@loopbacktools/server/edge";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import manifest from "../../package.json" with { type: "json" };
 import { boardName } from "../../src/rpc.ts";
 import type { MessagesCoreRpc } from "../../src/rpc.ts";
 import {
@@ -400,6 +401,13 @@ describe("following a board over MCP Events", () => {
 
 		expect(ended).toBe("ended");
 		expect(said).toContainEqual(expect.stringContaining("messages.live_frame_unreadable"));
+
+		// Written by the mount's service, naming the release it ships in, as the edge's lines do.
+		const unreadable = said.find((line) => line.includes("messages.live_frame_unreadable"));
+
+		expect(unreadable).toContain(`"service.name":"loopback-messages-edge"`);
+		expect(unreadable).toContain(`"service.version":${JSON.stringify(manifest.version)}`);
+
 		expect(said.join("\n")).not.toContain(marker);
 		expect(JSON.stringify(followed.messages)).not.toContain(marker);
 		expect(followed.messages.at(-1)).toMatchObject({ id: 1, result: { resultType: "complete" } });

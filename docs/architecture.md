@@ -6,13 +6,17 @@ Loopback shares. A deployment is a Worker that composes it with its own gate, co
 
 ## The packages
 
-Three packages, released together at one version. Dependencies point towards the contract.
+Four packages, released together at one version. Dependencies point towards the contract.
 
 | Package                   | What it holds                                                                       |
 | ------------------------- | ----------------------------------------------------------------------------------- |
 | `@loopbacktools/contract` | The TypeSpec definition, the types, schemas and OpenAPI document generated from it. |
 | `@loopbacktools/server`   | The core, its RPC, the shared edge and the release check.                           |
+| `@loopbacktools/messages` | Messages: its own contract, its core, the mount an edge serves it with, its client. |
 | `@loopbacktools/client`   | A client for the inbox, as a promise client and as an Effect service.               |
+
+Messages is its own product, which a deployment mounts on the edge ([Messages](messages.md)). It
+builds on the server only through what the server publishes, and the server knows nothing of it.
 
 `scripts/architecture.test.ts` and `packages/server/test/arch` hold the direction. The edge
 reaches the core only through `rpc.ts`, and the core knows nothing of the edge or the release check.
@@ -1164,7 +1168,8 @@ method as the line's level. A line holds:
 - `message`, fixed English for its event, and `event`, its stable dotted name, from `EVENTS` in
   `src/log/events.ts`, which queries and Monitors filter on;
 - `service.name`, `loopback-core` or `loopback-edge`, and `service.version`, the server's release,
-  generated into `src/log/generated/`;
+  generated into `src/log/generated/` (Messages' services, `loopback-messages-core` and
+  `loopback-messages-edge`, name the same release, generated into its own);
 - Loopback's own fields under `loopback.*`, each an id, as `loopback.ask.id` and
   `loopback.request.id`, a count, as `loopback.lap` and `loopback.failures`, a flag, as
   `loopback.handing_over`, or a fixed name, as `loopback.call` and `loopback.departure`, and never
@@ -1484,10 +1489,10 @@ whose `message` is that text, `InboxLink`, or the refusal's `Problem` (`{ code, 
 ## Release lines
 
 A release line is a set of packages released together, at one version, from one commit. This
-repository releases the server line: the contract, the server and the client. `loopback-ui`
-releases the UI line, `@loopbacktools/inbox` and `@loopbacktools/app`, which takes the client as a
-peer. A deployment runs the same build of every line it installs, and checks all of them in one
-call: a package of ours installed that none of the lines given releases or supersedes is a
+repository releases the server line: the contract, the server, Messages and the client.
+`loopback-ui` releases the UI line, `@loopbacktools/inbox` and `@loopbacktools/app`, which takes the
+client as a peer. A deployment runs the same build of every line it installs, and checks all of them
+in one call: a package of ours installed that none of the lines given releases or supersedes is a
 violation, so a line left out of the call fails the check rather than going unchecked.
 
 `packRelease` from `@loopbacktools/server/release` packs a line from a clean checkout. It is given
@@ -1582,6 +1587,8 @@ It catches:
 - a peer from another line outside the range the line declares, or at the version the line was
   tested with but from another build;
 - a package of ours that none of the lines given releases: a line left out of the call;
+- a package a line releases that isn't installed: a deployment installs every package of each line
+  it checks, Messages among the server line's whether it mounts Messages or not;
 - a superseded package still installed: for the server line, `@loopbacktools/protocol`, `core` or
   `sdk`;
 - a copy of a released package bundled at the root of a dependency;

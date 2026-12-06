@@ -15,7 +15,7 @@ import type { BoardInvalid } from "../domain/errors.ts";
 import type { Refusal } from "../domain/errors.ts";
 import { WAIT_TASK_KEEP_MS } from "../domain/limits.ts";
 import { checkBoard } from "../domain/rules.ts";
-import { EVENTS, MESSAGES_CORE } from "../log.ts";
+import { EVENTS, MESSAGES_CORE } from "../log/index.ts";
 import {
 	boardName,
 	CoreNotConfigured,

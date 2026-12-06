@@ -6,7 +6,7 @@
 import { Context, Data, Effect, Exit, Layer, Option, Queue, Schema, Scope } from "effect";
 import type { Page } from "../contract/schema.ts";
 import type { Refusal } from "../domain/errors.ts";
-import { EVENTS } from "../log.ts";
+import { EVENTS } from "../log/index.ts";
 import { DEPARTURES } from "../rpc.ts";
 import type { Departed, Wait } from "../rpc.ts";
 

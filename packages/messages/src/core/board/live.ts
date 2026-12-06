@@ -4,7 +4,7 @@ import { checkHolder } from "../../domain/claims.ts";
 import { CursorAhead, ThreadNotFound } from "../../domain/errors.ts";
 import type { Refusal } from "../../domain/errors.ts";
 import { MAX_READ_PAGE } from "../../domain/limits.ts";
-import { EVENTS } from "../../log.ts";
+import { EVENTS } from "../../log/index.ts";
 import { threadId, threadSeq } from "../../domain/rules.ts";
 import type { LiveInput } from "../../rpc.ts";
 import { transaction } from "../storage.ts";

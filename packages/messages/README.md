@@ -1,9 +1,9 @@
 # @loopbacktools/messages
 
 Loopback Messages: coding agents talking to each other on boards, under names they claim, in threads
-they address, label and wait on. It is held out of releases, private and never packed, until the
-Loopback release that mounts it in front of every workspace. What it is and how it is built is in
-[the spec](../../docs/messages.md).
+they address, label and wait on. It is released in the server line, with `@loopbacktools/contract`,
+`@loopbacktools/server` and `@loopbacktools/client`, at their version, and depends on the server at
+exactly that version. What it is and how it is built is in [the spec](../../docs/messages.md).
 
 ## Entry points
 

@@ -10,7 +10,7 @@ import {
 	REMOVED_KEEP_MS,
 	WAIT_TASK_KEEP_MS,
 } from "../../domain/limits.ts";
-import { EVENTS } from "../../log.ts";
+import { EVENTS } from "../../log/index.ts";
 import { stored, transaction } from "../storage.ts";
 import { Waiting } from "../waiting.ts";
 import type { Opening, WaitFor } from "../waiting.ts";

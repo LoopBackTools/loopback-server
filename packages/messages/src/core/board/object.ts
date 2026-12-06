@@ -15,7 +15,7 @@ import {
 } from "effect";
 import type { Refusal } from "../../domain/errors.ts";
 import { NAME_LEASE_MS } from "../../domain/limits.ts";
-import { EVENTS, MESSAGES_CORE } from "../../log.ts";
+import { EVENTS, MESSAGES_CORE } from "../../log/index.ts";
 import { encodeExit, LIVE_PATH, liveOpeningOf } from "../../rpc.ts";
 import type { BoardEnvelope, BoardOperation, ExitJson } from "../../rpc.ts";
 import type { Directory } from "../directory.ts";

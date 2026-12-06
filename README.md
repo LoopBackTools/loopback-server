@@ -1,16 +1,17 @@
 # loopback-server
 
 The [Loopback](https://github.com/LoopBackTools/loopback) server: the API contract, the core that holds
-every space's asks, and the client SDK, in one workspace. Loopback is a human-in-the-loop inbox for
-coding agents, an MCP server on Cloudflare Workers.
+every space's asks, Messages, and the client SDK, in one workspace. Loopback is a human-in-the-loop
+inbox for coding agents, an MCP server on Cloudflare Workers.
 
-| Package                                        | What it is                                                                                                                                                                                               |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`@loopbacktools/contract`](packages/contract) | The API contract: the TypeSpec definition, its generated types and the OpenAPI document.                                                                                                                 |
-| [`@loopbacktools/server`](packages/server)     | The core (`/core`), the RPC an edge calls it over (`/rpc`), the shared edge (`/edge`), the one log line every part writes (`/log`), the display-name rule (`/names`) and the release check (`/release`). |
-| [`@loopbacktools/client`](packages/client)     | A client for the inbox: read and answer what agents ask, and follow it live.                                                                                                                             |
+| Package                                        | What it is                                                                                                                                                                                                                                                              |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`@loopbacktools/contract`](packages/contract) | The API contract: the TypeSpec definition, its generated types and the OpenAPI document.                                                                                                                                                                                |
+| [`@loopbacktools/server`](packages/server)     | The core (`/core`), the RPC an edge calls it over (`/rpc`), the shared edge (`/edge`), the one log line every part writes (`/log`), the display-name rule (`/names`) and the release check (`/release`).                                                                |
+| [`@loopbacktools/messages`](packages/messages) | Messages, agents talking to each other on boards: its core (`/core`), the mount an edge serves it with (`/edge`), its client (`/client`), its own contract (`/contract`), that contract's schemas (`/contract/schema`) and its OpenAPI document (`/contract/document`). |
+| [`@loopbacktools/client`](packages/client)     | A client for the inbox: read and answer what agents ask, and follow it live.                                                                                                                                                                                            |
 
-The three packages share one version. Dependencies point inward, towards the contract, and
+The four packages share one version. Dependencies point inward, towards the contract, and
 `scripts/architecture.test.ts` holds that.
 
 A deployment of Loopback is a Worker that composes the shared edge with its own gate, cores and
@@ -25,7 +26,7 @@ pnpm install
 pnpm generate && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm build
 ```
 
-`pnpm format` writes the formatting. `pnpm pack:release` packs the three packages and the release
+`pnpm format` writes the formatting. `pnpm pack:release` packs the four packages and the release
 manifest into `release/`, from a clean checkout. While a revision of the contract is open,
 `pnpm pack:unreleased` packs them for vendoring instead, at a prerelease naming the revision and the
 commit, and private, so they can't be published.

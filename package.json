@@ -6,7 +6,7 @@
 	"type": "module",
 	"scripts": {
 		"generate": "pnpm -r generate",
-		"typecheck": "pnpm -r typecheck && tsc --noEmit -p scripts && tsc --noEmit -p tools/architecture",
+		"typecheck": "pnpm -r typecheck && tsc --noEmit -p scripts && tsc --noEmit -p tools/architecture && tsc --noEmit -p tools/generate",
 		"lint": "oxlint --deny-warnings",
 		"format": "oxfmt",
 		"format:check": "oxfmt --check",

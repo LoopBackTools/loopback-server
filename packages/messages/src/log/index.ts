@@ -1,4 +1,5 @@
 import type { Service } from "@loopbacktools/server/log";
+import { VERSION } from "./generated/version.gen.ts";
 
 /**
  * What Messages writes in Loopback's one log line (`@loopbacktools/server/log`): its two services, as
@@ -6,18 +7,18 @@ import type { Service } from "@loopbacktools/server/log";
  * through the server's helpers, `log` outside Effect and `loggerLayer` inside it, so a line has one
  * shape wherever it's from (docs/architecture.md, "Logging").
  *
- * Neither service names a version yet. Messages is held out of releases, with no version of its own,
- * until the release that mounts it, which joins it to the server's line and its version.
+ * Both services name the release Messages ships in as their version, as the server's do: the server
+ * line's, generated from its package.json into `generated/` by `pnpm generate`.
  */
 
 /** Messages' core: its stores, and the entrypoint in front of them. */
-export const MESSAGES_CORE: Service = { name: "loopback-messages-core" };
+export const MESSAGES_CORE: Service = { name: "loopback-messages-core", version: VERSION };
 
 /**
  * Messages' mount, inside the edge that serves it. A request that died is the edge's to log, as it
  * logs its own; the mount writes only what the edge can't know, as a live frame it couldn't read.
  */
-export const MESSAGES_EDGE: Service = { name: "loopback-messages-edge" };
+export const MESSAGES_EDGE: Service = { name: "loopback-messages-edge", version: VERSION };
 
 /**
  * The name of every event Messages logs: a line's `event`, stable and dotted, which queries and

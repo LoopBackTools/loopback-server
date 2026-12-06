@@ -14,8 +14,9 @@ packages/server/src/edge/generated/
 packages/messages/src/contract/generated/
 packages/messages/src/edge/generated/
 packages/messages/openapi/
-# the server's version, from its package.json, by `pnpm generate`
+# the server's and Messages' versions, each from its package.json, by `pnpm generate`
 packages/server/src/log/generated/
+packages/messages/src/log/generated/
 packages/contract/openapi/
 
 # the packages' published build, and the release `pnpm pack:release` makes of it

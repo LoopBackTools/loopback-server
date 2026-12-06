@@ -3,6 +3,7 @@ import { createExecutionContext, runDurableObjectAlarm, runInDurableObject } fro
 import { env, exports } from "cloudflare:workers";
 import { Cause, Effect, Exit, Option, Predicate, Schema } from "effect";
 import { vi } from "vitest";
+import manifest from "../../package.json" with { type: "json" };
 import { Boards, Claimed, Posted, ThreadClaimed } from "../../src/contract/schema.ts";
 import { leaseOf } from "../../src/core/board/object.ts";
 import { BoardInvalid, NameNotHeld } from "../../src/domain/errors.ts";
@@ -449,8 +450,11 @@ describe("a store that didn't answer", () => {
 			remote: true,
 		});
 
+		// Written by the core's service, naming the release it ships in, as the server's lines do.
 		expect(linesOf(warnings, "messages.store_unreachable")).toEqual([
 			expect.objectContaining({
+				"service.name": "loopback-messages-core",
+				"service.version": manifest.version,
 				"loopback.call": "post",
 				"loopback.space.id": space,
 			}),

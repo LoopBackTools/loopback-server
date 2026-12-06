@@ -95,7 +95,8 @@ interface Layers {
 
 /**
  * Each layer. Every path a module of it names leads inside its folder, or to one of its `reaches`.
- * The RPC and the line, which the core and the edge share, are a file each, and reach neither.
+ * The RPC and the line, which the core and the edge share, reach neither: the RPC is a file, and the
+ * line a folder, with the version generated into it, as the server's is.
  */
 const LAYERS: Layers = {
 	"src/contract": {
@@ -110,7 +111,7 @@ const LAYERS: Layers = {
 	},
 	"src/core": {
 		what: "the domain, the contract, the RPC, the line, Effect, SQLite on Durable Objects and the Workers runtime",
-		reaches: ["src/domain", "src/contract", "src/rpc.ts", "src/log.ts"],
+		reaches: ["src/domain", "src/contract", "src/rpc.ts", "src/log"],
 		packages: [
 			"effect",
 			"@effect/sql-sqlite-do",
@@ -127,7 +128,7 @@ const LAYERS: Layers = {
 			"src/domain/text.ts",
 			"src/domain/errors.ts",
 			"src/rpc.ts",
-			"src/log.ts",
+			"src/log",
 		],
 		packages: [
 			"effect",
@@ -150,7 +151,7 @@ const LAYERS: Layers = {
 		reaches: ["src/contract", "src/domain/errors.ts"],
 		packages: ["effect", "@loopbacktools/server/log"],
 	},
-	"src/log.ts": {
+	"src/log": {
 		what: "the server's line and Effect",
 		reaches: [],
 		packages: ["effect", "@loopbacktools/server/log"],

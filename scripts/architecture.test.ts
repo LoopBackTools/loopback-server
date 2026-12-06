@@ -17,17 +17,17 @@ import type { Import } from "../tools/architecture/imports.ts";
  *     messages/domain    →  nothing of the workspace outside Messages
  *     messages/contract  →  nothing of the workspace outside Messages
  *     messages/rpc.ts    →  server/log
- *     messages/log.ts    →  server/log
+ *     messages/log       →  server/log
  *     messages/core      →  server/log
  *     messages/edge      →  server/log, server/edge
  *     messages/client    →  nothing of the workspace outside Messages
  *
- * Messages is a product of its own, held out of releases until the release that mounts it, so it
- * builds on the server only through what the server already publishes: the log line its core and
- * its edge write, the mark its RPC's errors declare their text with, as the server's RPC's do, and
- * the gate and budgets its edge unit is mounted behind. The server's parts may
- * import only the contract, so none of them can import Messages. Which of its own parts each of
- * Messages' may reach is held inside it, in packages/messages/test/arch.
+ * Messages is a product of its own, released in the server line, so it builds on the server only
+ * through what the server publishes: the log line its core and its edge write, the mark its RPC's
+ * errors declare their text with, as the server's RPC's do, and the gate and budgets its edge unit
+ * is mounted behind. The server's parts may import only the contract, so none of them can import
+ * Messages. Which of its own parts each of Messages' may reach is held inside it, in
+ * packages/messages/test/arch.
  *
  * The core and the edge in front of it are the build every deployment shares, and a deployment
  * differs only in the ports it hands the edge. The edge reaches the core only through `rpc.ts`, as
@@ -81,7 +81,7 @@ const MESSAGES_SRC = "packages/messages/src";
  * Messages' parts, by the folder or file each one's source is in, as its own rules hold them
  * (packages/messages/test/arch). Every module is in one.
  */
-const MESSAGES_PARTS = ["contract", "domain", "core", "edge", "client", "rpc.ts", "log.ts"].map(
+const MESSAGES_PARTS = ["contract", "domain", "core", "edge", "client", "rpc.ts", "log"].map(
 	(part) => `${MESSAGES_SRC}/${part}`,
 );
 
@@ -101,7 +101,7 @@ const ALLOWED: Reach = {
 	"packages/messages/src/domain": [],
 	"packages/messages/src/contract": [],
 	"packages/messages/src/rpc.ts": ["@loopbacktools/server/log"],
-	"packages/messages/src/log.ts": ["@loopbacktools/server/log"],
+	"packages/messages/src/log": ["@loopbacktools/server/log"],
 	"packages/messages/src/core": ["@loopbacktools/server/log"],
 	"packages/messages/src/edge": ["@loopbacktools/server/log", "@loopbacktools/server/edge"],
 	"packages/messages/src/client": [],

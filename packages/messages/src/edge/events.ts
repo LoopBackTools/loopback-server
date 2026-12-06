@@ -14,7 +14,7 @@ import { z } from "zod";
 import { LiveFrame, Page } from "../contract/schema.ts";
 import type { Entry } from "../contract/schema.ts";
 import type { Refusal } from "../domain/errors.ts";
-import { EVENTS, MESSAGES_EDGE } from "../log.ts";
+import { EVENTS, MESSAGES_EDGE } from "../log/index.ts";
 import { decodeAnswer, liveUpgrade } from "../rpc.ts";
 import type { ExitJson, LiveInput, MessagesCoreRpc } from "../rpc.ts";
 import { readInputSchema } from "./generated/schemas.gen.ts";
