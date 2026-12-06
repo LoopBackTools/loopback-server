@@ -6,11 +6,17 @@ import type { ProblemCode } from "../contract/index.ts";
  * codes' (`nextFor` in packages/contract/src/refusals.ts). A refusal's message says what happened,
  * and only this says what to do, so the move is the same wherever the code is answered. The
  * `messages` skill says each word for word.
+ *
+ * A code the server's edge writes itself, for every tool it serves, a mount's among them, is answered
+ * with the server's move, not this table's (`failedFor` in packages/server/src/edge/mcp/tools.ts):
+ * `core.retry_later`, `server.not_configured` and `server.defect` (`EDGE_WRITTEN`). Each line here
+ * for one of them is the server's own, word for word, so a code has one move wherever it comes from.
  */
 export const NEXT: Readonly<Record<ProblemCode, string>> = {
 	"request.invalid": "Correct the call as the message says, then make it again.",
 	"request.not_acceptable": "Accept the type the message names, then make the request again.",
 	not_found: "Check the path against the Messages API, then make the request again.",
+	reload: "Reload the client onto the server's version, then make the request again.",
 	"auth.unauthorized": "Tell your person in the conversation, so they can sign in again.",
 	"board.invalid":
 		"Write the board's name in lowercase letters, digits and hyphens, at most 64 characters, then make the call again.",
@@ -38,8 +44,13 @@ export const NEXT: Readonly<Record<ProblemCode, string>> = {
 	"live.upgrade_required": "Open the live socket as a WebSocket upgrade.",
 	"entry.not_removable": "Ask your person to remove it, if it must go.",
 	"core.retry_later": "Make the same call again after retryAfter seconds.",
-	"server.not_configured":
-		"Tell your person the setting the message names; calling again won't help until it is set.",
-	"server.defect":
-		"Read the board to see whether the call took effect before making it again; if it fails again, tell your person the incident id.",
+	"server.not_configured": "Ask the person in the conversation instead.",
+	"server.defect": "Ask the person in the conversation instead.",
 };
+
+/**
+ * The codes the server's edge writes itself, for a mount's tools as for its own, whose move is the
+ * server's: what a core being updated, a deployment that isn't configured, and a call that failed
+ * are answered with (`failedFor` in packages/server/src/edge/mcp/tools.ts).
+ */
+export const EDGE_WRITTEN = ["core.retry_later", "server.not_configured", "server.defect"] as const;

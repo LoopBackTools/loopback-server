@@ -1,14 +1,14 @@
 import type { MountRequest, MountTasks } from "@loopbacktools/server/edge";
-import { Result, Schema } from "effect";
-import { Name, Page } from "../contract/schema.ts";
+import { Schema } from "effect";
+import { Name } from "../contract/schema.ts";
 import { pageShown, waitAnswer } from "../domain/text.ts";
-import { StartedWait, WaitTaskState } from "../rpc.ts";
+import { StartedWait } from "../rpc.ts";
 import type { Wait } from "../rpc.ts";
 import { completed, toolResult } from "./generated/mcp-runtime.gen.ts";
 import type { DetailedTask, TaskStore, ToolTasks } from "./generated/mcp-runtime.gen.ts";
 import type { ToolCall } from "./generated/mcp.gen.ts";
 import { wait_for_messagesResponses } from "./generated/schemas.gen.ts";
-import { asName, settle, UndeclaredRefusal, unnamedWait, waitRefused } from "./handlers.ts";
+import { asName, settle, unnamedWait, unrefused, waitRefused } from "./handlers.ts";
 import type { MessagesCall, Served } from "./handlers.ts";
 
 /**
@@ -58,22 +58,15 @@ export interface TaskCaller extends MessagesCall {
 /** A wait task's caller, on the one surface a task is answered on. */
 const ON_MCP = { surface: "mcp" } as const;
 
-const decodeState = Schema.decodeUnknownSync(Schema.NullOr(WaitTaskState));
+/** A started wait as a task's context carries it, from the policy to the store's `create`. */
 const decodeStarted = Schema.decodeUnknownSync(StartedWait);
-const decodePage = Schema.decodeUnknownSync(Page);
 
 /**
  * The caller's wait task `taskId` as the core answers it, once its check, held as `wait` allows, is
- * done; `null` for no such task of the caller's person's. The core refuses a check nothing: one it
- * refused is a defect, as `UndeclaredRefusal`.
+ * done; `null` for no such task of the caller's person's. The core refuses a check nothing.
  */
-const stateOf = async (call: Served, taskId: string, wait: Wait) =>
-	Result.match(await settle(call, (core) => core.checkWait(call.caller, taskId, wait)), {
-		onSuccess: decodeState,
-		onFailure: (refusal) => {
-			throw new UndeclaredRefusal("tasks/get", refusal._tag);
-		},
-	});
+const stateOf = (call: Served, taskId: string, wait: Wait) =>
+	unrefused(call, (core) => core.checkWait(call.caller, taskId, wait));
 
 /**
  * What a completed wait task came to, as `wait_for_messages` answers a blocking call that came to
@@ -85,17 +78,15 @@ const resultOf = async (call: Served, taskId: string) => {
 	const answer = await settle(call, (core) => core.waitResult(call.caller, taskId));
 	const declared = { arms: wait_for_messagesResponses, outputSchema: undefined };
 
-	if (Result.isFailure(answer)) {
-		return completed(
-			await toolResult(declared, "wait_for_messages", waitRefused(ON_MCP)(answer.failure)),
-		);
+	if (answer.status !== 200) {
+		return completed(await toolResult(declared, "wait_for_messages", waitRefused(ON_MCP)(answer)));
 	}
 
-	if (answer.success === null) {
+	const page = answer.body;
+
+	if (page === null) {
 		return undefined;
 	}
-
-	const page = decodePage(answer.success);
 
 	return completed(
 		await toolResult(declared, "wait_for_messages", {
@@ -179,13 +170,9 @@ export const taskStoreFor = (call: Served, request: MountRequest): TaskStore => 
 				async () => (await stateOf(call, taskId, { ...request.check(), budgetMs: 0 })) !== null,
 			),
 		cancel: (taskId) =>
-			onCore(async () =>
-				Result.match(await settle(call, (core) => core.cancelWait(call.caller, taskId)), {
-					onSuccess: (state) => decodeState(state) !== null,
-					onFailure: (refusal) => {
-						throw new UndeclaredRefusal("tasks/cancel", refusal._tag);
-					},
-				}),
+			onCore(
+				async () =>
+					(await unrefused(call, (core) => core.cancelWait(call.caller, taskId))) !== null,
 			),
 	};
 };
@@ -220,11 +207,11 @@ export const WAIT_TASKS: ToolTasks<TaskCaller, ToolCall> = {
 				core.startWait(caller.caller, input),
 			);
 
-			if (Result.isFailure(started)) {
+			if (started.status !== 200) {
 				return "inline";
 			}
 
-			STARTED.set(call, decodeStarted(started.success));
+			STARTED.set(call, started.body);
 
 			return "task";
 		} catch (error) {

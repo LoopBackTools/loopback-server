@@ -22,6 +22,9 @@ export default defineConfig({
 			MESSAGES_CORE: bindings.worker({ worker: name, exportName: "MessagesCore" }),
 			// The same core over stores that never answer (worker.ts).
 			UNANSWERED_CORE: bindings.worker({ worker: name, exportName: "UnansweredCore" }),
+			// The deploy the Worker is from, which the core names on every call to a board, and a board
+			// compares with its own (`buildOf`), as a deployment binds it.
+			CF_VERSION_METADATA: bindings.versionMetadata(),
 			// The master key every board wraps its people's keys under: a fixed one, for tests alone. A
 			// deployment sets its own, as a secret.
 			MESSAGES_KEY: bindings.text("d3VdYcjas2Q5dYf/QrsWjMF67d4ZNsKqIs5jvBkbZnk="),

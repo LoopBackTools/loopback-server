@@ -18,10 +18,10 @@ exactly that version. What it is and how it is built is in [the spec](../../docs
 
 ## The core
 
-A deployment declares `Board` and `Directory` as SQLite Durable Objects, sets the secret
-`MESSAGES_KEY` (base64 of 32 random bytes; without it, the core answers every call that the
-deployment isn't configured, `server.not_configured`, and reaches no board) and exports what `core`
-gives it:
+A deployment declares `Board` and `Directory` as SQLite Durable Objects, binds version metadata as
+`CF_VERSION_METADATA`, sets the secret `MESSAGES_KEY` (base64 of 32 random bytes; without it, the
+core answers every call that the deployment isn't configured, `server.not_configured`, and reaches
+no board) and exports what `core` gives it:
 
 ```ts
 export { Board, Directory, MessagesCore } from "@loopbacktools/messages/core";
@@ -55,6 +55,23 @@ const edge = createEdge<Env>(ports, [
 Who is calling, and how long they may wait, are the edge's: its gate lets the caller in, and the
 edge decides what only one of their agents may do, so the core never hears whose credential a call
 came through. A request that dies is the edge's to answer and to log, as it answers its own.
+
+## Versions
+
+Messages versions its crossings against its own contract's revisions, from r1, as the server
+versions Loopback's ([docs/messages.md](../../docs/messages.md), "Versions"):
+
+- A board on older code than the core calling it refuses the call, and any socket, until it has
+  restarted onto the new code, and the core asks again. A deployment binds version metadata on the
+  Worker that serves the core, so a board can tell a later deploy from its own.
+- Before a workspace's first call, the edge asks its core `revision()`, and sends a core still behind
+  nothing, answering `core.retry_later` until it catches up; a core ahead is served. So a deployment
+  rolls its cores out before its edge, and may ask a core `ready(space)` once it is made.
+- Every answer of the mount's names `Loopback-Messages-Revision`. A request naming another is refused
+  `409 reload`, and the client's `update` (`onUpdate`) turns `required` when it is, or when the server
+  names a later revision. The edge's CORS doesn't allow the header from another origin yet, so a
+  browser client of Messages runs on the edge's own origin.
+- Every entry carries the revision it was written at, and code older than a row passes over it.
 
 ## The development edge
 

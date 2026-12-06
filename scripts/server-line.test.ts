@@ -1,7 +1,9 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { OPEN_REVISION } from "../packages/contract/scripts/open-revision.ts";
+import { REVISION as MESSAGES_REVISION } from "../packages/messages/src/contract/schema.ts";
+import { OPEN_REVISION as MESSAGES_OPEN_REVISION } from "../packages/messages/scripts/open-revision.ts";
 import { serverLine } from "./server-line.ts";
 
 describe("the server line, as pnpm pack:release packs it", () => {
@@ -22,8 +24,25 @@ describe("the server line, as pnpm pack:release packs it", () => {
 		expect(line.out).toBe("/workspace/release");
 	});
 
-	it("names the contract's revision being built, which packing refuses while it is open", () => {
-		expect(line).toHaveProperty("openRevision", OPEN_REVISION);
+	it("names the revision being built of each contract it ships, Loopback's and Messages', which packing refuses while any is open", () => {
+		expect(line.openRevisions).toEqual({
+			"@loopbacktools/contract": OPEN_REVISION,
+			"@loopbacktools/messages": MESSAGES_OPEN_REVISION,
+		});
+	});
+
+	it("ships Messages' contract with its revision frozen: Messages is released at its first revision, so none of it is open", () => {
+		expect(MESSAGES_OPEN_REVISION).toBeUndefined();
+		expect(
+			existsSync(
+				join(
+					import.meta.dirname,
+					"..",
+					"packages/messages/revisions",
+					`r${MESSAGES_REVISION}.json`,
+				),
+			),
+		).toBe(true);
 	});
 
 	it("packs packages that are not private and publish in public, so a release's tarballs can be published", () => {

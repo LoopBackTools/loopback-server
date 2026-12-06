@@ -1,7 +1,9 @@
+import { agentRefusal } from "@loopbacktools/server/edge";
 import { Predicate, Schema } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 import { CAUTION } from "../../src/domain/text.ts";
 import { MESSAGES_TOOLS } from "../../src/edge/index.ts";
+import { EDGE_WRITTEN, NEXT } from "../../src/edge/next.ts";
 import {
 	callTool,
 	closeMcp,
@@ -335,5 +337,20 @@ describe("Messages' MCP server", () => {
 			},
 			expect.objectContaining({ id: 1, result: expect.any(Object) }),
 		]);
+	});
+});
+
+/**
+ * One move per code: a code the server's edge writes itself, for Messages' tools as for its own, is
+ * answered with the server's move, so Messages' table says the same for it, word for word, wherever
+ * else Messages answers it.
+ */
+describe("the moves of the codes the edge writes itself", () => {
+	it("are the server's own, word for word", () => {
+		for (const code of EDGE_WRITTEN) {
+			const { next }: { readonly next: string } = JSON.parse(agentRefusal({ code, message: "" }));
+
+			expect(NEXT[code], code).toBe(next);
+		}
 	});
 });

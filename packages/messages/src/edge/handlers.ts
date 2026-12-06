@@ -1,13 +1,20 @@
 import { agentRefusal, NotConfigured } from "@loopbacktools/server/edge";
 import { SafeMessage } from "@loopbacktools/server/log";
-import { Cause, Exit, Option, Predicate, Result } from "effect";
-import type { Schema } from "effect";
+import { Schema } from "effect";
 import { problem } from "../contract/index.ts";
-import type { ProblemCode } from "../contract/index.ts";
+import { ProblemCode } from "../contract/schema.ts";
 import { WatchOnly } from "../domain/errors.ts";
-import type { Refusal } from "../domain/errors.ts";
-import { decodeAnswer } from "../rpc.ts";
-import type { CoreFailure, ExitJson, MessagesCaller, MessagesCoreRpc, Wait } from "../rpc.ts";
+import { refusalOf } from "../domain/refusals.ts";
+import type { RefusalStatus } from "../domain/refusals.ts";
+import type {
+	Answer,
+	CoreAnswer,
+	MessagesCaller,
+	MessagesCoreRpc,
+	NotConfigured as CoreNotConfigured,
+	Refusal,
+	Wait,
+} from "../rpc.ts";
 import type { ZodType } from "zod";
 import type { Operations } from "./generated/app.gen.ts";
 import {
@@ -20,13 +27,11 @@ import {
 } from "./generated/schemas.gen.ts";
 import type { Problem } from "./generated/schemas.gen.ts";
 import { NEXT } from "./next.ts";
-import { refusalOf } from "./refusals.ts";
-import type { RefusalAnswer, RefusalStatus } from "./refusals.ts";
 
 /**
  * The contract's operations, each a call to the core of the caller's workspace: what the core
- * answered, at 200, or the refusal it failed with, at the status its operation declares
- * (`refusalOf`), as the surface the call came on writes a refusal (`refused`). Over HTTP each is a
+ * answered, at 200, or the refusal it answered with, at the status its operation declares, as the
+ * surface the call came on writes a refusal (`refused`). Over HTTP each is a
  * route of the mount's paths, and over MCP a tool of its part (./tools.ts). A call the core died of
  * is thrown, as `CoreDied`, for the edge to answer.
  */
@@ -55,9 +60,12 @@ export interface MessagesCall {
 	readonly workspace: string;
 	/**
 	 * The core of the caller's workspace, reached as a call first needs it, so a caller who never
-	 * calls it, as one listing its tools, never asks the deployment for it (`MessagesCores.of`).
+	 * calls it, as one listing its tools, never asks the deployment for it (`MessagesCores.of`), once
+	 * it speaks the edge's revision of Messages' contract or a later one: one still behind is refused,
+	 * thrown as the server's edge throws it (`RetryLater`), as the server's edge checks its own core
+	 * (`revisionCheck`).
 	 */
-	readonly core: () => MessagesCoreRpc;
+	readonly core: () => Promise<MessagesCoreRpc>;
 	/** When the caller's credential runs out, in epoch milliseconds: `Infinity` for one that never does. */
 	readonly expiresAt: number;
 	/** The wait one blocking call hands the core, made as the call is. */
@@ -71,10 +79,11 @@ export interface MessagesCall {
 export type Served = Omit<MessagesCall, "surface" | "wait">;
 
 /**
- * A call the core died of, which the core logged where it happened, at its boundary (`answeredAt`),
- * and answered with fixed text. It came back over RPC, as its answer's Exit, so it is marked as a
- * failure that came back over RPC is (`remote`), for the edge to log as one, a warning naming the
- * request, and answer with an incident. It says nothing of what failed.
+ * A live socket the core answered with neither its socket nor a refusal the contract declares: a
+ * defect of the core's, which logged what it died of where it happened, at its boundary
+ * (`answeredAt`). It came back from the core, so it is marked as a failure that came back over RPC
+ * is (`remote`), for the edge to log as one, a warning naming the request, and answer with an
+ * incident. It says nothing of what failed.
  */
 export class CoreDied extends Error {
 	static readonly [SafeMessage] = "A call to Messages' core died, which the core logged.";
@@ -87,7 +96,7 @@ export class CoreDied extends Error {
 
 /**
  * A refusal at a status its operation doesn't declare: the core refused a call with a refusal the
- * contract doesn't give that call. It names the refusal's tag, which holds nothing a caller wrote.
+ * contract doesn't give that call. It names the refusal's code, which holds nothing a caller wrote.
  */
 export class UndeclaredRefusal extends Error {
 	static readonly [SafeMessage] = "A call was refused at a status its operation doesn't declare.";
@@ -101,17 +110,46 @@ export class UndeclaredRefusal extends Error {
 	}
 }
 
+/** What a person's or an agent's call came to: its body, at 200, or a refusal at its status. */
+export type Answered<Body> = Answer<200, Body> | Refusal<RefusalStatus>;
+
 /**
- * What the core answered a call, `answer` made of the caller's core, with: its success, as JSON, or
- * its refusal. A core the deployment can't give, as one being made, is thrown as the deployment threw
- * it (`MessagesCores.of`); one that rejected, over RPC, as it rejected; and what it died of as
- * `CoreDied`, and a core that isn't configured as the edge's `NotConfigured` (`settled`), each for
- * the edge to answer.
+ * What the core answered a call, `answer` made of the caller's core, with: its body, at 200, or its
+ * refusal. A core the deployment can't give, as one being made, or one behind the edge's revision, is
+ * thrown as the deployment or the check threw it (`MessagesCall.core`); one that rejected, over RPC,
+ * as it rejected, having logged why; and a core that isn't configured as the edge's own
+ * `NotConfigured`, saying what the setting must be, which the edge answers `server.not_configured`
+ * with the server's own move, never as a call that died. Each for the edge to answer.
  */
-export const settle = async (
+export const settle = async <Body>(
 	call: Pick<MessagesCall, "core">,
-	answer: (core: MessagesCoreRpc) => Promise<ExitJson>,
-): Promise<Result.Result<Schema.Json, Refusal>> => settled(decodeAnswer(await answer(call.core())));
+	answer: (core: MessagesCoreRpc) => Promise<CoreAnswer<Body>>,
+): Promise<Answered<Body>> => {
+	const answered = await answer(await call.core());
+
+	if (answered.status === 500) {
+		throw new NotConfigured(answered.body.message);
+	}
+
+	return answered;
+};
+
+/**
+ * What the core answered a call it refuses nothing, as a task's check: its body, thrown as `settle`
+ * throws.
+ */
+export const unrefused = async <Body>(
+	call: Pick<MessagesCall, "core">,
+	answer: (core: MessagesCoreRpc) => Promise<Answer<200, Body> | CoreNotConfigured>,
+): Promise<Body> => {
+	const answered = await answer(await call.core());
+
+	if (answered.status === 500) {
+		throw new NotConfigured(answered.body.message);
+	}
+
+	return answered.body;
+};
 
 /**
  * What only a name does, a claim, a write, or a read, a wait or a follow for a name: refused before the
@@ -119,35 +157,48 @@ export const settle = async (
  * as the edge decides what a caller's credential allows and the core never hears it
  * (docs/architecture.md, "The ports"); otherwise answered as the core answers it (`settle`).
  */
-export const asName = async (
+export const asName = async <Body>(
 	call: Pick<MessagesCall, "core" | "as">,
-	answer: (core: MessagesCoreRpc) => Promise<ExitJson>,
-): Promise<Result.Result<Schema.Json, Refusal>> =>
-	call.as === "agent" ? settle(call, answer) : Result.fail(new WatchOnly());
+	answer: (core: MessagesCoreRpc) => Promise<CoreAnswer<Body>>,
+): Promise<Answered<Body>> =>
+	call.as === "agent" ? settle(call, answer) : refusalOf(new WatchOnly());
+
+/** Every status the core refuses a live socket at, as a read of the same is refused. */
+const REFUSED_AT: ReadonlySet<number> = new Set<RefusalStatus>([403, 404, 409, 422, 429]);
+
+/** A refusal's problem, as the core answers a live socket it doesn't open with. */
+const decodeProblem = Schema.decodeUnknownPromise(
+	Schema.Struct({
+		code: ProblemCode,
+		message: Schema.String,
+		retryAfterSeconds: Schema.optionalKey(Schema.Number),
+	}),
+);
+
+/** Whether `status` is one the core refuses a live socket at. */
+const isRefusalStatus = (status: number): status is RefusalStatus => REFUSED_AT.has(status);
 
 /**
- * A decoded Exit as a call's outcome: its success or its refusal. A core that isn't configured is
- * thrown as the edge's `NotConfigured`, saying what the setting must be, which the edge answers
- * `server.not_configured`, never as a call that died; what it died of is `CoreDied`.
+ * The refusal the core answered a live socket's upgrade with, `answer`, other than a 101: its status,
+ * and its problem. One answered that the deployment isn't configured is thrown as `settle` throws it,
+ * and anything else as `CoreDied`.
  */
-export const settled = (
-	exit: Exit.Exit<Schema.Json, CoreFailure>,
-): Result.Result<Schema.Json, Refusal> => {
-	if (Exit.isSuccess(exit)) {
-		return Result.succeed(exit.value);
+export const liveRefusal = async (answer: Response): Promise<Refusal<RefusalStatus>> => {
+	const { status } = answer;
+
+	if (status === 500) {
+		const body = await decodeProblem(await answer.json()).catch(() => undefined);
+
+		if (body?.code === "server.not_configured") {
+			throw new NotConfigured(body.message);
+		}
 	}
 
-	const failure = Cause.findErrorOption(exit.cause);
-
-	if (Option.isNone(failure)) {
+	if (!isRefusalStatus(status)) {
 		throw new CoreDied();
 	}
 
-	if (Predicate.isTagged(failure.value, "CoreNotConfigured")) {
-		throw new NotConfigured(failure.value.message);
-	}
-
-	return Result.fail(failure.value);
+	return { status, body: await decodeProblem(await answer.json()) };
 };
 
 /** A status a call is refused at: a refusal's, or the 400 of a call the contract can't say is wrong. */
@@ -178,29 +229,17 @@ type RefusedAt<S extends RefusedStatus> =
 				}
 			: { readonly status: S; readonly contentType: "text/plain"; readonly body: string });
 
-/** What a call is refused with, at its status, before the surface it came on writes it. */
-interface Refusing<S extends RefusedStatus> {
-	readonly status: S;
-	readonly code: ProblemCode;
-	readonly message: string;
-	/** With a 429: whole seconds, at least one, as `Retry-After` carries them. */
-	readonly retryAfterSeconds?: number;
-}
-
 /** A refusal over HTTP: its `Problem`, as JSON, and with a 429, its `Retry-After`. */
-const problemAt = <S extends RefusedStatus>({
-	status,
-	code,
-	message,
-	retryAfterSeconds,
-}: Refusing<S>): ProblemAt<S> => {
+const problemAt = <S extends RefusedStatus>({ status, body }: Refusal<S>): ProblemAt<S> => {
+	const { retryAfterSeconds } = body;
+
 	const answer =
 		retryAfterSeconds === undefined
-			? { status, contentType: "application/json", body: { code, message } }
+			? { status, contentType: "application/json", body }
 			: {
 					status,
 					contentType: "application/json",
-					body: { code, message, retryAfterSeconds },
+					body,
 					headers: { "Retry-After": retryAfterSeconds },
 				};
 
@@ -218,13 +257,14 @@ const problemAt = <S extends RefusedStatus>({
  */
 export const refused = <S extends RefusedStatus>(
 	call: Pick<MessagesCall, "surface">,
-	refusing: Refusing<S>,
+	refusal: Refusal<S>,
 ): RefusedAt<S> => {
 	if (call.surface === "http") {
-		return problemAt(refusing);
+		return problemAt(refusal);
 	}
 
-	const { status, code, message, retryAfterSeconds } = refusing;
+	const { status, body } = refusal;
+	const { code, message, retryAfterSeconds } = body;
 	const next = NEXT[code];
 
 	const answer =
@@ -249,28 +289,25 @@ const isAt = <S extends RefusalStatus>(
 ): status is S => statuses.some((each) => each === status);
 
 /**
- * A refusal as an operation whose refusals are at `statuses` refuses it (`refusalOf`). One at another
+ * A refusal the core answered an operation whose refusals are at `statuses` with. One at another
  * status is a defect.
  */
 const declaredBy = <S extends RefusalStatus>(
 	operation: string,
 	statuses: ReadonlyArray<S>,
-	refusal: Refusal,
-): Refusing<S> => {
-	const answer: RefusalAnswer = refusalOf(refusal);
-	const { status } = answer;
-
+	{ status, body }: Refusal<RefusalStatus>,
+): Refusal<S> => {
 	if (!isAt(statuses, status)) {
-		throw new UndeclaredRefusal(operation, refusal._tag);
+		throw new UndeclaredRefusal(operation, body.code);
 	}
 
-	return { ...answer, status };
+	return { status, body };
 };
 
 /** A refusal of an operation only HTTP serves, at its statuses, as its problem (`problemAt`). */
 const problemsAt =
 	<S extends RefusalStatus>(operation: string, statuses: ReadonlyArray<S>) =>
-	(refusal: Refusal): ProblemAt<S> =>
+	(refusal: Refusal<RefusalStatus>): ProblemAt<S> =>
 		problemAt(declaredBy(operation, statuses, refusal));
 
 /**
@@ -280,15 +317,16 @@ const problemsAt =
 const refusedAt =
 	<S extends RefusalStatus>(operation: string, statuses: ReadonlyArray<S>) =>
 	(call: Pick<MessagesCall, "surface">) =>
-	(refusal: Refusal): RefusedAt<S> =>
+	(refusal: Refusal<RefusalStatus>): RefusedAt<S> =>
 		refused(call, declaredBy(operation, statuses, refusal));
 
 /**
  * What the core answered, as the body of its route's 200, parsed against the schema the route serves
  * it with: one that doesn't match throws, and is answered with an incident.
  */
-const succeeded = <S extends ZodType>(schema: S, json: Schema.Json) =>
-	({ status: 200, contentType: "application/json", body: schema.parse(json) }) as const;
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the core's answer is parsed here, by the route's own schema, as the route serves it
+const succeeded = <S extends ZodType>(schema: S, body: unknown) =>
+	({ status: 200, contentType: "application/json", body: schema.parse(body) }) as const;
 
 /**
  * The statuses each operation's refusals are at, as the contract declares them. The 400 each declares
@@ -318,13 +356,15 @@ const entriesRefused = problemsAt("Board_entries", ENTRIES_REFUSALS);
 export const unnamedWait = (input: {
 	readonly as?: string | undefined;
 	readonly everything?: boolean | undefined;
-}): Refusing<400> | undefined =>
+}): Refusal<400> | undefined =>
 	input.as === undefined && input.everything !== true
 		? {
 				status: 400,
-				code: "request.invalid",
-				message:
-					"This wait names no holder token as `as`, which a wait needs unless it waits on everything on a board (`everything: true`).",
+				body: {
+					code: "request.invalid",
+					message:
+						"This wait names no holder token as `as`, which a wait needs unless it waits on everything on a board (`everything: true`).",
+				},
 			}
 		: undefined;
 
@@ -338,43 +378,47 @@ export const LIVE_UPGRADE_REQUIRED = "A board's live socket opens only as a WebS
  * here only answers a request that isn't an upgrade, which that route answers first.
  */
 export const operations = {
-	claim: async (call, input) =>
-		Result.match(await asName(call, (core) => core.claim(call.caller, input)), {
-			onSuccess: (json) => succeeded(claimResponse200, json),
-			onFailure: claimRefused(call),
-		}),
+	claim: async (call, input) => {
+		const answer = await asName(call, (core) => core.claim(call.caller, input));
+
+		return answer.status === 200
+			? succeeded(claimResponse200, answer.body)
+			: claimRefused(call)(answer);
+	},
 	release: async (call, input) => {
 		// A reply is posted in a thread, so `text` names the thread it replies in. Refused here, before
 		// the core, as the contract can't say it of the fields alone.
 		if (input.text !== undefined && input.thread === undefined) {
 			return refused(call, {
 				status: 400,
-				code: "request.invalid",
-				message:
-					"This release replies with `text` but names no `thread`: a reply is posted in the thread released.",
+				body: {
+					code: "request.invalid",
+					message:
+						"This release replies with `text` but names no `thread`: a reply is posted in the thread released.",
+				},
 			});
 		}
 
-		return Result.match(await asName(call, (core) => core.release(call.caller, input)), {
-			onSuccess: (json) => succeeded(releasedSchema, json),
-			onFailure: releaseRefused(call),
-		});
+		const answer = await asName(call, (core) => core.release(call.caller, input));
+
+		return answer.status === 200
+			? succeeded(releasedSchema, answer.body)
+			: releaseRefused(call)(answer);
 	},
-	post_message: async (call, input) =>
-		Result.match(await asName(call, (core) => core.post(call.caller, input)), {
-			onSuccess: (json) => succeeded(postedSchema, json),
-			onFailure: postRefused(call),
-		}),
-	read_messages: async (call, input) =>
-		Result.match(
-			await (input.for === undefined ? settle : asName)(call, (core) =>
-				core.read(call.caller, input),
-			),
-			{
-				onSuccess: (json) => succeeded(read_messagesResponse200, json),
-				onFailure: readRefused(call),
-			},
-		),
+	post_message: async (call, input) => {
+		const answer = await asName(call, (core) => core.post(call.caller, input));
+
+		return answer.status === 200 ? succeeded(postedSchema, answer.body) : postRefused(call)(answer);
+	},
+	read_messages: async (call, input) => {
+		const answer = await (input.for === undefined ? settle : asName)(call, (core) =>
+			core.read(call.caller, input),
+		);
+
+		return answer.status === 200
+			? succeeded(read_messagesResponse200, answer.body)
+			: readRefused(call)(answer);
+	},
 	wait_for_messages: async (call, input) => {
 		const unnamed = unnamedWait(input);
 
@@ -382,31 +426,26 @@ export const operations = {
 			return refused(call, unnamed);
 		}
 
-		return Result.match(
-			await (input.as === undefined ? settle : asName)(call, (core) =>
-				core.wait(call.caller, input, call.wait()),
-			),
-			{
-				onSuccess: (json) => succeeded(pageSchema, json),
-				onFailure: waitRefused(call),
-			},
+		const answer = await (input.as === undefined ? settle : asName)(call, (core) =>
+			core.wait(call.caller, input, call.wait()),
 		);
+
+		return answer.status === 200 ? succeeded(pageSchema, answer.body) : waitRefused(call)(answer);
 	},
-	Workspace_boards: async (call) =>
-		Result.match(await settle(call, (core) => core.boards(call.caller)), {
-			onSuccess: (json) => succeeded(boardsSchema, json),
-			onFailure: problemsAt("Workspace_boards", []),
-		}),
-	Board_entries: async (call, { board, after, limit }) =>
-		Result.match(
-			await settle(call, (core) =>
-				core.read(call.caller, after === undefined ? { board, limit } : { board, after, limit }),
-			),
-			{
-				onSuccess: (json) => succeeded(pageSchema, json),
-				onFailure: entriesRefused,
-			},
-		),
+	Workspace_boards: async (call) => {
+		const answer = await settle(call, (core) => core.boards(call.caller));
+
+		return answer.status === 200
+			? succeeded(boardsSchema, answer.body)
+			: problemsAt("Workspace_boards", [])(answer);
+	},
+	Board_entries: async (call, { board, after, limit }) => {
+		const answer = await settle(call, (core) =>
+			core.read(call.caller, after === undefined ? { board, limit } : { board, after, limit }),
+		);
+
+		return answer.status === 200 ? succeeded(pageSchema, answer.body) : entriesRefused(answer);
+	},
 	Board_live: () =>
 		({
 			status: 426,

@@ -13,11 +13,21 @@ import {
 	Result,
 	Schema,
 } from "effect";
-import type { Refusal } from "../../domain/errors.ts";
+import { REVISION } from "../../contract/schema.ts";
 import { NAME_LEASE_MS } from "../../domain/limits.ts";
 import { EVENTS, MESSAGES_CORE } from "../../log/index.ts";
-import { encodeExit, LIVE_PATH, liveOpeningOf } from "../../rpc.ts";
-import type { BoardEnvelope, BoardOperation, ExitJson } from "../../rpc.ts";
+import {
+	buildOf,
+	encodeExit,
+	handedBy,
+	isLater,
+	LIVE_PATH,
+	liveOpeningOf,
+	Outdated,
+	RESTART_REASON,
+	RESTARTING_STATUS,
+} from "../../rpc.ts";
+import type { BoardEnvelope, BoardFailure, BoardOperation, ExitJson, Handing } from "../../rpc.ts";
 import type { Directory } from "../directory.ts";
 import { storedCall, Transactions } from "../storage.ts";
 import { WAIT_PATH, waitForOf, Waits } from "../waiting.ts";
@@ -176,7 +186,7 @@ const listingOf = (
  */
 const answerOf = (
 	operation: BoardOperation | "live",
-	exit: Exit.Exit<unknown, Refusal>,
+	exit: Exit.Exit<unknown, BoardFailure>,
 ): ExitJson => {
 	try {
 		return encodeExit(exit);
@@ -191,6 +201,13 @@ const answerOf = (
 		return encodeExit(Exit.die(new AnswerUnencodable()));
 	}
 };
+
+/**
+ * How long a board that has refused newer code waits before it restarts onto it: long enough for its
+ * refusal to leave, as the server's stores wait (`RESTART_DELAY_MS` in
+ * packages/server/src/core/space/object.ts).
+ */
+const RESTART_DELAY_MS = 100;
 
 /** The workspace and the board an object's name says it is (`boardName`). */
 const BoardNamed = Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String]));
@@ -229,6 +246,12 @@ export class Board extends DurableObject {
 	/** The deployment's master key, which the board wraps its keys under (`masterOf`). */
 	readonly #master: Uint8Array;
 
+	/** The build of the board's own code, from the deployment's version metadata, where it has one. */
+	readonly #ownBuild: string | undefined;
+
+	/** Whether the board has refused newer code, and restarts onto it a moment later. */
+	#restarting = false;
+
 	/** Its agents' waits: the sockets it accepts for them (src/core/waiting.ts). */
 	readonly #waits: Waits;
 	/** Its live sockets: the sockets it accepts for whoever follows it (live.ts). */
@@ -242,6 +265,7 @@ export class Board extends DurableObject {
 		super(ctx, env as never);
 		this.#lease = leaseOf(env);
 		this.#master = masterOf(env);
+		this.#ownBuild = buildOf(env);
 		this.#board = Result.match(Schema.decodeUnknownResult(BoardNamed)(ctx.id.name), {
 			onSuccess: ([space, board]) => ({ space, board }),
 			onFailure: () => undefined,
@@ -306,9 +330,32 @@ export class Board extends DurableObject {
 	}
 
 	/**
+	 * Whether a call comes from newer code than the board's own: a later revision of Messages'
+	 * contract, or a later build. The board then restarts onto the new code a moment later, as the
+	 * server's stores do (`#outdatedFor` in packages/server/src/core/space/object.ts), refusing
+	 * everything until it has, whoever calls, as an older call met after a newer one would reach code
+	 * the newer has already moved past.
+	 */
+	#outdatedFor({ revision, build }: Handing): boolean {
+		const newer = (revision !== undefined && revision > REVISION) || isLater(build, this.#ownBuild);
+
+		if (!this.#restarting && !newer) {
+			return false;
+		}
+
+		if (!this.#restarting) {
+			this.#restarting = true;
+			setTimeout(() => this.ctx.abort(RESTART_REASON), RESTART_DELAY_MS);
+		}
+
+		return true;
+	}
+
+	/**
 	 * Runs the operation `operation` on `args`, as the caller `envelope` names, and answers with its
-	 * Exit, encoded: what it answered, the refusal it failed with, or what it died of. A call meant for
-	 * another board, or for an operation the board doesn't serve, runs nothing, and dies.
+	 * Exit, encoded: what it answered, the refusal it failed with, or what it died of. A call from newer
+	 * code than the board's is refused as `Outdated`, running nothing (`#outdatedFor`). A call meant
+	 * for another board, or for an operation the board doesn't serve, runs nothing, and dies.
 	 */
 	async call(
 		envelope: BoardEnvelope,
@@ -316,6 +363,10 @@ export class Board extends DurableObject {
 		// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the operation's arguments cross the binding as they came, for its own schema to decode (`operate`)
 		args: unknown,
 	): Promise<ExitJson> {
+		if (this.#outdatedFor(envelope)) {
+			return answerOf(operation, Exit.fail(new Outdated()));
+		}
+
 		const here = this.#board;
 
 		if (here === undefined || here.space !== envelope.space || here.board !== envelope.board) {
@@ -343,11 +394,21 @@ export class Board extends DurableObject {
 	 * no upgrade 426, another path, or a board reached by no name, 404, and a query the core wouldn't
 	 * write 400, each read by no one but the core, which says its status alone. A wait the board
 	 * couldn't open is logged once, here, and is a 500, which the core tries again; one its erasure
-	 * interrupted is a 503, and isn't logged.
+	 * interrupted is a 503, and isn't logged. An upgrade from newer code than the board's, as its
+	 * headers name it (`handedOn`), is a 503 too, `RESTARTING_STATUS`, before anything is opened, and
+	 * the board restarts onto the new code, as it does for a call (`#outdatedFor`).
 	 */
 	override async fetch(request: Request): Promise<Response> {
 		if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
 			return new Response("Expected a WebSocket upgrade.", { status: 426 });
+		}
+
+		// The core opens it again, by then on the board on the new code (`boardSocket`).
+		if (this.#outdatedFor(handedBy(request))) {
+			return new Response("This board is restarting onto newer code.", {
+				status: RESTARTING_STATUS,
+				headers: { "Retry-After": "1" },
+			});
 		}
 
 		const url = new URL(request.url);

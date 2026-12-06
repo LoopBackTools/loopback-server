@@ -68,14 +68,17 @@ export interface PackOptions {
 	/** The packages the line's packages replaced. */
 	readonly superseded: ReadonlyArray<string>;
 	/**
-	 * The revision of the contract still being built, if one is (`OPEN_REVISION`): its shapes can
-	 * still change, and a published revision can't be taken back, so no line is released while one is.
+	 * The revision still being built of each contract the line ships, by the contract's package,
+	 * `undefined` where none is (each contract's `OPEN_REVISION`): its shapes can still change, and a
+	 * published revision can't be taken back, so no line is released while any is. The first one open,
+	 * in this order, names an unreleased line (`unreleasedVersion`).
 	 */
-	readonly openRevision?: number | undefined;
+	readonly openRevisions?: Readonly<Record<string, number | undefined>> | undefined;
 	/**
-	 * Packs the line while its contract's revision is open, for vendoring it, never for publishing:
-	 * every package at `unreleasedVersion`, which names the revision and the commit, and private, so
-	 * that publishing refuses it. Refused when no revision is open, as that line is released instead.
+	 * Packs the line while a revision of one of its contracts is open, for vendoring it, never for
+	 * publishing: every package at `unreleasedVersion`, which names the revision and the commit, and
+	 * private, so that publishing refuses it. Refused when no revision is open, as that line is
+	 * released instead.
 	 */
 	readonly unreleased?: boolean | undefined;
 }
@@ -371,7 +374,8 @@ const packIn = async (workspace: Workspace): Promise<{ pin: Pin }> => {
 		);
 	}
 
-	const { unreleased, openRevision } = workspace.options;
+	const { unreleased } = workspace.options;
+	const openRevision = stampOf(workspace.options);
 
 	if (unreleased !== true || openRevision === undefined) {
 		return await packedAt(workspace, version, commit);
@@ -385,6 +389,19 @@ const packIn = async (workspace: Workspace): Promise<{ pin: Pin }> => {
 	return await stampedWhile(workspace, stamped, () => packedAt(workspace, stamped, commit));
 };
 
+/** Which revisions are open, as a sentence says it: "revision 4 of @x/contract is", or "… are". */
+const opened = (open: ReadonlyArray<readonly [string, number]>): string =>
+	`${open.map(([contract, revision]) => `revision ${revision} of ${contract}`).join(" and ")} ${open.length === 1 ? "is" : "are"}`;
+
+/** Each contract of the line with a revision still being built, and that revision, in their order. */
+const openIn = (options: PackOptions): ReadonlyArray<readonly [string, number]> =>
+	Object.entries(options.openRevisions ?? {}).flatMap(([contract, revision]) =>
+		revision === undefined ? [] : [[contract, revision] as const],
+	);
+
+/** The revision an unreleased line is stamped with: the first still being built, if one is. */
+const stampOf = (options: PackOptions): number | undefined => openIn(options)[0]?.[1];
+
 const listed = (tested: Readonly<Record<string, string>>, between = "@") =>
 	Object.entries(tested)
 		.map(([name, at]) => `${name}${between}${at}`)
@@ -397,7 +414,7 @@ const packedAt = async (
 	commit: string,
 ): Promise<{ pin: Pin }> => {
 	const { root, names } = workspace;
-	const { out, carrier, mustShip, superseded, unreleased, openRevision } = workspace.options;
+	const { out, carrier, mustShip, superseded, unreleased } = workspace.options;
 	// Each package that generates code does, and each is built.
 	run(root, "pnpm", ["-r", "run", "--if-present", "generate"]);
 	run(root, "pnpm", ["-r", "build"]);
@@ -501,7 +518,7 @@ const packedAt = async (
 
 	const pinned =
 		unreleased === true
-			? `Revision ${openRevision} of the contract is open, so this line is for vendoring, never for publishing: its packages are private.\nA deployment that vendors it pins it, in its call to checkReleases, as:`
+			? `${opened(openIn(workspace.options))} open, so this line is for vendoring, never for publishing: its packages are private.\nA deployment that vendors it pins it, in its call to checkReleases, as:`
 			: "A deployment pins this release, in its call to checkReleases, as:";
 
 	// oxlint-disable-next-line no-console -- the packer's summary is its output: the console stays quiet on a closed pipe, where a direct write to the stream would crash with EPIPE
@@ -562,15 +579,17 @@ const outProblem = (root: string, out: string, folders: Readonly<Record<string, 
  * It refuses a line with no revision open, which is released instead.
  */
 export const packRelease = async (options: PackOptions): Promise<{ pin: Pin }> => {
+	const open = openIn(options);
+
 	if (options.unreleased === true) {
-		if (options.openRevision === undefined) {
+		if (open.length === 0) {
 			throw new PackRefusal(
-				"no revision of the contract is open: pack a release with pnpm pack:release",
+				"no revision of the line's contracts is open: pack a release with pnpm pack:release",
 			);
 		}
-	} else if (options.openRevision !== undefined) {
+	} else if (open.length > 0) {
 		throw new PackRefusal(
-			`revision ${options.openRevision} of the contract is open: freeze it (pnpm freeze, after setting OPEN_REVISION to undefined) before releasing, as a published revision can't be taken back`,
+			`${opened(open)} open: freeze ${open.length === 1 ? "it" : "each"} (pnpm freeze, after setting OPEN_REVISION to undefined) before releasing, as a published revision can't be taken back`,
 		);
 	}
 

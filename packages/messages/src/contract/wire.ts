@@ -26,3 +26,11 @@ export const LABEL_HEADER = "Loopback-Messages-Label";
  * so no address holds a token.
  */
 export const FOR_HEADER = "Loopback-Messages-For";
+
+/**
+ * The header every response over HTTP names the revision of Messages' contract the server writes in,
+ * and every request of a client the revision it writes: Messages' own, apart from Loopback's
+ * `Loopback-Revision`, as the two contracts' revisions move apart. A request naming another is
+ * refused with 409 `reload` before anything runs (`RELOAD_CODE`). See docs/messages.md, "Versions".
+ */
+export const REVISION_HEADER = "Loopback-Messages-Revision";

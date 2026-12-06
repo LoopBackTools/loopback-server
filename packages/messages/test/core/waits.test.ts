@@ -4,6 +4,7 @@ import { Effect, Predicate, Schema } from "effect";
 import { vi } from "vitest";
 import { Page } from "../../src/contract/schema.ts";
 import { ClaimLost, RateLimited } from "../../src/domain/errors.ts";
+import { refusalOf as refusalAnswer } from "../../src/domain/refusals.ts";
 import { CANCEL_KEEP_MS, NAME_LEASE_MS, WAIT_TASK_KEEP_MS } from "../../src/domain/limits.ts";
 import { WaitFor } from "../../src/core/waiting.ts";
 import { EVENTS } from "../../src/log/index.ts";
@@ -683,13 +684,15 @@ describe("waiting", () => {
 				take: true,
 			});
 
-			expect(yield* Effect.flip(waited(held.call))).toEqual(new ClaimLost({ name: "reviewer" }));
+			expect(yield* Effect.flip(waited(held.call))).toEqual(
+				refusalAnswer(new ClaimLost({ name: "reviewer" })),
+			);
 			expect(yield* openWaits(alpha, "reviewer")).toBe(0);
 
 			// Its task completes, its result the claim it lost; the new holder's own waits as it did.
 			expect(yield* checkWaitVia(ada, taskId, briefly())).toBe("completed");
 			expect(yield* Effect.flip(waitResultVia(ada, taskId))).toEqual(
-				new ClaimLost({ name: "reviewer" }),
+				refusalAnswer(new ClaimLost({ name: "reviewer" })),
 			);
 
 			const next = holding(ada, { as: second });
@@ -697,7 +700,9 @@ describe("waiting", () => {
 
 			// Released, the name's wait ends too.
 			yield* releaseVia(ada, { as: second });
-			expect(yield* Effect.flip(waited(next.call))).toEqual(new ClaimLost({ name: "reviewer" }));
+			expect(yield* Effect.flip(waited(next.call))).toEqual(
+				refusalAnswer(new ClaimLost({ name: "reviewer" })),
+			);
 			expect(yield* openWaits(alpha, "reviewer")).toBe(0);
 		}),
 	);

@@ -1,7 +1,7 @@
 import { Context, Effect, Layer, Option, Predicate, Result, Schema, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 import type { Entry, Person } from "../../contract/schema.ts";
-import { RemovalReason } from "../../contract/schema.ts";
+import { RemovalReason, REVISION } from "../../contract/schema.ts";
 import { threadId } from "../../domain/rules.ts";
 import { stored } from "../storage.ts";
 import type { Column, Looked, Opener, SealedValue, Sealer } from "./sealed.ts";
@@ -565,6 +565,15 @@ export class Entries extends Context.Service<
 		Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
 
+			/**
+			 * Whether this code reads an entry, as SQL: one written at its revision or an earlier one. One a
+			 * later revision wrote, as a board on older code meets after a rollback, is in no read and
+			 * found by no lookup, so nothing here rewrites it, and is read again once the code that wrote it
+			 * is back (docs/versioned-messages.md, "4. Stored asks"). The head still counts it, so a seq is
+			 * never written twice, and a reader's cursor moves on past it.
+			 */
+			const readable = sql`revision <= ${REVISION}`;
+
 			const head = sql<{ readonly head: number }>`
 				SELECT COALESCE(MAX(seq), 0) AS head FROM entries
 			`.pipe(
@@ -572,9 +581,13 @@ export class Entries extends Context.Service<
 				stored,
 			);
 
-			/** What `filter` keeps of an entry, as SQL. An entry removed in place is never kept. */
+			/**
+			 * What `filter` keeps of an entry, as SQL. An entry removed in place is never kept, nor one a
+			 * later revision wrote (`readable`).
+			 */
 			const kept = ({ after, thread, label, author, reaching, upTo }: Filter) => [
 				sql`removed = 0`,
+				readable,
 				sql`seq > ${after}`,
 				...(upTo === undefined ? [] : [sql`seq <= ${upTo}`]),
 				...(thread === undefined ? [] : [sql`thread = ${thread}`]),
@@ -623,7 +636,7 @@ export class Entries extends Context.Service<
 					}
 
 					yield* sql`
-						INSERT INTO entries ${sql.insert({ seq, at, kind: entry.kind, ...columnsOf(entry, seq) })}
+						INSERT INTO entries ${sql.insert({ seq, at, kind: entry.kind, revision: REVISION, ...columnsOf(entry, seq) })}
 					`.pipe(stored);
 
 					return seq;
@@ -670,7 +683,7 @@ export class Entries extends Context.Service<
 				postedBy: (seq) =>
 					sql<{ readonly person: string }>`
 						SELECT person FROM entries
-						WHERE seq = ${seq} AND kind IN ('post', 'reply') AND person IS NOT NULL
+						WHERE seq = ${seq} AND kind IN ('post', 'reply') AND person IS NOT NULL AND ${readable}
 					`.pipe(
 						Effect.map((rows) => Option.map(Option.fromNullishOr(rows[0]), ({ person }) => person)),
 						stored,
@@ -680,6 +693,7 @@ export class Entries extends Context.Service<
 						const found = yield* sql<Omit<Removed, "notice">>`
 							SELECT seq, kind, thread FROM entries
 							WHERE removed = 0
+								AND ${readable}
 								AND kind IN ('post', 'reply', 'labels')
 								AND ${"by" in which ? sql`person = ${which.by}` : sql`seq = ${which.seq}`}
 							ORDER BY seq

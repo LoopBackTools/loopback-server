@@ -1,6 +1,17 @@
 import { answeredAt, loggerLayer, SafeMessage } from "@loopbacktools/server/log";
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { Cause, Context, Effect, Exit, ManagedRuntime, Option, Result, Schema } from "effect";
+import {
+	Cause,
+	Context,
+	Effect,
+	Exit,
+	ManagedRuntime,
+	Option,
+	Predicate,
+	Result,
+	Schedule,
+	Schema,
+} from "effect";
 import type {
 	ClaimInput,
 	Person,
@@ -9,33 +20,47 @@ import type {
 	ReleaseInput,
 	WaitInput,
 } from "../contract/index.ts";
-import { Page } from "../contract/schema.ts";
+import {
+	Boards,
+	Claimed,
+	Page,
+	Posted,
+	Released,
+	REVISION,
+	ThreadClaimed,
+} from "../contract/schema.ts";
 import { NameNotHeld } from "../domain/errors.ts";
 import type { BoardInvalid } from "../domain/errors.ts";
 import type { Refusal } from "../domain/errors.ts";
+import { refusalOf } from "../domain/refusals.ts";
 import { WAIT_TASK_KEEP_MS } from "../domain/limits.ts";
 import { checkBoard } from "../domain/rules.ts";
 import { EVENTS, MESSAGES_CORE } from "../log/index.ts";
 import {
 	boardName,
-	CoreNotConfigured,
+	buildOf,
 	decodeExit,
-	encodeExit,
+	handedOn,
 	LIVE_PATH,
 	liveOpeningOf,
+	Outdated,
+	RESTART_REASON,
+	RESTARTING_STATUS,
+	StartedWait,
 	StoreUnreachable,
+	WaitTaskState,
 } from "../rpc.ts";
 import type {
+	Answer,
 	BoardEnvelope,
 	BoardOperation,
-	CoreFailure,
+	CoreAnswer,
 	ExitJson,
 	LiveOpening,
 	MessagesCaller,
 	MessagesCoreRpc,
-	StartedWait,
+	NotConfigured,
 	Wait,
-	WaitTaskState,
 } from "../rpc.ts";
 import type { Board } from "./board/object.ts";
 import { KEY_UNSET, masterOf } from "./board/keys.ts";
@@ -115,11 +140,21 @@ export class StoreUnanswered extends Schema.TaggedError<StoreUnanswered>()("Stor
 	}
 }
 
-/** Whether the platform marked what it rejected a call to a store with, `cause`, as never answered. */
+/**
+ * Whether the platform marked what it rejected a call to a store with, `cause`, as never answered, or
+ * the call met a board's own restart onto newer code, which rejects it with `RESTART_REASON` as its
+ * message, unmarked, as the server's client tells one (`Refused` in
+ * packages/server/src/core/space/rpc.ts).
+ */
 const unanswered = (cause: unknown) => {
 	const { retryable, durableObjectReset, overloaded } = marksOf(cause);
 
-	return retryable || durableObjectReset || overloaded;
+	return (
+		retryable ||
+		durableObjectReset ||
+		overloaded ||
+		(Predicate.hasProperty(cause, "message") && cause.message === RESTART_REASON)
+	);
 };
 
 /**
@@ -131,6 +166,10 @@ class Stores extends Context.Service<
 	{
 		readonly board: (space: string, board: string) => DurableObjectStub<Board>;
 		readonly directory: (space: string) => DurableObjectStub<Directory>;
+		/** Throws as a store's call does while the Worker hasn't bound its boards' class (`bound`). */
+		readonly boardsBound: () => void;
+		/** The build of the code calling them, from the Worker's version metadata, where it has one. */
+		readonly build: string | undefined;
 	}
 >()("loopback/messages/Stores") {}
 
@@ -156,8 +195,61 @@ const reach = <A>(call: () => Promise<A>): Effect.Effect<A> =>
 	});
 
 /**
+ * A board restarting onto new code takes a moment, and refuses as `Outdated` until it has; the
+ * retries outlast that, as the server's do (`OUTDATED_RETRY` in packages/server/src/core/space/rpc.ts).
+ */
+const OUTDATED_RETRY = {
+	schedule: Schedule.exponential("50 millis").pipe(Schedule.jittered),
+	times: 6,
+	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
+	while: (failure: unknown): failure is Outdated => failure instanceof Outdated,
+};
+
+/**
+ * What a board answered a call `send` makes, decoded: what it answered, the refusal it failed with,
+ * or what it died of. A call it refused as `Outdated`, from newer code than its own, ran nothing, so
+ * it is made again, whatever it is, until the board is on the new code (`OUTDATED_RETRY`); one it
+ * still refuses so once the tries are spent was never answered on its merits, and dies as one that
+ * never answered (`StoreUnanswered`). `send` reaches the board on a fresh stub each time it runs, as
+ * one is no use once its object has restarted.
+ */
+export const boardAnswer = (send: () => Promise<ExitJson>): Effect.Effect<Schema.Json, Refusal> =>
+	reach(send).pipe(
+		Effect.flatMap((answer) => decodeExit(answer)),
+		Effect.retry(OUTDATED_RETRY),
+		Effect.catchIf(
+			// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
+			(failure) => failure instanceof Outdated,
+			(outdated) => Effect.die(new StoreUnanswered({ cause: outdated })),
+		),
+	);
+
+/**
+ * The answer a board gives the socket's upgrade `send` makes: the socket, or its refusal. A board on
+ * older code than the core's refuses every upgrade while it restarts onto the new code
+ * (`RESTARTING_STATUS`), so the upgrade is made again, as a call it refused `Outdated` is
+ * (`OUTDATED_RETRY`); one still refused once the tries are spent was never answered on its merits,
+ * and dies as one that never answered (`StoreUnanswered`). `send` reaches the board on a fresh stub
+ * each time it runs.
+ */
+export const boardSocket = (send: () => Promise<Response>): Effect.Effect<Response> =>
+	reach(send).pipe(
+		Effect.flatMap((answer) =>
+			answer.status === RESTARTING_STATUS
+				? Effect.andThen(
+						reach(async () => answer.text()),
+						Effect.fail(new Outdated()),
+					)
+				: Effect.succeed(answer),
+		),
+		Effect.retry(OUTDATED_RETRY),
+		Effect.catchTag("Outdated", (outdated) => Effect.die(new StoreUnanswered({ cause: outdated }))),
+	);
+
+/**
  * Runs `operation` on `args` on the board `board`, in the caller's workspace, as the caller, and
- * answers as the board did: what it answered, the refusal it failed with, or what it died of.
+ * answers as the board did (`boardAnswer`). The call names the revision and the build of the code
+ * making it, which a board on older code refuses (`BoardEnvelope`).
  */
 const onBoard = (
 	caller: MessagesCaller,
@@ -169,16 +261,20 @@ const onBoard = (
 	Effect.gen(function* () {
 		const stores = yield* Stores;
 
-		const envelope: BoardEnvelope = { space: caller.space, board, person: caller.person };
+		const envelope: BoardEnvelope = {
+			space: caller.space,
+			board,
+			person: caller.person,
+			revision: REVISION,
+			build: stores.build,
+		};
 
 		// What the board answers arrives as an RPC result, which carries a disposer for the board's call.
 		// Handed on as it is, the core's own answer would hold that call until the garbage collector took
 		// it, which the runtime warns of, so this keeps a copy of the JSON alone.
-		const answer = yield* reach(async () =>
+		return yield* boardAnswer(async () =>
 			structuredClone(await stores.board(caller.space, board).call(envelope, operation, args)),
 		);
-
-		return yield* decodeExit(answer);
 	});
 
 /**
@@ -312,11 +408,18 @@ const iso = (at: number) => new Date(at).toISOString();
 const waitBoard = (input: WaitInput): Effect.Effect<string, BoardInvalid | NameNotHeld> =>
 	input.as === undefined ? checkBoard(input.board ?? "") : boardOf(input.as);
 
-/** The board's object, for the socket a wait opens on it. */
+/**
+ * The board's object, for the socket a wait opens on it, its upgrade naming the code that opens it
+ * (`handedOn`). A board on older code refuses it while it restarts, and the wait opens it again, as it
+ * does a socket that dropped.
+ */
 const boardFetch = (caller: MessagesCaller, board: string) =>
 	Effect.map(
 		Stores,
-		(stores) => (request: Request) => stores.board(caller.space, board).fetch(request),
+		(stores) => (request: Request) =>
+			stores
+				.board(caller.space, board)
+				.fetch(handedOn(request, { revision: REVISION, build: stores.build })),
 	);
 
 /**
@@ -577,7 +680,12 @@ const live = Effect.fn("MessagesCore.live")(function* (
 ) {
 	const board = yield* checkBoard(input.board);
 	const stores = yield* Stores;
-	const answer = yield* reach(() => stores.board(caller.space, board).fetch(request));
+
+	const answer = yield* boardSocket(() =>
+		stores
+			.board(caller.space, board)
+			.fetch(handedOn(request, { revision: REVISION, build: stores.build })),
+	);
 
 	if (answer.status === 101) {
 		return answer;
@@ -589,7 +697,11 @@ const live = Effect.fn("MessagesCore.live")(function* (
 		return yield* Effect.die(new Error("A board answered a live socket with no socket."));
 	}
 
-	return yield* Effect.failCause(exit.cause);
+	// A board on older code refuses a socket with its status, not `Outdated` (`boardSocket`), so a
+	// socket's answer never holds one: one that did would be a board's fault.
+	return yield* Effect.failCause(exit.cause).pipe(
+		Effect.catchTag("Outdated", (outdated) => Effect.die(new StoreUnanswered({ cause: outdated }))),
+	);
 });
 
 /** Removes the post or the reply at `seq` on `board`, for its poster's person, as themselves alone. */
@@ -737,6 +849,31 @@ const diedUnreached = (exit: Exit.Exit<unknown, unknown>) =>
 			Cause.isDieReason(reason) && reason.defect instanceof StoreUnreachable,
 	);
 
+/** What a claim answers: a name taken, or with a holder token, a thread claimed for it. */
+const CLAIMED = Schema.Union([Claimed, ThreadClaimed]);
+
+/** What a read answers: a page of a board's, or with no board and no token, the workspace's boards. */
+const READ = Schema.Union([Page, Boards]);
+
+/** A wait task as it stands, or none. */
+const TASK_STATE = Schema.NullOr(WaitTaskState);
+
+/** A completed wait task's page, or none. */
+const RESULT = Schema.NullOr(Page);
+
+/**
+ * Whether the workspace `space`'s directory answers, and the Worker has bound its boards' class, so
+ * the core can reach its stores (`MessagesCoreRpc.ready`). The directory is only read, so it records
+ * no one, and no board is made.
+ */
+const readied = (space: string) =>
+	Effect.flatMap(Stores, (stores) =>
+		reach(async () => {
+			stores.boardsBound();
+			await stores.directory(space).boards();
+		}),
+	);
+
 /**
  * Messages' core as its callers reach it: every workspace's boards and directories, served over RPC
  * to an edge, which established who is calling, and to a host. It routes each call to its store: a
@@ -745,18 +882,21 @@ const diedUnreached = (exit: Exit.Exit<unknown, unknown>) =>
  * holds on a socket to its board (src/core/waiting.ts).
  *
  * Every call runs at its boundary (`answered`): a refusal is an answer, and what died is logged
- * there, once, with the call's name and workspace, and dies with fixed text (`CallDied`). A person's
- * or an agent's call answers its Exit, encoded; a host's call rejects. A live socket is opened through
- * `fetch`, which answers with the board's socket, or with its Exit, encoded, as JSON. A call of any
- * kind whose store never answered rejects with `StoreUnreachable`, logged as a warning, as the
- * server's core rejects one.
+ * there, once, with the call's name and workspace, and rejects with fixed text (`CallDied`). A
+ * person's or an agent's call answers what it came to, typed as the contract declares it
+ * (`CoreAnswer`); a host's call answers nothing. A live socket is opened through `fetch`, which
+ * answers with the board's socket, or with its refusal at its status. A call of any kind whose store
+ * never answered rejects with `StoreUnreachable`, logged as a warning, as the server's core rejects
+ * one. Every call to a board names the revision and the build of the code making it, and one a
+ * board on older code refuses as `Outdated` is made again until it is on the new code (`boardAnswer`).
  *
  * A Worker with no `MESSAGES_KEY` it can use, which every board needs to start (`masterOf`), answers
- * every person's or agent's call, and every live socket, `CoreNotConfigured`, reaching no board: the
- * edge answers it as a deployment that isn't configured, which it logs, so nothing is logged here.
+ * every person's or agent's call, and every live socket, that it isn't configured (`NotConfigured`),
+ * reaching no board: the edge answers it as a deployment that isn't configured, which it logs, so
+ * nothing is logged here.
  */
 export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements MessagesCoreRpc {
-	/** The stores, from the Worker's own exports. */
+	/** The stores, from the Worker's own exports, called by code of the Worker's build. */
 	#stores() {
 		// SAFETY: a Worker serving Messages' core exports its stores' classes as Board and Directory,
 		// which the runtime binds in `exports`, each undefined until it is bound.
@@ -765,34 +905,47 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 		return Stores.of({
 			board: (space, board) => bound(classes.Board).getByName(boardName(space, board)),
 			directory: (space) => bound(classes.Directory).getByName(space),
+			boardsBound: () => {
+				bound(classes.Board);
+			},
+			build: buildOf(this.env),
 		});
 	}
 
-	/** What every call answers while the Worker has no `MESSAGES_KEY` it can use; none once it has. */
-	#unconfigured(): CoreNotConfigured | undefined {
+	/**
+	 * What every person's or agent's call answers while the Worker has no `MESSAGES_KEY` it can use
+	 * (`NotConfigured`), saying what it must be; none once it has.
+	 */
+	#unconfigured(): NotConfigured | undefined {
 		try {
 			masterOf(this.env);
 
 			return undefined;
 		} catch {
-			return new CoreNotConfigured({ message: KEY_UNSET });
+			return { status: 500, body: { code: "server.not_configured", message: KEY_UNSET } };
 		}
 	}
 
-	/** Runs a person's or an agent's call, and answers its Exit, encoded. */
-	async #answer(
+	/**
+	 * Runs a person's or an agent's call, and answers what it came to: what it answered, decoded by
+	 * `schema`, at 200, or the refusal it failed with, at its status (`refusalOf`). One that died
+	 * rejects with fixed text, logged at its boundary (`answered`).
+	 */
+	async #answer<S extends Schema.Decoder<unknown>>(
 		call: keyof MessagesCoreRpc,
 		space: string,
-		effect: Effect.Effect<unknown, CoreFailure, Stores>,
-	): Promise<ExitJson> {
+		effect: Effect.Effect<unknown, Refusal, Stores>,
+		schema: S,
+	): Promise<CoreAnswer<S["Type"]>> {
 		const unconfigured = this.#unconfigured();
 
 		if (unconfigured !== undefined) {
-			return encodeExit(Exit.fail(unconfigured));
+			return unconfigured;
 		}
 
 		const exit = await runtime.runPromiseExit(
 			effect.pipe(
+				Effect.flatMap((value) => Effect.orDie(Schema.decodeUnknownEffect(schema)(value))),
 				Effect.result,
 				answered(call),
 				Effect.annotateLogs({ "loopback.space.id": space }),
@@ -800,15 +953,35 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 			),
 		);
 
-		if (diedUnreached(exit)) {
-			throw new StoreUnreachable();
+		if (Exit.isFailure(exit)) {
+			throw diedUnreached(exit) ? new StoreUnreachable() : new CallDied();
 		}
 
-		return encodeExit(
-			Exit.isSuccess(exit)
-				? Result.match(exit.value, { onSuccess: Exit.succeed, onFailure: Exit.fail })
-				: exit,
-		);
+		return Result.match(exit.value, {
+			onSuccess: (body): Answer<200, S["Type"]> => ({ status: 200, body }),
+			onFailure: refusalOf,
+		});
+	}
+
+	/**
+	 * Runs a call of a person's or an agent's that the board refuses nothing, as a task's check: a
+	 * refusal is a defect of the call's, logged as one. It answers what it came to, or that the
+	 * deployment isn't configured.
+	 */
+	async #unrefused<S extends Schema.Decoder<unknown>>(
+		call: keyof MessagesCoreRpc,
+		space: string,
+		effect: Effect.Effect<unknown, Refusal, Stores>,
+		schema: S,
+	): Promise<Answer<200, S["Type"]> | NotConfigured> {
+		const answer = await this.#answer(call, space, Effect.orDie(effect), schema);
+
+		if (answer.status === 200 || answer.status === 500) {
+			return answer;
+		}
+
+		// A refusal died at the boundary, as the effect fails with none: this is never reached.
+		throw new CallDied();
 	}
 
 	/**
@@ -833,56 +1006,63 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 		}
 	}
 
-	claim(caller: MessagesCaller, input: ClaimInput): Promise<ExitJson> {
-		return this.#answer("claim", caller.space, claim(caller, input));
+	claim(caller: MessagesCaller, input: ClaimInput): Promise<CoreAnswer<Claimed | ThreadClaimed>> {
+		return this.#answer("claim", caller.space, claim(caller, input), CLAIMED);
 	}
 
-	release(caller: MessagesCaller, input: ReleaseInput): Promise<ExitJson> {
-		return this.#answer("release", caller.space, release(caller, input));
+	release(caller: MessagesCaller, input: ReleaseInput): Promise<CoreAnswer<Released>> {
+		return this.#answer("release", caller.space, release(caller, input), Released);
 	}
 
-	post(caller: MessagesCaller, input: PostInput): Promise<ExitJson> {
-		return this.#answer("post", caller.space, post(caller, input));
+	post(caller: MessagesCaller, input: PostInput): Promise<CoreAnswer<Posted>> {
+		return this.#answer("post", caller.space, post(caller, input), Posted);
 	}
 
-	read(caller: MessagesCaller, input: ReadInput): Promise<ExitJson> {
-		return this.#answer("read", caller.space, read(caller, input));
+	read(caller: MessagesCaller, input: ReadInput): Promise<CoreAnswer<Page | Boards>> {
+		return this.#answer("read", caller.space, read(caller, input), READ);
 	}
 
-	follow(caller: MessagesCaller, input: ReadInput): Promise<ExitJson> {
-		return this.#answer("follow", caller.space, follow(caller, input));
+	follow(caller: MessagesCaller, input: ReadInput): Promise<CoreAnswer<Page>> {
+		return this.#answer("follow", caller.space, follow(caller, input), Page);
 	}
 
-	boards(caller: MessagesCaller): Promise<ExitJson> {
-		return this.#answer("boards", caller.space, boards(caller));
+	boards(caller: MessagesCaller): Promise<CoreAnswer<Boards>> {
+		return this.#answer("boards", caller.space, boards(caller), Boards);
 	}
 
-	removeEntry(caller: MessagesCaller, board: string, seq: number): Promise<ExitJson> {
-		return this.#answer("removeEntry", caller.space, removeEntry(caller, board, seq));
+	removeEntry(caller: MessagesCaller, board: string, seq: number): Promise<CoreAnswer<null>> {
+		return this.#answer("removeEntry", caller.space, removeEntry(caller, board, seq), Schema.Null);
 	}
 
-	wait(caller: MessagesCaller, input: WaitInput, wait: Wait): Promise<ExitJson> {
-		return this.#answer("wait", caller.space, waitHeld(caller, input, wait));
+	wait(caller: MessagesCaller, input: WaitInput, wait: Wait): Promise<CoreAnswer<Page>> {
+		return this.#answer("wait", caller.space, waitHeld(caller, input, wait), Page);
 	}
 
-	cancelCall(caller: MessagesCaller, call: string): Promise<ExitJson> {
-		return this.#answer("cancelCall", caller.space, cancelCall(caller, call));
+	cancelCall(caller: MessagesCaller, call: string): Promise<Answer<200, null> | NotConfigured> {
+		return this.#unrefused("cancelCall", caller.space, cancelCall(caller, call), Schema.Null);
 	}
 
-	startWait(caller: MessagesCaller, input: WaitInput): Promise<ExitJson> {
-		return this.#answer("startWait", caller.space, startWait(caller, input));
+	startWait(caller: MessagesCaller, input: WaitInput): Promise<CoreAnswer<StartedWait>> {
+		return this.#answer("startWait", caller.space, startWait(caller, input), StartedWait);
 	}
 
-	checkWait(caller: MessagesCaller, taskId: string, wait: Wait): Promise<ExitJson> {
-		return this.#answer("checkWait", caller.space, checkWait(caller, taskId, wait));
+	checkWait(
+		caller: MessagesCaller,
+		taskId: string,
+		wait: Wait,
+	): Promise<Answer<200, WaitTaskState | null> | NotConfigured> {
+		return this.#unrefused("checkWait", caller.space, checkWait(caller, taskId, wait), TASK_STATE);
 	}
 
-	waitResult(caller: MessagesCaller, taskId: string): Promise<ExitJson> {
-		return this.#answer("waitResult", caller.space, waitResult(caller, taskId));
+	waitResult(caller: MessagesCaller, taskId: string): Promise<CoreAnswer<Page | null>> {
+		return this.#answer("waitResult", caller.space, waitResult(caller, taskId), RESULT);
 	}
 
-	cancelWait(caller: MessagesCaller, taskId: string): Promise<ExitJson> {
-		return this.#answer("cancelWait", caller.space, cancelWait(caller, taskId));
+	cancelWait(
+		caller: MessagesCaller,
+		taskId: string,
+	): Promise<Answer<200, WaitTaskState | null> | NotConfigured> {
+		return this.#unrefused("cancelWait", caller.space, cancelWait(caller, taskId), TASK_STATE);
 	}
 
 	/**
@@ -909,7 +1089,7 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 		const unconfigured = this.#unconfigured();
 
 		if (unconfigured !== undefined) {
-			return Response.json(encodeExit(Exit.fail(unconfigured)));
+			return Response.json(unconfigured.body, { status: unconfigured.status });
 		}
 
 		const exit = await runtime.runPromiseExit(
@@ -921,17 +1101,17 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 			),
 		);
 
-		if (diedUnreached(exit)) {
-			throw new StoreUnreachable();
-		}
-
 		if (Exit.isFailure(exit)) {
-			return Response.json(encodeExit(exit));
+			throw diedUnreached(exit) ? new StoreUnreachable() : new CallDied();
 		}
 
-		return Result.isSuccess(exit.value)
-			? exit.value.success
-			: Response.json(encodeExit(Exit.fail(exit.value.failure)));
+		if (Result.isSuccess(exit.value)) {
+			return exit.value.success;
+		}
+
+		const { status, body } = refusalOf(exit.value.failure);
+
+		return Response.json(body, { status });
 	}
 
 	erase(space: string): Promise<void> {
@@ -940,5 +1120,13 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 
 	removePerson(space: string, person: string): Promise<void> {
 		return this.#host("removePerson", space, removePerson(space, person));
+	}
+
+	async revision(): Promise<number> {
+		return REVISION;
+	}
+
+	ready(space: string): Promise<void> {
+		return this.#host("ready", space, readied(space));
 	}
 }

@@ -1,11 +1,13 @@
 import { Match } from "effect";
 import type { ProblemCode } from "../contract/index.ts";
-import type { Refusal } from "../domain/errors.ts";
-import { RATE_LIMITED } from "../domain/text.ts";
+import type { Refusal } from "./errors.ts";
+import { RATE_LIMITED } from "./text.ts";
 
 /**
- * How the edge answers each refusal the domain declares: at its HTTP status, with its contract code
- * (`ProblemCode`) and a message that says what happened, as the server words its own. What to do is
+ * How each refusal the domain declares is answered: at its HTTP status, with its contract code
+ * (`ProblemCode`) and a message that says what happened, as the server words its own. The core
+ * answers a call it refuses so (`Refusal` in src/rpc.ts), and the edge one it refuses itself, before
+ * the core, as a person's own credential's call for a name (`WatchOnly`). What to do is
  * the code's alone (`NEXT`), never the message's. Content the board refuses, a name, a label or a post
  * that breaks its rules, is a 422, as the server's `content.invalid` is; a token it doesn't know for
  * the caller a 409, as 401 is the gate's alone, for a credential, with its challenge. A message never
@@ -16,13 +18,26 @@ import { RATE_LIMITED } from "../domain/text.ts";
 /** Every status a refusal is answered at. */
 export type RefusalStatus = 403 | 404 | 409 | 422 | 429;
 
-/** A refusal as the edge answers it: its status, its problem, and when to write again, if it says. */
-export interface RefusalAnswer {
-	readonly status: RefusalStatus;
+/**
+ * A refusal's problem, as the contract's `Problem` carries it: its code, one the contract declares,
+ * what happened, and with `rate.limited`, when to write again, in whole seconds, at least one, as
+ * `Retry-After` carries them.
+ */
+export interface RefusalProblem {
 	readonly code: ProblemCode;
 	readonly message: string;
-	/** With `rate.limited`: whole seconds, at least one, as `Retry-After` carries them. */
 	readonly retryAfterSeconds?: number;
+}
+
+/** A refusal as it is answered: its status, and its problem. */
+export interface RefusalAnswer {
+	readonly status: RefusalStatus;
+	readonly body: RefusalProblem;
+}
+
+/** A refusal's status and its problem's fields, as each is written below. */
+interface Refused extends RefusalProblem {
+	readonly status: RefusalStatus;
 }
 
 /** What the board's naming rule is, for a board's name and an agent's alike. */
@@ -36,11 +51,8 @@ const THREAD_ID = /^t[1-9][0-9]{0,15}$/;
 const threadNamed = (thread: string) =>
 	THREAD_ID.test(thread) ? `thread ${thread}` : "thread with that id";
 
-/** The answer to a refusal. */
-export const refusalOf: (refusal: Refusal) => RefusalAnswer = Match.typeTags<
-	Refusal,
-	RefusalAnswer
->()({
+/** Each refusal's status and problem. */
+const refusedWith: (refusal: Refusal) => Refused = Match.typeTags<Refusal, Refused>()({
 	BoardInvalid: () => ({
 		status: 422,
 		code: "board.invalid",
@@ -134,3 +146,10 @@ export const refusalOf: (refusal: Refusal) => RefusalAnswer = Match.typeTags<
 		message: `Entry ${seq} isn't yours to remove: only the person whose agent wrote a post or a reply removes it, calling as themselves.`,
 	}),
 });
+
+/** The answer to a refusal: its status, and its problem. */
+export const refusalOf = (refusal: Refusal): RefusalAnswer => {
+	const { status, ...body } = refusedWith(refusal);
+
+	return { status, body };
+};

@@ -5,8 +5,8 @@ import { env, exports } from "cloudflare:workers";
 import { Effect, Schema } from "effect";
 import { afterEach, vi } from "vitest";
 import { DEV_MESSAGES, DEV_PORTS } from "../../dev/edge.ts";
-import { CODES } from "../../src/contract/index.ts";
-import { Boards, Page, Released } from "../../src/contract/schema.ts";
+import { CODES, REVISION_HEADER } from "../../src/contract/index.ts";
+import { Boards, Page, Released, REVISION } from "../../src/contract/schema.ts";
 import { MessagesCore } from "../../src/core/index.ts";
 import {
 	BoardInvalid,
@@ -28,7 +28,8 @@ import {
 	WatchOnly,
 } from "../../src/domain/errors.ts";
 import type { Refusal } from "../../src/domain/errors.ts";
-import { messagesMount, refusalOf } from "../../src/edge/index.ts";
+import { refusalOf } from "../../src/domain/refusals.ts";
+import { messagesMount } from "../../src/edge/index.ts";
 import { boardName } from "../../src/rpc.ts";
 import { edgeWith } from "./mcp-calls.ts";
 import {
@@ -419,29 +420,33 @@ describe("Messages' edge over HTTP", () => {
 	it("maps a refusal no route makes yet, an entry not the caller's to remove, to 403", () => {
 		expect(refusalOf(new EntryNotRemovable({ seq: 7 }))).toEqual({
 			status: 403,
-			code: "entry.not_removable",
-			message:
-				"Entry 7 isn't yours to remove: only the person whose agent wrote a post or a reply removes it, calling as themselves.",
+			body: {
+				code: "entry.not_removable",
+				message:
+					"Entry 7 isn't yours to remove: only the person whose agent wrote a post or a reply removes it, calling as themselves.",
+			},
 		});
 	});
 
 	it("says what a rate refusal counts, and when to call again in whole seconds, as its own field", () => {
 		expect(refusalOf(new RateLimited({ retryAfterSeconds: 12.2 }))).toEqual({
 			status: 429,
-			code: "rate.limited",
-			message:
-				"This name has made 60 writes this minute, the most a minute takes: posts, replies, label changes, claims, releases and wait tasks started each count, a wait task as no name against its person, and a held wait counts none.",
-			retryAfterSeconds: 13,
+			body: {
+				code: "rate.limited",
+				message:
+					"This name has made 60 writes this minute, the most a minute takes: posts, replies, label changes, claims, releases and wait tasks started each count, a wait task as no name against its person, and a held wait counts none.",
+				retryAfterSeconds: 13,
+			},
 		});
 	});
 
 	it("names a thread by its id only when the board could have written it", () => {
-		expect(refusalOf(new ThreadNotFound({ thread: "t17" })).message).toBe(
+		expect(refusalOf(new ThreadNotFound({ thread: "t17" })).body.message).toBe(
 			"This board has no thread t17.",
 		);
 
 		for (const thread of ["17", "", "t0", "T17", "t17 "]) {
-			expect(refusalOf(new ThreadNotFound({ thread })).message, thread).toBe(
+			expect(refusalOf(new ThreadNotFound({ thread })).body.message, thread).toBe(
 				"This board has no thread with that id.",
 			);
 		}
@@ -498,13 +503,13 @@ describe("Messages' edge over HTTP", () => {
 		} satisfies { readonly [Tag in Refusal["_tag"]]: Extract<Refusal, { _tag: Tag }> };
 
 		const answered = new Set<string>(
-			Object.values(refusals).map((refusal) => refusalOf(refusal).code),
+			Object.values(refusals).map((refusal) => refusalOf(refusal).body.code),
 		);
 
 		// And what the edge answers on the mount's paths itself, as it answers its own routes: the
 		// contract's validator and the gate, a path no route serves, the live socket asked for without
-		// an upgrade, and a call that failed, as a setting the deployment lacks, a core being made, or
-		// a defect.
+		// an upgrade, a request from another revision of the contract, and a call that failed, as a
+		// setting the deployment lacks, a core being made, or a defect.
 		const board = freshBoard();
 		const keyless = new MessagesCore(createExecutionContext(), { ...env, MESSAGES_KEY: "" });
 
@@ -513,6 +518,10 @@ describe("Messages' edge over HTTP", () => {
 			await send("/boards"),
 			await send("/nothing", { token: TOKENS.ada.agents }),
 			await send(`/boards/${board}/live`, { token: TOKENS.ada.agents }),
+			await send("/boards", {
+				token: TOKENS.ada.agents,
+				headers: { [REVISION_HEADER]: String(REVISION + 1) },
+			}),
 			await statusAndBody(await edgeWith(budgetsFor("free"), { core: () => keyless })(boards())),
 			await statusAndBody(
 				await failing(new RetryLater("This workspace's core is being made."))(boards()),
@@ -543,6 +552,7 @@ describe("Messages' edge over HTTP", () => {
 				[401, "auth.unauthorized"],
 				[404, "not_found"],
 				[426, "live.upgrade_required"],
+				[409, "reload"],
 				[500, "server.not_configured"],
 				[503, "core.retry_later"],
 				[500, "server.defect"],

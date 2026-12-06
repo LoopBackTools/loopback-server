@@ -9,9 +9,9 @@ import type {
 	ReleaseInput,
 	WaitInput,
 } from "../../src/contract/index.ts";
-import { Boards, Claimed, Page, Posted } from "../../src/contract/schema.ts";
-import { decodeExit, StartedWait, WaitTaskState } from "../../src/rpc.ts";
-import type { BoardEnvelope, ExitJson, MessagesCaller, Wait } from "../../src/rpc.ts";
+import { Boards, Claimed, Page, Posted, REVISION } from "../../src/contract/schema.ts";
+import { StartedWait, WaitTaskState } from "../../src/rpc.ts";
+import type { BoardEnvelope, MessagesCaller, Wait } from "../../src/rpc.ts";
 import { ADA } from "./board.ts";
 import type { MessagesCore } from "./worker.ts";
 
@@ -37,14 +37,28 @@ export const callerIn = (space: string, person: Person = ADA): MessagesCaller =>
 	person,
 });
 
+/** An answer of the core's, as a test reads it: its status, and its body. */
+export interface Answered {
+	readonly status: number;
+	readonly body: unknown;
+}
+
 /**
- * What a call to the core answered, as the core encoded it: its refusal as itself, a defect as one,
- * and what it answered decoded by `schema`, never cast.
+ * What a call to the core answered: its body at 200, decoded by `schema`, never cast, or any other
+ * answer as it came, its status and its body, as a refusal's (`refusalOf`); a call that died, as it
+ * rejected.
  */
-export const answered = <A>(json: Promise<ExitJson>, schema: Schema.Codec<A, unknown>) =>
-	Effect.promise(() => json).pipe(
-		Effect.flatMap((answer) => decodeExit(answer)),
-		Effect.flatMap((value) => Schema.decodeUnknownEffect(schema)(value).pipe(Effect.orDie)),
+export const answered = <A>(call: PromiseLike<Answered>, schema: Schema.Codec<A, unknown>) =>
+	Effect.promise(async (): Promise<Answered> => {
+		const { status, body } = await call;
+
+		return { status, body };
+	}).pipe(
+		Effect.flatMap(({ status, body }) =>
+			status === 200
+				? Schema.decodeUnknownEffect(schema)(body).pipe(Effect.orDie)
+				: Effect.fail({ status, body }),
+		),
 	);
 
 /** Takes `name` on `board`, or claims a thread with `as`, through the core. */
@@ -135,7 +149,7 @@ export const holding = (caller: MessagesCaller, input: WaitInput, named?: string
 };
 
 /** What a held wait through the core answered, once it has: the page it woke with, or none. */
-export const waited = (call: Promise<ExitJson>) => answered(call, Page);
+export const waited = (call: PromiseLike<Answered>) => answered(call, Page);
 
 /** A wait held through the core, for as long as `wait` allows. */
 export const waitVia = (caller: MessagesCaller, input: WaitInput, wait: Wait) =>
@@ -173,6 +187,7 @@ export const boardIn = (space: string, board: string): BoardEnvelope => ({
 	space,
 	board,
 	person: ADA,
+	revision: REVISION,
 });
 
 /** Every row of `table` in the workspace `space`'s directory, read inside its object. */

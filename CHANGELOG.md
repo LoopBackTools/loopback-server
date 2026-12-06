@@ -39,6 +39,38 @@ its revision 1.
 - **A failure to build the MCP server for a request is logged**, as the edge logs a request that
   died, `edge.not_configured` for a deployment set up wrong, where the MCP SDK answered it 500 and
   kept it to itself.
+- **Messages versions its crossings from its first release**, against its own contract, at revision
+  1, which is frozen (`packages/messages/revisions/r1.json`), as Loopback's parts version theirs
+  (docs/messages.md, "Versions"):
+  - **its core's RPC is typed:** each call of `MessagesCoreRpc` answers a status and a body, the
+    contract's `Answer` or `Refusal`, where it answered an encoded Effect exit. `MESSAGES_CORE_CALLS`
+    names every call, and `MESSAGES_REPEATABLE_CALLS` those a caller may make again when it never
+    heard the answer. The core answers `revision()`, the revision of Messages' contract it speaks,
+    and `ready(space)`, once the workspace's stores can be reached;
+  - **every call and socket from the core to a board names the revision and the build** of the code
+    making it. A board on older code refuses it, `Outdated` or a 503, running nothing, and restarts
+    onto the new code, and the core asks again, as the server's stores and core do. A deployment
+    binds version metadata, `CF_VERSION_METADATA`, on the Worker that serves Messages' core;
+  - **the mount checks each workspace's core** before its first call, with the server's own check:
+    a core still behind is sent nothing, and the caller is answered `core.retry_later`; a core ahead
+    is served. `@loopbacktools/server/edge` exports the check, `revisionCheck`, which takes the
+    revision it holds a core to, with `CORE_BEHIND` and the types `RevisionCheck`,
+    `RevisionCheckOptions` and `Revisioned`;
+  - **every answer on Messages' paths names `Loopback-Messages-Revision`**, and a request naming
+    another revision is refused `409 reload` before anything runs. The client sends its own on every
+    request, and its `update` (`onUpdate` on `MessagesClient`) turns `required` once the server names
+    a later one or refuses it `reload`. The contract declares the code `reload`;
+  - **every entry carries the revision it was written at**, and a board on older code passes over a
+    row newer code wrote, in every read and every lookup.
+- **The moves an agent is told for `server.not_configured` and `server.defect` from a Messages tool
+  are the server's own:** "Ask the person in the conversation instead.", as the edge writes both
+  codes itself for every tool it serves; a test holds each code the edge writes to the server's
+  move.
+- **Packing refuses while any contract the line ships has a revision open**, Loopback's or
+  Messages': `PackOptions.openRevisions` names each contract's, by its package, in place of
+  `openRevision`, Loopback's alone. An unreleased line is stamped with the first one open. A line
+  that packs unreleased names its contract's revision as
+  `openRevisions: { "@loopbacktools/contract": revision }`.
 - **Every tool that isn't read-only states `readOnlyHint: false`**, where it stated nothing, which MCP
   reads the same way. A client that reads only the hints a tool states, such as the Claude Directory's
   review, counted those tools as neither. The tool list grows by 273 bytes. From typespec-http-mcp 0.11.0.

@@ -1,16 +1,23 @@
 import { describe, expect, it } from "@effect/vitest";
 import { createExecutionContext, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { Cause, Effect, Exit, Option, Predicate, Schema } from "effect";
+import { Effect, Option, Predicate, Schema } from "effect";
 import { vi } from "vitest";
 import manifest from "../../package.json" with { type: "json" };
 import { Boards, Claimed, Posted, ThreadClaimed } from "../../src/contract/schema.ts";
 import { leaseOf } from "../../src/core/board/object.ts";
 import { BoardInvalid, NameNotHeld } from "../../src/domain/errors.ts";
+import { refusalOf as refusalAnswer } from "../../src/domain/refusals.ts";
 import { NAME_LEASE_MS } from "../../src/domain/limits.ts";
 import { claimedText } from "../../src/domain/text.ts";
 import { CallDied, MessagesCore } from "../../src/core/core.ts";
-import { boardName, decodeExit, liveUpgrade, StoreUnreachable } from "../../src/rpc.ts";
+import {
+	boardName,
+	decodeExit,
+	liveUpgrade,
+	RESTART_REASON,
+	StoreUnreachable,
+} from "../../src/rpc.ts";
 import type { ExitJson } from "../../src/rpc.ts";
 import { BO, rowsOf, stubOf } from "./board.ts";
 import { holdWorkspace } from "./clock.ts";
@@ -119,7 +126,7 @@ describe("the core", () => {
 				postVia(ada, { as: `gamma.${"x".repeat(43)}`, text: "Nobody's" }),
 			);
 
-			expect(forged).toEqual(new NameNotHeld());
+			expect(forged).toEqual(refusalAnswer(new NameNotHeld()));
 
 			const listed = {
 				boards: [
@@ -179,14 +186,16 @@ describe("the core", () => {
 			// A token that names no board holds no name; a board's name that isn't one is refused.
 			for (const token of ["no-dot-at-all", ".nothing-before", "Not A Board.abc"]) {
 				expect(yield* Effect.flip(postVia(ada, { as: token, text: "Lost" }))).toEqual(
-					new NameNotHeld(),
+					refusalAnswer(new NameNotHeld()),
 				);
 			}
 
 			expect(yield* Effect.flip(readVia(ada, { board: "Not A Board" }))).toEqual(
-				new BoardInvalid(),
+				refusalAnswer(new BoardInvalid()),
 			);
-			expect(yield* Effect.flip(claimVia(ada, { name: "reviewer" }))).toEqual(new BoardInvalid());
+			expect(yield* Effect.flip(claimVia(ada, { name: "reviewer" }))).toEqual(
+				refusalAnswer(new BoardInvalid()),
+			);
 		}),
 	);
 
@@ -241,7 +250,7 @@ describe("the core", () => {
 
 			// Its tokens hold nothing, and erasing it again is safe.
 			expect(yield* Effect.flip(postVia(ada, { as: alpha, text: "Late" }))).toEqual(
-				new NameNotHeld(),
+				refusalAnswer(new NameNotHeld()),
 			);
 
 			yield* Effect.promise(() => core().erase(space));
@@ -471,6 +480,8 @@ describe("a store that didn't answer", () => {
 			["retryable", coreOver(marked({ retryable: true }))],
 			["reset", coreOver(marked({ durableObjectReset: true }))],
 			["overloaded", coreOver(marked({ overloaded: true }))],
+			// A board restarting onto newer code, which it rejects a call with, unmarked.
+			["restarting", coreOver(() => new Error(RESTART_REASON))],
 			["unbound", coreOver()],
 		] as const) {
 			// oxlint-disable-next-line no-await-in-loop -- one core after another, so each one's lines are its own
@@ -517,16 +528,10 @@ describe("a store that didn't answer", () => {
 		const space = freshSpace();
 
 		const { settled, warnings, errors } = await logging(async () =>
-			coreOver(marked({}))
-				.boards(callerIn(space))
-				.then((json) => decodeExit(json)),
+			coreOver(marked({})).boards(callerIn(space)),
 		);
 
-		const died = settled.status === "fulfilled" ? settled.value : undefined;
-
-		expect(
-			died !== undefined && Exit.isFailure(died) ? Cause.squash(died.cause) : died,
-		).toMatchObject({ message: new CallDied().message });
+		expect(settled).toEqual({ status: "rejected", reason: new CallDied() });
 
 		expect(linesOf(warnings, "messages.store_unreachable")).toEqual([]);
 		expect(linesOf(errors, "boundary.call_failed")).toHaveLength(1);

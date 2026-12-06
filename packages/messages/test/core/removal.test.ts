@@ -22,6 +22,7 @@ import {
 	NameNotHeld,
 	NameOwned,
 } from "../../src/domain/errors.ts";
+import { refusalOf as refusalAnswer } from "../../src/domain/refusals.ts";
 import { NAME_LEASE_MS, REMOVED_KEEP_MS } from "../../src/domain/limits.ts";
 import type { BoardEnvelope, MessagesCaller, Wait } from "../../src/rpc.ts";
 import {
@@ -290,8 +291,8 @@ describe("removal", () => {
 			yield* removing(space, ADA.id);
 
 			// Her waits end, refused as a removed person's calls are, and her task is gone.
-			expect(yield* Effect.flip(waited(named.call))).toEqual(new NameNotHeld());
-			expect(yield* Effect.flip(waited(watching.call))).toEqual(new NameNotHeld());
+			expect(yield* Effect.flip(waited(named.call))).toEqual(refusalAnswer(new NameNotHeld()));
+			expect(yield* Effect.flip(waited(watching.call))).toEqual(refusalAnswer(new NameNotHeld()));
 			expect(yield* checkWaitVia(ada, taskId, briefly)).toBeNull();
 			expect(yield* rowsOf(alpha, "wait_tasks")).toEqual([]);
 
@@ -508,7 +509,7 @@ describe("removal", () => {
 			expect(yield* ownedByAda(alpha)).toEqual(["reviewer", "scout"]);
 			expect(yield* ownedByAda(beta)).toEqual(["reviewer"]);
 			expect(yield* Effect.flip(tokenVia(bo, "alpha", "scout"))).toEqual(
-				new NameOwned({ name: "scout" }),
+				refusalAnswer(new NameOwned({ name: "scout" })),
 			);
 
 			yield* removing(space, ADA.id);
@@ -596,7 +597,7 @@ describe("removal", () => {
 
 			yield* removing(space, ADA.id);
 
-			const refused = new NameNotHeld();
+			const refused = refusalAnswer(new NameNotHeld());
 
 			expect(yield* Effect.flip(postVia(ada, { as: reviewer, text: "Late" }))).toEqual(refused);
 			expect(
@@ -625,7 +626,9 @@ describe("removal", () => {
 			yield* removing(space, ADA.id);
 			claiming.letGo();
 
-			expect(yield* Effect.flip(answered(claim, Claimed))).toEqual(new NameNotHeld());
+			expect(yield* Effect.flip(answered(claim, Claimed))).toEqual(
+				refusalAnswer(new NameNotHeld()),
+			);
 			expect(yield* ownedByAda(alpha)).toEqual([]);
 			expect((yield* rowsOf(alpha, "holders")).filter(({ person }) => person === ADA.id)).toEqual(
 				[],
@@ -647,7 +650,9 @@ describe("removal", () => {
 				yield* removing(space, ADA.id);
 				starting.letGo();
 
-				expect(yield* Effect.flip(answered(started, Schema.Json))).toEqual(new NameNotHeld());
+				expect(yield* Effect.flip(answered(started, Schema.Json))).toEqual(
+					refusalAnswer(new NameNotHeld()),
+				);
 				expect(yield* rowsOf(alpha, "wait_tasks")).toEqual([]);
 			}),
 	);
@@ -661,7 +666,9 @@ describe("removal", () => {
 
 			// The host may let her back in at once: the board still refuses her until the time is up.
 			holdWorkspace(space, start + REMOVED_KEEP_MS - 1);
-			expect(yield* Effect.flip(tokenVia(ada, "alpha", "reviewer"))).toEqual(new NameNotHeld());
+			expect(yield* Effect.flip(tokenVia(ada, "alpha", "reviewer"))).toEqual(
+				refusalAnswer(new NameNotHeld()),
+			);
 
 			holdWorkspace(space, start + REMOVED_KEEP_MS);
 			expect((yield* claimVia(ada, { board: "alpha", name: "reviewer" })).name).toBe("reviewer");
@@ -716,13 +723,17 @@ describe("removal", () => {
 			// While it is under way, no board takes a name for her, nor starts a wait task of hers,
 			// even one her removal has passed.
 			expect(yield* directoryRows(space, "removals")).toMatchObject([{ person: ADA.id }]);
-			expect(yield* Effect.flip(tokenVia(ada, "gamma", "reviewer"))).toEqual(new NameNotHeld());
-			expect(yield* Effect.flip(tokenVia(ada, "alpha", "reviewer"))).toEqual(new NameNotHeld());
+			expect(yield* Effect.flip(tokenVia(ada, "gamma", "reviewer"))).toEqual(
+				refusalAnswer(new NameNotHeld()),
+			);
+			expect(yield* Effect.flip(tokenVia(ada, "alpha", "reviewer"))).toEqual(
+				refusalAnswer(new NameNotHeld()),
+			);
 
 			for (const board of ["gamma", "alpha"]) {
 				expect(
 					yield* Effect.flip(startWaitVia(callerIn(space), { board, everything: true })),
-				).toEqual(new NameNotHeld());
+				).toEqual(refusalAnswer(new NameNotHeld()));
 			}
 
 			expect(yield* rowsOf(alpha, "wait_tasks")).toEqual([]);
@@ -746,22 +757,24 @@ describe("removal", () => {
 			const { space, ada, bo } = heldSpace();
 			const { adaPost, boReply } = yield* populated(ada, bo);
 			const herself = callerIn(space, ADA);
-			const refused = new EntryNotRemovable({ seq: adaPost.seq });
+			const refused = refusalAnswer(new EntryNotRemovable({ seq: adaPost.seq }));
 
 			// Not Bo's to remove.
 			expect(yield* refusalOf(removeVia(callerIn(space, BO), adaPost.seq))).toEqual(refused);
 			expect(yield* refusalOf(removeVia(bo, adaPost.seq))).toEqual(refused);
 
 			// Nor anything that is no post or reply of hers, nor nothing.
-			expect(yield* refusalOf(removeVia(herself, 1))).toEqual(new EntryNotRemovable({ seq: 1 }));
+			expect(yield* refusalOf(removeVia(herself, 1))).toEqual(
+				refusalAnswer(new EntryNotRemovable({ seq: 1 })),
+			);
 			expect(yield* refusalOf(removeVia(herself, 999))).toEqual(
-				new EntryNotRemovable({ seq: 999 }),
+				refusalAnswer(new EntryNotRemovable({ seq: 999 })),
 			);
 			expect(yield* refusalOf(removeVia(herself, boReply.seq))).toEqual(
-				new EntryNotRemovable({ seq: boReply.seq }),
+				refusalAnswer(new EntryNotRemovable({ seq: boReply.seq })),
 			);
 			expect(yield* refusalOf(removeVia(herself, adaPost.seq, "Not A Board"))).toEqual(
-				new BoardInvalid(),
+				refusalAnswer(new BoardInvalid()),
 			);
 
 			// Ada, as herself, removes the post one of her agents wrote; Bo's reply stays.

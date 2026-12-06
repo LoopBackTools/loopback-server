@@ -1,8 +1,9 @@
 /**
- * Packs the server line while its contract's revision is open (`OPEN_REVISION`), for vendoring it
- * into loopback-ui and hosted during development, never for publishing: the same tarballs, manifest
- * and pin as `pnpm pack:release`, with every package at a prerelease naming the open revision and the
- * commit, as `0.8.0-dev.0.r4.g34fd463`, and private, so that publishing refuses it.
+ * Packs the server line while a revision of one of its contracts is open (`OPEN_REVISION`), for
+ * vendoring it into loopback-ui and hosted during development, never for publishing: the same
+ * tarballs, manifest and pin as `pnpm pack:release`, with every package at a prerelease naming the
+ * open revision and the commit, as `0.8.0-dev.0.r4.g34fd463`, and private, so that publishing
+ * refuses it.
  *
  *     pnpm pack:unreleased
  *

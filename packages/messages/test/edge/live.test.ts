@@ -2,13 +2,13 @@ import { describe, expect, it } from "@effect/vitest";
 import { budgetsFor } from "@loopbacktools/server/edge";
 import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { Exit, Schema } from "effect";
+import { Schema } from "effect";
 import { afterEach } from "vitest";
 import { Claimed } from "../../src/contract/schema.ts";
 import type { ReadInput } from "../../src/contract/index.ts";
 import type { Entry } from "../../src/contract/schema.ts";
 import { messagesCoreOf } from "../../src/edge/index.ts";
-import { boardName, decodeAnswer, liveUpgrade } from "../../src/rpc.ts";
+import { boardName, liveUpgrade } from "../../src/rpc.ts";
 import type { MessagesCaller } from "../../src/rpc.ts";
 import {
 	accepted,
@@ -294,9 +294,7 @@ describe("the live socket", () => {
 		// Ada removes it herself, as she will through the view.
 		const ada: MessagesCaller = { space: "default", person: { id: "ada", name: "ada" } };
 
-		expect(decodeAnswer(await core().removeEntry(ada, board, leaked.seq))).toEqual(
-			Exit.succeed(null),
-		);
+		expect(await core().removeEntry(ada, board, leaked.seq)).toEqual({ status: 200, body: null });
 
 		const removed = (entry: Entry) => entry.kind === "removed" && entry.removedSeq === leaked.seq;
 		await watching.until(({ entries }) => entries().some(removed));
@@ -341,8 +339,8 @@ describe("the live socket", () => {
 		const person: MessagesCaller = { space, person: { id: "cy" } };
 		const other: MessagesCaller = { space, person: { id: "di" } };
 
-		const claimed = decodeAnswer(await core().claim(person, { board, name: "writer" }));
-		expect(Exit.isSuccess(claimed)).toBe(true);
+		const claimed = await core().claim(person, { board, name: "writer" });
+		expect(claimed.status).toBe(200);
 
 		const open = async (caller: MessagesCaller) => {
 			const response = await core().fetch(

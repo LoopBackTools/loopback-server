@@ -1,13 +1,18 @@
 import { REVISION } from "@loopbacktools/contract/schema";
-import type { CoreRpc } from "../rpc.ts";
 import type { Access } from "./ports.ts";
 import { RetryLater } from "./problems.ts";
 
 /** What a caller is told when a workspace's core still speaks an older revision than the edge. */
 export const CORE_BEHIND = "Loopback is being updated. Try again in a moment.";
 
-/** How the check retries, and how many workspaces it remembers. */
+/** How the check retries, how many workspaces it remembers, and the revision it holds a core to. */
 export interface RevisionCheckOptions {
+	/**
+	 * The revision of the contract the edge writes, which a core must speak or be later than:
+	 * Loopback's own (`REVISION`) unless a mount names its own, as Messages' does, which checks its
+	 * own core against its own contract with this check.
+	 */
+	readonly revision?: number;
 	/** How many times a core still behind is asked again. */
 	readonly retries?: number;
 	/** How long to wait between asks, in ms. */
@@ -16,13 +21,18 @@ export interface RevisionCheckOptions {
 	readonly limit?: number;
 }
 
+/** A core as the check reaches it: the revision of the contract it speaks, and nothing else of it. */
+export interface Revisioned {
+	revision(): Promise<number>;
+}
+
 /**
  * Whether a workspace's core speaks this edge's revision, for a call that reaches it with `access`:
  * what the gate verified, or `null` for a workspace read from an upload address or event ticket.
  */
 export type RevisionCheck = (
 	workspace: string,
-	core: CoreRpc,
+	core: Revisioned,
 	access: Access | null,
 ) => Promise<void>;
 
@@ -43,6 +53,7 @@ export type RevisionCheck = (
  * workspace neither fills the memory nor clears it.
  */
 export const revisionCheck = ({
+	revision = REVISION,
 	retries = 3,
 	delayMs = 1000,
 	limit = 10_000,
@@ -50,8 +61,8 @@ export const revisionCheck = ({
 	const checked = new Set<string>();
 
 	/** Asks the core its revision until it is this edge's or later, as many times again as `left`. */
-	const caughtUp = async (core: CoreRpc, left: number): Promise<void> => {
-		if ((await core.revision()) >= REVISION) {
+	const caughtUp = async (core: Revisioned, left: number): Promise<void> => {
+		if ((await core.revision()) >= revision) {
 			return;
 		}
 

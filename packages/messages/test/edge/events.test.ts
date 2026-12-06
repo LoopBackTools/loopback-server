@@ -95,6 +95,8 @@ const boardEndOf =
 		waitResult: (...args) => real.waitResult(...args),
 		erase: (...args) => real.erase(...args),
 		removePerson: (...args) => real.removePerson(...args),
+		revision: async () => real.revision(),
+		ready: async (...args) => real.ready(...args),
 		fetch: async () => {
 			const [client, server] = Object.values(new WebSocketPair());
 

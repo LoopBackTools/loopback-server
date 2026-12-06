@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { OPEN_REVISION } from "../packages/contract/scripts/open-revision.ts";
+import { OPEN_REVISION as MESSAGES_OPEN_REVISION } from "../packages/messages/scripts/open-revision.ts";
 import type { PackOptions } from "../packages/server/src/release/index.ts";
 
 /** The server line, as `pnpm pack:release` packs it from the workspace at `root`, into `release/`. */
@@ -62,6 +63,10 @@ export const serverLine = (root: string): PackOptions => ({
 	},
 	// The packages these replaced: protocol by the contract, core by the server, sdk by the client.
 	superseded: ["@loopbacktools/protocol", "@loopbacktools/core", "@loopbacktools/sdk"],
-	// The contract's revision being built: packing refuses while there is one.
-	openRevision: OPEN_REVISION,
+	// The revision being built of each contract the line ships, Loopback's and Messages': packing
+	// refuses while any is open.
+	openRevisions: {
+		"@loopbacktools/contract": OPEN_REVISION,
+		"@loopbacktools/messages": MESSAGES_OPEN_REVISION,
+	},
 });

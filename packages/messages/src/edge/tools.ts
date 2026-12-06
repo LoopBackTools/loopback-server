@@ -1,5 +1,5 @@
 import type { McpPart } from "@loopbacktools/server/edge";
-import { Result, Schema } from "effect";
+import { Schema } from "effect";
 import { Page } from "../contract/schema.ts";
 import {
 	boardsText,
@@ -15,7 +15,7 @@ import { attachEvents } from "./events.ts";
 import { registerTools } from "./generated/mcp.gen.ts";
 import type { ToolCall } from "./generated/mcp.gen.ts";
 import type { ToolDeps } from "./generated/mcp-runtime.gen.ts";
-import { operations, settle, UndeclaredRefusal } from "./handlers.ts";
+import { operations, unrefused } from "./handlers.ts";
 import type { Served } from "./handlers.ts";
 import { isWaitTask, taskStoreFor, WAIT_TASKS } from "./waiting.ts";
 import type { TaskCaller } from "./waiting.ts";
@@ -154,15 +154,8 @@ export const partFor = (served: Served): McpPart => ({
 	},
 	owns: isWaitTask,
 	store: (request) => taskStoreFor(served, request),
-	/**
-	 * Tells the core the caller cancelled the call the edge named `named`. The core refuses a cancel
-	 * nothing: a refusal is a defect, as `UndeclaredRefusal`.
-	 */
+	/** Tells the core the caller cancelled the call the edge named `named`, which it refuses nothing. */
 	cancel: async (named) => {
-		const answer = await settle(served, (core) => core.cancelCall(served.caller, named));
-
-		if (Result.isFailure(answer)) {
-			throw new UndeclaredRefusal("notifications/cancelled", answer.failure._tag);
-		}
+		await unrefused(served, (core) => core.cancelCall(served.caller, named));
 	},
 });

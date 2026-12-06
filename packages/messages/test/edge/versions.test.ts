@@ -1,0 +1,238 @@
+import { budgetsFor } from "@loopbacktools/server/edge";
+import { createExecutionContext } from "cloudflare:test";
+import { env, exports } from "cloudflare:workers";
+import { Effect, Stream } from "effect";
+import { afterEach, describe, expect, it } from "vitest";
+import { Messages, MessagesClient } from "../../src/client/index.ts";
+import type { Update } from "../../src/client/index.ts";
+import { REVISION_HEADER } from "../../src/contract/index.ts";
+import { Page, REVISION } from "../../src/contract/schema.ts";
+import { MessagesCore } from "../../src/core/index.ts";
+import { callTool, closeMcp, edgeWith, refusedIn } from "./mcp-calls.ts";
+import type { Edge } from "./mcp-calls.ts";
+import { BASE, closeAll, freshBoard, holderToken, ok, post, send, TOKENS } from "./requests.ts";
+
+/**
+ * Messages' revision on its crossings past the core, as the server's own (docs/versioned-messages.md):
+ * every answer of the mount's names the revision of Messages' contract its code writes
+ * (`Loopback-Messages-Revision`); a request naming another is refused `reload`, running nothing; its
+ * client names its own on every request, and hears when Messages has been updated under it; and the
+ * edge sends a workspace's core nothing until the core speaks the edge's revision or a later one.
+ */
+
+afterEach(async () => {
+	closeAll();
+	await closeMcp();
+});
+
+/** The revision a header names Messages' contract at, as the code writes it. */
+const NAMED = String(REVISION);
+
+/** What `REVISION_HEADER` a request names, or none. */
+const naming = (revision: string | undefined): Record<string, string> =>
+	revision === undefined ? {} : { [REVISION_HEADER]: revision };
+
+/** A read of `board` through `token`, naming `revision`, or none. */
+const readNaming = (board: string, token: string, revision: string | undefined) =>
+	send("/read", {
+		method: "POST",
+		token,
+		body: JSON.stringify({ board }),
+		headers: { "Content-Type": "application/json", ...naming(revision) },
+	});
+
+describe("Messages' revision over HTTP", () => {
+	it("names the revision of the contract its code writes on every answer, a refusal's as well", async () => {
+		const board = freshBoard();
+		await holderToken(TOKENS.ada.agents, board, "writer");
+
+		const read = await readNaming(board, TOKENS.ada.agents, NAMED);
+		const refused = await post("/post", TOKENS.ada.inbox, { as: "nobody.x", text: "Hi" });
+		const unrouted = await send("/nowhere", { token: TOKENS.ada.agents });
+
+		for (const [what, answer] of [
+			["read", read],
+			["refused", refused],
+			["unrouted", unrouted],
+		] as const) {
+			expect(answer.headers.get(REVISION_HEADER), what).toBe(NAMED);
+		}
+
+		expect(read.status).toBe(200);
+		expect(refused.status).toBe(403);
+		expect(unrouted.status).toBe(404);
+	});
+
+	it("refuses a request naming another revision 409 reload, running nothing, and serves one naming none", async () => {
+		const board = freshBoard();
+		const writer = await holderToken(TOKENS.ada.agents, board, "writer");
+
+		for (const revision of [String(REVISION + 1), String(REVISION - 1), "01", "1.0", "r1", ""]) {
+			// oxlint-disable-next-line no-await-in-loop -- one revision after another, each refused before it runs
+			const refused = await send("/post", {
+				method: "POST",
+				token: TOKENS.ada.agents,
+				body: JSON.stringify({ as: writer, text: `From revision ${revision}` }),
+				headers: { "Content-Type": "application/json", ...naming(revision) },
+			});
+
+			expect(refused.status, revision).toBe(409);
+			expect(refused.body, revision).toEqual({
+				code: "reload",
+				message: "This is from another version of Messages than the server. Reload it.",
+			});
+			expect(refused.headers.get(REVISION_HEADER), revision).toBe(NAMED);
+		}
+
+		// None of them was posted; a request naming none, as a client from before the header, is
+		// taken to write this revision.
+		const page = ok(await readNaming(board, TOKENS.ada.agents, undefined), Page);
+
+		expect(page.entries.map(({ kind }) => kind)).toEqual(["claimed"]);
+	});
+});
+
+/**
+ * A core of this Worker's that answers `revision` with `revision`, counting how often it is asked,
+ * as a workspace's core on older or newer code does.
+ */
+const coreAt = (revision: number) => {
+	const asked = { revision: 0 };
+
+	class Answering extends MessagesCore {
+		override revision() {
+			asked.revision += 1;
+
+			return Promise.resolve(revision);
+		}
+	}
+
+	return { core: new Answering(createExecutionContext(), env), asked };
+};
+
+/** An edge whose every workspace's core is `core`. */
+const edgeOver = (core: MessagesCore): Edge => edgeWith(budgetsFor("free"), { core: () => core });
+
+describe("the edge, meeting its core", () => {
+	it("serves a core that speaks its revision, asking it once", async () => {
+		const { core, asked } = coreAt(REVISION);
+		const edge = edgeOver(core);
+
+		for (let calls = 0; calls < 3; calls++) {
+			// oxlint-disable-next-line no-await-in-loop -- one call after another, the first leaving the check remembered
+			const boards = await edge(
+				new Request(`${BASE}/boards`, {
+					headers: { Authorization: `Bearer ${TOKENS.ada.agents}` },
+				}),
+			);
+
+			expect(boards.status).toBe(200);
+		}
+
+		expect(asked.revision).toBe(1);
+	});
+
+	it("serves a core ahead of it, as a core rolls out before its edge", async () => {
+		const { core } = coreAt(REVISION + 1);
+
+		const boards = await edgeOver(core)(
+			new Request(`${BASE}/boards`, { headers: { Authorization: `Bearer ${TOKENS.ada.agents}` } }),
+		);
+
+		expect(boards.status).toBe(200);
+	});
+
+	// Each call waits out the edge's three asks again, a second apart, before it is refused.
+	it("sends a core still behind nothing, answering 503 core.retry_later over HTTP and the same refusal over MCP", async () => {
+		const { core, asked } = coreAt(REVISION - 1);
+		const edge = edgeOver(core);
+
+		const boards = await edge(
+			new Request(`${BASE}/boards`, { headers: { Authorization: `Bearer ${TOKENS.ada.agents}` } }),
+		);
+
+		expect(boards.status).toBe(503);
+		expect(await boards.json()).toMatchObject({ code: "core.retry_later" });
+		// Asked once, and three times again a second apart, as the server's edge asks its own core.
+		expect(asked.revision).toBe(4);
+
+		const posting = await callTool("post_message", { as: "writer.x", text: "Hi" }, { edge });
+
+		expect(refusedIn(posting.result)).toMatchObject({
+			code: "core.retry_later",
+			next: "Make the same call again after retryAfter seconds.",
+		});
+	}, 15_000);
+});
+
+/** What the development edge answers, with what `rewrite` does to each request first. */
+const edgeRewriting =
+	(rewrite: (headers: Headers) => void): typeof fetch =>
+	async (input, init) => {
+		const request = new Request(input, init);
+		rewrite(request.headers);
+
+		return exports.default.fetch(request);
+	};
+
+describe("the Messages client, across versions", () => {
+	it("names its revision on every request, and hears none newer from this edge", async () => {
+		const named: Array<string | null> = [];
+
+		const client = new MessagesClient({
+			baseUrl: "https://messages.test",
+			token: TOKENS.ada.agents,
+			fetch: edgeRewriting((headers) => {
+				named.push(headers.get(REVISION_HEADER));
+			}),
+		});
+
+		const heard: Array<Update> = [];
+		const stop = client.onUpdate((update) => heard.push(update));
+
+		await client.boards();
+		stop();
+
+		expect(named).toEqual([NAMED]);
+		expect(heard).toEqual(["none"]);
+	});
+
+	it("needs an update once the server names a later revision, or refuses it reload", async () => {
+		for (const [what, fetcher] of [
+			[
+				"later",
+				async (input: RequestInfo | URL, init?: RequestInit) => {
+					const answer = await exports.default.fetch(new Request(input, init));
+					const later = new Response(answer.body, answer);
+					later.headers.set(REVISION_HEADER, String(REVISION + 1));
+
+					return later;
+				},
+			],
+			[
+				"rolled back",
+				edgeRewriting((headers) => {
+					headers.set(REVISION_HEADER, String(REVISION + 1));
+				}),
+			],
+		] as const) {
+			const update = Effect.gen(function* () {
+				const messages = yield* Messages;
+				yield* Effect.exit(messages.boards);
+
+				return yield* Stream.runHead(messages.update);
+			}).pipe(
+				Effect.provide(
+					Messages.layer({
+						baseUrl: "https://messages.test",
+						token: TOKENS.ada.agents,
+						fetch: fetcher,
+					}),
+				),
+			);
+
+			// oxlint-disable-next-line no-await-in-loop -- one client after another
+			expect(await Effect.runPromise(update), what).toMatchObject({ value: "required" });
+		}
+	});
+});

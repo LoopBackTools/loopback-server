@@ -14,7 +14,7 @@ import type {
 	ThreadClaimed,
 } from "../../src/contract/schema.ts";
 import { CursorAhead } from "../../src/domain/errors.ts";
-import { refusalOf } from "../../src/edge/refusals.ts";
+import { refusalOf } from "../../src/domain/refusals.ts";
 import {
 	accepted,
 	closeAll,
@@ -73,7 +73,11 @@ const refusal = (code: string, status: number) => ({
 });
 
 /** The edge's `cursor.ahead` refusal, as its refusal table answers it: its message names `head`. */
-const ahead = (head: number) => refusalOf(new CursorAhead({ head }));
+const ahead = (head: number) => {
+	const { status, body } = refusalOf(new CursorAhead({ head }));
+
+	return { status, code: body.code, message: body.message };
+};
 
 /** The board's head as `client` reads it: where a cursor beyond it is refused. */
 const headOf = async (client: MessagesClient, board: string) => (await client.read(board)).head;

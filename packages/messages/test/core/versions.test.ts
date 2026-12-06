@@ -1,0 +1,323 @@
+import { describe, expect, it } from "@effect/vitest";
+import { createExecutionContext } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { Effect, Exit, Schema } from "effect";
+import { REVISION } from "../../src/contract/schema.ts";
+import { boardAnswer, boardSocket, MessagesCore } from "../../src/core/core.ts";
+import { NameNotHeld } from "../../src/domain/errors.ts";
+import {
+	buildOf,
+	encodeExit,
+	handedOn,
+	liveUpgrade,
+	MESSAGES_CORE_CALLS,
+	MESSAGES_REPEATABLE_CALLS,
+	Outdated,
+	RESTARTING_STATUS,
+	StoreUnreachable,
+} from "../../src/rpc.ts";
+import type { ExitJson } from "../../src/rpc.ts";
+import { ADA, agent, call, freshBoard, head, post, read, stubOf } from "./board.ts";
+import {
+	boardsVia,
+	callerIn,
+	checkWaitVia,
+	core,
+	directoryRows,
+	followVia,
+	freshSpace,
+	postVia,
+	recording,
+	startWaitVia,
+	tokenVia,
+	waitResultVia,
+} from "./messages.ts";
+import { unanswering } from "./worker.ts";
+
+// The tests that wait for a board's restart, or for the core's tries, run on the real clock
+// (`it.live`): `it.effect`'s test clock never moves unless it is told to.
+
+/**
+ * Messages' versioned crossings inside its core, as the server's (docs/versioned-messages.md): every
+ * call to a board names the revision of Messages' contract and the build of the code making it, and
+ * a board on older code refuses it as `Outdated`, running nothing, and restarts onto the new code; the
+ * core makes the call again until it is answered. The core answers its own revision, and whether it
+ * can reach its stores, to an edge or a host. Stored rows carry their revision (posts.test.ts).
+ */
+
+/** The build of this Worker's deploy, from its version metadata. */
+const own = buildOf(env);
+const later = new Date(Date.parse(own ?? "") + 60_000).toISOString();
+
+/** Whether a board's answer is its refusal as `Outdated`. */
+const isOutdated = (json: ExitJson) => JSON.stringify(json).includes('"_tag":"Outdated"');
+
+/** A board restarts a moment after it refuses newer code: long enough for it to have. */
+const restarted = Effect.sleep(400);
+
+describe("a board called by newer code", () => {
+	it("has a build to compare, from the deployment's version metadata", () => {
+		expect(own).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+	});
+
+	it.live("refuses a call from a later build as Outdated, running nothing, and restarts", () =>
+		Effect.gen(function* () {
+			const board = freshBoard();
+			const builder = yield* agent(board, "builder");
+			const before = yield* head(board);
+
+			const refused = yield* Effect.promise(async () =>
+				structuredClone(
+					await stubOf(board).call({ ...board, build: later }, "post", {
+						as: builder,
+						text: "From the future?",
+					}),
+				),
+			);
+
+			expect(isOutdated(refused)).toBe(true);
+			yield* restarted;
+			expect(yield* head(board)).toBe(before);
+			// Its own code's calls are served once it has restarted.
+			expect((yield* post(board, { as: builder, text: "From now" })).seq).toBeGreaterThan(before);
+		}),
+	);
+
+	it.live("refuses a call writing a later revision, where there is no build to compare", () =>
+		Effect.gen(function* () {
+			const board = freshBoard();
+			const builder = yield* agent(board, "builder");
+
+			const refused = yield* Effect.promise(async () =>
+				structuredClone(
+					await stubOf(board).call({ ...board, revision: REVISION + 1 }, "post", {
+						as: builder,
+						text: "From a later contract?",
+					}),
+				),
+			);
+
+			expect(isOutdated(refused)).toBe(true);
+			yield* restarted;
+			expect((yield* read(board)).entries.map(({ kind }) => kind)).toEqual(["claimed"]);
+		}),
+	);
+
+	it.effect("serves a call from older code, as from its own", () =>
+		Effect.gen(function* () {
+			const board = freshBoard();
+			const builder = yield* agent(board, "builder");
+			const earlier = new Date(Date.parse(own ?? "") - 60_000).toISOString();
+
+			expect(
+				yield* call(
+					{ ...board, build: earlier },
+					"post",
+					{ as: builder, text: "Older" },
+					Schema.Unknown,
+				),
+			).toMatchObject({ seq: 3 });
+		}),
+	);
+});
+
+describe("a board, asked for a socket by newer code", () => {
+	it.live("refuses the upgrade while it restarts, opening nothing, and opens it once it has", () =>
+		Effect.gen(function* () {
+			const board = freshBoard();
+			yield* agent(board, "builder");
+
+			/** The upgrade to the board's live socket, as code at `build` hands it on. */
+			const upgrade = (build: string | undefined) =>
+				handedOn(
+					liveUpgrade(
+						{
+							caller: { space: board.space, person: ADA },
+							input: { board: board.board },
+							until: Infinity,
+						},
+						{ Upgrade: "websocket" },
+					),
+					{ revision: REVISION, build },
+				);
+
+			const refused = yield* Effect.promise(async () => stubOf(board).fetch(upgrade(later)));
+
+			expect(refused.status).toBe(RESTARTING_STATUS);
+			expect(refused.webSocket).toBeNull();
+			yield* restarted;
+
+			const opened = yield* Effect.promise(async () => stubOf(board).fetch(upgrade(own)));
+
+			expect(opened.status).toBe(101);
+			opened.webSocket?.accept();
+			opened.webSocket?.close(1000, "Done.");
+		}),
+	);
+});
+
+describe("the core, meeting a board's restart", () => {
+	it.live("opens a socket a board refused as it restarts again, until it is opened", () =>
+		Effect.gen(function* () {
+			let upgrades = 0;
+
+			const answer = yield* boardSocket(async () => {
+				upgrades += 1;
+
+				return new Response(upgrades < 3 ? "Restarting." : "Opened.", {
+					status: upgrades < 3 ? RESTARTING_STATUS : 200,
+				});
+			});
+
+			expect(answer.status).toBe(200);
+			expect(upgrades).toBe(3);
+		}),
+	);
+
+	it.live(
+		"takes a board still refusing a socket once the tries are spent for one that never answered",
+		() =>
+			Effect.gen(function* () {
+				let upgrades = 0;
+
+				const exit = yield* Effect.exit(
+					boardSocket(async () => {
+						upgrades += 1;
+
+						return new Response("Restarting.", { status: RESTARTING_STATUS });
+					}),
+				);
+
+				expect(JSON.stringify(exit)).toContain("StoreUnanswered");
+				expect(upgrades).toBe(7);
+			}),
+	);
+
+	it.live("makes a call a board refused as Outdated again, until it is answered", () =>
+		Effect.gen(function* () {
+			let calls = 0;
+
+			const answer = yield* boardAnswer(async () => {
+				calls += 1;
+
+				return encodeExit(calls < 3 ? Exit.fail(new Outdated()) : Exit.succeed("served"));
+			});
+
+			expect(answer).toBe("served");
+			expect(calls).toBe(3);
+		}),
+	);
+
+	it.live("passes a board's refusal on as itself, made once", () =>
+		Effect.gen(function* () {
+			let calls = 0;
+
+			const refused = yield* Effect.flip(
+				boardAnswer(async () => {
+					calls += 1;
+
+					return encodeExit(Exit.fail(new NameNotHeld()));
+				}),
+			);
+
+			expect(refused).toEqual(new NameNotHeld());
+			expect(calls).toBe(1);
+		}),
+	);
+
+	it.live("takes a board still refusing once the tries are spent for one that never answered", () =>
+		Effect.gen(function* () {
+			let calls = 0;
+
+			const exit = yield* Effect.exit(
+				boardAnswer(async () => {
+					calls += 1;
+
+					return encodeExit(Exit.fail(new Outdated()));
+				}),
+			);
+
+			expect(Exit.isFailure(exit) && exit.cause.reasons.length).toBe(1);
+			expect(JSON.stringify(exit)).toContain("StoreUnanswered");
+			expect(calls).toBe(7);
+		}),
+	);
+});
+
+/** Runs `run` twice, expecting the second run to answer as the first did. */
+const twice = <A>(run: Effect.Effect<A, unknown>) =>
+	Effect.gen(function* () {
+		const first = yield* run;
+		const second = yield* run;
+
+		expect(second).toEqual(first);
+
+		return first;
+	});
+
+/** Every method `MessagesCore` serves over RPC, from its prototype. */
+const served = Object.getOwnPropertyNames(MessagesCore.prototype).filter(
+	(name) => name !== "constructor",
+);
+
+describe("the core's calls", () => {
+	it("are each listed, and none listed that it doesn't serve", () => {
+		expect([...MESSAGES_CORE_CALLS].toSorted()).toEqual(served.toSorted());
+	});
+
+	it("answer the revision of Messages' contract the core speaks", async () => {
+		expect(await core().revision()).toBe(REVISION);
+	});
+
+	it("answer a workspace ready once its stores can be reached, recording no board and no one", async () => {
+		const space = freshSpace();
+
+		await expect(core().ready(space)).resolves.toBeUndefined();
+
+		expect(await Effect.runPromise(directoryRows(space, "boards"))).toEqual([]);
+		expect(await Effect.runPromise(directoryRows(space, "removals"))).toEqual([]);
+	});
+
+	it("fail ready as StoreUnreachable while the Worker's store classes aren't bound yet", async () => {
+		const unbound = new MessagesCore(unanswering(createExecutionContext()), env);
+
+		await expect(unbound.ready(freshSpace())).rejects.toEqual(new StoreUnreachable());
+	});
+
+	it.effect(
+		"each answer a second run as the first, changing nothing it left, where they are listed as safe to repeat",
+		() =>
+			Effect.gen(function* () {
+				const space = freshSpace();
+				const ada = callerIn(space);
+				const writer = yield* tokenVia(ada, "alpha", "writer");
+				const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
+				const taskId = yield* startWaitVia(ada, { as: reviewer });
+				yield* postVia(ada, { as: writer, text: "For the reviewer", to: ["reviewer"] });
+				expect(yield* checkWaitVia(ada, taskId, recording(5000).wait)).toBe("completed");
+
+				const exercised = {
+					follow: twice(followVia(ada, { board: "alpha", after: 0 })),
+					boards: twice(boardsVia(ada)),
+					waitResult: twice(waitResultVia(ada, taskId)),
+					revision: twice(Effect.promise(() => core().revision())),
+					ready: twice(Effect.promise(() => core().ready(space))),
+					removePerson: twice(Effect.promise(() => core().removePerson(space, "nobody"))),
+					erase: twice(
+						Effect.andThen(
+							Effect.promise(() => core().erase(space)),
+							directoryRows(space, "boards"),
+						),
+					),
+				} satisfies Record<string, Effect.Effect<unknown, unknown>>;
+
+				expect(Object.keys(exercised).toSorted()).toEqual(
+					[...MESSAGES_REPEATABLE_CALLS].toSorted(),
+				);
+
+				for (const run of Object.values(exercised)) {
+					yield* run;
+				}
+			}),
+	);
+});

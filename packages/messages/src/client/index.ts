@@ -10,8 +10,17 @@ import {
 	Queue,
 	Schema,
 	Stream,
+	SubscriptionRef,
 } from "effect";
-import { API_PATH, FOR_HEADER, LABEL_HEADER } from "../contract/index.ts";
+import {
+	API_PATH,
+	FOR_HEADER,
+	LABEL_HEADER,
+	readRevision,
+	RELOAD_CODE,
+	REVISION_HEADER,
+	writeRevision,
+} from "../contract/index.ts";
 import {
 	Boards,
 	Claimed,
@@ -20,6 +29,7 @@ import {
 	Posted,
 	Problem,
 	Released,
+	REVISION,
 	ThreadClaimed,
 } from "../contract/schema.ts";
 import type { ClaimInput, PostInput, ReleaseInput, WaitInput } from "../contract/schema.ts";
@@ -113,6 +123,14 @@ export interface MessagesOptions {
 	readonly fetch?: typeof fetch;
 }
 
+/**
+ * Whether Messages has been updated under this client: `required` once the server writes a later
+ * revision of Messages' contract than this client reads, as every answer names it
+ * (`REVISION_HEADER`), or refuses this client as from another (`reload`), as it does after a
+ * rollback: what it sends may no longer be read. It never goes back.
+ */
+export type Update = "none" | "required";
+
 /** Where a read of a board starts, and how much of it comes back. */
 export interface ReadQuery {
 	/** The `seq` of the last entry read: only what is newer comes back. */
@@ -141,6 +159,11 @@ export type ThreadClaim = Required<Pick<ClaimInput, "as" | "thread">>;
 
 /** Messages, as Effects that fail with the `MessagesRefused` they were refused with. */
 export interface MessagesApi {
+	/**
+	 * Whether Messages has been updated under this client, as every answer says it (`Update`): the
+	 * current value, then each change.
+	 */
+	readonly update: Stream.Stream<Update>;
 	/** The workspace's boards, oldest first, each with when its first post opened it. */
 	readonly boards: Effect.Effect<Boards, MessagesRefused>;
 	/**
@@ -265,6 +288,24 @@ export const make = (options: MessagesOptions): MessagesApi => {
 	// The global is looked up per call, so a polyfill or stub installed after this runs is used.
 	const fetcher: typeof fetch = options.fetch ?? (async (input, init) => fetch(input, init));
 
+	const updates = Effect.runSync(SubscriptionRef.make<Update>("none"));
+
+	/**
+	 * What an answer says of the code that serves Messages, folded into `update`: a later revision
+	 * than this client's, as the contract reads one (`readRevision`). One written as no server writes
+	 * it is none, so never taken for a later one.
+	 */
+	const heard = (response: Response) =>
+		(readRevision(response.headers.get(REVISION_HEADER)) ?? REVISION) > REVISION
+			? SubscriptionRef.set(updates, "required")
+			: Effect.void;
+
+	/** A refusal of this client as from other code than the server's, which only a reload mends. */
+	const reloading = (refused: MessagesRefused) =>
+		refused.status === 409 && refused.code === RELOAD_CODE
+			? SubscriptionRef.set(updates, "required")
+			: Effect.void;
+
 	/**
 	 * A request, and the response Messages answered it with. It lives in the scope it runs in, which
 	 * its caller closes once it has read the body: closed by an interruption before then, it aborts
@@ -273,6 +314,7 @@ export const make = (options: MessagesOptions): MessagesApi => {
 	const answered = Effect.fn("Messages.answered")(function* (path: string, init: RequestInit) {
 		const headers = new Headers(init.headers);
 		headers.set("Authorization", `Bearer ${options.token}`);
+		headers.set(REVISION_HEADER, writeRevision(REVISION));
 
 		const { signal } = yield* Effect.acquireRelease(
 			Effect.sync(() => new AbortController()),
@@ -280,10 +322,14 @@ export const make = (options: MessagesOptions): MessagesApi => {
 				Exit.hasInterrupts(exit) ? Effect.sync(() => controller.abort()) : Effect.void,
 		);
 
-		return yield* Effect.tryPromise({
+		const response = yield* Effect.tryPromise({
 			try: async () => fetcher(`${base}${path}`, { ...init, headers, signal }),
 			catch: () => new MessagesRefused({ status: 0, code: "network", message: REFUSED }),
 		});
+
+		yield* heard(response);
+
+		return response;
 	});
 
 	/**
@@ -312,7 +358,7 @@ export const make = (options: MessagesOptions): MessagesApi => {
 									),
 								),
 							)
-						: refusedBy(response),
+						: refusedBy(response).pipe(Effect.tapError(reloading)),
 				),
 				Effect.scoped,
 			);
@@ -353,7 +399,7 @@ export const make = (options: MessagesOptions): MessagesApi => {
 
 		// A runtime whose `fetch` can't upgrade leaves no socket, and neither does a refusal.
 		if (Predicate.isNullish(socket)) {
-			return yield* refusedBy(response);
+			return yield* refusedBy(response).pipe(Effect.tapError(reloading));
 		}
 
 		return socket;
@@ -384,6 +430,7 @@ export const make = (options: MessagesOptions): MessagesApi => {
 		);
 
 	return {
+		update: SubscriptionRef.changes(updates).pipe(Stream.changes),
 		boards: answer(Boards)("/boards"),
 		read: (board, query = {}) =>
 			answer(Page)(`/boards/${encodeURIComponent(board)}/entries${searchOf(query)}`),
@@ -443,6 +490,20 @@ export class MessagesClient {
 
 	constructor(options: MessagesOptions) {
 		this.#messages = make(options);
+	}
+
+	/**
+	 * Calls `onUpdate` with whether Messages has been updated under this client (`Update`), at once and
+	 * on each change, until the function it answers is called.
+	 */
+	onUpdate(onUpdate: (update: Update) => void): () => void {
+		const watching = Effect.runFork(
+			Stream.runForEach(this.#messages.update, (update) => Effect.sync(() => onUpdate(update))),
+		);
+
+		return () => {
+			Effect.runFork(Fiber.interrupt(watching));
+		};
 	}
 
 	/** The workspace's boards: see `MessagesApi.boards`. */

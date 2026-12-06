@@ -5,6 +5,8 @@ import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import type { Tool } from "@modelcontextprotocol/server";
 import { describe, expect, it } from "vitest";
 import { SPEC_VOCABULARIES } from "../../src/contract/generated/vocabularies.gen.ts";
+import { REVISION } from "../../src/contract/schema.ts";
+import { readRevision, writeRevision } from "../../src/contract/versions.ts";
 import { FOR_HEADER, LABEL_HEADER } from "../../src/contract/wire.ts";
 import { MAX_ADDRESSEES, MAX_READ_PAGE, NAME_PATTERN, READ_PAGE } from "../../src/domain/limits.ts";
 import { NEXT } from "../../src/edge/next.ts";
@@ -188,4 +190,55 @@ describe("Messages' contract", () => {
 			expect(tool.outputSchema, tool.name).toBeUndefined();
 		}
 	}, 60_000);
+});
+
+/**
+ * A revision of Messages' contract in its header, `Loopback-Messages-Revision`, held to the one rule
+ * every part of a deployment holds Loopback's to (packages/contract/test/versions.test.ts), case for
+ * case: written as its decimal, and read as one only when it is exactly that, so no form of it that
+ * no code writes is taken for a revision, this one or a newer.
+ */
+describe("a revision of Messages' contract in its header", () => {
+	it("is written as its decimal, and read back as itself", () => {
+		for (const revision of [0, 1, REVISION, REVISION + 1, 10, 123]) {
+			expect(writeRevision(revision)).toBe(`${revision}`);
+			expect(readRevision(writeRevision(revision))).toBe(revision);
+		}
+	});
+
+	it("is no revision written any way but that, nor missing", () => {
+		const newer = REVISION + 1;
+
+		for (const written of [
+			`0${REVISION}`,
+			`${REVISION}.0`,
+			`0x${REVISION.toString(16)}`,
+			`${REVISION}e0`,
+			`+${REVISION}`,
+			`0${newer}`,
+			`${newer}.0`,
+			`0x${newer.toString(16)}`,
+			`${newer}e0`,
+			`+${newer}`,
+			` ${REVISION}`,
+			`${REVISION} `,
+			`${REVISION}\n`,
+			"-0",
+			// A revision is a whole number from 0 up: no sign names one.
+			"-4",
+			`-${REVISION}`,
+			`-${newer}`,
+			"",
+			"four",
+			"Infinity",
+			"NaN",
+			// Past the integers a number holds exactly, so it reads back as another.
+			"9007199254740993",
+		]) {
+			expect(readRevision(written), JSON.stringify(written)).toBeUndefined();
+		}
+
+		expect(readRevision(null)).toBeUndefined();
+		expect(readRevision(undefined)).toBeUndefined();
+	});
 });

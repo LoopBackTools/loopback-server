@@ -1,8 +1,18 @@
-import { waitOn } from "@loopbacktools/server/edge";
-import type { Admitted, Budgets, EdgeEnv, Mount } from "@loopbacktools/server/edge";
+import { revisionCheck, waitOn } from "@loopbacktools/server/edge";
+import type { Admitted, Budgets, EdgeEnv, Mount, RevisionCheck } from "@loopbacktools/server/edge";
 import { Hono } from "hono";
 import { RegExpRouter } from "hono/router/reg-exp-router";
-import { API_PATH, NO_ROUTE, PREFIX, problem } from "../contract/index.ts";
+import {
+	API_PATH,
+	NO_ROUTE,
+	PREFIX,
+	problem,
+	readRevision,
+	RELOAD_CODE,
+	REVISION_HEADER,
+	writeRevision,
+} from "../contract/index.ts";
+import { REVISION } from "../contract/schema.ts";
 import type { MessagesCoreRpc } from "../rpc.ts";
 import { EVENTS_EXTENSION } from "./events.ts";
 import { registerRoutes } from "./generated/app.gen.ts";
@@ -23,8 +33,9 @@ import { partFor } from "./tools.ts";
  * workspace.
  *
  * Who is calling is the edge's to say: each call goes to the core as the caller the gate let in, and
- * comes back as what the core answered, or as its refusal, at its status, as JSON with its code
- * (`refusalOf`), and over MCP as the agent refusal an agent reads (`refused`). What only a name does is refused a person's own credential before the core, which
+ * comes back as what the core answered, or as its refusal, at its status, as JSON with its code,
+ * and over MCP as the agent refusal an agent reads (`refused`). What only a name does is refused a
+ * person's own credential before the core, which
  * never hears whose credential a call came through (`asName`). A request that died is the edge's to
  * answer and to log, as it answers its own routes': a 503 asking for a retry while the workspace's
  * core is made or updated, a 500 naming a setting the deployment lacks, as a core with no
@@ -35,10 +46,6 @@ import { partFor } from "./tools.ts";
 export { messagesCoreOf } from "./ports.ts";
 
 export type { MessagesCores, MessagesMountPorts } from "./ports.ts";
-
-export { refusalOf } from "./refusals.ts";
-
-export type { RefusalAnswer, RefusalStatus } from "./refusals.ts";
 
 /** The names of the mount's tools, as the contract's generated tools list them, in their order. */
 export const MESSAGES_TOOLS: ReadonlyArray<string> = TOOL_NAMES;
@@ -92,8 +99,50 @@ const deps: RouteDeps<AppEnv, MessagesCall> = {
 			: c.json(problem("request.invalid", "The request does not match the API contract."), 400),
 };
 
+/**
+ * `response`, naming the revision of Messages' contract this code writes. A response the core sent
+ * through the binding can't have its headers changed, so each is one of the mount's own.
+ */
+const stamped = (response: Response): Response => {
+	const own = new Response(response.body, response);
+	own.headers.set(REVISION_HEADER, writeRevision(REVISION));
+
+	return own;
+};
+
 /** The mount's routes, built once, each request served for the caller the edge let in. */
 const app = new Hono<AppEnv>({ router: new RegExpRouter() });
+
+// Every answer but a socket's 101 names the revision of Messages' contract this code writes, so a
+// client can tell when Messages has been updated under it, as the edge names Loopback's on its own
+// routes. A client naming any other revision is from other code, as one from newer code is after a
+// rollback: it is refused before anything runs, and reloads onto this code. One that names none is
+// taken to write this one. A revision is read as the contract reads one (`readRevision`), so `01` or
+// `1.0` is no name for revision 1. The edge leaves a mount's paths to the mount, as they speak a
+// contract of their own.
+app.use(async (c, next) => {
+	const named = c.req.header(REVISION_HEADER);
+
+	if (named !== undefined && readRevision(named) !== REVISION) {
+		return stamped(
+			c.json(
+				problem(
+					RELOAD_CODE,
+					"This is from another version of Messages than the server. Reload it.",
+				),
+				409,
+			),
+		);
+	}
+
+	await next();
+
+	if (c.res.status !== 101) {
+		c.res = stamped(c.res);
+	}
+
+	return undefined;
+});
 
 // What a route throws is the edge's to answer and to log, as it answers its own routes'.
 app.onError((error) => {
@@ -117,9 +166,14 @@ registerRoutes(app, () => operations, deps);
 /**
  * The caller the gate let in, as the mount serves them: their workspace, the person, whether through
  * the person's own credential or one of their agents', and when their credential runs out, with the
- * core of their workspace, reached from `cores` as a call first needs it.
+ * core of their workspace, reached from `cores` as a call first needs it, once `check` finds it speaks
+ * this edge's revision of Messages' contract or a later one.
  */
-const servedTo = ({ access, expiresAt }: Admitted, cores: () => MessagesCores): Served => {
+const servedTo = (
+	{ access, expiresAt }: Admitted,
+	cores: () => MessagesCores,
+	check: RevisionCheck,
+): Served => {
 	const { id, name } = access.actor;
 	let core: MessagesCoreRpc | undefined;
 
@@ -127,7 +181,14 @@ const servedTo = ({ access, expiresAt }: Admitted, cores: () => MessagesCores): 
 		caller: { space: access.space, person: name === undefined ? { id } : { id, name } },
 		as: access.as,
 		workspace: access.workspace,
-		core: () => (core ??= cores().of(access.workspace, access)),
+		// The check remembers a workspace once its core has caught up, and only then, so a call after a
+		// refusal asks the core again.
+		core: async () => {
+			core ??= cores().of(access.workspace, access);
+			await check(access.workspace, core, access);
+
+			return core;
+		},
 		expiresAt,
 	};
 };
@@ -140,6 +201,10 @@ const servedTo = ({ access, expiresAt }: Admitted, cores: () => MessagesCores): 
  */
 export const messagesMount = <E extends EdgeEnv>(ports: MessagesMountPorts<E>): Mount<E> => {
 	const cores = new WeakMap<E, MessagesCores>();
+	// Each workspace's core is asked its revision of Messages' contract once per isolate, as the edge
+	// asks its own core Loopback's (`revisionCheck`): a core still behind is refused, `RetryLater`,
+	// as it would be sent what it can't read.
+	const check = revisionCheck({ revision: REVISION });
 
 	const coresOf = (env: E): MessagesCores => {
 		const known = cores.get(env);
@@ -161,7 +226,7 @@ export const messagesMount = <E extends EdgeEnv>(ports: MessagesMountPorts<E>): 
 		tools: MESSAGES_TOOLS,
 		extensions: [EVENTS_EXTENSION],
 		serve: (admitted, env, ctx, budgets) => {
-			const served = servedTo(admitted, () => coresOf(env));
+			const served = servedTo(admitted, () => coresOf(env), check);
 
 			return {
 				fetch: async (request) => app.fetch(request, { served, budgets }, ctx),

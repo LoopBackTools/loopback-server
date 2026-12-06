@@ -82,7 +82,8 @@ export const KEY_UNSET =
  * The deployment's master key, `MESSAGES_KEY`: the base64 of 32 random bytes, which every board
  * wraps its keys under. Unset, or anything else, throws, saying what it must be and never what it
  * was (`KEY_UNSET`), so a board given one refuses to start, as it refuses a lease it can't take
- * (`leaseOf`), and the core refuses every call (`CoreNotConfigured` in src/rpc.ts).
+ * (`leaseOf`), and the core answers every call 500 `server.not_configured` (`NotConfigured` in
+ * src/rpc.ts).
  */
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- the read of a secret from the env the published board takes as unknown, as `leaseOf` reads its lease (object.ts)
 export const masterOf = (env: unknown): Uint8Array => {

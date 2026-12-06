@@ -4,20 +4,20 @@ import { assert, describe, expect, it } from "vitest";
 import type { Deployment } from "../../src/edge/deployment.ts";
 import { appOf } from "../../src/edge/http.ts";
 import type { Access, EdgeEnv } from "../../src/edge/ports.ts";
-import type { CoreRpc } from "../../src/rpc.ts";
 import { RetryLater } from "../../src/edge/problems.ts";
 import { CORE_BEHIND, revisionCheck } from "../../src/edge/revision.ts";
+import type { Revisioned } from "../../src/edge/revision.ts";
 import { settled } from "../settled.ts";
 
 /** A core that answers each `revision()` call with the next of `answers`, the last one for ever. */
-const coreAnswering = (...answers: Array<number>) => {
+const coreAnswering = (first: number, ...later: Array<number>) => {
+	const answers = [first, ...later];
 	const calls = { revision: 0 };
 
-	// SAFETY: the revision check calls the core's revision, and nothing else of it.
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in with only what the test calls: a whole one would answer, with what the test made up, a call the code under test makes by mistake, which throws today
-	const core = {
+	// The check reaches a core's revision, and nothing else of it.
+	const core: Revisioned = {
 		revision: async () => {
-			const answer = answers[Math.min(calls.revision, answers.length - 1)];
+			const answer = answers[Math.min(calls.revision, answers.length - 1)] ?? first;
 			calls.revision += 1;
 			// An RPC answers on a later turn, so calls made together are all in flight before it does.
 			await new Promise((resolve) => {
@@ -26,7 +26,7 @@ const coreAnswering = (...answers: Array<number>) => {
 
 			return answer;
 		},
-	} as CoreRpc;
+	};
 
 	return { core, calls };
 };
@@ -52,6 +52,29 @@ describe("the edge's check of its core's revision", () => {
 	it("accepts a core ahead of the edge", async () => {
 		const { core } = coreAnswering(REVISION + 1);
 		await expect(revisionCheck({ delayMs: 0 })("w", core, VOUCHED)).resolves.toBeUndefined();
+	});
+
+	it("holds a core to the revision it is given, as a mount checks its own core against its own contract", async () => {
+		const mounts = 1;
+
+		await expect(
+			revisionCheck({ revision: mounts, delayMs: 0 })("w", coreAnswering(mounts).core, VOUCHED),
+		).resolves.toBeUndefined();
+
+		const behind = await settled(
+			revisionCheck({ revision: mounts, retries: 0 })("w", coreAnswering(mounts - 1).core, VOUCHED),
+		);
+
+		assert.instanceOf(behind, RetryLater);
+
+		// Given a revision, it holds the core to that, not to Loopback's own.
+		await expect(
+			revisionCheck({ revision: REVISION + 1, retries: 0 })(
+				"w",
+				coreAnswering(REVISION).core,
+				VOUCHED,
+			),
+		).rejects.toBeInstanceOf(RetryLater);
 	});
 
 	it("waits for a core that is behind while a deploy lands", async () => {
@@ -110,16 +133,15 @@ describe("the edge's check of its core's revision", () => {
 
 		const calls = { revision: 0 };
 
-		// SAFETY: the revision check calls the core's revision, and nothing else of it.
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in with only what the test calls: a whole one would answer, with what the test made up, a call the code under test makes by mistake, which throws today
-		const core = {
+		// The check reaches a core's revision, and nothing else of it.
+		const core: Revisioned = {
 			revision: async () => {
 				calls.revision += 1;
 				await gate;
 
 				return REVISION;
 			},
-		} as CoreRpc;
+		};
 
 		const ready = revisionCheck({ delayMs: 0 });
 		const first = ready("w", core, VOUCHED);
@@ -144,9 +166,8 @@ describe("the edge's check of its core's revision", () => {
 	it("does not remember a failure", async () => {
 		const calls = { revision: 0 };
 
-		// SAFETY: the revision check calls the core's revision, and nothing else of it.
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in with only what the test calls: a whole one would answer, with what the test made up, a call the code under test makes by mistake, which throws today
-		const core = {
+		// The check reaches a core's revision, and nothing else of it.
+		const core: Revisioned = {
 			revision: async () => {
 				calls.revision += 1;
 
@@ -156,7 +177,7 @@ describe("the edge's check of its core's revision", () => {
 
 				return REVISION;
 			},
-		} as CoreRpc;
+		};
 
 		const ready = revisionCheck({ delayMs: 0 });
 		await expect(ready("w", core, VOUCHED)).rejects.toThrow("core unreachable");

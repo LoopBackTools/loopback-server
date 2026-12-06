@@ -127,6 +127,7 @@ const LAYERS: Layers = {
 			"src/contract",
 			"src/domain/text.ts",
 			"src/domain/errors.ts",
+			"src/domain/refusals.ts",
 			"src/rpc.ts",
 			"src/log",
 		],
@@ -147,8 +148,8 @@ const LAYERS: Layers = {
 		packages: ["effect"],
 	},
 	"src/rpc.ts": {
-		what: "the contract, the domain's refusals, the mark its errors declare their text with, and Effect",
-		reaches: ["src/contract", "src/domain/errors.ts"],
+		what: "the contract, the domain's refusals and how each is answered, the mark its errors declare their text with, and Effect",
+		reaches: ["src/contract", "src/domain/errors.ts", "src/domain/refusals.ts"],
 		packages: ["effect", "@loopbacktools/server/log"],
 	},
 	"src/log": {

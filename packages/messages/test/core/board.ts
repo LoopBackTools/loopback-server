@@ -2,7 +2,14 @@ import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { Effect, Predicate, Schema } from "effect";
 import type { Person, PostInput, ReadInput } from "../../src/contract/index.ts";
-import { Claimed, Page, Posted, Released, ThreadClaimed } from "../../src/contract/schema.ts";
+import {
+	Claimed,
+	Page,
+	Posted,
+	Released,
+	REVISION,
+	ThreadClaimed,
+} from "../../src/contract/schema.ts";
 import { boardName, decodeExit } from "../../src/rpc.ts";
 import type { BoardEnvelope, BoardOperation, ExitJson } from "../../src/rpc.ts";
 import type { BoardCaller } from "./worker.ts";
@@ -27,6 +34,7 @@ export const freshBoard = (board = "auth-migration"): BoardEnvelope => ({
 	space: `space-${crypto.randomUUID()}`,
 	board,
 	person: ADA,
+	revision: REVISION,
 });
 
 /** The Board an envelope names, as a stub, for a test to reach inside it or evict it. */

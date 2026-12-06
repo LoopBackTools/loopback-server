@@ -73,6 +73,16 @@ export {
 
 export { NoCore, NotConfigured, RETRY_AFTER_SECONDS, RetryLater } from "./problems.ts";
 
+// The check an edge holds each workspace's core to before its first call, that the core speaks the
+// edge's revision of its contract or a later one: Loopback's own, or a mount's, which names its own.
+export {
+	CORE_BEHIND,
+	type RevisionCheck,
+	revisionCheck,
+	type RevisionCheckOptions,
+	type Revisioned,
+} from "./revision.ts";
+
 export { unwrapTicket, uploadPath, type WrappedTicket, wrapTicket } from "./addresses.ts";
 
 export type { EdgeCall } from "./call.ts";

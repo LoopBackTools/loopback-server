@@ -1,13 +1,13 @@
 import { Option, Result } from "effect";
 import { FOR_HEADER, LABEL_HEADER, problem } from "../contract/index.ts";
 import { WatchOnly } from "../domain/errors.ts";
-import type { Refusal } from "../domain/errors.ts";
-import { decodeAnswer, liveUpgrade, percentDecoded } from "../rpc.ts";
-import type { LiveInput } from "../rpc.ts";
+import { refusalOf } from "../domain/refusals.ts";
+import type { RefusalStatus } from "../domain/refusals.ts";
+import { liveUpgrade, percentDecoded } from "../rpc.ts";
+import type { LiveInput, Refusal } from "../rpc.ts";
 import { Board_livePath, Board_liveQuery } from "./generated/schemas.gen.ts";
-import { CoreDied, settled, UndeclaredRefusal } from "./handlers.ts";
+import { liveRefusal, UndeclaredRefusal } from "./handlers.ts";
 import type { MessagesCall } from "./handlers.ts";
-import { refusalOf } from "./refusals.ts";
 
 /**
  * A board's live socket, over HTTP (docs/messages.md, "Following a board over MCP Events"): a
@@ -20,7 +20,7 @@ import { refusalOf } from "./refusals.ts";
  * it, since a label's value may be any text and a header's value is bytes, which a client refuses or
  * mangles past ASCII (`labelIn`); a holder token is ASCII already, a board's name (`NAME_PATTERN`), a
  * dot and base64url, and goes as it is. The board refuses what a read of the same would be refused,
- * and the refusal is answered here as every route answers one (`refusalOf`). A socket for a name,
+ * and the refusal is answered here as every route answers one. A socket for a name,
  * which acts as the name, is refused a person's own credential before the core, as every call for a
  * name is (`asName`). The socket closes once the credential it was opened with runs out.
  *
@@ -63,14 +63,12 @@ const invalid = (message = "The request does not match the API contract.") =>
 	Response.json(problem("request.invalid", message), { status: 400 });
 
 /** A refusal of the live socket's, at its status, as every route answers one. */
-const refused = (refusal: Refusal): Response => {
-	const { status, code, message } = refusalOf(refusal);
-
+const refused = ({ status, body }: Refusal<RefusalStatus>): Response => {
 	if (!LIVE_REFUSALS.has(status)) {
-		throw new UndeclaredRefusal("Board_live", refusal._tag);
+		throw new UndeclaredRefusal("Board_live", body.code);
 	}
 
-	return Response.json(problem(code, message), { status });
+	return Response.json(problem(body.code, body.message), { status });
 };
 
 /**
@@ -106,25 +104,18 @@ export const openLive = async (
 	const input: LiveInput = held === null ? labelled : { ...labelled, for: held };
 
 	if (held !== null && call.as !== "agent") {
-		return refused(new WatchOnly());
+		return refused(refusalOf(new WatchOnly()));
 	}
 
-	const answer = await call
-		.core()
-		.fetch(
-			liveUpgrade({ caller: call.caller, input, until: call.expiresAt }, upgradeHeaders(request)),
-		);
+	const core = await call.core();
+
+	const answer = await core.fetch(
+		liveUpgrade({ caller: call.caller, input, until: call.expiresAt }, upgradeHeaders(request)),
+	);
 
 	if (answer.status === 101) {
 		return answer;
 	}
 
-	const outcome = settled(decodeAnswer(await answer.json()));
-
-	if (Result.isSuccess(outcome)) {
-		// The core answers a socket it opened with the socket, never with a success of its own.
-		throw new CoreDied();
-	}
-
-	return refused(outcome.failure);
+	return refused(await liveRefusal(answer));
 };

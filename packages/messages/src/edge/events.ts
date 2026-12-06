@@ -11,16 +11,15 @@ import type { MountRequest } from "@loopbacktools/server/edge";
 import { log } from "@loopbacktools/server/log";
 import { Predicate, Result, Schema } from "effect";
 import { z } from "zod";
-import { LiveFrame, Page } from "../contract/schema.ts";
+import { LiveFrame } from "../contract/schema.ts";
 import type { Entry } from "../contract/schema.ts";
-import type { Refusal } from "../domain/errors.ts";
+import type { RefusalStatus } from "../domain/refusals.ts";
 import { EVENTS, MESSAGES_EDGE } from "../log/index.ts";
-import { decodeAnswer, liveUpgrade } from "../rpc.ts";
-import type { ExitJson, LiveInput, MessagesCoreRpc } from "../rpc.ts";
+import { liveUpgrade } from "../rpc.ts";
+import type { CoreAnswer, LiveInput, MessagesCoreRpc, Refusal } from "../rpc.ts";
 import { readInputSchema } from "./generated/schemas.gen.ts";
-import { asName, CoreDied, settle, settled } from "./handlers.ts";
+import { asName, liveRefusal, settle } from "./handlers.ts";
 import type { Served } from "./handlers.ts";
-import { refusalOf } from "./refusals.ts";
 
 /**
  * Following a board over MCP Events (`io.modelcontextprotocol/events`, revision 2026-07-28) on the
@@ -212,8 +211,8 @@ const argumentsOf = ({ name, arguments: given }: z.infer<typeof Subscription>): 
  * and a limit as `ResourceExhausted`, each with the refusal's code, as an agent reads it, and its
  * message.
  */
-const refusedAs = (refusal: Refusal): ProtocolError => {
-	const { status, code, message } = refusalOf(refusal);
+const refusedAs = ({ status, body }: Refusal<RefusalStatus>): ProtocolError => {
+	const { code, message } = body;
 
 	const errorCode =
 		status === 404
@@ -227,8 +226,6 @@ const refusedAs = (refusal: Refusal): ProtocolError => {
 	return new ProtocolError(errorCode, message, { code });
 };
 
-const decodePage = Schema.decodeUnknownSync(Page);
-
 /**
  * A live socket's frame, read without throwing: a frame that fails is answered as a failure, never
  * quoted, as the reason a decoder gives quotes what it was given, which holds what agents wrote.
@@ -239,10 +236,10 @@ const decodeFrame = Schema.decodeUnknownResult(Schema.fromJsonString(LiveFrame))
  * A follower's read of the board, `args` as an event's arguments name it: for a name, with `for`, an
  * agent's alone (`asName`).
  */
-const following = (
+const following = <Body>(
 	call: Served,
 	args: EventArguments,
-	answer: (core: MessagesCoreRpc) => Promise<ExitJson>,
+	answer: (core: MessagesCoreRpc) => Promise<CoreAnswer<Body>>,
 ) => (args.for === undefined ? settle(call, answer) : asName(call, answer));
 
 /** The edge's writer, for a stream that ends on a frame it couldn't read. */
@@ -255,10 +252,11 @@ const write = log(MESSAGES_EDGE);
  * before anything is sent.
  */
 const startOf = async (
-	{ call }: EventsServed,
+	served: EventsServed,
 	args: EventArguments,
 	cursor: string | null,
 ): Promise<{ readonly after: number; readonly truncated: boolean }> => {
+	const { call } = served;
 	const after = cursor === null ? undefined : Number(cursor);
 
 	const answer = await following(call, args, (core) =>
@@ -268,15 +266,16 @@ const startOf = async (
 		),
 	);
 
-	if (Result.isSuccess(answer)) {
-		return { after: after ?? decodePage(answer.success).head, truncated: false };
+	if (answer.status === 200) {
+		return { after: after ?? answer.body.head, truncated: false };
 	}
 
-	if (Predicate.isTagged(answer.failure, "CursorAhead")) {
-		return { after: answer.failure.head, truncated: true };
+	// A cursor beyond the head starts at the head, read as a subscription with none starts.
+	if (answer.body.code === "cursor.ahead" && after !== undefined) {
+		return { after: (await startOf(served, args, null)).after, truncated: true };
 	}
 
-	throw refusedAs(answer.failure);
+	throw refusedAs(answer);
 };
 
 /** The payload of the event for `entry` on `board`: where it is and what it is, and which agents. */
@@ -347,11 +346,11 @@ const poll = async (
 		core.follow(call.caller, { ...args, after: start.after, limit }),
 	);
 
-	if (Result.isFailure(answer)) {
-		throw refusedAs(answer.failure);
+	if (answer.status !== 200) {
+		throw refusedAs(answer);
 	}
 
-	const page = decodePage(answer.success);
+	const page = answer.body;
 	const last = page.entries.at(-1);
 
 	return {
@@ -372,11 +371,11 @@ const poll = async (
  * extension answers its refusal (`refusedAs`).
  */
 const liveSocket = async (call: Served, input: LiveInput): Promise<WebSocket> => {
-	const answer = await call
-		.core()
-		.fetch(
-			liveUpgrade({ caller: call.caller, input, until: call.expiresAt }, { Upgrade: "websocket" }),
-		);
+	const core = await call.core();
+
+	const answer = await core.fetch(
+		liveUpgrade({ caller: call.caller, input, until: call.expiresAt }, { Upgrade: "websocket" }),
+	);
 
 	const socket = answer.webSocket;
 
@@ -386,14 +385,7 @@ const liveSocket = async (call: Served, input: LiveInput): Promise<WebSocket> =>
 		return socket;
 	}
 
-	const outcome = settled(decodeAnswer(await answer.json()));
-
-	if (Result.isSuccess(outcome)) {
-		// The core answers a socket it opened with the socket, never with a success of its own.
-		throw new CoreDied();
-	}
-
-	throw refusedAs(outcome.failure);
+	throw refusedAs(await liveRefusal(answer));
 };
 
 /** The code a board closes a live socket with that has ended for good (`ENDED_CODE` in src/core/waiting.ts). */

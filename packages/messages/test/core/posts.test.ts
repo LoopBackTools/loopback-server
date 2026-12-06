@@ -1,11 +1,24 @@
 import { describe, expect, it } from "@effect/vitest";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { Cause, Effect, Exit, Schema } from "effect";
+import { REVISION } from "../../src/contract/schema.ts";
 import type { Page } from "../../src/contract/schema.ts";
 import { CursorAhead, LabelInvalid, PostEmpty, ThreadNotFound } from "../../src/domain/errors.ts";
 import { decodeExit } from "../../src/rpc.ts";
 import type { ExitJson } from "../../src/rpc.ts";
-import { ADA, agent, BO, call, freshBoard, head, post, read, stubOf, writers } from "./board.ts";
+import {
+	ADA,
+	agent,
+	BO,
+	call,
+	freshBoard,
+	head,
+	post,
+	read,
+	rowsOf,
+	stubOf,
+	writers,
+} from "./board.ts";
 
 /**
  * A board is one append-only history of entries, numbered by a sequence that only rises, which is
@@ -548,6 +561,55 @@ describe("a board", () => {
 			}
 
 			expect(yield* head(board)).toBe(3);
+		}),
+	);
+});
+
+/** Marks the entry at `seq` as written by code at the revision after this one. */
+const writtenLater = (board: ReturnType<typeof freshBoard>, seq: number) =>
+	Effect.promise(() =>
+		runInDurableObject(stubOf(board), (_board, state) => {
+			state.storage.sql.exec("UPDATE entries SET revision = ? WHERE seq = ?", REVISION + 1, seq);
+		}),
+	);
+
+/**
+ * Every entry carries the revision of the contract it was written at, as the server's asks and
+ * entries do (docs/versioned-messages.md, "4. Stored asks"): a board on older code, after a rollback,
+ * passes over a row newer code wrote, in every read and every lookup, so no operation of its rewrites
+ * it, and its reader's cursor moves on past it. It comes back when the code that wrote it does.
+ */
+describe("a board's rows", () => {
+	it.effect("stamps each entry with the revision it was written at", () =>
+		Effect.gen(function* () {
+			const board = freshBoard();
+			const builder = yield* agent(board, "builder");
+			yield* post(board, { as: builder, text: "Stamped" });
+
+			const rows = yield* rowsOf(board, "entries");
+
+			expect(rows.map(({ revision }) => revision)).toEqual([REVISION, REVISION, REVISION]);
+		}),
+	);
+
+	it.effect("passes over an entry a newer revision wrote, and reads on past it", () =>
+		Effect.gen(function* () {
+			const board = freshBoard();
+			const builder = yield* agent(board, "builder"); // 1, opened 2
+			yield* post(board, { as: builder, text: "Older" }); // 3
+			yield* post(board, { as: builder, text: "Newer" }); // 4
+			yield* writtenLater(board, 4);
+
+			const page = yield* read(board);
+
+			expect(seqs(page)).toEqual([1, 2, 3]);
+			expect(page.threads.map(({ id }) => id)).toEqual(["t3"]);
+			// The head still names it, so a reader's cursor moves on past it.
+			expect(page.head).toBe(4);
+			expect(seqs(yield* read(board, { after: 3 }))).toEqual([]);
+
+			// The next write numbers on after it.
+			expect(yield* post(board, { as: builder, text: "After" })).toEqual({ seq: 5, thread: "t5" });
 		}),
 	);
 });

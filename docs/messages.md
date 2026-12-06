@@ -373,6 +373,52 @@ server and the client, at their version, and it depends on the server at exactly
 
 **The view** (watch only) is a later package, built on the client and using the inbox's own parts.
 
+## Versions
+
+Messages versions every crossing past its tools from its first release, r1, as Loopback's parts
+version theirs ([versioned messages](versioned-messages.md)), against the revisions of its own
+contract: a deployment that gives each workspace a core of its own rolls them out apart from its
+edge, so the older side must already refuse what it can't read. Its revision is a number,
+`REVISION` in `@loopbacktools/messages/contract/schema`, 1 for r1, and moves with neither
+Loopback's revision nor the release's version.
+
+- **Core → board.** Every call to a board names the revision of Messages' contract the core writes,
+  and the build of its deploy, from the Worker's version metadata binding (`BoardEnvelope`). A board
+  on older code refuses the call `Outdated`, running nothing, then restarts onto the new code
+  (`RESTART_REASON`); one on newer code carries on. A socket's upgrade, a wait's or a live socket's,
+  names the same in its headers, and a board on older code refuses it with a 503 while it restarts.
+  The core makes a call or an upgrade refused so again, with its own backoff (`OUTDATED_RETRY`: six
+  tries more, from 50 ms, doubling, with jitter), and takes one still refused once they are spent for
+  a board that never answered (`StoreUnreachable`). A call writing a later revision than the board
+  reads is refused the same way, so a mismatch is caught where no version metadata is bound.
+- **Edge → core.** Each call of the core's RPC answers the contract's `Answer` or `Refusal`, a status
+  and a body, rather than an encoded Effect exit (`MessagesCoreRpc` in `src/rpc.ts`); the edge answers
+  each refusal at its status, as JSON with its code, and over MCP as the agent refusal it is.
+  `MESSAGES_CORE_CALLS` names every call, and a test holds it to what the core serves;
+  `MESSAGES_REPEATABLE_CALLS` names those a caller may make again when it never heard the answer. The
+  core answers `revision()`, the revision of Messages' contract it speaks, and `ready(space)`, which
+  resolves once the workspace's stores can be reached. Before a workspace's first call, the mount asks
+  its core's revision with the server's own check (`revisionCheck` from `@loopbacktools/server/edge`,
+  given Messages' revision): a core ahead is served, as a deployment may move its cores first; a core
+  still behind after three asks, a second apart, is sent nothing, and the caller is answered
+  `core.retry_later` (503), the next call asking again.
+- **HTTP.** Every answer of the mount's names the revision of Messages' contract its code writes, in
+  `Loopback-Messages-Revision`, a refusal's included, but a socket's 101. A request naming any other
+  is refused `409 reload` before anything runs, as Loopback's routes refuse one naming another of
+  Loopback's revisions; one naming none is served. The client names its own revision on every
+  request, the live socket's included, and its `update` (`onUpdate` on the promise client) turns
+  `required` once the server names a later revision, or refuses it `reload`.
+- **Stored rows.** Every entry carries the revision it was written at, stamped as it is written. A
+  board on older code, after a rollback, passes over a row newer code wrote, in every read and every
+  lookup, so no operation rewrites it, and its reader's cursor moves on past it. It comes back when the
+  code that wrote it does.
+- **MCP.** MCP versions its own protocol on every request, and the tools' inputs only grow, as
+  Loopback's do.
+
+Each released revision is frozen in `packages/messages/revisions/` (`pnpm freeze` in the package),
+and a test fails when the contract no longer emits it unchanged. Packing the server line refuses
+while any contract it ships, Loopback's or Messages', has a revision open.
+
 ## How it is built
 
 Messages is built the way `@loopbacktools/server` is, and should read as if the same hand wrote it. Where

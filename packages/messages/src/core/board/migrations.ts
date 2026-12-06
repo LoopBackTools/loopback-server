@@ -208,6 +208,13 @@ export const MIGRATIONS = {
 		// says (`cancelWait` in waits.ts): none unless they did. A cancelled task completes no more.
 		yield* sql`ALTER TABLE wait_tasks ADD COLUMN cancelled_at INTEGER`;
 	}),
+	"0009_entry_revisions": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+		// The revision of Messages' contract each entry was written at (docs/versioned-messages.md, "4.
+		// Stored asks"): a board on older code, after a rollback, passes over an entry newer code wrote.
+		// Every entry written before it was recorded was written at revision 1, the first.
+		yield* sql`ALTER TABLE entries ADD COLUMN revision INTEGER NOT NULL DEFAULT 1`;
+	}),
 };
 
 /** The migrations as Effect's migrator runs them, those newer than the newest a board recorded. */

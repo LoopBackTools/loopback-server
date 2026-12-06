@@ -89,12 +89,15 @@ const membersOf = (schema: JsonSchema) => {
 
 describe("the generated schemas", () => {
 	it("are at the latest revision the spec declares", () => {
-		expect(REVISION).toBe(SPEC_VOCABULARIES.Revisions.at(-1));
-		expect([...REVISIONS]).toEqual([...SPEC_VOCABULARIES.Revisions]);
+		// Each as its number, as every crossing names it: the spec's `r1` is revision 1.
+		expect(`r${REVISION}`).toBe(SPEC_VOCABULARIES.Revisions.at(-1));
+		expect(REVISIONS.map((revision) => `r${revision}`)).toEqual([...SPEC_VOCABULARIES.Revisions]);
 	});
 
 	it("have frozen examples for every revision", () => {
-		expect(exampleRevisions.toSorted()).toEqual([...REVISIONS].toSorted());
+		expect(exampleRevisions.toSorted()).toEqual(
+			REVISIONS.map((revision) => `r${revision}`).toSorted(),
+		);
 	});
 
 	describe.each(exampleRevisions)("revision %s's examples", (revision) => {

@@ -203,13 +203,23 @@ describe("packing a release", () => {
 		],
 		[
 			"a line whose contract has a revision still being built",
-			{ ...options, openRevision: 4 },
-			"revision 4 of the contract is open: freeze it (pnpm freeze, after setting OPEN_REVISION to undefined) before releasing, as a published revision can't be taken back",
+			{ ...options, openRevisions: { [INBOX]: 4 } },
+			`revision 4 of ${INBOX} is open: freeze it (pnpm freeze, after setting OPEN_REVISION to undefined) before releasing, as a published revision can't be taken back`,
 		],
 		[
-			"an unreleased line whose contract has no revision being built",
-			{ ...options, unreleased: true },
-			"no revision of the contract is open: pack a release with pnpm pack:release",
+			"a line whose other contract has a revision still being built, though its first has none",
+			{ ...options, openRevisions: { [INBOX]: undefined, [APP]: 1 } },
+			`revision 1 of ${APP} is open: freeze it (pnpm freeze, after setting OPEN_REVISION to undefined) before releasing, as a published revision can't be taken back`,
+		],
+		[
+			"a line whose contracts each have a revision still being built",
+			{ ...options, openRevisions: { [INBOX]: 4, [APP]: 1 } },
+			`revision 4 of ${INBOX} and revision 1 of ${APP} are open: freeze each (pnpm freeze, after setting OPEN_REVISION to undefined) before releasing, as a published revision can't be taken back`,
+		],
+		[
+			"an unreleased line whose contracts have no revision being built",
+			{ ...options, openRevisions: { [INBOX]: undefined }, unreleased: true },
+			"no revision of the line's contracts is open: pack a release with pnpm pack:release",
 		],
 		[
 			"something to ship from a package it does not release",

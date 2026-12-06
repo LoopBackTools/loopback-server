@@ -24,6 +24,13 @@ using OpenAPI;
  * Loopback's edge writes one for every tool it serves: JSON of `v`, the shape's version, `code`,
  * `message`, `retryAfter`, the seconds until the same call may be made, or `null`, and `next`, the
  * move an agent makes on that code. A message says what happened, and only `next` what to do.
+ *
+ * Every response over HTTP names the revision of this contract the server writes, in
+ * `Loopback-Messages-Revision`, as a number, as `1`. A client that names the revision it writes in
+ * the same header on its requests learns when the server is newer than itself, and is refused with
+ * `409` and the code `reload` when it names any other revision, as a client from newer code is after
+ * a rollback. The header is Messages' own, apart from Loopback's `Loopback-Revision`, as the two
+ * contracts' revisions move apart.
  */
 @versioned(Revisions)
 @service(#{ title: "Loopback Messages" })
@@ -39,7 +46,7 @@ namespace LoopbackMessages;
  * Loopback's own contract does the same.
  */
 enum Revisions {
-	/** The first revision. Being built: not frozen until the release that mounts Messages. */
+	/** The first revision, released with the release that mounts Messages. */
 	r1,
 }
 
@@ -554,6 +561,13 @@ enum ProblemCode {
 
 	/** A path under the API that no route serves. */
 	notFound: "not_found",
+
+	/**
+	 * A request naming another revision of the contract than the server's, in
+	 * `Loopback-Messages-Revision`, as from a client on newer code after a rollback: reload onto the
+	 * server's.
+	 */
+	reload: "reload",
 
 	/** A credential the deployment's gate doesn't let in. */
 	authUnauthorized: "auth.unauthorized",

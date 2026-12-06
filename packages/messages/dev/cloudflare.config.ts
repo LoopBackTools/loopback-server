@@ -45,6 +45,9 @@ export const developmentWorker = <const Secrets extends object>(secrets: Secrets
 	env: {
 		// The core as the edge reaches it: a service binding to this Worker's own entrypoint.
 		MESSAGES_CORE: bindings.worker({ worker: NAME, exportName: "MessagesCore" }),
+		// The deploy the Worker is from, which its core names on every call to a board, and a board
+		// compares with its own, refusing a call from a later deploy until it has restarted onto it.
+		CF_VERSION_METADATA: bindings.versionMetadata(),
 		...secrets,
 		...leased(),
 	},
