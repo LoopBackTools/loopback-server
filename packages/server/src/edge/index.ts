@@ -1,12 +1,13 @@
 /**
  * The Loopback edge, for a deployment to export as its Worker:
  * `export default createEdge({ gate, cores, budgets, inbox, people })`, with the core reached through
- * each workspace's binding, as `rpcOf` types it. What differs between deployments is a port's value;
- * everything else is here.
+ * each workspace's binding, as `rpcOf` types it, and any mounts of the deployment's after the ports.
+ * What differs between deployments is a port's value, and its mounts; everything else is here. The
+ * edge it makes says which paths it serves, its own and its mounts' (`isEdgePath`, `workerFirst`).
  */
 export { createEdge } from "./edge.ts";
 
-export { isEdgePath, WORKER_FIRST } from "./http.ts";
+export type { McpPart, Mount, MountServed, MountTasks } from "./mount.ts";
 
 export {
 	type Access,

@@ -12,7 +12,10 @@
 // Durable Object serves neither `fetch` nor `connect`, which a binding reaches as a request and a
 // socket, nor `alarm` and the three `webSocket*` handlers, which only the platform calls. An object
 // default export serves every own property, the platform's handlers among them, to any binding to
-// the Worker's default entrypoint, each called with the Worker's own env and ctx after its argument.
+// the Worker's default entrypoint, each called with the Worker's own env and ctx after its argument,
+// and nothing its prototype has: an instance of a class that is no entrypoint serves none of its
+// class's methods or getters, which a binding is told it doesn't implement (measured in workerd
+// 1.20261023.1, 2026-12-06), as the edge's Worker keeps its paths.
 //
 // What these list is the names a call can start with. Two things reach past them:
 // - A path. A caller can name a path through a served member (`stub.member.inner()`), and the runtime

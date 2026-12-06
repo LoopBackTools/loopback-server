@@ -6,7 +6,7 @@ The [Loopback](https://github.com/LoopBackTools/loopback) server, in six entry p
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@loopbacktools/server/core`    | The core: each person's asks in a `Person` Durable Object, their images in R2, and `STORE_LOCATIONS`, where its stores may be made.           |
 | `@loopbacktools/server/rpc`     | `CoreRpc`, what an edge calls the core with, `CORE_CALLS`, `REPEATABLE_CALLS`, `OPERATIONS` and `StoreUnreachable`.                           |
-| `@loopbacktools/server/edge`    | The shared edge: the routes and MCP tools, with a deployment's ports plugged in.                                                              |
+| `@loopbacktools/server/edge`    | The shared edge: the routes and MCP tools, with a deployment's ports and mounts plugged in.                                                   |
 | `@loopbacktools/server/log`     | `loggerLayer`, `log`: the one log line every part writes, its boundary `answeredAt`, `isRemote` and `local`, and the server's `EVENTS`.       |
 | `@loopbacktools/server/names`   | `nameProblem`, `NAME_MAX`: the rule the JWT gate holds a display name to, with the reason, for a login to refuse at save. It imports nothing. |
 | `@loopbacktools/server/release` | `packRelease`, `checkReleases`: release lines, the check that an install is them, and the readers of the pin and the vendor note.             |
@@ -134,10 +134,33 @@ clients call, such as `https://api.example.com`, and the gate checks the proof's
 Worker's own `env` to the edge, never a copy. `admit(admitted, request, scope)` is handed the
 request's scope, its id and `waitUntil`, as a meter is.
 
-A Worker that serves its inbox as its static assets gives them `WORKER_FIRST` as their
-`run_worker_first`, the paths the edge serves, adding any routes of its own; one that routes a
-request between the edge and its own routes asks `isEdgePath(pathname)`. `inboxOriginOf(value)`
-reads an inbox setting to its origin, or to `undefined` when it is unset or blank.
+`createEdge(ports, mounts)` takes a deployment's mounts after its ports, and a deployment with none
+calls `createEdge(ports)`. A `Mount` is a unit of the deployment's served behind the edge's gate: a
+`name` of its own, the `paths` it answers, as `run_worker_first` patterns (`/x/*`, or one path) that
+no route of the edge's or other mount's takes, its `skills`, and `serve(admitted, env, ctx)`, what it
+serves a caller the gate let in, or `undefined` for one it serves nothing, whose requests to its
+paths then answer 404. A caller the gate refuses gets the edge's 401, the deployment's admission
+isn't asked, and the answers name neither the inbox's revision nor its build: see the architecture's
+"The ports".
+
+The edge `createEdge` makes says which paths it serves, its mounts' among them. A Worker that serves
+its inbox as its static assets gives them the edge's `workerFirst` as their `run_worker_first`,
+adding any routes of its own; one that routes a request between the edge and its own routes asks the
+edge's `isEdgePath(pathname)`:
+
+```ts
+const edge = createEdge(ports, mounts);
+
+export default {
+	fetch: (request: Request, env: Env, ctx: ExecutionContext) =>
+		edge.isEdgePath(new URL(request.url).pathname)
+			? edge.fetch(request, env, ctx)
+			: env.ASSETS.fetch(request),
+};
+```
+
+`inboxOriginOf(value)` reads an inbox setting to its origin, or to `undefined` when it is unset or
+blank.
 `TASK_OPERATIONS`, `OPENING_OPERATIONS` and `ASKING_OPERATIONS` say which tools answer with a task,
 which of those open an ask, and which put something to the person.
 

@@ -6,13 +6,12 @@ import {
 	ASKING_OPERATIONS,
 	budgetsFor,
 	createEdge,
-	isEdgePath,
 	OPENING_OPERATIONS,
 	TASK_OPERATIONS,
-	WORKER_FIRST,
 } from "../../src/edge/index.ts";
 import type { Admit } from "../../src/edge/index.ts";
 import { PORTS, TEST_BUDGETS } from "./deployment.ts";
+import { fixture } from "./fixture-mount.ts";
 import {
 	api,
 	BASE,
@@ -34,22 +33,29 @@ import manifest from "../../package.json" with { type: "json" };
 
 /**
  * What the edge publishes for a deployment to build on, so none hand-codes it: the paths the edge
- * serves, as the static assets' `run_worker_first` patterns and as a predicate a router reads; which
- * tools answer with a task, and which of those put something to the person; what admission is handed;
- * a hook's project, which its call names, as the agent names its own asks'; and the rule its gate
- * holds a display name to, which a login imports to refuse such a name as it is saved.
+ * serves, as the static assets' `run_worker_first` patterns and as a predicate a router reads, each
+ * the edge's own to say; which tools answer with a task, and which of those put something to the
+ * person; what admission is handed; a hook's project, which its call names, as the agent names its
+ * own asks'; and the rule its gate holds a display name to, which a login imports to refuse such a
+ * name as it is saved.
  */
 
 /** Every route the edge's app serves, ids as `:name`, its middleware's patterns left out. */
 const SERVED = [
 	...new Set(
-		appOf(() => {
-			throw new Error("Listing the routes serves no request.");
-		})
+		appOf(
+			() => {
+				throw new Error("Listing the routes serves no request.");
+			},
+			() => undefined,
+		)
 			.routes.map((route) => route.path)
 			.filter((path) => !path.includes("*")),
 	),
 ];
+
+/** The edge as the test Worker exports it, with no mount: what its router serves is its own. */
+const EDGE = createEdge(PORTS);
 
 /** A route with each of its ids filled in, as a request to it names them. */
 const filled = (route: string) => route.replaceAll(/:[^/]+/g, "x");
@@ -64,8 +70,9 @@ const takes = (pattern: string, path: string) =>
 describe("the Worker a deployment exports", () => {
 	// `export default createEdge(ports)`: an object whose `fetch` is a request, not a call, so a binding
 	// to the deployment's default entrypoint reaches no call of the edge's (served.ts, SC-RPC-1).
-	it("serves no call from its default export", () => {
+	it("serves no call from its default export, with a mount or without", () => {
 		expect(servedByDefault(createEdge(PORTS))).toEqual([]);
+		expect(servedByDefault(createEdge(PORTS, [fixture().mount]))).toEqual([]);
 	});
 });
 
@@ -75,16 +82,16 @@ describe("the edge's paths", () => {
 
 		for (const route of SERVED) {
 			const path = filled(route);
-			expect(isEdgePath(path), route).toBe(true);
+			expect(EDGE.isEdgePath(path), route).toBe(true);
 			expect(
-				WORKER_FIRST.some((pattern) => takes(pattern, path)),
+				EDGE.workerFirst.some((pattern) => takes(pattern, path)),
 				route,
 			).toBe(true);
 		}
 	});
 
 	it("are each a route the edge serves, or the routes under one, in a form the platform reads", () => {
-		for (const pattern of WORKER_FIRST) {
+		for (const pattern of EDGE.workerFirst) {
 			expect(pattern.replace(/\/\*$/, ""), pattern).not.toContain("*");
 			expect(
 				SERVED.some((route) => takes(pattern, filled(route))),
@@ -107,12 +114,20 @@ describe("the edge's paths", () => {
 		];
 
 		for (const path of others) {
-			expect(isEdgePath(path), path).toBe(false);
+			expect(EDGE.isEdgePath(path), path).toBe(false);
 			expect(
-				WORKER_FIRST.some((pattern) => takes(pattern, path)),
+				EDGE.workerFirst.some((pattern) => takes(pattern, path)),
 				path,
 			).toBe(false);
 		}
+	});
+
+	it("are the edge's to say, with its mounts': the package exports no list of them that would leave those out", async () => {
+		const exported = Object.keys(await import("../../src/edge/index.ts"));
+
+		expect(exported).toContain("createEdge");
+		expect(exported).not.toContain("isEdgePath");
+		expect(exported).not.toContain("WORKER_FIRST");
 	});
 });
 

@@ -13,9 +13,10 @@ const RESOURCE_METADATA = "/.well-known/oauth-protected-resource";
  * Where a deployment's edge serves, one writer for every part of it: the contract's API, the event
  * socket and the OpenAPI document under it; the MCP server; how an agent connects itself,
  * `/llms.txt`; and the MCP server's protected resource metadata, at the well-known path and under it
- * by the MCP server's path. The edge serves exactly these, as `@loopbacktools/server/edge`'s
- * `WORKER_FIRST` and `isEdgePath` publish them, and every link to one is built on them, the commands
- * that connect an agent (`connectCommands`) and a client's calls among them.
+ * by the MCP server's path. The edge serves exactly these of its own, as the `workerFirst` and
+ * `isEdgePath` of the edge `@loopbacktools/server/edge` makes publish them, and every link to one is
+ * built on them, the commands that connect an agent (`connectCommands`) and a client's calls among
+ * them.
  */
 export const EDGE_ROUTES = {
 	api: API,

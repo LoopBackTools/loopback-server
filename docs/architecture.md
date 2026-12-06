@@ -23,7 +23,7 @@ reaches the core only through `rpc.ts`, and the core knows nothing of the edge o
 | ------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@loopbacktools/server/core`    | a core Worker  | The `Core` entrypoint, the `Space` and `Person` Durable Objects, and `STORE_LOCATIONS`. No default export, and no route.                      |
 | `@loopbacktools/server/rpc`     | an edge        | `CoreRpc`, typed with the contract's messages, `CORE_CALLS`, `REPEATABLE_CALLS`, `OPERATIONS`, `StoreUnreachable` and `eventsUpgrade`.        |
-| `@loopbacktools/server/edge`    | an edge Worker | `createEdge`, the ports it takes, the gates, budgets and addresses it uses, its paths, and which tools answer with a task.                    |
+| `@loopbacktools/server/edge`    | an edge Worker | `createEdge`, the ports and mounts it takes, the gates, budgets and addresses it uses, and which tools answer with a task.                    |
 | `@loopbacktools/server/log`     | any Worker     | The one log line (`log`, `loggerLayer`, `SafeMessage`), its boundary (`answeredAt`, `isRemote`, `local`), and the server's `EVENTS`.          |
 | `@loopbacktools/server/names`   | any Worker     | `nameProblem` and `NAME_MAX`: the rule `jwtGate` holds a display name to, with the reason, for a login to refuse at save. It imports nothing. |
 | `@loopbacktools/server/release` | Node           | `packRelease`, `checkReleases`: release lines, the check that an install is them, and the readers of the pin and the vendor note.             |
@@ -778,6 +778,25 @@ every time.
   and there are no credentials: the API takes bearer tokens. `/mcp` and the event socket are not
   covered, as agents are not browsers and the socket's ticket is its credential.
 
+`createEdge(ports, mounts)` takes the deployment's mounts after its ports, none when it has none:
+units of the deployment's served behind the edge, which the edge names nowhere. A `Mount` has a
+`name`, its own among the edge's mounts; the `paths` it answers, as `run_worker_first` patterns,
+`/x/*` for every path under `/x/` or one path, none taking a path the edge's own routes or another
+mount's take; its skill files, `skills`; and `serve(admitted, env, ctx)`, what it serves a caller the
+gate let in, a `MountServed`, or `undefined` for one it serves nothing. A `MountServed` is the `fetch`
+that answers the caller's requests to the mount's paths, and `mcp`, the mount's part of the MCP
+server, a `McpPart`. `createEdge` refuses, `NotConfigured`, two mounts of one name, a path in neither
+form, and a path another pattern takes too.
+
+A request to a mount's path is the edge's to authenticate, with its own gate: one the gate refuses is
+answered the edge's 401, whose challenge names the MCP server's resource metadata where the gate
+takes credentials from a login; one the mount serves nothing, 404 `not_found`, as a path no one
+serves; and one it serves, by the `fetch` it serves them. The deployment's admission isn't asked:
+its refusals are the inbox's. The answer has the API's CORS, `no-store` and `nosniff`, but neither
+`Loopback-Revision` nor `Loopback-Build`, and a request naming another revision of the contract is
+served, as a mount's paths speak a contract of their own. What a mount throws is logged and answered
+as what a route throws (see "Logging").
+
 A workspace names the core that holds it. A space is where its asks live. Every gate in this
 repository sets the workspace to the space.
 
@@ -1038,12 +1057,16 @@ workspace's core not made yet is answered `RetryLater`, and one read from an add
 The edge serves the paths the contract's `EDGE_ROUTES` names: the API, `/api/v1`, with the event
 socket and the OpenAPI document under it, the MCP server, `/mcp`, `/llms.txt`, and the MCP server's
 protected resource metadata, `/.well-known/oauth-protected-resource` and the same under it by
-`/mcp`. `WORKER_FIRST` (`@loopbacktools/server/edge`) is those paths as `run_worker_first` patterns,
-which a deployment that serves its inbox as its assets hands its Worker before looking for a file,
-adding any of its own routes; every other path is the inbox's. `isEdgePath(pathname)` is whether
-one of them takes a path, for a deployment that routes a request between the edge and its own
-routes by its path. Every route the edge serves is held to both (`test/edge/exports.test.ts`), and
-no other package writes one of the paths (`packages/contract/test/wire.test.ts`).
+`/mcp`; and each of its mounts' paths. The edge `createEdge` makes says which, as only it knows its
+mounts. Its `workerFirst` is each of them as a `run_worker_first` pattern, its own and then each
+mount's, which a deployment that serves its inbox as its assets hands its Worker before looking for a
+file, adding any of its own routes; every other path is the inbox's. Its `isEdgePath(pathname)` is
+whether one of them takes a path, for a deployment that routes a request between the edge and its
+own routes by its path. Every route the edge serves is held to both (`test/edge/exports.test.ts`),
+and so is a mount's path (`test/edge/mount.test.ts`), and no other package writes one of the edge's
+own paths (`packages/contract/test/wire.test.ts`). Both are the class's of the Worker `createEdge`
+returns, and `fetch` its one own property, so a binding to the deployment's default entrypoint
+reaches no call of the edge's.
 
 A host that makes a core waits on the core's `ready(space)` before the workspace's first call, as a
 new core's stores can't be reached for its first seconds. It answers once the workspace's store

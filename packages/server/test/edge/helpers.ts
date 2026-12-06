@@ -9,7 +9,7 @@ import type { Core } from "../../src/core/index.ts";
 import { personName, personRef } from "../../src/core/space/rpc.ts";
 import type { Caller } from "../../src/rpc.ts";
 import { createEdge, jwtGate, rpcOf } from "../../src/edge/index.ts";
-import type { EdgePorts, JwtGateOptions } from "../../src/edge/index.ts";
+import type { EdgePorts, JwtGateOptions, Mount } from "../../src/edge/index.ts";
 import { PORTS } from "./deployment.ts";
 import { ok } from "../core/answered.ts";
 import type { JWTPayload } from "jose";
@@ -83,8 +83,14 @@ const PERSON_OF: People = {
 /** An edge as a deployment exports it. */
 export type Edge = ReturnType<typeof createEdge<Env>>;
 
-/** Another deployment of the edge: the test Worker's own, with some of its ports replaced. */
-export const deploy = (ports: Partial<EdgePorts<Env>>): Edge => createEdge({ ...PORTS, ...ports });
+/**
+ * Another deployment of the edge: the test Worker's own, with some of its ports replaced, and the
+ * mounts given, none unless told.
+ */
+export const deploy = (
+	ports: Partial<EdgePorts<Env>>,
+	mounts: ReadonlyArray<Mount<Env>> = [],
+): Edge => createEdge({ ...PORTS, ...ports }, mounts);
 
 /** The login a JWT-gated deployment trusts, and the audience its tokens are for. */
 export const ISSUER = "https://login.test";
@@ -101,29 +107,34 @@ export const MAX_LIFETIME_SECONDS = 300;
  * most the gate takes (`MAX_LIFETIME_SECONDS`), unless `expires` says otherwise, and `null` signs
  * one with no `exp`. Any other port it is given replaces the test Worker's, and the gate takes the
  * most age of a sign-in it is given (`maxAuthAgeSeconds`), and asks for none without it. It reads
- * a token's client as a website's where it is given how (`website`), and none as one without.
+ * a token's client as a website's where it is given how (`website`), and none as one without. It
+ * serves the mounts it is given, none unless told.
  */
 export const jwtDeployment = async (
 	ports: Partial<EdgePorts<Env>> = {},
 	gate: Pick<JwtGateOptions, "maxAuthAgeSeconds" | "website"> = {},
+	mounts: ReadonlyArray<Mount<Env>> = [],
 ) => {
 	const login = await generateKeyPair("EdDSA", { extractable: true });
 	const keys = { keys: [{ ...(await exportJWK(login.publicKey)), kid: "login-1", alg: "EdDSA" }] };
 
-	const edge = deploy({
-		...ports,
-		gate: () =>
-			jwtGate({
-				jwksUrl: `${ISSUER}/.well-known/jwks.json`,
-				fetcher: { fetch: async () => Response.json(keys) },
-				issuer: ISSUER,
-				audience: ["https://app.login.test", AUDIENCE],
-				spaceClaim: "workspace",
-				as: (claims) => (claims["kind"] === "person" ? "person" : "agent"),
-				maxLifetimeSeconds: MAX_LIFETIME_SECONDS,
-				...gate,
-			}),
-	});
+	const edge = deploy(
+		{
+			...ports,
+			gate: () =>
+				jwtGate({
+					jwksUrl: `${ISSUER}/.well-known/jwks.json`,
+					fetcher: { fetch: async () => Response.json(keys) },
+					issuer: ISSUER,
+					audience: ["https://app.login.test", AUDIENCE],
+					spaceClaim: "workspace",
+					as: (claims) => (claims["kind"] === "person" ? "person" : "agent"),
+					maxLifetimeSeconds: MAX_LIFETIME_SECONDS,
+					...gate,
+				}),
+		},
+		mounts,
+	);
 
 	const token = (
 		claims: JWTPayload = {},

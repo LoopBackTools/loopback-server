@@ -185,11 +185,14 @@ describe("the edge's check of its core's revision", () => {
 	});
 });
 
+// SAFETY: a client's revision is checked before anything reads the deployment, and a request it
+// lets through finds no route here, which reads none either.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in with nothing in it: the check under test reads no part of a deployment, and a whole one would answer, with what the test made up, a read the check makes by mistake, which throws today
+const nothing = () => ({}) as Deployment;
+
 describe("the revision a client names", () => {
-	// SAFETY: a client's revision is checked before anything reads the deployment, and a request it
-	// lets through finds no route here, which reads none either.
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in with nothing in it: the check under test reads no part of a deployment, and a whole one would answer, with what the test made up, a read the check makes by mistake, which throws today
-	const app = appOf(() => ({}) as Deployment);
+	// An app with no mount: no path is a mount's.
+	const app = appOf(nothing, () => undefined);
 
 	// An environment with no bindings: the check reads none.
 	const env: EdgeEnv = {};

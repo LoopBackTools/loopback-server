@@ -72,29 +72,18 @@ const PUBLIC_DOCUMENTS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The paths the edge serves, as `run_worker_first` patterns for a deployment's static assets: the
- * contract's API, with the event socket and the OpenAPI document under it, the MCP server,
- * `/llms.txt` and the MCP server's protected resource metadata, each where the contract says
- * (`EDGE_ROUTES`). A deployment that serves its inbox as its assets hands these to its Worker before
- * looking for a file, and leaves every other path to the inbox; one with routes of its own adds them.
+ * The paths the edge's own routes take, as `run_worker_first` patterns: the contract's API, with the
+ * event socket and the OpenAPI document under it, the MCP server, `/llms.txt` and the MCP server's
+ * protected resource metadata, each where the contract says (`EDGE_ROUTES`). The edge a deployment
+ * makes serves these and its mounts' paths (`EdgePaths`).
  */
-export const WORKER_FIRST: ReadonlyArray<string> = [
+export const OWN_PATHS: ReadonlyArray<string> = [
 	`${EDGE_ROUTES.api}/*`,
 	EDGE_ROUTES.mcp,
 	EDGE_ROUTES.llmsTxt,
 	EDGE_ROUTES.resourceMetadata,
 	EDGE_ROUTES.mcpResourceMetadata,
 ];
-
-/**
- * Whether the edge serves a path: whether one of `WORKER_FIRST` takes it, as the platform reads the
- * two forms they take, `/x/*` everything under `/x/`, and any other that path alone. For a deployment
- * that routes a request by its path to the edge, or to routes of its own.
- */
-export const isEdgePath = (pathname: string): boolean =>
-	WORKER_FIRST.some((pattern) =>
-		pattern.endsWith("/*") ? pathname.startsWith(pattern.slice(0, -1)) : pathname === pattern,
-	);
 
 /**
  * A refused request's 401, with the challenge the gate named for it, or the edge's own `Bearer` one.
@@ -297,6 +286,15 @@ const protectedResource = async (c: Context<AppEnv>) => {
 	});
 };
 
+/**
+ * The request's execution context, as the runtime handed it to the edge's `fetch`.
+ *
+ * SAFETY: the app is handed the context the edge's `fetch` was, which Hono types with an interface
+ * of its own, with fewer members than the runtime's.
+ */
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Hono's context type is its own, narrower than the runtime's; the object is the runtime's, as the edge's fetch handed it on
+const executionContextOf = (c: Context<AppEnv>) => c.executionCtx as ExecutionContext;
+
 /** A Ray ID as Cloudflare writes one: sixteen hex digits, then the data center's three letters. */
 const RAY = /^[0-9a-f]{16}-[A-Z]{3}$/;
 
@@ -311,10 +309,14 @@ const rayOf = (header: string | undefined): string | undefined =>
 
 /**
  * The edge's surface: the contract's routes, the event socket, the MCP endpoint agents connect to,
- * and the documents that describe them, each in front of the workspace's core. Built once; each
- * request is served from the deployment its environment reads as.
+ * and the documents that describe them, each in front of the workspace's core, and each mount's
+ * paths, `mountAt` naming the mount whose paths take a path (`EdgePaths`). Built once; each request
+ * is served from the deployment its environment reads as.
  */
-export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
+export const appOf = (
+	deploymentOf: (env: EdgeEnv) => Deployment,
+	mountAt: (pathname: string) => string | undefined,
+) => {
 	const app = new Hono<AppEnv>({ router: new RegExpRouter() });
 
 	// Middleware before `registerRoutes`: Hono applies it only to routes registered after it.
@@ -333,8 +335,10 @@ export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 		}
 	});
 	// Nothing the edge answers is to be sniffed as another type, and only the public documents are
-	// cached. Everything names the code that answered, so a client can tell when Loopback has been
-	// updated under it. A WebSocket's 101 is the space's own response, and is left as it is.
+	// cached. Every answer but a mount's names the code that answered, so a client can tell when
+	// Loopback has been updated under it: the revision and build are the inbox's, and a mount's paths
+	// speak a contract of their own. A WebSocket's 101 is the space's own response, or a mount's, and
+	// is left as it is.
 	app.use(async (c, next) => {
 		await next();
 
@@ -351,6 +355,11 @@ export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 			"Cache-Control",
 			c.res.status === 200 && PUBLIC_DOCUMENTS.has(c.req.path) ? "public, max-age=300" : "no-store",
 		);
+
+		if (mountAt(c.req.path) !== undefined) {
+			return;
+		}
+
 		c.res.headers.set(REVISION_HEADER, writeRevision(REVISION));
 		const build = buildOf(c.env);
 
@@ -362,16 +371,23 @@ export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 		c.set("deployment", deploymentOf(c.env));
 		await next();
 	});
-	// A browser client on the inbox's origin, when that is not the edge's own.
+	// A browser client on the inbox's origin, when that is not the edge's own: of the API, and of a
+	// mount's paths, which it calls as it calls the API.
 	app.use(`${EDGE_ROUTES.api}/*`, cors);
+	app.use(async (c, next) => (mountAt(c.req.path) === undefined ? next() : cors(c, next)));
 	// A client naming any revision of the contract but this code's is from other code, as a page
 	// loaded before a rollback is: it is refused before anything runs, and reloads onto this code.
 	// One that names no revision is taken to write this one. A revision is read as the contract reads
-	// one (`readRevision`), so `04` or `4.0` is no name for revision 4.
+	// one (`readRevision`), so `04` or `4.0` is no name for revision 4. A mount's paths speak a
+	// contract of their own, whose revisions are the mount's to check.
 	app.use(async (c, next) => {
 		const named = c.req.header(REVISION_HEADER);
 
-		if (named !== undefined && readRevision(named) !== REVISION) {
+		if (
+			named !== undefined &&
+			mountAt(c.req.path) === undefined &&
+			readRevision(named) !== REVISION
+		) {
 			return c.json(
 				problem(
 					RELOAD_CODE,
@@ -506,6 +522,30 @@ export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 			},
 			refused,
 		);
+	});
+
+	// Each mount's paths, for a caller the gate let in: one it refuses is answered the edge's 401, and
+	// one the mount serves nothing, as a path no one serves. The deployment's admission isn't asked:
+	// its refusals are the inbox's. What a mount throws is answered as what a route throws
+	// (`answerUnhandled`).
+	app.use(async (c, next) => {
+		const mount = mountAt(c.req.path);
+
+		if (mount === undefined) {
+			await next();
+
+			return undefined;
+		}
+
+		const admitted = await authenticate(c);
+
+		if (Result.isFailure(admitted)) {
+			return admitted.failure;
+		}
+
+		const served = c.get("deployment").mounts.get(mount)?.(admitted.success, executionContextOf(c));
+
+		return served === undefined ? c.json(NO_ROUTE, 404) : served.fetch(c.req.raw);
 	});
 
 	return registerRoutes(app, handlersFor, deps);
