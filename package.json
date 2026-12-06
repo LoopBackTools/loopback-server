@@ -6,11 +6,11 @@
 	"type": "module",
 	"scripts": {
 		"generate": "pnpm -r generate",
-		"typecheck": "pnpm -r typecheck && tsc --noEmit -p scripts && tsc --noEmit -p tools/architecture && tsc --noEmit -p tools/generate && tsc --noEmit -p tools/migrations",
+		"typecheck": "pnpm -r typecheck && tsc --noEmit -p scripts && tsc --noEmit -p tools/architecture && tsc --noEmit -p tools/generate && tsc --noEmit -p tools/migrations && tsc --noEmit -p tools/storage",
 		"lint": "oxlint --deny-warnings",
 		"format": "oxfmt",
 		"format:check": "oxfmt --check",
-		"test": "vitest run scripts tools/architecture && pnpm -r test",
+		"test": "vitest run scripts tools/architecture tools/storage && pnpm -r test",
 		"test:tla": "pnpm --filter @loopbacktools/server test:tla",
 		"build": "pnpm -r build",
 		"pack:release": "node scripts/pack-release.ts",

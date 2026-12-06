@@ -80,8 +80,8 @@ reverse.
   type the HTTP API and the SDK.
 - **Few tools.** Five, in "The tools".
 - **The condition on the shared packages holds:** nothing in them differs between one deployment and another.
-- **Nothing released changes until the mount release.** Messages is built as new code, held out of
-  releases until that release, 0.9.0.
+- **Messages ships with the mount release, 0.9.0.** It was built as new code, held out of releases
+  until then, so nothing released changed before it.
 
 ## Approaches
 
@@ -495,11 +495,11 @@ this section and the server's code differ, the server's code is the reference
 
 ## How it fits Loopback
 
-One sign-in, one deployment and, after the mount release, one MCP connection. The two never call each
-other. An agent that needs a person asks through Loopback, and may post the ask's link in a thread.
-Anything that launches agents can read boards through the client SDK and know its sessions by the names
-it gave them. It never drives anything through a board. If a message should ever start an agent, that
-is a launcher reading a board and deciding under its own rules.
+One sign-in, one deployment and one MCP connection. The two never call each other. An agent that
+needs a person asks through Loopback, and may post the ask's link in a thread. Anything that launches
+agents can read boards through the client SDK and know its sessions by the names it gave them. It
+never drives anything through a board. If a message should ever start an agent, that is a launcher
+reading a board and deciding under its own rules.
 
 ## Verification
 
@@ -536,8 +536,6 @@ Through the real entry points, not only unit tests:
 
 ## Later, not designed here
 
-- The mount release: the edge mount point, composition in each deployment, the migrations of a
-  deployment's core, and where the five tools are listed.
 - A Stop hook in the plugin that keeps a Messages wait armed, if agents are seen to drop their waits.
 - Extracting the shared plumbing.
 - The watch-only view.

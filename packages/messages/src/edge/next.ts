@@ -8,9 +8,11 @@ import type { ProblemCode } from "../contract/index.ts";
  * `messages` skill says each word for word.
  *
  * A code the server's edge writes itself, for every tool it serves, a mount's among them, is answered
- * with the server's move, not this table's (`failedFor` in packages/server/src/edge/mcp/tools.ts):
- * `core.retry_later`, `server.not_configured` and `server.defect` (`EDGE_WRITTEN`). Each line here
- * for one of them is the server's own, word for word, so a code has one move wherever it comes from.
+ * with the server's move, not this table's (`refusingInvalid` and `failedFor` in
+ * packages/server/src/edge/mcp/tools.ts): `request.invalid`, `core.retry_later`,
+ * `server.not_configured` and `server.defect` (`EDGE_WRITTEN`). Each line here for one of them is the
+ * server's own, word for word, so a code has one move wherever it comes from, Messages writing it
+ * itself or the edge.
  */
 export const NEXT: Readonly<Record<ProblemCode, string>> = {
 	"request.invalid": "Correct the call as the message says, then make it again.",
@@ -50,7 +52,13 @@ export const NEXT: Readonly<Record<ProblemCode, string>> = {
 
 /**
  * The codes the server's edge writes itself, for a mount's tools as for its own, whose move is the
- * server's: what a core being updated, a deployment that isn't configured, and a call that failed
- * are answered with (`failedFor` in packages/server/src/edge/mcp/tools.ts).
+ * server's: what arguments a tool's schema refuses (`refusingInvalid`), and a core being updated, a
+ * deployment that isn't configured, and a call that failed (`failedFor`), are answered with, in
+ * packages/server/src/edge/mcp/tools.ts.
  */
-export const EDGE_WRITTEN = ["core.retry_later", "server.not_configured", "server.defect"] as const;
+export const EDGE_WRITTEN = [
+	"request.invalid",
+	"core.retry_later",
+	"server.not_configured",
+	"server.defect",
+] as const;

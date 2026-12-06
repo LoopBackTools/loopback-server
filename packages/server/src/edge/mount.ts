@@ -162,8 +162,12 @@ export interface MountRequest {
 /** The extensions the edge serves itself, over every part: Tasks and Skills. */
 const EDGE_EXTENSIONS: ReadonlySet<string> = new Set([TASKS_EXTENSION_ID, SKILLS_EXTENSION_ID]);
 
-/** The inbox's own tools, by their names, as the contract's generated tools list them. */
-const INBOX_TOOLS: ReadonlySet<string> = new Set(TOOL_NAMES);
+/**
+ * The inbox's own tools, by their names, as the contract's generated tools list them: what tells
+ * them from a mount's, as the edge serves a tool (src/edge/mcp/server.ts) and as `createEdge` refuses
+ * a mount's tool of the same name.
+ */
+export const INBOX_TOOLS: ReadonlySet<string> = new Set(TOOL_NAMES);
 
 /** What a mount declares its part serves: its tools and its extensions, by their names and ids. */
 export type Declared = Pick<Mount<EdgeEnv>, "tools" | "extensions">;

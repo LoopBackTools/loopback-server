@@ -15,15 +15,12 @@ import {
 	isImportSpecifier,
 	isNonNullExpression,
 	isNoSubstitutionTemplateLiteral,
-	isObjectLiteralExpression,
 	isParenthesizedExpression,
 	isPostfixUnaryExpression,
 	isPrefixUnaryExpression,
 	isPropertyAccessExpression,
-	isPropertyAssignment,
 	isPropertyDeclaration,
 	isSatisfiesExpression,
-	isShorthandPropertyAssignment,
 	isStringLiteral,
 	isTemplateExpression,
 	isTypeAssertion,
@@ -32,6 +29,7 @@ import {
 import { API } from "typescript/sync";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ImportReader, within } from "../../../../tools/architecture/imports.ts";
+import { storageMappingsIn } from "../../../../tools/storage/storage.ts";
 import type { Import } from "../../../../tools/architecture/imports.ts";
 import { SafeMessage } from "../../src/log/safe.ts";
 
@@ -207,6 +205,26 @@ describe("the core's dependencies", () => {
 		expect(await projectFiles().inFolder("src/core/**").should().haveNoCycles().check()).toEqual(
 			[],
 		);
+	});
+});
+
+describe("the inbox's tools", () => {
+	// The edge tells the inbox's tools from a mount's by one set of their names (`INBOX_TOOLS` in
+	// src/edge/mount.ts), as it serves a tool and as it refuses a mount's tool of the same name: a
+	// second set made from the generated names could drift from it unseen.
+	it("are told from a mount's by one set, made where nothing else reads the generated names", async () => {
+		const readers: Array<string> = [];
+
+		for (const file of await reader.modulesIn("src")) {
+			// oxlint-disable-next-line no-await-in-loop -- the files are read and checked one after another, so what the check finds is in the files' order: read together, it would be in the order the reads finished
+			const text = await readFile(file, "utf8");
+
+			if (!within(file, "src/edge/generated") && /\bTOOL_NAMES\b/u.test(text)) {
+				readers.push(file);
+			}
+		}
+
+		expect(readers).toEqual(["src/edge/mount.ts"]);
 	});
 });
 
@@ -536,60 +554,6 @@ describe("the safe messages", () => {
 /** The one file under `src/core/space` that maps a store's SQL failures (`stored`). */
 const STORAGE_FILE = "src/core/space/storage.ts";
 
-/** Whether a call's argument names `SqlError`: as a tag, or as a key of the tags it catches. */
-const namesSqlError = (argument: Node) =>
-	(isStringLiteral(argument) && argument.text === "SqlError") ||
-	(isObjectLiteralExpression(argument) &&
-		argument.properties.some(
-			(property) =>
-				(isPropertyAssignment(property) || isShorthandPropertyAssignment(property)) &&
-				(isIdentifier(property.name) || isStringLiteral(property.name)) &&
-				property.name.text === "SqlError",
-		));
-
-/**
- * Every place in one file's source that dies of a failure as it came, `Effect.orDie`, or catches a
- * `SqlError` by its tag (`catchTag`, `catchTags`), as `"<file>:<line> <what>"`, read from the syntax
- * tree TypeScript's own parser builds (`api`), so a comment that names either is none.
- */
-const storageMappingsIn = (api: API, file: string, source: string): Array<string> => {
-	const leased = api.createSourceFile(file, source);
-
-	try {
-		const tree = leased.sourceFile;
-		const found: Array<string> = [];
-		const lineOf = (node: Node) => tree.getLineAndCharacterOfPosition(node.getStart()).line + 1;
-
-		const visit = (node: Node) => {
-			if (
-				isPropertyAccessExpression(node) &&
-				isIdentifier(node.expression) &&
-				node.expression.text === "Effect" &&
-				node.name.text === "orDie"
-			) {
-				found.push(`${file}:${lineOf(node)} dies as it came`);
-			}
-
-			if (
-				isCallExpression(node) &&
-				isPropertyAccessExpression(node.expression) &&
-				(node.expression.name.text === "catchTag" || node.expression.name.text === "catchTags") &&
-				node.arguments.some(namesSqlError)
-			) {
-				found.push(`${file}:${lineOf(node)} catches a SqlError by its tag`);
-			}
-
-			node.forEachChild(visit);
-		};
-
-		visit(tree);
-
-		return found;
-	} finally {
-		leased.dispose();
-	}
-};
-
 describe("the store's storage", () => {
 	// A store's SQL dies of a `SqlError` only as `StorageFailed`, which keeps the platform's marks
 	// where `platformRetryable` reads them: one `orDie`, or one `SqlError` caught by its tag, would
@@ -606,25 +570,5 @@ describe("the store's storage", () => {
 		expect(found).toEqual([]);
 		// A rule over a file that does not exist passes by matching nothing: the mapping is there.
 		expect(files).toContain(STORAGE_FILE);
-	});
-
-	it("refuses Effect.orDie, and a SqlError caught by its tag, but not a comment naming either", () => {
-		const source = [
-			'import { Effect, Layer } from "effect";',
-			"const a = statement.pipe(Effect.orDie);",
-			'const b = statement.pipe(Effect.catchTag("SqlError", Effect.die));',
-			'const c = Effect.catchTag(statement, "SqlError", Effect.die);',
-			"const d = statement.pipe(Effect.catchTags({ SqlError: Effect.die }));",
-			'// Effect.orDie, and catchTag("SqlError"), named in a comment.',
-			'const e = statement.pipe(Effect.catchTag("AskNotFound", Effect.die));',
-			"const f = layer.pipe(Layer.orDie);",
-		].join("\n");
-
-		expect(storageMappingsIn(parser, "src/core/space/fixture.ts", source)).toEqual([
-			"src/core/space/fixture.ts:2 dies as it came",
-			"src/core/space/fixture.ts:3 catches a SqlError by its tag",
-			"src/core/space/fixture.ts:4 catches a SqlError by its tag",
-			"src/core/space/fixture.ts:5 catches a SqlError by its tag",
-		]);
 	});
 });

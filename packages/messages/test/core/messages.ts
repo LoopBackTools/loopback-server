@@ -12,7 +12,7 @@ import type {
 import { Boards, Claimed, Page, Posted, REVISION } from "../../src/contract/schema.ts";
 import { StartedWait, WaitTaskState } from "../../src/rpc.ts";
 import type { BoardEnvelope, MessagesCaller, Wait } from "../../src/rpc.ts";
-import { ADA } from "./board.ts";
+import { ADA, everyRowIn } from "./board.ts";
 import type { MessagesCore } from "./worker.ts";
 
 /**
@@ -189,6 +189,14 @@ export const boardIn = (space: string, board: string): BoardEnvelope => ({
 	person: ADA,
 	revision: REVISION,
 });
+
+/** Every row of every table the workspace `space`'s directory keeps, by table, read inside it. */
+export const everyDirectoryRow = (space: string) =>
+	Effect.promise(() =>
+		runInDurableObject(exports.Directory.getByName(space), (_directory, state) =>
+			everyRowIn(state),
+		),
+	);
 
 /** Every row of `table` in the workspace `space`'s directory, read inside its object. */
 export const directoryRows = (space: string, table: string) =>

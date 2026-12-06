@@ -17,10 +17,11 @@ import type { AgentCaller, Terminal } from "../agent.ts";
 import type { Budgets } from "../budgets.ts";
 import type { EdgeCall } from "../call.ts";
 import { boxes, recognised } from "../clients/profiles.ts";
-import { registerTools, TOOL_NAMES } from "../generated/mcp.gen.ts";
+import { registerTools } from "../generated/mcp.gen.ts";
 import type { ToolCall, Tools } from "../generated/mcp.gen.ts";
 import type { ToolDeps } from "../generated/mcp-runtime.gen.ts";
 import { INSTRUCTIONS } from "../instructions.ts";
+import { INBOX_TOOLS } from "../mount.ts";
 import type { Declared, McpPart, MountRequest, MountTasks } from "../mount.ts";
 import type { Access, Refusal } from "../ports.ts";
 import {
@@ -433,9 +434,6 @@ const TOOLS = {
 } satisfies Tools<AgentCaller>;
 
 const handlers = () => TOOLS;
-
-/** The inbox's own tools, by name: every one the generated tools register (`LoopbackMcpServer`). */
-const INBOX_TOOLS: ReadonlySet<string> = new Set(TOOL_NAMES);
 
 /**
  * How a call that would open a new ask, and `open_inbox`, are answered for a caller refused new asks,

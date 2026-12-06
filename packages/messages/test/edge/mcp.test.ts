@@ -346,6 +346,21 @@ describe("Messages' MCP server", () => {
  * else Messages answers it.
  */
 describe("the moves of the codes the edge writes itself", () => {
+	it("are listed for each code it writes for Messages' tools: arguments a tool's schema refuses among them", async () => {
+		const client = await connect();
+
+		const refused = refusedIn(
+			await client.callTool({ name: "claim", arguments: { board: "Not a board", name: "x" } }),
+		);
+
+		// The edge's own refusal, in the SDK's words, before Messages hears of the call.
+		expect(refused).toMatchObject({
+			code: "request.invalid",
+			message: expect.stringContaining("Input validation error"),
+		});
+		expect(EDGE_WRITTEN).toContain("request.invalid");
+	});
+
 	it("are the server's own, word for word", () => {
 		for (const code of EDGE_WRITTEN) {
 			const { next }: { readonly next: string } = JSON.parse(agentRefusal({ code, message: "" }));

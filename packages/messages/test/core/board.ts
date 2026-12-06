@@ -108,6 +108,23 @@ export const rowsOf = (envelope: BoardEnvelope, table: string) =>
 		),
 	);
 
+/**
+ * Every row the object's own SQLite holds, by table, in the tables' order, read inside it: all a
+ * store keeps, as `state` gives it, but the platform's own tables.
+ */
+export const everyRowIn = (state: DurableObjectState) =>
+	Object.fromEntries(
+		state.storage.sql
+			.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+			.toArray()
+			.filter(({ name }) => !name.startsWith("_cf_") && !name.startsWith("sqlite_"))
+			.map(({ name }) => [name, state.storage.sql.exec(`SELECT * FROM "${name}"`).toArray()]),
+	);
+
+/** Every row of every table the board keeps, by table (`everyRowIn`), read inside its object. */
+export const everyBoardRow = (envelope: BoardEnvelope) =>
+	Effect.promise(() => runInDurableObject(stubOf(envelope), (_board, state) => everyRowIn(state)));
+
 const encoder = new TextEncoder();
 
 /** Whether the bytes `within` hold the bytes `bytes`, in a row. */

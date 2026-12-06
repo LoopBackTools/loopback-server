@@ -20,13 +20,16 @@ import {
 	StoreUnreachable,
 } from "../../src/rpc.ts";
 import type { ExitJson } from "../../src/rpc.ts";
-import { ADA, agent, call, freshBoard, head, post, read, stubOf } from "./board.ts";
+import { ADA, agent, call, everyBoardRow, freshBoard, head, post, read, stubOf } from "./board.ts";
+import { holdWorkspace } from "./clock.ts";
 import {
+	boardIn,
 	boardsVia,
 	callerIn,
 	checkWaitVia,
 	core,
 	directoryRows,
+	everyDirectoryRow,
 	followVia,
 	freshSpace,
 	postVia,
@@ -395,7 +398,10 @@ describe("the core's calls", () => {
 		() =>
 			Effect.gen(function* () {
 				const space = freshSpace();
+				// The boards' clock held, so what a run writes of its moment is the same in each run.
+				holdWorkspace(space, Date.now());
 				const ada = callerIn(space);
+				const alpha = boardIn(space, "alpha");
 				const writer = yield* tokenVia(ada, "alpha", "writer");
 				const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
 				const taskId = yield* startWaitVia(ada, { as: reviewer });
@@ -407,8 +413,19 @@ describe("the core's calls", () => {
 					boards: twice(boardsVia(ada)),
 					waitResult: twice(waitResultVia(ada, taskId)),
 					revision: twice(Effect.promise(() => core().revision())),
-					ready: twice(Effect.promise(() => core().ready(space))),
-					removePerson: twice(Effect.promise(() => core().removePerson(space, "nobody"))),
+					ready: twice(
+						Effect.andThen(
+							Effect.promise(() => core().ready(space)),
+							Effect.all([everyBoardRow(alpha), everyDirectoryRow(space)]),
+						),
+					),
+					// Ada has written on the board, through her agents: her removal changes it once.
+					removePerson: twice(
+						Effect.andThen(
+							Effect.promise(() => core().removePerson(space, ADA.id)),
+							Effect.all([everyBoardRow(alpha), everyDirectoryRow(space)]),
+						),
+					),
 					erase: twice(
 						Effect.andThen(
 							Effect.promise(() => core().erase(space)),
