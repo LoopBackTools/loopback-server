@@ -128,6 +128,18 @@ describe("the two-week dependency-age rule", () => {
 		}
 	});
 
+	it("keeps no exclude past the day it is two weeks old, when the rule takes it as it is", () => {
+		const today = new Date().toISOString().slice(0, 10);
+
+		const past = excludesIn(read("pnpm-workspace.yaml")).flatMap(({ spec, comment }) => {
+			const old = REASON.exec(comment ?? "")?.[2];
+
+			return old !== undefined && old < today ? [`${spec} (two weeks old on ${old})`] : [];
+		});
+
+		expect(past).toEqual([]);
+	});
+
 	it("excludes only exact versions the lockfile holds", () => {
 		const locked = lockedIn(read("pnpm-lock.yaml"));
 		expect(locked.size).toBeGreaterThan(100);
