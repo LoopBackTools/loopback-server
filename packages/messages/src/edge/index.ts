@@ -16,6 +16,7 @@ import { REVISION } from "../contract/schema.ts";
 import type { MessagesCoreRpc } from "../rpc.ts";
 import { EVENTS_EXTENSION } from "./events.ts";
 import { registerRoutes } from "./generated/app.gen.ts";
+import { SKILL_FILES } from "./generated/skills.gen.ts";
 import { TOOL_NAMES } from "./generated/mcp.gen.ts";
 import type { AppEnv, RouteDeps } from "./generated/runtime.gen.ts";
 import { LIVE_UPGRADE_REQUIRED, operations } from "./handlers.ts";
@@ -195,8 +196,9 @@ const servedTo = (
 
 /**
  * Messages, as a deployment mounts it on its edge (`createEdge(ports, [messagesMount(...)])`): named
- * `messages`, on `/messages/*`, declaring its five tools (`MESSAGES_TOOLS`) and MCP Events, and
- * serving every caller the gate let in. Its cores port is read from each environment once, as the
+ * `messages`, on `/messages/*`, declaring its five tools (`MESSAGES_TOOLS`), MCP Events and its skill,
+ * `messages` (skills/messages/SKILL.md, written into `SKILL_FILES` by `pnpm generate`), and serving
+ * every caller the gate let in. Its cores port is read from each environment once, as the
  * edge reads its own, on the first call that needs a core.
  */
 export const messagesMount = <E extends EdgeEnv>(ports: MessagesMountPorts<E>): Mount<E> => {
@@ -222,7 +224,7 @@ export const messagesMount = <E extends EdgeEnv>(ports: MessagesMountPorts<E>): 
 	return {
 		name: "messages",
 		paths: [`${PREFIX}*`],
-		skills: {},
+		skills: SKILL_FILES,
 		tools: MESSAGES_TOOLS,
 		extensions: [EVENTS_EXTENSION],
 		serve: (admitted, env, ctx, budgets) => {

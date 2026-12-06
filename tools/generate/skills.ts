@@ -1,14 +1,19 @@
 /**
- * Writes the skills in `skills/`, each a folder holding a SKILL.md, into
- * `src/edge/generated/skills.gen.ts`, so the edge serves them from memory as it is deployed: a
+ * Writes a package's skills, each a folder of its `skills/` holding a SKILL.md, into its
+ * `src/edge/generated/skills.gen.ts`, so its edge serves them from memory as it is deployed: a
  * Worker has no file system, and importing the markdown itself would have every deployment teach its
- * bundler to. Every file under `skills/` is written, by its path there, exactly as it is. Run by
- * `pnpm generate`, after the compile.
+ * bundler to. Every file under `skills/` is written, by its path there, exactly as it is.
+ *
+ * The packages whose edge serves skills share it: the server, whose MCP server serves the inbox's,
+ * and Messages, whose mount brings its own (`Mount.skills`). Each one's `pnpm generate` runs it from
+ * the package's own folder, last, as `node ../../tools/generate/skills.ts`. It imports only Node's
+ * own modules, since no package of the workspace resolves from here.
  */
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
-const root = join(import.meta.dirname, "..");
+/** The package's folder, where pnpm runs each of its scripts. */
+const root = process.cwd();
 const skills = join(root, "skills");
 
 /** Every file under `folder`, by its path from `skills/`, with "/" between its segments. */
@@ -41,7 +46,7 @@ mkdirSync(folder, { recursive: true });
 
 writeFileSync(
 	join(folder, "skills.gen.ts"),
-	`// Generated from skills/ by \`pnpm generate\` (scripts/skills.ts). Do not edit.
+	`// Generated from skills/ by \`pnpm generate\` (tools/generate/skills.ts). Do not edit.
 
 /** Every file of the skills the MCP server serves, by its path under skills/, exactly as written. */
 export const SKILL_FILES: Readonly<Record<string, string>> = {

@@ -185,14 +185,15 @@ const ID = 1;
 
 /**
  * One MCP request to the edge's `/mcp`, sent as a 2026-07-28 client sends it, with its envelope and
- * its standard headers, `Mcp-Name` naming what it names: the task, the tool, or the event.
+ * its standard headers, `Mcp-Name` naming what it names: the task, the resource it reads, or the
+ * tool or the event.
  */
 export const mcpRequest = (
 	method: string,
 	params: JsonObject,
 	{ declare = [], token = TOKENS.ada.agents, signal, progressToken }: Sending = {},
 ): Request => {
-	const named = params["taskId"] ?? params["name"];
+	const named = params["taskId"] ?? (method === "resources/read" ? params["uri"] : params["name"]);
 
 	const plain = {
 		Authorization: `Bearer ${token}`,

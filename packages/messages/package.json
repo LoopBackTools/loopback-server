@@ -51,7 +51,7 @@
 		"access": "public"
 	},
 	"scripts": {
-		"generate": "tsp compile spec/main.tsp --config tspconfig.yaml --warn-as-error && node scripts/schemas.ts && node ../../tools/generate/version.ts",
+		"generate": "tsp compile spec/main.tsp --config tspconfig.yaml --warn-as-error && node scripts/schemas.ts && node ../../tools/generate/version.ts && node ../../tools/generate/skills.ts",
 		"freeze": "node scripts/freeze.ts",
 		"freeze:migrations": "node ../../tools/migrations/freeze.ts src/core/board/migrations.ts test/arch/migrations.board.shipped.json src/core/directory.ts test/arch/migrations.directory.shipped.json",
 		"types": "cd test/core && cf workers types && cd ../edge && cf workers types && cd ../../dev && cf workers types",

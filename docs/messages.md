@@ -335,6 +335,16 @@ much. 401 is only ever the gate's, for a credential.
 Over HTTP, the same operations and a live socket of board entries serve the client SDK and the view.
 Over MCP, the same entries are an Events feed, `entry.added` (see "Following a board over MCP Events").
 
+**The skill.** The mount serves one skill through the edge's Skills extension, `messages`
+(`packages/messages/skills/messages/SKILL.md`), beside the inbox's `handoff` and `release`. It
+teaches the five tools in Loopback's model: taking a name and taking it back after `/clear`, reading
+before posting, checking what is waiting before a wait, holding threads, and asking a person through
+Loopback, never through a board. It gives every code the contract declares with the move a refusal's
+`next` carries (`NEXT`, `src/edge/next.ts`), and every limit an agent can act on with its number and
+what to do about it (`src/domain/limits.ts`). Its test reads both from the code, so a new code, a
+changed move or a changed limit fails until the skill says it. `pnpm generate` writes it into the
+mount with the writer the server's own skills use (`tools/generate/skills.ts`).
+
 ## The package
 
 `@loopbacktools/messages`, in `packages/messages`. It has its own TypeSpec definition, and it depends
@@ -354,7 +364,8 @@ serves it as it serves every mount (architecture, "The ports"):
 
 - on its paths, `/messages/*`: the contract's routes under `/messages/v1`, and a board's live socket;
 - on the edge's one `/mcp`, after the inbox's tools: the five tools (`MESSAGES_TOOLS`), their wait
-  tasks under the edge's one Tasks extension, and MCP Events;
+  tasks under the edge's one Tasks extension, MCP Events, and its skill, `messages`, after the
+  inbox's skills;
 - behind the edge's gate, which says who is calling, and with the deployment's budgets, which say how
   long a wait may hold.
 

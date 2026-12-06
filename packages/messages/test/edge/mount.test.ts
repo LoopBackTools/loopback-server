@@ -42,6 +42,17 @@ const listedOn = async (edge?: Edge) => {
 	return (await client.listTools()).tools.map(({ name }) => name);
 };
 
+/** Where the skills an edge lists to Ada's agents are, in its order: by name. */
+const skillsOn = async (edge?: Edge) => {
+	const answer = await rpc("skills/list", {}, edge === undefined ? {} : { edge });
+	expect(answer.error).toBeUndefined();
+	const skills = answer.result?.["skills"];
+
+	return Array.isArray(skills)
+		? skills.map((skill) => (Predicate.isObject(skill) ? skill["uri"] : undefined))
+		: [];
+};
+
 /** The task a declaring call answered with. */
 const taskIdOf = (result: JsonObject | undefined): string => {
 	const taskId = result?.["taskId"];
@@ -73,6 +84,18 @@ describe("Messages, mounted on the edge", () => {
 			"read_messages",
 			"release",
 			"wait_for_messages",
+		]);
+	});
+
+	it("serves its skill, messages, beside the inbox's handoff and release", async () => {
+		expect(await skillsOn(edgeWith(budgetsFor("free"), { mounted: false }))).toEqual([
+			"skill://handoff/SKILL.md",
+			"skill://release/SKILL.md",
+		]);
+		expect(await skillsOn()).toEqual([
+			"skill://handoff/SKILL.md",
+			"skill://messages/SKILL.md",
+			"skill://release/SKILL.md",
 		]);
 	});
 

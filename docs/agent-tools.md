@@ -1680,8 +1680,9 @@ SEP-2640): `handoff`, which hands a session off to a fresh context of itself acr
 adds a tool, a kind of ask, a field or a row: each is instructions for the tools above.
 
 - **Where they live.** Each skill is a folder under `packages/server/skills/` holding its SKILL.md,
-  reviewed as markdown. `pnpm generate` (`scripts/skills.ts`) writes every file there into
-  `src/edge/generated/skills.gen.ts`, since a Worker has no file system. The edge loads the catalog
+  reviewed as markdown. `pnpm generate` (`tools/generate/skills.ts`, which Messages' generate runs
+  for its own skill too) writes every file there into `src/edge/generated/skills.gen.ts`, since a
+  Worker has no file system. The edge loads the catalog
   once per isolate with the SDK's `SkillsExtension` over `memorySkillFiles`, strict, so a skill the
   SDK would refuse fails the edge's tests before any release. Each request's server attaches it after
   the tasks extension. The catalog also answers `resources/directory/read` for a skill's folder

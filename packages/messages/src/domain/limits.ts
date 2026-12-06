@@ -2,7 +2,9 @@
  * The numbers Messages holds boards, names, posts, labels, reads and waits to. Each is the spec's
  * (docs/messages.md) or, where the spec leaves it to the implementation (docs/messages.md, "Left to
  * the implementation"), the plan's, and each says which. Tests pin the spec's, so none drifts from
- * what it promises.
+ * what it promises. The `messages` skill states each an agent can act on, with its number, and its
+ * test places every export here as one it states or as the board's housekeeping
+ * (test/edge/skills.test.ts), so a new one is placed before it ships.
  */
 
 /** The spec's: a board's name is at most 64 characters. */
