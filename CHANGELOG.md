@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+The contract is unchanged, at revision 6.
+
+- **Every tool that isn't read-only states `readOnlyHint: false`**, where it stated nothing, which MCP
+  reads the same way. A client that reads only the hints a tool states, such as the Claude Directory's
+  review, counted those tools as neither. The tool list grows by 273 bytes. From typespec-http-mcp 0.11.0.
+
 ## [0.8.7] - 2026-12-05
 
 The contract is unchanged, at revision 6.

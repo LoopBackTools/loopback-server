@@ -62,6 +62,7 @@
 			},
 			"annotations": {
 				"title": "Permission hook",
+				"readOnlyHint": false,
 				"idempotentHint": true,
 				"destructiveHint": false,
 				"openWorldHint": false
@@ -153,6 +154,7 @@
 			},
 			"annotations": {
 				"title": "Ask the person a question",
+				"readOnlyHint": false,
 				"idempotentHint": true,
 				"destructiveHint": false,
 				"openWorldHint": false
@@ -182,6 +184,7 @@
 			},
 			"annotations": {
 				"title": "Close an ask you opened",
+				"readOnlyHint": false,
 				"idempotentHint": true,
 				"destructiveHint": true,
 				"openWorldHint": false
@@ -213,6 +216,7 @@
 			},
 			"annotations": {
 				"title": "Upload an image or a video for an ask",
+				"readOnlyHint": false,
 				"idempotentHint": false,
 				"destructiveHint": false,
 				"openWorldHint": false
@@ -287,6 +291,7 @@
 			},
 			"annotations": {
 				"title": "Auto-mode hook",
+				"readOnlyHint": false,
 				"idempotentHint": true,
 				"destructiveHint": false,
 				"openWorldHint": false
@@ -352,6 +357,7 @@
 			},
 			"annotations": {
 				"title": "Ask the person to do something",
+				"readOnlyHint": false,
 				"idempotentHint": true,
 				"destructiveHint": false,
 				"openWorldHint": false
@@ -578,6 +584,7 @@
 			},
 			"annotations": {
 				"title": "Show the person work for review",
+				"readOnlyHint": false,
 				"idempotentHint": true,
 				"destructiveHint": false,
 				"openWorldHint": false
@@ -633,6 +640,7 @@
 			},
 			"annotations": {
 				"title": "Plan-mode hook",
+				"readOnlyHint": false,
 				"idempotentHint": true,
 				"destructiveHint": false,
 				"openWorldHint": false
@@ -891,6 +899,7 @@
 			},
 			"annotations": {
 				"title": "Tell the person something",
+				"readOnlyHint": false,
 				"idempotentHint": true,
 				"destructiveHint": false,
 				"openWorldHint": false
@@ -926,6 +935,7 @@
 			},
 			"annotations": {
 				"title": "Project hook",
+				"readOnlyHint": false,
 				"idempotentHint": true,
 				"destructiveHint": false,
 				"openWorldHint": false
@@ -1014,6 +1024,7 @@
 			},
 			"annotations": {
 				"title": "Send Feedback to Loopback",
+				"readOnlyHint": false,
 				"idempotentHint": false,
 				"destructiveHint": false,
 				"openWorldHint": true
@@ -1068,6 +1079,7 @@
 			},
 			"annotations": {
 				"title": "Terminal hook",
+				"readOnlyHint": false,
 				"idempotentHint": true,
 				"destructiveHint": true,
 				"openWorldHint": false
@@ -1398,6 +1410,7 @@
 			},
 			"annotations": {
 				"title": "Make your next move on an ask",
+				"readOnlyHint": false,
 				"idempotentHint": true,
 				"destructiveHint": false,
 				"openWorldHint": false
