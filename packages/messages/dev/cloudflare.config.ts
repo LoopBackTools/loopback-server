@@ -3,9 +3,9 @@ import { bindings, defineConfig, exports } from "cf/config";
 import * as entrypoint from "./worker.ts" with { type: "cf-worker" };
 
 /**
- * Messages' development edge, private: the edge unit mounted alone behind the token gate, in front of
- * the core in the same Worker (./worker.ts). Local runs, the end-to-end tests and a throwaway deploy
- * run it; no one uses it as a deployment.
+ * Messages' development edge, private: the server's edge with Messages mounted, behind the token
+ * gate, in front of the core in the same Worker (./worker.ts). Local runs, the end-to-end tests and a
+ * throwaway deploy run it; no one uses it as a deployment.
  */
 
 /** The Worker's name, which its own binding to its core names it by. */

@@ -12,7 +12,7 @@ import type { Transactions } from "../storage.ts";
 import { ENDED_CODE } from "../waiting.ts";
 import { Entries, openEntries } from "./entries.ts";
 import { indexedOf, keptFilterOf, Keys } from "./keys.ts";
-import { asAgent, authorOf, Caller, Host, Names, tokenHash } from "./names.ts";
+import { authorOf, Caller, Host, Names, tokenHash } from "./names.ts";
 import { Threads } from "./threads.ts";
 
 /**
@@ -75,8 +75,8 @@ export class Following extends Context.Service<
 		/**
 		 * Opens a live socket for the caller, following what `input` names, until `until`, when the
 		 * caller's credential runs out, if it does, and answers its 101: a read for a name it acts as is
-		 * refused as a read is (`asAgent`, `authorOf`), and so are a thread the board doesn't have and a
-		 * cursor beyond the head.
+		 * refused as a read is (`authorOf`), and so are a thread the board doesn't have and a cursor
+		 * beyond the head.
 		 */
 		readonly open: (
 			input: LiveInput,
@@ -252,10 +252,6 @@ export class Lives {
 		{ self: this },
 		function* (this: Lives, input: LiveInput, until: number | undefined) {
 			const { person } = yield* Caller;
-
-			if (input.for !== undefined) {
-				yield* asAgent;
-			}
 
 			const thread = input.thread === undefined ? null : yield* threadSeq(input.thread);
 			const label = yield* keptFilterOf(input.label);

@@ -41,7 +41,7 @@ import {
 import { holdWorkspace } from "./clock.ts";
 import { hangAt } from "./landing.ts";
 import {
-	agentIn,
+	callerIn,
 	answered,
 	boardIn,
 	checkWaitVia,
@@ -50,7 +50,6 @@ import {
 	directoryRows,
 	freshSpace,
 	holding,
-	personIn,
 	postVia,
 	readVia,
 	releaseVia,
@@ -85,7 +84,7 @@ const heldSpace = () => {
 	const start = Date.now() + DAY;
 	holdWorkspace(space, start);
 
-	return { space, start, ada: agentIn(space, ADA), bo: agentIn(space, BO) };
+	return { space, start, ada: callerIn(space, ADA), bo: callerIn(space, BO) };
 };
 
 /**
@@ -224,7 +223,7 @@ const midRead = <A, E>(board: BoardEnvelope, effect: Effect.Effect<A, E, Stores>
 						Host.of({ arm: () => Effect.void, schedule: () => Effect.void, lease: NAME_LEASE_MS }),
 					),
 				),
-				Layer.merge(Layer.succeed(Caller, Caller.of({ person: ADA, as: "agent" }))),
+				Layer.merge(Layer.succeed(Caller, Caller.of({ person: ADA }))),
 				Layer.merge(
 					Layer.succeed(ThisBoard, ThisBoard.of({ space: board.space, board: board.board })),
 				),
@@ -276,7 +275,7 @@ describe("removal", () => {
 			const taskId = yield* startWaitVia(ada, { as: reviewer, label: `${SECRET}-key` });
 			const { head: after } = yield* readVia(bo, { board: "alpha" });
 			const named = holding(ada, { as: reviewer, after });
-			const watching = holding(personIn(space), { board: "alpha", everything: true, after });
+			const watching = holding(callerIn(space), { board: "alpha", everything: true, after });
 			yield* named.open;
 			yield* watching.open;
 			expect(yield* rowsOf(alpha, "wait_tasks")).toHaveLength(1);
@@ -477,7 +476,7 @@ describe("removal", () => {
 			const quiet = boardIn(space, "quiet");
 
 			// Ada watches a board nobody has claimed a name or posted on, as no name.
-			yield* startWaitVia(personIn(space), {
+			yield* startWaitVia(callerIn(space), {
 				board: "quiet",
 				everything: true,
 				label: `${SECRET}-key`,
@@ -722,7 +721,7 @@ describe("removal", () => {
 
 			for (const board of ["gamma", "alpha"]) {
 				expect(
-					yield* Effect.flip(startWaitVia(personIn(space), { board, everything: true })),
+					yield* Effect.flip(startWaitVia(callerIn(space), { board, everything: true })),
 				).toEqual(new NameNotHeld());
 			}
 
@@ -745,19 +744,13 @@ describe("removal", () => {
 	it.effect("removes one entry for its poster's person, and refuses anyone else", () =>
 		Effect.gen(function* () {
 			const { space, ada, bo } = heldSpace();
-			const { adaPost, boReply, reviewer } = yield* populated(ada, bo);
-			const herself = personIn(space, ADA);
+			const { adaPost, boReply } = yield* populated(ada, bo);
+			const herself = callerIn(space, ADA);
 			const refused = new EntryNotRemovable({ seq: adaPost.seq });
 
-			// Not Bo's to remove, as himself or through his agent.
-			expect(yield* refusalOf(removeVia(personIn(space, BO), adaPost.seq))).toEqual(refused);
+			// Not Bo's to remove.
+			expect(yield* refusalOf(removeVia(callerIn(space, BO), adaPost.seq))).toEqual(refused);
 			expect(yield* refusalOf(removeVia(bo, adaPost.seq))).toEqual(refused);
-
-			// Nor any agent's, even one of Ada's: her agent that holds a name on the board, and once it
-			// has let go of it, one that holds none.
-			expect(yield* refusalOf(removeVia(ada, adaPost.seq))).toEqual(refused);
-			yield* releaseVia(ada, { as: reviewer });
-			expect(yield* refusalOf(removeVia(ada, adaPost.seq))).toEqual(refused);
 
 			// Nor anything that is no post or reply of hers, nor nothing.
 			expect(yield* refusalOf(removeVia(herself, 1))).toEqual(new EntryNotRemovable({ seq: 1 }));

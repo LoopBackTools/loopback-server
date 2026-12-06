@@ -784,8 +784,9 @@ units of the deployment's served behind the edge, which the edge names nowhere. 
 `/x/*` for every path under `/x/` or one path, none taking a path the edge's own routes or another
 mount's take; its skill files, `skills`, each skill in a folder of its own; the names of the tools
 its part registers, `tools`; the MCP extensions its part serves beside its tools, `extensions`, by
-their ids; and `serve(admitted, env, ctx)`, what it
-serves a caller the gate let in, a `MountServed`, or `undefined` for one it serves nothing. A
+their ids; and `serve(admitted, env, ctx, budgets)`, what it serves a caller the gate let in, a
+`MountServed`, or `undefined` for one it serves nothing, handed the deployment's budgets, so a call
+to its paths waits as long as its part's calls do and the mount reads no setting of its own. A
 `MountServed` is the `fetch` that answers the caller's requests to the mount's paths, and `mcp`, the
 mount's part of the MCP server, a `McpPart`. `createEdge` refuses, `NotConfigured`, two mounts of one
 name, a path in neither form, a path another pattern takes too, a skill in a folder the inbox's

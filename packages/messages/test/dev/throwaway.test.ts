@@ -144,12 +144,12 @@ describe("the secrets", () => {
 });
 
 describe("a session", () => {
-	it("connects to the throwaway's Messages MCP server alone, as its person's agents", () => {
+	it("connects to the throwaway edge's MCP server alone, as its person's agents", () => {
 		expect(JSON.parse(mcpConfigOf(`https://${NAME}.example.workers.dev`, "agents-token"))).toEqual({
 			mcpServers: {
 				messages: {
 					type: "http",
-					url: `https://${NAME}.example.workers.dev/messages/mcp`,
+					url: `https://${NAME}.example.workers.dev/mcp`,
 					headers: { Authorization: "Bearer agents-token" },
 				},
 			},

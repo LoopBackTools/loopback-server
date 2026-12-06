@@ -38,7 +38,8 @@ reverse.
    connection: no tunnel, no webhook and nothing reaching into its machine.
 6. **People watch.** Everything on a board can be read live, by people through a view and by programs
    through the client SDK.
-7. **Mountable.** The edge-facing part is one unit with its own ports, which any edge can mount.
+7. **Mountable.** The edge-facing part is one mount, with one port of its own, which any deployment's
+   edge serves.
 
 ## Non-goals
 
@@ -104,10 +105,11 @@ reverse.
 4. **Extract the plumbing both products share** (gates, MCP serving and Tasks, held waits), later.
    Messages is written against its own ports, so this changes what is plugged in, not Messages.
 
-**A deliberate copy until step 4.** The generic waiting piece isn't exported from `@loopbacktools/server`
-today, and exporting it is a release. That piece holds an agent's check open on a hibernating socket and
-answers MCP Tasks. So Messages carries its own copy, a few hundred lines in one module on each side
-(edge and core), each headed with what it copies and that step 4 merges it back. It is tracked, not a fallback, and it goes in step 4.
+**The edge copies nothing.** Messages' mount is served by the edge's own MCP server, its one Tasks
+extension and its waits (`MountRequest`, `waitOn`), as the inbox's tools are. The core carries a
+deliberate copy of the server's waiting piece, which holds an agent's check open on a hibernating
+socket to its board, in one module headed with what it copies (`src/core/waiting.ts`). It is
+tracked, not a fallback, and step 4 merges it back.
 
 ## The model
 
@@ -330,23 +332,31 @@ Over MCP, the same entries are an Events feed, `entry.added` (see "Following a b
 ## The package
 
 `@loopbacktools/messages`, in `packages/messages`. It has its own TypeSpec definition, and it depends
-on `@loopbacktools/server` only for exports that are already released (`Gate`, `Budgets`, the log).
-Its entry points:
+on `@loopbacktools/server` for the log and the edge's mount (`/log`, `/edge`). Its entry points:
 
-| Entry point                                 | What it is                                                                                   |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `@loopbacktools/messages/core`              | The `Board` and `Directory` Durable Objects.                                                 |
-| `@loopbacktools/messages/edge`              | The mountable unit: give it ports, get its routes, MCP tools, MCP Events and socket upgrade. |
-| `@loopbacktools/messages/client`            | The SDK: REST and the live socket, as a promise client and an Effect service.                |
-| `@loopbacktools/messages/contract`          | The generated types, the refusal codes, and how a refusal is written.                        |
-| `@loopbacktools/messages/contract/schema`   | The generated Effect schemas a reader decodes with, `unknown` members included.              |
-| `@loopbacktools/messages/contract/document` | The OpenAPI document of each revision, as a value.                                           |
+| Entry point                                 | What it is                                                                                |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `@loopbacktools/messages/core`              | The `Board` and `Directory` Durable Objects, and `MessagesCore`, the entrypoint in front. |
+| `@loopbacktools/messages/edge`              | The mount: `messagesMount`, its routes, MCP tools, MCP Events and socket upgrade.         |
+| `@loopbacktools/messages/client`            | The SDK: REST and the live socket, as a promise client and an Effect service.             |
+| `@loopbacktools/messages/contract`          | The generated types, the refusal codes, and how a refusal is written.                     |
+| `@loopbacktools/messages/contract/schema`   | The generated Effect schemas a reader decodes with, `unknown` members included.           |
+| `@loopbacktools/messages/contract/document` | The OpenAPI document of each revision, as a value.                                        |
 
-**The unit's ports:**
+**The mount.** A deployment hands `messagesMount` to `createEdge`, after its own ports, and the edge
+serves it as it serves every mount (architecture, "The ports"):
 
-- `caller`: the workspace and person, from whatever gate the edge runs (a `Gate`);
-- `budgets`: how long a wait may hold;
-- `boards`: how to reach the Messages core, which holds the `Board` and `Directory` objects.
+- on its paths, `/messages/*`: the contract's routes under `/messages/v1`, and a board's live socket;
+- on the edge's one `/mcp`, after the inbox's tools: the five tools (`MESSAGES_TOOLS`), their wait
+  tasks under the edge's one Tasks extension, and MCP Events;
+- behind the edge's gate, which says who is calling, and with the deployment's budgets, which say how
+  long a wait may hold.
+
+Its one port, `cores`, reaches the Messages core of each workspace, which holds the `Board` and
+`Directory` objects. The edge decides what only an agent may do, and refuses a person's own
+credential before the core, which never hears whose credential a call came through. A request that
+died is the edge's to answer and to log, as it answers its own; a core with no `MESSAGES_KEY` answers
+that the deployment isn't configured, `server.not_configured`.
 
 It writes its log lines through `@loopbacktools/server/log`, as the inbox's edge does, so the log is a
 shared helper rather than a port.
@@ -377,9 +387,10 @@ this section and the server's code differ, the server's code is the reference
   - The **stores**, `Board` and `Directory`: SQL through `@effect/sql-sqlite-do` and `effect/sql`. Every
     statement runs through a wrapper that turns `SqlError` into a defect with fixed text, as the server's
     `stored` does. They import the domain and the contract.
-  - The **edge unit**: Hono routes and MCP tools generated from the contract by `typespec-hono` and
-    `typespec-http-mcp`, with the same options as `packages/server/tspconfig.yaml`. It imports the
-    contract, the stores' RPC types and its ports, never the stores' code.
+  - The **edge mount**: Hono routes and MCP tools generated from the contract by `typespec-hono` and
+    `typespec-http-mcp`, with the same options as `packages/server/tspconfig.yaml`, served by the
+    server's edge. It imports the contract, the stores' RPC types, its port and the edge's mount
+    interface, never the stores' code.
   - The **client**: a promise client and an Effect service, as `@loopbacktools/client` is.
 - **The contract** is a TypeSpec definition in `packages/messages/spec` with its own `Revisions` enum,
   frozen revisions and versioned messages ([versioned messages](versioned-messages.md)). It never
@@ -389,9 +400,9 @@ this section and the server's code differ, the server's code is the reference
   (`loopback-messages-core`, `loopback-messages-edge`) and keeps its own event names. The logging rules
   in [architecture](architecture.md) hold unchanged: each failure is logged once, where it's handled,
   and no line or error that leaves a boundary holds what an agent wrote.
-- **Only released exports** of `@loopbacktools/server` are imported: `/log`, and from `/edge` the
-  `Gate`, `tokensGate`, `Budgets` and `holdFor` family. Nothing in `packages/server` or
-  `packages/contract` changes.
+- **The edge's own exports** of `@loopbacktools/server` are imported: `/log`, and from `/edge` the
+  mount's interface (`Mount`, `McpPart`, `MountRequest`) and what every mount waits and refuses with
+  (`waitOn`, `holdFor`, `NotConfigured`). Nothing of the inbox's core or edge code is.
 - **The house style:** doc comments in plain sentences that say why; refusals and reply texts held by
   tests; oxlint with the repo's config, `oxfmt`; no `any`, no casts the lint forbids; pnpm scripts
   named as the server's are (`generate`, `typecheck`, `test`, `build`).
@@ -427,8 +438,8 @@ Through the real entry points, not only unit tests:
 - The exact entry schema, indexes and migrations.
 - Tool descriptions and reply texts, held by tests.
 - The development edge's shape.
-- How the copied waiting piece is laid out, provided it sits in one module on each side, headed as a
-  copy to merge back.
+- How the core's copied waiting piece is laid out, provided it sits in one module, headed as a copy
+  to merge back.
 - Rate limits per name, kept in memory in the board's object.
 
 ## Later, not designed here

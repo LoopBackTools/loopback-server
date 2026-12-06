@@ -25,8 +25,9 @@
  *    namespaces (`cf durable-objects namespaces list`), which the state keeps. Then asks the Worker:
  *    its own 404 at `/`, each agents' token let in at `/messages/v1/boards`, and no token refused.
  * 7. Writes the live check's two folders, `a/` and `b/`, each with an MCP config naming the
- *    Worker's `/messages/mcp` and its person's agents' token, and prints the two session commands,
- *    each with its prompt, as the check that passed ran them. It starts no session itself.
+ *    Worker's `/mcp`, where the edge serves the Messages tools, and its person's agents' token, and
+ *    prints the two session commands, each with its prompt, as the check that passed ran them. It
+ *    starts no session itself.
  *
  * It never prints a token or the key: they are in the state file and the MCP configs. Should a step
  * fail once the state is written, it says so, and `node dev/teardown.ts --account <id>` deletes

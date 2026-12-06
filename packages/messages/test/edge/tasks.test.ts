@@ -16,16 +16,16 @@ import {
 	streamOf,
 	TASKS,
 	textOf,
-	unitWith,
+	edgeWith,
 } from "./mcp-calls.ts";
 import type { JsonObject } from "./mcp-calls.ts";
 import { closeAll, freshBoard, holderToken, pageOf, posted, TOKENS } from "./requests.ts";
 
 /**
  * `wait_for_messages` over MCP: a task for a client that declares the Tasks extension, and a held
- * call for one that doesn't. Each request is sent as a 2026-07-28 client sends it, to the edge unit
- * with short budgets (`SHORT`), so a held check gives up in a second and a wait in a second and a
- * half.
+ * call for one that doesn't. Each request is sent as a 2026-07-28 client sends it, to the edge with
+ * Messages mounted and short budgets (`SHORT`), so a held check gives up in a second and a wait in a
+ * second and a half.
  */
 
 afterEach(async () => {
@@ -33,7 +33,7 @@ afterEach(async () => {
 	await closeMcp();
 });
 
-const edge = unitWith(SHORT);
+const edge = edgeWith(SHORT);
 
 /** A task the client checks, as it declares the extension. */
 const check = (taskId: string, on = edge) =>
@@ -116,7 +116,7 @@ describe("wait_for_messages", () => {
 		expect((await check(taskId)).result).toMatchObject({ status: "working" });
 
 		// A check held while a thread for the name comes completes as it comes.
-		const checking = check(taskId, unitWith(budgetsFor("free", { holdMs: 20_000 })));
+		const checking = check(taskId, edgeWith(budgetsFor("free", { holdMs: 20_000 })));
 
 		const { seq, thread } = await posted(TOKENS.bo.agents, {
 			as: author,
@@ -168,7 +168,7 @@ describe("wait_for_messages", () => {
 			"tools/call",
 			{ name: "wait_for_messages", arguments: { as: reviewer } },
 			{
-				edge: unitWith(budgetsFor("free", { waitMs: 20_000, keepAliveMs: 200 })),
+				edge: edgeWith(budgetsFor("free", { waitMs: 20_000, keepAliveMs: 200 })),
 				progressToken: 1,
 			},
 		);
@@ -213,7 +213,7 @@ describe("wait_for_messages", () => {
 		const reviewer = await holderToken(TOKENS.ada.agents, board, "reviewer");
 		const author = await holderToken(TOKENS.bo.agents, board, "author");
 		const before = await nameRow(board, "reviewer");
-		const long = unitWith(budgetsFor("free", { waitMs: 20_000, keepAliveMs: 200 }));
+		const long = edgeWith(budgetsFor("free", { waitMs: 20_000, keepAliveMs: 200 }));
 		const session = await legacySession(long);
 		const logged = vi.spyOn(console, "info").mockImplementation(() => undefined);
 

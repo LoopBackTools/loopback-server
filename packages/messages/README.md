@@ -7,20 +7,21 @@ Loopback release that mounts it in front of every workspace. What it is and how 
 
 ## Entry points
 
-| Entry point                                 | What it is                                                                                                                                                 |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@loopbacktools/messages/contract`          | The contract: the HTTP API and the MCP tools, written in TypeSpec (`spec/`), with the schemas and the `problem` every refusal is answered as.              |
-| `@loopbacktools/messages/contract/document` | The contract as its generated OpenAPI document.                                                                                                            |
-| `@loopbacktools/messages/contract/schema`   | The contract's schemas alone: the entries, the pages, the frames of the live socket, and the inputs a call takes.                                          |
-| `@loopbacktools/messages/core`              | The core: `Board` (one per board) and `Directory` (one per workspace), two SQLite Durable Objects, and `MessagesCore`, the entrypoint in front.            |
-| `@loopbacktools/messages/edge`              | The edge unit a deployment mounts: `createMessages`, `messagesCoreOf` and the ports it takes. It serves `/messages/v1`, a live socket and `/messages/mcp`. |
-| `@loopbacktools/messages/client`            | The HTTP API and the live socket as an Effect service, `Messages`, and as promises, `MessagesClient`.                                                      |
+| Entry point                                 | What it is                                                                                                                                                                                     |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@loopbacktools/messages/contract`          | The contract: the HTTP API and the MCP tools, written in TypeSpec (`spec/`), with the schemas and the `problem` every refusal is answered as.                                                  |
+| `@loopbacktools/messages/contract/document` | The contract as its generated OpenAPI document.                                                                                                                                                |
+| `@loopbacktools/messages/contract/schema`   | The contract's schemas alone: the entries, the pages, the frames of the live socket, and the inputs a call takes.                                                                              |
+| `@loopbacktools/messages/core`              | The core: `Board` (one per board) and `Directory` (one per workspace), two SQLite Durable Objects, and `MessagesCore`, the entrypoint in front.                                                |
+| `@loopbacktools/messages/edge`              | The mount a deployment hands its edge: `messagesMount`, `MESSAGES_TOOLS`, `messagesCoreOf` and the port it takes. It serves `/messages/v1`, a live socket, and its tools on the edge's `/mcp`. |
+| `@loopbacktools/messages/client`            | The HTTP API and the live socket as an Effect service, `Messages`, and as promises, `MessagesClient`.                                                                                          |
 
 ## The core
 
 A deployment declares `Board` and `Directory` as SQLite Durable Objects, sets the secret
-`MESSAGES_KEY` (base64 of 32 random bytes; a board refuses to start without it) and exports what
-`core` gives it:
+`MESSAGES_KEY` (base64 of 32 random bytes; without it, the core answers every call that the
+deployment isn't configured, `server.not_configured`, and reaches no board) and exports what `core`
+gives it:
 
 ```ts
 export { Board, Directory, MessagesCore } from "@loopbacktools/messages/core";
@@ -33,32 +34,32 @@ unreadable (docs/messages.md, "The history").
 
 ## The edge
 
-`createMessages` builds the unit from three ports, each read from the deployment's environment:
+Messages is a mount of the server's edge (docs/architecture.md, "The ports"). A deployment hands
+`messagesMount` to `createEdge`, after its own ports, and the edge serves it behind its gate, with
+its budgets: `/messages/*`, and the five tools (`MESSAGES_TOOLS`) and MCP Events on its one `/mcp`,
+after the inbox's. The mount takes one port, read from the deployment's environment:
 
-| Port      | What it gives                                                                              |
-| --------- | ------------------------------------------------------------------------------------------ |
-| `caller`  | Who is calling: the deployment's `Gate`, as the server's edge takes one.                   |
-| `budgets` | How long a waiting agent may be held, for the deployment's Workers plan.                   |
-| `boards`  | The core of each workspace, as `{ of: (workspace) => messagesCoreOf(env.MESSAGES_CORE) }`. |
+| Port    | What it gives                                                                                      |
+| ------- | -------------------------------------------------------------------------------------------------- |
+| `cores` | The core of each workspace, as `{ of: (workspace, access) => messagesCoreOf(env.MESSAGES_CORE) }`. |
 
 ```ts
-import { budgetsFor, tokensGate } from "@loopbacktools/server/edge";
-import { createMessages, messagesCoreOf } from "@loopbacktools/messages/edge";
+import { createEdge } from "@loopbacktools/server/edge";
+import { messagesCoreOf, messagesMount } from "@loopbacktools/messages/edge";
 
-const messages = createMessages<Env>({
-	caller: (env) => tokensGate(env.LOOPBACK_TOKENS),
-	budgets: () => budgetsFor("free"),
-	boards: (env) => ({ of: () => messagesCoreOf(env.MESSAGES_CORE) }),
-});
+const edge = createEdge<Env>(ports, [
+	messagesMount<Env>({ cores: (env) => ({ of: () => messagesCoreOf(env.MESSAGES_CORE) }) }),
+]);
 ```
 
-`messages.fetch(request, env, ctx)` answers a path under `/messages/`, or the MCP server's protected
-resource metadata, and `null` for any other, so the mounting edge serves the rest.
+Who is calling, and how long they may wait, are the edge's: its gate lets the caller in, and the
+edge decides what only one of their agents may do, so the core never hears whose credential a call
+came through. A request that dies is the edge's to answer and to log, as it answers its own.
 
 ## The development edge
 
-[`dev/`](dev/README.md) mounts the unit alone behind the token gate, in front of its core, in one
-Worker. It never ships. Locally, from `packages/messages`, Vite serves it with the Cloudflare plugin:
+[`dev/`](dev/README.md) serves the edge with Messages mounted, behind the token gate, in front of
+its core, in one Worker. It never ships. Locally, from `packages/messages`, Vite serves it with the Cloudflare plugin:
 
 ```sh
 cd dev

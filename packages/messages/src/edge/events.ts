@@ -7,28 +7,29 @@ import {
 } from "@modelcontextprotocol/server";
 import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import { holdFor } from "@loopbacktools/server/edge";
-import { isRemote, log } from "@loopbacktools/server/log";
+import type { MountRequest } from "@loopbacktools/server/edge";
+import { log } from "@loopbacktools/server/log";
 import { Predicate, Result, Schema } from "effect";
 import { z } from "zod";
 import { LiveFrame, Page } from "../contract/schema.ts";
 import type { Entry } from "../contract/schema.ts";
 import type { Refusal } from "../domain/errors.ts";
 import { EVENTS, MESSAGES_EDGE } from "../log.ts";
-import { decodeExit, liveUpgrade } from "../rpc.ts";
-import type { LiveInput } from "../rpc.ts";
+import { decodeAnswer, liveUpgrade } from "../rpc.ts";
+import type { ExitJson, LiveInput, MessagesCoreRpc } from "../rpc.ts";
 import { readInputSchema } from "./generated/schemas.gen.ts";
-import { CoreDied, settle, settled } from "./handlers.ts";
-import type { MessagesCall } from "./handlers.ts";
+import { asName, CoreDied, settle, settled } from "./handlers.ts";
+import type { Served } from "./handlers.ts";
 import { refusalOf } from "./refusals.ts";
-import type { Departure } from "./waiting.ts";
 
 /**
- * Following a board over MCP Events (`io.modelcontextprotocol/events`, revision 2026-07-28) on
- * /messages/mcp, as docs/messages.md, "Following a board over MCP Events", sets it out: one event
+ * Following a board over MCP Events (`io.modelcontextprotocol/events`, revision 2026-07-28) on the
+ * edge's /mcp, as docs/messages.md, "Following a board over MCP Events", sets it out: one event
  * type, `entry.added`, whose arguments are `read_messages`' filters, delivered by poll and by push,
  * never by webhook. Following is watching, as the live socket is: it moves no name's cursor and keeps
  * no name live, so a person's own credential may follow a board, and an agent's follows what reaches
- * its name with `for` without taking anything addressed to it.
+ * its name with `for` without taking anything addressed to it; following for a name is an agent's,
+ * refused a person's own credential before the core, as every call for a name is (`asName`).
  *
  * - `events/poll` answers at once, from the board as a follower reads it (`MessagesCoreRpc.follow`).
  * - `events/stream` is confirmed (`notifications/events/active`), then relays the board's live socket
@@ -144,12 +145,14 @@ const StreamParams = Subscription.extend({
 	heartbeatMs: z.int().min(0).optional(),
 });
 
-/** What one request's event methods are served with: its call, how a failure is answered, and how its client goes. */
+/**
+ * What one request's event methods are served with: the caller's call, and the request as the edge
+ * handed it to the mount's part (`MountRequest`): how a failure is answered, the plan's budgets, and
+ * the signals that say its client went.
+ */
 export interface EventsServed {
-	readonly call: MessagesCall;
-	readonly failed: (cause: unknown) => never;
-	/** Aborts once the client cancels the response stream. */
-	readonly streamGone: Departure;
+	readonly call: Served;
+	readonly request: MountRequest;
 }
 
 /**
@@ -232,6 +235,16 @@ const decodePage = Schema.decodeUnknownSync(Page);
  */
 const decodeFrame = Schema.decodeUnknownResult(Schema.fromJsonString(LiveFrame));
 
+/**
+ * A follower's read of the board, `args` as an event's arguments name it: for a name, with `for`, an
+ * agent's alone (`asName`).
+ */
+const following = (
+	call: Served,
+	args: EventArguments,
+	answer: (core: MessagesCoreRpc) => Promise<ExitJson>,
+) => (args.for === undefined ? settle(call, answer) : asName(call, answer));
+
 /** The edge's writer, for a stream that ends on a frame it couldn't read. */
 const write = log(MESSAGES_EDGE);
 
@@ -248,10 +261,8 @@ const startOf = async (
 ): Promise<{ readonly after: number; readonly truncated: boolean }> => {
 	const after = cursor === null ? undefined : Number(cursor);
 
-	const answer = await settle(
-		call,
-		"follow",
-		call.core.follow(
+	const answer = await following(call, args, (core) =>
+		core.follow(
 			call.caller,
 			after === undefined ? { ...args, limit: 1 } : { ...args, after, limit: 1 },
 		),
@@ -332,10 +343,8 @@ const poll = async (
 
 	const limit = Math.min(params.maxEvents ?? MAX_EVENTS, MAX_EVENTS);
 
-	const answer = await settle(
-		call,
-		"follow",
-		call.core.follow(call.caller, { ...args, after: start.after, limit }),
+	const answer = await following(call, args, (core) =>
+		core.follow(call.caller, { ...args, after: start.after, limit }),
 	);
 
 	if (Result.isFailure(answer)) {
@@ -362,20 +371,12 @@ const poll = async (
  * it (./live.ts): accepted, for the stream to relay. A socket the board refuses is refused as the
  * extension answers its refusal (`refusedAs`).
  */
-const liveSocket = async (call: MessagesCall, input: LiveInput): Promise<WebSocket> => {
-	let answer: Response;
-
-	try {
-		answer = await call.core.fetch(
+const liveSocket = async (call: Served, input: LiveInput): Promise<WebSocket> => {
+	const answer = await call
+		.core()
+		.fetch(
 			liveUpgrade({ caller: call.caller, input, until: call.expiresAt }, { Upgrade: "websocket" }),
 		);
-	} catch (error) {
-		if (isRemote(error)) {
-			throw new CoreDied("fetch", call.workspace);
-		}
-
-		throw error;
-	}
 
 	const socket = answer.webSocket;
 
@@ -385,11 +386,11 @@ const liveSocket = async (call: MessagesCall, input: LiveInput): Promise<WebSock
 		return socket;
 	}
 
-	const outcome = settled(decodeExit(await answer.json()), "fetch", call.workspace);
+	const outcome = settled(decodeAnswer(await answer.json()));
 
 	if (Result.isSuccess(outcome)) {
 		// The core answers a socket it opened with the socket, never with a success of its own.
-		throw new CoreDied("fetch", call.workspace);
+		throw new CoreDied();
 	}
 
 	throw refusedAs(outcome.failure);
@@ -431,13 +432,13 @@ const stream = async (
 ) => {
 	requireEvents(context, "events/stream");
 	const args = argumentsOf(params);
-	const { call, streamGone } = served;
+	const { call, request } = served;
 	const start = await startOf(served, args, params.cursor);
 	const socket = await liveSocket(call, { ...args, after: start.after });
 	const named = { [SUBSCRIPTION_ID_META_KEY]: context.mcpReq.id };
-	const heartbeatMs = call.budgets.keepAliveMs;
+	const heartbeatMs = request.budgets.keepAliveMs;
 	const fresh = freshFor(params.maxAgeMs);
-	const departures = [call.signal, context.mcpReq.signal, streamGone.signal];
+	const departures = [request.signal, context.mcpReq.signal, request.streamEnded];
 	let cursor = start.after;
 	let sending = Promise.resolve();
 	let beat: ReturnType<typeof setTimeout> | undefined;
@@ -494,7 +495,7 @@ const stream = async (
 			resolve();
 		};
 
-		const held = setTimeout(finish, holdFor(call.budgets, call.expiresAt));
+		const held = setTimeout(finish, holdFor(request.budgets, request.expiresAt));
 
 		for (const signal of departures) {
 			if (signal.aborted) {
@@ -584,16 +585,31 @@ const guarded =
 				throw error;
 			}
 
-			return served.failed(error);
+			return served.request.failed(error);
 		}
 	};
 
+/** The extension's methods, each served by `attachEvents`. */
+const EVENT_METHODS = [
+	"events/list",
+	"events/poll",
+	"events/stream",
+	"events/subscribe",
+	"events/unsubscribe",
+] as const;
+
 /**
  * Serves the extension on `server`, for one request: advertised with no list changes, as its one
- * event type changes only with a release, and its methods.
+ * event type changes only with a release, and its methods. It asserts first that the server serves
+ * none of them already (`assertCanSetRequestHandler`), as the generated Tasks extension attaches
+ * itself, so it never replaces another's handler, and a refusal leaves the server as it was.
  */
 export const attachEvents = (server: McpServer, served: EventsServed): void => {
 	const protocol = server.server;
+
+	for (const method of EVENT_METHODS) {
+		protocol.assertCanSetRequestHandler(method);
+	}
 
 	protocol.registerCapabilities({ extensions: { [EVENTS_EXTENSION]: {} } });
 

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Admitted, McpPart, Mount } from "../../src/edge/index.ts";
+import type { Admitted, Budgets, McpPart, Mount } from "../../src/edge/index.ts";
 import { declaresTasks } from "../../src/edge/generated/mcp-runtime.gen.ts";
 import type { CreateTaskParams, Task } from "../../src/edge/generated/mcp-runtime.gen.ts";
 
@@ -206,7 +206,8 @@ const answered = async (request: Request, admitted: Admitted): Promise<Response>
  * one unless told, and answers each request to its paths as `answer` says, by default with the caller
  * it was served for and the path asked (`Answered`), with `mcp` as its part of the MCP server, which
  * adds nothing unless given, declaring the fixture part's one tool when given a part. Each caller the
- * edge asks it about is kept in `asked`, in order.
+ * edge asks it about is kept in `asked`, in order, and the budgets it was handed with each in
+ * `budgets`.
  */
 export const fixture = (
 	serves: (admitted: Admitted) => boolean = () => true,
@@ -214,6 +215,7 @@ export const fixture = (
 	mcp: McpPart = NO_MCP,
 ) => {
 	const asked: Array<Admitted> = [];
+	const budgets: Array<Budgets> = [];
 
 	const mount: Mount<Env> = {
 		name: "fixture",
@@ -221,8 +223,9 @@ export const fixture = (
 		skills: {},
 		tools: mcp === NO_MCP ? [] : [FIXTURE_TOOL],
 		extensions: [],
-		serve: (admitted) => {
+		serve: (admitted, _env, _ctx, handed) => {
 			asked.push(admitted);
+			budgets.push(handed);
 
 			return serves(admitted)
 				? { fetch: async (request) => answer(request, admitted), mcp }
@@ -230,5 +233,5 @@ export const fixture = (
 		},
 	};
 
-	return { mount, asked };
+	return { mount, asked, budgets };
 };

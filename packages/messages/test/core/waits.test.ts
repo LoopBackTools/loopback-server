@@ -25,7 +25,7 @@ import {
 import { holdWorkspace } from "./clock.ts";
 import { landAt } from "./landing.ts";
 import {
-	agentIn,
+	callerIn,
 	answered,
 	boardIn,
 	cancelVia,
@@ -71,7 +71,7 @@ const heldSpace = () => {
 	const start = Date.now() + DAY;
 	holdWorkspace(space, start);
 
-	return { space, start, ada: agentIn(space, ADA), bo: agentIn(space, BO) };
+	return { space, start, ada: callerIn(space, ADA), bo: callerIn(space, BO) };
 };
 
 /** A name as the board keeps it, read inside its object. */
@@ -223,8 +223,8 @@ describe("waiting", () => {
 	it.live("wakes a waiting name when a thread is addressed to it", () =>
 		Effect.gen(function* () {
 			const space = freshSpace();
-			const ada = agentIn(space, ADA);
-			const bo = agentIn(space, BO);
+			const ada = callerIn(space, ADA);
+			const bo = callerIn(space, BO);
 			const alpha = boardIn(space, "alpha");
 			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
 			const planner = yield* tokenVia(bo, "alpha", "planner");
@@ -333,8 +333,8 @@ describe("waiting", () => {
 	it.effect("answers at once when something already waits after the cursor", () =>
 		Effect.gen(function* () {
 			const space = freshSpace();
-			const ada = agentIn(space, ADA);
-			const bo = agentIn(space, BO);
+			const ada = callerIn(space, ADA);
+			const bo = callerIn(space, BO);
 			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
 			const planner = yield* tokenVia(bo, "alpha", "planner");
 			yield* postVia(bo, { as: planner, text: "Waiting for you", to: ["reviewer"] });
@@ -351,7 +351,7 @@ describe("waiting", () => {
 	it.effect("answers nothing once the budget has passed, with the head", () =>
 		Effect.gen(function* () {
 			const space = freshSpace();
-			const ada = agentIn(space, ADA);
+			const ada = callerIn(space, ADA);
 			const alpha = boardIn(space, "alpha");
 			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
 			const planner = yield* tokenVia(ada, "alpha", "planner");
@@ -386,8 +386,8 @@ describe("waiting", () => {
 		() =>
 			Effect.gen(function* () {
 				const space = freshSpace();
-				const ada = agentIn(space, ADA);
-				const bo = agentIn(space, BO);
+				const ada = callerIn(space, ADA);
+				const bo = callerIn(space, BO);
 				const alpha = boardIn(space, "alpha");
 				const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
 				const planner = yield* tokenVia(bo, "alpha", "planner");
@@ -430,8 +430,8 @@ describe("waiting", () => {
 	it.live("delivers a wait task's page up to the head it completed at", () =>
 		Effect.gen(function* () {
 			const space = freshSpace();
-			const ada = agentIn(space, ADA);
-			const bo = agentIn(space, BO);
+			const ada = callerIn(space, ADA);
+			const bo = callerIn(space, BO);
 			const alpha = boardIn(space, "alpha");
 			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
 			const planner = yield* tokenVia(bo, "alpha", "planner");
@@ -458,8 +458,8 @@ describe("waiting", () => {
 	it.live("stops waiting when progress rejects, leaving the cursor where it was", () =>
 		Effect.gen(function* () {
 			const space = freshSpace();
-			const ada = agentIn(space, ADA);
-			const bo = agentIn(space, BO);
+			const ada = callerIn(space, ADA);
+			const bo = callerIn(space, BO);
 			const alpha = boardIn(space, "alpha");
 			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
 			const planner = yield* tokenVia(bo, "alpha", "planner");
@@ -498,8 +498,8 @@ describe("waiting", () => {
 	it.live("completes a wait task once, and answers the same page every time it is read", () =>
 		Effect.gen(function* () {
 			const space = freshSpace();
-			const ada = agentIn(space, ADA);
-			const bo = agentIn(space, BO);
+			const ada = callerIn(space, ADA);
+			const bo = callerIn(space, BO);
 			const alpha = boardIn(space, "alpha");
 			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
 			const planner = yield* tokenVia(bo, "alpha", "planner");
@@ -598,8 +598,8 @@ describe("waiting", () => {
 	it.effect("refuses another person's wait task", () =>
 		Effect.gen(function* () {
 			const space = freshSpace();
-			const ada = agentIn(space, ADA);
-			const bo = agentIn(space, BO);
+			const ada = callerIn(space, ADA);
+			const bo = callerIn(space, BO);
 			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
 			const planner = yield* tokenVia(bo, "alpha", "planner");
 			const taskId = yield* startWaitVia(ada, { as: reviewer });
@@ -647,8 +647,8 @@ describe("waiting", () => {
 	it.live("survives the Board hibernating while a socket waits", () =>
 		Effect.gen(function* () {
 			const space = freshSpace();
-			const ada = agentIn(space, ADA);
-			const bo = agentIn(space, BO);
+			const ada = callerIn(space, ADA);
+			const bo = callerIn(space, BO);
 			const alpha = boardIn(space, "alpha");
 			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
 			const planner = yield* tokenVia(bo, "alpha", "planner");
@@ -668,7 +668,7 @@ describe("waiting", () => {
 	it.live("ends a holder's waits with its claim, as the name is taken over or released", () =>
 		Effect.gen(function* () {
 			const space = freshSpace();
-			const ada = agentIn(space, ADA);
+			const ada = callerIn(space, ADA);
 			const alpha = boardIn(space, "alpha");
 			const first = yield* tokenVia(ada, "alpha", "reviewer");
 			const taskId = yield* startWaitVia(ada, { as: first });
@@ -783,8 +783,8 @@ describe("a call its caller cancels on another request, as a 2025-era MCP client
 	it.live("stops the held wait, and leaves what comes for the name's next wait", () =>
 		Effect.gen(function* () {
 			const space = freshSpace();
-			const ada = agentIn(space, ADA);
-			const bo = agentIn(space, BO);
+			const ada = callerIn(space, ADA);
+			const bo = callerIn(space, BO);
 			const alpha = boardIn(space, "alpha");
 			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
 			const planner = yield* tokenVia(bo, "alpha", "planner");
@@ -819,8 +819,8 @@ describe("a call its caller cancels on another request, as a 2025-era MCP client
 	it.live("takes back what it handed a call cancelled within 30 s, for the name's next wait", () =>
 		Effect.gen(function* () {
 			const space = freshSpace();
-			const ada = agentIn(space, ADA);
-			const bo = agentIn(space, BO);
+			const ada = callerIn(space, ADA);
+			const bo = callerIn(space, BO);
 			const alpha = boardIn(space, "alpha");
 			const start = Date.now();
 			holdWorkspace(space, start);
@@ -853,8 +853,8 @@ describe("a call its caller cancels on another request, as a 2025-era MCP client
 	it.live("leaves what it handed a call cancelled more than 30 s later", () =>
 		Effect.gen(function* () {
 			const space = freshSpace();
-			const ada = agentIn(space, ADA);
-			const bo = agentIn(space, BO);
+			const ada = callerIn(space, ADA);
+			const bo = callerIn(space, BO);
 			const alpha = boardIn(space, "alpha");
 			const start = Date.now();
 			holdWorkspace(space, start);
@@ -874,8 +874,8 @@ describe("a call its caller cancels on another request, as a 2025-era MCP client
 	it.live("answers a wait whose call was cancelled before it began with nothing, at once", () =>
 		Effect.gen(function* () {
 			const space = freshSpace();
-			const ada = agentIn(space, ADA);
-			const bo = agentIn(space, BO);
+			const ada = callerIn(space, ADA);
+			const bo = callerIn(space, BO);
 			const alpha = boardIn(space, "alpha");
 			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
 			const planner = yield* tokenVia(bo, "alpha", "planner");
@@ -898,8 +898,8 @@ describe("a call its caller cancels on another request, as a 2025-era MCP client
 	it.live("hears a cancel that lands before the wait says which board it waits on", () =>
 		Effect.gen(function* () {
 			const space = freshSpace();
-			const ada = agentIn(space, ADA);
-			const bo = agentIn(space, BO);
+			const ada = callerIn(space, ADA);
+			const bo = callerIn(space, BO);
 			const alpha = boardIn(space, "alpha");
 			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
 			const planner = yield* tokenVia(bo, "alpha", "planner");
@@ -928,8 +928,8 @@ describe("a call its caller cancels on another request, as a 2025-era MCP client
 	it.live("takes nothing for a call cancelled between its check and its look", () =>
 		Effect.gen(function* () {
 			const space = freshSpace();
-			const ada = agentIn(space, ADA);
-			const bo = agentIn(space, BO);
+			const ada = callerIn(space, ADA);
+			const bo = callerIn(space, BO);
 			const alpha = boardIn(space, "alpha");
 			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
 			const planner = yield* tokenVia(bo, "alpha", "planner");
@@ -1006,8 +1006,8 @@ describe("a call its caller cancels on another request, as a 2025-era MCP client
 	it.live("reaches only the caller's own call of that name", () =>
 		Effect.gen(function* () {
 			const space = freshSpace();
-			const ada = agentIn(space, ADA);
-			const bo = agentIn(space, BO);
+			const ada = callerIn(space, ADA);
+			const bo = callerIn(space, BO);
 			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
 			const planner = yield* tokenVia(bo, "alpha", "planner");
 			const held = holding(ada, { as: reviewer }, "session-3:1");

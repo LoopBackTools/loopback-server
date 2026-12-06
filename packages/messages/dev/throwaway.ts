@@ -370,8 +370,8 @@ export const workerOf = (asked: Asked, state: State | undefined) => {
 };
 
 /**
- * The MCP config a session starts with: the throwaway's Messages MCP server alone, with the agents'
- * token of the session's person.
+ * The MCP config a session starts with: the throwaway edge's MCP server alone, which serves the
+ * Messages tools, with the agents' token of the session's person.
  */
 export const mcpConfigOf = (url: string, agents: string) =>
 	`${JSON.stringify(
@@ -379,7 +379,7 @@ export const mcpConfigOf = (url: string, agents: string) =>
 			mcpServers: {
 				messages: {
 					type: "http",
-					url: `${url}/messages/mcp`,
+					url: `${url}/mcp`,
 					headers: { Authorization: `Bearer ${agents}` },
 				},
 			},

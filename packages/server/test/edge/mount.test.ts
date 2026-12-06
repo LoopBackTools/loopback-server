@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
 import { createEdge, NotConfigured } from "../../src/edge/index.ts";
 import type { Admit, Mount } from "../../src/edge/index.ts";
-import { PORTS } from "./deployment.ts";
+import { PORTS, TEST_BUDGETS } from "./deployment.ts";
 import { fixture } from "./fixture-mount.ts";
 import { BASE, deploy, fetchEdge, jwtDeployment, ORIGIN, TOKENS } from "./helpers.ts";
 import type { JsonObject } from "../json.ts";
@@ -40,6 +40,15 @@ describe("a mount's paths", () => {
 			path: "/fixture/hello",
 		});
 		expect(asked.map(({ access }) => access.workspace)).toEqual(["acme"]);
+	});
+
+	it("hands the mount the deployment's budgets with each caller it asks about", async () => {
+		const { mount, budgets } = fixture();
+
+		const response = await fetchEdge(AT, { headers: OWNER }, deploy({}, [mount]));
+
+		expect(response.status).toBe(200);
+		expect(budgets).toEqual([TEST_BUDGETS]);
 	});
 
 	it("answers 404 NO_ROUTE when the mount serves nobody for this caller", async () => {

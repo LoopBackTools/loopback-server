@@ -22,12 +22,11 @@ export const ADA: Person = { id: "ada", name: "Ada" };
 /** A person the gate names with no name to show. */
 export const BO: Person = { id: "bo" };
 
-/** A board no test has touched, in a workspace of its own, called by one of Ada's agents. */
+/** A board no test has touched, in a workspace of its own, called for Ada. */
 export const freshBoard = (board = "auth-migration"): BoardEnvelope => ({
 	space: `space-${crypto.randomUUID()}`,
 	board,
 	person: ADA,
-	as: "agent",
 });
 
 /** The Board an envelope names, as a stub, for a test to reach inside it or evict it. */

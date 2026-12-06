@@ -11,11 +11,7 @@ import { LIVE_HEADER, liveOpeningOf, liveUpgrade, percentDecoded } from "../../s
 
 describe("a live socket's opening", () => {
 	it("crosses its upgrade whatever text it holds", () => {
-		const caller = {
-			space: "default",
-			person: { id: "jose", name: "José 日本" },
-			as: "agent",
-		} as const;
+		const caller = { space: "default", person: { id: "jose", name: "José 日本" } } as const;
 
 		const input = { board: "auth-migration", label: "team=日本", for: "auth-migration.token" };
 		const request = liveUpgrade({ caller, input, until: 1000 }, { Upgrade: "websocket" });

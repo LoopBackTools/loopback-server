@@ -16,10 +16,18 @@ import type { Refusal } from "../domain/errors.ts";
 import { WAIT_TASK_KEEP_MS } from "../domain/limits.ts";
 import { checkBoard } from "../domain/rules.ts";
 import { MESSAGES_CORE } from "../log.ts";
-import { boardName, decodeExit, encodeExit, LIVE_PATH, liveOpeningOf } from "../rpc.ts";
+import {
+	boardName,
+	CoreNotConfigured,
+	decodeExit,
+	encodeExit,
+	LIVE_PATH,
+	liveOpeningOf,
+} from "../rpc.ts";
 import type {
 	BoardEnvelope,
 	BoardOperation,
+	CoreFailure,
 	ExitJson,
 	LiveOpening,
 	MessagesCaller,
@@ -29,6 +37,7 @@ import type {
 	WaitTaskState,
 } from "../rpc.ts";
 import type { Board } from "./board/object.ts";
+import { KEY_UNSET, masterOf } from "./board/keys.ts";
 import type { Directory } from "./directory.ts";
 import { cancelledBefore, holdCheck, holdWait, openWait, WaitFor } from "./waiting.ts";
 
@@ -48,8 +57,9 @@ export interface MessagesBindings {
 	/**
 	 * The master key every board wraps its people's keys under: the base64 of 32 random bytes, a
 	 * secret every deployment sets, such as `openssl rand -base64 32` makes. A board refuses to start
-	 * without one (`masterOf` in src/core/board/keys.ts). Changing it leaves every key a board holds
-	 * unopenable.
+	 * without one (`masterOf` in src/core/board/keys.ts), so the core reaches none until it is set,
+	 * and answers every call that it isn't configured (`CoreNotConfigured`). Changing it leaves every
+	 * key a board holds unopenable.
 	 */
 	readonly MESSAGES_KEY: string;
 }
@@ -118,12 +128,7 @@ const onBoard = (
 	Effect.gen(function* () {
 		const stores = yield* Stores;
 
-		const envelope: BoardEnvelope = {
-			space: caller.space,
-			board,
-			person: caller.person,
-			as: caller.as,
-		};
+		const envelope: BoardEnvelope = { space: caller.space, board, person: caller.person };
 
 		// What the board answers arrives as an RPC result, which carries a disposer for the board's call.
 		// Handed on as it is, the core's own answer would hold that call until the garbage collector took
@@ -242,6 +247,11 @@ const Checked = Schema.NullOr(
 			status: Schema.Literal("completed"),
 			createdAt: Schema.Number,
 			completedAt: Schema.Number,
+		}),
+		Schema.Struct({
+			status: Schema.Literal("cancelled"),
+			createdAt: Schema.Number,
+			cancelledAt: Schema.Number,
 		}),
 		Schema.Struct({
 			status: Schema.Literal("working"),
@@ -414,8 +424,9 @@ const taskBoard = (taskId: string) => {
 
 /**
  * A wait task as the core answers it (`WaitTaskState`), from the board's check of it: its times as
- * ISO 8601, last changed as it was started while it works on, and as it completed once it has; and
- * how long its board keeps it, a day from when it was started. None for no such task.
+ * ISO 8601, last changed as it was started while it works on, as it completed once it has, and as it
+ * was cancelled once it was; and how long its board keeps it, a day from when it was started. None
+ * for no such task.
  */
 const stateOf = (checked: typeof Checked.Type): WaitTaskState | null => {
 	if (checked === null) {
@@ -424,21 +435,32 @@ const stateOf = (checked: typeof Checked.Type): WaitTaskState | null => {
 
 	const createdAt = iso(checked.createdAt);
 
-	return checked.status === "completed"
-		? {
+	switch (checked.status) {
+		case "completed":
+			return {
 				status: "completed",
 				createdAt,
 				lastUpdatedAt: iso(checked.completedAt),
 				ttlMs: WAIT_TASK_KEEP_MS,
-			}
-		: { status: "working", createdAt, lastUpdatedAt: createdAt, ttlMs: WAIT_TASK_KEEP_MS };
+			};
+		case "cancelled":
+			return {
+				status: "cancelled",
+				createdAt,
+				lastUpdatedAt: iso(checked.cancelledAt),
+				ttlMs: WAIT_TASK_KEEP_MS,
+			};
+		case "working":
+			return { status: "working", createdAt, lastUpdatedAt: createdAt, ttlMs: WAIT_TASK_KEEP_MS };
+	}
 };
 
 /**
  * One check of a wait task, held while it works on for as long as `wait` allows (`holdCheck`), and
  * answered as it stands (`stateOf`): the board checks it first, and answers at once a task that has
- * completed, or none for no such task of the caller's person's; otherwise the check waits on a
- * socket for what the task waits for, and the board checks it again once anything comes.
+ * completed or was cancelled, or none for no such task of the caller's person's; otherwise the check
+ * waits on a socket for what the task waits for, and the board checks it again once anything comes,
+ * as when the task is cancelled meanwhile (`cancelWait`).
  */
 const checkWait = Effect.fn("MessagesCore.checkWait")(function* (
 	caller: MessagesCaller,
@@ -458,7 +480,7 @@ const checkWait = Effect.fn("MessagesCore.checkWait")(function* (
 
 	const first = yield* check;
 
-	if (first === null || first.status === "completed") {
+	if (first === null || first.status !== "working") {
 		return stateOf(first);
 	}
 
@@ -472,7 +494,30 @@ const checkWait = Effect.fn("MessagesCore.checkWait")(function* (
 	);
 });
 
-/** What a completed wait task came to, from its board; none for no such task, or one working. */
+/**
+ * The caller stops following their wait task `taskId`, on the board its id names, which cancels one
+ * still working and wakes a check held on it (`cancelWait` in src/core/board/waits.ts): answered as it
+ * then stands (`stateOf`), and none for no such task.
+ */
+const cancelWait = Effect.fn("MessagesCore.cancelWait")(function* (
+	caller: MessagesCaller,
+	taskId: string,
+) {
+	const board = yield* taskBoard(taskId);
+
+	if (Option.isNone(board)) {
+		return null;
+	}
+
+	return stateOf(
+		yield* Effect.flatMap(onBoard(caller, board.value, "cancelWait", { taskId }), decoded(Checked)),
+	);
+});
+
+/**
+ * What a completed wait task came to, from its board; none for no such task, or one working or
+ * cancelled.
+ */
 const waitResult = (caller: MessagesCaller, taskId: string) =>
 	Effect.flatMap(taskBoard(taskId), (board) =>
 		Option.isNone(board)
@@ -537,10 +582,7 @@ const everyOf = <E, R>(
 		}
 	});
 
-/**
- * What a host's call to a board says of its caller: no person, as no person makes it, and only a
- * person's own credential, which writes nothing any operation checks of its caller.
- */
+/** What a host's call to a board says of its caller: no person, as no person makes it. */
 const HOST: Person = { id: "" };
 
 /**
@@ -558,7 +600,7 @@ const removePerson = (space: string, person: string) =>
 		const known = yield* reach(async () => structuredClone(await directory().beginRemoval(person)));
 
 		yield* everyOf(known, (board) =>
-			onBoard({ space, person: HOST, as: "person" }, board, "removePerson", { person }),
+			onBoard({ space, person: HOST }, board, "removePerson", { person }),
 		);
 
 		yield* reach(() => directory().endRemoval(person));
@@ -613,6 +655,10 @@ const bound = <A>(namespace: A | undefined): A => {
  * there, once, with the call's name and workspace, and dies with fixed text (`CallDied`). A person's
  * or an agent's call answers its Exit, encoded; a host's call rejects. A live socket is opened through
  * `fetch`, which answers with the board's socket, or with its Exit, encoded, as JSON.
+ *
+ * A Worker with no `MESSAGES_KEY` it can use, which every board needs to start (`masterOf`), answers
+ * every person's or agent's call, and every live socket, `CoreNotConfigured`, reaching no board: the
+ * edge answers it as a deployment that isn't configured, which it logs, so nothing is logged here.
  */
 export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements MessagesCoreRpc {
 	/** The stores, from the Worker's own exports. */
@@ -627,12 +673,29 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 		});
 	}
 
+	/** What every call answers while the Worker has no `MESSAGES_KEY` it can use; none once it has. */
+	#unconfigured(): CoreNotConfigured | undefined {
+		try {
+			masterOf(this.env);
+
+			return undefined;
+		} catch {
+			return new CoreNotConfigured({ message: KEY_UNSET });
+		}
+	}
+
 	/** Runs a person's or an agent's call, and answers its Exit, encoded. */
 	async #answer(
 		call: keyof MessagesCoreRpc,
 		space: string,
-		effect: Effect.Effect<unknown, Refusal, Stores>,
+		effect: Effect.Effect<unknown, CoreFailure, Stores>,
 	): Promise<ExitJson> {
+		const unconfigured = this.#unconfigured();
+
+		if (unconfigured !== undefined) {
+			return encodeExit(Exit.fail(unconfigured));
+		}
+
 		const exit = await runtime.runPromiseExit(
 			effect.pipe(
 				Effect.result,
@@ -719,6 +782,10 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 		return this.#answer("waitResult", caller.space, waitResult(caller, taskId));
 	}
 
+	cancelWait(caller: MessagesCaller, taskId: string): Promise<ExitJson> {
+		return this.#answer("cancelWait", caller.space, cancelWait(caller, taskId));
+	}
+
 	/**
 	 * Opens a board's live socket, as `liveUpgrade` asks for one: the board's 101, or the Exit of a
 	 * socket it doesn't open, encoded, as JSON, at its boundary as every call is. A request that isn't
@@ -738,6 +805,12 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 
 		if (Option.isNone(opening)) {
 			return new Response("The live socket's opening can't be read.", { status: 400 });
+		}
+
+		const unconfigured = this.#unconfigured();
+
+		if (unconfigured !== undefined) {
+			return Response.json(encodeExit(Exit.fail(unconfigured)));
 		}
 
 		const exit = await runtime.runPromiseExit(

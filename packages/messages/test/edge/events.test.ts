@@ -14,7 +14,7 @@ import {
 	rpc,
 	SHORT,
 	SUBSCRIPTION,
-	unitWith,
+	edgeWith,
 } from "./mcp-calls.ts";
 import type { JsonObject, Sending } from "./mcp-calls.ts";
 import { closeAll, freshBoard, holderToken, post, posted, TOKENS } from "./requests.ts";
@@ -88,6 +88,7 @@ const boardEndOf =
 		removeEntry: (...args) => real.removeEntry(...args),
 		wait: (...args) => real.wait(...args),
 		cancelCall: (...args) => real.cancelCall(...args),
+		cancelWait: (...args) => real.cancelWait(...args),
 		startWait: (...args) => real.startWait(...args),
 		checkWait: (...args) => real.checkWait(...args),
 		waitResult: (...args) => real.waitResult(...args),
@@ -308,7 +309,7 @@ describe("following a board over MCP Events", () => {
 	it("ends a stream at the hold budget, its heartbeats carrying the cursor", async () => {
 		const { board, head } = await twoNames();
 		const began = Date.now();
-		const followed = await stream({ board }, null, { edge: unitWith(SHORT) });
+		const followed = await stream({ board }, null, { edge: edgeWith(SHORT) });
 
 		await followed.ended;
 
@@ -341,7 +342,7 @@ describe("following a board over MCP Events", () => {
 		const expiresAt = Date.now() + 1500;
 
 		const followed = await stream({ board }, null, {
-			edge: unitWith(budgetsFor("free"), { until: expiresAt }),
+			edge: edgeWith(budgetsFor("free"), { until: expiresAt }),
 		});
 
 		await followed.until((messages) =>
@@ -377,7 +378,7 @@ describe("following a board over MCP Events", () => {
 		}
 
 		const followed = await stream({ board }, null, {
-			edge: unitWith(budgetsFor("free"), {
+			edge: edgeWith(budgetsFor("free"), {
 				core: boardEndOf((socket) => {
 					sockets.push(socket);
 				}),

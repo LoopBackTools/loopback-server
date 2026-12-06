@@ -22,7 +22,6 @@ import { indexedOf, keptFilterOf, Keys, openPage, readOnAfter } from "./keys.ts"
 import type { Indexed, SealedPage } from "./keys.ts";
 import { Listing } from "./listing.ts";
 import {
-	asAgent,
 	authorOf,
 	Caller,
 	hearFrom,
@@ -62,11 +61,13 @@ interface TaskRow {
 	readonly createdAt: number;
 	/** When it completed, in ms since the epoch; none while it works on. */
 	readonly completedAt: number | null;
+	/** When its caller cancelled it, in ms since the epoch; none unless they did. */
+	readonly cancelledAt: number | null;
 }
 
 /**
  * A wait task: what it waits for, the head when something it waited for came, and when it was
- * started and completed.
+ * started, completed and cancelled.
  */
 export interface WaitTask {
 	readonly waitFor: WaitFor;
@@ -79,6 +80,8 @@ export interface WaitTask {
 	 * before the board kept it, which says it last changed as it was started.
 	 */
 	readonly completedAt: number | null;
+	/** When its caller cancelled it, in ms since the epoch; none unless they did. */
+	readonly cancelledAt: number | null;
 }
 
 /**
@@ -98,9 +101,14 @@ export class WaitTasks extends Context.Service<
 		) => Effect.Effect<Option.Option<WaitTask>>;
 		/**
 		 * Writes that what the task `id` waited for came by the head `upTo`, at `at`, in ms since the
-		 * epoch, unless it was written.
+		 * epoch, unless it was written, or the task was cancelled.
 		 */
 		readonly complete: (id: string, upTo: number, at: number) => Effect.Effect<void>;
+		/**
+		 * Writes that the task `id`'s caller cancelled it at `at`, in ms since the epoch, unless it
+		 * completed or was cancelled already.
+		 */
+		readonly cancel: (id: string, at: number) => Effect.Effect<void>;
 		/**
 		 * Deletes every task started at `before` or earlier, and answers when the oldest left was
 		 * started; none with none left.
@@ -132,7 +140,7 @@ export class WaitTasks extends Context.Service<
 				find: (id, person, since) =>
 					sql<TaskRow>`
 						SELECT id, person, name, epoch, after, everything, label, up_to AS upTo,
-							created_at AS createdAt, completed_at AS completedAt
+							created_at AS createdAt, completed_at AS completedAt, cancelled_at AS cancelledAt
 						FROM wait_tasks WHERE id = ${id} AND person = ${person} AND created_at > ${since}
 					`.pipe(
 						Effect.map((rows) =>
@@ -148,6 +156,7 @@ export class WaitTasks extends Context.Service<
 								upTo: row.upTo,
 								createdAt: row.createdAt,
 								completedAt: row.completedAt,
+								cancelledAt: row.cancelledAt,
 							})),
 						),
 						stored,
@@ -155,7 +164,12 @@ export class WaitTasks extends Context.Service<
 				complete: (id, upTo, at) =>
 					sql`
 						UPDATE wait_tasks SET up_to = ${upTo}, completed_at = ${at}
-						WHERE id = ${id} AND up_to IS NULL
+						WHERE id = ${id} AND up_to IS NULL AND cancelled_at IS NULL
+					`.pipe(Effect.asVoid, stored),
+				cancel: (id, at) =>
+					sql`
+						UPDATE wait_tasks SET cancelled_at = ${at}
+						WHERE id = ${id} AND up_to IS NULL AND cancelled_at IS NULL
 					`.pipe(Effect.asVoid, stored),
 				expire: (before) =>
 					Effect.andThen(
@@ -228,10 +242,10 @@ const matched = (waitFor: WaitFor) =>
  * name, or with `everything`, on anything written; or, with no token, on everything, after `after`
  * or, with none, the board's head. A wait as no name that isn't on everything waits for nothing,
  * and is `NameNotHeld`; a cursor beyond the head is `CursorAhead`, naming the head, as a read's is.
- * A wait as a name acts as the name, so it is an agent's: a person's own credential is `WatchOnly`
- * for it. Its label, if it gives one, is `label`, as the wait keeps it (`keptFilterOf`), and its
- * token, if it gives one, is hashed to `held` (`tokenHash`), both before the transaction of what it
- * begins, which it runs in.
+ * A wait as a name acts as the name, so it is an agent's, which the edge holds it to. Its label, if
+ * it gives one, is `label`, as the wait keeps it (`keptFilterOf`), and its token, if it gives one,
+ * is hashed to `held` (`tokenHash`), both before the transaction of what it begins, which it runs
+ * in.
  */
 const waitOf = (input: typeof WaitInput.Type, label: string | null, held: TokenHash | undefined) =>
 	Effect.gen(function* () {
@@ -259,7 +273,6 @@ const waitOf = (input: typeof WaitInput.Type, label: string | null, held: TokenH
 			});
 		}
 
-		yield* asAgent;
 		const { name, state } = yield* authorOf(held);
 
 		return yield* after({
@@ -416,10 +429,12 @@ const taskOf = (taskId: string, now: number) =>
 /**
  * Checks the caller's wait task `taskId` as it stands: `completed` once something it waited for
  * came, or once its claim has ended, which its result says, written as the head then, once;
- * `working` otherwise, with what it waits for, for the core to wait on. Each says when the task was
- * started, `createdAt`, and a completed one when it completed, `completedAt`, as it was written: for
- * one whose claim has ended, as the first check found it ended. A check hears from the name the task
- * waits as, as a call presenting its token would (`hearFrom`). None for no such task.
+ * `cancelled` once its caller cancelled it (`cancelWait`); `working` otherwise, with what it waits
+ * for, for the core to wait on. Each says when the task was started, `createdAt`, a completed one
+ * when it completed, `completedAt`, as it was written: for one whose claim has ended, as the first
+ * check found it ended; and a cancelled one when it was cancelled, `cancelledAt`. A check of a task
+ * still working hears from the name the task waits as, as a call presenting its token would
+ * (`hearFrom`). None for no such task.
  */
 export const checkWait = Effect.fn("Board.checkWait")(function* ({
 	taskId,
@@ -436,10 +451,14 @@ export const checkWait = Effect.fn("Board.checkWait")(function* ({
 				return null;
 			}
 
-			const { waitFor, upTo, createdAt, completedAt } = task.value;
+			const { waitFor, upTo, createdAt, completedAt, cancelledAt } = task.value;
 
 			if (upTo !== null) {
 				return { status: "completed" as const, createdAt, completedAt: completedAt ?? createdAt };
+			}
+
+			if (cancelledAt !== null) {
+				return { status: "cancelled" as const, createdAt, cancelledAt };
 			}
 
 			if (!(yield* Effect.isSuccess(claimOf(waitFor, now)))) {
@@ -461,6 +480,65 @@ export const checkWait = Effect.fn("Board.checkWait")(function* ({
 			return { status: "working" as const, waitFor, createdAt };
 		}),
 	);
+});
+
+/**
+ * The caller stops following their wait task `taskId`, as an MCP client's `tasks/cancel` says: one
+ * still working is cancelled, now, and every wait open as the name it waits as, or as none, is woken
+ * (`Waiting.wakeAs`), so a check held on it checks it again and answers it cancelled, as the server's
+ * cancel of a task wakes its held check. One that completed stays completed, and one cancelled
+ * stays cancelled. It answers the task as it then stands, as a check does (`checkWait`), without
+ * hearing from its name, and none for no such task. Nothing is handed over: what it waited for stays
+ * for the name's next wait or read.
+ */
+export const cancelWait = Effect.fn("Board.cancelWait")(function* ({
+	taskId,
+}: typeof TaskArguments.Type) {
+	const tasks = yield* WaitTasks;
+
+	const { state, woken } = yield* transaction(
+		Effect.gen(function* () {
+			const now = yield* Clock.currentTimeMillis;
+			const task = yield* taskOf(taskId, now);
+
+			if (Option.isNone(task)) {
+				return { state: null, woken: undefined };
+			}
+
+			const { waitFor, upTo, createdAt, completedAt, cancelledAt } = task.value;
+
+			if (upTo !== null) {
+				const completed = {
+					status: "completed" as const,
+					createdAt,
+					completedAt: completedAt ?? createdAt,
+				};
+
+				return { state: completed, woken: undefined };
+			}
+
+			if (cancelledAt !== null) {
+				return {
+					state: { status: "cancelled" as const, createdAt, cancelledAt },
+					woken: undefined,
+				};
+			}
+
+			yield* tasks.cancel(taskId, now);
+
+			return {
+				state: { status: "cancelled" as const, createdAt, cancelledAt: now },
+				woken: waitFor,
+			};
+		}),
+	);
+
+	// Once the cancel is written, so the check it wakes finds it.
+	if (woken !== undefined) {
+		yield* (yield* Waiting).wakeAs(woken.name);
+	}
+
+	return state;
 });
 
 /**

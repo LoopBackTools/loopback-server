@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { Effect, Predicate } from "effect";
 import { vi } from "vitest";
-import { ClaimLost, NameOwned, ThreadHeld, WatchOnly } from "../../src/domain/errors.ts";
+import { ClaimLost, NameOwned, ThreadHeld } from "../../src/domain/errors.ts";
 import { NAME_LEASE_MS } from "../../src/domain/limits.ts";
 import { EVENTS } from "../../src/log.ts";
 import type { BoardEnvelope } from "../../src/rpc.ts";
@@ -311,11 +311,6 @@ describe("a name's lease", () => {
 				expect(yield* Effect.flip(claimThread(board, first.token, "t1"))).toEqual(
 					new ClaimLost({ name: "reviewer" }),
 				);
-
-				// Nor does the person's own credential, presenting the holder's token: it only watches.
-				const watching = { ...board, as: "person" as const };
-				expect(yield* Effect.flip(read(watching, { for: second.token }))).toEqual(new WatchOnly());
-				expect(yield* nameRow(board, "reviewer")).toMatchObject({ heard_at: start + 10_000 });
 
 				// The holder's own call does.
 				yield* read(board, { for: second.token });

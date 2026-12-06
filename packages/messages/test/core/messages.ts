@@ -28,18 +28,13 @@ export const core = () => env.MESSAGES_CORE as Service<MessagesCore>;
 /** A workspace no test has touched. */
 export const freshSpace = () => `space-${crypto.randomUUID()}`;
 
-/** One of `person`'s agents in the workspace `space`, as the edge's gate let it in. */
-export const agentIn = (space: string, person: Person = ADA): MessagesCaller => ({
+/**
+ * `person` in the workspace `space`, as the edge's gate let them in: the core hears no more, as the
+ * edge decides what only one of their agents may do before it calls.
+ */
+export const callerIn = (space: string, person: Person = ADA): MessagesCaller => ({
 	space,
 	person,
-	as: "agent",
-});
-
-/** `person` in the workspace `space`, through their own credential, which only watches. */
-export const personIn = (space: string, person: Person = ADA): MessagesCaller => ({
-	space,
-	person,
-	as: "person",
 });
 
 /**
@@ -178,7 +173,6 @@ export const boardIn = (space: string, board: string): BoardEnvelope => ({
 	space,
 	board,
 	person: ADA,
-	as: "agent",
 });
 
 /** Every row of `table` in the workspace `space`'s directory, read inside its object. */

@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { CAUTION } from "../../src/domain/text.ts";
+import { MESSAGES_TOOLS } from "../../src/edge/index.ts";
 import { closeMcp, connect, openStream, pause, refusedIn, textOf } from "./mcp-calls.ts";
 import { closeAll, freshBoard, holderToken, pageOf, posted, TOKENS } from "./requests.ts";
 
 /**
- * Messages' MCP server, through the development edge, as an agent's client reaches it: the SDK's
- * own client, speaking 2026-07-28, with an agent's token unless the test says otherwise.
+ * Messages' tools on the edge's MCP server, through the development edge, as an agent's client
+ * reaches them: the SDK's own client, speaking 2026-07-28, with an agent's token unless the test
+ * says otherwise.
  */
 
 afterEach(async () => {
@@ -28,8 +30,9 @@ describe("Messages' MCP server", () => {
 	it("lists exactly claim, release, post_message, read_messages and wait_for_messages, with no output schema", async () => {
 		const client = await connect();
 		const { tools } = await client.listTools();
+		const messages = tools.filter(({ name }) => MESSAGES_TOOLS.includes(name));
 
-		expect(tools.map(({ name }) => name).toSorted()).toEqual([
+		expect(messages.map(({ name }) => name).toSorted()).toEqual([
 			"claim",
 			"post_message",
 			"read_messages",
@@ -37,7 +40,7 @@ describe("Messages' MCP server", () => {
 			"wait_for_messages",
 		]);
 
-		for (const tool of tools) {
+		for (const tool of messages) {
 			expect(tool.outputSchema).toBeUndefined();
 		}
 	});
@@ -95,8 +98,12 @@ describe("Messages' MCP server", () => {
 				await client.callTool({ name: "claim", arguments: { board: "Not a board", name: "x" } }),
 			),
 		).toEqual({
+			// The edge refuses arguments for every tool alike, in the shape an inbox tool's refusal has.
+			v: 1,
 			code: "request.invalid",
 			message: expect.stringContaining("Invalid arguments for tool claim: board:"),
+			retryAfter: null,
+			next: "Correct the call as the message says, then make it again.",
 		});
 
 		// A reply with no thread to post it in, refused at the tool: the name stays held.

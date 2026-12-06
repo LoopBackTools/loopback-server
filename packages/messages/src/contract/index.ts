@@ -14,15 +14,7 @@ export * from "./generated/requests.gen.ts";
 
 export * from "./generated/vocabularies.gen.ts";
 
-export {
-	API_PATH,
-	FOR_HEADER,
-	LABEL_HEADER,
-	MCP_PATH,
-	NO_ROUTE,
-	PREFIX,
-	RESOURCE_METADATA,
-} from "./wire.ts";
+export { API_PATH, FOR_HEADER, LABEL_HEADER, NO_ROUTE, PREFIX } from "./wire.ts";
 
 /**
  * Every code Messages refuses a request with (`ProblemCode`). A client matches a refusal by one of

@@ -44,9 +44,9 @@ import type { Import } from "../../../../tools/architecture/imports.ts";
  * - The core, the stores and the entrypoint in front of them, knows the domain, the contract, the
  *   RPC it answers, the line it writes, Effect and SQLite on Durable Objects. Only the core reaches
  *   the Workers runtime.
- * - The edge unit knows the contract, the domain's refusals and the text it shows an agent, the RPC,
- *   the line, Effect, the server's gate and budgets, Hono and MCP, and never the core's code: it
- *   reaches the core through the RPC, as an edge Worker reaches a core Worker. The routes and tools
+ * - The edge mount knows the contract, the domain's refusals and the text it shows an agent, the RPC,
+ *   the line, Effect, the server's edge, Hono and MCP, and never the core's code: it reaches the core
+ *   through the RPC, as an edge Worker reaches a core Worker. The routes and tools
  *   generated into its `generated/` folder are held to the same rule.
  * - The client knows the contract and Effect.
  *
@@ -235,8 +235,8 @@ describe("Messages' layers", () => {
 		expect(found).toEqual([]);
 	});
 
-	// The token gate is the development edge's (dev/worker.ts): the unit takes whatever gate its
-	// deployment hands it, so nothing in src names this one.
+	// The token gate is the development edge's (dev/edge.ts): the mount is served behind whatever gate
+	// its deployment hands the edge, so nothing in src names this one.
 	it("leave the token gate to the development edge", async () => {
 		const found: Array<string> = [];
 		const files = await reader.modulesIn("src");
@@ -504,7 +504,6 @@ const DECLARED: ReadonlyArray<string> = [
 	"src/core/core.ts declares StoreCallFailed's",
 	"src/edge/handlers.ts declares CoreDied's",
 	"src/edge/handlers.ts declares UndeclaredRefusal's",
-	"src/edge/index.ts declares Died's",
 ];
 
 describe("the safe messages", () => {

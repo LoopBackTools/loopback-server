@@ -1,8 +1,10 @@
 # The development edge
 
-Messages' edge unit mounted alone behind the token gate, in front of its core, in one Worker
-(`worker.ts`, `cloudflare.config.ts`). Local runs and the end-to-end tests serve it with Vite
-(`vite.config.ts`). It never ships, and no one uses it as a deployment.
+The server's edge with Messages mounted on it, behind the token gate, in front of Messages' core, in
+one Worker (`worker.ts`, `edge.ts`, `cloudflare.config.ts`). It holds no inbox core yet, so the
+inbox's tools are listed beside Messages' and their calls answer that it isn't configured for them.
+Local runs and the end-to-end tests serve it with Vite (`vite.config.ts`). It never ships, and no
+one uses it as a deployment.
 
 The rest of this folder deploys it to a Cloudflare account as a throwaway Worker, for the live
 check with two agent sessions, and tears it down again: `deploy.ts`, `teardown.ts`, and what they
@@ -75,7 +77,7 @@ Each session:
 - reads and writes stream-json (`-p --input-format stream-json --output-format stream-json
   --verbose`);
 - loads the MCP config in its folder and no other (`--strict-mcp-config --mcp-config`), which names
-  only the throwaway's `<url>/messages/mcp`, with its person's agents' token;
+  only the throwaway's `<url>/mcp`, the edge's MCP server, with its person's agents' token;
 - loads project and local settings alone (`--setting-sources project,local`), so no user setting,
   hook or plugin runs in it;
 - may call the Messages tools without asking (`--allowedTools mcp__messages`);

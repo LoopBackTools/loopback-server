@@ -1,19 +1,15 @@
-// Messages' development edge (./cloudflare.config.ts): the edge unit, behind the token gate, in front
-// of the core this Worker exports, which it reaches through its own binding. Any path the unit doesn't
-// answer is not found.
-import { budgetsFor, tokensGate } from "@loopbacktools/server/edge";
-import { NO_ROUTE } from "../src/contract/index.ts";
-import { createMessages, messagesCoreOf } from "../src/edge/index.ts";
+// Messages' development edge (./cloudflare.config.ts): the server's edge, behind the token gate, with
+// Messages mounted on it (./edge.ts), in front of the core this Worker exports. It holds no inbox core
+// yet, so the inbox's own calls answer that the deployment isn't configured for them. Every path the
+// edge doesn't serve is not found.
+import { createEdge } from "@loopbacktools/server/edge";
+import { messagesMount } from "../src/edge/index.ts";
+import { DEV_MESSAGES, DEV_PORTS } from "./edge.ts";
 
-const messages = createMessages<Env>({
-	caller: (env) => tokensGate(env.LOOPBACK_TOKENS),
-	budgets: () => budgetsFor("free"),
-	boards: (env) => ({ of: () => messagesCoreOf(env.MESSAGES_CORE) }),
-});
+const edge = createEdge(DEV_PORTS, [messagesMount(DEV_MESSAGES)]);
 
 export default {
-	fetch: async (request, env, ctx) =>
-		(await messages.fetch(request, env, ctx)) ?? Response.json(NO_ROUTE, { status: 404 }),
+	fetch: async (request, env, ctx) => edge.fetch(request, env, ctx),
 } satisfies ExportedHandler<Env>;
 
 export { Board, Directory, MessagesCore } from "../src/core/index.ts";

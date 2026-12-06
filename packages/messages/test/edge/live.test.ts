@@ -1,14 +1,14 @@
 import { describe, expect, it } from "@effect/vitest";
 import { budgetsFor } from "@loopbacktools/server/edge";
-import { createExecutionContext, runInDurableObject } from "cloudflare:test";
+import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { Effect, Exit, Schema } from "effect";
+import { Exit, Schema } from "effect";
 import { afterEach } from "vitest";
 import { Claimed } from "../../src/contract/schema.ts";
 import type { ReadInput } from "../../src/contract/index.ts";
 import type { Entry } from "../../src/contract/schema.ts";
-import { createMessages, messagesCoreOf } from "../../src/edge/index.ts";
-import { boardName, decodeExit, liveUpgrade } from "../../src/rpc.ts";
+import { messagesCoreOf } from "../../src/edge/index.ts";
+import { boardName, decodeAnswer, liveUpgrade } from "../../src/rpc.ts";
 import type { MessagesCaller } from "../../src/rpc.ts";
 import {
 	accepted,
@@ -24,6 +24,7 @@ import {
 	seqs,
 	TOKENS,
 } from "./requests.ts";
+import { edgeWith } from "./mcp-calls.ts";
 
 afterEach(closeAll);
 
@@ -291,13 +292,9 @@ describe("the live socket", () => {
 		const sent = watching.frames.length;
 
 		// Ada removes it herself, as she will through the view.
-		const ada: MessagesCaller = {
-			space: "default",
-			person: { id: "ada", name: "ada" },
-			as: "person",
-		};
+		const ada: MessagesCaller = { space: "default", person: { id: "ada", name: "ada" } };
 
-		expect(decodeExit(await core().removeEntry(ada, board, leaked.seq))).toEqual(
+		expect(decodeAnswer(await core().removeEntry(ada, board, leaked.seq))).toEqual(
 			Exit.succeed(null),
 		);
 
@@ -341,11 +338,10 @@ describe("the live socket", () => {
 	it("closes every socket of a person's as they are removed", async () => {
 		const space = `space-${crypto.randomUUID()}`;
 		const board = freshBoard();
-		const agent: MessagesCaller = { space, person: { id: "cy" }, as: "agent" };
-		const person: MessagesCaller = { ...agent, as: "person" };
-		const other: MessagesCaller = { space, person: { id: "di" }, as: "person" };
+		const person: MessagesCaller = { space, person: { id: "cy" } };
+		const other: MessagesCaller = { space, person: { id: "di" } };
 
-		const claimed = decodeExit(await core().claim(agent, { board, name: "writer" }));
+		const claimed = decodeAnswer(await core().claim(person, { board, name: "writer" }));
 		expect(Exit.isSuccess(claimed)).toBe(true);
 
 		const open = async (caller: MessagesCaller) => {
@@ -386,37 +382,14 @@ describe("the live socket", () => {
 		 * that runs out at `expiresAt`, and keeps every frame it is sent.
 		 */
 		const openUntil = async (expiresAt: number) => {
-			const unit = createMessages({
-				caller: () => ({
-					authenticate: () =>
-						Effect.succeed({
-							access: {
-								workspace: "default",
-								space: "default",
-								actor: { id: "ada", name: "ada" },
-								role: "owner",
-								as: "person",
-							},
-							expiresAt,
-							freshUntil: "unbounded",
-							claims: {},
-						}),
-					authorizationServers: Effect.succeed([]),
-				}),
-				budgets: () => budgetsFor("free"),
-				boards: (bound: Env) => ({ of: () => messagesCoreOf(bound.MESSAGES_CORE) }),
-			});
-
-			const response = await unit.fetch(
+			const response = await edgeWith(budgetsFor("free"), { until: expiresAt })(
 				new Request(`${BASE}/boards/${board}/live`, {
 					headers: { Upgrade: "websocket", Authorization: "Bearer short-lived" },
 				}),
-				env,
-				createExecutionContext(),
 			);
 
-			if (response === null || response.webSocket === null) {
-				throw new Error(`Not opened: ${response?.status} ${await response?.text()}`);
+			if (response.webSocket === null) {
+				throw new Error(`Not opened: ${response.status} ${await response.text()}`);
 			}
 
 			const socket = accepted(response.webSocket);

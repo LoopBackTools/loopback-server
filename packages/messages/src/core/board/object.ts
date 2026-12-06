@@ -329,7 +329,7 @@ export class Board extends DurableObject {
 			operation,
 			await this.#runtime.runPromiseExit(
 				operate(operation, args).pipe(
-					Effect.provideService(Caller, Caller.of({ person: envelope.person, as: envelope.as })),
+					Effect.provideService(Caller, Caller.of({ person: envelope.person })),
 					Effect.provideService(ThisBoard, ThisBoard.of(here)),
 				),
 			),
@@ -412,7 +412,7 @@ export class Board extends DurableObject {
 
 		const exit = await this.#runtime.runPromiseExit(
 			Effect.flatMap(Following, (following) => following.open(input, until)).pipe(
-				Effect.provideService(Caller, Caller.of({ person: caller.person, as: caller.as })),
+				Effect.provideService(Caller, Caller.of({ person: caller.person })),
 			),
 		);
 

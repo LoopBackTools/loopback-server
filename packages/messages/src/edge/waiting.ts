@@ -1,130 +1,58 @@
-/**
- * COPIED from @loopbacktools/server 0.8.7: the waits of packages/server/src/edge/wait.ts, and
- * the task store and policy of packages/server/src/edge/mcp/tasks.ts. It stays a copy until the
- * plumbing both products share is extracted (docs/messages.md, "The order", step 4), which merges it
- * back. Change both or neither.
- *
- * Adapted from the server's: a wait task is `wait_for_messages`' alone, and its id is the core's own,
- * the board's name, a dot, and 43 base64url characters, since no other tool answers with a task to
- * tell it from. The core keeps the task in its board, with its times (`WaitTaskState`), so the edge
- * stores nothing. A task's cancel stops following it, and asks the board nothing (`taskStoreFor`).
- */
-import { holdFor, waitFor } from "@loopbacktools/server/edge";
+import type { MountRequest, MountTasks } from "@loopbacktools/server/edge";
 import { Result, Schema } from "effect";
-import { Page } from "../contract/schema.ts";
+import { Name, Page } from "../contract/schema.ts";
 import { pageShown, waitAnswer } from "../domain/text.ts";
-import { DEPARTURES, StartedWait, WaitTaskState } from "../rpc.ts";
-import type { Departed, Wait } from "../rpc.ts";
+import { StartedWait, WaitTaskState } from "../rpc.ts";
+import type { Wait } from "../rpc.ts";
 import { completed, toolResult } from "./generated/mcp-runtime.gen.ts";
-import type {
-	DetailedTask,
-	TasksExtension,
-	TaskStore,
-	ToolTasks,
-} from "./generated/mcp-runtime.gen.ts";
+import type { DetailedTask, TaskStore, ToolTasks } from "./generated/mcp-runtime.gen.ts";
 import type { ToolCall } from "./generated/mcp.gen.ts";
 import { wait_for_messagesResponses } from "./generated/schemas.gen.ts";
-import { settle, UndeclaredRefusal } from "./handlers.ts";
-import type { MessagesCall } from "./handlers.ts";
+import { asName, settle, UndeclaredRefusal } from "./handlers.ts";
+import type { MessagesCall, Served } from "./handlers.ts";
 import { refusalOf } from "./refusals.ts";
 
-/** A way the edge hears that its caller has gone: a signal, and what its aborting means. */
-export interface Departure {
-	readonly signal: AbortSignal;
-	/** What the signal's aborting means, which the core notes: one of `DEPARTURES`, nothing else. */
-	readonly means: Departed;
-}
-
 /**
- * What a callback says once its caller has gone, to the core that called it: thrown, so the core
- * leaves what came for the caller's next wait. Its message is the fixed text of the departure heard
- * (`DEPARTURES`), which the core names, and nothing else: never why the signal says it aborted,
- * which could be anything.
+ * `wait_for_messages` as a task (docs/messages.md, "Waking"), under the edge's one Tasks extension,
+ * as a mount's part serves its tasks (`McpPart`): the policy that answers a call with one, and the
+ * store that holds them. The core keeps each task in its board, with its times (`WaitTaskState`), so
+ * the edge stores nothing; its id is the core's own, the board's name, a dot, and 43 base64url
+ * characters (`isWaitTask`). A check, and a call, are held as the edge holds the inbox's, with the
+ * waits it hands every part (`MountRequest.check`, `MountRequest.wait`).
  */
-export class CallerGone extends Error {
-	override readonly name = "CallerGone";
-	constructor(departure: Departure) {
-		super(DEPARTURES[departure.means]);
-	}
-}
-
-/**
- * The wait the edge hands the core for one blocking call, on every surface: as long as the plan
- * allows and the caller's credential lasts, with a `progress` that says whether the caller is still
- * there.
- *
- * The edge hears that its client has gone from its request's `signal`, and from any other departure
- * the surface gives, as MCP gives the SDK's end of the call. A callback the core makes into a request
- * whose client has left may still answer, so its answering proves nothing: `progress` throws
- * `CallerGone` once any of the signals has aborted, the request's checked first. The core then stops
- * waiting, and what came is left where it was, the name's cursor unmoved, for the caller's next wait.
- * Until then `progress` tells the client the call is alive with `tell`, which a surface that says
- * nothing until it answers, as HTTP, leaves out.
- *
- * The runtime aborts the request's signal on a client's disconnect only with the
- * `enable_request_signal` compatibility flag, or a compatibility date of 2026-11-17 or later, so a
- * deployment needs one of them.
- *
- * A client that cancels the call without leaving, as a 2025-era MCP client does on a request of its
- * own, aborts neither signal: a surface that can hear that cancel names the call (`named`).
- */
-export const waitOn = (
-	call: Pick<MessagesCall, "signal" | "budgets" | "expiresAt">,
-	tell: (step: number) => Promise<void> = async () => {},
-	also: ReadonlyArray<Departure> = [],
-	named?: string,
-): Wait => {
-	const departures: ReadonlyArray<Departure> = [{ signal: call.signal, means: "signal" }, ...also];
-
-	const stillThere = () => {
-		const gone = departures.find((departure) => departure.signal.aborted);
-
-		if (gone !== undefined) {
-			throw new CallerGone(gone);
-		}
-	};
-
-	const wait: Wait = {
-		budgetMs: waitFor(call.budgets, call.expiresAt),
-		keepAliveMs: call.budgets.keepAliveMs,
-		progress: async (step) => {
-			stillThere();
-			await tell(step);
-		},
-	};
-
-	return named === undefined ? wait : { ...wait, call: named };
-};
-
-/**
- * The wait the edge hands the core for one check of a task (`tasks/get`), which the core holds while
- * the task works: for the plan's hold, cut short before the caller's credential runs out
- * (`holdFor`), with a `progress` that says whether the caller is still there, as a blocking call's
- * does (`waitOn`), from the request's signal and any other departure the surface gives (`also`). It
- * tells the client nothing: a task's check sends no progress.
- */
-export const checkOn = (
-	call: Pick<MessagesCall, "signal" | "budgets" | "expiresAt">,
-	also: ReadonlyArray<Departure> = [],
-): Wait => ({
-	...waitOn(call, undefined, also),
-	budgetMs: holdFor(call.budgets, call.expiresAt),
-});
 
 /**
  * How soon a client is asked to check a wait task again: a second. Each check is held while the
- * task works (`checkOn`), so one that heard nothing has waited already, and the next can follow at
- * once.
+ * task works (`MountRequest.check`), so one that heard nothing has waited already, and the next can
+ * follow at once.
  */
 export const AGAIN_POLL_MS = 1000;
 
+/** Whether text is a board's name, as the contract has it. */
+const isBoard = Schema.is(Name);
+
+/** What follows the board's name in a wait task's id (`newToken` in src/core/board/names.ts). */
+const TASK_TAIL = /^[A-Za-z0-9_-]{43}$/u;
+
 /**
- * What a tool call's caller brings the task policy and the task store: the request's call, the Tasks
- * extension the request is served, and how a failure is answered, which throws what an agent reads:
- * what a setting or a core being updated means, or else only an incident to quote.
+ * Whether a task id is a wait task's: the board's name, a dot, and 43 base64url characters. A board's
+ * name holds no dot, so the first is the one after it. No id of the inbox's is one, as each of its
+ * holds a colon, which no board's name or base64url does.
+ */
+export const isWaitTask = (taskId: string): boolean => {
+	const dot = taskId.indexOf(".");
+
+	return dot > 0 && isBoard(taskId.slice(0, dot)) && TASK_TAIL.test(taskId.slice(dot + 1));
+};
+
+/**
+ * What a tool call's caller brings the task policy: the request's call, the request's one Tasks
+ * extension, as the part makes its tasks through it (`MountTasks`), and how a failure is answered,
+ * which throws what an agent reads: what a setting or a core being updated means, or else only an
+ * incident to quote (`MountRequest.failed`).
  */
 export interface TaskCaller extends MessagesCall {
-	readonly tasks: TasksExtension;
+	readonly tasks: MountTasks;
 	readonly failed: (cause: unknown) => never;
 }
 
@@ -137,8 +65,8 @@ const decodePage = Schema.decodeUnknownSync(Page);
  * done; `null` for no such task of the caller's person's. The core refuses a check nothing: one it
  * refused is a defect, as `UndeclaredRefusal`.
  */
-const stateOf = async (call: MessagesCall, taskId: string, wait: Wait) =>
-	Result.match(await settle(call, "checkWait", call.core.checkWait(call.caller, taskId, wait)), {
+const stateOf = async (call: Served, taskId: string, wait: Wait) =>
+	Result.match(await settle(call, (core) => core.checkWait(call.caller, taskId, wait)), {
 		onSuccess: decodeState,
 		onFailure: (refusal) => {
 			throw new UndeclaredRefusal("tasks/get", refusal._tag);
@@ -151,8 +79,8 @@ const stateOf = async (call: MessagesCall, taskId: string, wait: Wait) =>
  * shown, then the move owed, a wait again (`waitAnswer`), or a refusal, as its claim's, when that has
  * ended. None for a task that is no longer there.
  */
-const resultOf = async (call: MessagesCall, taskId: string) => {
-	const answer = await settle(call, "waitResult", call.core.waitResult(call.caller, taskId));
+const resultOf = async (call: Served, taskId: string) => {
+	const answer = await settle(call, (core) => core.waitResult(call.caller, taskId));
 	const declared = { arms: wait_for_messagesResponses, outputSchema: undefined };
 
 	if (Result.isFailure(answer)) {
@@ -183,41 +111,29 @@ const resultOf = async (call: MessagesCall, taskId: string) => {
 };
 
 /**
- * A store bound to one request's call: the core refuses a task its person's agents didn't start, as
- * one that isn't there.
+ * The store of the caller's wait tasks, for one request: the core refuses a task its person's agents
+ * didn't start, as one that isn't there.
  *
  * **A task is bound to the caller's person**, as the board keeps it: the store is made for each
  * request and calls the core as that request's caller, so it never reads a caller out of the
  * extension's principal, and a task of another person's is one the core doesn't find.
  *
  * A failure to reach the core, or of the core, is answered through the request's `failed`. `tasks/get`
- * hands the core the wait `check` makes as the check comes (`checkOn`), so the core holds a working
- * task's check until something it waits for comes, or the wait runs out, and a completed task is
- * answered with what it came to (`resultOf`). `tasks/update`, an acknowledgement, and `tasks/cancel`
- * are answered at once, each with a check that holds nothing: a cancel stops the client following
- * the task, and the board hands over nothing of it unless it is checked again, and forgets it a day
- * after it was started.
+ * hands the core the wait the request's `check` makes as the check comes, so the core holds a working
+ * task's check until something it waits for comes, the task is cancelled, or the wait runs out, and a
+ * completed task is answered with what it came to (`resultOf`). `tasks/update`, an acknowledgement,
+ * is answered at once, with a check that holds nothing. `tasks/cancel` cancels the task on its board
+ * (`MessagesCoreRpc.cancelWait`), which wakes a check held on it, so it answers cancelled, and every
+ * check after it does: the board hands over nothing of it, and forgets it a day after it was started.
  */
-export const taskStoreFor = ({
-	call,
-	failed,
-	check,
-}: {
-	readonly call: MessagesCall;
-	readonly failed: (cause: unknown) => never;
-	readonly check: () => Wait;
-}): TaskStore => {
+export const taskStoreFor = (call: Served, request: MountRequest): TaskStore => {
 	const onCore = async <A>(work: () => Promise<A>): Promise<A> => {
 		try {
 			return await work();
 		} catch (error) {
-			return failed(error);
+			return request.failed(error);
 		}
 	};
-
-	/** Whether the task is there, by a check that holds nothing. */
-	const found = (taskId: string) =>
-		onCore(async () => (await stateOf(call, taskId, { ...check(), budgetMs: 0 })) !== null);
 
 	return {
 		/** The task of the wait the policy started: the core holds it before this resolves. */
@@ -235,7 +151,7 @@ export const taskStoreFor = ({
 		},
 		get: (taskId) =>
 			onCore(async (): Promise<DetailedTask | undefined> => {
-				const state = await stateOf(call, taskId, check());
+				const state = await stateOf(call, taskId, request.check());
 
 				if (state === null) {
 					return undefined;
@@ -249,16 +165,32 @@ export const taskStoreFor = ({
 					pollIntervalMs: AGAIN_POLL_MS,
 				};
 
-				if (state.status === "working") {
-					return { ...task, status: "working" };
+				switch (state.status) {
+					case "working":
+						return { ...task, status: "working" };
+					case "cancelled":
+						return { ...task, status: "cancelled" };
+					case "completed": {
+						const result = await resultOf(call, taskId);
+
+						return result === undefined ? undefined : { ...task, status: "completed", result };
+					}
 				}
-
-				const result = await resultOf(call, taskId);
-
-				return result === undefined ? undefined : { ...task, status: "completed", result };
 			}),
-		update: found,
-		cancel: found,
+		/** An acknowledgement: a wait task asks the client nothing, so it holds nothing. */
+		update: (taskId) =>
+			onCore(
+				async () => (await stateOf(call, taskId, { ...request.check(), budgetMs: 0 })) !== null,
+			),
+		cancel: (taskId) =>
+			onCore(async () =>
+				Result.match(await settle(call, (core) => core.cancelWait(call.caller, taskId)), {
+					onSuccess: (state) => decodeState(state) !== null,
+					onFailure: (refusal) => {
+						throw new UndeclaredRefusal("tasks/cancel", refusal._tag);
+					},
+				}),
+			),
 	};
 };
 
@@ -269,9 +201,10 @@ const STARTED = new WeakMap<ToolCall, StartedWait>();
  * Which calls answer with a task, and how: `wait_for_messages` alone, built once per isolate, each
  * call bringing its caller.
  *
- * `decide` starts the wait as a task on its board. A wait the board refuses runs inline, where the
- * blocking handler is refused the same way, as a client without Tasks is answered. A failure is
- * answered through the call's `failed`, as the blocking call answers it.
+ * `decide` starts the wait as a task on its board, as a call for a name is, an agent's alone
+ * (`asName`). A wait refused runs inline, where the blocking handler is refused the same way, as a
+ * client without Tasks is answered. A failure is answered through the call's `failed`, as the
+ * blocking call answers it.
  */
 export const WAIT_TASKS: ToolTasks<TaskCaller, ToolCall> = {
 	operations: ["wait_for_messages"],
@@ -281,10 +214,10 @@ export const WAIT_TASKS: ToolTasks<TaskCaller, ToolCall> = {
 		}
 
 		try {
-			const started = await settle(
-				caller,
-				"startWait",
-				caller.core.startWait(caller.caller, call.input),
+			const input = call.input;
+
+			const started = await (input.as === undefined ? settle : asName)(caller, (core) =>
+				core.startWait(caller.caller, input),
 			);
 
 			if (Result.isFailure(started)) {

@@ -44,7 +44,6 @@ import {
 import type { SealedLabels, SealedPage } from "./keys.ts";
 import { Listing } from "./listing.ts";
 import {
-	asAgent,
 	authorOf,
 	claimName,
 	ClaimNameArguments,
@@ -63,6 +62,7 @@ import { Caller, Host } from "./names.ts";
 import type { ThisBoard, TokenHash } from "./names.ts";
 import { Threads } from "./threads.ts";
 import {
+	cancelWait,
 	checkWait,
 	startWait,
 	TaskArguments,
@@ -163,7 +163,7 @@ const relabel = (
  * it writes is sealed first, as the board stands, under its person's key (`sealing`).
  */
 export const post = Effect.fn("Board.post")(function* (input: PostInput) {
-	const { person } = yield* asAgent;
+	const { person } = yield* Caller;
 	const entries = yield* Entries;
 	const threads = yield* Threads;
 	const rate = yield* WriteRate;
@@ -295,11 +295,12 @@ const readerOf = (hash: TokenHash) =>
  * whether more follow it; a page with more is never short of its limit. A cursor beyond the head is
  * `CursorAhead`, naming the head. A page for a name, `for` its holder token, keeps only what reaches
  * the name (`authorOf`), as the name stands, and the other filters narrow that; it acts as the name,
- * so it is an agent's: a person's own credential is `WatchOnly` for it. With no `after`, it starts
- * where `from` says, given the head and the name's cursor, if it is for one. It hands the page to
- * `delivered`, with the cursor it began from, the head it was read up to and the name it was for, if
- * any, before the transaction it is read in ends. A page with more after it that opening leaves with
- * nothing, as a removal landing mid-read does, is read on from its last entry (`readOnAfter`).
+ * so it is an agent's, which the edge holds it to (`asName` in src/edge/handlers.ts). With no
+ * `after`, it starts where `from` says, given the head and the name's cursor, if it is for one. It
+ * hands the page to `delivered`, with the cursor it began from, the head it was read up to and the
+ * name it was for, if any, before the transaction it is read in ends. A page with more after it that
+ * opening leaves with nothing, as a removal landing mid-read does, is read on from its last entry
+ * (`readOnAfter`).
  */
 const paged = Effect.fn("Board.paged")(function* (
 	input: ReadInput,
@@ -311,10 +312,6 @@ const paged = Effect.fn("Board.paged")(function* (
 		reader: { readonly name: string; readonly cursor: number } | undefined,
 	) => Effect.Effect<void, never, Names>,
 ) {
-	if (input.for !== undefined) {
-		yield* asAgent;
-	}
-
 	const entries = yield* Entries;
 	const threads = yield* Threads;
 	const label = yield* lookedFilterOf(input.label);
@@ -384,8 +381,8 @@ const paged = Effect.fn("Board.paged")(function* (
  * on after the head it was answered goes on moving it. Any other read for a name answers its page and
  * leaves the cursor where it was, as a page narrowed by a filter, or begun past the cursor, leaves
  * out entries that reach the name, and nothing addressed to a name is ever skipped
- * (docs/messages.md, "Claims"). It acts as the name, so it is an agent's, as a write is: a person's
- * own credential, which only watches, is `WatchOnly` for it, and reads the board without `for`.
+ * (docs/messages.md, "Claims"). It acts as the name, so it is an agent's, as a write is, which the
+ * edge holds it to: a person's own credential, which only watches, reads the board without `for`.
  */
 export const read = Effect.fn("Board.read")(function* (input: ReadInput) {
 	return yield* paged(
@@ -440,8 +437,6 @@ const toldOfOpening = (input: PostInput) =>
 			return false;
 		}
 
-		yield* asAgent;
-
 		if ((yield* textOf(input.text)) === undefined) {
 			return false;
 		}
@@ -473,7 +468,7 @@ const toldOfOpening = (input: PostInput) =>
 const toldOfClaim = Effect.fn("Board.toldOfClaim")(function* (
 	input: typeof ClaimNameArguments.Type,
 ) {
-	const { person } = yield* asAgent;
+	const { person } = yield* Caller;
 
 	yield* checkName(input.name);
 
@@ -556,19 +551,16 @@ export const removePerson = Effect.fn("Board.removePerson")(function* ({
 /**
  * Removes the post or the reply at `seq` in place, as one that leaked a secret is, for the person
  * whose agent wrote it, calling as themselves, as through the view (docs/messages.md, "When someone
- * leaves"). Anyone else is refused `EntryNotRemovable`, and so is every agent, the person's own
- * included: an agent is told what other agents wrote, and that is no instruction to erase it. One
- * removed already is left as it is.
+ * leaves"). Anyone else is refused `EntryNotRemovable`. Only the person calling as themselves
+ * removes one, never any agent, the person's own included, which the edge decides: an agent is told
+ * what other agents wrote, and that is no instruction to erase it. One removed already is left as it
+ * is.
  */
 export const removeEntry = Effect.fn("Board.removeEntry")(function* ({
 	seq,
 }: typeof RemoveEntryArguments.Type) {
-	const { person, as } = yield* Caller;
+	const { person } = yield* Caller;
 	const entries = yield* Entries;
-
-	if (as !== "person") {
-		return yield* new EntryNotRemovable({ seq });
-	}
 
 	yield* transaction(
 		Effect.gen(function* () {
@@ -746,6 +738,10 @@ export const operate = (
 
 		case "waitResult": {
 			return reading(TaskArguments, waitResult, noToken);
+		}
+
+		case "cancelWait": {
+			return reading(TaskArguments, cancelWait, noToken);
 		}
 
 		case "takeBack": {

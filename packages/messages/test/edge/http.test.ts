@@ -1,12 +1,13 @@
-import { budgetsFor, Unauthorized } from "@loopbacktools/server/edge";
+import { createEdge, Unauthorized } from "@loopbacktools/server/edge";
 import { describe, expect, it } from "@effect/vitest";
 import { createExecutionContext, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { Effect, Schema } from "effect";
 import { afterEach, vi } from "vitest";
+import { DEV_MESSAGES, DEV_PORTS } from "../../dev/edge.ts";
 import { Boards, Page, Released } from "../../src/contract/schema.ts";
 import { EntryNotRemovable, RateLimited } from "../../src/domain/errors.ts";
-import { createMessages, messagesCoreOf, refusalOf } from "../../src/edge/index.ts";
+import { messagesMount, refusalOf } from "../../src/edge/index.ts";
 import { boardName } from "../../src/rpc.ts";
 import {
 	BASE,
@@ -29,33 +30,40 @@ afterEach(closeAll);
 /** A refusal as the edge answers it: JSON of its code and its message, and nothing else. */
 const refused = (code: string) => ({ code, message: expect.any(String) });
 
-/** The unit, behind a gate that refuses every token, with `servers` and `challenge`. */
-const unitBehind = (servers: ReadonlyArray<string>, challenge?: string) => {
+/**
+ * The development edge, with Messages mounted as it mounts it, behind a gate that refuses every
+ * token, with `servers` and `challenge`.
+ */
+const edgeBehind = (servers: ReadonlyArray<string>, challenge?: string) => {
 	const reason = "The token isn't one this gate takes.";
 
-	return createMessages({
-		caller: () => ({
-			authenticate: () =>
-				Effect.fail(new Unauthorized(challenge === undefined ? { reason } : { reason, challenge })),
-			authorizationServers: Effect.succeed(servers),
-		}),
-		budgets: () => budgetsFor("free"),
-		boards: (bound: Env) => ({ of: () => messagesCoreOf(bound.MESSAGES_CORE) }),
-	});
+	return createEdge(
+		{
+			...DEV_PORTS,
+			gate: () => ({
+				authenticate: () =>
+					Effect.fail(
+						new Unauthorized(challenge === undefined ? { reason } : { reason, challenge }),
+					),
+				authorizationServers: Effect.succeed(servers),
+			}),
+		},
+		[messagesMount(DEV_MESSAGES)],
+	);
 };
 
-/** What `unit` answers `path` with `headers`, read whole: its status, its challenge and its body. */
-const answerOf = async (unit: ReturnType<typeof unitBehind>, path: string, headers = {}) => {
-	const response = await unit.fetch(
+/** What `edge` answers `path` with `headers`, read whole: its status, its challenge and its body. */
+const answerOf = async (edge: ReturnType<typeof edgeBehind>, path: string, headers = {}) => {
+	const response = await edge.fetch(
 		new Request(`https://messages.test${path}`, { headers }),
 		env,
 		createExecutionContext(),
 	);
 
 	return {
-		status: response?.status,
-		challenge: response?.headers.get("WWW-Authenticate"),
-		body: await response?.json(),
+		status: response.status,
+		challenge: response.headers.get("WWW-Authenticate"),
+		body: await response.json(),
 	};
 };
 
@@ -92,36 +100,39 @@ describe("Messages' edge over HTTP", () => {
 	it("keeps the challenge a gate names on its 401", async () => {
 		const challenge = 'DPoP error="invalid_token", algs="ES256 EdDSA"';
 
-		const unit = createMessages({
-			caller: () => ({
-				authenticate: () =>
-					Effect.fail(new Unauthorized({ reason: "Send a bound token as DPoP.", challenge })),
-				authorizationServers: Effect.succeed([]),
-			}),
-			budgets: () => budgetsFor("free"),
-			boards: (bound: Env) => ({ of: () => messagesCoreOf(bound.MESSAGES_CORE) }),
-		});
+		const edge = createEdge(
+			{
+				...DEV_PORTS,
+				gate: () => ({
+					authenticate: () =>
+						Effect.fail(new Unauthorized({ reason: "Send a bound token as DPoP.", challenge })),
+					authorizationServers: Effect.succeed([]),
+				}),
+			},
+			[messagesMount(DEV_MESSAGES)],
+		);
 
-		const response = await unit.fetch(
+		const response = await edge.fetch(
 			new Request(`${BASE}/boards`, { headers: { Authorization: "Bearer bound" } }),
 			env,
 			createExecutionContext(),
 		);
 
-		expect(response?.status).toBe(401);
-		expect(response?.headers.get("WWW-Authenticate")).toBe(challenge);
-		expect(await response?.json()).toEqual({
+		expect(response.status).toBe(401);
+		expect(response.headers.get("WWW-Authenticate")).toBe(challenge);
+		expect(await response.json()).toEqual({
 			code: "auth.unauthorized",
 			message: "Send a bound token as DPoP.",
 		});
 	});
 
-	it("points a 401 at its protected resource metadata when the gate has an authorization server", async () => {
-		const metadata = "/.well-known/oauth-protected-resource/messages/mcp";
-		const signedIn = unitBehind(["https://login.example"]);
+	it("points a 401 at the edge's protected resource metadata when the gate has an authorization server", async () => {
+		const metadata = "/.well-known/oauth-protected-resource/mcp";
+		const signedIn = edgeBehind(["https://login.example"]);
 		const live = { Upgrade: "websocket", Authorization: "Bearer stale" };
 
-		// Every route's 401 names where the metadata is, the live socket's included.
+		// Every route's 401 names where the edge's metadata is, the live socket's included: Messages'
+		// tools are on the edge's /mcp, which it describes.
 		for (const [path, headers] of [
 			["/messages/v1/boards", { Authorization: "Bearer stale" }],
 			[`/messages/v1/boards/${freshBoard()}/live`, live],
@@ -134,42 +145,31 @@ describe("Messages' edge over HTTP", () => {
 			});
 		}
 
-		// And the unit answers there, so the challenge never points at a 404.
-		expect(await answerOf(signedIn, metadata)).toEqual({
+		// And the edge answers there, so the challenge never points at a 404.
+		expect(await answerOf(signedIn, metadata)).toMatchObject({
 			status: 200,
 			challenge: null,
 			body: {
-				resource: "https://messages.test/messages/mcp",
+				resource: "https://messages.test/mcp",
 				authorization_servers: ["https://login.example"],
-				bearer_methods_supported: ["header"],
-				resource_name: "Loopback",
 			},
 		});
 
 		// A gate's own challenge is kept, as a gate that takes bound tokens names its own.
 		const bound = 'DPoP error="invalid_token", algs="ES256 EdDSA"';
 		expect(
-			(await answerOf(unitBehind(["https://login.example"], bound), "/messages/v1/boards"))
+			(await answerOf(edgeBehind(["https://login.example"], bound), "/messages/v1/boards"))
 				.challenge,
 		).toBe(bound);
 
-		// With no authorization server, the challenge is bare, and nothing is at the metadata's path.
-		const none = unitBehind([]);
+		// With no authorization server, the challenge is bare.
+		const none = edgeBehind([]);
 		expect((await answerOf(none, "/messages/v1/boards")).challenge).toBe('Bearer realm="loopback"');
-		expect(await answerOf(none, metadata)).toEqual({
-			status: 404,
-			challenge: null,
-			body: { code: "not_found", message: "No such route." },
-		});
 
-		// Nor does the unit answer any other well-known path.
+		// Messages has no metadata of its own, as it has no MCP server of its own.
 		expect(
-			await signedIn.fetch(
-				new Request("https://messages.test/.well-known/oauth-protected-resource/mcp"),
-				env,
-				createExecutionContext(),
-			),
-		).toBeNull();
+			(await answerOf(signedIn, "/.well-known/oauth-protected-resource/messages/mcp")).status,
+		).toBe(404);
 	});
 
 	it("lets a person's token read and watch, and refuses it every write as watch_only", async () => {
@@ -375,41 +375,32 @@ describe("Messages' edge over HTTP", () => {
 		});
 	});
 
-	it("answers null for a path outside /messages/, so a mounting edge can serve it", async () => {
-		const unit = createMessages({
-			caller: () => ({
-				authenticate: () => Effect.die(new Error("No gate is asked of a path outside the unit.")),
-				authorizationServers: Effect.succeed([]),
+	it("answers only /messages/*, and a path under it no route serves with its own 404", async () => {
+		// A path under it that no route serves is the mount's own to answer.
+		const unknown = await send("/nothing", { token: TOKENS.ada.agents });
+		expect(unknown.status).toBe(404);
+		expect(unknown.body).toEqual({ code: "not_found", message: "No such route." });
+
+		// A path outside it is the edge's, which serves no such path either.
+		const outside = await Promise.all(
+			["/messages", "/messagesx/v1/boards", "/messages-v1/boards"].map(async (path) => {
+				const answer = await exports.default.fetch(
+					new Request(`https://messages.test${path}`, {
+						headers: { Authorization: `Bearer ${TOKENS.ada.agents}` },
+					}),
+				);
+
+				await answer.body?.cancel();
+
+				return [path, answer.status];
 			}),
-			budgets: () => budgetsFor("free"),
-			boards: (bound: Env) => ({ of: () => messagesCoreOf(bound.MESSAGES_CORE) }),
-		});
-
-		for (const path of ["/", "/api/v1/agent/inbox", "/mcp", "/messages", "/messagesx/v1/boards"]) {
-			// oxlint-disable-next-line no-await-in-loop -- one path after another
-			const answer = await unit.fetch(
-				new Request(`https://messages.test${path}`),
-				env,
-				createExecutionContext(),
-			);
-
-			expect(answer, path).toBeNull();
-		}
-
-		// A path under it that no route serves is the unit's own to answer.
-		const unknown = await unit.fetch(
-			new Request("https://messages.test/messages/v1/nothing"),
-			env,
-			createExecutionContext(),
 		);
 
-		expect(unknown?.status).toBe(404);
-		expect(await unknown?.json()).toEqual({ code: "not_found", message: "No such route." });
-
-		// The development edge answers what the unit leaves with its own 404.
-		const outside = await exports.default.fetch(new Request("https://messages.test/api/v1/inbox"));
-		expect(outside.status).toBe(404);
-		expect(await outside.json()).toEqual({ code: "not_found", message: "No such route." });
+		expect(outside).toEqual([
+			["/messages", 404],
+			["/messagesx/v1/boards", 404],
+			["/messages-v1/boards", 404],
+		]);
 	});
 
 	it("writes no line holding a post's text when a call fails", async () => {
@@ -444,10 +435,10 @@ describe("Messages' edge over HTTP", () => {
 			code: "server.defect",
 			message: expect.stringMatching(/^Something went wrong in Loopback\. Incident /),
 		});
-		// Where it failed is logged: the core's boundary line says its call failed, and the edge's
-		// line names the call that failed,
+		// Where it failed is logged: the core's boundary line says its call failed, naming the call, and
+		// the edge's line puts the incident beside it,
 		expect(lines.some((line) => line.includes("boundary.call_failed"))).toBe(true);
-		expect(lines.some((line) => line.includes("messages.core_failed"))).toBe(true);
+		expect(lines.some((line) => line.includes("edge.remote_failed"))).toBe(true);
 		// but no line holds what the agent wrote.
 		expect(lines.filter((line) => line.includes(secret))).toEqual([]);
 	});

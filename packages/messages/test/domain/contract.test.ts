@@ -111,7 +111,7 @@ const generatedTools = async (): Promise<ReadonlyArray<Tool>> => {
 
 	const client = new Client({ name: "contract-test", version: "1.0.0" });
 	await client.connect(
-		new StreamableHTTPClientTransport(new URL("http://messages.test/messages/mcp"), {
+		new StreamableHTTPClientTransport(new URL("http://messages.test/mcp"), {
 			fetch: (url, init) => handler.fetch(new Request(url, init)),
 		}),
 	);

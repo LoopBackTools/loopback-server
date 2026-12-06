@@ -13,7 +13,6 @@ import {
 	RateLimited,
 	ThreadHeld,
 	ThreadNotFound,
-	WatchOnly,
 } from "../../src/domain/errors.ts";
 import { NAME_LEASE_MS } from "../../src/domain/limits.ts";
 import {
@@ -431,41 +430,6 @@ describe("a board's names and claims", () => {
 			// No name wrote a claim, so a read by author leaves them out.
 			expect(seqs(yield* read(board, { author: "reviewer" }))).toEqual([7]);
 			expect(seqs(yield* read(board, { author: "builder" }))).toEqual([4]);
-		}),
-	);
-
-	it.effect("refuses a person's own credential every write, as watch_only", () =>
-		Effect.gen(function* () {
-			const board = freshBoard();
-			const token = yield* agent(board, "reviewer"); // 1
-			yield* post(board, { as: token, text: "Token refresh race" }); // 2 opened, 3 t3
-
-			const person = { ...board, as: "person" as const };
-			const watchOnly = new WatchOnly();
-			expect(yield* Effect.flip(claim(person, "watcher"))).toEqual(watchOnly);
-			expect(yield* Effect.flip(claim(person, "reviewer", true))).toEqual(watchOnly);
-			expect(yield* Effect.flip(claimThread(person, token, "t3"))).toEqual(watchOnly);
-			expect(yield* Effect.flip(post(person, { as: token, text: "Me" }))).toEqual(watchOnly);
-			expect(yield* Effect.flip(post(person, { as: token, thread: "t3", text: "Me" }))).toEqual(
-				watchOnly,
-			);
-			expect(yield* Effect.flip(release(person, { token, thread: "t3", text: "Me" }))).toEqual(
-				watchOnly,
-			);
-			expect(yield* Effect.flip(release(person, { token }))).toEqual(watchOnly);
-			expect(yield* head(board)).toBe(3);
-
-			// It reads, as reading needs no name.
-			expect(seqs(yield* read(person))).toEqual([1, 2, 3]);
-
-			// A read for a name acts as the name, moving its delivery on, so it is refused too, and what
-			// waits for the name still waits: its own read finds it from where its cursor was.
-			const planner = yield* agent(board, "planner"); // 4
-			yield* post(board, { as: planner, text: "Review the refresh fix", to: ["reviewer"] }); // 5 t5
-
-			expect(yield* Effect.flip(read(person, { for: token }))).toEqual(watchOnly);
-			expect(yield* Effect.flip(read(person, { for: token, after: 0 }))).toEqual(watchOnly);
-			expect(seqs(yield* read(board, { for: token }))).toEqual([5]);
 		}),
 	);
 

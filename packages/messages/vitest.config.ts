@@ -50,7 +50,8 @@ export default defineConfig({
 				},
 			},
 			// The edge runs in the Workers runtime too, as the development edge deploys it (dev/worker.ts):
-			// every request a test sends crosses its gate, the unit, its binding to the core, and the stores.
+			// every request a test sends crosses the server's edge and its gate, Messages' mount, its
+			// binding to the core, and the stores.
 			{
 				plugins: [
 					cloudflareTest({
@@ -62,7 +63,7 @@ export default defineConfig({
 					name: "edge",
 					include: ["test/edge/**/*.test.ts"],
 					setupFiles: ["./test/edge/setup.ts"],
-					maxWorkers: 7,
+					maxWorkers: 8,
 					sequence: { groupOrder: 1 },
 				},
 			},

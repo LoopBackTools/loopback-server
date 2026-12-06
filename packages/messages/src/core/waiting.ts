@@ -24,7 +24,9 @@ import type { Departed, Wait } from "../rpc.ts";
  * it gets past. A wait whose caller cancels it on another request (`Wait.call`) hears it at every lap
  * and before anything is handed over (`Holding.cancelled`), as the core keeps the cancel in the
  * workspace's directory; the board takes back what it handed the call just before
- * (src/core/board/handovers.ts). A check's socket kept open past its answer isn't copied yet.
+ * (src/core/board/handovers.ts). A check held on a task its caller cancels is woken by its wait tag
+ * (`Waiting.wakeAs`), as the server's store wakes a cancelled task's check. A check's socket kept
+ * open past its answer isn't copied yet.
  */
 
 /**
@@ -136,6 +138,12 @@ export class Waiting extends Context.Service<
 		readonly wake: <R>(
 			matches: (waitFor: WaitFor) => Effect.Effect<boolean, never, R>,
 		) => Effect.Effect<void, never, R>;
+		/**
+		 * Wakes every wait open as the name `name`, or as none for `null`, by its tag, asking nothing of
+		 * what it waits for: each looks again, as a check of a task its caller just cancelled must, to
+		 * answer it cancelled. A wait that finds nothing new waits on.
+		 */
+		readonly wakeAs: (name: string | null) => Effect.Effect<void>;
 		/** Ends every wait open as the name `name`: its holder's claim ended. */
 		readonly end: (name: string) => Effect.Effect<void>;
 		/** Ends every wait the person `person` opened, as a name or as none: they were removed. */
@@ -173,6 +181,16 @@ export class Waits {
 			Waiting,
 			Waiting.of({
 				wake: (matches) => this.#wake(matches),
+				wakeAs: (name) =>
+					Effect.sync(() => {
+						for (const socket of this.#open(waitTag(name))) {
+							try {
+								socket.send(WAKE_FRAME);
+							} catch {
+								// A socket that is closing misses the frame; its check finds the task as it stands.
+							}
+						}
+					}),
 				end: (name) =>
 					Effect.sync(() => {
 						for (const socket of this.#open(waitTag(name))) {

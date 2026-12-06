@@ -14,8 +14,8 @@ import { CAUTION } from "../../src/domain/text.ts";
  * (./setup.ts): two people's agents, each an MCP client of the SDK's own speaking 2026-07-28 over HTTP
  * on a real socket, each with its person's agent token and declaring the Tasks extension, and a third
  * client, an agent of the first person's, following the board through the Events extension. Every
- * call crosses the server's socket, the token gate, the edge unit, its binding to the core, and the
- * board, as an agent's does.
+ * call crosses the server's socket, the edge and its token gate, Messages' mount, its binding to the
+ * core, and the board, as an agent's does.
  */
 
 /** Where the development edge is served, who it lets in, and how long its boards lease a name for. */
@@ -150,7 +150,7 @@ const connect = async (token: string, extension: string): Promise<Agent> => {
 	};
 
 	await client.connect(
-		new StreamableHTTPClientTransport(new URL(`${origin}/messages/mcp`), {
+		new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), {
 			fetch: listening,
 			requestInit: { headers: { Authorization: `Bearer ${token}` } },
 		}),

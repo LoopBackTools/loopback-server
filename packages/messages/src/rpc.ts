@@ -42,14 +42,16 @@ import type { Refusal } from "./domain/errors.ts";
  * What every call to a board carries beside its arguments: the workspace and the board it is for,
  * which name the board's object, and who is calling, as the gate let them in. The core has
  * established all of it. A board refuses as a defect, running nothing, a call meant for another.
+ *
+ * Never whether the call came through the person's own credential or one of their agents': the edge
+ * decides what that allows, before the core (docs/architecture.md, "The ports"), so the core and its
+ * boards never see it.
  */
 export interface BoardEnvelope {
 	readonly space: string;
 	readonly board: string;
 	/** The person calling, or whose agent is. */
 	readonly person: Person;
-	/** Whether through the person's own credential, which only watches, or one of their agents'. */
-	readonly as: "person" | "agent";
 }
 
 /** Everything a board serves through its `call`, by name. */
@@ -65,6 +67,7 @@ export type BoardOperation =
 	| "startWait"
 	| "checkWait"
 	| "waitResult"
+	| "cancelWait"
 	| "takeBack"
 	| "removeEntry"
 	| "removePerson";
@@ -76,21 +79,22 @@ export type BoardOperation =
 export const boardName = (space: string, board: string): string => JSON.stringify([space, board]);
 
 /**
- * Who is calling Messages' core, as the edge's gate let them in: the workspace they are in, the
- * person, and whether through the person's own credential, which only watches, or one of their
- * agents'.
+ * Who is calling Messages' core, as the edge's gate let them in: the workspace they are in, and the
+ * person, calling themselves or through one of their agents. Which of the two the edge alone knows,
+ * and what a person's own credential may not do, which is everything only a name does, it refuses
+ * before the core is called (`asName` in src/edge/handlers.ts).
  */
 export interface MessagesCaller {
 	readonly space: string;
 	readonly person: Person;
-	readonly as: "person" | "agent";
 }
 
 /**
  * Messages' core as its callers reach it, over a service binding to its `MessagesCore` entrypoint:
- * what the edge's `boards` port answers with. Each call a person or an agent makes answers its Exit,
- * encoded (`decodeExit`): what it answered, the refusal it failed with, or that it died, which the
- * core logged and says in fixed text alone. A host's calls answer nothing, reject with fixed text
+ * what the mount's `cores` port answers with. Each call a person or an agent makes answers its Exit,
+ * encoded (`decodeAnswer`): what it answered, the refusal it failed with, that the deployment isn't
+ * configured (`CoreNotConfigured`), or that it died, which the core logged and says in fixed text
+ * alone. A host's calls answer nothing, reject with fixed text
  * when they fail, and are safe to make again: each finishes what a run before it left.
  */
 export interface MessagesCoreRpc {
@@ -117,8 +121,10 @@ export interface MessagesCoreRpc {
 	/** The caller's workspace's boards that have opened, oldest first (`Boards`). */
 	boards(caller: MessagesCaller): Promise<ExitJson>;
 	/**
-	 * Removes the post or the reply at `seq` on `board` in place, for the person whose agent wrote it,
-	 * calling as themselves (`null`); anyone else, and every agent, is refused `EntryNotRemovable`.
+	 * Removes the post or the reply at `seq` on `board` in place, for the person whose agent wrote it
+	 * (`null`); anyone else is refused `EntryNotRemovable`. Only a person calling as themselves removes
+	 * an entry, never one of their agents, which the edge decides: it makes this call for a person's
+	 * own credential alone.
 	 */
 	removeEntry(caller: MessagesCaller, board: string, seq: number): Promise<ExitJson>;
 	/**
@@ -148,9 +154,17 @@ export interface MessagesCoreRpc {
 	/**
 	 * What the caller's completed wait task `taskId` came to (`Page`), the same page each time it is
 	 * read, handed over as a read for the name is; refused as its claim is once that has ended, and
-	 * `null` for no such task, or one still working.
+	 * `null` for no such task, or one still working or cancelled.
 	 */
 	waitResult(caller: MessagesCaller, taskId: string): Promise<ExitJson>;
+	/**
+	 * The caller stops following their wait task `taskId`, as an MCP client's `tasks/cancel` says
+	 * (`WaitTaskState`): one still working is cancelled, and a check held on it hears at once and
+	 * answers it cancelled; one that completed stays completed, and one cancelled stays cancelled.
+	 * `null` for no such task of the caller's person's. Nothing is handed over: what it waited for
+	 * stays for the name's next wait or read.
+	 */
+	cancelWait(caller: MessagesCaller, taskId: string): Promise<ExitJson>;
 	/**
 	 * WebSocket upgrades only, as `liveUpgrade` makes one: a board's live socket, for the caller it
 	 * names, following what it names (`LiveInput`). The board answers 101 with the socket, which sends
@@ -213,12 +227,13 @@ export const StartedWait = Schema.Struct({
 export type StartedWait = typeof StartedWait.Type;
 
 /**
- * A wait task as it stands (`MessagesCoreRpc.checkWait`): working on, or completed; when it was
- * started, and when it last changed, as ISO 8601: as it was started while it works on, and once it
- * has completed, when it did; and how long its board keeps it from when it was started, in ms.
+ * A wait task as it stands (`MessagesCoreRpc.checkWait`): working on, completed, or cancelled by its
+ * caller (`MessagesCoreRpc.cancelWait`); when it was started, and when it last changed, as ISO 8601:
+ * as it was started while it works on, and once it has completed or been cancelled, when it was; and
+ * how long its board keeps it from when it was started, in ms.
  */
 export const WaitTaskState = Schema.Struct({
-	status: Schema.Literals(["working", "completed"]),
+	status: Schema.Literals(["working", "completed", "cancelled"]),
 	createdAt: Schema.String,
 	lastUpdatedAt: Schema.String,
 	ttlMs: Schema.Number,
@@ -232,11 +247,7 @@ export type WaitTaskState = typeof WaitTaskState.Type;
  * them (`liveUpgrade`).
  */
 const LiveOpening = Schema.Struct({
-	caller: Schema.Struct({
-		space: Schema.String,
-		person: PersonSchema,
-		as: Schema.Literals(["person", "agent"]),
-	}),
+	caller: Schema.Struct({ space: Schema.String, person: PersonSchema }),
 	input: LiveInput,
 	until: Schema.optionalKey(Schema.Number),
 });
@@ -349,6 +360,22 @@ export type Departed = keyof typeof DEPARTURES;
  */
 export type ExitJson = Schema.Json;
 
+/**
+ * What the core answers every call with while its Worker lacks a setting it can't serve a call
+ * without, as `MESSAGES_KEY`, which every board wraps its keys under (`masterOf` in
+ * src/core/board/keys.ts): no refusal of the caller's and no call that died, but a deployment a person
+ * must configure. It crosses as itself, as a refusal does, saying what the setting must be and never
+ * what it was, for the edge to answer as its own `NotConfigured` (`settled` in src/edge/handlers.ts),
+ * so the core reaches no board, and nothing waits or tries again.
+ */
+export class CoreNotConfigured extends Schema.TaggedError<CoreNotConfigured>()(
+	"CoreNotConfigured",
+	{ message: Schema.String },
+) {}
+
+/** What a call to the core fails with: a refusal, or a core that isn't configured. */
+export type CoreFailure = Refusal | CoreNotConfigured;
+
 /** Every refusal a board or the core answers a call with, each crossing as itself. */
 const Refusals = Schema.Union([
 	BoardInvalid,
@@ -370,6 +397,9 @@ const Refusals = Schema.Union([
 	EntryNotRemovable,
 ]);
 
+/** What a call to the core fails with, each crossing as itself: a refusal, or `CoreNotConfigured`. */
+const Failures = Schema.Union([Refusals, CoreNotConfigured]);
+
 /** A refusal the domain declares that the codec above leaves out, which wouldn't cross as itself. */
 type Uncrossed = Exclude<Refusal, typeof Refusals.Type>;
 
@@ -378,26 +408,42 @@ const everyRefusalCrosses: [Uncrossed] extends [never] ? true : Uncrossed = true
 
 void everyRefusalCrosses;
 
-// Built once, on its first use. It only ever runs between Messages' own Workers and objects, never
-// towards a client, so a defect keeps its stack across the hop and is logged where it happened.
-let codec: Schema.Codec<Exit.Exit<Schema.Json, Refusal>, Schema.Json> | undefined;
+// Each built once, on its first use. They only ever run between Messages' own Workers and objects,
+// never towards a client, so a defect keeps its stack across the hop and is logged where it happened.
+let boardCodec: Schema.Codec<Exit.Exit<Schema.Json, Refusal>, Schema.Json> | undefined;
+let answerCodec: Schema.Codec<Exit.Exit<Schema.Json, CoreFailure>, Schema.Json> | undefined;
 
 const exitCodec = () =>
-	(codec ??= Schema.toCodecJson(
+	(boardCodec ??= Schema.toCodecJson(
 		Schema.Exit(Schema.Json, Refusals, Schema.Defect({ includeStack: true })),
 	));
 
-/** An operation's Exit, encoded for the trip back over a binding. */
-export const encodeExit = (exit: Exit.Exit<unknown, Refusal>): ExitJson =>
+const answerExitCodec = () =>
+	(answerCodec ??= Schema.toCodecJson(
+		Schema.Exit(Schema.Json, Failures, Schema.Defect({ includeStack: true })),
+	));
+
+/** An operation's Exit, encoded for the trip back over a binding: a board's, or the core's. */
+export const encodeExit = (exit: Exit.Exit<unknown, CoreFailure>): ExitJson =>
 	// SAFETY: what an operation succeeds with is JSON, as the contract's messages are, and the codec
 	// checks it is as it encodes it.
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the codec refuses, as it encodes, a result that isn't JSON; a check before it would refuse the same result with another error
-	Schema.encodeSync(exitCodec())(exit as Exit.Exit<Schema.Json, Refusal>);
+	Schema.encodeSync(answerExitCodec())(exit as Exit.Exit<Schema.Json, CoreFailure>);
 
 /**
- * An Exit a board or the core answered with, decoded: its refusal as itself, its success as JSON. It
+ * An Exit a board answered the core with, decoded: its refusal as itself, its success as JSON. It
  * reads what it is given as it came, as from a socket's refused upgrade, whose body is parsed JSON.
+ * A board never answers `CoreNotConfigured`, the core's alone, and an Exit that says it is refused.
  */
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- an Exit arrives as JSON parsed from a body as well as an RPC result, and the codec reads either as it came
 export const decodeExit = (json: unknown): Exit.Exit<Schema.Json, Refusal> =>
 	Schema.decodeUnknownSync(exitCodec())(json);
+
+/**
+ * An Exit the core answered a person's or an agent's call with, decoded, as its edge reads it: its
+ * refusal, or `CoreNotConfigured`, as itself, its success as JSON, read as `decodeExit` reads a
+ * board's.
+ */
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- an Exit arrives as JSON parsed from a body as well as an RPC result, and the codec reads either as it came
+export const decodeAnswer = (json: unknown): Exit.Exit<Schema.Json, CoreFailure> =>
+	Schema.decodeUnknownSync(answerExitCodec())(json);

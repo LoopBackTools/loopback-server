@@ -88,7 +88,10 @@ export const deploymentFrom = <E extends EdgeEnv>(
 		checkRevision: revisionCheck(),
 		mcp: mcpOf(budgets, mcpMounts),
 		mounts: new Map(
-			mounts.map((mount) => [mount.name, (admitted, ctx) => mount.serve(admitted, env, ctx)]),
+			mounts.map((mount) => [
+				mount.name,
+				(admitted, ctx) => mount.serve(admitted, env, ctx, budgets),
+			]),
 		),
 		build: buildOf(env),
 	};

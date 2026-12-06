@@ -4,7 +4,7 @@ import { exports } from "cloudflare:workers";
 import { Effect, Option, Predicate, Schema } from "effect";
 import { Boards, Claimed, Posted, ThreadClaimed } from "../../src/contract/schema.ts";
 import { leaseOf } from "../../src/core/board/object.ts";
-import { BoardInvalid, NameNotHeld, WatchOnly } from "../../src/domain/errors.ts";
+import { BoardInvalid, NameNotHeld } from "../../src/domain/errors.ts";
 import { NAME_LEASE_MS } from "../../src/domain/limits.ts";
 import { claimedText } from "../../src/domain/text.ts";
 import { boardName, decodeExit } from "../../src/rpc.ts";
@@ -13,7 +13,7 @@ import { BO, rowsOf, stubOf } from "./board.ts";
 import { holdWorkspace } from "./clock.ts";
 import { hangAt } from "./landing.ts";
 import {
-	agentIn,
+	callerIn,
 	answered,
 	boardIn,
 	boardsVia,
@@ -22,7 +22,6 @@ import {
 	directoryRows,
 	followVia,
 	freshSpace,
-	personIn,
 	postVia,
 	readVia,
 	releaseVia,
@@ -60,7 +59,7 @@ describe("the core", () => {
 		() =>
 			Effect.gen(function* () {
 				const space = freshSpace();
-				const ada = agentIn(space);
+				const ada = callerIn(space);
 				const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
 
 				/** Whether a read of the board, made now, answers within two seconds. */
@@ -93,7 +92,7 @@ describe("the core", () => {
 	it.effect("lists a workspace's boards once each has opened", () =>
 		Effect.gen(function* () {
 			const { space, start } = heldSpace();
-			const ada = agentIn(space);
+			const ada = callerIn(space);
 
 			// A name taken opens nothing.
 			const alpha = yield* tokenVia(ada, "alpha", "reviewer");
@@ -126,17 +125,17 @@ describe("the core", () => {
 
 			expect(yield* boardsVia(ada)).toEqual(listed);
 			// The person watching sees the same, and so does a read with no board and no token.
-			expect(yield* boardsVia(personIn(space, BO))).toEqual(listed);
+			expect(yield* boardsVia(callerIn(space, BO))).toEqual(listed);
 			expect(yield* answered(core().read(ada, {}), Boards)).toEqual(listed);
 			// Another workspace lists none of them.
-			expect(yield* boardsVia(agentIn(freshSpace()))).toEqual({ boards: [] });
+			expect(yield* boardsVia(callerIn(freshSpace()))).toEqual({ boards: [] });
 		}),
 	);
 
 	it.effect("routes every call to the board its envelope names, and only there", () =>
 		Effect.gen(function* () {
 			const { space } = heldSpace();
-			const ada = agentIn(space);
+			const ada = callerIn(space);
 			const alpha = yield* tokenVia(ada, "alpha", "reviewer");
 			const beta = yield* tokenVia(ada, "beta", "reviewer");
 
@@ -169,7 +168,7 @@ describe("the core", () => {
 			expect((yield* rowsOf(boardIn(space, "alpha"), "threads"))[0]?.["held_by"]).toBe("reviewer");
 
 			// The same board's name in another workspace is another board.
-			const elsewhere = yield* readVia(agentIn(freshSpace()), { board: "alpha" });
+			const elsewhere = yield* readVia(callerIn(freshSpace()), { board: "alpha" });
 			expect(elsewhere).toEqual({ entries: [], threads: [], head: 0, more: false });
 
 			// A token that names no board holds no name; a board's name that isn't one is refused.
@@ -189,7 +188,7 @@ describe("the core", () => {
 	it.effect("erases every board and the directory", () =>
 		Effect.gen(function* () {
 			const { space } = heldSpace();
-			const ada = agentIn(space);
+			const ada = callerIn(space);
 			const alpha = yield* tokenVia(ada, "alpha", "reviewer");
 			const beta = yield* tokenVia(ada, "beta", "reviewer");
 			yield* postVia(ada, { as: alpha, text: "On alpha", labels: { state: "open" } });
@@ -197,7 +196,7 @@ describe("the core", () => {
 			// A board with only a name taken, which the directory knows and doesn't list.
 			yield* tokenVia(ada, "gamma", "scout");
 			// And one with only a wait task as no name, which it knows as well.
-			yield* startWaitVia(personIn(space), { board: "delta", everything: true });
+			yield* startWaitVia(callerIn(space), { board: "delta", everything: true });
 
 			yield* Effect.promise(() => core().erase(space));
 
@@ -248,14 +247,14 @@ describe("the core", () => {
 	it.effect("follows a board from its head, moving no name's cursor and keeping no name live", () =>
 		Effect.gen(function* () {
 			const { space, start } = heldSpace();
-			const ada = agentIn(space);
-			const bo = agentIn(space, BO);
+			const ada = callerIn(space);
+			const bo = callerIn(space, BO);
 			const alpha = boardIn(space, "alpha");
 			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
 			const planner = yield* tokenVia(bo, "alpha", "planner");
 
 			// With no cursor, a follower starts at the head, from now.
-			expect(yield* followVia(personIn(space), { board: "alpha" })).toEqual({
+			expect(yield* followVia(callerIn(space), { board: "alpha" })).toEqual({
 				entries: [],
 				threads: [],
 				head: 2,
@@ -280,14 +279,10 @@ describe("the core", () => {
 			expect(followed.head).toBe(seq);
 			expect(yield* reviewerRow()).toEqual({ heardAt: start, cursor: 0 });
 
-			// A person's own credential may follow the board, but not as a name, which is an agent's.
-			const watched = yield* followVia(personIn(space), { board: "alpha", after: 0 });
+			// Following the board itself hears from no name.
+			const watched = yield* followVia(callerIn(space), { board: "alpha", after: 0 });
 			expect(watched.entries.length).toBeGreaterThan(0);
-			expect(
-				yield* Effect.flip(
-					answered(core().follow(personIn(space), { for: reviewer }), Schema.Json),
-				),
-			).toEqual(new WatchOnly());
+			expect(yield* reviewerRow()).toEqual({ heardAt: start, cursor: 0 });
 
 			// A read for the name, by contrast, is heard from and moves the cursor.
 			yield* readVia(ada, { for: reviewer });

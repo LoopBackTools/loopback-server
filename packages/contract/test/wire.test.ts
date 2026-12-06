@@ -216,8 +216,6 @@ describe("the wire", () => {
 			),
 			'messages/src/contract/wire.ts "/messages/"',
 			'messages/src/contract/wire.ts "/messages/v1"',
-			'messages/src/contract/wire.ts "/messages/mcp"',
-			'messages/src/contract/wire.ts "/.well-known/oauth-protected-resource"',
 			`messages/src/contract/wire.ts "${NO_ROUTE}"`,
 			...MESSAGES_HEADERS.map((header) => `messages/src/contract/wire.ts "${header}"`),
 		]);

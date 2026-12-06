@@ -41,9 +41,16 @@ export interface Mount<E extends EdgeEnv> {
 	readonly extensions: ReadonlyArray<string>;
 	/**
 	 * What it serves a caller the gate let in, in the environment the Worker was handed, or
-	 * `undefined` for a caller it serves nothing.
+	 * `undefined` for a caller it serves nothing. `budgets` are the deployment's, read from that
+	 * environment once (`EdgePorts.budgets`): how long a call to its paths may wait, as its part's
+	 * calls are told by their request (`MountRequest.budgets`), so a mount reads no setting of its own.
 	 */
-	serve(admitted: Admitted, env: E, ctx: ExecutionContext): MountServed | undefined;
+	serve(
+		admitted: Admitted,
+		env: E,
+		ctx: ExecutionContext,
+		budgets: Budgets,
+	): MountServed | undefined;
 }
 
 /** What a mount serves one caller: its paths, and its part of the MCP server. */

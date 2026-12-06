@@ -1,23 +1,26 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { budgetsFor, tokensGate } from "@loopbacktools/server/edge";
+import { budgetsFor, createEdge } from "@loopbacktools/server/edge";
 import type { Budgets } from "@loopbacktools/server/edge";
 import { createExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { Effect, Option, Predicate, Schema } from "effect";
 import { expect } from "vitest";
-import { createMessages, messagesCoreOf } from "../../src/edge/index.ts";
+import { DEV_MESSAGES, DEV_PORTS } from "../../dev/edge.ts";
+import type { DevEnv } from "../../dev/edge.ts";
+import { messagesMount } from "../../src/edge/index.ts";
 import type { MessagesCoreRpc } from "../../src/rpc.ts";
 import { TOKENS } from "./requests.ts";
 
 /**
- * Messages' MCP server, as a test reaches it: through the development edge, or through a unit a test
- * builds with budgets of its own, so a wait or a held check runs out in a second rather than minutes.
- * Each request is sent as a client sends it, its whole answer read, and every client, stream and
- * socket a test opens is closed after it (`closeMcp`).
+ * Messages' part of the edge's MCP server, as a test reaches it: through the development edge, or
+ * through an edge a test builds from the same ports with budgets of its own, so a wait or a held
+ * check runs out in a second rather than minutes. Each request is sent as a client sends it, its
+ * whole answer read, and every client, stream and socket a test opens is closed after it
+ * (`closeMcp`).
  */
 
-/** Where Messages' MCP server is. */
-export const MCP_URL = "https://messages.test/messages/mcp";
+/** Where the edge's MCP server is, Messages' tools among the inbox's. */
+export const MCP_URL = "https://messages.test/mcp";
 
 /** The MCP Tasks and Events extensions, as a client declares them. */
 export const TASKS = "io.modelcontextprotocol/tasks";
@@ -36,15 +39,17 @@ export const devEdge: Edge = (request) => exports.default.fetch(request);
 /** Budgets short enough for a test to see a wait, a held check and a stream run out. */
 export const SHORT = budgetsFor("free", { waitMs: 1500, keepAliveMs: 300, holdMs: 1000 });
 
-/** What a test unit is built with besides its budgets. */
-export interface Unit {
+/** What a test's edge is built with besides its budgets. */
+export interface Built {
 	/**
 	 * A gate that lets Ada in, as a person, with whatever token, on a credential that runs out at
 	 * this moment (ms since the epoch), in place of the token gate.
 	 */
 	readonly until?: number;
-	/** The core as the unit reaches it, given the real one: the real one unless given. */
+	/** The core as the mount reaches it, given the real one: the real one unless given. */
 	readonly core?: (real: MessagesCoreRpc) => MessagesCoreRpc;
+	/** Whether Messages is mounted: it is unless told, and the edge serves the inbox alone without. */
+	readonly mounted?: boolean;
 }
 
 /** A gate that lets Ada in, as a person, on a credential that runs out at `expiresAt`. */
@@ -66,20 +71,31 @@ const runningOutAt = (expiresAt: number) => ({
 });
 
 /**
- * The edge unit, as the development edge mounts it, behind the same token gate and in front of the
- * same core, but with `budgets`, and what `unit` changes of it.
+ * The development edge, with Messages mounted as it mounts it, behind the same token gate and in
+ * front of the same core, but with `budgets`, and what `built` changes of it.
  */
-export const unitWith = (budgets: Budgets, { until, core = (real) => real }: Unit = {}): Edge => {
-	const unit = createMessages({
-		caller: (bound: Env) =>
-			until === undefined ? tokensGate(bound.LOOPBACK_TOKENS) : runningOutAt(until),
-		budgets: () => budgets,
-		boards: (bound: Env) => ({ of: () => core(messagesCoreOf(bound.MESSAGES_CORE)) }),
-	});
+export const edgeWith = (
+	budgets: Budgets,
+	{ until, core = (real) => real, mounted = true }: Built = {},
+): Edge => {
+	const edge = createEdge(
+		{
+			...DEV_PORTS,
+			gate: until === undefined ? DEV_PORTS.gate : () => runningOutAt(until),
+			budgets: () => budgets,
+		},
+		mounted
+			? [
+					messagesMount<DevEnv>({
+						cores: (bound) => ({
+							of: (workspace, access) => core(DEV_MESSAGES.cores(bound).of(workspace, access)),
+						}),
+					}),
+				]
+			: [],
+	);
 
-	return async (request) =>
-		(await unit.fetch(request, env, createExecutionContext())) ??
-		Response.json({ code: "not_found", message: "No such route." }, { status: 404 });
+	return async (request) => edge.fetch(request, env, createExecutionContext());
 };
 
 /** Settles after `ms`. */
@@ -168,7 +184,7 @@ const PROTOCOL = "2026-07-28";
 const ID = 1;
 
 /**
- * One MCP request to `/messages/mcp`, sent as a 2026-07-28 client sends it, with its envelope and
+ * One MCP request to the edge's `/mcp`, sent as a 2026-07-28 client sends it, with its envelope and
  * its standard headers, `Mcp-Name` naming what it names: the task, the tool, or the event.
  */
 export const mcpRequest = (
@@ -382,7 +398,7 @@ export const openStream = (method: string, params: JsonObject, sending: Sending 
 const LEGACY = "2025-11-25";
 
 /**
- * One message to `/messages/mcp` as a 2025-era client sends it, with no envelope: in the session the
+ * One message to the edge's `/mcp` as a 2025-era client sends it, with no envelope: in the session the
  * edge gave the client as it connected, `session`, when it names one, and with an agent's token
  * unless given another.
  */

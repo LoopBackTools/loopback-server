@@ -13,7 +13,10 @@ import type { Service } from "@loopbacktools/server/log";
 /** Messages' core: its stores, and the entrypoint in front of them. */
 export const MESSAGES_CORE: Service = { name: "loopback-messages-core" };
 
-/** Messages' edge unit, inside whatever Worker mounts it. */
+/**
+ * Messages' mount, inside the edge that serves it. A request that died is the edge's to log, as it
+ * logs its own; the mount writes only what the edge can't know, as a live frame it couldn't read.
+ */
 export const MESSAGES_EDGE: Service = { name: "loopback-messages-edge" };
 
 /**
@@ -47,22 +50,6 @@ export const EVENTS = {
 	 * The write stands; each socket is sent it with the next write's.
 	 */
 	liveFailed: "messages.live_failed",
-	/**
-	 * A request to the edge died, rather than being refused, and was answered with an incident: an
-	 * error, with what failed.
-	 */
-	requestDied: "messages.request_died",
-	/**
-	 * A call to the core died, which the core logged where it happened: a warning naming the request,
-	 * the call and its workspace, so the incident its caller is told is on a line.
-	 */
-	coreFailed: "messages.core_failed",
-	/** The deployment is missing a setting, or has one it can't use, and answers so: an error. */
-	notConfigured: "messages.not_configured",
-	/** A request was asked to try again while what it reaches is made or updated: a warning. */
-	retryLater: "messages.retry_later",
-	/** A cancel an MCP client sent couldn't be passed on to the core, so the call goes on waiting. */
-	cancelNotPassed: "messages.cancel_not_passed",
 	/**
 	 * A frame a board's live socket sent couldn't be read, so the MCP Events stream relaying it ended:
 	 * an error, written with none of the frame, which holds what agents wrote.

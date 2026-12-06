@@ -16,14 +16,13 @@ import { boardName } from "../../src/rpc.ts";
 import type { BoardEnvelope, Wait } from "../../src/rpc.ts";
 import { BO, bytesOf, head, openWith, read, readable, rowsOf, stubOf } from "./board.ts";
 import {
-	agentIn,
+	callerIn,
 	answered,
 	boardIn,
 	checkWaitVia,
 	core,
 	freshSpace,
 	holding,
-	personIn,
 	postVia,
 	readVia,
 	releaseVia,
@@ -353,8 +352,8 @@ describe("keys", () => {
 	it.live("stores no text in the clear, in any column, at any time", () =>
 		Effect.gen(function* () {
 			const space = freshSpace();
-			const ada = agentIn(space, ADA);
-			const bo = agentIn(space, BO);
+			const ada = callerIn(space, ADA);
+			const bo = callerIn(space, BO);
 			const alpha = boardIn(space, "alpha");
 			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
 			const builder = yield* tokenVia(bo, "alpha", "builder");
@@ -366,7 +365,7 @@ describe("keys", () => {
 				label: `stage=${LABEL}`,
 			});
 
-			const held = holding(personIn(space, ADA), {
+			const held = holding(callerIn(space, ADA), {
 				board: "alpha",
 				everything: true,
 				label: `stage=${LABEL}`,
@@ -427,8 +426,8 @@ describe("keys", () => {
 	it.live("reads back what was written, through every read path", () =>
 		Effect.gen(function* () {
 			const space = freshSpace();
-			const ada = agentIn(space, ADA);
-			const bo = agentIn(space, BO);
+			const ada = callerIn(space, ADA);
+			const bo = callerIn(space, BO);
 			const alpha = boardIn(space, "alpha");
 			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
 			const builder = yield* tokenVia(bo, "alpha", "builder");
@@ -498,8 +497,8 @@ describe("keys", () => {
 	it.live("filters by a label value through its keyed index", () =>
 		Effect.gen(function* () {
 			const space = freshSpace();
-			const ada = agentIn(space, ADA);
-			const bo = agentIn(space, BO);
+			const ada = callerIn(space, ADA);
+			const bo = callerIn(space, BO);
 			const alpha = boardIn(space, "alpha");
 			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
 			const builder = yield* tokenVia(bo, "alpha", "builder");
@@ -571,7 +570,7 @@ describe("keys", () => {
 	it.effect("indexes a value under its key, so one value under two keys indexes apart", () =>
 		Effect.gen(function* () {
 			const space = freshSpace();
-			const ada = agentIn(space, ADA);
+			const ada = callerIn(space, ADA);
 			const alpha = boardIn(space, "alpha");
 			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
 
@@ -604,7 +603,7 @@ describe("keys", () => {
 	it.effect("reads a board by a label's value before any label was set, making no index key", () =>
 		Effect.gen(function* () {
 			const space = freshSpace();
-			const ada = agentIn(space, ADA);
+			const ada = callerIn(space, ADA);
 			const alpha = boardIn(space, "alpha");
 			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
 			yield* postVia(ada, { as: reviewer, text: "Nothing labelled" });
@@ -620,7 +619,7 @@ describe("keys", () => {
 	it.live("gives one key per person per board when two first writes interleave", () =>
 		Effect.gen(function* () {
 			const space = freshSpace();
-			const ada = agentIn(space, ADA);
+			const ada = callerIn(space, ADA);
 			const names = ["first", "second", "third", "fourth"];
 			const boards = ["one", "two", "three", "four", "five", "six"];
 
@@ -696,7 +695,7 @@ describe("keys", () => {
 	it.effect("refuses a ciphertext moved to another row", () =>
 		Effect.gen(function* () {
 			const space = freshSpace();
-			const ada = agentIn(space, ADA);
+			const ada = callerIn(space, ADA);
 			const alpha = boardIn(space, "alpha");
 			const beta = boardIn(space, "beta");
 			const reviewer = yield* tokenVia(ada, "alpha", "reviewer"); // 1
@@ -817,7 +816,7 @@ describe("keys", () => {
 		Effect.gen(function* () {
 			const space = freshSpace();
 			const marked: Person = { id: "marked", name: `${BOM}Marked` };
-			const agent = agentIn(space, marked);
+			const agent = callerIn(space, marked);
 			const alpha = boardIn(space, "alpha");
 			const writer = yield* tokenVia(agent, "alpha", "writer");
 			const text = `${BOM}A post that begins with a byte order mark`;
@@ -860,7 +859,7 @@ describe("keys", () => {
 		() =>
 			Effect.gen(function* () {
 				const space = freshSpace();
-				const ada = agentIn(space, ADA);
+				const ada = callerIn(space, ADA);
 				const alpha = boardIn(space, "alpha");
 				const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
 				const opened = vi.fn<() => void>();

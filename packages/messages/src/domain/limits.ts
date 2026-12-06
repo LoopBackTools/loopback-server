@@ -1,8 +1,8 @@
 /**
  * The numbers Messages holds boards, names, posts, labels, reads and waits to. Each is the spec's
- * (docs/messages.md) or, where the spec leaves it to the builder, a decision of the build plan
- * (docs/superpowers/plans/2026-12-03-messages.md), and each says which. Tests pin the spec's, so
- * none drifts from what it promises.
+ * (docs/messages.md) or, where the spec leaves it to the implementation (docs/messages.md, "Left to
+ * the implementation"), the plan's, and each says which. Tests pin the spec's, so none drifts from
+ * what it promises.
  */
 
 /** The spec's: a board's name is at most 64 characters. */

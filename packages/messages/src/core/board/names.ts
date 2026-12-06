@@ -11,13 +11,7 @@ import {
 	takeThread,
 } from "../../domain/claims.ts";
 import type { NameState, ThreadClaim } from "../../domain/claims.ts";
-import {
-	NameNotHeld,
-	RateLimited,
-	ThreadHeld,
-	ThreadNotFound,
-	WatchOnly,
-} from "../../domain/errors.ts";
+import { NameNotHeld, RateLimited, ThreadHeld, ThreadNotFound } from "../../domain/errors.ts";
 import { ENDED_TOKEN_KEEP_MS, REMOVED_KEEP_MS, WRITES_PER_MINUTE } from "../../domain/limits.ts";
 import { checkName, textOf, threadId, threadSeq } from "../../domain/rules.ts";
 import { stored, transaction } from "../storage.ts";
@@ -358,14 +352,17 @@ export class Host extends Context.Service<
 	}
 >()("loopback/messages/Host") {}
 
-/** Who is calling, as the core established it and the call's envelope carries it. */
+/**
+ * Who is calling, as the core established it and the call's envelope carries it: the person, calling
+ * themselves or through one of their agents. Which, the edge alone knows: it refuses a person's own
+ * credential what only a name does before the board is called (`asName` in src/edge/handlers.ts), so
+ * every call that presents a holder token, or claims a name, is an agent's.
+ */
 export class Caller extends Context.Service<
 	Caller,
 	{
 		/** The person calling, or whose agent is. */
 		readonly person: Person;
-		/** Whether through the person's own credential, or one of their agents'. */
-		readonly as: "person" | "agent";
 	}
 >()("loopback/messages/Caller") {}
 
@@ -393,14 +390,6 @@ export const ReleaseArguments = Schema.Struct({
 	thread: Schema.optionalKey(Schema.String),
 	text: Schema.optionalKey(Schema.String),
 });
-
-/**
- * The caller of what only a name does, a write or a read for a name: one of a person's agents, as a
- * person's own credential only watches.
- */
-export const asAgent = Effect.flatMap(Caller, (caller) =>
-	caller.as === "person" ? Effect.fail(new WatchOnly()) : Effect.succeed(caller),
-);
 
 /**
  * The name the holder token hashed to `hash` holds (`tokenHash`), and the name as it stands, for the
@@ -462,7 +451,7 @@ const liveAt = (name: string | null, now: number) =>
 export const claimName = Effect.fn("Board.claimName")(function* (
 	input: typeof ClaimNameArguments.Type,
 ) {
-	const { person } = yield* asAgent;
+	const { person } = yield* Caller;
 	const { board } = yield* ThisBoard;
 	const names = yield* Names;
 	const entries = yield* Entries;
@@ -530,7 +519,6 @@ export const claimName = Effect.fn("Board.claimName")(function* (
 export const claimThread = Effect.fn("Board.claimThread")(function* (
 	input: typeof ClaimThreadArguments.Type,
 ) {
-	yield* asAgent;
 	const names = yield* Names;
 	const entries = yield* Entries;
 	const threads = yield* Threads;
@@ -696,8 +684,6 @@ const releaseThread = (token: string, thread: string, given: string | undefined)
  * is no call the board takes, and dies.
  */
 export const release = Effect.fn("Board.release")(function* (input: typeof ReleaseArguments.Type) {
-	yield* asAgent;
-
 	if (input.thread !== undefined) {
 		return yield* releaseThread(input.token, input.thread, input.text);
 	}
@@ -770,20 +756,17 @@ const hear = (hash: string, now: number) =>
 	);
 
 /**
- * Hears from the holder `holder` at `now`, as `hear` does from a token's: one of the caller's agents,
- * for a claim that holds, has its name's lease renewed once less than a minute of it is left
- * (`renewed`); any other caller, or a claim that has ended, renews nothing. A wait task's check hears
- * so from the holder whose task it is. Run it in a transaction.
+ * Hears from the holder `holder` at `now`, as `hear` does from a token's: the caller's own holder, for
+ * a claim that holds, has its name's lease renewed once less than a minute of it is left
+ * (`renewed`); another person's holder, or a claim that has ended, renews nothing. A wait task's
+ * check hears so from the holder whose task it is: the task's id is the agent's alone to know, as
+ * its token is, since only an agent's call starts a wait as a name. Run it in a transaction.
  */
 export const hearFrom = (holder: Holder, now: number) =>
 	Effect.gen(function* () {
 		const caller = yield* Caller;
 		const names = yield* Names;
 		const host = yield* Host;
-
-		if (caller.as !== "agent") {
-			return;
-		}
 
 		const state = yield* Effect.option(
 			checkHolder(

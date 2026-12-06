@@ -113,10 +113,15 @@ export type Opener = (
 	values: ReadonlyArray<SealedValue>,
 ) => Effect.Effect<ReadonlyArray<Option.Option<string>>>;
 
+/** What `MESSAGES_KEY` must be, as a Worker given none it can use is told: never what it was. */
+export const KEY_UNSET =
+	"MESSAGES_KEY must be set, to the base64 of 32 random bytes, such as `openssl rand -base64 32` makes, as a secret.";
+
 /**
  * The deployment's master key, `MESSAGES_KEY`: the base64 of 32 random bytes, which every board
  * wraps its keys under. Unset, or anything else, throws, saying what it must be and never what it
- * was, so a board given one refuses to start, as it refuses a lease it can't take (`leaseOf`).
+ * was (`KEY_UNSET`), so a board given one refuses to start, as it refuses a lease it can't take
+ * (`leaseOf`), and the core refuses every call (`CoreNotConfigured` in src/rpc.ts).
  */
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- the read of a secret from the env the published board takes as unknown, as `leaseOf` reads its lease (object.ts)
 export const masterOf = (env: unknown): Uint8Array => {
@@ -127,9 +132,7 @@ export const masterOf = (env: unknown): Uint8Array => {
 	const bytes = Predicate.isString(value) ? fromBase64(value) : undefined;
 
 	if (bytes === undefined || bytes.length !== KEY_BYTES) {
-		throw new Error(
-			"MESSAGES_KEY must be set, to the base64 of 32 random bytes, such as `openssl rand -base64 32` makes, as a secret.",
-		);
+		throw new Error(KEY_UNSET);
 	}
 
 	return bytes;

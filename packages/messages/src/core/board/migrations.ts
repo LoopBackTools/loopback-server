@@ -202,6 +202,12 @@ export const MIGRATIONS = {
 		`;
 		yield* sql`CREATE INDEX removed_people_by_time ON removed_people (removed_at)`;
 	}),
+	"0008_wait_task_cancels": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+		// When a wait task's caller cancelled it, in ms since the epoch, as an MCP client's `tasks/cancel`
+		// says (`cancelWait` in waits.ts): none unless they did. A cancelled task completes no more.
+		yield* sql`ALTER TABLE wait_tasks ADD COLUMN cancelled_at INTEGER`;
+	}),
 };
 
 /** The migrations as Effect's migrator runs them, those newer than the newest a board recorded. */

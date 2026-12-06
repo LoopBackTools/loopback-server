@@ -101,7 +101,7 @@ describe("a board's live socket", () => {
 											}),
 										),
 									),
-									Layer.merge(Layer.succeed(Caller, Caller.of({ person: ADA, as: "person" }))),
+									Layer.merge(Layer.succeed(Caller, Caller.of({ person: ADA }))),
 								);
 
 								return yield* Effect.gen(function* () {
