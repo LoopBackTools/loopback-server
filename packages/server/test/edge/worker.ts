@@ -26,7 +26,7 @@ import { SpaceUnreachable } from "../../src/core/space/services.ts";
 import type { StoreNamespaces } from "../../src/core/spaces.ts";
 import { createEdge, rpcOf } from "../../src/edge/index.ts";
 import { Room as SharedRoom, roomNowHook } from "../../src/core/space/room.ts";
-import { roomSocketNow } from "./room-clock.ts";
+import { roomSocketNow } from "../core/room-clock.ts";
 import type { Caller, CoreRpc } from "../../src/rpc.ts";
 import { storeClock } from "../core/clock.ts";
 import { flaky } from "../core/r2.ts";

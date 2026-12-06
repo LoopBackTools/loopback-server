@@ -7,7 +7,7 @@ import type { Caller } from "../../src/rpc.ts";
 import { drain, personStub, spaceClientFor } from "../core/stores.ts";
 import { api, BASE, core, deploy, fetchEdge, json, question, reply, TOKENS } from "./helpers.ts";
 import type { Edge } from "./helpers.ts";
-import { holdRoomSocket, releaseRoomSocket } from "./room-clock.ts";
+import { holdRoomSocket, releaseRoomSocket } from "../core/room-clock.ts";
 
 /**
  * A thread's room is opened from the edge: an inbox asks for a pass into it

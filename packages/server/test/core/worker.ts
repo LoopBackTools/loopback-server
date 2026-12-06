@@ -14,6 +14,7 @@ import {
 	withAskEvents,
 } from "../../src/core/index.ts";
 import { readyHook, groupsOfHook, clockHook, runInStore } from "../../src/core/space/object.ts";
+import { roomNowHook } from "../../src/core/space/room.ts";
 import { Rooms } from "../../src/core/space/rooms.ts";
 import { encodeExit } from "../../src/core/space/rpc.ts";
 import type { CallEnvelope, ExitJson, OperationName } from "../../src/core/space/rpc.ts";
@@ -21,6 +22,7 @@ import { SpaceUnreachable } from "../../src/core/space/services.ts";
 import type { StoreNamespaces } from "../../src/core/spaces.ts";
 import { heldClock, isHeld, storeClock } from "./clock.ts";
 import { images } from "./images.ts";
+import { roomSocketNow } from "./room-clock.ts";
 import { Meter } from "./meter.ts";
 import { flaky, staged } from "./r2.ts";
 
@@ -529,9 +531,14 @@ export const roomAgents: Array<{ readonly id: string; readonly waiting: boolean 
 /**
  * A live presence room, as the core exports it, noting the headers of each upgrade it is handed,
  * each agent it is told of, and seeded only once a test lets
- * go of a hold it put on it, or failing once where a test has it fail.
+ * go of a hold it put on it, or failing once where a test has it fail. It counts each socket's frames
+ * by the moment a test holds it at (`./room-clock.ts`).
  */
 export class Room extends CoreRoom {
+	protected override [roomNowHook](socket: { readonly client: string }): number {
+		return roomSocketNow(socket.client);
+	}
+
 	override async fetch(request: Request): Promise<Response> {
 		roomUpgrades.push([...request.headers.keys()].toSorted());
 

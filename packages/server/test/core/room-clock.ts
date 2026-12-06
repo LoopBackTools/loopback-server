@@ -1,4 +1,4 @@
-// The clock the test Worker's rooms count a socket's frames by, which a test holds for its own socket alone.
+// The clock the test Workers' rooms count a socket's frames by, which a test holds for its own socket alone.
 
 /**
  * The moments tests hold room sockets at (ms since the epoch), by the socket's client, as its room

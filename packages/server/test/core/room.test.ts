@@ -2,6 +2,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { Peer, ServerFrame } from "@loopbacktools/contract/room";
 import { ADMIT_HEADER } from "../../src/core/domain/room.ts";
+import { holdRoomSocket, releaseRoomSocket } from "./room-clock.ts";
 import { admit, AT, freshRoom, HZ, open, settled } from "./room-helpers.ts";
 
 /**
@@ -487,23 +488,31 @@ describe("a room's frame rate", () => {
 		const ahead = JSON.stringify({ v: 1, t: "hello", docs: [{ at: { ...AT, rev: 5 } }] });
 		const sources = () => a.frames.filter((frame) => frame.t === "source").length;
 
-		// One hello after admission catches the socket up, as it always did.
-		a.socket.send(ahead);
-		await expect.poll(sources).toBe(1);
+		// Its hellos are counted as of one moment, held, so all of them fall in one second's window,
+		// however long the waits between the batches take on a busy machine.
+		holdRoomSocket(a.admitted.client, Date.now());
 
-		// More than a second's worth are each answered: a hello has no bucket, and a canvas may resync.
-		for (let nth = 1; nth < 2 * HZ; nth += 1) {
+		try {
+			// One hello after admission catches the socket up, as it always did.
 			a.socket.send(ahead);
+			await expect.poll(sources).toBe(1);
+
+			// More than a second's worth are each answered: a hello has no bucket, and a canvas may resync.
+			for (let nth = 1; nth < 2 * HZ; nth += 1) {
+				a.socket.send(ahead);
+			}
+
+			await expect.poll(sources).toBe(2 * HZ);
+
+			for (let nth = 2 * HZ; nth <= 4 * HZ; nth += 1) {
+				a.socket.send(ahead);
+			}
+
+			expect(await why).toEqual({ code: 1008, reason: "This socket sent too many frames." });
+			expect(sources()).toBe(4 * HZ);
+		} finally {
+			releaseRoomSocket(a.admitted.client);
 		}
-
-		await expect.poll(sources).toBe(2 * HZ);
-
-		for (let nth = 2 * HZ; nth <= 4 * HZ; nth += 1) {
-			a.socket.send(ahead);
-		}
-
-		expect(await why).toEqual({ code: 1008, reason: "This socket sent too many frames." });
-		expect(sources()).toBe(4 * HZ);
 	});
 
 	it(
