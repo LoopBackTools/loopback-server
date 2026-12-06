@@ -6,7 +6,7 @@ import type { Peer, ServerFrame } from "@loopbacktools/contract/room";
 import type { Room } from "../../src/core/space/room.ts";
 import { RING_SIZE } from "../../src/core/domain/room.ts";
 import { EVENTS } from "../../src/log/events.ts";
-import { buildOf } from "../../src/core/space/rpc.ts";
+import { buildOf } from "../../src/restart.ts";
 import { admit, AT, freshRoom, open, SENTINEL, settled } from "./room-helpers.ts";
 
 /**

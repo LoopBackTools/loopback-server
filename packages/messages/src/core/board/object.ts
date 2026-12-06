@@ -1,5 +1,7 @@
 import { SqliteClient } from "@effect/sql-sqlite-do";
 import { log, loggerLayer, SafeMessage } from "@loopbacktools/server/log";
+import { buildOf, Outdated, restarter } from "@loopbacktools/server/restart";
+import type { Calling } from "@loopbacktools/server/restart";
 import { DurableObject } from "cloudflare:workers";
 import {
 	Cause,
@@ -17,17 +19,14 @@ import { REVISION } from "../../contract/schema.ts";
 import { NAME_LEASE_MS } from "../../domain/limits.ts";
 import { EVENTS, MESSAGES_CORE } from "../../log/index.ts";
 import {
-	buildOf,
 	encodeExit,
 	handedBy,
-	isLater,
 	LIVE_PATH,
 	liveOpeningOf,
-	Outdated,
 	RESTART_REASON,
 	RESTARTING_STATUS,
 } from "../../rpc.ts";
-import type { BoardEnvelope, BoardFailure, BoardOperation, ExitJson, Handing } from "../../rpc.ts";
+import type { BoardEnvelope, BoardFailure, BoardOperation, ExitJson } from "../../rpc.ts";
 import type { Directory } from "../directory.ts";
 import { storedCall, Transactions } from "../storage.ts";
 import { WAIT_PATH, waitForOf, Waits } from "../waiting.ts";
@@ -202,13 +201,6 @@ const answerOf = (
 	}
 };
 
-/**
- * How long a board that has refused newer code waits before it restarts onto it: long enough for its
- * refusal to leave, as the server's stores wait (`RESTART_DELAY_MS` in
- * packages/server/src/core/space/object.ts).
- */
-const RESTART_DELAY_MS = 100;
-
 /** The workspace and the board an object's name says it is (`boardName`). */
 const BoardNamed = Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String]));
 
@@ -246,11 +238,12 @@ export class Board extends DurableObject {
 	/** The deployment's master key, which the board wraps its keys under (`masterOf`). */
 	readonly #master: Uint8Array;
 
-	/** The build of the board's own code, from the deployment's version metadata, where it has one. */
-	readonly #ownBuild: string | undefined;
-
-	/** Whether the board has refused newer code, and restarts onto it a moment later. */
-	#restarting = false;
+	/**
+	 * Whether a call, or a socket's upgrade, comes from newer code than the board's own: a later
+	 * revision of Messages' contract, or a later build. The board then refuses it, running nothing,
+	 * and restarts onto the new code a moment later, by the server's stores' own rule (`restarter`).
+	 */
+	readonly #outdatedFor: (caller: Calling | undefined) => boolean;
 
 	/** Its agents' waits: the sockets it accepts for them (src/core/waiting.ts). */
 	readonly #waits: Waits;
@@ -265,7 +258,9 @@ export class Board extends DurableObject {
 		super(ctx, env as never);
 		this.#lease = leaseOf(env);
 		this.#master = masterOf(env);
-		this.#ownBuild = buildOf(env);
+		this.#outdatedFor = restarter({ revision: REVISION, build: buildOf(env) }, () =>
+			this.ctx.abort(RESTART_REASON),
+		);
 		this.#board = Result.match(Schema.decodeUnknownResult(BoardNamed)(ctx.id.name), {
 			onSuccess: ([space, board]) => ({ space, board }),
 			onFailure: () => undefined,
@@ -327,28 +322,6 @@ export class Board extends DurableObject {
 	 */
 	protected [clockHook](): Clock.Clock | undefined {
 		return undefined;
-	}
-
-	/**
-	 * Whether a call comes from newer code than the board's own: a later revision of Messages'
-	 * contract, or a later build. The board then restarts onto the new code a moment later, as the
-	 * server's stores do (`#outdatedFor` in packages/server/src/core/space/object.ts), refusing
-	 * everything until it has, whoever calls, as an older call met after a newer one would reach code
-	 * the newer has already moved past.
-	 */
-	#outdatedFor({ revision, build }: Handing): boolean {
-		const newer = (revision !== undefined && revision > REVISION) || isLater(build, this.#ownBuild);
-
-		if (!this.#restarting && !newer) {
-			return false;
-		}
-
-		if (!this.#restarting) {
-			this.#restarting = true;
-			setTimeout(() => this.ctx.abort(RESTART_REASON), RESTART_DELAY_MS);
-		}
-
-		return true;
 	}
 
 	/**

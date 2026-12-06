@@ -1,17 +1,7 @@
 import { answeredAt, loggerLayer, SafeMessage } from "@loopbacktools/server/log";
+import { buildOf, isRestart, Outdated, OUTDATED_RETRY } from "@loopbacktools/server/restart";
 import { WorkerEntrypoint } from "cloudflare:workers";
-import {
-	Cause,
-	Context,
-	Effect,
-	Exit,
-	ManagedRuntime,
-	Option,
-	Predicate,
-	Result,
-	Schedule,
-	Schema,
-} from "effect";
+import { Cause, Context, Effect, Exit, ManagedRuntime, Option, Result, Schema } from "effect";
 import type {
 	ClaimInput,
 	Person,
@@ -38,12 +28,10 @@ import { checkBoard } from "../domain/rules.ts";
 import { EVENTS, MESSAGES_CORE } from "../log/index.ts";
 import {
 	boardName,
-	buildOf,
 	decodeExit,
 	handedOn,
 	LIVE_PATH,
 	liveOpeningOf,
-	Outdated,
 	RESTART_REASON,
 	RESTARTING_STATUS,
 	StartedWait,
@@ -143,18 +131,12 @@ export class StoreUnanswered extends Schema.TaggedError<StoreUnanswered>()("Stor
 /**
  * Whether the platform marked what it rejected a call to a store with, `cause`, as never answered, or
  * the call met a board's own restart onto newer code, which rejects it with `RESTART_REASON` as its
- * message, unmarked, as the server's client tells one (`Refused` in
- * packages/server/src/core/space/rpc.ts).
+ * message, unmarked (`isRestart`), as the server's client tells one.
  */
 const unanswered = (cause: unknown) => {
 	const { retryable, durableObjectReset, overloaded } = marksOf(cause);
 
-	return (
-		retryable ||
-		durableObjectReset ||
-		overloaded ||
-		(Predicate.hasProperty(cause, "message") && cause.message === RESTART_REASON)
-	);
+	return retryable || durableObjectReset || overloaded || isRestart(cause, RESTART_REASON);
 };
 
 /**
@@ -193,17 +175,6 @@ const reach = <A>(call: () => Promise<A>): Effect.Effect<A> =>
 				: new StoreCallFailed({ cause: error });
 		}
 	});
-
-/**
- * A board restarting onto new code takes a moment, and refuses as `Outdated` until it has; the
- * retries outlast that, as the server's do (`OUTDATED_RETRY` in packages/server/src/core/space/rpc.ts).
- */
-const OUTDATED_RETRY = {
-	schedule: Schedule.exponential("50 millis").pipe(Schedule.jittered),
-	times: 6,
-	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
-	while: (failure: unknown): failure is Outdated => failure instanceof Outdated,
-};
 
 /**
  * What a board answered a call `send` makes, decoded: what it answered, the refusal it failed with,

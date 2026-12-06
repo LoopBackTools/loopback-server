@@ -1,3 +1,4 @@
+import { buildOf } from "../restart.ts";
 import type { Caller } from "../rpc.ts";
 import type { Budgets } from "./budgets.ts";
 import type { EdgeCall } from "./call.ts";
@@ -20,13 +21,6 @@ import type {
 import { revisionCheck } from "./revision.ts";
 import type { RevisionCheck } from "./revision.ts";
 import { calling } from "./run.ts";
-
-/**
- * When the deploy of the edge an environment is handed to was made: its version metadata's timestamp,
- * and none where it has no version metadata. What the edge names itself by on every answer
- * (`Loopback-Build`), to the core on every call and socket upgrade, and at `GET /version`.
- */
-export const buildOf = (env: EdgeEnv): string | undefined => env.CF_VERSION_METADATA?.timestamp;
 
 /** A deployment's ports, read from one environment: what every request served from it shares. */
 export interface Deployment {
@@ -57,7 +51,11 @@ export interface Deployment {
 		string,
 		(admitted: Admitted, ctx: ExecutionContext) => MountServed | undefined
 	>;
-	/** When the deploy of this edge was made (`buildOf`), if its environment says. */
+	/**
+	 * When the deploy of this edge was made, its version metadata's timestamp (`buildOf`), if its
+	 * environment says: what the edge names itself by on every answer (`Loopback-Build`), to the core
+	 * on every call and socket upgrade, and at `GET /version`.
+	 */
 	readonly build: string | undefined;
 }
 

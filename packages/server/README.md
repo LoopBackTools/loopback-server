@@ -1,6 +1,6 @@
 # @loopbacktools/server
 
-The [Loopback](https://github.com/LoopBackTools/loopback) server, in six entry points:
+The [Loopback](https://github.com/LoopBackTools/loopback) server, in seven entry points:
 
 | Entry point                     | What it is                                                                                                                                    |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -10,6 +10,7 @@ The [Loopback](https://github.com/LoopBackTools/loopback) server, in six entry p
 | `@loopbacktools/server/log`     | `loggerLayer`, `log`: the one log line every part writes, its boundary `answeredAt`, `isRemote` and `local`, and the server's `EVENTS`.       |
 | `@loopbacktools/server/names`   | `nameProblem`, `NAME_MAX`: the rule the JWT gate holds a display name to, with the reason, for a login to refuse at save. It imports nothing. |
 | `@loopbacktools/server/release` | `packRelease`, `checkReleases`: release lines, the check that an install is them, and the readers of the pin and the vendor note.             |
+| `@loopbacktools/server/restart` | `buildOf`, `Outdated`, `OUTDATED_RETRY`, `restarter`: how a store meets newer code, for the server's stores and Messages'.                    |
 
 ```sh
 pnpm add @loopbacktools/server effect

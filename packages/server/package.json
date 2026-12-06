@@ -20,6 +20,7 @@
 		"./log": "./src/log/index.ts",
 		"./names": "./src/names.ts",
 		"./release": "./src/release/index.ts",
+		"./restart": "./src/restart.ts",
 		"./rpc": "./src/rpc.ts"
 	},
 	"publishConfig": {
@@ -43,6 +44,10 @@
 			"./release": {
 				"types": "./dist/src/release/index.d.ts",
 				"default": "./dist/src/release/index.js"
+			},
+			"./restart": {
+				"types": "./dist/src/restart.d.ts",
+				"default": "./dist/src/restart.js"
 			},
 			"./rpc": {
 				"types": "./dist/src/rpc.d.ts",

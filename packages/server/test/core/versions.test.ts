@@ -6,13 +6,8 @@ import { env } from "cloudflare:workers";
 import { Cause, Effect, Exit, Result } from "effect";
 import { askPosition, BUILD_HEADER, REVISION_HEADER } from "@loopbacktools/contract";
 import { SpaceUnreachable } from "../../src/core/space/services.ts";
-import {
-	buildOf,
-	encodeExit,
-	Outdated,
-	personClient,
-	RESTART_REASON,
-} from "../../src/core/space/rpc.ts";
+import { encodeExit, personClient, RESTART_REASON } from "../../src/core/space/rpc.ts";
+import { buildOf, Outdated } from "../../src/restart.ts";
 import type { Caller, ExitJson } from "../../src/core/space/rpc.ts";
 import { caller } from "./caller.ts";
 import { personStub } from "./stores.ts";

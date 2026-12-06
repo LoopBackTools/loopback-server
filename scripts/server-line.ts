@@ -20,7 +20,7 @@ export const serverLine = (root: string): PackOptions => ({
 	// src/log, so a change to what a package ships could leave either behind without anything failing.
 	// A deployment imports each of the server's subpaths by name, and each of Messages', so every one
 	// ships its types and its code, as publishConfig.exports names them: the server's /core, /edge,
-	// /log, /names, /release and /rpc, and Messages' /client, /contract, /contract/document,
+	// /log, /names, /release, /restart and /rpc, and Messages' /client, /contract, /contract/document,
 	// /contract/schema, /core and /edge. Messages' contract document imports the OpenAPI document of
 	// each of its revisions, which its build copies into dist/openapi.
 	mustShip: {
@@ -38,6 +38,8 @@ export const serverLine = (root: string): PackOptions => ({
 			"dist/src/names.js",
 			"dist/src/release/index.d.ts",
 			"dist/src/release/index.js",
+			"dist/src/restart.d.ts",
+			"dist/src/restart.js",
 			"dist/src/rpc.d.ts",
 			"dist/src/rpc.js",
 		],

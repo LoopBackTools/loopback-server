@@ -84,6 +84,8 @@ describe("the server line, as pnpm pack:release packs it", () => {
 				"dist/src/names.js",
 				"dist/src/release/index.d.ts",
 				"dist/src/release/index.js",
+				"dist/src/restart.d.ts",
+				"dist/src/restart.js",
 				"dist/src/rpc.d.ts",
 				"dist/src/rpc.js",
 			],

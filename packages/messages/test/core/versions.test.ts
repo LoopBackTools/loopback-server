@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import { buildOf, Outdated } from "@loopbacktools/server/restart";
 import { createExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { Effect, Exit, Schema } from "effect";
@@ -6,13 +7,11 @@ import { REVISION } from "../../src/contract/schema.ts";
 import { boardAnswer, boardSocket, MessagesCore } from "../../src/core/core.ts";
 import { NameNotHeld } from "../../src/domain/errors.ts";
 import {
-	buildOf,
 	encodeExit,
 	handedOn,
 	liveUpgrade,
 	MESSAGES_CORE_CALLS,
 	MESSAGES_REPEATABLE_CALLS,
-	Outdated,
 	RESTARTING_STATUS,
 	StoreUnreachable,
 } from "../../src/rpc.ts";

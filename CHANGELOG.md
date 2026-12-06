@@ -82,6 +82,14 @@ its revision 1.
   that shipped changes, moves or goes. The record is written by `pnpm freeze:migrations` in each
   package, which both run through `tools/migrations`, where the server's own script and its digest
   moved.
+- **How a store meets newer code is one module, `@loopbacktools/server/restart`,** a new entry point
+  the server's stores, its edge and Messages' stores all import: `buildOf`, a deployment's build
+  from its version metadata; `isLater`; `Outdated`, a store's refusal of newer code, and
+  `OUTDATED_RETRY`, how a caller makes the call again; `restarter`, a store's rule for refusing newer
+  code and restarting onto it `RESTART_DELAY_MS` later; and `restartReason` and `isRestart`, the
+  reason a store aborts with and the check a caller tells it by. It imports only Effect. Messages'
+  contract takes `writeRevision`, `readRevision` and `RELOAD_CODE` from `@loopbacktools/contract`,
+  which it now depends on, and holds a copy of none of them.
 - **Every tool that isn't read-only states `readOnlyHint: false`**, where it stated nothing, which MCP
   reads the same way. A client that reads only the hints a tool states, such as the Claude Directory's
   review, counted those tools as neither. The tool list grows by 273 bytes. From typespec-http-mcp 0.11.0.

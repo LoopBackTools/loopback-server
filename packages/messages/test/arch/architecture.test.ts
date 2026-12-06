@@ -1,33 +1,63 @@
 import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { SafeMessage } from "@loopbacktools/server/log";
 import { SyntaxKind } from "typescript/ast";
-import type { Identifier, Node, PropertyDeclaration } from "typescript/ast";
+import type {
+	ClassDeclaration,
+	EnumDeclaration,
+	FunctionDeclaration,
+	GetAccessorDeclaration,
+	Identifier,
+	InterfaceDeclaration,
+	MethodDeclaration,
+	Node,
+	PropertyDeclaration,
+	SetAccessorDeclaration,
+	TypeAliasDeclaration,
+	VariableDeclaration,
+	VariableStatement,
+} from "typescript/ast";
 import {
 	isAsExpression,
 	isBinaryExpression,
 	isCallExpression,
+	isClassDeclaration,
 	isComputedPropertyName,
 	isDeleteExpression,
 	isElementAccessExpression,
+	isEnumDeclaration,
+	isExportDeclaration,
 	isExportSpecifier,
+	isFunctionDeclaration,
+	isGetAccessorDeclaration,
 	isIdentifier,
+	isImportDeclaration,
 	isImportSpecifier,
+	isInterfaceDeclaration,
+	isMethodDeclaration,
+	isNamedExports,
+	isNamedImports,
 	isNonNullExpression,
 	isNoSubstitutionTemplateLiteral,
 	isObjectLiteralExpression,
 	isParenthesizedExpression,
 	isPostfixUnaryExpression,
 	isPrefixUnaryExpression,
+	isPrivateIdentifier,
 	isPropertyAccessExpression,
 	isPropertyAssignment,
 	isPropertyDeclaration,
 	isSatisfiesExpression,
+	isSetAccessorDeclaration,
 	isShorthandPropertyAssignment,
 	isStringLiteral,
 	isTemplateExpression,
+	isTypeAliasDeclaration,
 	isTypeAssertion,
 	isTypeQueryNode,
+	isVariableDeclaration,
+	isVariableStatement,
 } from "typescript/ast/is";
 import { API } from "typescript/sync";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -41,12 +71,13 @@ import type { Import } from "../../../../tools/architecture/imports.ts";
  * - The contract is the types and schemas the TypeSpec definition generates, the OpenAPI document,
  *   and how a refusal is written. It imports nothing of the package outside its own folder but that
  *   document's JSON in `openapi/`, which its document module imports as a value, and no package but
- *   Effect: the domain imports the contract, never the reverse.
+ *   Effect and Loopback's contract, for its rule for writing and reading a revision alone: the domain
+ *   imports the contract, never the reverse.
  * - The domain is the rules (claims, delivery, the text an agent is shown), so it knows Effect and
  *   the contract and nothing else.
  * - The core, the stores and the entrypoint in front of them, knows the domain, the contract, the
- *   RPC it answers, the line it writes, Effect and SQLite on Durable Objects. Only the core reaches
- *   the Workers runtime.
+ *   RPC it answers, the line it writes, how a store meets newer code (the server's, as its stores
+ *   meet it), Effect and SQLite on Durable Objects. Only the core reaches the Workers runtime.
  * - The edge mount knows the contract, the domain's refusals and the text it shows an agent, the RPC,
  *   the line, Effect, the server's edge, Hono and MCP, and never the core's code: it reaches the core
  *   through the RPC, as an edge Worker reaches a core Worker. The routes and tools
@@ -100,9 +131,9 @@ interface Layers {
  */
 const LAYERS: Layers = {
 	"src/contract": {
-		what: "Effect, and nothing of the package outside it but its OpenAPI documents",
+		what: "Effect, Loopback's contract's revision rule, and nothing of the package outside it but its OpenAPI documents",
 		reaches: ["openapi"],
-		packages: ["effect"],
+		packages: ["effect", "@loopbacktools/contract"],
 	},
 	"src/domain": {
 		what: "Effect and the contract",
@@ -110,13 +141,14 @@ const LAYERS: Layers = {
 		packages: ["effect"],
 	},
 	"src/core": {
-		what: "the domain, the contract, the RPC, the line, Effect, SQLite on Durable Objects and the Workers runtime",
+		what: "the domain, the contract, the RPC, the line, how a store meets newer code, Effect, SQLite on Durable Objects and the Workers runtime",
 		reaches: ["src/domain", "src/contract", "src/rpc.ts", "src/log"],
 		packages: [
 			"effect",
 			"@effect/sql-sqlite-do",
 			"cloudflare:workers",
 			"@loopbacktools/server/log",
+			"@loopbacktools/server/restart",
 		],
 	},
 	// The routes and tools generated into the edge's own `generated/` are written with zod, Hono's
@@ -148,9 +180,9 @@ const LAYERS: Layers = {
 		packages: ["effect"],
 	},
 	"src/rpc.ts": {
-		what: "the contract, the domain's refusals and how each is answered, the mark its errors declare their text with, and Effect",
+		what: "the contract, the domain's refusals and how each is answered, the mark its errors declare their text with, how a store meets newer code, and Effect",
 		reaches: ["src/contract", "src/domain/errors.ts", "src/domain/refusals.ts"],
-		packages: ["effect", "@loopbacktools/server/log"],
+		packages: ["effect", "@loopbacktools/server/log", "@loopbacktools/server/restart"],
 	},
 	"src/log": {
 		what: "the server's line and Effect",
@@ -256,6 +288,283 @@ describe("Messages' layers", () => {
 		// A rule that read no file would pass any.
 		expect(files.length).toBeGreaterThan(0);
 		expect(found).toEqual([]);
+	});
+});
+
+/*
+ * What Messages shares, and holds no copy of: how a store meets newer code, the server's
+ * `@loopbacktools/server/restart`, which its core and its RPC import; and Loopback's contract's rule
+ * for writing and reading a revision, which its contract imports, and nothing else of that contract.
+ * A copy of either drifts from the original without a word, so no file in `src` declares a name the
+ * shared module exports, or one of the revision rule's names, at any depth: a function, a class, a
+ * constant, a type, or a member of a class, a private one included.
+ */
+
+/** The server's module of how a store meets newer code, as Messages imports it. */
+const RESTART = "@loopbacktools/server/restart";
+
+/** Loopback's contract, as Messages' contract imports it. */
+const CONTRACT = "@loopbacktools/contract";
+
+/** What Messages' contract takes from Loopback's: its rule for writing and reading a revision. */
+const REVISION_RULE: ReadonlyArray<string> = ["readRevision", "RELOAD_CODE", "writeRevision"];
+
+/** Where Messages takes the revision rule from Loopback's contract: its own contract, alone. */
+const CONTRACT_PART = "src/contract";
+
+/** A statement that declares one thing by its name: a function, a class, a type or an enum. */
+type NamedStatement =
+	| FunctionDeclaration
+	| ClassDeclaration
+	| InterfaceDeclaration
+	| TypeAliasDeclaration
+	| EnumDeclaration;
+
+/** Whether a statement declares one thing by its name (`NamedStatement`). */
+const isNamedStatement = (node: Node): node is NamedStatement =>
+	isFunctionDeclaration(node) ||
+	isClassDeclaration(node) ||
+	isInterfaceDeclaration(node) ||
+	isTypeAliasDeclaration(node) ||
+	isEnumDeclaration(node);
+
+/** Whether a statement carries the `export` keyword. */
+const isExported = (statement: VariableStatement | NamedStatement) =>
+	(statement.modifiers ?? []).some((modifier) => modifier.kind === SyntaxKind.ExportKeyword);
+
+/**
+ * The names a module's source exports by declaring them: each exported function, class, constant,
+ * type and enum, read from the syntax tree TypeScript's own parser builds (`api`).
+ */
+const exportedIn = (api: API, file: string, source: string): Array<string> => {
+	const leased = api.createSourceFile(file, source);
+
+	try {
+		return leased.sourceFile.statements.flatMap((statement) => {
+			if (isVariableStatement(statement) && isExported(statement)) {
+				return statement.declarationList.declarations.flatMap((declaration) =>
+					isIdentifier(declaration.name) ? [declaration.name.text] : [],
+				);
+			}
+
+			return isNamedStatement(statement) && isExported(statement) && statement.name !== undefined
+				? [statement.name.text]
+				: [];
+		});
+	} finally {
+		leased.dispose();
+	}
+};
+
+/** Anything that declares something by a name of its own, at any depth: what `declaredIn` reads. */
+type Declared =
+	| NamedStatement
+	| VariableDeclaration
+	| MethodDeclaration
+	| PropertyDeclaration
+	| GetAccessorDeclaration
+	| SetAccessorDeclaration;
+
+/** Whether a node declares something by a name of its own (`Declared`). */
+const isDeclared = (node: Node): node is Declared =>
+	isNamedStatement(node) ||
+	isVariableDeclaration(node) ||
+	isMethodDeclaration(node) ||
+	isPropertyDeclaration(node) ||
+	isGetAccessorDeclaration(node) ||
+	isSetAccessorDeclaration(node);
+
+/** The name a declaration declares, a private one without its `#`; none for a pattern or a key. */
+const nameOf = ({ name }: Declared): string | undefined => {
+	if (name === undefined) {
+		return undefined;
+	}
+
+	if (isIdentifier(name)) {
+		return name.text;
+	}
+
+	return isPrivateIdentifier(name) ? name.text.slice(1) : undefined;
+};
+
+/**
+ * Every name one file's source declares that is in `shared`, as `"<file>:<line> declares <name>"`:
+ * a private member by its name without its `#`, so `#isLater` is `isLater`.
+ */
+const declaredIn = (
+	api: API,
+	file: string,
+	source: string,
+	shared: ReadonlySet<string>,
+): Array<string> => {
+	const leased = api.createSourceFile(file, source);
+
+	try {
+		const tree = leased.sourceFile;
+		const found: Array<string> = [];
+
+		const visit = (node: Node) => {
+			const text = isDeclared(node) ? nameOf(node) : undefined;
+
+			if (text !== undefined && shared.has(text)) {
+				const line = tree.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+
+				found.push(`${file}:${line} declares ${text}`);
+			}
+
+			node.forEachChild(visit);
+		};
+
+		visit(tree);
+
+		return found;
+	} finally {
+		leased.dispose();
+	}
+};
+
+/**
+ * Every place one file's source takes from Loopback's contract what `REVISION_RULE` doesn't name, as
+ * `"<file>:<line> <what>"`: a name beyond it, all of the contract at once, any subpath of it, or
+ * anything at all outside `CONTRACT_PART`.
+ */
+const takenFromContract = (api: API, file: string, source: string): Array<string> => {
+	const leased = api.createSourceFile(file, source);
+
+	try {
+		const tree = leased.sourceFile;
+		const found: Array<string> = [];
+
+		for (const statement of tree.statements) {
+			const imported = isImportDeclaration(statement) ? statement : undefined;
+			const exported = isExportDeclaration(statement) ? statement : undefined;
+			const from = (imported ?? exported)?.moduleSpecifier;
+
+			if (
+				from === undefined ||
+				!isStringLiteral(from) ||
+				!(from.text === CONTRACT || from.text.startsWith(`${CONTRACT}/`))
+			) {
+				continue;
+			}
+
+			const at = `${file}:${tree.getLineAndCharacterOfPosition(statement.getStart()).line + 1}`;
+
+			if (!within(file, CONTRACT_PART)) {
+				found.push(`${at} imports ${from.text} outside ${CONTRACT_PART}`);
+				continue;
+			}
+
+			if (from.text !== CONTRACT) {
+				found.push(`${at} imports ${from.text}`);
+				continue;
+			}
+
+			// Named bindings alone: a default import, a namespace or `export *` takes all of it.
+			const bindings =
+				imported === undefined ? exported?.exportClause : imported.importClause?.namedBindings;
+
+			const elements =
+				bindings !== undefined &&
+				imported?.importClause?.name === undefined &&
+				(isNamedImports(bindings) || isNamedExports(bindings))
+					? bindings.elements
+					: undefined;
+
+			if (elements === undefined) {
+				found.push(`${at} takes all of ${CONTRACT}`);
+				continue;
+			}
+
+			for (const element of elements) {
+				const taken = (element.propertyName ?? element.name).text;
+
+				if (!REVISION_RULE.includes(taken)) {
+					found.push(`${at} takes ${taken} from ${CONTRACT}`);
+				}
+			}
+		}
+
+		return found;
+	} finally {
+		leased.dispose();
+	}
+};
+
+describe("what Messages shares", () => {
+	it("declares nothing the server's restart module or Loopback's revision rule exports, anywhere in src", async () => {
+		const restart = createRequire(join(PACKAGE, "package.json")).resolve(RESTART);
+		const exported = exportedIn(parser, restart, await readFile(restart, "utf8"));
+		const shared = new Set([...exported, ...REVISION_RULE]);
+		const files = await reader.modulesIn("src");
+		const found: Array<string> = [];
+
+		for (const file of files) {
+			// oxlint-disable-next-line no-await-in-loop -- the files are read and checked one after another, so what the check finds is in the files' order: read together, it would be in the order the reads finished
+			found.push(...declaredIn(parser, file, await readFile(join(PACKAGE, file), "utf8"), shared));
+		}
+
+		// A rule that read no file, or found nothing shared, would pass any copy.
+		expect(files.length).toBeGreaterThan(0);
+		expect(exported).toEqual(expect.arrayContaining(["buildOf", "Outdated", "restarter"]));
+		expect(found).toEqual([]);
+	});
+
+	it("takes from Loopback's contract its revision rule alone, by name, into its own contract", async () => {
+		const files = await reader.modulesIn("src");
+		const found: Array<string> = [];
+		let taken = 0;
+
+		for (const file of files) {
+			// oxlint-disable-next-line no-await-in-loop -- the files are read and checked one after another, so what the check finds is in the files' order: read together, it would be in the order the reads finished
+			const source = await readFile(join(PACKAGE, file), "utf8");
+			found.push(...takenFromContract(parser, file, source));
+			taken += source.includes(`"${CONTRACT}"`) ? 1 : 0;
+		}
+
+		expect(found).toEqual([]);
+		// A rule over a contract that imports none of it holds nothing: it takes the rule.
+		expect(taken).toBeGreaterThan(0);
+	});
+
+	it("refuses a copy at any depth, and anything but the revision rule taken from Loopback's contract", () => {
+		const shared = new Set(["isLater", "Outdated", "RESTART_DELAY_MS", "readRevision"]);
+
+		const copies = [
+			"export const isLater = (a: string, b: string) => a > b;",
+			"class Outdated extends Error {}",
+			"class Board { #isLater() { return true; } static readonly RESTART_DELAY_MS = 100; }",
+			"const run = () => { const readRevision = Number; return readRevision; };",
+			'import { isLater } from "@loopbacktools/server/restart";',
+			"const later = { isLater: true };",
+		].join("\n");
+
+		expect(declaredIn(parser, "src/core/fixture.ts", copies, shared)).toEqual([
+			"src/core/fixture.ts:1 declares isLater",
+			"src/core/fixture.ts:2 declares Outdated",
+			"src/core/fixture.ts:3 declares isLater",
+			"src/core/fixture.ts:3 declares RESTART_DELAY_MS",
+			"src/core/fixture.ts:4 declares readRevision",
+		]);
+
+		const takes = [
+			'export { readRevision, RELOAD_CODE, writeRevision } from "@loopbacktools/contract";',
+			'import { readRevision, problem } from "@loopbacktools/contract";',
+			'export * from "@loopbacktools/contract";',
+			'import * as loopback from "@loopbacktools/contract";',
+			'import { REVISION } from "@loopbacktools/contract/schema";',
+			'import { writeRevision as written } from "@loopbacktools/contract";',
+		].join("\n");
+
+		expect(takenFromContract(parser, "src/contract/fixture.ts", takes)).toEqual([
+			"src/contract/fixture.ts:2 takes problem from @loopbacktools/contract",
+			"src/contract/fixture.ts:3 takes all of @loopbacktools/contract",
+			"src/contract/fixture.ts:4 takes all of @loopbacktools/contract",
+			"src/contract/fixture.ts:5 imports @loopbacktools/contract/schema",
+		]);
+		expect(takenFromContract(parser, "src/client/fixture.ts", takes.split("\n")[0] ?? "")).toEqual([
+			"src/client/fixture.ts:1 imports @loopbacktools/contract outside src/contract",
+		]);
 	});
 });
 

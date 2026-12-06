@@ -96,7 +96,8 @@ import type {
 } from "../rpc.ts";
 import type { Space } from "./space/object.ts";
 import type { Person } from "./space/person.ts";
-import { buildOf, locationOf } from "./space/rpc.ts";
+import { buildOf } from "../restart.ts";
+import { locationOf } from "./space/rpc.ts";
 import { SpaceUnreachable } from "./space/services.ts";
 import { Spaces } from "./spaces.ts";
 import type { StoreNamespaces } from "./spaces.ts";

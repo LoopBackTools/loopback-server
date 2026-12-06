@@ -23,13 +23,12 @@ import { IdentityStore } from "./outbox-store.ts";
 import { pausedShared } from "./paused-feed.ts";
 import { PauseWords } from "./pauses.ts";
 import { leavesJob } from "./rooms.ts";
+import { buildOf, Outdated, restarter } from "../../restart.ts";
+import type { Calling } from "../../restart.ts";
 import {
-	buildOf,
 	encodeExit,
 	ERASING_STATUS,
-	isLater,
 	locationOf,
-	Outdated,
 	personClient,
 	platformRetryable,
 	personName,
@@ -47,9 +46,6 @@ import { TicketStore } from "./store.ts";
 import type { RoomPass } from "./store.ts";
 import { spaceOperations } from "./tables.ts";
 import { WAIT_PATH } from "./waits.ts";
-
-/** How long a space that has refused newer code waits before restarting: long enough to answer. */
-const RESTART_DELAY_MS = 100;
 
 /** The store's writer, for what it logs outside Effect, at its entry points. */
 const write = log(CORE);
@@ -289,8 +285,11 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 	#alarm: Alarm<Runs<R>>;
 	/** The deploy this object's code is from. */
 	readonly #ownBuild: string | undefined;
-	/** Set once newer code has called: from then on everything is refused until the restart. */
-	#restarting = false;
+	/**
+	 * Whether to refuse a call, or a socket's upgrade, from the code it names, running nothing: called
+	 * by newer code, the store restarts onto it (`restarter`).
+	 */
+	readonly #outdatedFor: (caller: Calling | undefined) => boolean;
 	/** The inbox sockets open on this store, and those being accepted. */
 	readonly #inboxes: Inboxes;
 
@@ -302,6 +301,14 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 		super(ctx, env as never);
 		this.#kind = kind;
 		this.#ownBuild = buildOf(env);
+		// For a while after a deploy, an active space can go on running the code it started with while
+		// a newer Worker calls it. Called by newer code, it refuses, running nothing, and restarts onto
+		// that code a moment later, refusing everything until it has; a caller retries what was refused.
+		// A call that reaches it as it restarts is rejected with `RESTART_REASON`, and may have run, so
+		// a caller retries that only where running it twice is safe.
+		this.#outdatedFor = restarter({ revision: REVISION, build: this.#ownBuild }, () =>
+			this.ctx.abort(RESTART_REASON),
+		);
 		this.#inboxes = new Inboxes(ctx, this.#ownBuild);
 		ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
 		this.#runtime = this.#build();
@@ -511,35 +518,6 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 		if (unended) {
 			throw new Error("This store couldn't end its rooms, so it erased nothing. Try again.");
 		}
-	}
-
-	/**
-	 * For a while after a deploy, an active space can go on running the code it started with while a
-	 * newer Worker calls it. Called by newer code, from a later build or writing a later revision of
-	 * the contract, it refuses, running nothing, and restarts onto that code a moment later, once the
-	 * refusal is on its way; whatever reaches it until then is refused the same way. A caller retries
-	 * what was refused. A call that reaches it as it restarts is rejected with `RESTART_REASON`, and
-	 * may have run, so a caller retries that only where running it twice is safe. Older code calling a
-	 * newer space carries on, its arguments read as this code reads them.
-	 */
-	#outdatedFor(
-		caller:
-			| { readonly revision?: number | undefined; readonly build?: string | undefined }
-			| undefined,
-	): boolean {
-		const newer =
-			(caller?.revision ?? REVISION) > REVISION || isLater(caller?.build, this.#ownBuild);
-
-		if (!this.#restarting && !newer) {
-			return false;
-		}
-
-		if (!this.#restarting) {
-			this.#restarting = true;
-			setTimeout(() => this.ctx.abort(RESTART_REASON), RESTART_DELAY_MS);
-		}
-
-		return true;
 	}
 
 	/**

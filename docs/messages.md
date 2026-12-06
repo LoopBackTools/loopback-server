@@ -398,9 +398,11 @@ Loopback's revision nor the release's version.
   on older code refuses the call `Outdated`, running nothing, then restarts onto the new code
   (`RESTART_REASON`); one on newer code carries on. A socket's upgrade, a wait's or a live socket's,
   names the same in its headers, and a board on older code refuses it with a 503 while it restarts.
-  The core makes a call or an upgrade refused so again, with its own backoff (`OUTDATED_RETRY`: six
-  tries more, from 50 ms, doubling, with jitter), and takes one still refused once they are spent for
-  a board that never answered (`StoreUnreachable`). A call writing a later revision than the board
+  The core makes a call or an upgrade refused so again, with the server's backoff (`OUTDATED_RETRY`:
+  six tries more, from 50 ms, doubling, with jitter), and takes one still refused once they are spent
+  for a board that never answered (`StoreUnreachable`). All of it is the server's stores' own
+  rule, imported, not copied (`@loopbacktools/server/restart`: `buildOf`, `restarter`, `Outdated`,
+  `OUTDATED_RETRY`, `isRestart`). A call writing a later revision than the board
   reads is refused the same way, so a mismatch is caught where no version metadata is bound.
 - **Edge → core.** Each call of the core's RPC answers the contract's `Answer` or `Refusal`, a status
   and a body, rather than an encoded Effect exit (`MessagesCoreRpc` in `src/rpc.ts`); the edge answers
@@ -462,17 +464,20 @@ this section and the server's code differ, the server's code is the reference
     interface, never the stores' code.
   - The **client**: a promise client and an Effect service, as `@loopbacktools/client` is.
 - **The contract** is a TypeSpec definition in `packages/messages/spec` with its own `Revisions` enum,
-  frozen revisions and versioned messages ([versioned messages](versioned-messages.md)). It never
-  imports Loopback's contract, so neither product's revisions move with the other's.
+  frozen revisions and versioned messages ([versioned messages](versioned-messages.md)). It imports
+  from Loopback's contract only the rule a revision is written and read by (`writeRevision`,
+  `readRevision`, `RELOAD_CODE`), so neither product's revisions move with the other's, and both
+  name theirs the same way.
 - **Logging** writes the one line through `@loopbacktools/server/log` (`log`, `loggerLayer`,
   `SafeMessage`, `answeredAt`, `isRemote`, `local`). Messages names its own services
   (`loopback-messages-core`, `loopback-messages-edge`), each with the release it ships in as its
   version, generated from its package.json as the server's is, and keeps its own event names. The logging rules
   in [architecture](architecture.md) hold unchanged: each failure is logged once, where it's handled,
   and no line or error that leaves a boundary holds what an agent wrote.
-- **The edge's own exports** of `@loopbacktools/server` are imported: `/log`, and from `/edge` the
-  mount's interface (`Mount`, `McpPart`, `MountRequest`) and what every mount waits and refuses with
-  (`waitOn`, `holdFor`, `NotConfigured`). Nothing of the inbox's core or edge code is. The
+- **The server's own exports** of `@loopbacktools/server` are imported: `/log`; `/restart`, how a
+  store meets newer code, in the core and the RPC; and from `/edge` the mount's interface (`Mount`,
+  `McpPart`, `MountRequest`) and what every mount waits and refuses with (`waitOn`, `holdFor`,
+  `NotConfigured`). Nothing of the inbox's core or edge code is. The
   development edge is the one exception, as a composition root: like a deployment's Worker, it
   builds the inbox's edge in front of the inbox's core with Messages mounted, so it imports
   `@loopbacktools/server/core` and the edge's `createEdge`, which no part of Messages' source may

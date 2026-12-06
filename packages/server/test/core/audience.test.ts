@@ -34,7 +34,8 @@ import {
 	relayed,
 	relayJob,
 } from "../../src/core/space/relay.ts";
-import { encodeExit, Outdated, personName, spaceClient } from "../../src/core/space/rpc.ts";
+import { encodeExit, personName, spaceClient } from "../../src/core/space/rpc.ts";
+import { Outdated } from "../../src/restart.ts";
 import type { ExitJson } from "../../src/core/space/rpc.ts";
 import { Host, noLeases, Owners, Waiting, Workspace } from "../../src/core/space/services.ts";
 import type { OwnerStore, RelayedAsk } from "../../src/core/space/services.ts";

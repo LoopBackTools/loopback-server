@@ -19,7 +19,7 @@ import { RegExpRouter } from "hono/router/reg-exp-router";
 import { UPLOADS_PATH, unwrapTicket } from "./addresses.ts";
 import type { EdgeCall } from "./call.ts";
 import { cors } from "./cors.ts";
-import { buildOf, callFor } from "./deployment.ts";
+import { callFor } from "./deployment.ts";
 import type { Deployment } from "./deployment.ts";
 import { registerRoutes } from "./generated/app.gen.ts";
 import type { AppEnv, RouteDeps } from "./generated/runtime.gen.ts";
@@ -30,6 +30,7 @@ import { Refused } from "./problems.ts";
 import { answerUnhandled, edgeRuntime, noCore, run } from "./run.ts";
 import { bearerRefused, forwardUpgrade, offeredTicket, ticketRefused } from "./sockets.ts";
 import { VERSION } from "../log/generated/version.gen.ts";
+import { buildOf } from "../restart.ts";
 
 declare module "./generated/runtime.gen.ts" {
 	interface AppEnv {

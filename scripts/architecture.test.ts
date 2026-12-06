@@ -7,27 +7,30 @@ import type { Import } from "../tools/architecture/imports.ts";
 /**
  * Every dependency in the workspace points inward, towards the contract:
  *
- *     server/core        →  contract, server/rpc.ts, server/log
+ *     server/core        →  contract, server/rpc.ts, server/log, server/restart.ts
  *     server/rpc.ts      →  contract, server/log
- *     server/edge        →  contract, server/rpc.ts, server/log, server/names.ts
+ *     server/edge        →  contract, server/rpc.ts, server/log, server/names.ts, server/restart.ts
  *     server/log         →  nothing of the workspace
  *     server/names.ts    →  nothing at all
+ *     server/restart.ts  →  nothing of the workspace
  *     server/release     →  Node's own modules, and semver once it has verified it
  *     client             →  contract
  *     messages/domain    →  nothing of the workspace outside Messages
- *     messages/contract  →  nothing of the workspace outside Messages
- *     messages/rpc.ts    →  server/log
+ *     messages/contract  →  contract, for its rule for writing and reading a revision
+ *     messages/rpc.ts    →  server/log, server/restart
  *     messages/log       →  server/log
- *     messages/core      →  server/log
+ *     messages/core      →  server/log, server/restart
  *     messages/edge      →  server/log, server/edge
  *     messages/client    →  nothing of the workspace outside Messages
  *     messages/dev       →  server/core, server/edge: the development edge's composition root
  *
  * Messages is a product of its own, released in the server line, so it builds on the server only
  * through what the server publishes: the log line its core and its edge write, the mark its RPC's
- * errors declare their text with, as the server's RPC's do, and the gate and budgets its edge unit
- * is mounted behind. The server's parts may import only the contract, so none of them can import
- * Messages. Which of its own parts each of Messages' may reach is held inside it, in
+ * errors declare their text with, as the server's RPC's do, how its stores meet newer code, as the
+ * server's stores do (`restart.ts`), and the gate and budgets its edge unit is mounted behind; and on
+ * Loopback's contract only for how a revision is written and read. It holds a copy of none of them
+ * (packages/messages/test/arch). The server's parts may import only the contract, so none of them can
+ * import Messages. Which of its own parts each of Messages' may reach is held inside it, in
  * packages/messages/test/arch. Messages' development edge is a composition root, as a deployment's
  * Worker is: it builds the inbox's edge in front of the inbox's core, with Messages mounted and
  * Messages' core beside, so it imports the server's core, which no part of Messages' source may.
@@ -35,9 +38,10 @@ import type { Import } from "../tools/architecture/imports.ts";
  * The core and the edge in front of it are the build every deployment shares, and a deployment
  * differs only in the ports it hands the edge. The edge reaches the core only through `rpc.ts`, as
  * an edge Worker reaches a core Worker. The core answers that RPC, so it imports it, and knows
- * nothing of the edge or a release. Both write their lines through `log/`, and `rpc.ts` brings only
- * the mark its errors declare their text with. `names.ts` is the rule a display name is held to,
- * which the edge's gate and a login import, so it imports nothing.
+ * nothing of the edge or a release. Both write their lines through `log/`, and read the build they
+ * run through `restart.ts`, which is how a store meets newer code, and `rpc.ts` brings only the mark
+ * its errors declare their text with. `names.ts` is the rule a display name is held to, which the
+ * edge's gate and a login import, so it imports nothing.
  * `release/` checks a deployment's install, so it depends on as little of that install as it can:
  * Node, and semver to read the ranges one release line declares for another. `log/` is the line the
  * core, the edge and every deployment write, so it depends on none of them.
@@ -74,9 +78,10 @@ const EDGE = `${SERVER_SRC}/edge`;
 const LOG = `${SERVER_SRC}/log`;
 const RELEASE = `${SERVER_SRC}/release`;
 const NAMES = `${SERVER_SRC}/names.ts`;
+const RESTART = `${SERVER_SRC}/restart.ts`;
 
 /** The server's parts, by the folder or file each one's source is in. Every module is in one. */
-const SERVER_PARTS = [CORE, RPC, EDGE, LOG, RELEASE, NAMES];
+const SERVER_PARTS = [CORE, RPC, EDGE, LOG, RELEASE, NAMES, RESTART];
 
 const MESSAGES_SRC = "packages/messages/src";
 
@@ -97,15 +102,17 @@ const ALLOWED: Reach = {
 	[EDGE]: ["@loopbacktools/contract"],
 	[LOG]: [],
 	[NAMES]: [],
+	[RESTART]: [],
 	"packages/client/src": ["@loopbacktools/contract"],
 	// Messages reaches the server only by what the server publishes: its core and its log write the
-	// server's line, its RPC's errors declare their text with the server's mark, and its edge unit is
-	// mounted behind the server's gate and budgets.
+	// server's line, its RPC's errors declare their text with the server's mark, its stores meet newer
+	// code as the server's do, and its edge unit is mounted behind the server's gate and budgets. Its
+	// contract writes and reads a revision by Loopback's contract's rule.
 	"packages/messages/src/domain": [],
-	"packages/messages/src/contract": [],
-	"packages/messages/src/rpc.ts": ["@loopbacktools/server/log"],
+	"packages/messages/src/contract": ["@loopbacktools/contract"],
+	"packages/messages/src/rpc.ts": ["@loopbacktools/server/log", "@loopbacktools/server/restart"],
 	"packages/messages/src/log": ["@loopbacktools/server/log"],
-	"packages/messages/src/core": ["@loopbacktools/server/log"],
+	"packages/messages/src/core": ["@loopbacktools/server/log", "@loopbacktools/server/restart"],
 	"packages/messages/src/edge": ["@loopbacktools/server/log", "@loopbacktools/server/edge"],
 	"packages/messages/src/client": [],
 	// The development edge composes a deployment from the parts: the inbox's core and edge, beside
@@ -157,17 +164,18 @@ const packageOf = (part: string) => part.split("/").slice(0, 2).join("/");
  * that needs one more adds that entry here.
  */
 const ALLOWED_REACH: Reach = {
-	// The RPC it answers, and the line's helper.
-	[CORE]: [RPC, LOG],
+	// The RPC it answers, the line's helper, and how its stores meet newer code.
+	[CORE]: [RPC, LOG, RESTART],
 	// The mark its errors declare their text with.
 	[RPC]: [LOG],
 	// Not the package's manifest: the version is generated into `log/`, so no package.json ships. The
-	// line's helper, which the edge writes through, and which names that version; and the rule its
-	// gate holds a display name to.
-	[EDGE]: [RPC, LOG, NAMES],
+	// line's helper, which the edge writes through, and which names that version; the rule its gate
+	// holds a display name to; and the build it runs, read as a store reads its own.
+	[EDGE]: [RPC, LOG, NAMES, RESTART],
 	[LOG]: [],
 	[RELEASE]: [],
 	[NAMES]: [],
+	[RESTART]: [],
 };
 
 /**
@@ -265,10 +273,12 @@ const allows = (allowed: ReadonlyArray<string>, specifier: string) =>
  * The packages from outside the workspace each part may import, by name or by a subpath of one: the
  * SDK and the contract load in any runtime (a browser, Node, a Worker), as every headless caller and
  * front end is built on them, so they name no runtime's modules (`cloudflare:`, `node:`) and no
- * package but Effect.
+ * package but Effect; and so does how a store meets newer code, which the server's core and edge and
+ * Messages' core each load.
  */
 const OUTSIDE: Reach = {
 	"packages/contract/src": ["effect"],
+	[RESTART]: ["effect"],
 	"packages/client/src": ["effect"],
 	"packages/messages/src/contract": ["effect"],
 	"packages/messages/src/domain": ["effect"],

@@ -10,7 +10,7 @@ import type { Caller } from "../../src/rpc.ts";
 import { StoreOwner } from "../../src/core/domain/reader.ts";
 import { RELAY_ASK_BYTES, relayed } from "../../src/core/space/relay.ts";
 import { personOperations } from "../../src/core/space/tables.ts";
-import { buildOf } from "../../src/core/space/rpc.ts";
+import { buildOf } from "../../src/restart.ts";
 import { INBOX_TAG } from "../../src/core/space/sockets.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";

@@ -63,6 +63,7 @@
 	"dependencies": {
 		"@effect/sql-sqlite-do": "catalog:",
 		"@hono/zod-validator": "catalog:",
+		"@loopbacktools/contract": "workspace:*",
 		"@loopbacktools/server": "workspace:*",
 		"@modelcontextprotocol/server": "catalog:",
 		"hono": "catalog:",

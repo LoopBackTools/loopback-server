@@ -24,6 +24,7 @@ import {
 	UploadRejected,
 } from "../domain/errors.ts";
 import type { Reading } from "../domain/reader.ts";
+import { isRestart, Outdated, OUTDATED_RETRY, restartReason } from "../../restart.ts";
 import type { StoreName } from "./names.ts";
 import { SpaceUnreachable } from "./services.ts";
 import { ThreadUnreadable } from "./store.ts";
@@ -182,34 +183,11 @@ export const waitPath = (askId: string, afterSeq: number, call?: string) =>
 		call === undefined ? "" : `?call=${encodeURIComponent(call)}`
 	}`;
 
-/** A deployment's build, from its version metadata binding, if it has one. */
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the read of a setting from the env the published stores take as unknown: a schema in its place would refuse in other words, and a narrower type takes an assertion
-export const buildOf = (env: unknown): string | undefined => {
-	// SAFETY: the env is the one the platform hands a store's class, an object of the deployment's
-	// bindings, whose version metadata binding, when it has one, is an object; its timestamp is read
-	// as unknown and checked below.
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the env is read as the platform hands it: a check that it is an object would answer an env of null or undefined with no build, where reading it throws today
-	const metadata = (env as { readonly CF_VERSION_METADATA?: { readonly timestamp?: unknown } })
-		.CF_VERSION_METADATA;
-
-	return Predicate.isString(metadata?.timestamp) ? metadata.timestamp : undefined;
-};
-
-/** Whether a build is from a later deploy than another; unknown when either is. */
-export const isLater = (build: string | undefined, than: string | undefined): boolean =>
-	build !== undefined && than !== undefined && Date.parse(build) > Date.parse(than);
-
-/**
- * A space's refusal of a call from newer code than its own: it ran nothing, and restarts onto the new
- * code a moment later. The client tries the call again, whatever it is, and never hands this on.
- */
-export class Outdated extends Schema.TaggedError<Outdated>()("Outdated", {}) {}
-
 /**
  * What a space that has refused newer code aborts with when it restarts onto it, and so the message
- * of the error a call that reaches it as it restarts is rejected with.
+ * of the error a call that reaches it as it restarts is rejected with (`restartReason`).
  */
-export const RESTART_REASON = "Newer code called this space: restarting onto it.";
+export const RESTART_REASON = restartReason("space");
 
 /** Every error a space operation fails with. */
 export const SpaceFailure = Schema.Union([
@@ -370,7 +348,8 @@ class Refused extends Data.TaggedError("Refused")<{ readonly cause: unknown }> {
 		const marks = marksOf(this.cause);
 
 		return (
-			platformRetryable(marks) || (marks?.overloaded !== true && marks?.message === RESTART_REASON)
+			platformRetryable(marks) ||
+			(marks?.overloaded !== true && isRestart(this.cause, RESTART_REASON))
 		);
 	}
 }
@@ -399,17 +378,6 @@ export const callSpace = <A>(send: () => Promise<A>, safeTwice: boolean): Effect
 	return (safeTwice ? Effect.retry(once, RETRY) : once).pipe(
 		Effect.catchTag("Refused", ({ cause }) => Effect.die(new SpaceUnreachable({ cause }))),
 	);
-};
-
-/**
- * A space restarting onto new code takes a moment, and refuses as `Outdated` until it has; the
- * retries outlast that.
- */
-const OUTDATED_RETRY = {
-	schedule: Schedule.exponential("50 millis").pipe(Schedule.jittered),
-	times: 6,
-	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
-	while: (failure: unknown): failure is Outdated => failure instanceof Outdated,
 };
 
 /**

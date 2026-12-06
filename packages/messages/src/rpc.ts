@@ -1,5 +1,7 @@
 import { SafeMessage } from "@loopbacktools/server/log";
-import { Option, Predicate, Result, Schema } from "effect";
+import { Outdated, restartReason } from "@loopbacktools/server/restart";
+import type { Calling } from "@loopbacktools/server/restart";
+import { Option, Result, Schema } from "effect";
 import type { Exit } from "effect";
 import { readRevision, REVISION_HEADER, writeRevision } from "./contract/index.ts";
 import type {
@@ -37,9 +39,10 @@ import type { RefusalProblem, RefusalStatus } from "./domain/refusals.ts";
 /**
  * What Messages' core and its edge share: how a call reaches a board, what it answers with, and how
  * long a waiting agent may be held. The edge reaches the core only through this, as an edge Worker
- * reaches a core Worker, so it knows the contract, the domain's refusals, Effect, and the server's
- * `SafeMessage`, which its errors declare their fixed text with, and nothing of the core or the edge.
- * The server's own (packages/server/src/rpc.ts and packages/server/src/core/space/rpc.ts) is the
+ * reaches a core Worker, so it knows the contract, the domain's refusals, Effect, the server's
+ * `SafeMessage`, which its errors declare their fixed text with, and how a store meets newer code,
+ * the server's own (`@loopbacktools/server/restart`), and nothing of the core or the edge. The
+ * server's own RPC (packages/server/src/rpc.ts and packages/server/src/core/space/rpc.ts) is the
  * model.
  */
 
@@ -60,43 +63,18 @@ export interface BoardEnvelope {
 	/**
 	 * The revision of Messages' contract the calling code writes (`REVISION`), and the deploy it is
 	 * part of (`buildOf`), absent where there is none, as in local tests: a board on older code than
-	 * either refuses the call as `Outdated`, running nothing, and restarts onto the new code, as the
-	 * server's stores do (`Caller` in packages/server/src/core/space/rpc.ts).
+	 * either refuses the call as `Outdated`, running nothing, and restarts onto the new code, by the
+	 * server's stores' own rule (`restarter` in `@loopbacktools/server/restart`).
 	 */
 	readonly revision: number;
 	readonly build?: string | undefined;
 }
 
-/** A deployment's build, from its version metadata binding, if it has one. */
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the read of a setting from the env a published store takes as unknown: a schema in its place would refuse in other words, and a narrower type takes an assertion
-export const buildOf = (env: unknown): string | undefined => {
-	// SAFETY: the env is the one the platform hands a store's class or the core's entrypoint, an
-	// object of the deployment's bindings, whose version metadata binding, when it has one, is an
-	// object; its timestamp is read as unknown and checked below.
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the env is read as the platform hands it: a check that it is an object would answer an env of null or undefined with no build, where reading it throws today
-	const metadata = (env as { readonly CF_VERSION_METADATA?: { readonly timestamp?: unknown } })
-		.CF_VERSION_METADATA;
-
-	return Predicate.isString(metadata?.timestamp) ? metadata.timestamp : undefined;
-};
-
-/** Whether a build is from a later deploy than another; unknown when either is. */
-export const isLater = (build: string | undefined, than: string | undefined): boolean =>
-	build !== undefined && than !== undefined && Date.parse(build) > Date.parse(than);
-
-/**
- * A board's refusal of a call from newer code than its own, a later build or a later revision: it ran
- * nothing, and restarts onto the new code a moment later. The core tries the call again, whatever it
- * is, and never hands this on. The server's own, by its name (`Outdated` in
- * packages/server/src/core/space/rpc.ts).
- */
-export class Outdated extends Schema.TaggedError<Outdated>()("Outdated", {}) {}
-
 /**
  * What a board that has refused newer code aborts with when it restarts onto it, and so the message
- * of the error a call that reaches it as it restarts is rejected with.
+ * of the error a call that reaches it as it restarts is rejected with (`restartReason`).
  */
-export const RESTART_REASON = "Newer code called this board: restarting onto it.";
+export const RESTART_REASON = restartReason("board");
 
 /**
  * The header a socket's upgrade names the build of the code that opened it in, from the core to a
@@ -106,18 +84,12 @@ export const RESTART_REASON = "Newer code called this board: restarting onto it.
  */
 export const BUILD_HEADER = "Loopback-Messages-Build";
 
-/** What a board is told of the code that calls it, or opens a socket on it. */
-export interface Handing {
-	readonly revision?: number | undefined;
-	readonly build?: string | undefined;
-}
-
 /**
  * `request`, a socket's upgrade the core hands a board, naming the revision of Messages' contract
  * and the build of the code handing it on, as a call's envelope names them (`BoardEnvelope`), for
  * the board to refuse it while it is on older code (`handedBy`).
  */
-export const handedOn = (request: Request, { revision, build }: Handing): Request => {
+export const handedOn = (request: Request, { revision, build }: Calling): Request => {
 	const headers = new Headers(request.headers);
 	headers.delete(REVISION_HEADER);
 	headers.delete(BUILD_HEADER);
@@ -138,7 +110,7 @@ export const handedOn = (request: Request, { revision, build }: Handing): Reques
  * the contract reads one (`readRevision`), so one written as no code writes it is none, and never
  * taken for newer code; and its build.
  */
-export const handedBy = (request: Request): Handing => ({
+export const handedBy = (request: Request): Calling => ({
 	revision: readRevision(request.headers.get(REVISION_HEADER)),
 	build: request.headers.get(BUILD_HEADER) ?? undefined,
 });

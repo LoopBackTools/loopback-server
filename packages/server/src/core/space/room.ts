@@ -29,7 +29,7 @@ import {
 	takeToken,
 } from "../domain/room.ts";
 import type { AdmitPeer, Bucket, Window } from "../domain/room.ts";
-import { buildOf } from "./rpc.ts";
+import { buildOf } from "../../restart.ts";
 
 /** The room's writer, for what it logs outside Effect. */
 const write = log(CORE);

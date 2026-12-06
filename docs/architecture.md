@@ -16,12 +16,13 @@ Four packages, released together at one version. Dependencies point towards the 
 | `@loopbacktools/client`   | A client for the inbox, as a promise client and as an Effect service.               |
 
 Messages is its own product, which a deployment mounts on the edge ([Messages](messages.md)). It
-builds on the server only through what the server publishes, and the server knows nothing of it.
+builds on the server only through what the server publishes, and on the contract only for how a
+revision is written and read, and the server knows nothing of it.
 
 `scripts/architecture.test.ts` and `packages/server/test/arch` hold the direction. The edge
 reaches the core only through `rpc.ts`, and the core knows nothing of the edge or the release check.
 
-## The six entry points of `server`
+## The seven entry points of `server`
 
 | Entry point                     | Runs in        | What it is                                                                                                                                    |
 | ------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -31,6 +32,7 @@ reaches the core only through `rpc.ts`, and the core knows nothing of the edge o
 | `@loopbacktools/server/log`     | any Worker     | The one log line (`log`, `loggerLayer`, `SafeMessage`), its boundary (`answeredAt`, `isRemote`, `local`), and the server's `EVENTS`.          |
 | `@loopbacktools/server/names`   | any Worker     | `nameProblem` and `NAME_MAX`: the rule `jwtGate` holds a display name to, with the reason, for a login to refuse at save. It imports nothing. |
 | `@loopbacktools/server/release` | Node           | `packRelease`, `checkReleases`: release lines, the check that an install is them, and the readers of the pin and the vendor note.             |
+| `@loopbacktools/server/restart` | any Worker     | How a store meets newer code (`buildOf`, `Outdated`, `OUTDATED_RETRY`, `restarter`), for the server's stores and Messages'.                   |
 
 The core holds each person's asks in a `Person` Durable Object of their own, and each workspace's
 registry, groups and pointers to shared asks in its `Space`, each with its own SQLite database, and
