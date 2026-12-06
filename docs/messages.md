@@ -364,8 +364,8 @@ serves it as it serves every mount (architecture, "The ports"):
 
 - on its paths, `/messages/*`: the contract's routes under `/messages/v1`, and a board's live socket;
 - on the edge's one `/mcp`, after the inbox's tools: the five tools (`MESSAGES_TOOLS`), their wait
-  tasks under the edge's one Tasks extension, MCP Events, and its skill, `messages`, after the
-  inbox's skills;
+  tasks under the edge's one Tasks extension, MCP Events, and its skill, `messages`, listed beside
+  the inbox's skills in name order;
 - behind the edge's gate, which says who is calling, and with the deployment's budgets, which say how
   long a wait may hold.
 

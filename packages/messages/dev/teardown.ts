@@ -19,9 +19,14 @@
  * 4. `cf workers delete <name> --force --delete-with-references`: deletes the Worker with its
  *    versions and its Durable Object namespaces, and every store in them, the inbox's and the
  *    boards. The Worker binds itself, to reach its two cores, and those bindings mustn't stop the
- *    delete. Then `cf r2 buckets delete <name> --force`: deletes its bucket, named as it is, which
- *    the deploy made for the inbox's core and the live check writes nothing to. A delete that fails,
- *    as one of a Worker or a bucket never made does, is reported, and the check decides.
+ *    delete. Then its bucket, named as it is, which the deploy made for the inbox's core: R2 deletes
+ *    only an empty bucket, and a session may have uploaded a file, so one the account lists is
+ *    emptied first, with a `prefixDelete` job of the empty prefix,
+ *    `cf r2 buckets jobs create <name> --job-type prefixDelete --prefix "" --force`, read with
+ *    `cf r2 buckets jobs get` until it is done (`emptyBucket`); then
+ *    `cf r2 buckets delete <name> --force` deletes it. A delete that fails, as one of a Worker or a
+ *    bucket never made does, is reported, and the check decides; a bucket it can't empty stops it,
+ *    keeping the state.
  * 5. Lists the account until nothing of the Worker is left, for at most a minute: the scripts and
  *    the R2 buckets named like it (`cf workers scripts search`, `cf r2 buckets list`) and every
  *    Durable Object namespace (`cf durable-objects namespaces list`). A namespace is the Worker's if
@@ -34,8 +39,10 @@ import { existsSync, readdirSync, readFileSync, rmdirSync, rmSync } from "node:f
 import { join } from "node:path";
 import {
 	askedOf,
+	bucketsNamed,
 	cfEnvironment,
 	cfShown,
+	emptyBucket,
 	gone,
 	isStopped,
 	keep,
@@ -134,13 +141,18 @@ const teardown = async (asked: Asked) => {
 		);
 	}
 
+	if ((await bucketsNamed(name, env)).some((bucket) => bucket.name === name)) {
+		say(`Emptying its R2 bucket, ${name}, which R2 deletes only once it is empty.`);
+		say(`Emptied it, with the job ${(await emptyBucket(name, env)).id}.`);
+	}
+
 	say(`Deleting its R2 bucket, ${name}.`);
 
 	const dropped = await cfShown(["r2", "buckets", "delete", name, "--force"], env);
 
 	if (dropped.status !== 0) {
 		say(
-			`\`cf r2 buckets delete\` failed (exit ${dropped.status}): a bucket that holds files can't be deleted. The account says below whether it is left.`,
+			`\`cf r2 buckets delete\` failed (exit ${dropped.status}); the account says below whether it is left.`,
 		);
 	}
 

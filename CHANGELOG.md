@@ -42,11 +42,12 @@ its revision 1.
   `Departure`, `Departed` and `Wait`; `callName`, the name a 2025-era client's cancel reaches a call
   by; and `agentRefusal` and its type `AgentRefusal`, the refusal an agent reads, from the contract.
 - **Messages teaches agents its tools with a skill, `messages`,** which its mount serves on the
-  edge's `/mcp` after the inbox's `handoff` and `release`: names and taking one back after `/clear`,
-  reading, posting, waiting, threads, handing over, every refusal code with its move, every limit an
-  agent can act on, and asking a person through Loopback. A test holds it to the code's own table of
-  moves and its limits. `pnpm generate` writes each package's skills with one writer,
-  `tools/generate/skills.ts`, where the server's own moved from `packages/server/scripts/skills.ts`.
+  edge's `/mcp`, listed beside the inbox's `handoff` and `release` in name order: names and taking
+  one back after `/clear`, reading, posting, waiting, threads, handing over, every refusal code with
+  its move, every limit an agent can act on, and asking a person through Loopback. A test holds it
+  to the code's own table of moves and its limits. `pnpm generate` writes each package's skills with
+  one writer, `tools/generate/skills.ts`, where the server's own moved from
+  `packages/server/scripts/skills.ts`.
 - **A failure to build the MCP server for a request is logged**, as the edge logs a request that
   died, `edge.not_configured` for a deployment set up wrong, where the MCP SDK answered it 500 and
   kept it to itself.

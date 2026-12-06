@@ -465,6 +465,18 @@ const BucketFound = Schema.Struct({ name: Schema.String });
 /** The page of R2 buckets `cf r2 buckets list` prints. */
 const Buckets = Schema.Struct({ buckets: Schema.Array(BucketFound) });
 
+/**
+ * A bucket's background job, as `cf r2 buckets jobs create` and `cf r2 buckets jobs get` print it:
+ * its id, and its status, one of those `cf r2 buckets jobs list` filters by.
+ */
+const JobFound = Schema.Struct({
+	id: Schema.String,
+	status: Schema.Literals(["ENQUEUED", "RUNNING", "COMPLETED", "FAILED", "CANCELLED"]),
+});
+
+/** A bucket's background job, as `cf` prints it. */
+export type Job = typeof JobFound.Type;
+
 /** A Durable Object namespace, as `cf durable-objects namespaces list` prints it. */
 const Namespace = Schema.Struct({
 	id: Schema.String,
@@ -706,6 +718,79 @@ const scriptsNamed = (name: string, env: NodeJS.ProcessEnv) =>
 export const bucketsNamed = async (name: string, env: NodeJS.ProcessEnv) =>
 	(await listBuckets(["r2", "buckets", "list", "--name-contains", name, "--per-page", "1000"], env))
 		.buckets;
+
+/** How a job is waited for: read at most `tries` times, after a `wait` each. */
+export interface JobWaiting {
+	readonly tries: number;
+	readonly wait: () => Promise<void>;
+}
+
+/**
+ * A bucket's job, once it is done: `started` as its creation answered it, which a small one may
+ * already be, or else as `read` reads it by its id, after a wait each time, until it is `COMPLETED`.
+ * One that ended `FAILED` or `CANCELLED`, or still runs once the tries are spent, stops the run.
+ */
+export const jobDone = async (
+	started: Job,
+	read: (id: string) => Promise<Job>,
+	waiting: JobWaiting,
+): Promise<Job> => {
+	let job = started;
+
+	for (let tries = 0; job.status !== "COMPLETED"; tries += 1) {
+		if (job.status === "FAILED" || job.status === "CANCELLED") {
+			throw new Stopped({ message: `The bucket's job ${job.id} ended ${job.status}.` });
+		}
+
+		if (tries === waiting.tries) {
+			throw new Stopped({
+				message: `The bucket's job ${job.id} is still ${job.status} after ${tries} looks.`,
+			});
+		}
+
+		// oxlint-disable-next-line no-await-in-loop -- the job is looked at again only after a wait
+		await waiting.wait();
+		// oxlint-disable-next-line no-await-in-loop -- each look is at the job as it is after the wait
+		job = await read(job.id);
+	}
+
+	return job;
+};
+
+const readJob = cfRead(JobFound);
+
+/** How a bucket's job is waited for: looked at every 5 s, for at most 5 minutes. */
+const JOB_LOOK_EVERY_MS = 5000;
+
+const JOB_TRIES = 60;
+
+/**
+ * Empties the R2 bucket `name` through `cf`, as R2 deletes only an empty bucket: with a `prefixDelete`
+ * job of the empty prefix, which `cf r2 buckets jobs create` documents as the way to empty one, and
+ * which `cf r2 objects bulk-delete` points to for it. A small one may finish as it is created;
+ * otherwise it is read with `cf r2 buckets jobs get` until it is done (`jobDone`). Answers the job.
+ * Nothing writes to the bucket while it runs, as its Worker is deleted first.
+ */
+export const emptyBucket = async (name: string, env: NodeJS.ProcessEnv) =>
+	jobDone(
+		await readJob(
+			[
+				"r2",
+				"buckets",
+				"jobs",
+				"create",
+				name,
+				"--job-type",
+				"prefixDelete",
+				"--prefix",
+				"",
+				"--force",
+			],
+			env,
+		),
+		(id) => readJob(["r2", "buckets", "jobs", "get", id, "--bucket-name", name], env),
+		{ tries: JOB_TRIES, wait: () => pause(JOB_LOOK_EVERY_MS) },
+	);
 
 /** Every Durable Object namespace in the account, read through `cf`. */
 export const namespacesIn = (env: NodeJS.ProcessEnv) =>

@@ -36,8 +36,9 @@ unreadable (docs/messages.md, "The history").
 
 Messages is a mount of the server's edge (docs/architecture.md, "The ports"). A deployment hands
 `messagesMount` to `createEdge`, after its own ports, and the edge serves it behind its gate, with
-its budgets: `/messages/*`, and the five tools (`MESSAGES_TOOLS`), MCP Events and its skill,
-`messages` (`skills/messages/SKILL.md`), on its one `/mcp`, after the inbox's. The mount takes one port, read from the deployment's environment:
+its budgets: `/messages/*`; and on its one `/mcp`, the five tools (`MESSAGES_TOOLS`) and MCP Events,
+after the inbox's, and its skill, `messages` (`skills/messages/SKILL.md`), listed beside the
+inbox's in name order. The mount takes one port, read from the deployment's environment:
 
 | Port    | What it gives                                                                                      |
 | ------- | -------------------------------------------------------------------------------------------------- |

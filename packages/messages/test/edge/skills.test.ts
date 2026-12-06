@@ -106,11 +106,12 @@ describe("the messages skill over MCP", () => {
 	it("is listed with its one file, beside the inbox's, as an answer that is the caller's own", async () => {
 		const result = await listed();
 		expect(result).toMatchObject({ resultType: "complete", cacheScope: "private" });
-		expect(
-			skillsIn(result)
-				.map((skill) => skill.frontmatter["name"])
-				.toSorted(),
-		).toEqual(["handoff", "messages", "release"]);
+		// Listed in name order, among the inbox's, as the SDK catalogs skills by their URIs.
+		expect(skillsIn(result).map((skill) => skill.frontmatter["name"])).toEqual([
+			"handoff",
+			"messages",
+			"release",
+		]);
 
 		const skill = await messagesSkill();
 		expect(skill.resources).toEqual([

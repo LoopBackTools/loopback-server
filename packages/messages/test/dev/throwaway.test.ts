@@ -22,6 +22,7 @@ import {
 	gone,
 	isStopped,
 	isThrowaway,
+	jobDone,
 	mcpConfigOf,
 	namespacesHeld,
 	privateFolder,
@@ -38,7 +39,7 @@ import {
 	workersDevUrl,
 	wrongWith,
 } from "../../dev/throwaway.ts";
-import type { State } from "../../dev/throwaway.ts";
+import type { Job, State } from "../../dev/throwaway.ts";
 
 /**
  * The throwaway deploy's helpers (dev/throwaway.ts): what decides which account it touches, which
@@ -543,5 +544,71 @@ describe("a paged listing", () => {
 
 		await expect(read).rejects.toSatisfy(isStopped);
 		await expect(read).rejects.toThrow("repeats a record already read");
+	});
+});
+
+/** A bucket's job, job-1, as `cf` prints it in `status`. */
+const job = (status: Job["status"]): Job => ({ id: "job-1", status });
+
+/** Reads the job as `statuses` say it goes, a status a read, counting the reads and the waits. */
+const reading = (statuses: ReadonlyArray<Job["status"]>) => {
+	const seen = { reads: 0, waits: 0 };
+
+	return {
+		seen,
+		read: async (id: string) => {
+			expect(id).toBe("job-1");
+			seen.reads += 1;
+
+			return job(statuses[seen.reads - 1] ?? "RUNNING");
+		},
+		waiting: {
+			tries: 3,
+			wait: async () => {
+				seen.waits += 1;
+			},
+		},
+	};
+};
+
+describe("the job that empties a bucket", () => {
+	it("is done once its creation answers it COMPLETED, read no more", async () => {
+		const { seen, read, waiting } = reading([]);
+
+		expect(await jobDone(job("COMPLETED"), read, waiting)).toEqual(job("COMPLETED"));
+		expect(seen).toEqual({ reads: 0, waits: 0 });
+	});
+
+	it("is read again, a wait between, until it is COMPLETED", async () => {
+		const { seen, read, waiting } = reading(["RUNNING", "COMPLETED"]);
+
+		expect(await jobDone(job("ENQUEUED"), read, waiting)).toEqual(job("COMPLETED"));
+		expect(seen).toEqual({ reads: 2, waits: 2 });
+	});
+
+	it("stops the run when it FAILED or was CANCELLED", async () => {
+		for (const status of ["FAILED", "CANCELLED"] as const) {
+			const failed = jobDone(job(status), reading([]).read, reading([]).waiting);
+
+			// oxlint-disable-next-line no-await-in-loop -- each status is its own run
+			await expect(failed).rejects.toSatisfy(isStopped);
+			// oxlint-disable-next-line no-await-in-loop -- each status is its own run
+			await expect(failed).rejects.toThrow(`job-1 ended ${status}`);
+		}
+
+		const later = reading(["RUNNING", "FAILED"]);
+
+		await expect(jobDone(job("RUNNING"), later.read, later.waiting)).rejects.toThrow(
+			"job-1 ended FAILED",
+		);
+	});
+
+	it("stops the run, rather than wait for ever, while it still runs once the tries are spent", async () => {
+		const { seen, read, waiting } = reading([]);
+		const running = jobDone(job("RUNNING"), read, waiting);
+
+		await expect(running).rejects.toSatisfy(isStopped);
+		await expect(running).rejects.toThrow("job-1 is still RUNNING");
+		expect(seen).toEqual({ reads: 3, waits: 3 });
 	});
 });

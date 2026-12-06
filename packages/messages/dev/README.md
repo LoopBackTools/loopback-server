@@ -132,10 +132,14 @@ state names it, and works however far the deploy got. Step by step:
    those listed as its, with those the deploy recorded in the state, and keeps them all in the state.
 2. `cf workers delete <name> --force --delete-with-references` deletes the Worker, its versions, and
    its Durable Object namespaces, with every store in them, the inbox's and the boards. The Worker
-   binds itself to reach its two cores, and those bindings mustn't stop the delete. Then
-   `cf r2 buckets delete <name> --force` deletes its bucket. R2 deletes only an empty bucket, and
-   the live check writes nothing to it. If a delete fails, for instance because the Worker was
-   never made, the teardown says so and goes on to the check.
+   binds itself to reach its two cores, and those bindings mustn't stop the delete. Then its
+   bucket: R2 deletes only an empty bucket, and a session may have uploaded a file, so a bucket the
+   account lists is emptied first, with the job `cf` documents for it,
+   `cf r2 buckets jobs create <name> --job-type prefixDelete --prefix "" --force`, which it reads
+   with `cf r2 buckets jobs get` every 5 seconds, for up to 5 minutes, until it is done. Then
+   `cf r2 buckets delete <name> --force` deletes it. If a delete fails, for instance because the
+   Worker was never made, the teardown says so and goes on to the check; a job that fails, or isn't
+   done in time, stops it, keeping the state.
 3. For up to a minute it lists the scripts and the R2 buckets named like the Worker
    (`cf workers scripts search`, `cf r2 buckets list`) and every Durable Object namespace, until
    nothing of the Worker is listed. A namespace counts as the Worker's if it lists as its, or has

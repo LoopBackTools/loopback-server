@@ -1693,13 +1693,13 @@ adds a tool, a kind of ask, a field or a row: each is instructions for the tools
   and every moment lists the inbox's skills, a caller turned away from all or from new asks
   included. A deployment's mount brings skill files of its own (`Mount.skills`), each skill in a
   folder no other holds, the inbox's included, which `createEdge` refuses otherwise. A caller the
-  mount serves is listed its skills after the inbox's; any other, the inbox's alone. Each set of
-  mounts a caller is served has its own catalog, loaded the first time a request needs it and kept
-  for the isolate's life, so two callers served different sets are each listed their own in one
-  isolate. With no mount, the answers say they may be shared (`cacheScope: "public"`); on an edge
-  with a mount, what a caller is listed turns on who they are, so every answer says it is theirs
-  (`cacheScope: "private"`), one listing the inbox's alone included. Neither has time to be kept
-  (`ttlMs: 0`).
+  mount serves is listed its skills beside the inbox's, all in name order, as the SDK catalogs
+  skills by their URIs; any other, the inbox's alone. Each set of mounts a caller is served has its
+  own catalog, loaded the first time a request needs it and kept for the isolate's life, so two
+  callers served different sets are each listed their own in one isolate. With no mount, the answers
+  say they may be shared (`cacheScope: "public"`); on an edge with a mount, what a caller is listed
+  turns on who they are, so every answer says it is theirs (`cacheScope: "private"`), one listing
+  the inbox's alone included. Neither has time to be kept (`ttlMs: 0`).
 - **Versioned by digest, with releases.** A skill changes only with a server release. `skills/list`
   gives each file's sha256 digest and size, the bytes `resources/read` serves. A client checks a file
   against its digest as it reads it, and asks again for a skill whose file has changed, so a session
