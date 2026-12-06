@@ -17,11 +17,11 @@ import type { AgentCaller, Terminal } from "../agent.ts";
 import type { Budgets } from "../budgets.ts";
 import type { EdgeCall } from "../call.ts";
 import { boxes, recognised } from "../clients/profiles.ts";
-import { registerTools } from "../generated/mcp.gen.ts";
+import { registerTools, TOOL_NAMES } from "../generated/mcp.gen.ts";
 import type { ToolCall, Tools } from "../generated/mcp.gen.ts";
 import type { ToolDeps } from "../generated/mcp-runtime.gen.ts";
 import { INSTRUCTIONS } from "../instructions.ts";
-import type { McpPart, MountRequest, MountTasks } from "../mount.ts";
+import type { Declared, McpPart, MountRequest, MountTasks } from "../mount.ts";
 import type { Access, Refusal } from "../ports.ts";
 import {
 	HIDDEN,
@@ -145,10 +145,10 @@ type ToolConfig<InputArgs, OutputArgs> = Omit<
  * `submit_feedback` publishes for its receipt, is registered as its stand-in, which converts once and
  * keeps the result for every server after. Every other inbox tool answers in text, and publishes none.
  *
- * A tool is the inbox's by its name: one of the contract's agent operations (`INBOX_TOOLS`). No name
- * is registered twice, a tool the server withheld included, so a mount's part never registers a tool
- * under an inbox tool's name, and is never served the inbox's layer: one that tries is a deployment
- * set up wrong (`NotConfigured`).
+ * A tool is the inbox's by its name: one of the contract's agent operations (`INBOX_TOOLS`). The edge
+ * refused, as it was made, a mount that declares an inbox tool's name (`mountDeclarations`), and no
+ * name is registered twice here, a tool the server withheld included: a part that registers one
+ * anyway is a deployment set up wrong (`NotConfigured`), and is never served the inbox's layer.
  *
  * The inbox's layer, beside its own validation and listing: a tool only the plugin's settings hooks
  * call is listed with `_meta.ui.visibility` (`HIDDEN`), and a tool named in `withheld` is registered,
@@ -167,6 +167,11 @@ export class LoopbackMcpServer extends McpServer {
 
 	/** Every tool's name registered on the server so far, one it removed included. */
 	readonly #named = new Set<string>();
+
+	/** Every tool's name registered on the server so far, in order, one it removed included. */
+	registered(): ReadonlyArray<string> {
+		return [...this.#named];
+	}
 
 	/**
 	 * `hidesHooks` keeps every one of the plugin's hook tools from the model (`HIDDEN`), for a client
@@ -430,7 +435,7 @@ const TOOLS = {
 const handlers = () => TOOLS;
 
 /** The inbox's own tools, by name: every one the generated tools register (`LoopbackMcpServer`). */
-const INBOX_TOOLS: ReadonlySet<string> = new Set(Object.keys(TOOLS));
+const INBOX_TOOLS: ReadonlySet<string> = new Set(TOOL_NAMES);
 
 /**
  * How a call that would open a new ask, and `open_inbox`, are answered for a caller refused new asks,
@@ -475,14 +480,58 @@ const hooksAlone = (refused: Refusal): typeof TOOLS => {
 };
 
 /**
- * The extensions a mount's part may serve, by the mount's name, as it declared them
- * (`Mount.extensions`), checked as the edge was made (`mountExtensions`).
+ * What each mount declares its part serves, by the mount's name (`Mount.tools`, `Mount.extensions`),
+ * checked as the edge was made (`mountDeclarations`).
  */
-type DeclaredExtensions = ReadonlyMap<string, ReadonlyArray<string>>;
+type Declarations = ReadonlyMap<string, Declared>;
 
-/** The extensions a server serves, by their ids. */
-const extensionsOf = (server: McpServer): ReadonlyArray<string> =>
-	Object.keys(server.server.getCapabilities().extensions ?? {});
+/** The extensions a server serves, by their ids, each with what it was registered with. */
+const extensionsOf = (server: McpServer) => ({
+	...server.server.getCapabilities().extensions,
+});
+
+/**
+ * Registers a mount's part on the request's server (`register`), and asserts it registered only what
+ * its mount declares, `declared`: each tool it added among its `tools`, each extension it added among
+ * its `extensions`, and none the server served before registered again, which would replace what
+ * another part attached. The edge checked every declaration as it was made (`mountDeclarations`), so
+ * a part that breaks one is a deployment set up wrong (`NotConfigured`), naming what it registered.
+ */
+const registeredAsDeclared = (
+	server: LoopbackMcpServer,
+	mount: string,
+	declared: Declared,
+	register: () => void,
+): void => {
+	const tools = new Set(server.registered());
+	const extensions = extensionsOf(server);
+
+	register();
+
+	const undeclared = [
+		...server
+			.registered()
+			.filter((name) => !tools.has(name) && !declared.tools.includes(name))
+			.map((name) => `the tool ${name}, which it doesn't declare`),
+		...Object.entries(extensionsOf(server)).flatMap(([id, settings]) => {
+			const before = extensions[id];
+
+			if (before === undefined) {
+				return declared.extensions.includes(id) ? [] : [`${id}, which it doesn't declare`];
+			}
+
+			// The SDK keeps an extension's settings as registered, and replaces them only when one is
+			// registered again.
+			return before === settings ? [] : [`${id} again, which the server serves already`];
+		}),
+	];
+
+	if (undeclared.length > 0) {
+		throw new NotConfigured(
+			`The mount "${mount}" registers ${undeclared.join("; ")}: a mount declares each tool and extension its part serves.`,
+		);
+	}
+};
 
 /**
  * The server for one request: the contract's agent operations, as the tools generated from it, and
@@ -501,9 +550,11 @@ const extensionsOf = (server: McpServer): ReadonlyArray<string> =>
  * inbox's to the space the caller's token opened, whose core holds its asks and refuses a task of
  * another space, so its store reads no principal.
  *
- * A mount's part is handed the server once the inbox's tools are registered, and registers its own,
- * and any extension it declared (`Mount.extensions`); one it didn't declare is a deployment set up
- * wrong (`NotConfigured`). It never registers a tool the inbox has (`LoopbackMcpServer`).
+ * A mount's part is handed the server once the inbox's tools are registered, and registers its own
+ * tools and extensions, as its mount declared them (`Mount.tools`, `Mount.extensions`): one it didn't
+ * declare, and an extension the server served already, registered again, are a deployment set up
+ * wrong (`NotConfigured`, `registeredAsDeclared`). It never registers a tool the inbox has
+ * (`LoopbackMcpServer`).
  *
  * A caller the deployment turned away is served the same server, so its agent connects, lists the
  * same tools and follows the tasks it opened before. A refusal is the inbox's: a mount's tools are
@@ -518,7 +569,7 @@ const extensionsOf = (server: McpServer): ReadonlyArray<string> =>
  * any caller, so a conversation already started carries on. The refusal is the deployment's own, its
  * code and its words for the person, and not a failure.
  */
-const serverFor = (request: McpRequest, declared: DeclaredExtensions): McpServer => {
+const serverFor = (request: McpRequest, declared: Declarations): McpServer => {
 	const server = new LoopbackMcpServer(
 		{ name: "loopback", version: VERSION },
 		{ instructions: INSTRUCTIONS },
@@ -607,19 +658,12 @@ const serverFor = (request: McpRequest, declared: DeclaredExtensions): McpServer
 	registerTools(server, walled === null ? handlers : () => walled, deps);
 
 	for (const part of parts) {
-		const before = extensionsOf(server);
-		part.mcp.register(server, tasksFor(part.tasks), handed);
-		const own = declared.get(part.mount) ?? [];
-
-		const undeclared = extensionsOf(server).filter(
-			(id) => !before.includes(id) && !own.includes(id),
+		registeredAsDeclared(
+			server,
+			part.mount,
+			declared.get(part.mount) ?? { tools: [], extensions: [] },
+			() => part.mcp.register(server, tasksFor(part.tasks), handed),
 		);
-
-		if (undeclared.length > 0) {
-			throw new NotConfigured(
-				`The mount "${part.mount}" serves ${undeclared.join(", ")}, which it doesn't declare: a mount declares each extension its part serves.`,
-			);
-		}
 	}
 
 	return server;
@@ -737,11 +781,11 @@ const BOX_ENDS = { accept: "allow", decline: "deny", cancel: "cancel" } as const
 
 /**
  * What an edge's mounts bring its MCP server, checked as the edge was made: the skills each set of
- * them serves (`skillsOf`), and the extensions each declares (`mountExtensions`).
+ * them serves (`skillsOf`), and the tools and extensions each declares (`mountDeclarations`).
  */
 export interface McpMounts {
 	readonly skills: SkillsFor;
-	readonly extensions: DeclaredExtensions;
+	readonly declared: Declarations;
 }
 
 /**
@@ -799,10 +843,10 @@ export const mcpOf = (budgets: Budgets, mounts: McpMounts) => {
 
 			// The SDK answers a server that couldn't be built as it answers any it can't serve, a JSON-RPC
 			// internal error, and keeps what failed to itself: so the edge logs it, once, under the
-			// request's id, as a deployment set up wrong, such as a mount's part serving an extension it
-			// didn't declare, or else what died.
+			// request's id, as a deployment set up wrong, such as a mount's part serving a tool or an
+			// extension it didn't declare, or else what died.
 			try {
-				return serverFor(request, mounts.extensions);
+				return serverFor(request, mounts.declared);
 			} catch (error) {
 				logUnhandled(error, request.call.requestId);
 

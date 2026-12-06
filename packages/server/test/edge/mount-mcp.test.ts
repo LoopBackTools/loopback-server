@@ -16,6 +16,7 @@ import {
 	waitOn,
 } from "../../src/edge/index.ts";
 import type { McpPart, Mount, Refusal } from "../../src/edge/index.ts";
+import { TASKS_EXTENSION_ID } from "../../src/edge/generated/mcp-runtime.gen.ts";
 import { inboxOwns, TASK_OPERATIONS, taskIdOf } from "../../src/edge/mcp/tasks.ts";
 import { PORTS, TEST_BUDGETS } from "./deployment.ts";
 import {
@@ -160,7 +161,7 @@ describe("a mount's tools on the edge's /mcp", () => {
 		expect(await toolsOf(edge, TOKENS.ada.agents)).toEqual(inbox);
 	});
 
-	it("serves a mount's tool as registered: no ui.visibility, no plugin-version check, and listed as given", async () => {
+	it("serves a mount's tool as registered: no ui.visibility, and listed as given", async () => {
 		const { edge } = mounted();
 
 		// The inbox's own layer hides a tool only its settings hooks call, and narrows a diagram's syntax.
@@ -174,16 +175,6 @@ describe("a mount's tools on the edge's /mcp", () => {
 			FixtureInput["~standard"].jsonSchema.input({ target: "draft-2020-12" }),
 		);
 		expect(listed).toHaveProperty(["inputSchema", "properties", "syntax"], { type: "string" });
-
-		// A version no plugin's call is served at refuses only the plugin's calls.
-		const called = await callTool(
-			FIXTURE_TOOL,
-			{ say: "Any version", v: 999 },
-			{ edge, declare: false },
-		);
-
-		expect(called.result?.["isError"]).toBeUndefined();
-		expect(answerIn(called.result).said).toBe("Any version");
 	});
 
 	it("serves a mount's tool with every tool's layer: arguments it refuses are refused as an agent reads them, in the SDK's words", async () => {
@@ -465,6 +456,8 @@ describe("a 2025-era client's cancel", () => {
 			...fixture(() => false, undefined, unserved.part).mount,
 			name: "other",
 			paths: ["/other/*"],
+			// Its part is never served, so it registers nothing.
+			tools: [],
 		};
 
 		const edge = deploy(
@@ -527,6 +520,7 @@ describe("a 2025-era client's cancel", () => {
 				...fixture(() => true, undefined, { ...deaf.part, register: () => undefined }).mount,
 				name: "second",
 				paths: ["/second/*"],
+				tools: [],
 			};
 
 			const edge = deploy({}, [fixture(() => true, undefined, breaking).mount, second]);
@@ -544,106 +538,155 @@ describe("a 2025-era client's cancel", () => {
 	});
 });
 
+/** The MCP Events extension, which Messages' part serves. */
+const EVENTS = "io.modelcontextprotocol/events";
+
 /**
- * The test Worker's deployment, with the fixture mount declaring `declared`, whose part serves MCP
- * Events, as Messages' does.
+ * The fixture mount as `name`, on `/<name>/*`, declaring the tools and extensions it is told, none
+ * unless told, with `mcp` as its part.
  */
-const serving = (declared: ReadonlyArray<string>) => {
-	const part: McpPart = {
-		...NO_MCP,
-		register: (server) => {
-			server.server.registerCapabilities({
-				extensions: { "io.modelcontextprotocol/events": {} },
-			});
-		},
-	};
+const declaring = (
+	name: string,
+	declared: Partial<Pick<Mount<Env>, "tools" | "extensions">> = {},
+	mcp: McpPart = NO_MCP,
+): Mount<Env> => ({
+	...fixture(() => true, undefined, mcp).mount,
+	name,
+	paths: [`/${name}/*`],
+	tools: declared.tools ?? [],
+	extensions: declared.extensions ?? [],
+});
 
-	const { mount } = fixture(() => true, undefined, part);
+/** A part that serves one extension, `id`, with no handler: as a part attaching it does first. */
+const serving = (id: string): McpPart => ({
+	...NO_MCP,
+	register: (server) => {
+		server.server.registerCapabilities({ extensions: { [id]: {} } });
+	},
+});
 
-	return deploy({}, [{ ...mount, extensions: declared }]);
+/** A part that registers one tool, `name`. */
+const registering = (name: string): McpPart => ({
+	...NO_MCP,
+	register: (server) => {
+		server.registerTool(name, { description: "A mount's tool." }, async () => ({
+			content: [{ type: "text", text: "A mount's." }],
+		}));
+	},
+});
+
+/** What `edge` answers a `tools/list` with, its error if any, and the lines it logged as errors. */
+const listedOn = async (edge: Edge) => {
+	const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+
+	try {
+		const listed = await rpc("tools/list", {}, { edge });
+
+		return { error: listed.error, logged: lines(errors) };
+	} finally {
+		errors.mockRestore();
+	}
 };
 
-describe("the extensions a mount's part serves", () => {
-	it("are declared, each by one mount, and never one the edge serves itself", () => {
-		const { mount } = fixture();
-		const events = "io.modelcontextprotocol/events";
+/**
+ * How the edge answers `/mcp` with a server it couldn't build: as the SDK answers one, a JSON-RPC
+ * internal error, having logged it once, as a deployment set up wrong, under the request's id.
+ */
+const UNBUILT = {
+	error: { code: -32_603, message: "Internal server error" },
+	logged: [
+		expect.objectContaining({
+			event: "edge.not_configured",
+			"loopback.request.id": expect.any(String),
+		}),
+	],
+};
 
-		const declaring = (name: string, extensions: ReadonlyArray<string>): Mount<Env> => ({
-			...mount,
-			name,
-			paths: [`/${name}/*`],
-			extensions,
-		});
-
-		expect(() => createEdge(PORTS, [declaring("a", [events]), declaring("b", [events])])).toThrow(
+describe("what a mount's part serves, as its mount declares it", () => {
+	it("declares its extensions as the edge is made: each by one mount, and never one the edge serves itself", () => {
+		expect(() =>
+			createEdge(PORTS, [
+				declaring("a", { extensions: [EVENTS] }),
+				declaring("b", { extensions: [EVENTS] }),
+			]),
+		).toThrow(NotConfigured);
+		expect(() => createEdge(PORTS, [declaring("a", { extensions: [TASKS_EXTENSION_ID] })])).toThrow(
 			NotConfigured,
 		);
-		expect(() => createEdge(PORTS, [declaring("a", ["io.modelcontextprotocol/tasks"])])).toThrow(
+		expect(() =>
+			createEdge(PORTS, [declaring("a", { extensions: ["io.modelcontextprotocol/skills"] })]),
+		).toThrow(NotConfigured);
+		expect(() => createEdge(PORTS, [declaring("a", { extensions: [EVENTS, EVENTS] })])).toThrow(
 			NotConfigured,
 		);
-		expect(() => createEdge(PORTS, [declaring("a", ["io.modelcontextprotocol/skills"])])).toThrow(
-			NotConfigured,
-		);
-		expect(() => createEdge(PORTS, [declaring("a", [events, events])])).toThrow(NotConfigured);
-		expect(() => createEdge(PORTS, [declaring("a", [events]), declaring("b", [])])).not.toThrow();
+		expect(() =>
+			createEdge(PORTS, [declaring("a", { extensions: [EVENTS] }), declaring("b")]),
+		).not.toThrow();
 	});
 
-	it("refuses, as a deployment set up wrong, a part that serves one its mount doesn't declare: logged, and answered as the SDK answers a server it couldn't build", async () => {
-		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-
-		try {
-			const undeclared = await rpc("tools/list", {}, { edge: serving([]) });
-			expect(undeclared.error).toEqual({ code: -32_603, message: "Internal server error" });
-			expect(lines(errors)).toEqual([
-				expect.objectContaining({
-					event: "edge.not_configured",
-					"loopback.request.id": expect.any(String),
-				}),
-			]);
-
-			const declared = await rpc(
-				"server/discover",
-				{},
-				{ edge: serving(["io.modelcontextprotocol/events"]) },
+	it("declares its tools as the edge is made: none the inbox has, one some callers are withheld included, none another mount declares, and none twice", () => {
+		// submit_feedback is withheld where the deployment has no feedback sink, and terminal_answered
+		// from a website: neither is a mount's to take.
+		for (const name of ["ask_question", "submit_feedback", "terminal_answered"]) {
+			expect(() => createEdge(PORTS, [declaring("a", { tools: [name] })]), name).toThrow(
+				new RegExp(`"a" declares the tool ${name}, which the inbox has`),
 			);
-
-			expect(declared.result?.["capabilities"]).toHaveProperty([
-				"extensions",
-				"io.modelcontextprotocol/events",
-			]);
-		} finally {
-			errors.mockRestore();
 		}
+
+		expect(() =>
+			createEdge(PORTS, [
+				declaring("a", { tools: ["shared"] }),
+				declaring("b", { tools: ["shared"] }),
+			]),
+		).toThrow(NotConfigured);
+		expect(() => createEdge(PORTS, [declaring("a", { tools: ["twice", "twice"] })])).toThrow(
+			NotConfigured,
+		);
+		expect(() =>
+			createEdge(PORTS, [declaring("a", { tools: ["one"] }), declaring("b", { tools: ["two"] })]),
+		).not.toThrow();
 	});
 
-	it("refuses a part's tool named as one of the inbox's, one withheld from the caller included", async () => {
-		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+	it("serves the tools and extensions a part's mount declares", async () => {
+		const tooled = deploy({}, [declaring("a", { tools: ["declared"] }, registering("declared"))]);
+		expect(await toolsOf(tooled)).toContain("declared");
 
-		try {
-			for (const name of ["ask_question", "submit_feedback"]) {
-				const part: McpPart = {
-					...NO_MCP,
-					register: (server) => {
-						server.registerTool(name, { description: "Not the inbox's." }, async () => ({
-							content: [{ type: "text", text: "A mount's." }],
-						}));
-					},
-				};
+		const extended = deploy({}, [declaring("a", { extensions: [EVENTS] }, serving(EVENTS))]);
+		const discovered = await rpc("server/discover", {}, { edge: extended });
+		expect(discovered.result?.["capabilities"]).toHaveProperty(["extensions", EVENTS]);
+	});
 
-				// With nowhere to send feedback, the deployment withholds submit_feedback from every caller.
-				const { feedback: _none, ...sinkless } = PORTS;
-				const edge = createEdge(sinkless, [fixture(() => true, undefined, part).mount]);
-				// oxlint-disable-next-line no-await-in-loop -- one name after another, so a failure names the one it came from
-				const listed = await rpc("tools/list", {}, { edge });
-				expect(listed.error, name).toEqual({ code: -32_603, message: "Internal server error" });
-			}
+	it("refuses, as a deployment set up wrong, a part that serves what its mount doesn't declare: logged, and answered as the SDK answers a server it couldn't build", async () => {
+		const tool = await listedOn(deploy({}, [declaring("a", {}, registering("undeclared"))]));
+		expect(tool, "a tool").toEqual(UNBUILT);
 
-			expect(lines(errors).map(({ event }) => event)).toEqual([
-				"edge.not_configured",
-				"edge.not_configured",
-			]);
-		} finally {
-			errors.mockRestore();
-		}
+		const inbox = await listedOn(deploy({}, [declaring("a", {}, registering("ask_question"))]));
+		expect(inbox, "the inbox's tool").toEqual(UNBUILT);
+
+		const another = await listedOn(
+			deploy({}, [
+				declaring("a", { tools: ["mine"] }, registering("mine")),
+				declaring("b", {}, registering("mine")),
+			]),
+		);
+
+		expect(another, "another mount's tool").toEqual(UNBUILT);
+
+		const extension = await listedOn(deploy({}, [declaring("a", {}, serving(EVENTS))]));
+		expect(extension, "an extension").toEqual(UNBUILT);
+	});
+
+	it("refuses, as a deployment set up wrong, a part that registers again an extension the server serves already: the edge's own, or another mount's", async () => {
+		const tasks = await listedOn(deploy({}, [declaring("a", {}, serving(TASKS_EXTENSION_ID))]));
+		expect(tasks, "Tasks").toEqual(UNBUILT);
+
+		const another = await listedOn(
+			deploy({}, [
+				declaring("a", { extensions: [EVENTS] }, serving(EVENTS)),
+				declaring("b", {}, serving(EVENTS)),
+			]),
+		);
+
+		expect(another, "another mount's extension").toEqual(UNBUILT);
 	});
 });

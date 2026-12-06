@@ -2,6 +2,7 @@ import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import { SKILLS_EXTENSION_ID } from "@modelcontextprotocol/server/ext/skills";
 import type { Wait } from "../rpc.ts";
 import type { Budgets } from "./budgets.ts";
+import { TOOL_NAMES } from "./generated/mcp.gen.ts";
 import { TASKS_EXTENSION_ID } from "./generated/mcp-runtime.gen.ts";
 import type { TasksExtension, TaskStore } from "./generated/mcp-runtime.gen.ts";
 import type { Admitted, EdgeEnv } from "./ports.ts";
@@ -26,6 +27,12 @@ export interface Mount<E extends EdgeEnv> {
 	 * mount's.
 	 */
 	readonly skills: Readonly<Record<string, string>>;
+	/**
+	 * The names of the tools its part registers, as its contract's generated tools list them: none the
+	 * inbox has, one it withholds from some callers included, and none another mount declares. Its part
+	 * registers no other.
+	 */
+	readonly tools: ReadonlyArray<string>;
 	/**
 	 * The MCP extensions its part serves beside its tools, by their ids, as
 	 * `io.modelcontextprotocol/events`: each served by one mount alone, as a server holds one of each.
@@ -60,8 +67,10 @@ export interface MountServed {
  */
 export interface McpPart {
 	/**
-	 * Registers its tools, and any extension it declares (`Mount.extensions`), on the request's
-	 * server, its tasks made through `tasks`.
+	 * Registers its tools (`Mount.tools`), and any extension it declares (`Mount.extensions`), on the
+	 * request's server, its tasks made through `tasks`: nothing else. It attaches an extension as the
+	 * generated Tasks extension attaches itself, asserting first that no handler is set for any of its
+	 * methods (`assertCanSetRequestHandler`), so it never replaces one the server serves already.
 	 */
 	register(server: McpServer, tasks: MountTasks, request: MountRequest): void;
 	/**
@@ -135,25 +144,52 @@ export interface MountRequest {
 /** The extensions the edge serves itself, over every part: Tasks and Skills. */
 const EDGE_EXTENSIONS: ReadonlySet<string> = new Set([TASKS_EXTENSION_ID, SKILLS_EXTENSION_ID]);
 
-/**
- * Each mount's extensions, by its name, checked as the edge is made, as its paths are: one the edge
- * serves itself, and one any other mount declares too, or the same mount twice, are refused,
- * `NotConfigured`, naming the mount and the extension.
- */
-export const mountExtensions = <E extends EdgeEnv>(
-	mounts: ReadonlyArray<Mount<E>>,
-): ReadonlyMap<string, ReadonlyArray<string>> => {
-	const declared = new Map<string, string>();
+/** The inbox's own tools, by their names, as the contract's generated tools list them. */
+const INBOX_TOOLS: ReadonlySet<string> = new Set(TOOL_NAMES);
 
-	for (const { name, extensions } of mounts) {
-		for (const extension of extensions) {
+/** What a mount declares its part serves: its tools and its extensions, by their names and ids. */
+export type Declared = Pick<Mount<EdgeEnv>, "tools" | "extensions">;
+
+/**
+ * Each mount's declarations, by its name, checked as the edge is made, as its paths are: a tool the
+ * inbox has, one withheld from some callers included, and a tool or an extension any other mount
+ * declares too, or the same mount twice, and an extension the edge serves itself, are refused,
+ * `NotConfigured`, naming the mount and what it declares. Each request's server then holds each part
+ * to what its mount declared (`serverFor`).
+ */
+export const mountDeclarations = <E extends EdgeEnv>(
+	mounts: ReadonlyArray<Mount<E>>,
+): ReadonlyMap<string, Declared> => {
+	const tools = new Map<string, string>();
+	const extensions = new Map<string, string>();
+
+	for (const { name, tools: named, extensions: ids } of mounts) {
+		for (const tool of named) {
+			if (INBOX_TOOLS.has(tool)) {
+				throw new NotConfigured(
+					`The mount "${name}" declares the tool ${tool}, which the inbox has: each tool the MCP server serves has its own name.`,
+				);
+			}
+
+			const other = tools.get(tool);
+
+			if (other !== undefined) {
+				throw new NotConfigured(
+					`The mount "${name}" declares the tool ${tool}, which the mount "${other}" declares too: each tool the MCP server serves has its own name.`,
+				);
+			}
+
+			tools.set(tool, name);
+		}
+
+		for (const extension of ids) {
 			if (EDGE_EXTENSIONS.has(extension)) {
 				throw new NotConfigured(
 					`The mount "${name}" declares ${extension}, which the edge serves itself, over every part's.`,
 				);
 			}
 
-			const other = declared.get(extension);
+			const other = extensions.get(extension);
 
 			if (other !== undefined) {
 				throw new NotConfigured(
@@ -161,11 +197,16 @@ export const mountExtensions = <E extends EdgeEnv>(
 				);
 			}
 
-			declared.set(extension, name);
+			extensions.set(extension, name);
 		}
 	}
 
-	return new Map(mounts.map(({ name, extensions }) => [name, extensions]));
+	return new Map(
+		mounts.map(({ name, tools: named, extensions: ids }) => [
+			name,
+			{ tools: named, extensions: ids },
+		]),
+	);
 };
 
 /**

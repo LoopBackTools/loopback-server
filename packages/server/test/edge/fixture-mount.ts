@@ -23,13 +23,11 @@ export const FIXTURE_TOOL = "fixture_wait";
 export const FIXTURE_PROGRESS = "Waiting on the fixture";
 
 /**
- * What the fixture's tool takes: what to say; a version, as a plugin's call names one, which no
- * version check refuses here; a diagram's `syntax`, which the inbox's listing would narrow to
- * Mermaid; and whether to fail, as a tool whose core broke does.
+ * What the fixture's tool takes: what to say; a diagram's `syntax`, which the inbox's listing would
+ * narrow to Mermaid; and whether to fail, as a tool whose core broke does.
  */
 export const FixtureInput = z.strictObject({
 	say: z.string(),
-	v: z.number().optional(),
 	syntax: z.string().optional(),
 	fail: z.boolean().optional(),
 });
@@ -207,7 +205,8 @@ const answered = async (request: Request, admitted: Admitted): Promise<Response>
  * A mount for the edge's tests, `fixture`, on `/fixture/*`. It serves the callers `serves` says, every
  * one unless told, and answers each request to its paths as `answer` says, by default with the caller
  * it was served for and the path asked (`Answered`), with `mcp` as its part of the MCP server, which
- * adds nothing unless given. Each caller the edge asks it about is kept in `asked`, in order.
+ * adds nothing unless given, declaring the fixture part's one tool when given a part. Each caller the
+ * edge asks it about is kept in `asked`, in order.
  */
 export const fixture = (
 	serves: (admitted: Admitted) => boolean = () => true,
@@ -220,6 +219,7 @@ export const fixture = (
 		name: "fixture",
 		paths: ["/fixture/*"],
 		skills: {},
+		tools: mcp === NO_MCP ? [] : [FIXTURE_TOOL],
 		extensions: [],
 		serve: (admitted) => {
 			asked.push(admitted);

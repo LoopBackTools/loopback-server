@@ -782,14 +782,16 @@ every time.
 units of the deployment's served behind the edge, which the edge names nowhere. A `Mount` has a
 `name`, its own among the edge's mounts; the `paths` it answers, as `run_worker_first` patterns,
 `/x/*` for every path under `/x/` or one path, none taking a path the edge's own routes or another
-mount's take; its skill files, `skills`, each skill in a folder of its own; the MCP extensions its
-part serves beside its tools, `extensions`, by their ids; and `serve(admitted, env, ctx)`, what it
+mount's take; its skill files, `skills`, each skill in a folder of its own; the names of the tools
+its part registers, `tools`; the MCP extensions its part serves beside its tools, `extensions`, by
+their ids; and `serve(admitted, env, ctx)`, what it
 serves a caller the gate let in, a `MountServed`, or `undefined` for one it serves nothing. A
 `MountServed` is the `fetch` that answers the caller's requests to the mount's paths, and `mcp`, the
 mount's part of the MCP server, a `McpPart`. `createEdge` refuses, `NotConfigured`, two mounts of one
 name, a path in neither form, a path another pattern takes too, a skill in a folder the inbox's
-skills or another mount's hold, an extension two mounts declare, or one mount twice, and an
-extension the edge serves itself: Tasks and Skills, which serve every part's.
+skills or another mount's hold, a tool the inbox has (one it withholds from some callers included),
+a tool or an extension two mounts declare, or one mount twice, and an extension the edge serves
+itself: Tasks and Skills, which serve every part's.
 
 A mount's part is served on the edge's one `/mcp`, beside the inbox's tools, to a caller the mount
 serves: one connection serves them all. For each request, the edge builds its server as ever, with
@@ -806,9 +808,11 @@ tools have a layer of their own over it, which no mount's tool is given: the plu
 the hidden listing (`ui.visibility`), the narrowed listing of a diagram's syntax, and the answers of
 a caller refused all. A tool is the inbox's by its name, and no name is registered twice on a
 server, a tool withheld from the caller included, so a mount's tool never takes an inbox tool's
-name. A part that serves an extension its mount didn't declare, or a tool the inbox has, is a
-deployment set up wrong: logged as `edge.not_configured`, under the request's id, and answered as
-the SDK answers a server it couldn't build, a JSON-RPC internal error. The deployment's refusals are
+name. A part attaches an extension as the generated Tasks extension does, asserting first that no
+handler is set for its methods. A part that registers a tool or an extension its mount didn't
+declare, or registers again an extension the server serves already, is a deployment set up wrong:
+logged as `edge.not_configured`, under the request's id, and answered as the SDK answers a server
+it couldn't build, a JSON-RPC internal error. The deployment's refusals are
 the inbox's: a mount's tools are served to a caller it refused, as to any caller the mount serves.
 
 `@loopbacktools/server/edge` publishes what a mount's part builds its tools from, so it builds none
