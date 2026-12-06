@@ -1,8 +1,8 @@
 /**
  * What the throwaway deploy of the development edge (./deploy.ts) and its teardown (./teardown.ts)
- * share: the arguments both take, the throwaway's name and its people's tokens, where its state is
- * kept, how `cf` is run and its listings read, and the live check's two sessions. The parts that
- * decide something are tested (test/dev/throwaway.test.ts).
+ * share: the arguments both take, the throwaway's name and its people's tokens, what its build must
+ * be, where its state is kept, how `cf` is run and its listings read, and the live check's two
+ * sessions. The parts that decide something are tested (test/dev/throwaway.test.ts).
  */
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -402,8 +402,68 @@ export const workersDevUrl = (printed: string, name: string): string | undefined
 	)?.[0];
 };
 
+/** The secrets the Worker must have. */
+export const SECRET_NAMES = ["LOOPBACK_TOKENS", "MESSAGES_KEY"];
+
+/** A binding of the built Worker's: a core's Worker it names, or the bucket it is. */
+const BuiltBinding = Schema.Struct({
+	type: Schema.String,
+	worker: Schema.optionalKey(Schema.String),
+	name: Schema.optionalKey(Schema.String),
+});
+
+/** The built Worker's settings the deploy reads, as the Cloudflare plugin writes them. */
+const Built = Schema.Struct({
+	name: Schema.String,
+	env: Schema.Record(Schema.String, BuiltBinding),
+	exports: Schema.Record(Schema.String, Schema.Struct({ type: Schema.String })),
+});
+
+export type Built = typeof Built.Type;
+
+/** The built Worker's settings, decoded from the file the build wrote. */
+export const decodeBuilt = Schema.decodeUnknownResult(Schema.fromJsonString(Built));
+
+/**
+ * What is wrong with a build for the throwaway `name`, if anything: it must be named as the
+ * throwaway, bind its own two cores, the inbox's and Messages', and its own bucket, which is named as
+ * it is, declare both secrets, and set no lease.
+ */
+export const wrongWith = (built: Built, name: string) => {
+	const core = built.env["CORE"]?.worker;
+	const messagesCore = built.env["MESSAGES_CORE"]?.worker;
+	const files = built.env["FILES"]?.name;
+
+	return [
+		...(built.name === name ? [] : [`it is named ${built.name}`]),
+		...(core === name ? [] : [`CORE binds ${core ?? "nothing"}`]),
+		...(messagesCore === name ? [] : [`MESSAGES_CORE binds ${messagesCore ?? "nothing"}`]),
+		...(files === name ? [] : [`FILES is the bucket ${files ?? "of nothing"}`]),
+		...(built.env["MESSAGES_NAME_LEASE_MS"] === undefined ? [] : ["it sets a lease"]),
+		...SECRET_NAMES.flatMap((secret) =>
+			built.env[secret]?.type === "secret" ? [] : [`it declares no secret ${secret}`],
+		),
+	];
+};
+
+/**
+ * The stores the built Worker exports, by class, in order: the Durable Object namespaces the account
+ * should list for it once it is deployed.
+ */
+export const storesOf = (built: Built) =>
+	Object.entries(built.exports)
+		.filter(([, exported]) => exported.type === "durable-object")
+		.map(([store]) => store)
+		.toSorted();
+
 /** A Worker script `cf workers scripts search` found. */
 const ScriptFound = Schema.Struct({ script_name: Schema.String });
+
+/** An R2 bucket, as `cf r2 buckets list` prints one. */
+const BucketFound = Schema.Struct({ name: Schema.String });
+
+/** The page of R2 buckets `cf r2 buckets list` prints. */
+const Buckets = Schema.Struct({ buckets: Schema.Array(BucketFound) });
 
 /** A Durable Object namespace, as `cf durable-objects namespaces list` prints it. */
 const Namespace = Schema.Struct({
@@ -414,14 +474,30 @@ const Namespace = Schema.Struct({
 
 export type ScriptFound = typeof ScriptFound.Type;
 
+export type BucketFound = typeof BucketFound.Type;
+
 export type Namespace = typeof Namespace.Type;
 
 /** A secret a Worker has, as `cf workers secrets list` prints it. */
 const Secret = Schema.Struct({ name: Schema.String });
 
-/** What is left in the account of the Worker `name`: whether the script is, and its namespaces. */
+/**
+ * What is left in the account of the Worker `name`: whether the script is, whether its bucket is,
+ * and its namespaces.
+ */
 export interface Remains {
 	readonly worker: boolean;
+	readonly bucket: boolean;
+	readonly namespaces: ReadonlyArray<Namespace>;
+}
+
+/**
+ * What the account lists that may be the Worker's: the scripts and the buckets a search by its name
+ * found, which takes partial matches too, and every Durable Object namespace.
+ */
+export interface Listed {
+	readonly scripts: ReadonlyArray<ScriptFound>;
+	readonly buckets: ReadonlyArray<BucketFound>;
 	readonly namespaces: ReadonlyArray<Namespace>;
 }
 
@@ -446,20 +522,20 @@ export const namespacesHeld = (
 };
 
 /**
- * What is left of the Worker `name` among the scripts a search found, which takes partial matches
- * too, and the account's namespaces: those listed as its, and those it `held`, which a namespace left
+ * What is left of the Worker `name` among what the account `listed`: its script and its bucket,
+ * each named as it is, and the namespaces listed as its, with those it `held`, which a namespace left
  * behind by its delete may list without a script.
  */
 export const remainsOf = (
 	name: string,
 	held: ReadonlyArray<NamespaceHeld>,
-	scripts: ReadonlyArray<ScriptFound>,
-	namespaces: ReadonlyArray<Namespace>,
+	{ scripts, buckets, namespaces }: Listed,
 ): Remains => {
 	const ids = new Set(held.map((namespace) => namespace.id));
 
 	return {
 		worker: scripts.some((script) => script.script_name === name),
+		bucket: buckets.some((bucket) => bucket.name === name),
 		namespaces: namespaces.filter(
 			(namespace) => namespace.script === name || ids.has(namespace.id),
 		),
@@ -467,12 +543,14 @@ export const remainsOf = (
 };
 
 /** Whether nothing of the Worker is left. */
-export const gone = (remains: Remains) => !remains.worker && remains.namespaces.length === 0;
+export const gone = (remains: Remains) =>
+	!remains.worker && !remains.bucket && remains.namespaces.length === 0;
 
 /** What is left, in a line. */
 export const remainsLine = (name: string, remains: Remains) =>
 	[
 		...(remains.worker ? [`the Worker ${name}`] : []),
+		...(remains.bucket ? [`its R2 bucket ${name}`] : []),
 		...remains.namespaces.map(
 			(namespace) => `its Durable Object namespace ${namespace.class ?? "?"} (${namespace.id})`,
 		),
@@ -579,35 +657,34 @@ export const cfShown = (args: ReadonlyArray<string>, env: NodeJS.ProcessEnv, cwd
 	run(CF, args, { cwd, env, shown: true });
 
 /**
- * Reads a list `cf` prints as JSON, each record decoded with `item`. A command that fails, or prints
- * anything else, stops the run: reading nothing where something is would call a Worker gone.
+ * Reads what `cf` prints as JSON, decoded with `printed`. A command that fails, or prints anything
+ * else, stops the run: reading nothing where something is would call a Worker gone.
  */
-const cfList =
-	<S extends Schema.ConstraintDecoder<unknown>>(item: S) =>
-	async (
-		args: ReadonlyArray<string>,
-		env: NodeJS.ProcessEnv,
-	): Promise<ReadonlyArray<S["Type"]>> => {
+const cfRead =
+	<S extends Schema.ConstraintDecoder<unknown>>(printed: S) =>
+	async (args: ReadonlyArray<string>, env: NodeJS.ProcessEnv): Promise<S["Type"]> => {
 		const ran = await run(CF, args, { cwd: PACKAGE, env, shown: false });
 
 		if (ran.status !== 0) {
 			throw new Stopped({ message: `\`cf ${args.join(" ")}\` failed:\n${ran.printed}` });
 		}
 
-		return Result.match(
-			Schema.decodeUnknownResult(Schema.fromJsonString(Schema.Array(item)))(ran.stdout),
-			{
-				onSuccess: (records) => records,
-				onFailure: (error) => {
-					throw new Stopped({
-						message: `\`cf ${args.join(" ")}\` printed something other than the list it gives: ${error.message}\n${ran.printed.slice(0, 2000)}`,
-					});
-				},
+		return Result.match(Schema.decodeUnknownResult(Schema.fromJsonString(printed))(ran.stdout), {
+			onSuccess: (read) => read,
+			onFailure: (error) => {
+				throw new Stopped({
+					message: `\`cf ${args.join(" ")}\` printed something other than what it gives: ${error.message}\n${ran.printed.slice(0, 2000)}`,
+				});
 			},
-		);
+		});
 	};
 
+/** Reads a list `cf` prints as JSON, each record decoded with `item`, as `cfRead` reads it. */
+const cfList = <S extends Schema.ConstraintDecoder<unknown>>(item: S) => cfRead(Schema.Array(item));
+
 const listScripts = cfList(ScriptFound);
+
+const listBuckets = cfRead(Buckets);
 
 const listNamespaces = cfList(Namespace);
 
@@ -621,6 +698,14 @@ const scriptsNamed = (name: string, env: NodeJS.ProcessEnv) =>
 			env,
 		),
 	);
+
+/**
+ * The R2 buckets whose name holds `name`, read through `cf`: one page, of the most it gives, which is
+ * far more than the one or none a throwaway's name can match.
+ */
+export const bucketsNamed = async (name: string, env: NodeJS.ProcessEnv) =>
+	(await listBuckets(["r2", "buckets", "list", "--name-contains", name, "--per-page", "1000"], env))
+		.buckets;
 
 /** Every Durable Object namespace in the account, read through `cf`. */
 export const namespacesIn = (env: NodeJS.ProcessEnv) =>
@@ -636,7 +721,12 @@ export const remainsIn = async (
 	name: string,
 	held: ReadonlyArray<NamespaceHeld>,
 	env: NodeJS.ProcessEnv,
-) => remainsOf(name, held, await scriptsNamed(name, env), await namespacesIn(env));
+) =>
+	remainsOf(name, held, {
+		scripts: await scriptsNamed(name, env),
+		buckets: await bucketsNamed(name, env),
+		namespaces: await namespacesIn(env),
+	});
 
 /** The names of the secrets the Worker `name` has, read through `cf`. */
 export const secretsOf = async (name: string, env: NodeJS.ProcessEnv) =>

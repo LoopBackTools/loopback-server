@@ -1,10 +1,13 @@
 # The development edge
 
-The server's edge with Messages mounted on it, behind the token gate, in front of Messages' core, in
-one Worker (`worker.ts`, `edge.ts`, `cloudflare.config.ts`). It holds no inbox core yet, so the
-inbox's tools are listed beside Messages' and their calls answer that it isn't configured for them.
-Local runs and the end-to-end tests serve it with Vite (`vite.config.ts`). It never ships, and no
-one uses it as a deployment.
+A deployment of Loopback with Messages in it, in one Worker (`worker.ts`, `edge.ts`,
+`cloudflare.config.ts`): the server's edge behind the token gate, with Messages mounted on it, in
+front of the inbox's core and Messages' core. The edge reaches each core through a service binding
+to the Worker's own entrypoint, `CORE` to `Core` and `MESSAGES_CORE` to `MessagesCore`, as a
+self-hosted edge binds its core, so the inbox's tools answer from the inbox's core and Messages'
+from the boards. It is a composition root, as a deployment's Worker is: it alone in the package
+imports the server's core (`scripts/architecture.test.ts`). Local runs and the end-to-end tests
+serve it with Vite (`vite.config.ts`). It never ships, and no one uses it as a deployment.
 
 The rest of this folder deploys it to a Cloudflare account as a throwaway Worker, for the live
 check with two agent sessions, and tears it down again: `deploy.ts`, `teardown.ts`, and what they
@@ -27,7 +30,9 @@ and it writes nowhere others can open: a folder of the check's that lets others 
 
 **In the account** it creates one Worker, `messages-dev-<8 random hex>`, served on workers.dev, with:
 
-- its two SQLite Durable Object namespaces, `Board` and `Directory`;
+- its five SQLite Durable Object namespaces: the inbox core's `Space`, `Person` and `Room`, and
+  Messages' `Board` and `Directory`;
+- an R2 bucket for the inbox core's files, named as the Worker is, which `cf deploy` creates;
 - two secrets, both made by the deploy and set from code. `LOOPBACK_TOKENS` lets in two people,
   `a` and `b`, each with an inbox's and an agents' token of 32 random bytes in hex. `MESSAGES_KEY`
   is base64 of 32 random bytes. The key is kept nowhere else, so what the boards hold dies with the
@@ -36,8 +41,8 @@ and it writes nowhere others can open: a folder of the check's that lets others 
   left out even if it is in your environment.
 
 The committed config keeps its own name. The deploy builds under the throwaway's name with the
-Cloudflare plugin's config customizer, which also points the Worker's binding to its own core at
-that name.
+Cloudflare plugin's config customizer, which also points the Worker's bindings to its own two cores
+at that name and names its bucket for it. It checks the build before anything reaches the account.
 
 **On your machine** it writes `loopback-messages-live-check/` in the OS temp folder, readable by you
 alone. It holds:
@@ -52,10 +57,12 @@ uploaded. The deploy prints no token and no key.
 **What it runs:**
 
 1. A Vite build of the Worker, in-process.
-2. `cf deploy --prebuilt --secrets-file <secrets.json>` in `dev/`. Under `--dry-run` it runs
-   `cf deploy --prebuilt --dry-run`, with throwaway secrets of its own, and stops.
-3. To read the account back: `cf workers secrets list --worker <name>` and
-   `cf durable-objects namespaces list`.
+2. `cf deploy --prebuilt --secrets-file <secrets.json>` in `dev/`, which creates the bucket first.
+   Under `--dry-run` it runs `cf deploy --prebuilt --dry-run`, with throwaway secrets of its own, and
+   stops.
+3. To read the account back: `cf workers secrets list --worker <name>`,
+   `cf r2 buckets list --name-contains <name>` and `cf durable-objects namespaces list`, which must
+   list a namespace for each store the build exports.
 4. Then it asks the Worker three things: its own 404 at `/`, each agents' token let in at
    `/messages/v1/boards`, and no token refused there.
 
@@ -77,7 +84,8 @@ Each session:
 - reads and writes stream-json (`-p --input-format stream-json --output-format stream-json
   --verbose`);
 - loads the MCP config in its folder and no other (`--strict-mcp-config --mcp-config`), which names
-  only the throwaway's `<url>/mcp`, the edge's MCP server, with its person's agents' token;
+  only the throwaway's `<url>/mcp`, the edge's MCP server, which serves the inbox's tools and
+  Messages', with its person's agents' token;
 - loads project and local settings alone (`--setting-sources project,local`), so no user setting,
   hook or plugin runs in it;
 - may call the Messages tools without asking (`--allowedTools mcp__messages`);
@@ -123,13 +131,15 @@ state names it, and works however far the deploy got. Step by step:
 1. It reads which Durable Object namespaces the Worker holds (`cf durable-objects namespaces list`):
    those listed as its, with those the deploy recorded in the state, and keeps them all in the state.
 2. `cf workers delete <name> --force --delete-with-references` deletes the Worker, its versions, and
-   its Durable Object namespaces, with every board in them. The Worker binds itself to reach its
-   core, and that binding mustn't stop the delete. If the delete fails, for instance because the
-   Worker was never made, the teardown says so and goes on to the check.
-3. For up to a minute it lists the scripts named like the Worker (`cf workers scripts search`) and
-   every Durable Object namespace, until nothing of the Worker is listed. A namespace counts as the
-   Worker's if it lists as its, or has the id of one it held: one its delete left behind may list
-   without a Worker.
+   its Durable Object namespaces, with every store in them, the inbox's and the boards. The Worker
+   binds itself to reach its two cores, and those bindings mustn't stop the delete. Then
+   `cf r2 buckets delete <name> --force` deletes its bucket. R2 deletes only an empty bucket, and
+   the live check writes nothing to it. If a delete fails, for instance because the Worker was
+   never made, the teardown says so and goes on to the check.
+3. For up to a minute it lists the scripts and the R2 buckets named like the Worker
+   (`cf workers scripts search`, `cf r2 buckets list`) and every Durable Object namespace, until
+   nothing of the Worker is listed. A namespace counts as the Worker's if it lists as its, or has
+   the id of one it held: one its delete left behind may list without a Worker.
 4. Once nothing is left, it deletes the state and the MCP configs, and their folders if nothing
    else is in them. A folder holding something it didn't write, such as a saved stream, stays.
 

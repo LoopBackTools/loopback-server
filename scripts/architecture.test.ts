@@ -21,13 +21,16 @@ import type { Import } from "../tools/architecture/imports.ts";
  *     messages/core      →  server/log
  *     messages/edge      →  server/log, server/edge
  *     messages/client    →  nothing of the workspace outside Messages
+ *     messages/dev       →  server/core, server/edge: the development edge's composition root
  *
  * Messages is a product of its own, released in the server line, so it builds on the server only
  * through what the server publishes: the log line its core and its edge write, the mark its RPC's
  * errors declare their text with, as the server's RPC's do, and the gate and budgets its edge unit
  * is mounted behind. The server's parts may import only the contract, so none of them can import
  * Messages. Which of its own parts each of Messages' may reach is held inside it, in
- * packages/messages/test/arch.
+ * packages/messages/test/arch. Messages' development edge is a composition root, as a deployment's
+ * Worker is: it builds the inbox's edge in front of the inbox's core, with Messages mounted and
+ * Messages' core beside, so it imports the server's core, which no part of Messages' source may.
  *
  * The core and the edge in front of it are the build every deployment shares, and a deployment
  * differs only in the ports it hands the edge. The edge reaches the core only through `rpc.ts`, as
@@ -105,6 +108,39 @@ const ALLOWED: Reach = {
 	"packages/messages/src/core": ["@loopbacktools/server/log"],
 	"packages/messages/src/edge": ["@loopbacktools/server/log", "@loopbacktools/server/edge"],
 	"packages/messages/src/client": [],
+	// The development edge composes a deployment from the parts: the inbox's core and edge, beside
+	// Messages' own, which it reaches inside its package.
+	"packages/messages/dev": ["@loopbacktools/server/core", "@loopbacktools/server/edge"],
+};
+
+/**
+ * The composition roots, each with what it composes: every module it builds a deployment from, so a
+ * root that stopped composing one would say so. Messages' development edge is the inbox's edge in
+ * front of the inbox's core, with Messages' mount on it and Messages' core beside, in one Worker.
+ */
+const COMPOSES: Reach = {
+	"packages/messages/dev": [
+		"@loopbacktools/server/core",
+		"@loopbacktools/server/edge",
+		"packages/messages/src/core",
+		"packages/messages/src/edge",
+	],
+};
+
+/** What of `composed` a composition root's modules import none of: a package by name, or a folder of ours. */
+const uncomposed = async (composer: string, composed: ReadonlyArray<string>) => {
+	const imports: Array<Import> = [];
+
+	for (const file of await reader.modulesIn(composer)) {
+		// oxlint-disable-next-line no-await-in-loop -- the files are read one after another, as every rule here reads them
+		imports.push(...(await reader.importsOf(file)));
+	}
+
+	return composed.filter((module) =>
+		module.startsWith("@loopbacktools/")
+			? !imports.some(({ specifier }) => specifier === module)
+			: !imports.some(({ target }) => target !== undefined && within(target, module)),
+	);
 };
 
 /**
@@ -377,6 +413,7 @@ describe("the workspace's dependencies", () => {
 			...Object.keys(OUTSIDE),
 			...Object.keys(ACYCLIC),
 			...Object.values(ACYCLIC).flat(),
+			...Object.keys(COMPOSES),
 		]),
 	])("include %s, with code in it", async (part) => {
 		expect((await reader.modulesIn(part)).length).toBeGreaterThan(0);
@@ -407,6 +444,13 @@ describe("the workspace's dependencies", () => {
 		"let %s import only the workspace modules inward of it",
 		async (part, allowed) => {
 			expect(await offenders(part, allowed)).toEqual([]);
+		},
+	);
+
+	it.each(Object.entries(COMPOSES))(
+		"let %s compose a deployment: it imports each of %s",
+		async (composer, composed) => {
+			expect(await uncomposed(composer, composed)).toEqual([]);
 		},
 	);
 

@@ -10,9 +10,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readTokens } from "@loopbacktools/server/edge";
+import { Result } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 import {
 	askedOf,
+	decodeBuilt,
 	earlierRunIn,
 	everyPage,
 	freshKey,
@@ -25,13 +27,16 @@ import {
 	privateFolder,
 	promptLine,
 	PROMPTS,
+	remainsLine,
 	remainsOf,
 	sessionCommand,
 	stateIn,
+	storesOf,
 	throwawayName,
 	tokensSetting,
 	workerOf,
 	workersDevUrl,
+	wrongWith,
 } from "../../dev/throwaway.ts";
 import type { State } from "../../dev/throwaway.ts";
 
@@ -270,33 +275,150 @@ describe("the Worker a teardown deletes", () => {
 /** A Board namespace, held by `script`. */
 const namespace = (id: string, script: string | null) => ({ id, class: "Board", script });
 
+/** What the account lists of nothing at all. */
+const NOTHING = { scripts: [], buckets: [], namespaces: [] };
+
+/** A build's settings the deploy reads, as the Cloudflare plugin writes them, before they are decoded. */
+interface Settings {
+	readonly name: string;
+	readonly env: Readonly<Record<string, Readonly<Record<string, string>>>>;
+	readonly exports: Readonly<Record<string, Readonly<Record<string, string>>>>;
+}
+
+/**
+ * The settings the deploy reads of a build of the development edge under `NAME`, as the Cloudflare
+ * plugin wrote them for one (dev/.cloudflare/output/v0/workers/default/worker.config.json).
+ */
+const BUILT: Settings = {
+	name: NAME,
+	env: {
+		CORE: { type: "worker", worker: NAME, exportName: "Core" },
+		MESSAGES_CORE: { type: "worker", worker: NAME, exportName: "MessagesCore" },
+		FILES: { type: "r2", name: NAME },
+		CF_VERSION_METADATA: { type: "version-metadata" },
+		LOOPBACK_TOKENS: { type: "secret" },
+		MESSAGES_KEY: { type: "secret" },
+	},
+	exports: {
+		Space: { type: "durable-object", storage: "sqlite" },
+		Person: { type: "durable-object", storage: "sqlite" },
+		Room: { type: "durable-object", storage: "sqlite" },
+		Board: { type: "durable-object", storage: "sqlite" },
+		Directory: { type: "durable-object", storage: "sqlite" },
+	},
+};
+
+/** A build's settings, decoded as the deploy decodes the file the build wrote. */
+const builtOf = (settings: Settings) =>
+	Result.match(decodeBuilt(JSON.stringify(settings)), {
+		onSuccess: (built) => built,
+		onFailure: (error) => {
+			throw new Error(`The build's settings don't decode: ${error.message}`);
+		},
+	});
+
 describe("what is left of a Worker", () => {
 	it("is its script and its own namespaces, never another's that a search matched", () => {
-		const remains = remainsOf(
-			NAME,
-			[],
-			[{ script_name: `${NAME}-copy` }, { script_name: NAME }],
-			[namespace("1", NAME), namespace("2", `${NAME}-copy`), namespace("3", null)],
-		);
+		const remains = remainsOf(NAME, [], {
+			...NOTHING,
+			scripts: [{ script_name: `${NAME}-copy` }, { script_name: NAME }],
+			namespaces: [namespace("1", NAME), namespace("2", `${NAME}-copy`), namespace("3", null)],
+		});
 
-		expect(remains).toEqual({ worker: true, namespaces: [namespace("1", NAME)] });
+		expect(remains).toEqual({ worker: true, bucket: false, namespaces: [namespace("1", NAME)] });
 		expect(gone(remains)).toBe(false);
+	});
+
+	it("is its bucket, named as it is, never one a search matched by part of its name", () => {
+		const remains = remainsOf(NAME, [], {
+			...NOTHING,
+			buckets: [{ name: `${NAME}-copy` }, { name: NAME }],
+		});
+
+		expect(remains).toEqual({ worker: false, bucket: true, namespaces: [] });
+		expect(gone(remains)).toBe(false);
+		expect(gone(remainsOf(NAME, [], { ...NOTHING, buckets: [{ name: `${NAME}-copy` }] }))).toBe(
+			true,
+		);
 	});
 
 	it("is a namespace it held, though the account lists it without a script once the Worker is deleted", () => {
 		const held = [{ id: "1", class: "Board" }];
-		const remains = remainsOf(NAME, held, [], [namespace("1", null), namespace("3", null)]);
 
-		expect(remains).toEqual({ worker: false, namespaces: [namespace("1", null)] });
+		const remains = remainsOf(NAME, held, {
+			...NOTHING,
+			namespaces: [namespace("1", null), namespace("3", null)],
+		});
+
+		expect(remains).toEqual({ worker: false, bucket: false, namespaces: [namespace("1", null)] });
 		expect(gone(remains)).toBe(false);
-		expect(gone(remainsOf(NAME, held, [], [namespace("3", null)]))).toBe(true);
+		expect(gone(remainsOf(NAME, held, { ...NOTHING, namespaces: [namespace("3", null)] }))).toBe(
+			true,
+		);
 	});
 
-	it("is nothing once neither the script nor a namespace of it is listed", () => {
+	it("is nothing once neither the script, its bucket nor a namespace of it is listed", () => {
 		expect(
-			gone(remainsOf(NAME, [], [{ script_name: `${NAME}-copy` }], [namespace("2", "other")])),
+			gone(
+				remainsOf(NAME, [], {
+					scripts: [{ script_name: `${NAME}-copy` }],
+					buckets: [{ name: "other" }],
+					namespaces: [namespace("2", "other")],
+				}),
+			),
 		).toBe(true);
-		expect(gone(remainsOf(NAME, [], [], [namespace("1", NAME)]))).toBe(false);
+		expect(gone(remainsOf(NAME, [], { ...NOTHING, namespaces: [namespace("1", NAME)] }))).toBe(
+			false,
+		);
+	});
+
+	it("is named in a line: the Worker, its bucket, then each namespace", () => {
+		const remains = remainsOf(NAME, [], {
+			scripts: [{ script_name: NAME }],
+			buckets: [{ name: NAME }],
+			namespaces: [namespace("1", NAME)],
+		});
+
+		expect(remainsLine(NAME, remains)).toBe(
+			`the Worker ${NAME}, its R2 bucket ${NAME}, its Durable Object namespace Board (1)`,
+		);
+	});
+});
+
+describe("a build for the throwaway", () => {
+	it("is the throwaway's: named as it is, its cores its own, its bucket named for it, its secrets declared and no lease", () => {
+		expect(wrongWith(builtOf(BUILT), NAME)).toEqual([]);
+	});
+
+	it("names each thing that would make it another Worker than the throwaway", () => {
+		const committed = "loopback-messages-dev";
+
+		const wrong = builtOf({
+			...BUILT,
+			name: committed,
+			env: {
+				CORE: { type: "worker", worker: committed, exportName: "Core" },
+				FILES: { type: "r2", name: committed },
+				MESSAGES_NAME_LEASE_MS: { type: "plain-text", value: "5000" },
+				LOOPBACK_TOKENS: { type: "secret" },
+			},
+		});
+
+		expect(wrongWith(wrong, NAME)).toEqual([
+			`it is named ${committed}`,
+			`CORE binds ${committed}`,
+			"MESSAGES_CORE binds nothing",
+			`FILES is the bucket ${committed}`,
+			"it sets a lease",
+			"it declares no secret MESSAGES_KEY",
+		]);
+	});
+
+	it("holds the stores the Worker exports, as the namespaces the account should list for it", () => {
+		expect(storesOf(builtOf(BUILT))).toEqual(["Board", "Directory", "Person", "Room", "Space"]);
+		expect(
+			storesOf(builtOf({ ...BUILT, exports: { ...BUILT.exports, Other: { type: "worker" } } })),
+		).toEqual(["Board", "Directory", "Person", "Room", "Space"]);
 	});
 });
 

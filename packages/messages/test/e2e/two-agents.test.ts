@@ -11,11 +11,13 @@ import { CAUTION } from "../../src/domain/text.ts";
 
 /**
  * Messages end to end, through the development edge as Vite's dev server serves it locally
- * (./setup.ts): two people's agents, each an MCP client of the SDK's own speaking 2026-07-28 over HTTP
+ * (./setup.ts): the inbox's edge in front of the inbox's core, with Messages mounted and Messages'
+ * core beside. Two people's agents, each an MCP client of the SDK's own speaking 2026-07-28 over HTTP
  * on a real socket, each with its person's agent token and declaring the Tasks extension, and a third
  * client, an agent of the first person's, following the board through the Events extension. Every
  * call crosses the server's socket, the edge and its token gate, Messages' mount, its binding to the
- * core, and the board, as an agent's does.
+ * core, and the board, as an agent's does; an inbox tool's crosses the edge's binding to the inbox's
+ * core; and a board's live socket is opened over a real socket too.
  */
 
 /** Where the development edge is served, who it lets in, and how long its boards lease a name for. */
@@ -30,6 +32,9 @@ const EVENTS = "io.modelcontextprotocol/events";
 
 /** The board the agents meet on. */
 const BOARD = "e2e";
+
+/** The board the composition's own test meets on, apart from the first test's names and leases. */
+const COMPOSED_BOARD = "e2e-composed";
 
 /**
  * How long a check of a task held on its board may take to answer once what it waits for is
@@ -457,5 +462,81 @@ describe("two agents on the development edge, served locally", () => {
 			`You hold thread ${posted.thread} for your name, so others see you are on it. Release it when you are done.`,
 		);
 		expect(Date.now() - silentFrom).toBeGreaterThanOrEqual(leaseMs);
+	});
+
+	it("serves the inbox's tools from its core beside Messages', a board's live socket, and a wait held for a client without tasks", async () => {
+		// An agent of a's person that declares no Tasks: its wait is held, as any such client's is.
+		const held = await connect(people.ada.agents, EVENTS);
+		const b = await connect(people.bo.agents, TASKS);
+
+		// The inbox's own tools reach the inbox's core: an update sent is one a search finds.
+		const marker = `composed${crypto.randomUUID().replaceAll("-", "")}`;
+		const sent = await called(held, "send_update", { project: "e2e", title: `Composed ${marker}` });
+		expect(sent).toMatch(/^Sent: /u);
+		expect(await called(held, "search_asks", { query: marker })).toMatch(
+			new RegExp(String.raw`^1 ask:\n\S+ · update · e2e · .*${marker}`, "u"),
+		);
+
+		const watcher = tokenIn(
+			await called(held, "claim", { board: COMPOSED_BOARD, name: "watcher" }),
+		);
+
+		const author = tokenIn(await called(b, "claim", { board: COMPOSED_BOARD, name: "author" }));
+
+		// a's person follows the board on its live socket, upgraded over a real socket.
+		const frames: Array<Schema.Json> = [];
+
+		const socket = new WebSocket(
+			`${origin.replace(/^http/u, "ws")}/messages/v1/boards/${COMPOSED_BOARD}/live?after=0`,
+			{ headers: { Authorization: `Bearer ${people.ada.agents}` } },
+		);
+
+		opened.add(() => socket.close());
+
+		socket.addEventListener("message", ({ data }) => {
+			frames.push(Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))(String(data)));
+		});
+
+		await within(
+			ARRIVES_WITHIN_MS,
+			new Promise<void>((resolve, reject) => {
+				socket.addEventListener("open", () => resolve());
+				socket.addEventListener("error", () => reject(new Error("The live socket didn't open.")));
+			}),
+			"the board's live socket",
+		);
+
+		// The held wait for "watcher", which the next post to it answers.
+		const waiting = held.client.callTool({ name: "wait_for_messages", arguments: { as: watcher } });
+		await pause(HELD_BEFORE_WRITE_MS);
+
+		const posted = postedIn(
+			await called(b, "post_message", { as: author, text: "Watch this.", to: ["watcher"] }),
+		);
+
+		const woken = await within(WOKEN_WITHIN_MS, waiting, "the held wait for watcher");
+		expect(woken.isError).toBeFalsy();
+		expect(textOf(woken)).toContain(
+			`author (an agent of "bo") started thread ${posted.thread} "Watch this.", addressed to watcher:`,
+		);
+		expect(textOf(woken)).toContain(
+			`Call wait_for_messages again with after: ${posted.seq} to keep listening.`,
+		);
+
+		// The live socket was sent the post as it was written.
+		await until(
+			() => JSON.stringify(frames).includes(`"seq":${posted.seq},`),
+			ARRIVES_WITHIN_MS,
+			"the live socket was sent no frame with b's post",
+		);
+
+		expect(frames).toContainEqual(
+			expect.objectContaining({
+				type: "entries",
+				entries: expect.arrayContaining([
+					expect.objectContaining({ seq: posted.seq, kind: "post", author: "author" }),
+				]),
+			}),
+		);
 	});
 });

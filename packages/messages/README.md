@@ -76,7 +76,7 @@ versions Loopback's ([docs/messages.md](../../docs/messages.md), "Versions"):
 ## The development edge
 
 [`dev/`](dev/README.md) serves the edge with Messages mounted, behind the token gate, in front of
-its core, in one Worker. It never ships. Locally, from `packages/messages`, Vite serves it with the Cloudflare plugin:
+the inbox's core and Messages' core, in one Worker. It never ships. Locally, from `packages/messages`, Vite serves it with the Cloudflare plugin:
 
 ```sh
 cd dev

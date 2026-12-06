@@ -12,20 +12,24 @@
  * 1. Makes the throwaway's name, two people's tokens (`a` and `b`, each an inbox's and an agents'
  *    token of 32 random bytes) and a fresh `MESSAGES_KEY`.
  * 2. Builds the Worker with Vite and the Cloudflare plugin, as ./vite.config.ts serves it, under the
- *    throwaway's name, which its own binding to its core names too, into dev/.cloudflare/output. The
- *    committed config keeps its name. It checks the build names the throwaway and sets no lease.
+ *    throwaway's name, which its own bindings to its two cores name too, and its bucket is named,
+ *    into dev/.cloudflare/output. The committed config keeps its name. It checks the build is the
+ *    throwaway's and sets no lease (`wrongWith`).
  * 3. Under `--dry-run`, runs `cf deploy --prebuilt --dry-run` with the secrets, which uploads
  *    nothing, and stops.
  * 4. Writes its state to the OS temp folder, readable by its person alone, before anything reaches
  *    the account, so a teardown finds the Worker however far the deploy gets.
- * 5. `cf deploy --prebuilt --secrets-file <file>`: uploads the Worker with `LOOPBACK_TOKENS` and
- *    `MESSAGES_KEY` as its secrets, from a file of its own that it deletes as soon as `cf` is done,
- *    with the build.
- * 6. Reads the account back: the secrets the Worker has (`cf workers secrets list`) and its two
- *    namespaces (`cf durable-objects namespaces list`), which the state keeps. Then asks the Worker:
- *    its own 404 at `/`, each agents' token let in at `/messages/v1/boards`, and no token refused.
+ * 5. `cf deploy --prebuilt --secrets-file <file>`: creates the Worker's R2 bucket, the inbox core's,
+ *    named as the Worker is, and uploads the Worker with `LOOPBACK_TOKENS` and `MESSAGES_KEY` as its
+ *    secrets, from a file of its own that it deletes as soon as `cf` is done, with the build.
+ * 6. Reads the account back: the secrets the Worker has (`cf workers secrets list`), its bucket
+ *    (`cf r2 buckets list`), and a namespace for each store the build exports, the inbox's `Space`,
+ *    `Person` and `Room` and Messages' `Board` and `Directory` (`cf durable-objects namespaces
+ *    list`), which the state keeps. Then asks the Worker: its own 404 at `/`, each agents' token let
+ *    in at `/messages/v1/boards`, and no token refused.
  * 7. Writes the live check's two folders, `a/` and `b/`, each with an MCP config naming the
- *    Worker's `/mcp`, where the edge serves the Messages tools, and its person's agents' token, and
+ *    Worker's `/mcp`, where the edge serves the inbox's tools and Messages', and its person's agents'
+ *    token, and
  *    prints the two session commands, each with its prompt, as the check that passed ran them. It
  *    starts no session itself.
  *
@@ -38,13 +42,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import { bindings } from "cf/config";
-import { Result, Schema } from "effect";
+import { Result } from "effect";
 import { createBuilder } from "vite";
 import { API_PATH, NO_ROUTE } from "../src/contract/index.ts";
 import {
 	askedOf,
+	bucketsNamed,
 	cfEnvironment,
 	cfShown,
+	decodeBuilt,
 	DEV,
 	earlierRunIn,
 	freshKey,
@@ -60,18 +66,21 @@ import {
 	privateFolder,
 	PROMPTS,
 	say,
+	SECRET_NAMES,
 	SECRETS,
 	secretsOf,
 	sessionCommand,
 	STATE,
+	storesOf,
 	STREAM,
 	Stopped,
 	throwawayName,
 	tokensSetting,
 	workersDevUrl,
+	wrongWith,
 	writePrivate,
 } from "./throwaway.ts";
-import type { Asked, People, State } from "./throwaway.ts";
+import type { Asked, Built, People, State } from "./throwaway.ts";
 
 /** Where the Cloudflare plugin writes the build, which `cf deploy --prebuilt` uploads. */
 const OUTPUT = join(DEV, ".cloudflare", "output");
@@ -88,39 +97,14 @@ const CHECKED_WITHIN_MS = 30_000;
 /** The two people, each with a session of their own. */
 const PEOPLE = ["a", "b"] as const;
 
-/** The secrets the Worker must have. */
-const SECRET_NAMES = ["LOOPBACK_TOKENS", "MESSAGES_KEY"];
-
-/** The built Worker's settings this deploy checks. */
-const Built = Schema.Struct({
-	name: Schema.String,
-	env: Schema.Record(
-		Schema.String,
-		Schema.Struct({ type: Schema.String, worker: Schema.optionalKey(Schema.String) }),
-	),
-});
-
-/** What is wrong with a build for the throwaway `name`, if anything. */
-const wrongWith = (built: typeof Built.Type, name: string) => {
-	const core = built.env["MESSAGES_CORE"]?.worker;
-
-	return [
-		...(built.name === name ? [] : [`it is named ${built.name}`]),
-		...(core === name ? [] : [`MESSAGES_CORE binds ${core ?? "nothing"}`]),
-		...(built.env["MESSAGES_NAME_LEASE_MS"] === undefined ? [] : ["it sets a lease"]),
-		...SECRET_NAMES.flatMap((secret) =>
-			built.env[secret]?.type === "secret" ? [] : [`it declares no secret ${secret}`],
-		),
-	];
-};
-
 /**
  * Builds the development edge as ./vite.config.ts serves it, under the throwaway's name: the
- * plugin's customizer renames the Worker and points its binding to its own core at that name, so the
- * committed config keeps its own. The lease is the plan's: `MESSAGES_NAME_LEASE_MS`, which the config
- * reads from the environment for the end-to-end tests, is taken out first.
+ * plugin's customizer renames the Worker, points its bindings to its own two cores at that name, and
+ * names its bucket for it, so the committed config keeps its own. The lease is the plan's:
+ * `MESSAGES_NAME_LEASE_MS`, which the config reads from the environment for the end-to-end tests, is
+ * taken out first. It gives back the build's settings.
  */
-const build = async (name: string) => {
+const build = async (name: string): Promise<Built> => {
 	if (process.env["MESSAGES_NAME_LEASE_MS"] !== undefined) {
 		say(
 			"MESSAGES_NAME_LEASE_MS is set; the throwaway runs the plan's two-minute lease without it.",
@@ -141,7 +125,11 @@ const build = async (name: string) => {
 				types: { generate: false },
 				config: {
 					name,
-					env: { MESSAGES_CORE: bindings.worker({ worker: name, exportName: "MessagesCore" }) },
+					env: {
+						CORE: bindings.worker({ worker: name, exportName: "Core" }),
+						MESSAGES_CORE: bindings.worker({ worker: name, exportName: "MessagesCore" }),
+						FILES: bindings.r2({ name }),
+					},
 				},
 			}),
 		],
@@ -150,23 +138,22 @@ const build = async (name: string) => {
 	try {
 		await builder.buildApp();
 
-		const built = Result.match(
-			Schema.decodeUnknownResult(Schema.fromJsonString(Built))(readFileSync(BUILT, "utf8")),
-			{
-				onSuccess: (settings) => settings,
-				onFailure: (error) => {
-					throw new Stopped({
-						message: `The build's ${BUILT} isn't what the deploy reads: ${error.message}`,
-					});
-				},
+		const built = Result.match(decodeBuilt(readFileSync(BUILT, "utf8")), {
+			onSuccess: (settings) => settings,
+			onFailure: (error) => {
+				throw new Stopped({
+					message: `The build's ${BUILT} isn't what the deploy reads: ${error.message}`,
+				});
 			},
-		);
+		});
 
 		const wrong = wrongWith(built, name);
 
 		if (wrong.length > 0) {
 			throw new Stopped({ message: `The build isn't the throwaway ${name}: ${wrong.join(", ")}.` });
 		}
+
+		return built;
 	} catch (error) {
 		// A build that failed, or isn't the throwaway's, is never left where `cf deploy --prebuilt` would
 		// find it.
@@ -302,10 +289,10 @@ const upload = async (name: string, people: People, env: NodeJS.ProcessEnv) => {
 };
 
 /**
- * Reads back what the account holds of the Worker: its two secrets, and its two namespaces, which it
- * gives back for the state.
+ * Reads back what the account holds of the Worker: its two secrets, its bucket, and a namespace for
+ * each of the `stores` its build exports, which it gives back for the state.
  */
-const heldBy = async (name: string, env: NodeJS.ProcessEnv) => {
+const heldBy = async (name: string, stores: ReadonlyArray<string>, env: NodeJS.ProcessEnv) => {
 	const secrets = await secretsOf(name, env);
 	const missing = SECRET_NAMES.filter((secret) => !secrets.includes(secret));
 
@@ -315,13 +302,19 @@ const heldBy = async (name: string, env: NodeJS.ProcessEnv) => {
 
 	say(`${name} has its secrets: ${secrets.toSorted().join(", ")}.`);
 
+	if (!(await bucketsNamed(name, env)).some((bucket) => bucket.name === name)) {
+		throw new Stopped({ message: `The account lists no R2 bucket ${name}, the Worker's own.` });
+	}
+
+	say(`${name} has its R2 bucket, ${name}.`);
+
 	const namespaces = namespacesHeld(name, [], await namespacesIn(env));
 
 	const classes = namespaces.map((namespace) => namespace.class).toSorted();
 
-	if (classes.join() !== "Board,Directory") {
+	if (classes.join() !== stores.join()) {
 		throw new Stopped({
-			message: `${name} holds the Durable Object namespaces ${classes.join(", ") || "none"}, not Board and Directory.`,
+			message: `${name} holds the Durable Object namespaces ${classes.join(", ") || "none"}, not ${stores.join(", ")}.`,
 		});
 	}
 
@@ -417,7 +410,7 @@ const deploy = async (asked: Asked) => {
 	const teardown = `node dev/teardown.ts --account ${asked.account}`;
 
 	say(`Building the development edge as ${name}.`);
-	await build(name);
+	const stores = storesOf(await build(name));
 
 	privateFolder(LIVE_CHECK);
 
@@ -435,7 +428,7 @@ const deploy = async (asked: Asked) => {
 		const url = await upload(name, people, env);
 
 		state = keep({ ...state, url });
-		state = keep({ ...state, namespaces: await heldBy(name, env) });
+		state = keep({ ...state, namespaces: await heldBy(name, stores, env) });
 
 		await serves(url, people);
 		folders(url, people);

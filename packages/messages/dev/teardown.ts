@@ -17,14 +17,16 @@
  *    those the deploy recorded in the state, which keeps them all, so a run after this one knows them
  *    too.
  * 4. `cf workers delete <name> --force --delete-with-references`: deletes the Worker with its
- *    versions and its Durable Object namespaces, and every board and directory in them. The Worker
- *    binds itself, to reach its core, and that binding mustn't stop the delete. A delete that fails,
- *    as one of a Worker never made does, is reported, and the check decides.
- * 5. Lists the account until nothing of the Worker is left, for at most a minute: the scripts named
- *    like it (`cf workers scripts search`) and every Durable Object namespace
- *    (`cf durable-objects namespaces list`). A namespace is the Worker's if it lists as its, or has
- *    the id of one it held: one its delete left behind may list without a script. Should anything
- *    stay, it names it, keeps the state, and exits 1.
+ *    versions and its Durable Object namespaces, and every store in them, the inbox's and the
+ *    boards. The Worker binds itself, to reach its two cores, and those bindings mustn't stop the
+ *    delete. Then `cf r2 buckets delete <name> --force`: deletes its bucket, named as it is, which
+ *    the deploy made for the inbox's core and the live check writes nothing to. A delete that fails,
+ *    as one of a Worker or a bucket never made does, is reported, and the check decides.
+ * 5. Lists the account until nothing of the Worker is left, for at most a minute: the scripts and
+ *    the R2 buckets named like it (`cf workers scripts search`, `cf r2 buckets list`) and every
+ *    Durable Object namespace (`cf durable-objects namespaces list`). A namespace is the Worker's if
+ *    it lists as its, or has the id of one it held: one its delete left behind may list without a
+ *    script. Should anything stay, it names it, keeps the state, and exits 1.
  * 6. Once nothing is left, deletes the files the deploy wrote, the state and the MCP configs, with
  *    their folders if nothing else is in them, and says what it left.
  */
@@ -132,6 +134,16 @@ const teardown = async (asked: Asked) => {
 		);
 	}
 
+	say(`Deleting its R2 bucket, ${name}.`);
+
+	const dropped = await cfShown(["r2", "buckets", "delete", name, "--force"], env);
+
+	if (dropped.status !== 0) {
+		say(
+			`\`cf r2 buckets delete\` failed (exit ${dropped.status}): a bucket that holds files can't be deleted. The account says below whether it is left.`,
+		);
+	}
+
 	const until = Date.now() + GONE_WITHIN_MS;
 
 	for (;;) {
@@ -140,7 +152,7 @@ const teardown = async (asked: Asked) => {
 
 		if (gone(remains)) {
 			say(
-				`Gone: account ${asked.account} lists no Worker ${name} and no Durable Object namespace of it.`,
+				`Gone: account ${asked.account} lists no Worker ${name}, no R2 bucket ${name}, and no Durable Object namespace of it.`,
 			);
 
 			break;

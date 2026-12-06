@@ -1,6 +1,7 @@
 // The Worker the edge's tests run against: the development edge as it deploys (dev/worker.ts), its
-// gate, Messages' mount, its binding to its own core and its stores, with fixed secrets, so every
-// request a test sends through `exports.default.fetch` crosses all of them.
+// gate, Messages' mount, its bindings to its own two cores, the inbox's and Messages', and their
+// stores, with fixed secrets, so every request a test sends through `exports.default.fetch` crosses
+// all of them.
 import { bindings, defineConfig } from "cf/config";
 import { developmentWorker } from "../../dev/cloudflare.config.ts";
 

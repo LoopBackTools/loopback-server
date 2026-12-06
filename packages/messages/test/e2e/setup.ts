@@ -10,9 +10,11 @@ import type { TestProject } from "vitest/node";
 /**
  * The development edge, served for the end-to-end tests as a person serves it: Vite's own dev server
  * (`vite dev`) on dev/vite.config.ts, the Cloudflare plugin running the Worker dev/cloudflare.config.ts
- * declares in workerd, on 127.0.0.1 at a free port, so two runs at once each serve their own. Its process is started in a group of its own, so
- * stopping the group stops vite and the workerd it started, and nothing else: no other process is
- * signalled. It is stopped after the run, whether its tests passed or not, and once its group is gone.
+ * declares in workerd, the inbox's edge and core with Messages mounted and Messages' core beside, on
+ * 127.0.0.1 at a free port, so two runs at once each serve their own. Its process is started in a
+ * group of its own, so stopping the group stops vite and the workerd it started, and nothing else:
+ * no other process is signalled. It is stopped after the run, whether its tests passed or not, and
+ * once its group is gone.
  *
  * Its secrets are given as the plugin gives a local run a secret that no `.dev.vars` sets: in the
  * run's environment, which is all the server is given besides where its tools are. Nothing is

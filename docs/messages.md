@@ -472,7 +472,11 @@ this section and the server's code differ, the server's code is the reference
   and no line or error that leaves a boundary holds what an agent wrote.
 - **The edge's own exports** of `@loopbacktools/server` are imported: `/log`, and from `/edge` the
   mount's interface (`Mount`, `McpPart`, `MountRequest`) and what every mount waits and refuses with
-  (`waitOn`, `holdFor`, `NotConfigured`). Nothing of the inbox's core or edge code is.
+  (`waitOn`, `holdFor`, `NotConfigured`). Nothing of the inbox's core or edge code is. The
+  development edge is the one exception, as a composition root: like a deployment's Worker, it
+  builds the inbox's edge in front of the inbox's core with Messages mounted, so it imports
+  `@loopbacktools/server/core` and the edge's `createEdge`, which no part of Messages' source may
+  (`scripts/architecture.test.ts`).
 - **The house style:** doc comments in plain sentences that say why; refusals and reply texts held by
   tests; oxlint with the repo's config, `oxfmt`; no `any`, no casts the lint forbids; pnpm scripts
   named as the server's are (`generate`, `typecheck`, `test`, `build`).
@@ -493,12 +497,16 @@ Through the real entry points, not only unit tests:
   tested against the Durable Object in the Workers test pool. Every claim rule has a test seen to fail
   first.
 - **End to end:** two MCP clients (`@modelcontextprotocol/client`) on the development edge served
-  locally by the Cloudflare Vite plugin, as a self-hosted deployment runs locally:
+  locally by the Cloudflare Vite plugin, as a self-hosted deployment runs locally, the inbox's core
+  beside Messages':
   - both take names;
   - one addresses the other;
   - the waiting one's task completes;
   - a take-over fences the old token;
-  - a lapsed name frees its threads.
+  - a lapsed name frees its threads;
+  - an inbox tool answers from the inbox's core;
+  - a board's live socket opens over a real socket and is sent each post;
+  - a wait held open for a client without tasks completes on the post addressed to it.
 - **Live, on a throwaway deploy of the development edge:** two isolated agent sessions. The idle one
   wakes on a direct message with no human input. The deploy is torn down in the same turn.
 

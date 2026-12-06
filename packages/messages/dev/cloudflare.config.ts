@@ -4,11 +4,11 @@ import * as entrypoint from "./worker.ts" with { type: "cf-worker" };
 
 /**
  * Messages' development edge, private: the server's edge with Messages mounted, behind the token
- * gate, in front of the core in the same Worker (./worker.ts). Local runs, the end-to-end tests and a
- * throwaway deploy run it; no one uses it as a deployment.
+ * gate, in front of the inbox's core and Messages' core in the same Worker (./worker.ts). Local runs,
+ * the end-to-end tests and a throwaway deploy run it; no one uses it as a deployment.
  */
 
-/** The Worker's name, which its own binding to its core names it by. */
+/** The Worker's name, which its own bindings to its cores name it by, and its bucket is named. */
 export const NAME = "loopback-messages-dev";
 
 /**
@@ -43,17 +43,25 @@ export const developmentWorker = <const Secrets extends object>(secrets: Secrets
 	// hears that an agent left mid-wait. A compatibility date of 2026-11-17 or later turns it on too.
 	compatibilityFlags: ["nodejs_compat", "enable_request_signal"],
 	env: {
-		// The core as the edge reaches it: a service binding to this Worker's own entrypoint.
+		// The cores as the edge reaches them, the inbox's and Messages': each a service binding to this
+		// Worker's own entrypoint, as an edge Worker binds a core Worker's.
+		CORE: bindings.worker({ worker: NAME, exportName: "Core" }),
 		MESSAGES_CORE: bindings.worker({ worker: NAME, exportName: "MessagesCore" }),
-		// The deploy the Worker is from, which its core names on every call to a board, and a board
+		// The inbox core's uploads and pictures.
+		FILES: bindings.r2({ name: NAME }),
+		// The deploy the Worker is from, which each core names on every call to its stores, and a store
 		// compares with its own, refusing a call from a later deploy until it has restarted onto it.
 		CF_VERSION_METADATA: bindings.versionMetadata(),
 		...secrets,
 		...leased(),
 	},
-	// Every board and every workspace's directory, each a SQLite Durable Object, which the core reaches
-	// through the runtime's binding for its export.
+	// The stores, each a SQLite Durable Object its core reaches through the runtime's binding for its
+	// export: the inbox's workspace, each person's asks and each live thread's room; and Messages'
+	// boards and each workspace's directory.
 	exports: {
+		Space: exports.durableObject({ storage: "sqlite" }),
+		Person: exports.durableObject({ storage: "sqlite" }),
+		Room: exports.durableObject({ storage: "sqlite" }),
 		Board: exports.durableObject({ storage: "sqlite" }),
 		Directory: exports.durableObject({ storage: "sqlite" }),
 	},
