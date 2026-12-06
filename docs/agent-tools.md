@@ -1688,9 +1688,17 @@ adds a tool, a kind of ask, a field or a row: each is instructions for the tools
   (`skill://<name>`), so the extension is declared with `directoryRead: true`, though each skill's
   manifest already lists its every file. Every deployment imports the edge from `@loopbacktools/server/edge`, so each
   serves the skills with no change of its own.
-- **The same for every caller.** As with the tool list, every caller, every plan and every moment
-  lists the same skills, a caller turned away from all or from new asks included. The answers say
-  they may be shared (`cacheScope: "public"`), with no time to keep them (`ttlMs: 0`).
+- **The same for every caller, beside a mount's.** As with the tool list, every caller, every plan
+  and every moment lists the inbox's skills, a caller turned away from all or from new asks
+  included. A deployment's mount brings skill files of its own (`Mount.skills`), each skill in a
+  folder no other holds, the inbox's included, which `createEdge` refuses otherwise. A caller the
+  mount serves is listed its skills after the inbox's; any other, the inbox's alone. Each set of
+  mounts a caller is served has its own catalog, loaded the first time a request needs it and kept
+  for the isolate's life, so two callers served different sets are each listed their own in one
+  isolate. With no mount, the answers say they may be shared (`cacheScope: "public"`); on an edge
+  with a mount, what a caller is listed turns on who they are, so every answer says it is theirs
+  (`cacheScope: "private"`), one listing the inbox's alone included. Neither has time to be kept
+  (`ttlMs: 0`).
 - **Versioned by digest, with releases.** A skill changes only with a server release. `skills/list`
   gives each file's sha256 digest and size, the bytes `resources/read` serves. A client checks a file
   against its digest as it reads it, and asks again for a skill whose file has changed, so a session
@@ -1733,7 +1741,11 @@ bytes its digest and size name, as written in `skills/`; the listed frontmatter 
 block gives back, in plain YAML scalars; each passes Claude Code's checks (its name's pattern, the
 URI's last segment, 1 MB, the description's length); `skills/get` answers each and refuses one it
 doesn't serve with -32602; the list is byte-identical for a caller let in, one refused all and one
-refused new asks; and a listen for resource changes is acknowledged and closed.
+refused new asks; and a listen for resource changes is acknowledged and closed. With the fixture
+mount and a skill of its own: a caller it serves is listed the inbox's skills and its, and reads its
+file; one it doesn't is listed the inbox's alone, and reads none of the mount's, in the same isolate,
+before and after the other; the listing is private on an edge with a mount, public on one without;
+and `createEdge` refuses a mount's skill in a folder the inbox's or another mount's skills hold.
 
 ## The inbox API
 

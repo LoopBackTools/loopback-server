@@ -137,11 +137,19 @@ request's scope, its id and `waitUntil`, as a meter is.
 `createEdge(ports, mounts)` takes a deployment's mounts after its ports, and a deployment with none
 calls `createEdge(ports)`. A `Mount` is a unit of the deployment's served behind the edge's gate: a
 `name` of its own, the `paths` it answers, as `run_worker_first` patterns (`/x/*`, or one path) that
-no route of the edge's or other mount's takes, its `skills`, and `serve(admitted, env, ctx)`, what it
+no route of the edge's or other mount's takes, its `skills`, each in a folder of its own, the MCP
+`extensions` its part serves, each declared by one mount, and `serve(admitted, env, ctx)`, what it
 serves a caller the gate let in, or `undefined` for one it serves nothing, whose requests to its
 paths then answer 404. A caller the gate refuses gets the edge's 401, the deployment's admission
 isn't asked, and the answers name neither the inbox's revision nor its build: see the architecture's
 "The ports".
+
+A mount's part of the MCP server (`McpPart`) is served on the edge's one `/mcp`, after the inbox's
+tools, to a caller the mount serves: its tools, its tasks under the server's one Tasks extension,
+each by the ids it `owns`, a 2025-era client's cancels, and its skills. The edge hands it each request
+as a `MountRequest`, and publishes what its tools are built from as the inbox's are: `waitOn`,
+`checkOn`, `Departure`, `CallerGone`, `callName` and `agentRefusal`. See the architecture's "The
+ports" and "MCP Tasks".
 
 The edge `createEdge` makes says which paths it serves, its mounts' among them. A Worker that serves
 its inbox as its static assets gives them the edge's `workerFirst` as their `run_worker_first`,

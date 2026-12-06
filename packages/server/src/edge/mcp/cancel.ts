@@ -155,46 +155,66 @@ const withSession = (response: Response): Response => {
 	return answered;
 };
 
+/** A mount that hears a 2025-era client's cancels of the calls its part serves: by its name. */
+export interface MountCancel {
+	readonly mount: string;
+	/** Tells the mount's core the caller cancelled the call the edge named `call`. */
+	readonly cancel: (call: string) => Promise<void>;
+}
+
 /** What the edge needs to pass a client's cancels on. */
 export interface Cancelling {
 	/** The session the request names, if it names one. */
 	readonly session: string | undefined;
-	/** Tells the core the caller cancelled the call it named `call`. */
+	/** Tells the inbox's core the caller cancelled the call it named `call`. */
 	readonly cancel: (call: string) => Promise<void>;
+	/**
+	 * Each mount whose part of the server the caller is served: the edge can't tell whose tool a
+	 * cancelled call was, which the call's own request knew, so each hears every cancel.
+	 */
+	readonly mounts: ReadonlyArray<MountCancel>;
 	/** The request's id, which a cancel the core couldn't be told of is logged under. */
 	readonly requestId: string;
 }
 
 /**
  * Serves an MCP request with `serve`, the SDK, hearing what a 2025-era client says around it: a
- * cancel in its session is passed on to the core first, and the answer to its `initialize` gives it a
- * session. Every caller's cancels are passed on, one the deployment refuses everything included: a
- * cancel opens nothing, and only stops a call that may have begun before the refusal, keeping its
- * reply. A cancel the core can't be told of is logged as a warning, and the request is answered as
- * ever: the call then goes on waiting, as before cancels were heard.
+ * cancel in its session is passed on first, to the inbox's core and to each mount whose part of the
+ * server the caller is served, and the answer to its `initialize` gives it a session. Every caller's
+ * cancels are passed on, one the deployment refuses everything included: a cancel opens nothing, and
+ * only stops a call that may have begun before the refusal, keeping its reply. A cancel the inbox's
+ * core, or a mount, can't be told of is logged as a warning, naming the mount for a mount's, and
+ * every other is told as ever, and the request answered as ever: the call then goes on waiting, as
+ * before cancels were heard.
  */
 export const servingSessions = async (
 	request: Request,
-	{ session, cancel, requestId }: Cancelling,
+	{ session, cancel, mounts, requestId }: Cancelling,
 	serve: () => Promise<Response>,
 ): Promise<Response> => {
 	const messages = await messagesIn(request);
 
 	if (session !== undefined) {
+		const hearing = [{ mount: undefined, cancel }, ...mounts];
+
 		await Promise.all(
-			cancelledIn(messages).map(async (id) => {
-				try {
-					await cancel(callName(session, id));
-				} catch (error) {
-					// The core logged a failure it sent back: the edge says only what it made of it.
-					write.warn(
-						EVENTS.cancelNotPassed,
-						"A cancelled MCP call couldn't be passed on to the core, so it goes on waiting",
-						{ "loopback.request.id": requestId },
-						local(error),
-					);
-				}
-			}),
+			cancelledIn(messages).flatMap((id) =>
+				hearing.map(async ({ mount, cancel: told }) => {
+					try {
+						await told(callName(session, id));
+					} catch (error) {
+						// The core logged a failure it sent back: the edge says only what it made of it.
+						write.warn(
+							EVENTS.cancelNotPassed,
+							"A cancelled MCP call couldn't be passed on to the core, so it goes on waiting",
+							mount === undefined
+								? { "loopback.request.id": requestId }
+								: { "loopback.request.id": requestId, "loopback.mount": mount },
+							local(error),
+						);
+					}
+				}),
+			),
 		);
 	}
 

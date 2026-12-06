@@ -1,7 +1,8 @@
 import { deploymentFrom } from "./deployment.ts";
 import type { Deployment } from "./deployment.ts";
 import { appOf, OWN_PATHS } from "./http.ts";
-import { edgePaths } from "./mount.ts";
+import { skillsOf } from "./mcp/skills.ts";
+import { edgePaths, mountExtensions } from "./mount.ts";
 import type { EdgePaths, Mount } from "./mount.ts";
 import type { EdgeEnv, EdgePorts } from "./ports.ts";
 
@@ -44,11 +45,13 @@ class Edge<E> implements EdgeWorker<E> {
 
 /**
  * The edge a deployment exports as its Worker: the contract's routes in front of each workspace's
- * core, behind the deployment's gate, and each of its mounts' paths behind the same gate. Its app and
- * its paths are built here, once per isolate, and a mistake in the mounts is refused here
- * (`edgePaths`); each port is read once for each environment the Worker is handed, and what it gives
- * is kept for every request after, and each mount is asked, request by request, what it serves the
- * caller.
+ * core, behind the deployment's gate, and each of its mounts' paths behind the same gate, with each
+ * mount's part of the MCP server beside the inbox's on the edge's one `/mcp`. Its app and its paths
+ * are built here, once per isolate, and a mistake in the mounts is refused here: in their paths
+ * (`edgePaths`), their skills' folders (`skillsOf`) and the extensions they declare
+ * (`mountExtensions`). Each port is read once for each environment the Worker is handed, and what it
+ * gives is kept for every request after, and each mount is asked, request by request, what it serves
+ * the caller.
  */
 export const createEdge = <E extends EdgeEnv>(
 	ports: EdgePorts<E>,
@@ -56,6 +59,7 @@ export const createEdge = <E extends EdgeEnv>(
 ): EdgeWorker<E> => {
 	const deployments = new WeakMap<object, Deployment>();
 	const paths = edgePaths(OWN_PATHS, mounts);
+	const mcpMounts = { skills: skillsOf(mounts), extensions: mountExtensions(mounts) };
 
 	const app = appOf((env) => {
 		let deployment = deployments.get(env);
@@ -63,7 +67,7 @@ export const createEdge = <E extends EdgeEnv>(
 		if (deployment === undefined) {
 			// SAFETY: the app's environment is the one `fetch` was handed, which is an `E`.
 			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the app's routes take the env as the EdgeEnv they read; making the deployment in fetch, where the env is an E, would read every port for requests no route asks a deployment of
-			deployment = deploymentFrom(ports, env as E, mounts);
+			deployment = deploymentFrom(ports, env as E, mounts, mcpMounts);
 			deployments.set(env, deployment);
 		}
 

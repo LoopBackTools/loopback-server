@@ -1,10 +1,13 @@
 import type { Skill } from "@modelcontextprotocol/client/ext/skills";
 import { Predicate } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Refusal } from "../../src/edge/index.ts";
+import { createEdge, NotConfigured } from "../../src/edge/index.ts";
+import type { Mount, Refusal } from "../../src/edge/index.ts";
 import handoffSource from "../../skills/handoff/SKILL.md?raw";
 import releaseSource from "../../skills/release/SKILL.md?raw";
 import type { JsonObject } from "../json.ts";
+import { PORTS } from "./deployment.ts";
+import { fixture } from "./fixture-mount.ts";
 import { deploy, fetchEdge, ORIGIN, rpc, TOKENS, withoutMeta } from "./helpers.ts";
 import type { Answer, Edge } from "./helpers.ts";
 
@@ -259,6 +262,103 @@ describe("skills over MCP", () => {
 			params: { notifications: {} },
 		});
 		expect(frames[1]).toMatchObject({ id: 1, result: {} });
+	});
+});
+
+/** The fixture mount's one skill, as a mount's skill files hold it. */
+const FIXTURE_SKILL =
+	"---\nname: fixture\ndescription: Wait on the fixture mount, for the edge's tests.\n---\n\n# Fixture\n\nWait on the fixture.\n";
+
+/** The fixture mount, with its one skill, serving only the owner. */
+const mountedSkills = () => {
+	const { mount } = fixture(({ access }) => access.actor.id === "owner");
+
+	return deploy({}, [{ ...mount, skills: { "fixture/SKILL.md": FIXTURE_SKILL } }]);
+};
+
+/** The skills a caller is listed, by name, in order, and the answer's cache scope. */
+const namesFor = async (edge: Edge, token: string) => {
+	const answer = await rpc("skills/list", {}, { edge, token });
+	expect(answer.error).toBeUndefined();
+
+	return {
+		names: skillsIn(answer.result).map((skill) => String(skill.frontmatter["name"])),
+		cacheScope: answer.result?.["cacheScope"],
+	};
+};
+
+describe("a mount's skills over MCP", () => {
+	it("serves the inbox's skills plus a served mount's", async () => {
+		const edge = mountedSkills();
+		const { names } = await namesFor(edge, TOKENS.owner.agents);
+		expect(names.toSorted()).toEqual(["fixture", "handoff", "release"]);
+
+		const [served] = await read("skill://fixture/SKILL.md", edge);
+		expect(served).toMatchObject({ uri: "skill://fixture/SKILL.md", text: FIXTURE_SKILL });
+	});
+
+	it("keeps two callers' sets apart in one isolate", async () => {
+		const edge = mountedSkills();
+
+		expect((await namesFor(edge, TOKENS.ada.agents)).names.toSorted()).toEqual([
+			"handoff",
+			"release",
+		]);
+		expect((await namesFor(edge, TOKENS.owner.agents)).names.toSorted()).toEqual([
+			"fixture",
+			"handoff",
+			"release",
+		]);
+		expect((await namesFor(edge, TOKENS.ada.agents)).names.toSorted()).toEqual([
+			"handoff",
+			"release",
+		]);
+
+		const unserved = await rpc(
+			"resources/read",
+			{ uri: "skill://fixture/SKILL.md" },
+			{ edge, token: TOKENS.ada.agents },
+		);
+
+		expect(unserved.error).toBeDefined();
+	});
+
+	it("marks the listing private when the edge has a mount, public when it has none", async () => {
+		const edge = mountedSkills();
+		expect((await namesFor(edge, TOKENS.owner.agents)).cacheScope).toBe("private");
+		// The mount serves Ada nothing, and her list is the inbox's alone, but whose it is still differs.
+		expect((await namesFor(edge, TOKENS.ada.agents)).cacheScope).toBe("private");
+		expect((await namesFor(deploy({}), TOKENS.ada.agents)).cacheScope).toBe("public");
+	});
+
+	it("refuses, as the edge is made, a mount's skill in a folder the inbox's or another mount's holds", () => {
+		const { mount } = fixture();
+
+		const holding = (name: string, skills: Readonly<Record<string, string>>): Mount<Env> => ({
+			...mount,
+			name,
+			paths: [`/${name}/*`],
+			skills,
+		});
+
+		expect(() => createEdge(PORTS, [holding("a", { "handoff/SKILL.md": FIXTURE_SKILL })])).toThrow(
+			NotConfigured,
+		);
+		expect(() => createEdge(PORTS, [holding("a", { "release/extra.md": "More." })])).toThrow(
+			NotConfigured,
+		);
+		expect(() =>
+			createEdge(PORTS, [
+				holding("a", { "fixture/SKILL.md": FIXTURE_SKILL }),
+				holding("b", { "fixture/more.md": "More." }),
+			]),
+		).toThrow(NotConfigured);
+		expect(() =>
+			createEdge(PORTS, [
+				holding("a", { "fixture/SKILL.md": FIXTURE_SKILL, "fixture/more.md": "More." }),
+				holding("b", { "other/SKILL.md": FIXTURE_SKILL }),
+			]),
+		).not.toThrow();
 	});
 });
 

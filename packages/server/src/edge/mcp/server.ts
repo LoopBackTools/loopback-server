@@ -19,9 +19,9 @@ import type { EdgeCall } from "../call.ts";
 import { boxes, recognised } from "../clients/profiles.ts";
 import { registerTools } from "../generated/mcp.gen.ts";
 import type { ToolCall, Tools } from "../generated/mcp.gen.ts";
-import { TasksExtension } from "../generated/mcp-runtime.gen.ts";
 import type { ToolDeps } from "../generated/mcp-runtime.gen.ts";
 import { INSTRUCTIONS } from "../instructions.ts";
+import type { McpPart, MountRequest, MountTasks } from "../mount.ts";
 import type { Access, Refusal } from "../ports.ts";
 import {
 	HIDDEN,
@@ -31,83 +31,23 @@ import {
 	QUIET_OPERATIONS,
 	versionRefused,
 } from "../plugin.ts";
-import { RETRY_AFTER_SECONDS } from "../problems.ts";
-import {
-	edgeRuntime,
-	incident,
-	logUnhandled,
-	logUnsaid,
-	notConfigured,
-	retryLater,
-	run,
-} from "../run.ts";
+import { NotConfigured } from "../problems.ts";
+import { edgeRuntime, logUnhandled, logUnsaid, run } from "../run.ts";
 import { checkOn, waitOn } from "../wait.ts";
-import type { Departure } from "../wait.ts";
 import { VERSION } from "../../log/generated/version.gen.ts";
 import { callName, servingSessions, sessionOf } from "./cancel.ts";
-import { skills } from "./skills.ts";
-import type { Skills } from "./skills.ts";
-import { TASK_POLICY, taskStoreFor } from "./tasks.ts";
-
-/** How a schema is turned into JSON Schema, and what it is asked with. */
-type Converter = StandardSchemaWithJSON["~standard"]["jsonSchema"];
-
-type ConversionOptions = Parameters<Converter["input"]>[0];
-
-/** A schema's JSON Schema, as a converter gives it. */
-type Converted = ReturnType<Converter["input"]>;
-
-/** A JSON Schema, and everything in it, frozen: what one reader is handed, the next is too. */
-const frozen = <T>(value: T): T => {
-	if (Predicate.isObjectOrArray(value) && !Object.isFrozen(value)) {
-		Object.freeze(value);
-
-		for (const inner of Object.values(value)) {
-			frozen(inner);
-		}
-	}
-
-	return value;
-};
-
-/**
- * Each schema's stand-in, by the schema it stands in for. The generated tools pass the same schema
- * objects to every server, so a stand-in made for the first server serves every server after it in
- * the isolate, and goes when its schema does.
- */
-const STAND_INS = new WeakMap<StandardSchemaWithJSON, StandardSchemaWithJSON>();
-
-/** Whether the server would convert `schema` through its own `~standard.jsonSchema`. */
-const convertible = <S>(schema: S): schema is S & StandardSchemaWithJSON => {
-	if (!Predicate.isObjectKeyword(schema)) {
-		return false;
-	}
-
-	if (!("~standard" in schema)) {
-		return false;
-	}
-
-	const standard = schema["~standard"];
-
-	return (
-		Predicate.isObjectOrArray(standard) &&
-		"validate" in standard &&
-		Predicate.isFunction(standard.validate) &&
-		"jsonSchema" in standard &&
-		Predicate.isObjectOrArray(standard.jsonSchema)
-	);
-};
-
-/** A schema's validation, and one thing wrong with what it was given. */
-type Validate = StandardSchemaWithJSON["~standard"]["validate"];
-
-type Issue = NonNullable<Awaited<ReturnType<Validate>>["issues"]>[number];
-
-/** One thing wrong with a call's arguments, as the SDK words it: where, then what. */
-const worded = ({ path, message }: Issue): string =>
-	path === undefined || path.length === 0
-		? message
-		: `${path.map((step) => String(Predicate.isObject(step) && "key" in step ? step.key : step)).join(".")}: ${message}`;
+import type { Skills, SkillsFor } from "./skills.ts";
+import { inboxOwns, partsTasks, TASK_POLICY, taskStoreFor } from "./tasks.ts";
+import type { TaskPart } from "./tasks.ts";
+import {
+	EVERY_TOOL,
+	failedFor,
+	progressTo,
+	refusingInvalid,
+	sdkEnded,
+	toolLayer,
+} from "./tools.ts";
+import type { Validated } from "./tools.ts";
 
 /** The version of the plugin's calls a call names, before anything of it is checked. */
 // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- conflict: no-unknown-parameters refuses unknown for a call's arguments, of any kind a client sends, and no declared type takes every one
@@ -136,24 +76,24 @@ const REFUSED: unique symbol = Symbol("refused");
 const READ_BY_HOOK: unique symbol = Symbol("read by its hook");
 
 /**
- * What a tool's arguments are checked by: its schema's own validation, but that what it refuses is
- * thrown as the refusal an agent reads (`agentRefusal`), in the SDK's words. The SDK answers a thrown
- * error's message, as it is, as the tool's error, where issues handed back to it would become text of
- * its own, with no code in it.
+ * The layer the inbox's own tools are given over every tool's (`EVERY_TOOL`), and no mount's tool is.
+ *
+ * What its input lists is narrowed (`narrowListing`): a diagram's syntax is Mermaid alone. What
+ * validates its arguments is the schema itself, which still takes dot.
  *
  * A call of the plugin's that names a version this server doesn't serve is refused before its other
  * arguments are read, which may be a later version's. A refused call of a hook's is none (`quiet`):
  * one of a tool a settings hook calls (`QUIET_OPERATIONS`), unless it names its prompt (`promptId`),
  * as only the mod's does, which reads the refusal; and those of its mod's own, `terminal_answered` and
  * `session_project`, that name no version, as from a plugin before versions, whose hook Claude Code
- * shows an error of. The mod's calls, which name theirs, read the refusal.
+ * shows an error of. The mod's calls, which name theirs, read the refusal. Every other refusal is
+ * thrown, as every tool's is (`refusingInvalid`).
  */
-const refusingInvalid =
-	(tool: string, validate: Validate): Validate =>
-	async (value, options) => {
+const INBOX_LAYER = toolLayer({
+	validate: (tool, validate) => async (value, options) => {
 		const v = versionOf(value);
 
-		const refuse = (refused: Refused) => {
+		const refuse = (refused: Refused): Validated => {
 			const readByHook =
 				tool === "terminal_answered" && Predicate.isObject(value) && value["reply"] === "none";
 
@@ -172,56 +112,11 @@ const refusingInvalid =
 
 		const unserved = isHookOperation(tool) ? versionRefused(v) : undefined;
 
-		if (unserved !== undefined) {
-			return refuse(unserved);
-		}
-
-		const checked = await validate(value, options);
-
-		return checked.issues === undefined || checked.issues.length === 0
-			? checked
-			: refuse({
-					code: "request.invalid",
-					message: `Input validation error: Invalid arguments for tool ${tool}: ${checked.issues.map(worded).join(", ")}`,
-				});
-	};
-
-/**
- * A Standard Schema that is `schema`, the arguments of `tool`, in every way but two. Its JSON Schema,
- * for each direction and target, is worked out the first time it is asked for and kept, frozen, and
- * arguments it doesn't take are refused as an agent reads a refusal (`refusingInvalid`). Its vendor
- * and version are the schema's own. Options other than the target, which the SDK never passes, go
- * straight to the schema, since what they change can't be told apart here. A schema is one tool's
- * alone, as the tools are generated.
- *
- * Anything else the server is handed, such as a raw shape of fields or a schema that can't give its
- * own JSON Schema, is left as it is, for the server to wrap, convert or refuse as it always has.
- */
-const standInFor = <S extends StandardSchemaWithJSON | undefined>(tool: string, schema: S): S => {
-	if (!convertible(schema)) {
-		return schema;
-	}
-
-	const known = STAND_INS.get(schema);
-
-	if (known !== undefined) {
-		// SAFETY: the stand-in for an `S` is made only here, from that `S`, and the server reads
-		// nothing of a tool's schema but `~standard`, which the stand-in carries in full.
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the stand-in is not an S, only its ~standard; handing the server the schema itself would work out its JSON Schema again on every list, which the stand-in is there to stop
-		return known as S;
-	}
-
-	const converted = new Map<string, Converted>();
-
-	// What a tool lists of its input is narrowed (`narrowListing`): a diagram's syntax is Mermaid
-	// alone. What validates the arguments is the schema itself, which still takes dot.
-	const listed = (io: keyof Converter, options: ConversionOptions): Converted => {
-		const json = schema["~standard"].jsonSchema[io](options);
-
-		if (io !== "input") {
-			return json;
-		}
-
+		return unserved === undefined
+			? refusingInvalid(tool, validate, refuse)(value, options)
+			: refuse(unserved);
+	},
+	listed: (tool, json) => {
 		const narrowed = narrowListing(json);
 
 		if (!Predicate.isObject(narrowed)) {
@@ -229,44 +124,8 @@ const standInFor = <S extends StandardSchemaWithJSON | undefined>(tool: string, 
 		}
 
 		return narrowed;
-	};
-
-	const convert =
-		(io: keyof Converter) =>
-		(options: ConversionOptions): Converted => {
-			if (options.libraryOptions !== undefined) {
-				return listed(io, options);
-			}
-
-			const key = `${io} ${options.target}`;
-			let json = converted.get(key);
-
-			if (json === undefined) {
-				json = frozen(listed(io, options));
-				converted.set(key, json);
-			}
-
-			return json;
-		};
-
-	const standIn: StandardSchemaWithJSON = {
-		"~standard": {
-			version: schema["~standard"].version,
-			vendor: schema["~standard"].vendor,
-			validate: refusingInvalid(tool, (value, options) =>
-				schema["~standard"].validate(value, options),
-			),
-			jsonSchema: { input: convert("input"), output: convert("output") },
-		},
-	};
-
-	STAND_INS.set(schema, standIn);
-
-	// SAFETY: the server reads nothing of a tool's schema but `~standard`, which the stand-in carries
-	// in full.
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the stand-in is not an S, only its ~standard; handing the server the schema itself would work out its JSON Schema again on every list, which the stand-in is there to stop
-	return standIn as S;
-};
+	},
+});
 
 /** A tool's registration as `McpServer.registerTool` takes it: the SDK's own, with Standard Schemas. */
 type ToolConfig<InputArgs, OutputArgs> = Omit<
@@ -275,20 +134,28 @@ type ToolConfig<InputArgs, OutputArgs> = Omit<
 > & { inputSchema?: InputArgs; outputSchema?: OutputArgs };
 
 /**
- * The MCP server the edge builds for each request, as the SDK requires, which converts each tool's
- * schemas to JSON Schema once per isolate rather than once per request, and serves only the tools
- * the deployment has what they need for.
+ * The MCP server the edge builds for each request, as the SDK requires, which serves every tool
+ * registered on it with the layer the edge gives every tool (`EVERY_TOOL`), the inbox's and each
+ * mount's part's, and the inbox's own tools with the inbox's over it (`INBOX_LAYER`), and serves only
+ * the inbox's tools the deployment has what they need for.
  *
  * `McpServer` converts a tool's schemas each time it lists them, and keeps the result only for the
  * life of the server, which here is one request: every `tools/list` would convert every tool's
  * schema again, on CPU a request is billed for. So each schema, a tool's input and the output
  * `submit_feedback` publishes for its receipt, is registered as its stand-in, which converts once and
- * keeps the result for every server after. Every other tool answers in text, and publishes none.
+ * keeps the result for every server after. Every other inbox tool answers in text, and publishes none.
  *
- * A tool named in `withheld` is registered, as the generated tools register every one, and removed
- * at once, through the SDK's own `RegisteredTool.remove`: it isn't listed, and a call to it is
- * answered as a call to a tool there is none of. `submit_feedback` is, on a deployment with no
- * feedback sink, and so are the plugin's tools, for a client that is a website.
+ * A tool is the inbox's by its name: one of the contract's agent operations (`INBOX_TOOLS`). No name
+ * is registered twice, a tool the server withheld included, so a mount's part never registers a tool
+ * under an inbox tool's name, and is never served the inbox's layer: one that tries is a deployment
+ * set up wrong (`NotConfigured`).
+ *
+ * The inbox's layer, beside its own validation and listing: a tool only the plugin's settings hooks
+ * call is listed with `_meta.ui.visibility` (`HIDDEN`), and a tool named in `withheld` is registered,
+ * as the generated tools register every one, and removed at once, through the SDK's own
+ * `RegisteredTool.remove`: it isn't listed, and a call to it is answered as a call to a tool there is
+ * none of. `submit_feedback` is, on a deployment with no feedback sink, and so are the plugin's tools,
+ * for a client that is a website.
  *
  * The tool emitter should convert once itself: work out each tool schema's JSON Schema once per
  * module and keep it. When the emitted schemas carry their own, the stand-ins are deleted.
@@ -297,6 +164,9 @@ export class LoopbackMcpServer extends McpServer {
 	readonly #withheld: ReadonlyArray<string>;
 
 	readonly #hidesHooks: boolean;
+
+	/** Every tool's name registered on the server so far, one it removed included. */
+	readonly #named = new Set<string>();
 
 	/**
 	 * `hidesHooks` keeps every one of the plugin's hook tools from the model (`HIDDEN`), for a client
@@ -323,25 +193,35 @@ export class LoopbackMcpServer extends McpServer {
 		config: ToolConfig<InputArgs, OutputArgs>,
 		cb: ToolCallback<InputArgs>,
 	): RegisteredTool {
+		if (this.#named.has(name)) {
+			throw new NotConfigured(
+				`Two tools are named ${name}: each tool the MCP server serves, the inbox's and its mounts', has its own name.`,
+			);
+		}
+
+		this.#named.add(name);
+		const inbox = INBOX_TOOLS.has(name);
+		const layer = inbox ? INBOX_LAYER : EVERY_TOOL;
+
 		const listed =
-			HIDDEN_OPERATIONS.includes(name) || (this.#hidesHooks && isHookOperation(name))
+			inbox && (HIDDEN_OPERATIONS.includes(name) || (this.#hidesHooks && isHookOperation(name)))
 				? { ...config, _meta: { ...config._meta, ...HIDDEN } }
 				: { ...config };
 
 		const withInput =
 			config.inputSchema === undefined
 				? listed
-				: { ...listed, inputSchema: standInFor(name, config.inputSchema) };
+				: { ...listed, inputSchema: layer.standInFor(name, config.inputSchema) };
 
 		const tool = super.registerTool<OutputArgs, InputArgs>(
 			name,
 			config.outputSchema === undefined
 				? withInput
-				: { ...withInput, outputSchema: standInFor(name, config.outputSchema) },
+				: { ...withInput, outputSchema: layer.standInFor(name, config.outputSchema) },
 			cb,
 		);
 
-		if (this.#withheld.includes(name)) {
+		if (inbox && this.#withheld.includes(name)) {
 			tool.remove();
 		}
 
@@ -355,6 +235,12 @@ export class LoopbackMcpServer extends McpServer {
  */
 type McpCall = EdgeCall & { readonly access: Access; readonly website: boolean };
 
+/** A mount whose part of the MCP server a request's caller is served: its name, and its part. */
+export interface ServedPart {
+	readonly mount: string;
+	readonly mcp: McpPart;
+}
+
 /**
  * One `/mcp` request, as the gate let it in: its call, its workspace's core, reached the first time
  * anything serving the request needs it, and why the deployment turned its caller away, from all or
@@ -365,7 +251,9 @@ type McpCall = EdgeCall & { readonly access: Access; readonly website: boolean }
  *
  * A client of the 2025 era names the session the edge gave it as it connected, on every request
  * after (`session`), and its tool calls are named by it (`callName`, in `./cancel.ts`). The skills
- * are the isolate's one catalog (`./skills.ts`), loaded before the request is served.
+ * are the catalog for the mounts the caller is served (`./skills.ts`), loaded before the request is
+ * served. What the edge hands each part of the server, the inbox's own tools as each mount's, is
+ * `handed`, and the mounts whose parts the caller is served are `parts`, in the deployment's order.
  */
 interface McpRequest {
 	readonly call: McpCall;
@@ -373,15 +261,12 @@ interface McpRequest {
 	readonly refused: Refusal | undefined;
 	readonly session: string | undefined;
 	readonly skills: Skills;
-	/**
-	 * Aborts once the client cancels the response stream (`streaming`), which a task's check
-	 * hears as its client gone: `tasks/get` reaches the task store with no SDK end of its own.
-	 */
-	readonly streamEnded: AbortSignal;
 	/** The client's `User-Agent`, where Codex's MCP client says its version (`codexVersion`). */
 	readonly userAgent: string | undefined;
 	/** Writes a message of the server's own on the response stream (`streaming`), between the SDK's. */
 	readonly outlet: Outlet;
+	readonly handed: MountRequest;
+	readonly parts: ReadonlyArray<ServedPart>;
 }
 
 /**
@@ -481,78 +366,13 @@ const clientOf = (context: ServerContext): string | undefined => {
 };
 
 /**
- * How the core tells a tool call's client it is alive while it waits: a progress notification every
- * lap, to a client that asked for them, which keeps its idle timer from giving up on a long wait.
+ * One tool call, from the request it came in and what the client said with it. Its wait is the one
+ * the edge hands every part's tool call (`MountRequest.wait`): it hears the caller has gone from
+ * either signal, the request the edge received and the SDK's for the call, is named for a 2025-era
+ * client's cancel, and ends before the caller's credential does.
  */
-const progressTo =
-	(context: ServerContext) =>
-	async (step: number): Promise<void> => {
-		const progressToken = context.mcpReq._meta?.progressToken;
-
-		if (progressToken === undefined) {
-			return;
-		}
-
-		await context.mcpReq.notify({
-			method: "notifications/progress",
-			params: { progressToken, progress: step, message: "Waiting for the person to reply" },
-		});
-	};
-
-/**
- * A call that failed tells the agent what to do when a setting is the cause, or when the workspace's
- * core is being made or updated and calling again is safe; otherwise only the incident to quote,
- * logged under the request's id (`logUnhandled`): never Loopback's internals. Each is a refusal an
- * agent reads (`agentRefusal`), with the code its route answers (`answerUnhandled`).
- */
-const failedFor =
-	(requestId: string) =>
-	(cause: unknown): never => {
-		logUnhandled(cause, requestId);
-		const later = retryLater(cause);
-
-		if (later !== undefined) {
-			throw new Error(
-				agentRefusal({
-					code: "core.retry_later",
-					message: later.message,
-					retryAfterSeconds: RETRY_AFTER_SECONDS,
-				}),
-			);
-		}
-
-		const missing = notConfigured(cause);
-
-		throw new Error(
-			agentRefusal(
-				missing === undefined
-					? { code: "server.defect", message: incident(requestId) }
-					: { code: "server.not_configured", message: missing.message },
-			),
-		);
-	};
-
-/**
- * The SDK's end of a tool call, as a departure: it aborts the call's signal when it closes the call,
- * as it does once the response stream is cancelled, which is how a runtime stops streaming to a
- * client that has gone without touching the request's signal. A cancellation sent on another request
- * never reaches a server built for one request, so while the call waits, nothing else aborts it.
- */
-const sdkEnded = (context: ServerContext): Departure => ({
-	signal: context.mcpReq.signal,
-	means: "sdk",
-});
-
-/**
- * One tool call, from the request it came in and what the client said with it. Its wait hears the
- * caller has gone from either signal: the request the edge received, and the SDK's for the call. The
- * request's catches a client gone before the SDK listens for it, and the SDK's a response stream
- * cancelled while the request's stays quiet. A 2025-era client cancels a call without leaving, on
- * a request of its own, so its call's wait is named by the client's session, for that cancel to
- * reach. It ends before the caller's credential does.
- */
-const agentOf = (request: McpRequest, context: ServerContext, budgets: Budgets): AgentCaller => {
-	const { call, core, session } = request;
+const agentOf = (request: McpRequest, context: ServerContext): AgentCaller => {
+	const { call, core, handed } = request;
 	const client = clientOf(context) ?? namedBy(request.userAgent);
 
 	const reached: Pick<
@@ -572,13 +392,8 @@ const agentOf = (request: McpRequest, context: ServerContext, budgets: Budgets):
 	return {
 		...(client === undefined ? reached : { ...reached, client }),
 		terminal: terminalOf(request, context),
-		wait: waitOn(
-			{ signal: call.signal, budgets, expiresAt: call.expiresAt },
-			progressTo(context),
-			[sdkEnded(context)],
-			session === undefined ? undefined : callName(session, context.mcpReq.id),
-		),
-		failed: failedFor(call.requestId),
+		wait: handed.wait(context, "Waiting for the person to reply"),
+		failed: handed.failed,
 		unsaid: (cause) => logUnsaid(cause, call.requestId),
 		refuse: (said) => refusingWith(said)(),
 	};
@@ -613,6 +428,9 @@ const TOOLS = {
 } satisfies Tools<AgentCaller>;
 
 const handlers = () => TOOLS;
+
+/** The inbox's own tools, by name: every one the generated tools register (`LoopbackMcpServer`). */
+const INBOX_TOOLS: ReadonlySet<string> = new Set(Object.keys(TOOLS));
 
 /**
  * How a call that would open a new ask, and `open_inbox`, are answered for a caller refused new asks,
@@ -657,27 +475,50 @@ const hooksAlone = (refused: Refusal): typeof TOOLS => {
 };
 
 /**
- * The server for one request: the contract's agent operations, as the tools generated from it. The
- * gate has let the caller in, and every tool is open to everyone it lets in, but `submit_feedback`,
- * which is no tool where the deployment has nowhere to send feedback, and the plugin's tools, which
- * are none for a client that is a website: it runs none of the plugin's hooks.
+ * The extensions a mount's part may serve, by the mount's name, as it declared them
+ * (`Mount.extensions`), checked as the edge was made (`mountExtensions`).
+ */
+type DeclaredExtensions = ReadonlyMap<string, ReadonlyArray<string>>;
+
+/** The extensions a server serves, by their ids. */
+const extensionsOf = (server: McpServer): ReadonlyArray<string> =>
+	Object.keys(server.server.getCapabilities().extensions ?? {});
+
+/**
+ * The server for one request: the contract's agent operations, as the tools generated from it, and
+ * then each served mount's part's tools, in the deployment's order. The gate has let the caller in,
+ * and every inbox tool is open to everyone it lets in, but `submit_feedback`, which is no tool where
+ * the deployment has nowhere to send feedback, and the plugin's tools, which are none for a client
+ * that is a website: it runs none of the plugin's hooks.
  *
- * A request that declares the Tasks extension has its asks answered as tasks. The extension is made
- * for each request, over a store that calls the request's core as the request's caller, so a task is
- * bound to the space the caller's token opened: its principal names the workspace and the space.
+ * A request that declares the Tasks extension has its asks answered as tasks, as is any mount's tool
+ * that answers with one. The server serves one Tasks extension, made for each request, over every
+ * part's tasks (`partsTasks`): the inbox's, over a store that calls the request's core as the
+ * request's caller, and each mount's, over its part's own store. Each part keeps its tasks to its
+ * own principal: the extension binds a task to the caller as the gate let them in, the workspace, the
+ * space and the actor, and hands that on to each part's store as it was, never a principal of the
+ * inbox's in its place. A mount's store holds each task to it, or to one its own core keeps; the
+ * inbox's to the space the caller's token opened, whose core holds its asks and refuses a task of
+ * another space, so its store reads no principal.
+ *
+ * A mount's part is handed the server once the inbox's tools are registered, and registers its own,
+ * and any extension it declared (`Mount.extensions`); one it didn't declare is a deployment set up
+ * wrong (`NotConfigured`). It never registers a tool the inbox has (`LoopbackMcpServer`).
  *
  * A caller the deployment turned away is served the same server, so its agent connects, lists the
- * same tools and follows the tasks it opened before. A refusal of all answers each valid tool call with the refusal, as an agent reads it, from a
- * handler that reaches no core, but for the hooks' (`hooksAlone`): `review_plan` and
- * `ask_permission` are served as under a refusal of new asks, and `permission_denied`,
- * `terminal_answered` and `session_project` answered nothing. Its client's cancels still reach the
- * core, passed on before this server is built (`servingSessions`). A refusal of new asks is answered so
- * only by a call that would open a new ask, which its handler learns from the core, asked only to
- * continue, and by `open_inbox`, which reaches no core: a call that rejoins its ask, and every other tool, `update_ask` with a review's next
- * round included, are served as for any caller, so a conversation already started carries on. The
- * refusal is the deployment's own, its code and its words for the person, and not a failure.
+ * same tools and follows the tasks it opened before. A refusal is the inbox's: a mount's tools are
+ * served as to any caller the mount serves. A refusal of all answers each valid inbox tool call with
+ * the refusal, as an agent reads it, from a handler that reaches no core, but for the hooks'
+ * (`hooksAlone`): `review_plan` and `ask_permission` are served as under a refusal of new asks, and
+ * `permission_denied`, `terminal_answered` and `session_project` answered nothing. Its client's
+ * cancels still reach the core, passed on before this server is built (`servingSessions`). A refusal
+ * of new asks is answered so only by a call that would open a new ask, which its handler learns from
+ * the core, asked only to continue, and by `open_inbox`, which reaches no core: a call that rejoins
+ * its ask, and every other tool, `update_ask` with a review's next round included, are served as for
+ * any caller, so a conversation already started carries on. The refusal is the deployment's own, its
+ * code and its words for the person, and not a failure.
  */
-const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
+const serverFor = (request: McpRequest, declared: DeclaredExtensions): McpServer => {
 	const server = new LoopbackMcpServer(
 		{ name: "loopback", version: VERSION },
 		{ instructions: INSTRUCTIONS },
@@ -699,33 +540,47 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 		tools: { listChanged: false },
 		resources: { listChanged: false },
 	});
-	const { call, core, refused } = request;
-	const principal = JSON.stringify([call.access.workspace, call.access.space]);
+	const { call, core, refused, handed } = request;
+	const { workspace, space, actor } = call.access;
+	const principal = JSON.stringify([workspace, space, actor.id]);
 
-	const tasks = new TasksExtension(
-		taskStoreFor({
-			caller: call.caller,
-			core,
-			failed: failedFor(call.requestId),
-			check: () =>
-				checkOn({ signal: call.signal, budgets, expiresAt: call.expiresAt }, [
-					{ signal: request.streamEnded, means: "stream" },
-				]),
-		}),
-		// The core keeps a task as long as its ask, which is until the space is erased.
+	const inbox: TaskPart = {
+		name: "the inbox",
+		owns: inboxOwns,
+		store: taskStoreFor({ caller: call.caller, core, failed: handed.failed, check: handed.check }),
+	};
+
+	const parts = request.parts.map(({ mount, mcp }) => ({
+		mount,
+		mcp,
+		tasks: {
+			name: `the mount "${mount}"`,
+			owns: (taskId: string) => mcp.owns(taskId),
+			store: mcp.store(handed),
+		} satisfies TaskPart,
+	}));
+
+	const { extension, tasksFor } = partsTasks(
+		[inbox, ...parts.map(({ tasks }) => tasks)],
+		handed.failed,
+		// The core keeps a task as long as its ask, which is until the space is erased; a mount's part
+		// says how long it keeps each of its own.
 		{ principal: () => principal, defaultTtlMs: null },
 	);
 
 	// Before the tools: they are registered to answer with its tasks.
-	tasks.attach(server);
+	extension.attach(server);
 
-	// The same skills for every caller, those turned away included, as the tools are.
+	// The same skills for every caller a set of mounts serves, those turned away included, as the
+	// tools are.
 	request.skills.attach(server);
 
-	const deps: ToolDeps<AgentCaller & { readonly tasks: TasksExtension }, ToolCall> = {
+	const tasks: MountTasks = tasksFor(inbox);
+
+	const deps: ToolDeps<AgentCaller & { readonly tasks: MountTasks }, ToolCall> = {
 		permits: () => true,
 		context: (context) => {
-			const agent = { ...agentOf(request, context, budgets), tasks };
+			const agent = { ...agentOf(request, context), tasks };
 
 			if (refused === undefined) {
 				return agent;
@@ -750,6 +605,22 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 
 	const walled = refused === undefined || refused.kind === "new asks" ? null : hooksAlone(refused);
 	registerTools(server, walled === null ? handlers : () => walled, deps);
+
+	for (const part of parts) {
+		const before = extensionsOf(server);
+		part.mcp.register(server, tasksFor(part.tasks), handed);
+		const own = declared.get(part.mount) ?? [];
+
+		const undeclared = extensionsOf(server).filter(
+			(id) => !before.includes(id) && !own.includes(id),
+		);
+
+		if (undeclared.length > 0) {
+			throw new NotConfigured(
+				`The mount "${part.mount}" serves ${undeclared.join(", ")}, which it doesn't declare: a mount declares each extension its part serves.`,
+			);
+		}
+	}
 
 	return server;
 };
@@ -865,14 +736,57 @@ const boxReplySchema = z.strictObject({
 const BOX_ENDS = { accept: "allow", decline: "deny", cancel: "cancel" } as const;
 
 /**
- * The MCP endpoint, for a deployment's budgets: built once for each environment, by the deployment
- * that environment reads as. Each request is served by a server built for it, and who the gate let
- * in, and why the deployment turned them away if it did, reach that server through the `authInfo`
- * the SDK passes along untouched. The workspace's core is reached only by a tool call that needs it,
- * so an agent connects and lists its tools while its core is being made or updated, and a call that
- * needs the core is told to try again.
+ * What an edge's mounts bring its MCP server, checked as the edge was made: the skills each set of
+ * them serves (`skillsOf`), and the extensions each declares (`mountExtensions`).
  */
-export const mcpOf = (budgets: Budgets) => {
+export interface McpMounts {
+	readonly skills: SkillsFor;
+	readonly extensions: DeclaredExtensions;
+}
+
+/**
+ * What the edge hands each part of its server for one request, the inbox's own tools as each mount's
+ * (`MountRequest`): the request's id, signals, session and credential's end, the deployment's budgets,
+ * and the waits and failures every tool call is served with (`./tools.ts`).
+ */
+const handedFor = (
+	call: McpCall,
+	budgets: Budgets,
+	session: string | undefined,
+	streamEnded: AbortSignal,
+): MountRequest => {
+	const { requestId, signal, expiresAt } = call;
+	const held = { signal, budgets, expiresAt };
+
+	return {
+		requestId,
+		signal,
+		streamEnded,
+		session,
+		expiresAt,
+		budgets,
+		failed: failedFor(requestId),
+		wait: (context, progress) =>
+			waitOn(
+				held,
+				progressTo(context, progress),
+				[sdkEnded(context)],
+				session === undefined ? undefined : callName(session, context.mcpReq.id),
+			),
+		check: () => checkOn(held, [{ signal: streamEnded, means: "stream" }]),
+	};
+};
+
+/**
+ * The MCP endpoint, for a deployment's budgets and the edge's mounts: built once for each
+ * environment, by the deployment that environment reads as. Each request is served by a server built
+ * for it, and who the gate let in, why the deployment turned them away if it did, and which mounts'
+ * parts they are served (`parts`, each a mount that serves them, in the deployment's order) reach that
+ * server through the `authInfo` the SDK passes along untouched. The workspace's core is reached only
+ * by a tool call that needs it, so an agent connects and lists its tools while its core is being made
+ * or updated, and a call that needs the core is told to try again.
+ */
+export const mcpOf = (budgets: Budgets, mounts: McpMounts) => {
 	const requests = new WeakMap<AuthInfo, McpRequest>();
 
 	const handler = createMcpHandler(
@@ -883,7 +797,17 @@ export const mcpOf = (budgets: Budgets) => {
 				throw new Error("An MCP request reached the server without access.");
 			}
 
-			return serverFor(request, budgets);
+			// The SDK answers a server that couldn't be built as it answers any it can't serve, a JSON-RPC
+			// internal error, and keeps what failed to itself: so the edge logs it, once, under the
+			// request's id, as a deployment set up wrong, such as a mount's part serving an extension it
+			// didn't declare, or else what died.
+			try {
+				return serverFor(request, mounts.extensions);
+			} catch (error) {
+				logUnhandled(error, request.call.requestId);
+
+				throw error;
+			}
 		},
 		// Always stream, so a long wait starts its response at once and keep-alive frames flow.
 		{ responseMode: "sse", keepAliveMs: budgets.keepAliveMs },
@@ -894,6 +818,7 @@ export const mcpOf = (budgets: Budgets) => {
 		request: Request,
 		call: McpCall,
 		refused: Refusal | undefined,
+		parts: ReadonlyArray<ServedPart>,
 	): Promise<Response> => {
 		// The answer to a box in the client's terminal is the store's, never the SDK's, which would drop it:
 		// the call that raised the box is held on another request, perhaps in another isolate.
@@ -918,16 +843,18 @@ export const mcpOf = (budgets: Budgets) => {
 		const authInfo: AuthInfo = { token: "", clientId: call.access.actor.id, scopes: [] };
 		const ended = new AbortController();
 		const outlet = outletOf();
+		const session = sessionOf(request);
 
 		const served: McpRequest = {
 			call,
 			core: coreOnFirstUse(() => call.core(call.access.workspace)),
 			refused,
-			session: sessionOf(request),
-			skills: await skills(),
-			streamEnded: ended.signal,
+			session,
+			skills: await mounts.skills(parts.map(({ mount }) => mount)),
 			userAgent: request.headers.get("user-agent") ?? undefined,
 			outlet,
+			handed: handedFor(call, budgets, session, ended.signal),
+			parts,
 		};
 
 		requests.set(authInfo, served);
@@ -935,8 +862,12 @@ export const mcpOf = (budgets: Budgets) => {
 		const response = await servingSessions(
 			request,
 			{
-				session: served.session,
+				session,
 				cancel: async (named) => (await served.core()).cancelCall(call.caller, named),
+				mounts: parts.map(({ mount, mcp }) => ({
+					mount,
+					cancel: async (named) => mcp.cancel(named),
+				})),
 				requestId: call.requestId,
 			},
 			() => handler.fetch(request, { authInfo }),

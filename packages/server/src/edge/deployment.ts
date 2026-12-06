@@ -2,6 +2,7 @@ import type { Caller } from "../rpc.ts";
 import type { Budgets } from "./budgets.ts";
 import type { EdgeCall } from "./call.ts";
 import { mcpOf } from "./mcp/server.ts";
+import type { McpMounts } from "./mcp/server.ts";
 import type { Mount, MountServed } from "./mount.ts";
 import type {
 	Admit,
@@ -43,7 +44,10 @@ export interface Deployment {
 	 * for, and on each call for one read from an address.
 	 */
 	readonly checkRevision: RevisionCheck;
-	/** The MCP endpoint, for this deployment's budgets: serves a request the gate let in. */
+	/**
+	 * The MCP endpoint, for this deployment's budgets and the edge's mounts: serves a request the gate
+	 * let in, with the parts of the mounts that serve the caller.
+	 */
 	readonly mcp: ReturnType<typeof mcpOf>;
 	/**
 	 * The edge's mounts, by their names, in the order the deployment gave them: what each serves a
@@ -59,12 +63,14 @@ export interface Deployment {
 
 /**
  * Reads each of a deployment's ports from an environment, once, and builds what they shape, its
- * mounts among it, each in that environment.
+ * mounts among it, each in that environment, and its MCP endpoint, with what the mounts bring it
+ * (`McpMounts`), which the edge checked as it was made.
  */
 export const deploymentFrom = <E extends EdgeEnv>(
 	ports: EdgePorts<E>,
 	env: E,
 	mounts: ReadonlyArray<Mount<E>>,
+	mcpMounts: McpMounts,
 ): Deployment => {
 	const gate = ports.gate(env);
 	const cores = ports.cores(env);
@@ -80,7 +86,7 @@ export const deploymentFrom = <E extends EdgeEnv>(
 		meter: ports.meter?.(env),
 		feedback: ports.feedback?.(env),
 		checkRevision: revisionCheck(),
-		mcp: mcpOf(budgets),
+		mcp: mcpOf(budgets, mcpMounts),
 		mounts: new Map(
 			mounts.map((mount) => [mount.name, (admitted, ctx) => mount.serve(admitted, env, ctx)]),
 		),

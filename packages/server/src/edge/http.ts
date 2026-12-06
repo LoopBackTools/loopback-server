@@ -505,9 +505,11 @@ export const appOf = (
 		return forwardUpgrade(core, c.req.raw, issued.body.ticket, call.build);
 	});
 
-	// The agent's tools, over MCP, for a caller the gate let in. One the deployment turns away is
-	// still served, so its agent stays connected: each tool call the refusal covers is told why, as a
-	// tool error the agent reads, where refusing the request would only drop its connection. A
+	// The agent's tools, over MCP, for a caller the gate let in, and each mount's part for a caller it
+	// serves, after them: one connection serves them all. One the deployment turns away is still
+	// served, so its agent stays connected: each inbox tool call the refusal covers is told why, as a
+	// tool error the agent reads, where refusing the request would only drop its connection. Its
+	// refusals are the inbox's: a mount's part is served as to any caller the mount serves. A
 	// website's client is served none of the plugin's tools (`Admitted.website`).
 	app.all(EDGE_ROUTES.mcp, async (c) => {
 		const admitted = await authenticate(c);
@@ -517,8 +519,16 @@ export const appOf = (
 		}
 
 		const refused = await admit(c, admitted.success);
+		const deployment = c.get("deployment");
+		const ctx = executionContextOf(c);
 
-		return c.get("deployment").mcp(
+		const parts = [...deployment.mounts].flatMap(([mount, serve]) => {
+			const served = serve(admitted.success, ctx);
+
+			return served === undefined ? [] : [{ mount, mcp: served.mcp }];
+		});
+
+		return deployment.mcp(
 			c.req.raw,
 			{
 				...callOf(c, admitted.success),
@@ -526,6 +536,7 @@ export const appOf = (
 				website: admitted.success.website === true,
 			},
 			refused,
+			parts,
 		);
 	});
 

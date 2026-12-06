@@ -782,11 +782,39 @@ every time.
 units of the deployment's served behind the edge, which the edge names nowhere. A `Mount` has a
 `name`, its own among the edge's mounts; the `paths` it answers, as `run_worker_first` patterns,
 `/x/*` for every path under `/x/` or one path, none taking a path the edge's own routes or another
-mount's take; its skill files, `skills`; and `serve(admitted, env, ctx)`, what it serves a caller the
-gate let in, a `MountServed`, or `undefined` for one it serves nothing. A `MountServed` is the `fetch`
-that answers the caller's requests to the mount's paths, and `mcp`, the mount's part of the MCP
-server, a `McpPart`. `createEdge` refuses, `NotConfigured`, two mounts of one name, a path in neither
-form, and a path another pattern takes too.
+mount's take; its skill files, `skills`, each skill in a folder of its own; the MCP extensions its
+part serves beside its tools, `extensions`, by their ids; and `serve(admitted, env, ctx)`, what it
+serves a caller the gate let in, a `MountServed`, or `undefined` for one it serves nothing. A
+`MountServed` is the `fetch` that answers the caller's requests to the mount's paths, and `mcp`, the
+mount's part of the MCP server, a `McpPart`. `createEdge` refuses, `NotConfigured`, two mounts of one
+name, a path in neither form, a path another pattern takes too, a skill in a folder the inbox's
+skills or another mount's hold, an extension two mounts declare, or one mount twice, and an
+extension the edge serves itself: Tasks and Skills, which serve every part's.
+
+A mount's part is served on the edge's one `/mcp`, beside the inbox's tools, to a caller the mount
+serves: one connection serves them all. For each request, the edge builds its server as ever, with
+the inbox's tools, and then hands each served mount's part, in the deployment's order, the request
+as a `MountRequest`: its id, its signal and its response stream's end, the session a 2025-era client
+names, when the caller's credential runs out, the deployment's budgets, `failed`, which answers a
+call that failed as the inbox's are, and `wait` and `check`, the waits a tool call and a task's check
+hand a core, as the inbox's are handed theirs. The part makes its task store from it
+(`store(request)`), and registers its tools on the server (`register(server, tasks, request)`),
+making its tasks through `tasks`, a `MountTasks` (see "MCP Tasks"). Every tool on the server is given
+the edge's layer for every tool: its schemas converted once per isolate, arguments its schema
+refuses refused as an agent reads a refusal (`agentRefusal`), in the SDK's words. The inbox's own
+tools have a layer of their own over it, which no mount's tool is given: the plugin's version check,
+the hidden listing (`ui.visibility`), the narrowed listing of a diagram's syntax, and the answers of
+a caller refused all. A tool is the inbox's by its name, and no name is registered twice on a
+server, a tool withheld from the caller included, so a mount's tool never takes an inbox tool's
+name. A part that serves an extension its mount didn't declare, or a tool the inbox has, is a
+deployment set up wrong: logged as `edge.not_configured`, under the request's id, and answered as
+the SDK answers a server it couldn't build, a JSON-RPC internal error. The deployment's refusals are
+the inbox's: a mount's tools are served to a caller it refused, as to any caller the mount serves.
+
+`@loopbacktools/server/edge` publishes what a mount's part builds its tools from, so it builds none
+of its own: `MountRequest`; `waitOn` and `checkOn`, which take the request as it is, with
+`Departure`, `Departed`, `Wait` and `CallerGone`; `callName`, the name a 2025-era client's cancel
+reaches a call by; and `agentRefusal` and `AgentRefusal`, the refusal an agent reads.
 
 A request to a mount's path is the edge's to authenticate, with its own gate: one the gate refuses is
 answered the edge's 401, whose challenge names the MCP server's resource metadata where the gate
@@ -873,6 +901,12 @@ So the call is named, and its cancel passed on through the core:
 - a cancel in that session is passed on as `cancelCall(caller, call)` before it is answered, whoever
   sent it: a cancel opens nothing, so one from a caller the deployment refuses everything is passed
   on too, and stops a call that began before the refusal, keeping its reply.
+- the same cancel is passed on to each mount whose part the caller is served, as its part's
+  `cancel(call)`: the edge can't tell whose tool the call was, which only the call's own request
+  knew, so each hears every cancel, and a mount's tool's wait is named as the inbox's are
+  (`MountRequest.wait`). One the inbox's core or a mount can't be told of is a warning,
+  `edge.cancel_not_passed`, naming the mount (`loopback.mount`) for a mount's, and the others are
+  told as ever.
 
 The edge finds these by reading at most 64 KiB of a POST from a copy of its body, ahead of the SDK
 (`src/edge/mcp/cancel.ts`). A longer body, such as a large review, and one that fails as it is read,
@@ -1341,7 +1375,8 @@ project kept drops those more than 30 days older than it, in the same write, so 
 
 - The task id is `<operation>:<askId>:<turn>`, such as `ask_question:<askId>:0`. The core numbers
   an opening as turn 0, and an agent's move as the thread entry it is, and the ask id is random:
-  eight characters of lowercase base32.
+  eight characters of lowercase base32. Each id is the inbox's by its operation's name and a colon
+  first (`inboxOwns`), and no mount's id may be one.
 - A task is bound to the caller's own store, which is what a token's person opens. A task id from
   another person's store, or another space, is answered as a task that never was.
 - The core keeps the task, so the edge stores nothing. Retention is the ask's: until the space is
@@ -1350,6 +1385,28 @@ project kept drops those more than 30 days older than it, in the same write, so 
 - A refused caller's `tasks/*` are served, so an agent still collects the replies to asks it
   opened before.
 - `tasks/get` is held while the task works (see "Whether an agent waits").
+
+### The tasks of the inbox and its mounts
+
+A server serves one Tasks extension, as the SDK attaches one, so the inbox's tasks and each served
+mount's share its `tasks/get`, `tasks/update` and `tasks/cancel`. The edge makes it for each request
+over every part's tasks (`partsTasks`, `src/edge/mcp/tasks.ts`):
+
+- each method is sent to the part that owns the task's id (`McpPart.owns`, `inboxOwns` for the
+  inbox's), and an id no part owns is answered as a task that never was. Two parts owning one id is
+  a defect, answered through the request's `failed`;
+- the extension binds a task to the caller as the gate let them in, its principal the workspace, the
+  space and the actor, and hands that on to the owning part's store as `access`, as it was: the edge
+  never puts a principal of the inbox's in its place. Each part keeps its tasks to its own principal:
+  a mount's store to the one it is handed, or to one its own core keeps, and the inbox's to the space
+  the caller's token opened, whose core holds its asks and refuses a task of another space, so its
+  store reads no principal;
+- each part makes its tasks through the `MountTasks` it is handed, whose `create` is the extension's
+  own, and reaches that part's store with the context the part gave it, and nothing of the edge's. A
+  task whose id isn't its maker's alone is refused as it is made, as no later check could reach it.
+
+The edge's tests hold the id shapes apart: 1,000 of each part's ids, each owned by exactly one part
+(`test/edge/mount-mcp.test.ts`).
 
 ### Whether an agent waits
 

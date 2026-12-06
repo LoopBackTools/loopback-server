@@ -1,0 +1,649 @@
+import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { Predicate } from "effect";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MockInstance } from "vitest";
+import { newId } from "../../src/core/domain/ids.ts";
+import type { Caller } from "../../src/rpc.ts";
+import {
+	agentRefusal,
+	callName,
+	CallerGone,
+	checkOn,
+	createEdge,
+	NotConfigured,
+	rpcOf,
+	waitOn,
+} from "../../src/edge/index.ts";
+import type { McpPart, Mount, Refusal } from "../../src/edge/index.ts";
+import { inboxOwns, TASK_OPERATIONS, taskIdOf } from "../../src/edge/mcp/tasks.ts";
+import { PORTS, TEST_BUDGETS } from "./deployment.ts";
+import {
+	FIXTURE_PROGRESS,
+	FIXTURE_TOOL,
+	fixture,
+	fixturePart,
+	fixtureTaskId,
+	FixtureInput,
+	NO_MCP,
+} from "./fixture-mount.ts";
+import type { FixtureAnswer, Heard } from "./fixture-mount.ts";
+import {
+	callTool,
+	connect,
+	deploy,
+	ORIGIN,
+	refusedIn,
+	rpc,
+	textOf,
+	TOKENS,
+	withoutMeta,
+} from "./helpers.ts";
+import type { Edge } from "./helpers.ts";
+import type { JsonObject } from "../json.ts";
+
+/**
+ * A deployment's mount serves its part of the MCP server on the edge's one `/mcp`, beside the inbox's
+ * tools: its tools after the inbox's, for a caller it serves, with every tool's layer the edge gives
+ * and none of the inbox's own; its tasks under the request's one Tasks extension, each part keeping
+ * its own; and a 2025-era client's cancels. Through the test Worker's real `/mcp`, with the fixture
+ * mount's one task-making tool.
+ */
+
+/** The fixture mount, with the fixture part, serving `serves`: every caller unless told. */
+const mounted = (serves: (actor: string) => boolean = () => true) => {
+	const { part, heard } = fixturePart();
+	const { mount } = fixture(({ access }) => serves(access.actor.id), undefined, part);
+
+	return { mount, part, heard, edge: deploy({}, [mount]) };
+};
+
+/** The names of the tools a caller is listed, in order: the owner, unless told. */
+const toolsOf = async (
+	edge: Edge,
+	token: string = TOKENS.owner.agents,
+): Promise<ReadonlyArray<string>> => {
+	const answer = await rpc("tools/list", {}, { edge, token });
+
+	expect(answer.error).toBeUndefined();
+	const tools = answer.result?.["tools"];
+
+	return Array.isArray(tools)
+		? tools.map((tool) => (Predicate.isObject(tool) ? String(tool["name"]) : ""))
+		: [];
+};
+
+/** One tool's listing, as `tools/list` gives it. */
+const listingOf = async (name: string, edge: Edge): Promise<JsonObject | undefined> => {
+	const tools = (await rpc("tools/list", {}, { edge })).result?.["tools"];
+
+	const listed = Array.isArray(tools)
+		? tools.find((tool) => Predicate.isObject(tool) && tool["name"] === name)
+		: undefined;
+
+	// SAFETY: a tool's listing is a JSON object, as the protocol has it.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the listing is read as it came, and each test says what it holds
+	return listed as JsonObject | undefined;
+};
+
+/** What the fixture's tool answered a call it made no task of. */
+const answerIn = (result: { readonly content?: unknown } | undefined): FixtureAnswer => {
+	// SAFETY: the fixture's tool answers in one block, its `FixtureAnswer` as JSON.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- read as the fixture wrote it: text that isn't JSON fails here
+	return JSON.parse(textOf(result ?? {})) as FixtureAnswer;
+};
+
+/** The task a call answered with, by its id. */
+const taskIdIn = (result: JsonObject | undefined): string => {
+	expect(result).toMatchObject({ resultType: "task", status: "working" });
+	const taskId = result?.["taskId"];
+
+	return Predicate.isString(taskId) ? taskId : "";
+};
+
+/** The principal the edge binds a caller's tasks to: the caller as the gate let them in. */
+const principalOf = (actor: string) => JSON.stringify(["default", "default", actor]);
+
+/** A task that was never made, as every part answers one. */
+const NOT_FOUND = { code: -32_602, message: "Task not found" };
+
+/** A caller the deployment refused everything, as one past a hard limit is. */
+const REFUSED_ALL: Refusal = { status: 402, code: "plan.subscribe", message: "Subscribe." };
+
+/** The lines a console method was handed, each its first argument. */
+const lines = (method: MockInstance): Array<JsonObject> =>
+	method.mock.calls.map((args) => {
+		const first: JsonObject | undefined = args[0];
+
+		return Predicate.isObjectOrArray(first) ? first : {};
+	});
+
+/** A 2025-era MCP request, sent straight to `edge`, naming `session`, as the owner's agents. */
+const post2025 = async (edge: Edge, body: JsonObject, session: string) => {
+	const ctx = createExecutionContext();
+
+	const response = await edge.fetch(
+		new Request(`${ORIGIN}/mcp`, {
+			method: "POST",
+			headers: {
+				Authorization: `Bearer ${TOKENS.owner.agents}`,
+				"Content-Type": "application/json",
+				Accept: "application/json, text/event-stream",
+				"Mcp-Session-Id": session,
+			},
+			body: JSON.stringify({ jsonrpc: "2.0", ...body }),
+		}),
+		env,
+		ctx,
+	);
+
+	await response.text();
+	await waitOnExecutionContext(ctx);
+
+	return response;
+};
+
+/** A 2025-era client's cancel of its request `requestId`, as it sends it. */
+const cancelOf = (requestId: string | number) => ({
+	method: "notifications/cancelled",
+	params: { requestId, reason: "AbortError: This operation was aborted" },
+});
+
+describe("a mount's tools on the edge's /mcp", () => {
+	it("lists the inbox's tools then the mount's, for a caller the mount serves, and only the inbox's otherwise", async () => {
+		const inbox = await toolsOf(deploy({}));
+		const { edge } = mounted((actor) => actor === "owner");
+
+		expect(inbox.length).toBeGreaterThan(0);
+		expect(inbox).not.toContain(FIXTURE_TOOL);
+		expect(await toolsOf(edge, TOKENS.owner.agents)).toEqual([...inbox, FIXTURE_TOOL]);
+		expect(await toolsOf(edge, TOKENS.ada.agents)).toEqual(inbox);
+	});
+
+	it("serves a mount's tool as registered: no ui.visibility, no plugin-version check, and listed as given", async () => {
+		const { edge } = mounted();
+
+		// The inbox's own layer hides a tool only its settings hooks call, and narrows a diagram's syntax.
+		const hidden = await listingOf("permission_denied", edge);
+		expect(hidden?.["_meta"]).toMatchObject({ ui: { visibility: ["app"] } });
+
+		const listed = await listingOf(FIXTURE_TOOL, edge);
+		expect(listed).toBeDefined();
+		expect(listed).not.toHaveProperty(["_meta", "ui"]);
+		expect(listed?.["inputSchema"]).toEqual(
+			FixtureInput["~standard"].jsonSchema.input({ target: "draft-2020-12" }),
+		);
+		expect(listed).toHaveProperty(["inputSchema", "properties", "syntax"], { type: "string" });
+
+		// A version no plugin's call is served at refuses only the plugin's calls.
+		const called = await callTool(
+			FIXTURE_TOOL,
+			{ say: "Any version", v: 999 },
+			{ edge, declare: false },
+		);
+
+		expect(called.result?.["isError"]).toBeUndefined();
+		expect(answerIn(called.result).said).toBe("Any version");
+	});
+
+	it("serves a mount's tool with every tool's layer: arguments it refuses are refused as an agent reads them, in the SDK's words", async () => {
+		const { edge } = mounted();
+
+		const refused = await callTool(FIXTURE_TOOL, { said: "No say" }, { edge, declare: false });
+
+		expect(refusedIn(refused.result)).toEqual({
+			v: 1,
+			code: "request.invalid",
+			message: expect.stringMatching(
+				/^Input validation error: Invalid arguments for tool fixture_wait: .*say/,
+			),
+			retryAfter: null,
+			next: "Correct the call as the message says, then make it again.",
+		});
+	});
+
+	it("serves a mount's tools under the deployment's refusal of all: `refused` set on the inbox's tools", async () => {
+		const { part } = fixturePart();
+		const { mount } = fixture(() => true, undefined, part);
+		const edge = deploy({ admit: () => async () => REFUSED_ALL }, [mount]);
+
+		const asked = await callTool(
+			"ask_question",
+			{ questions: [{ question: "Refused?" }], project: "edge-test" },
+			{ edge },
+		);
+
+		expect(refusedIn(asked.result)).toMatchObject({
+			code: "plan.subscribe",
+			message: "Subscribe.",
+		});
+
+		const said = await callTool(FIXTURE_TOOL, { say: "Served" }, { edge, declare: false });
+		expect(said.result?.["isError"]).toBeUndefined();
+		expect(answerIn(said.result).said).toBe("Served");
+	});
+});
+
+describe("a mount's part, handed the request", () => {
+	let errors: MockInstance;
+
+	beforeEach(() => {
+		errors = vi.spyOn(console, "error").mockImplementation(() => {});
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it("waits as the inbox's tools do: the deployment's budgets, the caller's credential, and the call named for a 2025-era cancel", async () => {
+		const { edge } = mounted();
+		const agent = await connect({ mode: "legacy", edge });
+		const answer = answerIn(await agent.callTool({ name: FIXTURE_TOOL, arguments: { say: "Hi" } }));
+		await agent.close();
+
+		expect(answer).toMatchObject({
+			said: "Hi",
+			budgetMs: TEST_BUDGETS.waitMs,
+			keepAliveMs: TEST_BUDGETS.keepAliveMs,
+			holdMs: TEST_BUDGETS.holdMs,
+			// The token gate's tokens never run out.
+			expiresAt: null,
+		});
+		expect(answer.requestId).toMatch(/^[0-9a-f-]{36}$/);
+		expect(answer.session).toMatch(/^[0-9a-f-]{36}$/);
+		const [session, id] = JSON.parse(answer.call ?? "[]");
+		expect(session).toBe(answer.session);
+		expect(answer.call).toBe(callName(String(session), id));
+	});
+
+	it("tells a client that asked for progress what the part says its wait is for", async () => {
+		const { edge } = mounted();
+
+		const called = await callTool(
+			FIXTURE_TOOL,
+			{ say: "Progress" },
+			{ edge, declare: false, progressToken: 7 },
+		);
+
+		expect(called.streamed).toContainEqual(
+			expect.objectContaining({
+				method: "notifications/progress",
+				params: expect.objectContaining({
+					progressToken: 7,
+					progress: 1,
+					message: FIXTURE_PROGRESS,
+				}),
+			}),
+		);
+		// A modern call names no session, so no cancel reaches it by name.
+		expect(answerIn(called.result)).toMatchObject({ session: null, call: null });
+	});
+
+	it("answers a call that failed as the inbox's are: logged once under the request's id, and an incident to quote", async () => {
+		const { edge } = mounted();
+
+		const failed = await callTool(
+			FIXTURE_TOOL,
+			{ say: "Break", fail: true },
+			{ edge, declare: false },
+		);
+
+		const refusal = refusedIn(failed.result);
+		expect(refusal).toMatchObject({ v: 1, code: "server.defect" });
+
+		const message = refusal["message"];
+
+		const incident = Predicate.isString(message)
+			? /Incident (\S+)\.$/.exec(message)?.[1]
+			: undefined;
+
+		expect(incident).toBeDefined();
+		expect(lines(errors)).toEqual([
+			expect.objectContaining({ event: "edge.request_died", "loopback.request.id": incident }),
+		]);
+	});
+
+	it("is the edge's own waits and refusal, for a mount to use", () => {
+		const held = {
+			signal: new AbortController().signal,
+			budgets: TEST_BUDGETS,
+			expiresAt: Infinity,
+		};
+
+		const gone = new AbortController();
+		gone.abort();
+
+		expect(waitOn(held).budgetMs).toBe(TEST_BUDGETS.waitMs);
+		expect(checkOn(held).budgetMs).toBe(TEST_BUDGETS.holdMs);
+		expect(new CallerGone({ signal: gone.signal, means: "stream" }).message).toBe(
+			"The caller has gone: its response stream was cancelled.",
+		);
+		expect(JSON.parse(agentRefusal({ code: "x.y", message: "No.", next: "Stop." }))).toEqual({
+			v: 1,
+			code: "x.y",
+			message: "No.",
+			retryAfter: null,
+			next: "Stop.",
+		});
+	});
+});
+
+describe("the tasks of the inbox and its mounts, under the request's one Tasks extension", () => {
+	it("sends tasks/get, update and cancel to the part that owns the id", async () => {
+		const { edge, heard, part } = mounted();
+
+		const taskId = taskIdIn((await callTool(FIXTURE_TOOL, { say: "Follow me" }, { edge })).result);
+		expect(part.owns(taskId)).toBe(true);
+
+		expect((await rpc("tasks/get", { taskId }, { edge })).result).toMatchObject({
+			taskId,
+			status: "working",
+		});
+		expect(
+			withoutMeta((await rpc("tasks/update", { taskId, inputResponses: {} }, { edge })).result),
+		).toEqual({ resultType: "complete" });
+		expect(withoutMeta((await rpc("tasks/cancel", { taskId }, { edge })).result)).toEqual({
+			resultType: "complete",
+		});
+		expect((await rpc("tasks/get", { taskId }, { edge })).result).toMatchObject({
+			taskId,
+			status: "cancelled",
+		});
+
+		const principal = principalOf("owner");
+
+		expect(heard).toEqual([
+			// The part's own context, and nothing of the edge's: the edge says which part made it apart.
+			{
+				method: "create",
+				context: { say: "Follow me" },
+				principal,
+				ttlMs: null,
+				pollIntervalMs: 5000,
+			},
+			{ method: "get", taskId, principal },
+			{ method: "update", taskId, principal },
+			{ method: "cancel", taskId, principal },
+			{ method: "get", taskId, principal },
+		] satisfies Array<Heard>);
+
+		const [created] = heard;
+		expect(
+			created?.method === "create" ? Object.getOwnPropertySymbols(created.context ?? {}) : null,
+		).toEqual([]);
+
+		// The inbox's task beside it is the inbox's: its core follows it, and the part hears nothing of it.
+		const asked = taskIdIn(
+			(
+				await callTool(
+					"ask_question",
+					{ questions: [{ question: "Beside a mount's task?" }], project: "edge-test" },
+					{ edge },
+				)
+			).result,
+		);
+
+		expect(asked).toMatch(/^ask_question:/);
+		expect((await rpc("tasks/get", { taskId: asked }, { edge })).result).toMatchObject({
+			taskId: asked,
+			status: "working",
+		});
+		expect(withoutMeta((await rpc("tasks/cancel", { taskId: asked }, { edge })).result)).toEqual({
+			resultType: "complete",
+		});
+		expect(heard).toHaveLength(5);
+	});
+
+	it("answers not-found for an id no part owns, or one owned under another principal", async () => {
+		const { edge, heard } = mounted();
+
+		for (const [method, params] of [
+			["tasks/get", { taskId: "nobody's-task" }],
+			["tasks/update", { taskId: "nobody's-task", inputResponses: {} }],
+			["tasks/cancel", { taskId: "nobody's-task" }],
+		] as const) {
+			// oxlint-disable-next-line no-await-in-loop -- one method after another, so a failure names the one it came from
+			expect((await rpc(method, params, { edge })).error, method).toEqual(NOT_FOUND);
+		}
+
+		// No part owns it, so none was asked.
+		expect(heard).toEqual([]);
+
+		const taskId = taskIdIn((await callTool(FIXTURE_TOOL, { say: "Mine" }, { edge })).result);
+
+		for (const [method, params] of [
+			["tasks/get", { taskId }],
+			["tasks/update", { taskId, inputResponses: {} }],
+			["tasks/cancel", { taskId }],
+		] as const) {
+			// Ada shares the owner's workspace and space: only her own principal tells her apart.
+			// oxlint-disable-next-line no-await-in-loop -- one method after another, so a failure names the one it came from
+			const refused = await rpc(method, params, { edge, token: TOKENS.ada.agents });
+			expect(refused.error, method).toEqual(NOT_FOUND);
+		}
+
+		expect(heard.slice(1)).toEqual([
+			{ method: "get", taskId, principal: principalOf("ada") },
+			{ method: "update", taskId, principal: principalOf("ada") },
+			{ method: "cancel", taskId, principal: principalOf("ada") },
+		] satisfies Array<Heard>);
+
+		// Ada's cancel did nothing to the owner's task.
+		expect((await rpc("tasks/get", { taskId }, { edge })).result).toMatchObject({
+			status: "working",
+		});
+	});
+
+	it("holds the parts' id shapes apart: 1,000 of each part's generated ids, each owned by exactly one part", () => {
+		const { part } = fixturePart();
+		const parts = [inboxOwns, (taskId: string) => part.owns(taskId)];
+
+		const inbox = Array.from({ length: 1000 }, (_, index) =>
+			taskIdOf(
+				TASK_OPERATIONS[index % TASK_OPERATIONS.length] ?? "ask_question",
+				`${newId()}:${index % 7}`,
+			),
+		);
+
+		const mount = Array.from({ length: 1000 }, fixtureTaskId);
+
+		const owners = (ids: ReadonlyArray<string>) =>
+			new Set(ids.map((id) => JSON.stringify(parts.map((owns) => owns(id)))));
+
+		expect(owners(inbox)).toEqual(new Set([JSON.stringify([true, false])]));
+		expect(owners(mount)).toEqual(new Set([JSON.stringify([false, true])]));
+	});
+});
+
+describe("a 2025-era client's cancel", () => {
+	it("sends a 2025-era cancel to the inbox's core and to each served mount", async () => {
+		const cancelled: Array<string> = [];
+		const served = fixturePart();
+		const unserved = fixturePart();
+
+		const other: Mount<Env> = {
+			...fixture(() => false, undefined, unserved.part).mount,
+			name: "other",
+			paths: ["/other/*"],
+		};
+
+		const edge = deploy(
+			{
+				cores: (bound) => ({
+					of: () =>
+						new Proxy(rpcOf(bound.CORE), {
+							get(target, name) {
+								if (name === "cancelCall") {
+									return async (_caller: Caller, call: string) => {
+										cancelled.push(call);
+									};
+								}
+
+								// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
+								const value: unknown = Reflect.get(target, name);
+
+								return value;
+							},
+						}),
+				}),
+			},
+			[fixture(() => true, undefined, served.part).mount, other],
+		);
+
+		// The fixture's tool, as a 2025-era client calls it, names its wait by the session and the call.
+		const agent = await connect({ mode: "legacy", edge });
+		const answer = answerIn(await agent.callTool({ name: FIXTURE_TOOL, arguments: { say: "Hi" } }));
+		await agent.close();
+		const call = answer.call ?? "";
+		const [session, id] = JSON.parse(call);
+		expect(call).toBe(callName(String(session), id));
+
+		const response = await post2025(edge, cancelOf(id), String(session));
+		expect(response.ok).toBe(true);
+
+		expect(cancelled).toEqual([call]);
+		expect(served.heard).toEqual([{ method: "cancelCall", call }] satisfies Array<Heard>);
+		// A mount that serves the caller nothing hears nothing of their calls.
+		expect(unserved.heard).toEqual([]);
+	});
+
+	it("is passed on to every one that hears it, though one of them failed to hear it, which is logged", async () => {
+		const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+		try {
+			const { part, heard } = fixturePart();
+
+			const breaking: McpPart = {
+				...part,
+				cancel: async () => {
+					throw new Error("The fixture's core is down.");
+				},
+			};
+
+			// A second mount's part, which hears cancels as the first's does, and registers no tool of its own.
+			const deaf = fixturePart();
+
+			const second: Mount<Env> = {
+				...fixture(() => true, undefined, { ...deaf.part, register: () => undefined }).mount,
+				name: "second",
+				paths: ["/second/*"],
+			};
+
+			const edge = deploy({}, [fixture(() => true, undefined, breaking).mount, second]);
+			const response = await post2025(edge, cancelOf(3), "session-1");
+
+			expect(response.ok).toBe(true);
+			expect(heard).toEqual([]);
+			expect(deaf.heard).toEqual([{ method: "cancelCall", call: callName("session-1", 3) }]);
+			expect(lines(warned)).toEqual([
+				expect.objectContaining({ event: "edge.cancel_not_passed", "loopback.mount": "fixture" }),
+			]);
+		} finally {
+			vi.restoreAllMocks();
+		}
+	});
+});
+
+/**
+ * The test Worker's deployment, with the fixture mount declaring `declared`, whose part serves MCP
+ * Events, as Messages' does.
+ */
+const serving = (declared: ReadonlyArray<string>) => {
+	const part: McpPart = {
+		...NO_MCP,
+		register: (server) => {
+			server.server.registerCapabilities({
+				extensions: { "io.modelcontextprotocol/events": {} },
+			});
+		},
+	};
+
+	const { mount } = fixture(() => true, undefined, part);
+
+	return deploy({}, [{ ...mount, extensions: declared }]);
+};
+
+describe("the extensions a mount's part serves", () => {
+	it("are declared, each by one mount, and never one the edge serves itself", () => {
+		const { mount } = fixture();
+		const events = "io.modelcontextprotocol/events";
+
+		const declaring = (name: string, extensions: ReadonlyArray<string>): Mount<Env> => ({
+			...mount,
+			name,
+			paths: [`/${name}/*`],
+			extensions,
+		});
+
+		expect(() => createEdge(PORTS, [declaring("a", [events]), declaring("b", [events])])).toThrow(
+			NotConfigured,
+		);
+		expect(() => createEdge(PORTS, [declaring("a", ["io.modelcontextprotocol/tasks"])])).toThrow(
+			NotConfigured,
+		);
+		expect(() => createEdge(PORTS, [declaring("a", ["io.modelcontextprotocol/skills"])])).toThrow(
+			NotConfigured,
+		);
+		expect(() => createEdge(PORTS, [declaring("a", [events, events])])).toThrow(NotConfigured);
+		expect(() => createEdge(PORTS, [declaring("a", [events]), declaring("b", [])])).not.toThrow();
+	});
+
+	it("refuses, as a deployment set up wrong, a part that serves one its mount doesn't declare: logged, and answered as the SDK answers a server it couldn't build", async () => {
+		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+
+		try {
+			const undeclared = await rpc("tools/list", {}, { edge: serving([]) });
+			expect(undeclared.error).toEqual({ code: -32_603, message: "Internal server error" });
+			expect(lines(errors)).toEqual([
+				expect.objectContaining({
+					event: "edge.not_configured",
+					"loopback.request.id": expect.any(String),
+				}),
+			]);
+
+			const declared = await rpc(
+				"server/discover",
+				{},
+				{ edge: serving(["io.modelcontextprotocol/events"]) },
+			);
+
+			expect(declared.result?.["capabilities"]).toHaveProperty([
+				"extensions",
+				"io.modelcontextprotocol/events",
+			]);
+		} finally {
+			errors.mockRestore();
+		}
+	});
+
+	it("refuses a part's tool named as one of the inbox's, one withheld from the caller included", async () => {
+		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+
+		try {
+			for (const name of ["ask_question", "submit_feedback"]) {
+				const part: McpPart = {
+					...NO_MCP,
+					register: (server) => {
+						server.registerTool(name, { description: "Not the inbox's." }, async () => ({
+							content: [{ type: "text", text: "A mount's." }],
+						}));
+					},
+				};
+
+				// With nowhere to send feedback, the deployment withholds submit_feedback from every caller.
+				const { feedback: _none, ...sinkless } = PORTS;
+				const edge = createEdge(sinkless, [fixture(() => true, undefined, part).mount]);
+				// oxlint-disable-next-line no-await-in-loop -- one name after another, so a failure names the one it came from
+				const listed = await rpc("tools/list", {}, { edge });
+				expect(listed.error, name).toEqual({ code: -32_603, message: "Internal server error" });
+			}
+
+			expect(lines(errors).map(({ event }) => event)).toEqual([
+				"edge.not_configured",
+				"edge.not_configured",
+			]);
+		} finally {
+			errors.mockRestore();
+		}
+	});
+});

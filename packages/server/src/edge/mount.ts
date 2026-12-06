@@ -1,4 +1,8 @@
-import type { McpServer } from "@modelcontextprotocol/server";
+import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
+import { SKILLS_EXTENSION_ID } from "@modelcontextprotocol/server/ext/skills";
+import type { Wait } from "../rpc.ts";
+import type { Budgets } from "./budgets.ts";
+import { TASKS_EXTENSION_ID } from "./generated/mcp-runtime.gen.ts";
 import type { TasksExtension, TaskStore } from "./generated/mcp-runtime.gen.ts";
 import type { Admitted, EdgeEnv } from "./ports.ts";
 import { NotConfigured } from "./problems.ts";
@@ -16,8 +20,18 @@ export interface Mount<E extends EdgeEnv> {
 	 * other, that path alone. None takes a path the edge's own routes, or another mount's, take.
 	 */
 	readonly paths: ReadonlyArray<string>;
-	/** Its skill files, each one's text by its path. */
+	/**
+	 * Its skill files, each one's text by its path, as `skills/` holds the inbox's: `<skill>/SKILL.md`
+	 * and any file beside it. Each skill's folder is the mount's own: none of the inbox's, nor another
+	 * mount's.
+	 */
 	readonly skills: Readonly<Record<string, string>>;
+	/**
+	 * The MCP extensions its part serves beside its tools, by their ids, as
+	 * `io.modelcontextprotocol/events`: each served by one mount alone, as a server holds one of each.
+	 * Never one the edge serves itself, Tasks and Skills, which serve every part's tasks and skills.
+	 */
+	readonly extensions: ReadonlyArray<string>;
 	/**
 	 * What it serves a caller the gate let in, in the environment the Worker was handed, or
 	 * `undefined` for a caller it serves nothing.
@@ -36,16 +50,123 @@ export interface MountServed {
  * A mount's part of the edge's MCP server, for one caller: the tools it registers, the tasks it
  * owns, by their ids, the store that holds them, and a 2025-era client's cancel of a call, by the
  * call's name.
+ *
+ * The edge builds a server for each `/mcp` request, and hands each part the request (`MountRequest`)
+ * as it builds it: `store` once, and then `register`, after the inbox's tools, on the server that
+ * already serves the request's one Tasks extension. Every tool registered on it is served with the
+ * layer the edge gives every tool, and none of the inbox's own: its listing is as registered, and
+ * arguments its schema refuses are refused as an agent reads a refusal (`agentRefusal`), in the
+ * SDK's words.
  */
 export interface McpPart {
-	register(server: McpServer, tasks: MountTasks): void;
+	/**
+	 * Registers its tools, and any extension it declares (`Mount.extensions`), on the request's
+	 * server, its tasks made through `tasks`.
+	 */
+	register(server: McpServer, tasks: MountTasks, request: MountRequest): void;
+	/**
+	 * Whether a task id is one of its own: the edge sends `tasks/get`, `tasks/update` and
+	 * `tasks/cancel` to the part that owns the id, and answers one no part owns as a task that never
+	 * was. No id of its may be one another part, the inbox's among them, owns too.
+	 */
 	owns(taskId: string): boolean;
-	readonly store: TaskStore;
+	/**
+	 * The store that holds its tasks, for one request. The edge passes on the `access` the request's
+	 * one Tasks extension names, the caller as the gate let them in, and the store holds each task to
+	 * its own principal, as the `TaskStore` contract asks: answering one of another's as one that
+	 * isn't there.
+	 */
+	store(request: MountRequest): TaskStore;
+	/** Tells the mount's core the caller cancelled the call the edge named `callName` (`callName`). */
 	cancel(callName: string): Promise<void>;
 }
 
-/** The MCP server's one Tasks extension, as a mount's part makes a task through it. */
+/**
+ * The request's one Tasks extension, as one part of the server makes its tasks through it: its
+ * `create`, which reaches that part's store.
+ */
 export type MountTasks = Pick<TasksExtension, "create">;
+
+/**
+ * What the edge hands each part of its MCP server for one `/mcp` request, as it hands the inbox's
+ * own tools: the request's id, signals and session, the caller's credential's end, the deployment's
+ * budgets, how a call that failed is answered, and the waits a call and a task's check hand a core.
+ * The edge's `waitOn` and `checkOn` take it as it is.
+ */
+export interface MountRequest {
+	/** The request's id, which every line logged of it, and every incident its caller is told, names. */
+	readonly requestId: string;
+	/** The request's own signal, which aborts as its client leaves. */
+	readonly signal: AbortSignal;
+	/**
+	 * Aborts once the client cancels the request's response stream, which a task's check, and a
+	 * stream the part holds open, hear as their client gone: neither has an SDK end of its own.
+	 */
+	readonly streamEnded: AbortSignal;
+	/**
+	 * The session a 2025-era client names, as the edge gave it when it connected, which a tool call's
+	 * wait is named by, with the call's id (`callName`); none for a client that names none.
+	 */
+	readonly session: string | undefined;
+	/** When the caller's credential runs out, in ms since the epoch: `Infinity` for one that never does. */
+	readonly expiresAt: number;
+	/** The deployment's budgets: how long a call waits, and a check holds. */
+	readonly budgets: Budgets;
+	/**
+	 * Answers a call that failed as the inbox's are: logged once under the request's id, and thrown
+	 * as the refusal an agent reads, what a setting or a core being updated means, or else only an
+	 * incident to quote, never what failed.
+	 */
+	readonly failed: (cause: unknown) => never;
+	/**
+	 * The wait one tool call hands its core, as the inbox's tool calls are handed theirs (`waitOn`):
+	 * for the plan's wait, while the caller's credential lasts, hearing the caller go from the
+	 * request's signal and the SDK's end of the call, named for a 2025-era client's cancel, and
+	 * telling a client that asked for progress `progress`, every lap.
+	 */
+	readonly wait: (context: ServerContext, progress: string) => Wait;
+	/**
+	 * The wait one check of a task hands its core, as the inbox's checks are handed theirs
+	 * (`checkOn`): for the plan's hold, hearing the response stream's end too.
+	 */
+	readonly check: () => Wait;
+}
+
+/** The extensions the edge serves itself, over every part: Tasks and Skills. */
+const EDGE_EXTENSIONS: ReadonlySet<string> = new Set([TASKS_EXTENSION_ID, SKILLS_EXTENSION_ID]);
+
+/**
+ * Each mount's extensions, by its name, checked as the edge is made, as its paths are: one the edge
+ * serves itself, and one any other mount declares too, or the same mount twice, are refused,
+ * `NotConfigured`, naming the mount and the extension.
+ */
+export const mountExtensions = <E extends EdgeEnv>(
+	mounts: ReadonlyArray<Mount<E>>,
+): ReadonlyMap<string, ReadonlyArray<string>> => {
+	const declared = new Map<string, string>();
+
+	for (const { name, extensions } of mounts) {
+		for (const extension of extensions) {
+			if (EDGE_EXTENSIONS.has(extension)) {
+				throw new NotConfigured(
+					`The mount "${name}" declares ${extension}, which the edge serves itself, over every part's.`,
+				);
+			}
+
+			const other = declared.get(extension);
+
+			if (other !== undefined) {
+				throw new NotConfigured(
+					`The mount "${name}" declares ${extension}, which the mount "${other}" declares too: a server holds one of each.`,
+				);
+			}
+
+			declared.set(extension, name);
+		}
+	}
+
+	return new Map(mounts.map(({ name, extensions }) => [name, extensions]));
+};
 
 /**
  * The paths an edge serves, its own routes' and its mounts', as the platform reads `run_worker_first`

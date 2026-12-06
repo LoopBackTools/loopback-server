@@ -2,14 +2,16 @@ import { Predicate } from "effect";
 import type { AskOutcome, AskRead, CoreRpc, TaskView, Wait } from "../../rpc.ts";
 import type { AgentCaller } from "../agent.ts";
 import type { ToolCall } from "../generated/mcp.gen.ts";
-import { completed, toolResult } from "../generated/mcp-runtime.gen.ts";
+import { completed, TasksExtension, toolResult } from "../generated/mcp-runtime.gen.ts";
 import type {
+	CreateTaskOptions,
 	DetailedTask,
 	ResponseArm,
-	TasksExtension,
+	TasksExtensionOptions,
 	TaskStore,
 	ToolTasks,
 } from "../generated/mcp-runtime.gen.ts";
+import type { MountTasks } from "../mount.ts";
 import {
 	ask_questionResponses,
 	read_askResponses,
@@ -103,6 +105,12 @@ export const taskOf = (
 		? { operationId, coreTaskId }
 		: undefined;
 };
+
+/**
+ * Whether a task id is the inbox's: one a task tool made (`taskIdOf`), its operation's name and a
+ * colon first. No mount's task id may be one.
+ */
+export const inboxOwns = (taskId: string): boolean => taskOf(taskId) !== undefined;
 
 /**
  * A task's state as the Tasks extension serves it, from the core's view of it.
@@ -223,8 +231,11 @@ export const taskStoreFor = (
 	};
 };
 
-/** A tool call's caller, with the request's Tasks extension. */
-type TaskCaller = AgentCaller & { readonly tasks: TasksExtension };
+/**
+ * A tool call's caller, with the request's one Tasks extension, as the inbox's part of the server
+ * makes its tasks through it (`MountTasks`).
+ */
+type TaskCaller = AgentCaller & { readonly tasks: MountTasks };
 
 type Started = Extract<AskOutcome, { readonly outcome: "started" }>;
 
@@ -310,4 +321,102 @@ export const TASK_POLICY: ToolTasks<TaskCaller, ToolCall> = {
 			return agent.failed(error);
 		}
 	},
+};
+
+/** One part of the MCP server's tasks, the inbox's or a mount's: the ids it owns, and its store. */
+export interface TaskPart {
+	/** Who it is, as a defect names it: `the inbox`, or a mount's name. */
+	readonly name: string;
+	readonly owns: (taskId: string) => boolean;
+	readonly store: TaskStore;
+}
+
+/**
+ * The part a task is being made for, and the context it was made with, by the object that stands for
+ * that context in the one Tasks extension's `create`: the extension hands its store the context it
+ * was given, as it is.
+ */
+const MAKING = new WeakMap<
+	object,
+	{ readonly part: TaskPart; readonly context: CreateTaskOptions["context"] }
+>();
+
+/** The request's one Tasks extension, and how each part of its server makes its tasks through it. */
+export interface PartsTasks {
+	readonly extension: TasksExtension;
+	readonly tasksFor: (part: TaskPart) => MountTasks;
+}
+
+/**
+ * The request's one Tasks extension, over every part of its server: the inbox's, and each served
+ * mount's. A server serves one, as the MCP SDK attaches one, so the parts' tasks share its
+ * `tasks/get`, `tasks/update` and `tasks/cancel`, each sent to the part that owns the task's id
+ * (`TaskPart.owns`), with the `access` the extension names, and an id no part owns answered as a task
+ * that never was. Two parts that own one id are a defect, answered through `failed`.
+ *
+ * Each part makes its tasks through the `MountTasks` `tasksFor` hands it, whose `create` is the
+ * extension's own, bound to the caller (`options.principal`), and reaches that part's store with the
+ * context the part gave it. A task whose id isn't the part's alone is refused as it is made: no later
+ * check could reach it.
+ */
+export const partsTasks = (
+	parts: ReadonlyArray<TaskPart>,
+	failed: (cause: unknown) => never,
+	options: TasksExtensionOptions,
+): PartsTasks => {
+	/** The parts that own a task id. */
+	const owning = (taskId: string) => parts.filter((part) => part.owns(taskId));
+
+	/** The one part that owns a task id, if one does: two are a defect. */
+	const owner = (taskId: string): TaskPart | undefined => {
+		const found = owning(taskId);
+
+		return found.length > 1
+			? failed(
+					new Error(
+						`The task id ${taskId} is owned by ${found.map(({ name }) => name).join(" and ")}.`,
+					),
+				)
+			: found[0];
+	};
+
+	const store: TaskStore = {
+		create: async ({ context: standing, ...params }) => {
+			const making = standing === undefined ? undefined : MAKING.get(standing);
+
+			if (making === undefined) {
+				throw new Error("A task was made through no part of the server.");
+			}
+
+			const { part, context } = making;
+
+			const task = await part.store.create(context === undefined ? params : { ...params, context });
+
+			const found = owning(task.taskId);
+
+			if (found.length !== 1 || found[0] !== part) {
+				throw new Error(`${part.name} made the task ${task.taskId}, whose id isn't its own alone.`);
+			}
+
+			return task;
+		},
+		get: async (taskId, access) => owner(taskId)?.store.get(taskId, access),
+		update: async (taskId, inputResponses, access) =>
+			(await owner(taskId)?.store.update(taskId, inputResponses, access)) ?? false,
+		cancel: async (taskId, access) => (await owner(taskId)?.store.cancel(taskId, access)) ?? false,
+	};
+
+	const extension = new TasksExtension(store, options);
+
+	return {
+		extension,
+		tasksFor: (part) => ({
+			create: async (context, made?: CreateTaskOptions) => {
+				const standing = Object.freeze({});
+				MAKING.set(standing, { part, context: made?.context });
+
+				return extension.create(context, { ...made, context: standing });
+			},
+		}),
+	};
 };
