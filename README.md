@@ -28,7 +28,8 @@ pnpm generate && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test &
 
 `pnpm format` writes the formatting. `pnpm pack:release` packs the four packages and the release
 manifest into `release/`, from a clean checkout. As a release ships, `pnpm freeze:migrations` in the
-server and in Messages records their stores' migrations as shipped (`tools/migrations`). While a revision of the contract is open,
+server and in Messages records their stores' migrations as shipped (`tools/migrations`), and
+`pnpm pack:release` refuses while one isn't recorded. While a revision of the contract is open,
 `pnpm pack:unreleased` packs them for vendoring instead, at a prerelease naming the revision and the
 commit, and private, so they can't be published.
 

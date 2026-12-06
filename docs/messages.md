@@ -438,7 +438,8 @@ while any contract it ships, Loopback's or Messages', has a revision open.
 Both stores' migrations, a board's and a directory's, are frozen as the server's store's are: each
 that has shipped is recorded with a digest of its source (`pnpm freeze:migrations` in the package, as
 a release ships, through `tools/migrations`), and a test fails when one that shipped changes, moves
-or goes. The next migration goes after the last.
+or goes; packing the server line refuses while one isn't recorded. The next migration goes after
+the last.
 
 ## How it is built
 

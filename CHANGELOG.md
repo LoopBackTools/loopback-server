@@ -89,6 +89,10 @@ its revision 1.
   that shipped changes, moves or goes. The record is written by `pnpm freeze:migrations` in each
   package, which both run through `tools/migrations`, where the server's own script and its digest
   moved.
+- **`pnpm pack:release` refuses while a migration the line ships isn't recorded as shipped**, or is
+  recorded otherwise, in any package's store, naming the package, the store and the migration,
+  before anything is packed. It reads each package's stores from its `freeze:migrations` script. The
+  server's record now holds `0030_prompt_ids` through `0033_settings`.
 - **How a store meets newer code is one module, `@loopbacktools/server/restart`,** a new entry point
   the server's stores, its edge and Messages' stores all import: `buildOf`, a deployment's build
   from its version metadata; `isLater`; `Outdated`, a store's refusal of newer code, and

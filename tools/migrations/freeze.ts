@@ -9,26 +9,12 @@
  * declares its `MIGRATIONS` and its record, each from the package's folder.
  */
 import { writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { departures, recordOf, shipped, written } from "./migrations.ts";
-import type { Store } from "./migrations.ts";
+import { departures, recordOf, shipped, storesNamed, written } from "./migrations.ts";
 
 /** The package's folder, where pnpm runs each of its scripts. */
 const root = process.cwd();
 
-const named = process.argv.slice(2);
-
-if (named.length === 0 || named.length % 2 !== 0) {
-	throw new Error(
-		"Name each store's migrations and its record of those shipped, in pairs: <migrations> <shipped> ...",
-	);
-}
-
-const stores: ReadonlyArray<Store> = named.flatMap((migrations, index) =>
-	index % 2 === 0
-		? [{ migrations: join(root, migrations), shipped: join(root, named[index + 1] ?? "") }]
-		: [],
-);
+const stores = storesNamed(root, process.argv.slice(2));
 
 const recorded = await Promise.all(
 	stores.map(async (store) => ({ store, now: await written(store), before: await shipped(store) })),

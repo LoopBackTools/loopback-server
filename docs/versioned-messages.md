@@ -238,6 +238,8 @@ logic changes as well as shapes. A tab only has to read the messages.
   migrated table after a rollback. Each that has shipped is recorded with a digest of its source, a
   store's and each of Messages' (`pnpm freeze:migrations` in the package, as a release ships, through
   `tools/migrations`), and a test fails when one that shipped changes, moves or goes.
+  `pnpm pack:release` refuses while a migration of the line's isn't recorded, before anything is
+  packed.
 
 ### 5. Agents over MCP
 

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { join, relative } from "node:path";
 
 /**
  * A store's migrations, held as they shipped. A store runs each migration once, the first time it
@@ -11,7 +12,8 @@ import { readFile } from "node:fs/promises";
  * its name.
  *
  * Every package of the line whose stores migrate shares this, the server's and Messages': each one's
- * architecture tests import it, and its `pnpm freeze:migrations` runs `freeze.ts`. It imports only
+ * architecture tests import it, its `pnpm freeze:migrations` runs `freeze.ts`, and packing a release
+ * refuses while a migration of the line's is not recorded as shipped (`unshippedIn`). It imports only
  * Node's own modules, since no package of the workspace resolves from here.
  */
 
@@ -112,3 +114,94 @@ export const departures = (now: ReadonlyArray<Written>, then: ReadonlyArray<Writ
 /** The record of `now` as shipped, as `freeze.ts` writes it. */
 export const recordOf = (now: ReadonlyArray<Written>): string =>
 	`${JSON.stringify(Object.fromEntries(now.map(({ name, digest }) => [name, digest])), null, "\t")}\n`;
+
+/**
+ * Each migration written past the last that shipped, as `"<name>: not recorded as shipped"`: free
+ * while it is built, but a release that ships it unrecorded leaves nothing to hold it as it shipped.
+ */
+export const unrecorded = (now: ReadonlyArray<Written>, then: ReadonlyArray<Written>) =>
+	now.slice(then.length).map(({ name }) => `${name}: not recorded as shipped`);
+
+/** What a package's `freeze:migrations` script runs, from the package's folder. */
+const FREEZE = ["node", "../../tools/migrations/freeze.ts"];
+
+/**
+ * The stores `named` names in pairs, from `folder`: for each, the file that declares its
+ * `MIGRATIONS`, and its record of those that shipped, as `freeze.ts` takes its arguments.
+ */
+export const storesNamed = (folder: string, named: ReadonlyArray<string>): ReadonlyArray<Store> => {
+	if (named.length === 0 || named.length % 2 !== 0) {
+		throw new Error(
+			"Name each store's migrations and its record of those shipped, in pairs: <migrations> <shipped> ...",
+		);
+	}
+
+	return named.flatMap((migrations, index) =>
+		index % 2 === 0
+			? [{ migrations: join(folder, migrations), shipped: join(folder, named[index + 1] ?? "") }]
+			: [],
+	);
+};
+
+/**
+ * The stores a package records as a release ships: those its `freeze:migrations` script names to
+ * `freeze.ts`, from its folder, `folder`, read from its manifest; none for a package with no such
+ * script, whose stores have no migrations. A script that runs anything else is refused, naming the
+ * package, as its stores could not be read from it.
+ */
+export const storesOf = async (folder: string): Promise<ReadonlyArray<Store>> => {
+	const file = join(folder, "package.json");
+
+	// SAFETY: a package's manifest, an object whose scripts, where it has them, name each script's
+	// command; the one read here is checked below, word by word, against freeze.ts's.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- no package resolves from here to parse it with, and the check below refuses a script that is not freeze.ts's
+	const manifest = JSON.parse(await readFile(file, "utf8")) as {
+		readonly scripts?: Readonly<Record<string, string>>;
+	};
+
+	const script = manifest.scripts?.["freeze:migrations"];
+
+	if (script === undefined) {
+		return [];
+	}
+
+	const words = script.split(" ");
+
+	if (words[0] !== FREEZE[0] || words[1] !== FREEZE[1]) {
+		throw new Error(
+			`${file} names freeze:migrations as no "${FREEZE.join(" ")} <migrations> <shipped> ...": its stores can't be read from it`,
+		);
+	}
+
+	return storesNamed(folder, words.slice(2));
+};
+
+/**
+ * What a release of the packages `folders` names, each by its folder, would ship that its stores'
+ * records don't hold as shipped: each migration not recorded, or recorded otherwise (`departures`),
+ * as `"<package>: <migrations>, <name>: <how>"`, the file from the package's folder, in the packages'
+ * order, then their stores', then the migrations'. Packing a release refuses while there is any: a
+ * store runs each migration once, so one that ships is never changed, and its record holds it so.
+ */
+export const unshippedIn = async (
+	folders: Readonly<Record<string, string>>,
+): Promise<ReadonlyArray<string>> => {
+	const found: Array<string> = [];
+
+	for (const [name, folder] of Object.entries(folders)) {
+		// oxlint-disable-next-line no-await-in-loop -- read one package after another, so what is found is in the packages' order
+		for (const store of await storesOf(folder)) {
+			// oxlint-disable-next-line no-await-in-loop -- read one store after another, so what is found is in the stores' order
+			const [now, then] = await Promise.all([written(store), shipped(store)]);
+			const file = relative(folder, store.migrations);
+
+			found.push(
+				...[...departures(now, then), ...unrecorded(now, then)].map(
+					(problem) => `${name}: ${file}, ${problem}`,
+				),
+			);
+		}
+	}
+
+	return found;
+};

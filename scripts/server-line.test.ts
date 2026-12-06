@@ -1,6 +1,8 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
+import { storesOf, unshippedIn } from "../tools/migrations/migrations.ts";
 import { OPEN_REVISION } from "../packages/contract/scripts/open-revision.ts";
 import { REVISION as MESSAGES_REVISION } from "../packages/messages/src/contract/schema.ts";
 import { OPEN_REVISION as MESSAGES_OPEN_REVISION } from "../packages/messages/scripts/open-revision.ts";
@@ -129,5 +131,108 @@ describe("the server line, as pnpm pack:release packs it", () => {
 
 		expect(named.length).toBeGreaterThan(0);
 		expect(entries.toSorted()).toEqual(named.toSorted());
+	});
+});
+
+/** The workspace, which the line's folders are named from. */
+const ROOT = join(import.meta.dirname, "..");
+
+/** The line's packages, each by its folder in the workspace. */
+const FOLDERS = Object.fromEntries(
+	Object.entries(serverLine(ROOT).folders).map(([name, folder]) => [name, join(ROOT, folder)]),
+);
+
+describe("the line's stores' migrations, which packing a release holds to their records", () => {
+	it("are each package's stores its freeze:migrations records: the server's and Messages' two", async () => {
+		const stores = await Promise.all(
+			Object.entries(FOLDERS).map(async ([name, folder]) => [
+				name,
+				(await storesOf(folder)).map(({ migrations, shipped }) => [
+					relative(ROOT, migrations),
+					relative(ROOT, shipped),
+				]),
+			]),
+		);
+
+		expect(stores).toEqual([
+			["@loopbacktools/contract", []],
+			[
+				"@loopbacktools/server",
+				[
+					[
+						"packages/server/src/core/space/migrations.ts",
+						"packages/server/test/arch/migrations.shipped.json",
+					],
+				],
+			],
+			[
+				"@loopbacktools/messages",
+				[
+					[
+						"packages/messages/src/core/board/migrations.ts",
+						"packages/messages/test/arch/migrations.board.shipped.json",
+					],
+					[
+						"packages/messages/src/core/directory.ts",
+						"packages/messages/test/arch/migrations.directory.shipped.json",
+					],
+				],
+			],
+			["@loopbacktools/client", []],
+		]);
+	});
+
+	it("are each recorded as shipped, as the line ships them", async () => {
+		expect(await unshippedIn(FOLDERS)).toEqual([]);
+	});
+
+	it("are refused where one isn't recorded, or is recorded otherwise, naming the package and the migration", async () => {
+		const scratch = mkdtempSync(join(tmpdir(), "unshipped-"));
+
+		/** A package of one store, `migrations` written and `record` shipped, in `scratch`. */
+		const store = (name: string, migrations: string, record: Readonly<Record<string, string>>) => {
+			const folder = join(scratch, name);
+			mkdirSync(join(folder, "src"), { recursive: true });
+			writeFileSync(
+				join(folder, "package.json"),
+				JSON.stringify({
+					name,
+					scripts: {
+						"freeze:migrations":
+							"node ../../tools/migrations/freeze.ts src/migrations.ts src/shipped.json",
+					},
+				}),
+			);
+			writeFileSync(join(folder, "src", "migrations.ts"), migrations);
+			writeFileSync(join(folder, "src", "shipped.json"), `${JSON.stringify(record, null, "\t")}\n`);
+
+			return folder;
+		};
+
+		const MIGRATIONS = [
+			"export const MIGRATIONS = {",
+			'\t"0001_first": run("first"),',
+			'\t"0002_second": run("second"),',
+			"};",
+			"",
+		].join("\n");
+
+		try {
+			const unrecorded = store("unrecorded", MIGRATIONS, {});
+			const changed = store("changed", MIGRATIONS, { "0001_first": "0".repeat(64) });
+			// A package whose stores have no migrations records none.
+			const plain = join(scratch, "plain");
+			mkdirSync(plain);
+			writeFileSync(join(plain, "package.json"), JSON.stringify({ name: "plain" }));
+
+			expect(await unshippedIn({ unrecorded, changed, plain })).toEqual([
+				"unrecorded: src/migrations.ts, 0001_first: not recorded as shipped",
+				"unrecorded: src/migrations.ts, 0002_second: not recorded as shipped",
+				"changed: src/migrations.ts, 0001_first: changed since it shipped",
+				"changed: src/migrations.ts, 0002_second: not recorded as shipped",
+			]);
+		} finally {
+			rmSync(scratch, { recursive: true, force: true });
+		}
 	});
 });
