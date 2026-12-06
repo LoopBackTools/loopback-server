@@ -29,8 +29,8 @@ import {
 /**
  * The contract owns the wire: the event socket's subprotocols, the refusal of a path nothing serves,
  * the page a list is served in and the edge's own paths are declared once, in the contract, and every
- * other package imports them. This reads every package's source, `packages/<name>/src`, with
- * TypeScript's own parser, and finds each place one of them is written: a string that is a
+ * other package imports them; and so are Messages' paths and its live socket's headers, in its own.
+ * This reads every package's source, `packages/<name>/src`, with TypeScript's own parser, and finds each place one of them is written: a string that is a
  * subprotocol, or a list of them, or that starts with the ticket's prefix, as a template building one
  * does; a string that is the refusal's text; a string that is one of the edge's paths, or a path under
  * it, as a template building a URL on one does; and a declaration set to the page's size, `= 50`.
@@ -39,8 +39,20 @@ import {
 
 const PACKAGES = join(import.meta.dirname, "../..");
 
-/** Where the contract's own source is, relative to the packages. */
+/**
+ * Where each contract's own source is, relative to the packages: the inbox's, and Messages', which
+ * has a contract of its own for its own edge. Each declares its own wire, so RFC 9728's well-known
+ * prefix appears in both until the shared plumbing is extracted.
+ */
 const CONTRACT = "contract/src/";
+
+const MESSAGES_CONTRACT = "messages/src/contract/";
+
+/** Messages' own paths: its prefix, its API and its MCP server are under it. */
+const MESSAGES_PATH = "/messages";
+
+/** The headers a Messages board's live socket is opened with: its label filter, and the name it follows. */
+const MESSAGES_HEADERS = ["Loopback-Messages-Label", "Loopback-Messages-For"];
 
 /** The subprotocol an inbox speaks, and the prefix its ticket is offered under. */
 const EVENTS_PROTOCOL = "loopback.v1";
@@ -72,6 +84,12 @@ interface Sanctioned {
 }
 
 const SANCTIONED: Sanctioned = {
+	'messages/src/edge/generated/app.gen.ts "/messages/v1"':
+		"the generated server mounts Messages' operations under its server, `@server`, which Messages' contract declares as API_PATH",
+	'messages/src/edge/generated/schemas.gen.ts "Loopback-Messages-Label"':
+		"the generated validator reads the live socket's headers by the names Messages' spec gives them, which its contract declares as LABEL_HEADER (contract.test.ts holds the two to each other)",
+	'messages/src/edge/generated/schemas.gen.ts "Loopback-Messages-For"':
+		"the generated validator reads the live socket's headers by the names Messages' spec gives them, which its contract declares as FOR_HEADER (contract.test.ts holds the two to each other)",
 	"server/src/core/space/relay.ts = 50":
 		"the most asks one relay batch to the workspace's store holds, which is no page of a list",
 	'server/src/edge/generated/app.gen.ts "/api/v1"':
@@ -100,7 +118,7 @@ const sources = async (): Promise<Array<string>> => {
 
 /**
  * What a string's text writes of the wire, if anything: a subprotocol, the ticket's prefix, the
- * refusal, an edge's path.
+ * refusal, an edge's path, a header of Messages' live socket.
  */
 const writtenIn = (text: string): Array<string> => {
 	const protocols = text.split(/,\s*/);
@@ -111,6 +129,8 @@ const writtenIn = (text: string): Array<string> => {
 			? [`"${TICKET_PREFIX}"`]
 			: []),
 		...(text === NO_ROUTE ? [`"${NO_ROUTE}"`] : []),
+		...(writesPath(text, MESSAGES_PATH) ? [`"${text}"`] : []),
+		...(MESSAGES_HEADERS.includes(text) ? [`"${text}"`] : []),
 		...EDGE_PATHS.flatMap((path) => (writesPath(text, path) ? [`"${path}"`] : [])),
 	];
 };
@@ -188,8 +208,28 @@ describe("the wire", () => {
 		]);
 	});
 
+	it("is declared once in Messages' contract, for Messages' edge", () => {
+		expect(hits.filter((hit) => hit.startsWith(MESSAGES_CONTRACT))).toEqual([
+			// The live operation's input, generated from the spec, names its headers as the spec does.
+			...MESSAGES_HEADERS.map(
+				(header) => `messages/src/contract/generated/requests.gen.ts "${header}"`,
+			),
+			'messages/src/contract/wire.ts "/messages/"',
+			'messages/src/contract/wire.ts "/messages/v1"',
+			'messages/src/contract/wire.ts "/messages/mcp"',
+			'messages/src/contract/wire.ts "/.well-known/oauth-protected-resource"',
+			`messages/src/contract/wire.ts "${NO_ROUTE}"`,
+			...MESSAGES_HEADERS.map((header) => `messages/src/contract/wire.ts "${header}"`),
+		]);
+	});
+
 	it("is written nowhere else", () => {
-		expect(hits.filter((hit) => !hit.startsWith(CONTRACT) && !(hit in SANCTIONED))).toEqual([]);
+		expect(
+			hits.filter(
+				(hit) =>
+					!hit.startsWith(CONTRACT) && !hit.startsWith(MESSAGES_CONTRACT) && !(hit in SANCTIONED),
+			),
+		).toEqual([]);
 	});
 
 	it("is written outside the contract only where each exception says, and each is still there", () => {

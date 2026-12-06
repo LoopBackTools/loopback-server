@@ -1,0 +1,493 @@
+import { SqliteClient } from "@effect/sql-sqlite-do";
+import { log, loggerLayer, SafeMessage } from "@loopbacktools/server/log";
+import { DurableObject } from "cloudflare:workers";
+import {
+	Cause,
+	Clock,
+	Effect,
+	Exit,
+	Layer,
+	ManagedRuntime,
+	Option,
+	Predicate,
+	Result,
+	Schema,
+} from "effect";
+import type { Refusal } from "../../domain/errors.ts";
+import { NAME_LEASE_MS } from "../../domain/limits.ts";
+import { EVENTS, MESSAGES_CORE } from "../../log.ts";
+import { encodeExit, LIVE_PATH, liveOpeningOf } from "../../rpc.ts";
+import type { BoardEnvelope, BoardOperation, ExitJson } from "../../rpc.ts";
+import type { Directory } from "../directory.ts";
+import { storedCall, Transactions } from "../storage.ts";
+import { WAIT_PATH, waitForOf, Waits } from "../waiting.ts";
+import { Entries, WriteLock } from "./entries.ts";
+import { Keys, masterOf } from "./keys.ts";
+import { Following, Lives } from "./live.ts";
+import { migrations } from "./migrations.ts";
+import { Caller, Host, Names, ThisBoard, WriteRate } from "./names.ts";
+import { CallHandovers } from "./handovers.ts";
+import { Listing } from "./listing.ts";
+import { alarm, operate } from "./operations.ts";
+import type { BoardServices } from "./operations.ts";
+import { Threads } from "./threads.ts";
+import { opening, WaitTasks } from "./waits.ts";
+
+/** The board's writer, for what it logs outside Effect, at its entry point. */
+const write = log(MESSAGES_CORE);
+
+/**
+ * What a call dies of when the board can't encode its answer, as an operation that answered with
+ * something JSON can't carry: fixed text, so nothing the answer held crosses the board's RPC, in the
+ * defect the core logs or the error its caller is told. The board logged why, where it happened.
+ */
+class AnswerUnencodable extends Error {
+	static readonly [SafeMessage] = "A board couldn't encode its answer. The board logged why.";
+	override readonly name = "AnswerUnencodable";
+	constructor() {
+		super(AnswerUnencodable[SafeMessage]);
+	}
+}
+
+/**
+ * What a board's alarm that failed, and couldn't be set again, throws to the runtime, which tries it
+ * again: fixed text, so what the runtime records of it holds nothing of what failed, which the board
+ * logged, as the server's stores throw theirs (packages/server/src/core/space/object.ts).
+ */
+class AlarmFailed extends Error {
+	static readonly [SafeMessage] = "A board's alarm failed. The board logged why.";
+	override readonly name = "AlarmFailed";
+	constructor() {
+		super(AlarmFailed[SafeMessage]);
+	}
+}
+
+/**
+ * The last moment the board sets its alarm for: the start of 2189. `setAlarm` refuses a date after
+ * 2189 ("This API doesn't support dates after 2189.", measured locally: it threw at 9.3e12 ms), and
+ * the time a lease ends is read from the clock, so every time the alarm is set for is held to this
+ * first: one it refused would fail every change that sets it.
+ */
+const LAST_ALARM = Date.UTC(2189, 0, 1);
+
+/** The time `at` the alarm is set for, held to the last it takes. */
+const bounded = (at: number) => Math.min(at, LAST_ALARM);
+
+/**
+ * How long a board's alarm that failed waits before it runs again, as the server's stores wait
+ * (`RETRY_AFTER_MS` in packages/server/src/core/space/alarm.ts).
+ */
+const RETRY_AFTER_MS = 10_000;
+
+/** The shortest lease a deployment may give a name: a second. */
+const MIN_NAME_LEASE_MS = 1000;
+
+/**
+ * How long a board's names are leased for, in ms: its deployment's `MESSAGES_NAME_LEASE_MS`, a
+ * whole number of at least 1,000, which only a test's or an end-to-end run's config sets, to see a
+ * lease run out in seconds; unset or empty, as in every deployment, the plan's `NAME_LEASE_MS`. Any
+ * other value throws, saying what it must be, so a board given one refuses to start.
+ */
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the read of a setting from the env the published stores take as unknown, as the server's stores read theirs (`locationOf` in packages/server/src/core/space/rpc.ts)
+export const leaseOf = (env: unknown): number => {
+	// SAFETY: the env is the one the platform hands a board's class, an object of the deployment's
+	// bindings and settings; the setting is read as unknown and checked below.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the env is read as the platform hands it: a check that it is an object would answer an env of null or undefined with the plan's lease, where reading it throws today
+	const value = (env as { readonly MESSAGES_NAME_LEASE_MS?: unknown }).MESSAGES_NAME_LEASE_MS;
+
+	if (value === undefined || value === "") {
+		return NAME_LEASE_MS;
+	}
+
+	const lease = Predicate.isString(value) && /^\d+$/.test(value) ? Number(value) : Number.NaN;
+
+	if (!Number.isSafeInteger(lease) || lease < MIN_NAME_LEASE_MS) {
+		throw new Error(
+			`MESSAGES_NAME_LEASE_MS must be a whole number of milliseconds, at least ${MIN_NAME_LEASE_MS}, not ${JSON.stringify(value)}.`,
+		);
+	}
+
+	return lease;
+};
+
+/**
+ * What a board's names need of it (`Host`): its alarm, held to the last date it takes, and how long a
+ * lease runs (`leaseOf`).
+ */
+const hostOf = ({ storage }: DurableObjectState, lease: number) =>
+	Host.of({
+		arm: (at) =>
+			storedCall(async () => {
+				const due = bounded(at);
+				const set = await storage.getAlarm();
+
+				if (set === null || set > due) {
+					await storage.setAlarm(due);
+				}
+			}),
+		schedule: (at) =>
+			storedCall(() => (at === null ? storage.deleteAlarm() : storage.setAlarm(bounded(at)))),
+		lease,
+	});
+
+/**
+ * How a board tells its workspace's directory of itself (`Listing`): the `Directory` the Worker
+ * exports, by the workspace's name, read at every use. A board reached by no name has no workspace,
+ * and tells nothing; it serves no call either.
+ */
+const listingOf = (
+	ctx: DurableObjectState,
+	here: { readonly space: string; readonly board: string } | undefined,
+) => {
+	const directory = () => {
+		// SAFETY: a Worker serving Messages' core exports the directories' class as Directory, which
+		// the runtime binds in `exports`, undefined until it is bound.
+		const namespace = (ctx.exports as { readonly Directory?: DurableObjectNamespace<Directory> })
+			.Directory;
+
+		if (here === undefined || namespace === undefined) {
+			throw new Error("This board has no directory to tell.");
+		}
+
+		return { stub: namespace.getByName(here.space), board: here.board };
+	};
+
+	return Listing.of({
+		reached: (person) =>
+			Effect.promise(() => {
+				const { stub, board } = directory();
+
+				return stub.reached(board, person);
+			}),
+		opened: (at) =>
+			Effect.promise(() => {
+				const { stub, board } = directory();
+
+				return stub.opened(board, at);
+			}),
+	});
+};
+
+/**
+ * What `call` answers with: the Exit of the operation `operation`, encoded for the trip back. One the
+ * board can't encode is logged here, where it happened, with what failed and never the encoder's
+ * message, so no content of the answer reaches a log, and the call dies of `AnswerUnencodable`
+ * instead, as the server's stores answer (`answerOf` in packages/server/src/core/space/object.ts).
+ */
+const answerOf = (
+	operation: BoardOperation | "live",
+	exit: Exit.Exit<unknown, Refusal>,
+): ExitJson => {
+	try {
+		return encodeExit(exit);
+	} catch (error) {
+		write.error(
+			EVENTS.answerUnencodable,
+			"A board couldn't encode its answer to a call, so the call died",
+			{ "loopback.operation": operation },
+			error,
+		);
+
+		return encodeExit(Exit.die(new AnswerUnencodable()));
+	}
+};
+
+/** The workspace and the board an object's name says it is (`boardName`). */
+const BoardNamed = Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String]));
+
+/**
+ * The hook a board's subclass overrides to read a clock of its own, as a test's board does, named by
+ * a symbol rather than by text, so no holder of a board's stub can call it, as the server names its
+ * stores' hooks (`clockHook` in packages/server/src/core/space/object.ts).
+ */
+export const clockHook: unique symbol = Symbol("Board.clock");
+
+/**
+ * One board: its history, and the threads, labels, names and claims derived from it, in the object's
+ * own SQLite, named by its workspace and its name (`boardName`). It serves the core alone, through
+ * `call`, one fiber a call, on one runtime it builds as it starts, its migrations finished before it
+ * takes a call, as the server's stores do (packages/server/src/core/space/object.ts). Its one alarm
+ * is set for the earliest of its jobs: a name's lease to run out, or a wait task to turn a day old
+ * (`alarm`). Its agents wait on it, and anyone who may read it follows it, through sockets it accepts
+ * (`fetch`), which let it hibernate.
+ */
+export class Board extends DurableObject {
+	#runtime: ManagedRuntime.ManagedRuntime<Exclude<BoardServices, Caller | ThisBoard>, never>;
+
+	/**
+	 * The workspace and the board this object is, read from the name it was reached by; none for an
+	 * object reached by an id with no name, which serves no call.
+	 */
+	readonly #board: { readonly space: string; readonly board: string } | undefined;
+
+	/** The time now, in ms since the epoch, by the clock the board's runtime reads. */
+	readonly #now: () => number;
+
+	/** How long the board's names are leased for, in ms (`leaseOf`). */
+	readonly #lease: number;
+
+	/** The deployment's master key, which the board wraps its keys under (`masterOf`). */
+	readonly #master: Uint8Array;
+
+	/** Its agents' waits: the sockets it accepts for them (src/core/waiting.ts). */
+	readonly #waits: Waits;
+	/** Its live sockets: the sockets it accepts for whoever follows it (live.ts). */
+	readonly #lives: Lives;
+
+	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- published: a deployment's env is the deployment's to type, and its own subclass may pass it on as unknown, which a narrower type here would refuse
+	constructor(ctx: DurableObjectState, env: unknown) {
+		// SAFETY: the env is the one the platform hands this class, which DurableObject keeps as it
+		// came; the board reads it only through checks of its own (`leaseOf`, `masterOf`).
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- published: DurableObject types its env as the Cloudflare.Env a deployment's subclass reads, and taking it so would change the published board's type
+		super(ctx, env as never);
+		this.#lease = leaseOf(env);
+		this.#master = masterOf(env);
+		this.#board = Result.match(Schema.decodeUnknownResult(BoardNamed)(ctx.id.name), {
+			onSuccess: ([space, board]) => ({ space, board }),
+			onFailure: () => undefined,
+		});
+
+		const clock = this[clockHook]();
+		this.#now = clock === undefined ? () => Date.now() : () => clock.currentTimeMillisUnsafe();
+		this.#waits = new Waits(ctx);
+		this.#lives = new Lives(ctx);
+		// A waiting core's keep-alive pings are answered without waking the board.
+		ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+		this.#runtime = this.#build();
+
+		// Build the runtime, migrations included, before the object takes any call.
+		void ctx.blockConcurrencyWhile(() => this.#runtime.runPromise(Effect.void));
+	}
+
+	/**
+	 * The board's one runtime: its stores over its own SQLite, its schema migrated as it is built, and
+	 * what its operations need of the object, reading the clock the board reads.
+	 */
+	#build(): ManagedRuntime.ManagedRuntime<Exclude<BoardServices, Caller | ThisBoard>, never> {
+		const sql = SqliteClient.layer({ storage: this.ctx.storage });
+
+		const services = Layer.mergeAll(
+			Entries.layer,
+			Threads.layer,
+			Names.layer,
+			WaitTasks.layer,
+			CallHandovers.layer,
+			WriteRate.layer,
+			WriteLock.layer,
+			Transactions.layer,
+			Keys.layer(this.#master, this.#board),
+			migrations,
+		).pipe(
+			Layer.provide(sql),
+			Layer.merge(Layer.succeed(Host, hostOf(this.ctx, this.#lease))),
+			Layer.merge(this.#waits.layer),
+			Layer.merge(this.#lives.layer),
+			Layer.merge(Layer.succeed(Listing, listingOf(this.ctx, this.#board))),
+			Layer.merge(loggerLayer(MESSAGES_CORE)),
+			Layer.orDie,
+		);
+
+		const clock = this[clockHook]();
+
+		return ManagedRuntime.make(
+			clock === undefined
+				? services
+				: services.pipe(Layer.provideMerge(Layer.succeed(Clock.Clock, clock))),
+		);
+	}
+
+	/**
+	 * The clock the board's runtime reads, when it isn't the system's: none, so a deployed board reads
+	 * the system's clock. A test's board holds one of its own, which nothing outside it moves. Asked
+	 * once, as the board starts.
+	 */
+	protected [clockHook](): Clock.Clock | undefined {
+		return undefined;
+	}
+
+	/**
+	 * Runs the operation `operation` on `args`, as the caller `envelope` names, and answers with its
+	 * Exit, encoded: what it answered, the refusal it failed with, or what it died of. A call meant for
+	 * another board, or for an operation the board doesn't serve, runs nothing, and dies.
+	 */
+	async call(
+		envelope: BoardEnvelope,
+		operation: BoardOperation,
+		// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the operation's arguments cross the binding as they came, for its own schema to decode (`operate`)
+		args: unknown,
+	): Promise<ExitJson> {
+		const here = this.#board;
+
+		if (here === undefined || here.space !== envelope.space || here.board !== envelope.board) {
+			return answerOf(
+				operation,
+				Exit.die(new Error("A call meant for another board reached this one.")),
+			);
+		}
+
+		return answerOf(
+			operation,
+			await this.#runtime.runPromiseExit(
+				operate(operation, args).pipe(
+					Effect.provideService(Caller, Caller.of({ person: envelope.person, as: envelope.as })),
+					Effect.provideService(ThisBoard, ThisBoard.of(here)),
+				),
+			),
+		);
+	}
+
+	/**
+	 * Accepts an agent's wait, as the core opens one: a WebSocket upgrade to `/wait`, its query saying
+	 * what it waits for (`waitForOf`), which the board keeps on the socket and checks as it accepts it
+	 * (`Waits.accept`, `opening`); or a live socket, at `/live` (`#follow`). Anything else is refused:
+	 * no upgrade 426, another path, or a board reached by no name, 404, and a query the core wouldn't
+	 * write 400, each read by no one but the core, which says its status alone. A wait the board
+	 * couldn't open is logged once, here, and is a 500, which the core tries again; one its erasure
+	 * interrupted is a 503, and isn't logged.
+	 */
+	override async fetch(request: Request): Promise<Response> {
+		if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+			return new Response("Expected a WebSocket upgrade.", { status: 426 });
+		}
+
+		const url = new URL(request.url);
+
+		if (url.pathname === LIVE_PATH && this.#board !== undefined) {
+			return this.#follow(request, this.#board);
+		}
+
+		if (url.pathname !== WAIT_PATH || this.#board === undefined) {
+			return new Response("No such socket.", { status: 404 });
+		}
+
+		const waitFor = waitForOf(url);
+
+		if (Option.isNone(waitFor)) {
+			return new Response("The wait's query can't be read.", { status: 400 });
+		}
+
+		const exit = await this.#runtime.runPromiseExit(
+			this.#waits.accept(waitFor.value, opening(waitFor.value)),
+		);
+
+		if (Exit.isSuccess(exit)) {
+			return exit.value;
+		}
+
+		if (Cause.hasInterruptsOnly(exit.cause)) {
+			return new Response("The board was erased as it opened the socket.", { status: 503 });
+		}
+
+		write.error(EVENTS.socketFailed, "A board couldn't open a wait's socket", {}, exit.cause);
+
+		return new Response("The board couldn't open the socket.", { status: 500 });
+	}
+
+	/**
+	 * Opens a live socket on the board `here`, as the core opens one (`liveUpgrade`): for the caller
+	 * its opening names, following what it names (`Following.open`). A socket it doesn't open answers
+	 * its Exit, encoded, as JSON, as `call` answers: the refusal, or what it died of, which the core
+	 * logs. One meant for another board opens nothing, and dies.
+	 */
+	async #follow(
+		request: Request,
+		here: { readonly space: string; readonly board: string },
+	): Promise<Response> {
+		const asked = liveOpeningOf(request);
+
+		if (Option.isNone(asked)) {
+			return new Response("The live socket's opening can't be read.", { status: 400 });
+		}
+
+		const { caller, input, until } = asked.value;
+
+		if (caller.space !== here.space || input.board !== here.board) {
+			return Response.json(
+				answerOf(
+					"live",
+					Exit.die(new Error("A live socket meant for another board reached this one.")),
+				),
+			);
+		}
+
+		const exit = await this.#runtime.runPromiseExit(
+			Effect.flatMap(Following, (following) => following.open(input, until)).pipe(
+				Effect.provideService(Caller, Caller.of({ person: caller.person, as: caller.as })),
+			),
+		);
+
+		return Exit.isSuccess(exit) ? exit.value : Response.json(answerOf("live", exit));
+	}
+
+	/**
+	 * Waiting cores only send keep-alive pings, which the auto-response answers without waking us, and
+	 * a live socket's client sends nothing the board reads.
+	 */
+	override async webSocketMessage(): Promise<void> {}
+
+	/**
+	 * A wait's socket closed, as its core stopped waiting, or a live socket did. The board keeps
+	 * nothing of either but the socket, so there is nothing to tell.
+	 */
+	override async webSocketClose(socket: WebSocket, code: number, reason: string): Promise<void> {
+		// Completes the close on compatibility dates before automatic replies to a close (2026-04-07).
+		try {
+			socket.close(code, reason);
+		} catch {
+			// Already closed.
+		}
+	}
+
+	/**
+	 * The board's alarm fired: it settles the leases of names that have run out by now, deletes the
+	 * wait tasks a day old, and is set for the next of either (`alarm`). One that fails is logged once,
+	 * here, with what failed, and set again ten seconds on, as the server's stores set theirs; one that
+	 * can't be set again either throws, with fixed text, for the runtime to try it again.
+	 */
+	override async alarm(): Promise<void> {
+		const exit = await this.#runtime.runPromiseExit(alarm());
+
+		if (Exit.isSuccess(exit)) {
+			return;
+		}
+
+		if (!Cause.hasInterruptsOnly(exit.cause)) {
+			write.error(EVENTS.alarmFailed, "A board's alarm failed, and is tried again", {}, exit.cause);
+		}
+
+		try {
+			// Outside the board's runtime, which may be what failed: setting it needs nothing of it.
+			await this.ctx.storage.setAlarm(bounded(this.#now() + RETRY_AFTER_MS));
+		} catch {
+			throw new AlarmFailed();
+		}
+	}
+
+	/**
+	 * Deletes everything the board holds, as its workspace's erasure does (docs/messages.md, "The
+	 * history"): its history and every table derived from it, its alarm, and its sockets, which are
+	 * closed. Erased, it carries on as an empty board, its schema applied afresh before it takes
+	 * another call, as the server's stores carry on (packages/server/src/core/space/object.ts). What
+	 * it held is gone from the live database at once. Erasing it again is safe: it deletes nothing
+	 * more.
+	 */
+	async erase(): Promise<void> {
+		await this.ctx.blockConcurrencyWhile(async () => {
+			for (const socket of this.ctx.getWebSockets()) {
+				try {
+					socket.close(1000, "The board was erased.");
+				} catch {
+					// Already closing.
+				}
+			}
+
+			const erased = this.#runtime;
+			// Deleted first, so no alarm wakes the board to make its storage again.
+			await this.ctx.storage.deleteAlarm();
+			await this.ctx.storage.deleteAll();
+			this.#runtime = this.#build();
+			await this.#runtime.runPromise(Effect.void);
+			await erased.dispose();
+		});
+	}
+}

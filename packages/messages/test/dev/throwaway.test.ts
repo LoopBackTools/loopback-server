@@ -1,0 +1,425 @@
+import {
+	chmodSync,
+	mkdirSync,
+	mkdtempSync,
+	rmSync,
+	statSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { readTokens } from "@loopbacktools/server/edge";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+	askedOf,
+	earlierRunIn,
+	everyPage,
+	freshKey,
+	freshPeople,
+	gone,
+	isStopped,
+	isThrowaway,
+	mcpConfigOf,
+	namespacesHeld,
+	privateFolder,
+	promptLine,
+	PROMPTS,
+	remainsOf,
+	sessionCommand,
+	stateIn,
+	throwawayName,
+	tokensSetting,
+	workerOf,
+	workersDevUrl,
+} from "../../dev/throwaway.ts";
+import type { State } from "../../dev/throwaway.ts";
+
+/**
+ * The throwaway deploy's helpers (dev/throwaway.ts): what decides which account it touches, which
+ * Worker a teardown may delete, what the Worker lets in, where the sessions connect, and when nothing
+ * is left.
+ */
+
+const ACCOUNT = "0123456789abcdef0123456789abcdef";
+
+const NAME = "messages-dev-0a1b2c3d";
+
+describe("the arguments", () => {
+	it("refuse a run without --account, or with anything but an account's id", () => {
+		for (const script of ["deploy", "teardown"] as const) {
+			expect(askedOf([], script)).toEqual({
+				refused: expect.stringContaining("--account <id> is required"),
+			});
+			expect(askedOf(["--account", "1234"], script)).toEqual({
+				refused: expect.stringContaining('not "1234"'),
+			});
+			expect(askedOf(["--account", ACCOUNT.toUpperCase()], script)).toHaveProperty("refused");
+			expect(askedOf(["--account", ACCOUNT, "--surprise"], script)).toHaveProperty("refused");
+			expect(askedOf(["--account", ACCOUNT], script)).toEqual({
+				account: ACCOUNT,
+				name: undefined,
+				dryRun: false,
+			});
+		}
+	});
+
+	it("let the deploy try itself out, and name its Worker itself", () => {
+		expect(askedOf(["--account", ACCOUNT, "--dry-run"], "deploy")).toEqual({
+			account: ACCOUNT,
+			name: undefined,
+			dryRun: true,
+		});
+		expect(askedOf(["--account", ACCOUNT, "--name", NAME], "deploy")).toHaveProperty("refused");
+	});
+
+	it("let a teardown name only a throwaway's Worker, and never pretend to run", () => {
+		expect(askedOf(["--account", ACCOUNT, "--name", NAME], "teardown")).toEqual({
+			account: ACCOUNT,
+			name: NAME,
+			dryRun: false,
+		});
+		expect(askedOf(["--account", ACCOUNT, "--name", "loopback-messages-dev"], "teardown")).toEqual({
+			refused: expect.stringContaining("deletes no other Worker"),
+		});
+		expect(askedOf(["--account", ACCOUNT, "--dry-run"], "teardown")).toHaveProperty("refused");
+	});
+});
+
+describe("a throwaway's name", () => {
+	it("is messages-dev- and 8 random hex digits", () => {
+		const names = Array.from({ length: 50 }, throwawayName);
+
+		for (const name of names) {
+			expect(name).toMatch(/^messages-dev-[0-9a-f]{8}$/);
+			expect(isThrowaway(name)).toBe(true);
+		}
+
+		expect(new Set(names).size).toBe(names.length);
+	});
+
+	it("is no other Worker's", () => {
+		for (const name of [
+			"loopback-messages-dev",
+			"loopback",
+			"messages-dev-0a1b2c3",
+			"messages-dev-0a1b2c3d4",
+			"messages-dev-0A1B2C3D",
+			"messages-dev-0a1b2c3g",
+			`x-${NAME}`,
+			`${NAME}-core`,
+			`${NAME}\n`,
+		]) {
+			expect(isThrowaway(name), name).toBe(false);
+		}
+	});
+});
+
+describe("the secrets", () => {
+	it("let in two people, a and b, each with an inbox's and an agents' token the token gate takes", () => {
+		const people = freshPeople();
+
+		expect(readTokens(tokensSetting(people))).toEqual({
+			people: [
+				{ id: "a", inbox: people.a.inbox, agents: people.a.agents },
+				{ id: "b", inbox: people.b.inbox, agents: people.b.agents },
+			],
+		});
+
+		const tokens = [people.a.inbox, people.a.agents, people.b.inbox, people.b.agents];
+
+		for (const token of tokens) {
+			expect(token).toMatch(/^[0-9a-f]{64}$/);
+		}
+
+		expect(new Set(tokens).size).toBe(4);
+	});
+
+	it("hold a fresh key of 32 bytes", () => {
+		const key = freshKey();
+
+		expect(Buffer.from(key, "base64")).toHaveLength(32);
+		expect(freshKey()).not.toBe(key);
+	});
+});
+
+describe("a session", () => {
+	it("connects to the throwaway's Messages MCP server alone, as its person's agents", () => {
+		expect(JSON.parse(mcpConfigOf(`https://${NAME}.example.workers.dev`, "agents-token"))).toEqual({
+			mcpServers: {
+				messages: {
+					type: "http",
+					url: `https://${NAME}.example.workers.dev/messages/mcp`,
+					headers: { Authorization: "Bearer agents-token" },
+				},
+			},
+		});
+	});
+
+	it("starts each session as the check that passed did, its prompt one line on an input held open", () => {
+		expect(sessionCommand("/tmp/live check/a", PROMPTS.a)).toBe(
+			[
+				"cd '/tmp/live check/a' &&",
+				`{ printf '%s\\n' '${promptLine(PROMPTS.a)}'; sleep 900; } |`,
+				"env -u CLAUDECODE CLAUDE_AUTO_BACKGROUND_TASKS=1",
+				"claude -p --input-format stream-json --output-format stream-json --verbose",
+				"--strict-mcp-config --mcp-config '/tmp/live check/a/mcp.json'",
+				"--setting-sources project,local --allowedTools mcp__messages --model sonnet",
+				"> stream.jsonl 2> stream.err",
+			].join(" "),
+		);
+		expect(sessionCommand("/tmp/it's/b", PROMPTS.b)).toContain(`cd '/tmp/it'\\''s/b' && `);
+		expect(JSON.parse(promptLine(PROMPTS.a))).toEqual({
+			type: "user",
+			message: { role: "user", content: PROMPTS.a },
+		});
+	});
+});
+
+/** What `cf deploy` prints once it has uploaded, as its wrangler core writes it. */
+const printed = (...targets: ReadonlyArray<string>) =>
+	[
+		"├  Deploy",
+		"│  Total Upload: 2294.57 KiB / gzip: 534.00 KiB",
+		`Uploaded ${NAME} (4.21 sec)`,
+		`Deployed ${NAME} triggers (1.02 sec)`,
+		...targets.map((target) => `  ${target}`),
+		"Current Version ID: 3f7e6a0c-0000-4000-8000-000000000000",
+	].join("\n");
+
+describe("the throwaway's URL", () => {
+	it("is the workers.dev one cf deploy printed for it", () => {
+		expect(workersDevUrl(printed(`https://${NAME}.example.workers.dev`), NAME)).toBe(
+			`https://${NAME}.example.workers.dev`,
+		);
+	});
+
+	it("is never a preview's or another Worker's, and is missing when cf printed none", () => {
+		expect(
+			workersDevUrl(
+				printed(
+					`https://0a1b2c3d-${NAME}.example.workers.dev`,
+					"https://messages-dev-99999999.example.workers.dev",
+				),
+				NAME,
+			),
+		).toBeUndefined();
+		expect(workersDevUrl(printed(), NAME)).toBeUndefined();
+	});
+
+	it("is looked for only under a throwaway's name", () => {
+		expect(() => workersDevUrl(printed(), "loopback")).toThrow("isn't a throwaway's name");
+	});
+});
+
+/** A deploy's state for the Worker `worker` in the account `account`. */
+const stateOf = (worker: string, account = ACCOUNT): State => ({
+	account,
+	worker,
+	stage: "failed",
+	people: { a: { inbox: "i", agents: "g" }, b: { inbox: "j", agents: "h" } },
+	namespaces: [],
+});
+
+describe("the Worker a teardown deletes", () => {
+	const asked = { account: ACCOUNT, name: undefined, dryRun: false };
+
+	it("is never one a state names, unless it is a throwaway's", () => {
+		for (const worker of ["loopback-messages-dev", "loopback", `${NAME}-core`]) {
+			expect(() => workerOf(asked, stateOf(worker)), worker).toThrow(
+				`names "${worker}", which isn't a throwaway's name`,
+			);
+		}
+	});
+
+	it("is the state's, for its own account alone, or the one --name names", () => {
+		const state = stateOf(NAME);
+
+		expect(workerOf(asked, state)).toEqual({ name: NAME, own: state });
+		expect(() => workerOf(asked, stateOf(NAME, "f".repeat(32)))).toThrow(
+			`Run the teardown with --account ${"f".repeat(32)}`,
+		);
+		expect(workerOf({ ...asked, name: "messages-dev-99999999" }, state)).toEqual({
+			name: "messages-dev-99999999",
+			own: undefined,
+		});
+		expect(workerOf({ ...asked, name: NAME }, undefined)).toEqual({ name: NAME, own: undefined });
+		expect(() => workerOf(asked, undefined)).toThrow("There is nothing to tear down");
+	});
+
+	it("goes by --name past a state it can't read, which it says, and leaves", () => {
+		const state = stateOf(NAME);
+
+		expect(stateIn(undefined, asked)).toEqual({ state: undefined });
+		expect(stateIn(JSON.stringify(state), asked)).toEqual({ state });
+		expect(() => stateIn("{ not a state", asked)).toThrow("can't be read (");
+		expect(() => stateIn("{ not a state", asked)).toThrow("Name the Worker with --name.");
+
+		expect(stateIn("{ not a state", { ...asked, name: NAME })).toEqual({
+			state: undefined,
+			unread: expect.stringMatching(
+				new RegExp(
+					`can't be read \\(.+\\): it stays, and the teardown goes on by --name ${NAME}\\.$`,
+					"s",
+				),
+			),
+		});
+	});
+});
+
+/** A Board namespace, held by `script`. */
+const namespace = (id: string, script: string | null) => ({ id, class: "Board", script });
+
+describe("what is left of a Worker", () => {
+	it("is its script and its own namespaces, never another's that a search matched", () => {
+		const remains = remainsOf(
+			NAME,
+			[],
+			[{ script_name: `${NAME}-copy` }, { script_name: NAME }],
+			[namespace("1", NAME), namespace("2", `${NAME}-copy`), namespace("3", null)],
+		);
+
+		expect(remains).toEqual({ worker: true, namespaces: [namespace("1", NAME)] });
+		expect(gone(remains)).toBe(false);
+	});
+
+	it("is a namespace it held, though the account lists it without a script once the Worker is deleted", () => {
+		const held = [{ id: "1", class: "Board" }];
+		const remains = remainsOf(NAME, held, [], [namespace("1", null), namespace("3", null)]);
+
+		expect(remains).toEqual({ worker: false, namespaces: [namespace("1", null)] });
+		expect(gone(remains)).toBe(false);
+		expect(gone(remainsOf(NAME, held, [], [namespace("3", null)]))).toBe(true);
+	});
+
+	it("is nothing once neither the script nor a namespace of it is listed", () => {
+		expect(
+			gone(remainsOf(NAME, [], [{ script_name: `${NAME}-copy` }], [namespace("2", "other")])),
+		).toBe(true);
+		expect(gone(remainsOf(NAME, [], [], [namespace("1", NAME)]))).toBe(false);
+	});
+});
+
+describe("the namespaces a Worker held", () => {
+	it("are those the deploy recorded, listed as its or not, and those the account lists as its, each once", () => {
+		expect(
+			namespacesHeld(
+				NAME,
+				[{ id: "1", class: "Board" }],
+				[
+					namespace("1", null),
+					{ id: "2", class: "Directory", script: NAME },
+					{ id: "4", script: NAME },
+					namespace("3", null),
+					namespace("5", `${NAME}-copy`),
+				],
+			),
+		).toEqual([
+			{ id: "1", class: "Board" },
+			{ id: "2", class: "Directory" },
+			{ id: "4", class: "?" },
+		]);
+	});
+});
+
+/** Folders of the tests' own in the OS temp folder, never the live check's, each deleted after. */
+const made: Array<string> = [];
+
+afterEach(() => {
+	for (const folder of made.splice(0)) {
+		rmSync(folder, { recursive: true, force: true });
+	}
+});
+
+/** A fresh folder, private as `mkdtemp` makes one, holding `files` (paths in it, and their text). */
+const folderWith = (...files: ReadonlyArray<string>) => {
+	const folder = mkdtempSync(join(tmpdir(), "throwaway-test-"));
+
+	made.push(folder);
+
+	for (const file of files) {
+		const path = join(folder, file);
+
+		mkdirSync(join(path, ".."), { recursive: true, mode: 0o700 });
+		writeFileSync(path, "x", { mode: 0o600 });
+	}
+
+	return folder;
+};
+
+describe("what an earlier run left", () => {
+	it("is kept, saved streams and all, once its teardown has deleted the files a deploy writes", () => {
+		expect(earlierRunIn(join(folderWith(), "none"))).toEqual({ kept: [] });
+		expect(earlierRunIn(folderWith("a/a.jsonl", "b/b.jsonl", "notes.md"))).toEqual({
+			kept: ["notes.md", "a/a.jsonl", "b/b.jsonl"],
+		});
+	});
+
+	it("stops the deploy while a file a deploy writes is still there", () => {
+		expect(earlierRunIn(folderWith("state.json", "a/mcp.json", "a/a.jsonl"))).toEqual({
+			refused: expect.stringContaining("An earlier throwaway's state is still at"),
+		});
+
+		for (const file of ["secrets.json", "a/mcp.json", "b/mcp.json"]) {
+			expect(earlierRunIn(folderWith(file)), file).toEqual({
+				refused: expect.stringContaining(`An earlier deploy's ${file} is still in`),
+			});
+		}
+	});
+
+	it("stops the deploy while a folder of the check's lets others in, or is a link", () => {
+		const open = folderWith("a/a.jsonl");
+
+		chmodSync(join(open, "a"), 0o755);
+		expect(earlierRunIn(open)).toEqual({
+			refused: expect.stringContaining(`${join(open, "a")} lets others in (mode 755)`),
+		});
+
+		const linked = folderWith();
+
+		symlinkSync(folderWith(), join(linked, "b"));
+		expect(earlierRunIn(linked)).toEqual({
+			refused: expect.stringContaining(`${join(linked, "b")} isn't a folder`),
+		});
+	});
+});
+
+describe("a folder for the check", () => {
+	it("is made readable by its person alone, or kept as it is when it already is", () => {
+		const folder = join(folderWith(), "a");
+
+		privateFolder(folder);
+		expect(statSync(folder).mode & 0o777).toBe(0o700);
+		privateFolder(folder);
+	});
+
+	it("is never one others can open", () => {
+		const folder = folderWith();
+
+		chmodSync(folder, 0o755);
+		expect(() => privateFolder(folder)).toThrow("lets others in");
+	});
+});
+
+describe("a paged listing", () => {
+	it("is read page by page until a page is empty", async () => {
+		const pages = [["a", "b"], ["c"], []];
+		const asked: Array<number> = [];
+
+		const all = await everyPage(async (page) => {
+			asked.push(page);
+
+			return pages[page - 1] ?? [];
+		});
+
+		expect(all).toEqual(["a", "b", "c"]);
+		expect(asked).toEqual([1, 2, 3]);
+	});
+
+	it("stops, rather than read for ever, when a page repeats one already read", async () => {
+		const read = everyPage(async () => ["same"]);
+
+		await expect(read).rejects.toSatisfy(isStopped);
+		await expect(read).rejects.toThrow("repeats a record already read");
+	});
+});

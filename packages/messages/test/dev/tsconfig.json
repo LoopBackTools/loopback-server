@@ -1,0 +1,14 @@
+{
+	"extends": "../../../../tsconfig.base.json",
+	"compilerOptions": {
+		"lib": ["ES2024", "ES2026.TypedArrays"],
+		"types": ["node"],
+		// The server's edge, whose token rules a test holds the secrets to, ends its generated routes'
+		// content-type switches in a throw TypeScript can prove unreachable: a hint here, as in dev/.
+		"allowUnreachableCode": null
+	},
+	// The throwaway deploy's helpers run on Node, as the deploy and its teardown do, so their tests are
+	// checked with Node's types. The server's edge they read the token rules from is Worker code, so the
+	// runtime types `cf workers types` writes for the development edge (`pnpm types`) are here too.
+	"include": [".", "../../dev/.cloudflare/types"]
+}

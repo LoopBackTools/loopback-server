@@ -7,13 +7,26 @@ import type { Import } from "../tools/architecture/imports.ts";
 /**
  * Every dependency in the workspace points inward, towards the contract:
  *
- *     server/core     →  contract, server/rpc.ts, server/log
- *     server/rpc.ts   →  contract, server/log
- *     server/edge     →  contract, server/rpc.ts, server/log, server/names.ts
- *     server/log      →  nothing of the workspace
- *     server/names.ts →  nothing at all
- *     server/release  →  Node's own modules, and semver once it has verified it
- *     client          →  contract
+ *     server/core        →  contract, server/rpc.ts, server/log
+ *     server/rpc.ts      →  contract, server/log
+ *     server/edge        →  contract, server/rpc.ts, server/log, server/names.ts
+ *     server/log         →  nothing of the workspace
+ *     server/names.ts    →  nothing at all
+ *     server/release     →  Node's own modules, and semver once it has verified it
+ *     client             →  contract
+ *     messages/domain    →  nothing of the workspace outside Messages
+ *     messages/contract  →  nothing of the workspace outside Messages
+ *     messages/rpc.ts    →  nothing of the workspace outside Messages
+ *     messages/log.ts    →  server/log
+ *     messages/core      →  server/log
+ *     messages/edge      →  server/log, server/edge
+ *     messages/client    →  nothing of the workspace outside Messages
+ *
+ * Messages is a product of its own, held out of releases until the release that mounts it, so it
+ * builds on the server only through what the server already publishes: the log line its core and
+ * its edge write, and the gate and budgets its edge unit is mounted behind. The server's parts may
+ * import only the contract, so none of them can import Messages. Which of its own parts each of
+ * Messages' may reach is held inside it, in packages/messages/test/arch.
  *
  * The core and the edge in front of it are the build every deployment shares, and a deployment
  * differs only in the ports it hands the edge. The edge reaches the core only through `rpc.ts`, as
@@ -27,7 +40,8 @@ import type { Import } from "../tools/architecture/imports.ts";
  *
  * A part names another of our packages only by a subpath that package publishes, never a path
  * inside it. The contract and the client, which every front end and headless caller is built on,
- * import nothing from outside the workspace but Effect, so they load in any runtime.
+ * import nothing from outside the workspace but Effect, so they load in any runtime, and nor do
+ * Messages' contract, domain and client.
  *
  * Every module in the server's source is in one of its parts, and each part may reach only what is
  * named for it, so a file or a folder added later is refused until a rule names it. Imports are read
@@ -70,6 +84,15 @@ const ALLOWED: Reach = {
 	[LOG]: [],
 	[NAMES]: [],
 	"packages/client/src": ["@loopbacktools/contract"],
+	// Messages reaches the server only by what the server publishes: its core and its log write the
+	// server's line, and its edge unit is mounted behind the server's gate and budgets.
+	"packages/messages/src/domain": [],
+	"packages/messages/src/contract": [],
+	"packages/messages/src/rpc.ts": [],
+	"packages/messages/src/log.ts": ["@loopbacktools/server/log"],
+	"packages/messages/src/core": ["@loopbacktools/server/log"],
+	"packages/messages/src/edge": ["@loopbacktools/server/log", "@loopbacktools/server/edge"],
+	"packages/messages/src/client": [],
 };
 
 /**
@@ -149,7 +172,7 @@ const strays = async (folder: string, allowed: ReadonlyArray<string>) => {
 };
 
 /** The workspace's packages, by the folder each is in. */
-const PACKAGES = ["packages/contract", "packages/client", "packages/server"];
+const PACKAGES = ["packages/contract", "packages/client", "packages/server", "packages/messages"];
 
 /**
  * Every specifier one of our packages may be named by: its name, and its name with each subpath its
@@ -198,6 +221,9 @@ const allows = (allowed: ReadonlyArray<string>, specifier: string) =>
 const OUTSIDE: Reach = {
 	"packages/contract/src": ["effect"],
 	"packages/client/src": ["effect"],
+	"packages/messages/src/contract": ["effect"],
+	"packages/messages/src/domain": ["effect"],
+	"packages/messages/src/client": ["effect"],
 };
 
 /** Every package from outside the workspace a part imports that `allowed` refuses, as `"<file>:<line> imports <module>"`. */

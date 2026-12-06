@@ -38,6 +38,17 @@ describe("the server line, as pnpm pack:release packs it", () => {
 		}
 	});
 
+	it("holds @loopbacktools/messages out of the release, private until the release that mounts it", () => {
+		const root = join(import.meta.dirname, "..");
+
+		const manifest: { readonly private?: unknown } = JSON.parse(
+			readFileSync(join(root, "packages/messages/package.json"), "utf8"),
+		);
+
+		expect(Object.keys(line.folders)).not.toContain("@loopbacktools/messages");
+		expect(manifest).toHaveProperty("private", true);
+	});
+
 	it("supersedes protocol, core and sdk", () => {
 		expect(line.superseded).toEqual([
 			"@loopbacktools/protocol",

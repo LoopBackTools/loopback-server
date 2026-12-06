@@ -1,0 +1,205 @@
+/**
+ * Generates the Effect schemas readers decode Messages' contract with, one module per revision, from
+ * the OpenAPI document `tsp compile` emits for each, as Loopback's contract generates its own
+ * (packages/contract/scripts/schemas.ts). Run by `pnpm generate`, after the compile.
+ *
+ * Two things are done on the way, each because readers need it:
+ *
+ * - Objects the spec seals (`unevaluatedProperties: false`, which Effect can't import) are handed to
+ *   the generator as `additionalProperties: false`, which it reads as a plain struct. A plain struct
+ *   ignores fields it doesn't know, which is what a reader on an older revision must do.
+ * - Every schema in the contract is generated, the live socket's frames and the tools' inputs
+ *   included, not only those an HTTP route reaches.
+ * - Each union a release can grow ends in a member that reads what this revision can't
+ *   (`src/contract/unknown.ts`), so one entry of a newer kind, or one frame of a newer type, doesn't
+ *   fail everything around it. A union of one member is written as a union too.
+ */
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { make } from "@effect/openapi-generator/JsonSchemaGenerator";
+import { Predicate } from "effect";
+import type { Schema } from "effect";
+import type { Definitions } from "effect/JsonSchema";
+import { SPEC_VOCABULARIES } from "../src/contract/generated/vocabularies.gen.ts";
+
+/** The name of the synthetic schema that makes the generator emit every other one. */
+const ROOT = "LoopbackMessagesRoot";
+
+/** The unions a release can grow, by name. */
+interface Growable {
+	readonly [union: string]: { readonly member: string; readonly type: string };
+}
+
+/**
+ * Each union a release can grow: the member that reads what it can't, and that member's type. Each
+ * must match exactly once, so a union renamed in the spec fails loudly.
+ */
+const GROWABLE: Growable = {
+	Entry: { member: "unknownEntry", type: "UnknownEntry" },
+	LiveFrame: { member: "unknownFrame", type: "UnknownFrame" },
+};
+
+/** Whether a JSON value is an object, not an array, a string, a number, a boolean or null. */
+const isJsonObject = (value: Schema.Json): value is Schema.JsonObject => Predicate.isObject(value);
+
+/** The document with every sealed object marked closed in the form the generator reads. */
+const closed = (value: Schema.Json): Schema.Json => {
+	if (Array.isArray(value)) {
+		return value.map(closed);
+	}
+
+	if (!isJsonObject(value)) {
+		return value;
+	}
+
+	return Object.fromEntries(
+		Object.entries(value).map(([key, inner]) =>
+			key === "unevaluatedProperties" ? ["additionalProperties", inner] : [key, closed(inner)],
+		),
+	);
+};
+
+/** Replaces the one match of `pattern` in `code`, failing loudly if there isn't exactly one. */
+const replaceOnce = (code: string, pattern: RegExp, replacement: string, what: string) => {
+	const matches = code.match(new RegExp(pattern.source, `${pattern.flags}g`)) ?? [];
+
+	if (matches.length !== 1) {
+		throw new Error(`Expected one ${what} in the generated schemas, found ${matches.length}.`);
+	}
+
+	return code.replace(pattern, replacement);
+};
+
+/**
+ * Writes the Effect schemas of each revision in `declared`, the revisions the spec declares in the
+ * order it declares them, from the documents the compile left in `<root>/openapi`, and
+ * `schemas.gen.ts`, naming the latest.
+ */
+export const generateSchemas = (root: string, declared: ReadonlyArray<string>) => {
+	const output = join(root, "src/contract/generated");
+
+	// An earlier compile's documents and schemas for revisions the spec no longer declares: nothing
+	// writes them now, so they are no revision's, and go.
+	for (const [folder, pattern] of [
+		[join(root, "openapi"), /^openapi\.(.+)\.json$/],
+		[output, /^schemas\.(r.+)\.gen\.ts$/],
+	] as const) {
+		for (const name of readdirSync(folder)) {
+			const revision = pattern.exec(name)?.[1];
+
+			if (revision !== undefined && !declared.includes(revision)) {
+				rmSync(join(folder, name));
+			}
+		}
+	}
+
+	for (const revision of declared) {
+		const source = `openapi/openapi.${revision}.json`;
+
+		// oxlint-disable-next-line typescript/no-unsafe-assignment -- conflict: JSON.parse returns any, and what it parses is JSON
+		const parsed: Schema.Json = JSON.parse(readFileSync(join(root, source), "utf8"));
+
+		// SAFETY: the document is the OpenAPI document Messages' TypeSpec compiles to, whose components
+		// hold every schema of the revision, as the generator takes its definitions.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the compiled document is read as it came: checking its shape would refuse, in words of its own, a document whose missing components throw today as they're read
+		const document = closed(parsed) as {
+			components: { schemas: Definitions };
+		};
+
+		const { schemas } = document.components;
+		// The generator emits what its roots reach. One synthetic root that refers to every schema
+		// reaches them all, each emitted once; the root itself is cut off below.
+		const generator = make();
+		generator.addSchema(ROOT, {
+			type: "object",
+			properties: Object.fromEntries(
+				Object.keys(schemas).map((name) => [name, { $ref: `#/components/schemas/${name}` }]),
+			),
+		});
+
+		const [definitions = "", roots = ""] = generator
+			.generate("openapi-3.1", schemas, false)
+			.split(/^\/\/ schemas$/m);
+
+		if (roots.match(/^export const /gm)?.length !== 1 || !roots.includes(`export const ${ROOT} `)) {
+			throw new Error(
+				"Expected the generator to emit only the synthetic root after its definitions.",
+			);
+		}
+
+		let code = definitions;
+
+		for (const [name, { member, type }] of Object.entries(GROWABLE)) {
+			code = replaceOnce(
+				code,
+				new RegExp(`^(export type ${name} = .*)$`, "m"),
+				`$1 | ${type}`,
+				`type ${name}`,
+			);
+
+			const union = new RegExp(
+				`^(export const ${name} = Schema\\.Union\\(\\[)([^\\]]*)(\\]\\))`,
+				"m",
+			);
+
+			// A union of one member, which the spec emits as a reference to that member and the generator
+			// writes as the member, suspended: written as the union it is, so it can grow too.
+			const single = new RegExp(
+				`^export const ${name} = Schema\\.suspend\\(\\(\\): Schema\\.Codec<\\w+> => (\\w+)\\)`,
+				"m",
+			);
+
+			code = union.test(code)
+				? replaceOnce(code, union, `$1$2, ${member}$3`, `union ${name}`)
+				: replaceOnce(
+						code,
+						single,
+						`export const ${name} = Schema.Union([$1, ${member}])`,
+						`union ${name}`,
+					);
+		}
+
+		const imports = Object.values(GROWABLE)
+			.flatMap(({ member, type }) => [`type ${type}`, member])
+			.toSorted();
+
+		writeFileSync(
+			join(output, `schemas.${revision}.gen.ts`),
+			[
+				`// GENERATED by scripts/schemas.ts from ${source}. DO NOT EDIT.`,
+				"// Regenerate with: pnpm generate",
+				'import * as Schema from "effect/Schema";',
+				"import {",
+				...imports.map((name) => `\t${name},`),
+				'} from "../unknown.ts";',
+				code,
+			].join("\n"),
+		);
+	}
+
+	const latest = declared.at(-1);
+
+	if (latest === undefined) {
+		throw new Error("The spec declares no revision of Messages' contract.");
+	}
+
+	writeFileSync(
+		join(output, "schemas.gen.ts"),
+		[
+			"// GENERATED by scripts/schemas.ts. DO NOT EDIT. Regenerate with: pnpm generate",
+			"",
+			"/** The contract's latest revision: the one this release writes. */",
+			`export const REVISION = "${latest}";`,
+			"",
+			"/** Every revision of the contract, oldest first. */",
+			`export const REVISIONS = [${declared.map((revision) => `"${revision}"`).join(", ")}] as const;`,
+			"",
+			`export * from "./schemas.${latest}.gen.ts";`,
+			"",
+		].join("\n"),
+	);
+};
+
+if (import.meta.main) {
+	generateSchemas(join(import.meta.dirname, ".."), SPEC_VOCABULARIES.Revisions);
+}

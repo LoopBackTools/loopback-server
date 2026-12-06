@@ -1,0 +1,768 @@
+import { answeredAt, loggerLayer, SafeMessage } from "@loopbacktools/server/log";
+import { WorkerEntrypoint } from "cloudflare:workers";
+import { Context, Effect, Exit, ManagedRuntime, Option, Result, Schema } from "effect";
+import type {
+	ClaimInput,
+	Person,
+	PostInput,
+	ReadInput,
+	ReleaseInput,
+	WaitInput,
+} from "../contract/index.ts";
+import { Page } from "../contract/schema.ts";
+import { NameNotHeld } from "../domain/errors.ts";
+import type { BoardInvalid } from "../domain/errors.ts";
+import type { Refusal } from "../domain/errors.ts";
+import { WAIT_TASK_KEEP_MS } from "../domain/limits.ts";
+import { checkBoard } from "../domain/rules.ts";
+import { MESSAGES_CORE } from "../log.ts";
+import { boardName, decodeExit, encodeExit, LIVE_PATH, liveOpeningOf } from "../rpc.ts";
+import type {
+	BoardEnvelope,
+	BoardOperation,
+	ExitJson,
+	LiveOpening,
+	MessagesCaller,
+	MessagesCoreRpc,
+	StartedWait,
+	Wait,
+	WaitTaskState,
+} from "../rpc.ts";
+import type { Board } from "./board/object.ts";
+import type { Directory } from "./directory.ts";
+import { cancelledBefore, holdCheck, holdWait, openWait, WaitFor } from "./waiting.ts";
+
+/**
+ * What a Worker serving Messages' core is given beside its own classes, which it reaches through
+ * its exports, by name: a board by its workspace's and its own (`boardName`), a directory by its
+ * workspace's.
+ */
+export interface MessagesBindings {
+	/**
+	 * How long a name's lease runs, in ms, a whole number of at least 1,000: set only by a test's or
+	 * an end-to-end run's config, to see a lease run out in seconds. Unset, as in every deployment, it
+	 * is the plan's two minutes (`NAME_LEASE_MS`). The boards read it (`leaseOf` in
+	 * src/core/board/object.ts).
+	 */
+	readonly MESSAGES_NAME_LEASE_MS?: string;
+	/**
+	 * The master key every board wraps its people's keys under: the base64 of 32 random bytes, a
+	 * secret every deployment sets, such as `openssl rand -base64 32` makes. A board refuses to start
+	 * without one (`masterOf` in src/core/board/keys.ts). Changing it leaves every key a board holds
+	 * unopenable.
+	 */
+	readonly MESSAGES_KEY: string;
+}
+
+/**
+ * What a call to the core dies of across RPC: fixed text, whatever died, so nothing a store's error
+ * quoted leaves the core, in the call's answer or in what the runtime records of it. The core logged
+ * what died, once, where it happened (`answeredAt`).
+ */
+export class CallDied extends Error {
+	static readonly [SafeMessage] = "A call to Messages' core died. The core logged why.";
+	override readonly name = "CallDied";
+	constructor() {
+		super(CallDied[SafeMessage]);
+	}
+}
+
+/**
+ * A call to one of the core's stores, a board or a directory, that rejected, as when its storage
+ * failed or the platform couldn't reach it: a defect of the core's call. The store logged nothing of
+ * it, so it is the core's own, for its boundary to log, never one passed on as `remote`. What the
+ * store rejected with, `cause`, is logged by its type alone.
+ */
+export class StoreCallFailed extends Schema.TaggedError<StoreCallFailed>()("StoreCallFailed", {
+	cause: Schema.Unknown,
+}) {
+	static readonly [SafeMessage] = "A call to one of Messages' stores failed.";
+
+	override get message(): string {
+		return StoreCallFailed[SafeMessage];
+	}
+}
+
+/**
+ * The stores a call reaches: a board, by its workspace's name and its own, and a workspace's
+ * directory, by the workspace's name, each a stub from the Worker's own exports.
+ */
+class Stores extends Context.Service<
+	Stores,
+	{
+		readonly board: (space: string, board: string) => DurableObjectStub<Board>;
+		readonly directory: (space: string) => DurableObjectStub<Directory>;
+	}
+>()("loopback/messages/Stores") {}
+
+/**
+ * Calls a store, as `call` does, so that what it rejects with is a defect of the core's call
+ * (`StoreCallFailed`).
+ */
+const reach = <A>(call: () => Promise<A>): Effect.Effect<A> =>
+	Effect.tryPromise({ try: call, catch: (cause) => new StoreCallFailed({ cause }) }).pipe(
+		Effect.orDie,
+	);
+
+/**
+ * Runs `operation` on `args` on the board `board`, in the caller's workspace, as the caller, and
+ * answers as the board did: what it answered, the refusal it failed with, or what it died of.
+ */
+const onBoard = (
+	caller: MessagesCaller,
+	board: string,
+	operation: BoardOperation,
+	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- an operation's arguments cross the binding as they came, for the board to decode by the operation's own schema
+	args: unknown,
+) =>
+	Effect.gen(function* () {
+		const stores = yield* Stores;
+
+		const envelope: BoardEnvelope = {
+			space: caller.space,
+			board,
+			person: caller.person,
+			as: caller.as,
+		};
+
+		// What the board answers arrives as an RPC result, which carries a disposer for the board's call.
+		// Handed on as it is, the core's own answer would hold that call until the garbage collector took
+		// it, which the runtime warns of, so this keeps a copy of the JSON alone.
+		const answer = yield* reach(async () =>
+			structuredClone(await stores.board(caller.space, board).call(envelope, operation, args)),
+		);
+
+		return yield* decodeExit(answer);
+	});
+
+/**
+ * The board a holder token names: what comes before its first dot (`newToken` in
+ * src/core/board/names.ts). A token that names none holds no name anywhere, and is `NameNotHeld`.
+ */
+const boardOf = (token: string) => {
+	const dot = token.indexOf(".");
+
+	return checkBoard(dot < 0 ? "" : token.slice(0, dot)).pipe(
+		Effect.catchTag("BoardInvalid", () => Effect.fail(new NameNotHeld())),
+	);
+};
+
+/** `input` without the keys it leaves undefined, as JSON would carry it. */
+const defined = <A extends object>(input: A): Partial<A> =>
+	// SAFETY: every key kept is one of A's, with the value A gave it.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Object.fromEntries types its keys as any string, though they are A's own
+	Object.fromEntries(
+		Object.entries(input).filter(([, value]) => value !== undefined),
+	) as Partial<A>;
+
+/**
+ * Takes a name on a board, or with `as`, a holder token, claims a thread for the name it holds, on
+ * the board it names. A board, name or thread left out is refused as the domain refuses an empty one.
+ */
+const claim = (caller: MessagesCaller, input: ClaimInput) =>
+	input.as === undefined
+		? Effect.flatMap(checkBoard(input.board ?? ""), (board) =>
+				onBoard(caller, board, "claimName", defined({ name: input.name ?? "", take: input.take })),
+			)
+		: Effect.flatMap(boardOf(input.as), (board) =>
+				onBoard(caller, board, "claimThread", { token: input.as, thread: input.thread ?? "" }),
+			);
+
+/** Lets go of the name the token `as` holds, or a thread, on the board it names. */
+const release = (caller: MessagesCaller, input: ReleaseInput) =>
+	Effect.flatMap(boardOf(input.as), (board) =>
+		onBoard(
+			caller,
+			board,
+			"release",
+			defined({ token: input.as, thread: input.thread, text: input.text }),
+		),
+	);
+
+/** A post or a reply on the board the token `as` names. */
+const post = (caller: MessagesCaller, input: PostInput) =>
+	Effect.flatMap(boardOf(input.as), (board) => onBoard(caller, board, "post", defined(input)));
+
+/** The workspace's boards that have opened, from its directory. */
+const boards = (caller: MessagesCaller) =>
+	Effect.flatMap(Stores, (stores) =>
+		reach(async () => structuredClone(await stores.directory(caller.space).boards())),
+	);
+
+/**
+ * A read of `board`, or with `for` alone, of the board the token names; with neither, the
+ * workspace's boards, as `read_messages` answers with no board and no token.
+ */
+const read = (caller: MessagesCaller, input: ReadInput) => {
+	if (input.board !== undefined) {
+		return Effect.flatMap(checkBoard(input.board), (board) =>
+			onBoard(caller, board, "read", defined(input)),
+		);
+	}
+
+	if (input.for !== undefined) {
+		return Effect.flatMap(boardOf(input.for), (board) =>
+			onBoard(caller, board, "read", defined(input)),
+		);
+	}
+
+	return boards(caller);
+};
+
+/**
+ * A follower's read of `board`, or with `for` alone, of the board the token names, which watches:
+ * it moves no cursor and keeps no name live. One that names neither follows no board, and is
+ * `BoardInvalid`, as a board named wrong is.
+ */
+const follow = (caller: MessagesCaller, input: ReadInput) => {
+	const board: Effect.Effect<string, BoardInvalid | NameNotHeld> =
+		input.board === undefined && input.for !== undefined
+			? boardOf(input.for)
+			: checkBoard(input.board ?? "");
+
+	return Effect.flatMap(board, (named) => onBoard(caller, named, "follow", defined(input)));
+};
+
+/**
+ * What a board answered, decoded by `schema`: an answer it can't read is a defect of the board's, as
+ * the board and the core are one deployment's code.
+ */
+const decoded =
+	<S extends Schema.Decoder<unknown>>(schema: S) =>
+	(answer: Schema.Json): Effect.Effect<S["Type"]> =>
+		Effect.orDie(Schema.decodeUnknownEffect(schema)(answer));
+
+/** What a board's look for a held wait answers (`waited` in src/core/board/waits.ts). */
+const Waited = Schema.Struct({ waitFor: WaitFor, page: Page });
+
+/** What a board's check of a wait task answers (`checkWait` in src/core/board/waits.ts). */
+const Checked = Schema.NullOr(
+	Schema.Union([
+		Schema.Struct({
+			status: Schema.Literal("completed"),
+			createdAt: Schema.Number,
+			completedAt: Schema.Number,
+		}),
+		Schema.Struct({
+			status: Schema.Literal("working"),
+			waitFor: WaitFor,
+			createdAt: Schema.Number,
+		}),
+	]),
+);
+
+/** What a board answers a wait task started with (`startWait` in src/core/board/waits.ts). */
+const Started = Schema.Struct({ taskId: Schema.String, createdAt: Schema.Number });
+
+/** A moment, in ms since the epoch, as ISO 8601. */
+const iso = (at: number) => new Date(at).toISOString();
+
+/** The board a wait is on: the one its token names, or with none, the one it names. */
+const waitBoard = (input: WaitInput): Effect.Effect<string, BoardInvalid | NameNotHeld> =>
+	input.as === undefined ? checkBoard(input.board ?? "") : boardOf(input.as);
+
+/** The board's object, for the socket a wait opens on it. */
+const boardFetch = (caller: MessagesCaller, board: string) =>
+	Effect.map(
+		Stores,
+		(stores) => (request: Request) => stores.board(caller.space, board).fetch(request),
+	);
+
+/**
+ * The key a call its caller may cancel on another request is kept under, in the workspace's
+ * directory: the hex SHA-256 of who called and the name the edge gave the call, as the server keys
+ * its own (`callKeyOf` in packages/server/src/core/agent.ts), so one person's cancel never reaches
+ * another's call of the same name.
+ */
+const callKey = (caller: MessagesCaller, call: string): Effect.Effect<string> =>
+	Effect.promise(async () =>
+		[
+			...new Uint8Array(
+				await crypto.subtle.digest(
+					"SHA-256",
+					new TextEncoder().encode(JSON.stringify([caller.person.id, call])),
+				),
+			),
+		]
+			.map((byte) => byte.toString(16).padStart(2, "0"))
+			.join(""),
+	);
+
+/**
+ * The caller cancelled the call its edge named `call` on another request, as a 2025-era MCP client
+ * does: kept in the workspace's directory, where a wait held for the call, on whichever board, hears
+ * it at its next lap, and before it hands over what came. A wait the call opens after the cancel
+ * answers nothing at once. Each board the call waited on, as the directory names them, hears it too,
+ * and takes back what it handed the call in the 30 s before (`takeBack` in
+ * src/core/board/handovers.ts), as the client drops what the call answers.
+ */
+const cancelCall = Effect.fn("MessagesCore.cancelCall")(function* (
+	caller: MessagesCaller,
+	call: string,
+) {
+	const key = yield* callKey(caller, call);
+	const stores = yield* Stores;
+
+	// A copy, as the boards' list arrives as an RPC result, which carries a disposer (`onBoard`).
+	const waitedOn = yield* reach(async () =>
+		structuredClone(await stores.directory(caller.space).cancelCall(key)),
+	);
+
+	yield* Effect.forEach(waitedOn, (board) => onBoard(caller, board, "takeBack", { call: key }), {
+		discard: true,
+	});
+
+	return null;
+});
+
+/**
+ * Waits on a board, as a blocking call held for as long as `wait` allows (`holdWait`): the board
+ * looks first, and answers at once what already waits after the cursor; otherwise the wait opens a
+ * socket on the board, and every look after it gives the cursor the first answered with, so it stays
+ * where the wait began. A wait as a name the board ends is told why its claim did; a wait as no name
+ * ends only with its person's removal, and is `NameNotHeld`, as their calls are.
+ *
+ * A wait its edge named (`Wait.call`) tells the workspace's directory which board it waits on first,
+ * so a cancel of its call reaches the board from then on; then asks whether its caller cancelled it,
+ * before it looks, at every lap, and before it hands anything over; and each look names the call to
+ * the board, which keeps what it hands the call for a cancel to take back (`cancelCall`).
+ */
+const waitHeld = Effect.fn("MessagesCore.wait")(function* (
+	caller: MessagesCaller,
+	input: WaitInput,
+	wait: Wait,
+) {
+	const board = yield* waitBoard(input);
+	const stores = yield* Stores;
+	const named = wait.call === undefined ? undefined : yield* callKey(caller, wait.call);
+
+	if (named !== undefined) {
+		yield* reach(() => stores.directory(caller.space).waitingOn(named, board));
+	}
+
+	const cancelled =
+		named === undefined
+			? Effect.succeed(false)
+			: reach(() => stores.directory(caller.space).cancelled(named));
+
+	if (yield* cancelled) {
+		return yield* cancelledBefore(input.after ?? 0);
+	}
+
+	const look = (given: WaitInput) =>
+		Effect.flatMap(
+			onBoard(
+				caller,
+				board,
+				"waited",
+				named === undefined ? defined(given) : { ...defined(given), call: named },
+			),
+			decoded(Waited),
+		);
+
+	const first = yield* look(input);
+
+	if (first.page.entries.length > 0) {
+		return first.page;
+	}
+
+	const { waitFor } = first;
+	const again = Effect.map(look({ ...input, after: waitFor.after }), ({ page }) => page);
+
+	return yield* holdWait(wait, {
+		open: openWait(yield* boardFetch(caller, board), waitFor),
+		look: again,
+		ended: waitFor.name === null ? Effect.fail(new NameNotHeld()) : again,
+		after: waitFor.after,
+		cancelled,
+	});
+});
+
+/**
+ * Starts a wait on a board as a task, and answers it (`StartedWait`): its id, when it was started,
+ * and how long its board keeps it, a day.
+ */
+const startWait = Effect.fn("MessagesCore.startWait")(function* (
+	caller: MessagesCaller,
+	input: WaitInput,
+) {
+	const board = yield* waitBoard(input);
+
+	const started = yield* Effect.flatMap(
+		onBoard(caller, board, "startWait", defined(input)),
+		decoded(Started),
+	);
+
+	const answer: StartedWait = {
+		taskId: started.taskId,
+		createdAt: iso(started.createdAt),
+		ttlMs: WAIT_TASK_KEEP_MS,
+	};
+
+	return answer;
+});
+
+/**
+ * The board a wait task is on: what comes before its id's first dot, as a holder token's
+ * (`boardOf`); none for an id that names none, which is no task.
+ */
+const taskBoard = (taskId: string) => {
+	const dot = taskId.indexOf(".");
+
+	return Effect.option(checkBoard(dot < 0 ? "" : taskId.slice(0, dot)));
+};
+
+/**
+ * A wait task as the core answers it (`WaitTaskState`), from the board's check of it: its times as
+ * ISO 8601, last changed as it was started while it works on, and as it completed once it has; and
+ * how long its board keeps it, a day from when it was started. None for no such task.
+ */
+const stateOf = (checked: typeof Checked.Type): WaitTaskState | null => {
+	if (checked === null) {
+		return null;
+	}
+
+	const createdAt = iso(checked.createdAt);
+
+	return checked.status === "completed"
+		? {
+				status: "completed",
+				createdAt,
+				lastUpdatedAt: iso(checked.completedAt),
+				ttlMs: WAIT_TASK_KEEP_MS,
+			}
+		: { status: "working", createdAt, lastUpdatedAt: createdAt, ttlMs: WAIT_TASK_KEEP_MS };
+};
+
+/**
+ * One check of a wait task, held while it works on for as long as `wait` allows (`holdCheck`), and
+ * answered as it stands (`stateOf`): the board checks it first, and answers at once a task that has
+ * completed, or none for no such task of the caller's person's; otherwise the check waits on a
+ * socket for what the task waits for, and the board checks it again once anything comes.
+ */
+const checkWait = Effect.fn("MessagesCore.checkWait")(function* (
+	caller: MessagesCaller,
+	taskId: string,
+	wait: Wait,
+) {
+	const board = yield* taskBoard(taskId);
+
+	if (Option.isNone(board)) {
+		return null;
+	}
+
+	const check = Effect.flatMap(
+		onBoard(caller, board.value, "checkWait", { taskId }),
+		decoded(Checked),
+	);
+
+	const first = yield* check;
+
+	if (first === null || first.status === "completed") {
+		return stateOf(first);
+	}
+
+	return stateOf(
+		yield* holdCheck(
+			wait,
+			openWait(yield* boardFetch(caller, board.value), first.waitFor),
+			check,
+			first,
+		),
+	);
+});
+
+/** What a completed wait task came to, from its board; none for no such task, or one working. */
+const waitResult = (caller: MessagesCaller, taskId: string) =>
+	Effect.flatMap(taskBoard(taskId), (board) =>
+		Option.isNone(board)
+			? Effect.succeed(null)
+			: onBoard(caller, board.value, "waitResult", { taskId }),
+	);
+
+/**
+ * Opens the live socket `opening` asks for, on its board, with the upgrade `request`, which carries
+ * it on to the board: the board's 101, with the socket, or the refusal it answered with, or what it
+ * died of. The board answers a socket it doesn't open with its Exit, as JSON.
+ */
+const live = Effect.fn("MessagesCore.live")(function* (
+	{ caller, input }: LiveOpening,
+	request: Request,
+) {
+	const board = yield* checkBoard(input.board);
+	const stores = yield* Stores;
+	const answer = yield* reach(() => stores.board(caller.space, board).fetch(request));
+
+	if (answer.status === 101) {
+		return answer;
+	}
+
+	const exit = decodeExit(yield* reach(() => answer.json()));
+
+	if (Exit.isSuccess(exit)) {
+		return yield* Effect.die(new Error("A board answered a live socket with no socket."));
+	}
+
+	return yield* Effect.failCause(exit.cause);
+});
+
+/** Removes the post or the reply at `seq` on `board`, for its poster's person, as themselves alone. */
+const removeEntry = (caller: MessagesCaller, board: string, seq: number) =>
+	Effect.flatMap(checkBoard(board), (checked) => onBoard(caller, checked, "removeEntry", { seq }));
+
+/**
+ * How many boards a host's call visits at once: enough that a workspace of many boards is done in
+ * a few rounds, few enough that its calls stay well within what one invocation may have open.
+ */
+const VISITING = 8;
+
+/**
+ * Runs `visit` on every board in `names`, VISITING at a time, each whatever came of the others, and
+ * fails as the first that failed did, once all have run, so one board that fails leaves the rest
+ * done, and a run again finds only what is left.
+ */
+const everyOf = <E, R>(
+	names: ReadonlyArray<string>,
+	visit: (board: string) => Effect.Effect<unknown, E, R>,
+) =>
+	Effect.gen(function* () {
+		const exits = yield* Effect.forEach(names, (board) => Effect.exit(visit(board)), {
+			concurrency: VISITING,
+		});
+
+		const failed = exits.find(Exit.isFailure);
+
+		if (failed !== undefined) {
+			return yield* failed;
+		}
+	});
+
+/**
+ * What a host's call to a board says of its caller: no person, as no person makes it, and only a
+ * person's own credential, which writes nothing any operation checks of its caller.
+ */
+const HOST: Person = { id: "" };
+
+/**
+ * Removes the person `person` from the workspace `space`'s boards (docs/messages.md, "When someone
+ * leaves"): marks the removal as under way in the workspace's directory, so no board takes a name for
+ * them meanwhile, removes them from every board it knows, and lets the mark go once every board has.
+ * Each board keeps that it removed them a while after (`REMOVED_KEEP_MS`), so a claim the directory
+ * let before the mark, still on its way to the board, is refused there. A run that stopped half way
+ * leaves the mark, and running it again removes them from what is left.
+ */
+const removePerson = (space: string, person: string) =>
+	Effect.gen(function* () {
+		const stores = yield* Stores;
+		const directory = () => stores.directory(space);
+		const known = yield* reach(async () => structuredClone(await directory().beginRemoval(person)));
+
+		yield* everyOf(known, (board) =>
+			onBoard({ space, person: HOST, as: "person" }, board, "removePerson", { person }),
+		);
+
+		yield* reach(() => directory().endRemoval(person));
+	});
+
+/**
+ * Erases the workspace `space` (docs/messages.md, "The history"): every board its directory knows,
+ * then the directory, so one that stopped half way still knows the boards it has left to erase.
+ */
+const erase = (space: string) =>
+	Effect.gen(function* () {
+		const stores = yield* Stores;
+		const known = yield* reach(async () => structuredClone(await stores.directory(space).known()));
+
+		yield* everyOf(known, (board) => reach(() => stores.board(space, board).erase()));
+		yield* reach(() => stores.directory(space).erase());
+	});
+
+/**
+ * The core's one runtime, for its lines alone: what a call reaches it reaches through `Stores`,
+ * provided per call, so nothing one call leaves pending is waited on by another.
+ */
+const runtime = ManagedRuntime.make(loggerLayer(MESSAGES_CORE));
+
+/**
+ * The Worker's own `Board` and `Directory` classes, as the runtime binds every Durable Object class
+ * a Worker exports: no binding names them, so a core deployed under any name reaches its own. Read
+ * at every call: on a Worker created seconds ago they can be undefined at first.
+ */
+interface StoreClasses {
+	readonly Board?: DurableObjectNamespace<Board>;
+	readonly Directory?: DurableObjectNamespace<Directory>;
+}
+
+/** A store class the Worker exports, once the runtime has bound it. */
+const bound = <A>(namespace: A | undefined): A => {
+	if (namespace === undefined) {
+		throw new Error("This Worker doesn't export Messages' stores as Board and Directory.");
+	}
+
+	return namespace;
+};
+
+/**
+ * Messages' core as its callers reach it: every workspace's boards and directories, served over RPC
+ * to an edge, which established who is calling, and to a host. It routes each call to its store: a
+ * call with a holder token to the board the token names, one that names a board to that board, one
+ * with a wait task's id to the board the id names, and a list to the workspace's directory. A wait it
+ * holds on a socket to its board (src/core/waiting.ts).
+ *
+ * Every call runs at its boundary (`answeredAt`): a refusal is an answer, and what died is logged
+ * there, once, with the call's name and workspace, and dies with fixed text (`CallDied`). A person's
+ * or an agent's call answers its Exit, encoded; a host's call rejects. A live socket is opened through
+ * `fetch`, which answers with the board's socket, or with its Exit, encoded, as JSON.
+ */
+export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements MessagesCoreRpc {
+	/** The stores, from the Worker's own exports. */
+	#stores() {
+		// SAFETY: a Worker serving Messages' core exports its stores' classes as Board and Directory,
+		// which the runtime binds in `exports`, each undefined until it is bound.
+		const classes = this.ctx.exports as StoreClasses;
+
+		return Stores.of({
+			board: (space, board) => bound(classes.Board).getByName(boardName(space, board)),
+			directory: (space) => bound(classes.Directory).getByName(space),
+		});
+	}
+
+	/** Runs a person's or an agent's call, and answers its Exit, encoded. */
+	async #answer(
+		call: keyof MessagesCoreRpc,
+		space: string,
+		effect: Effect.Effect<unknown, Refusal, Stores>,
+	): Promise<ExitJson> {
+		const exit = await runtime.runPromiseExit(
+			effect.pipe(
+				Effect.result,
+				answeredAt(call, CallDied),
+				Effect.annotateLogs({ "loopback.space.id": space }),
+				Effect.provideService(Stores, this.#stores()),
+			),
+		);
+
+		return encodeExit(
+			Exit.isSuccess(exit)
+				? Result.match(exit.value, { onSuccess: Exit.succeed, onFailure: Exit.fail })
+				: exit,
+		);
+	}
+
+	/**
+	 * Runs a host's call, which rejects with fixed text when it fails. A board refuses a host's call
+	 * nothing, so a refusal here is a defect of the call's, logged as one.
+	 */
+	async #host(
+		call: keyof MessagesCoreRpc,
+		space: string,
+		effect: Effect.Effect<void, Refusal, Stores>,
+	): Promise<void> {
+		const exit = await runtime.runPromiseExit(
+			effect.pipe(
+				answeredAt(call, CallDied),
+				Effect.annotateLogs({ "loopback.space.id": space }),
+				Effect.provideService(Stores, this.#stores()),
+			),
+		);
+
+		if (Exit.isFailure(exit)) {
+			throw new CallDied();
+		}
+	}
+
+	claim(caller: MessagesCaller, input: ClaimInput): Promise<ExitJson> {
+		return this.#answer("claim", caller.space, claim(caller, input));
+	}
+
+	release(caller: MessagesCaller, input: ReleaseInput): Promise<ExitJson> {
+		return this.#answer("release", caller.space, release(caller, input));
+	}
+
+	post(caller: MessagesCaller, input: PostInput): Promise<ExitJson> {
+		return this.#answer("post", caller.space, post(caller, input));
+	}
+
+	read(caller: MessagesCaller, input: ReadInput): Promise<ExitJson> {
+		return this.#answer("read", caller.space, read(caller, input));
+	}
+
+	follow(caller: MessagesCaller, input: ReadInput): Promise<ExitJson> {
+		return this.#answer("follow", caller.space, follow(caller, input));
+	}
+
+	boards(caller: MessagesCaller): Promise<ExitJson> {
+		return this.#answer("boards", caller.space, boards(caller));
+	}
+
+	removeEntry(caller: MessagesCaller, board: string, seq: number): Promise<ExitJson> {
+		return this.#answer("removeEntry", caller.space, removeEntry(caller, board, seq));
+	}
+
+	wait(caller: MessagesCaller, input: WaitInput, wait: Wait): Promise<ExitJson> {
+		return this.#answer("wait", caller.space, waitHeld(caller, input, wait));
+	}
+
+	cancelCall(caller: MessagesCaller, call: string): Promise<ExitJson> {
+		return this.#answer("cancelCall", caller.space, cancelCall(caller, call));
+	}
+
+	startWait(caller: MessagesCaller, input: WaitInput): Promise<ExitJson> {
+		return this.#answer("startWait", caller.space, startWait(caller, input));
+	}
+
+	checkWait(caller: MessagesCaller, taskId: string, wait: Wait): Promise<ExitJson> {
+		return this.#answer("checkWait", caller.space, checkWait(caller, taskId, wait));
+	}
+
+	waitResult(caller: MessagesCaller, taskId: string): Promise<ExitJson> {
+		return this.#answer("waitResult", caller.space, waitResult(caller, taskId));
+	}
+
+	/**
+	 * Opens a board's live socket, as `liveUpgrade` asks for one: the board's 101, or the Exit of a
+	 * socket it doesn't open, encoded, as JSON, at its boundary as every call is. A request that isn't
+	 * an upgrade is answered 426, another path 404, and an upgrade that names no opening 400, each read
+	 * by no one but the edge.
+	 */
+	override async fetch(request: Request): Promise<Response> {
+		if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+			return new Response("Expected a WebSocket upgrade.", { status: 426 });
+		}
+
+		if (new URL(request.url).pathname !== LIVE_PATH) {
+			return new Response("No such socket.", { status: 404 });
+		}
+
+		const opening = liveOpeningOf(request);
+
+		if (Option.isNone(opening)) {
+			return new Response("The live socket's opening can't be read.", { status: 400 });
+		}
+
+		const exit = await runtime.runPromiseExit(
+			live(opening.value, request).pipe(
+				Effect.result,
+				answeredAt("fetch", CallDied),
+				Effect.annotateLogs({ "loopback.space.id": opening.value.caller.space }),
+				Effect.provideService(Stores, this.#stores()),
+			),
+		);
+
+		if (Exit.isFailure(exit)) {
+			return Response.json(encodeExit(exit));
+		}
+
+		return Result.isSuccess(exit.value)
+			? exit.value.success
+			: Response.json(encodeExit(Exit.fail(exit.value.failure)));
+	}
+
+	erase(space: string): Promise<void> {
+		return this.#host("erase", space, erase(space));
+	}
+
+	removePerson(space: string, person: string): Promise<void> {
+		return this.#host("removePerson", space, removePerson(space, person));
+	}
+}

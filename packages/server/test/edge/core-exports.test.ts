@@ -92,6 +92,15 @@ const DOCS = import.meta.glob("../../../../docs/**/*.md", {
 });
 
 /**
+ * The docs in docs/ that are not the shared package's, skipped by name, each with why. A deployment is
+ * the subject of each of them.
+ */
+const NOT_THE_SHARED_PACKAGES = {
+	"docs/messages.md":
+		"Messages' design: a feature each deployment composes in, in a package of its own",
+} satisfies Readonly<Record<string, string>>;
+
+/**
  * The lines the words match that are sanctioned, by file and a fragment of the line, each with why:
  * none of them names a deployment or keeps anything for an earlier release.
  */
@@ -143,12 +152,22 @@ const matchesIn = (files: Readonly<Record<string, string>>, from: string, to: st
 describe("the shared package's source and docs", () => {
 	const matches = [
 		...matchesIn(SOURCES, "../../src/", "packages/server/src/"),
-		...matchesIn(DOCS, "../../../../docs/", "docs/"),
+		...matchesIn(DOCS, "../../../../docs/", "docs/").filter(
+			(match) => !(match.file in NOT_THE_SHARED_PACKAGES),
+		),
 	];
 
 	it("are read, every file of both", () => {
 		expect(Object.keys(SOURCES)).toContain("../../src/core/index.ts");
 		expect(Object.keys(DOCS)).toContain("../../../../docs/architecture.md");
+	});
+
+	it("skip only docs that are still there", () => {
+		const present = new Set(
+			Object.keys(DOCS).map((path) => `docs/${path.slice("../../../../docs/".length)}`),
+		);
+
+		expect(Object.keys(NOT_THE_SHARED_PACKAGES).filter((file) => !present.has(file))).toEqual([]);
 	});
 
 	it("name no deployment, and keep nothing for a release before this one", () => {

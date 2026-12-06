@@ -1,0 +1,61 @@
+// The clock the test Worker's boards read, which a test holds for its own workspace alone.
+import { Clock, Effect, Predicate } from "effect";
+
+/**
+ * The moments tests hold workspaces' boards at (ms since the epoch), by workspace. A board of the test
+ * Worker reads its workspace's here, through its clock seam (`clockHook`), and the system's clock
+ * while its workspace isn't held. Each test holds only the fresh workspace it made, so a test body
+ * left running past its timeout moves no other test's time, as faking the global clock would. Kept
+ * here, not in the board, so a board evicted and started again reads the same moment. The server's
+ * test clock is the model (packages/server/test/core/clock.ts).
+ */
+const held = new Map<string, number>();
+
+/** Holds every board of `space` at `at` (ms), until the test holds it at another moment. */
+export const holdWorkspace = (space: string, at: number): void => {
+	held.set(space, at);
+};
+
+/**
+ * The workspace a board belongs to, from the name it was reached by: `[workspace, board]`
+ * (`boardName`). None for a board reached by an id with no name, which no test that holds a clock
+ * reaches.
+ */
+const workspaceOf = (state: DurableObjectState): string | undefined => {
+	const name = state.id.name;
+
+	if (name === undefined || !name.startsWith("[")) {
+		return undefined;
+	}
+
+	const parsed: unknown = JSON.parse(name);
+
+	return Array.isArray(parsed) && Predicate.isString(parsed[0]) ? parsed[0] : undefined;
+};
+
+/**
+ * The clock a test Worker's board reads (`clockHook`): its workspace's held moment, or the system's
+ * while it isn't held. Only the time of day is held: sleeps and elapsed time are the system's.
+ */
+export const boardClock = (state: DurableObjectState): Clock.Clock => {
+	const space = workspaceOf(state);
+	const system = Clock.Clock.defaultValue();
+	const at = () => (space === undefined ? undefined : held.get(space));
+	const millis = () => at() ?? system.currentTimeMillisUnsafe();
+
+	const nanos = () => {
+		const moment = at();
+
+		return moment === undefined ? system.currentTimeNanosUnsafe() : BigInt(moment) * 1_000_000n;
+	};
+
+	return {
+		currentTimeMillisUnsafe: millis,
+		currentTimeMillis: Effect.sync(millis),
+		currentTimeNanosUnsafe: nanos,
+		currentTimeNanos: Effect.sync(nanos),
+		monotonicTimeNanosUnsafe: () => system.monotonicTimeNanosUnsafe(),
+		monotonicTimeNanos: system.monotonicTimeNanos,
+		sleep: (duration) => system.sleep(duration),
+	};
+};

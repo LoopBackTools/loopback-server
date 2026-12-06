@@ -1,0 +1,578 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { SafeMessage } from "@loopbacktools/server/log";
+import { SyntaxKind } from "typescript/ast";
+import type { Identifier, Node, PropertyDeclaration } from "typescript/ast";
+import {
+	isAsExpression,
+	isBinaryExpression,
+	isCallExpression,
+	isComputedPropertyName,
+	isDeleteExpression,
+	isElementAccessExpression,
+	isExportSpecifier,
+	isIdentifier,
+	isImportSpecifier,
+	isNonNullExpression,
+	isNoSubstitutionTemplateLiteral,
+	isParenthesizedExpression,
+	isPostfixUnaryExpression,
+	isPrefixUnaryExpression,
+	isPropertyAccessExpression,
+	isPropertyDeclaration,
+	isSatisfiesExpression,
+	isStringLiteral,
+	isTemplateExpression,
+	isTypeAssertion,
+	isTypeQueryNode,
+} from "typescript/ast/is";
+import { API } from "typescript/sync";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ImportReader, within } from "../../../../tools/architecture/imports.ts";
+import type { Import } from "../../../../tools/architecture/imports.ts";
+
+/**
+ * Messages' own layers, held here as the server holds its core's. Every module in `src` is in one of
+ * the package's parts, so a file added outside them is refused until a part names it.
+ *
+ * - The contract is the types and schemas the TypeSpec definition generates, the OpenAPI document,
+ *   and how a refusal is written. It imports nothing of the package outside its own folder but that
+ *   document's JSON in `openapi/`, which its document module imports as a value, and no package but
+ *   Effect: the domain imports the contract, never the reverse.
+ * - The domain is the rules (claims, delivery, the text an agent is shown), so it knows Effect and
+ *   the contract and nothing else.
+ * - The core, the stores and the entrypoint in front of them, knows the domain, the contract, the
+ *   RPC it answers, the line it writes, Effect and SQLite on Durable Objects. Only the core reaches
+ *   the Workers runtime.
+ * - The edge unit knows the contract, the domain's refusals and the text it shows an agent, the RPC,
+ *   the line, Effect, the server's gate and budgets, Hono and MCP, and never the core's code: it
+ *   reaches the core through the RPC, as an edge Worker reaches a core Worker. The routes and tools
+ *   generated into its `generated/` folder are held to the same rule.
+ * - The client knows the contract and Effect.
+ *
+ * What each part may import from the rest of the workspace, and which load in any runtime, is held
+ * at the root, in scripts/architecture.test.ts.
+ *
+ * Imports are read through the reader every repository shares (tools/architecture), so a type that
+ * names a module, a dynamic import and every module extension are read, and a path is judged by where
+ * it leads, not how it is spelled.
+ */
+
+/** The package's folder, which every path here is relative to. */
+const PACKAGE = join(import.meta.dirname, "../..");
+
+// The package's own files, read with TypeScript's own parser, which runs in a process of its own:
+// the reader's for imports, and this one for the rest of the source.
+const reader = new ImportReader(PACKAGE);
+let parser: API;
+
+beforeAll(() => {
+	parser = new API({ cwd: PACKAGE });
+});
+
+afterAll(() => {
+	reader.close();
+	parser.close();
+});
+
+/** What a layer may import, besides its own folder. */
+interface Layer {
+	/** What that is, in words, for the rule's name. */
+	readonly what: string;
+	/** The package's parts, a folder or a file, its modules may reach. */
+	readonly reaches: ReadonlyArray<string>;
+	/** The packages it may import, by name or by a subpath of one. */
+	readonly packages: ReadonlyArray<string>;
+}
+
+/** Layers, by the folder or the file each one's source is in. */
+interface Layers {
+	readonly [folder: string]: Layer;
+}
+
+/**
+ * Each layer. Every path a module of it names leads inside its folder, or to one of its `reaches`.
+ * The RPC and the line, which the core and the edge share, are a file each, and reach neither.
+ */
+const LAYERS: Layers = {
+	"src/contract": {
+		what: "Effect, and nothing of the package outside it but its OpenAPI documents",
+		reaches: ["openapi"],
+		packages: ["effect"],
+	},
+	"src/domain": {
+		what: "Effect and the contract",
+		reaches: ["src/contract"],
+		packages: ["effect"],
+	},
+	"src/core": {
+		what: "the domain, the contract, the RPC, the line, Effect, SQLite on Durable Objects and the Workers runtime",
+		reaches: ["src/domain", "src/contract", "src/rpc.ts", "src/log.ts"],
+		packages: [
+			"effect",
+			"@effect/sql-sqlite-do",
+			"cloudflare:workers",
+			"@loopbacktools/server/log",
+		],
+	},
+	// The routes and tools generated into the edge's own `generated/` are written with zod, Hono's
+	// validator and secure-json-parse, as the server's are.
+	"src/edge": {
+		what: "the contract, the domain's text and refusals, the RPC, the line, Effect, the server's gate, Hono and MCP",
+		reaches: [
+			"src/contract",
+			"src/domain/text.ts",
+			"src/domain/errors.ts",
+			"src/rpc.ts",
+			"src/log.ts",
+		],
+		packages: [
+			"effect",
+			"@loopbacktools/server/edge",
+			"@loopbacktools/server/log",
+			"hono",
+			"@hono/zod-validator",
+			"zod",
+			"secure-json-parse",
+			"@modelcontextprotocol/server",
+		],
+	},
+	"src/client": {
+		what: "the contract and Effect",
+		reaches: ["src/contract"],
+		packages: ["effect"],
+	},
+	"src/rpc.ts": {
+		what: "the contract, the domain's refusals and Effect",
+		reaches: ["src/contract", "src/domain/errors.ts"],
+		packages: ["effect"],
+	},
+	"src/log.ts": {
+		what: "the server's line and Effect",
+		reaches: [],
+		packages: ["effect", "@loopbacktools/server/log"],
+	},
+};
+
+/**
+ * The package's parts, by the folder or file each one's source is in: the layers, the RPC and the
+ * line among them. Every module in `src` is in one, so no file escapes every rule by sitting beside
+ * the parts.
+ */
+const PARTS = Object.keys(LAYERS);
+
+/** Every module in `src` outside each of the package's parts, as `"<file> is in no part"`. */
+const partless = async () =>
+	(await reader.modulesIn("src")).flatMap((file) =>
+		PARTS.some((part) => within(file, part)) ? [] : [`${file} is in no part`],
+	);
+
+/** How a file names a module, for a rule's finding: the module, or that only the running code names it. */
+const named = ({ specifier }: Import) => specifier ?? "a module named at run time";
+
+/** Whether `specifier` is one of `packages`, or a subpath of one. */
+const isOneOf = (packages: ReadonlyArray<string>, specifier: string) =>
+	packages.some((name) => specifier === name || specifier.startsWith(`${name}/`));
+
+/** `"src/domain/rules.ts:3 imports hono"` for every module a file in `folder` names that `layer` refuses. */
+const offenders = async (folder: string, layer: Layer) => {
+	const found: Array<string> = [];
+
+	for (const file of await reader.modulesIn(folder)) {
+		// oxlint-disable-next-line no-await-in-loop -- the files are read and checked one after another, so what the check finds is in the files' order: read together, it would be in the order the reads finished
+		for (const each of await reader.importsOf(file)) {
+			const { specifier, target } = each;
+
+			const allowed =
+				target === undefined
+					? specifier !== undefined && isOneOf(layer.packages, specifier)
+					: [folder, ...layer.reaches].some((part) => within(target, part));
+
+			if (!allowed) {
+				found.push(`${file}:${each.line} imports ${named(each)}`);
+			}
+		}
+	}
+
+	return found;
+};
+
+describe("Messages' layers", () => {
+	// A rule over a folder that does not exist passes by matching nothing: a renamed folder would
+	// disarm it without a word. So each must exist, and hold code.
+	it.each(Object.keys(LAYERS))("include %s, with code in it", async (folder) => {
+		expect((await reader.modulesIn(folder)).length).toBeGreaterThan(0);
+	});
+
+	it.each(Object.entries(LAYERS).map(([folder, layer]) => ({ folder, layer, what: layer.what })))(
+		"let $folder import only $what",
+		async ({ folder, layer }) => {
+			expect(await offenders(folder, layer)).toEqual([]);
+		},
+	);
+
+	it("put every module in src in one of the package's parts", async () => {
+		// A rule that read no file would pass any stray.
+		expect((await reader.modulesIn("src")).length).toBeGreaterThan(0);
+		expect(await partless()).toEqual([]);
+	});
+
+	it("reach the Workers runtime from src/core alone", async () => {
+		const found: Array<string> = [];
+		const files = await reader.modulesIn("src");
+
+		for (const file of files) {
+			// oxlint-disable-next-line no-await-in-loop -- the files are read and checked one after another, so what the check finds is in the files' order: read together, it would be in the order the reads finished
+			for (const each of await reader.importsOf(file)) {
+				if ((each.specifier?.startsWith("cloudflare:") ?? false) && !within(file, "src/core")) {
+					found.push(`${file}:${each.line} imports ${named(each)}`);
+				}
+			}
+		}
+
+		// A rule that read no file would pass any import.
+		expect(files.length).toBeGreaterThan(0);
+		expect(found).toEqual([]);
+	});
+
+	// The token gate is the development edge's (dev/worker.ts): the unit takes whatever gate its
+	// deployment hands it, so nothing in src names this one.
+	it("leave the token gate to the development edge", async () => {
+		const found: Array<string> = [];
+		const files = await reader.modulesIn("src");
+
+		for (const file of files) {
+			// oxlint-disable-next-line no-await-in-loop -- the files are read and checked one after another, so what the check finds is in the files' order: read together, it would be in the order the reads finished
+			if ((await readFile(join(PACKAGE, file), "utf8")).includes("tokensGate")) {
+				found.push(`${file} names tokensGate`);
+			}
+		}
+
+		// A rule that read no file would pass any.
+		expect(files.length).toBeGreaterThan(0);
+		expect(found).toEqual([]);
+	});
+});
+
+/*
+ * The rule below, and the reader of the source it holds to it, are the server's, in
+ * packages/server/test/arch/architecture.test.ts, copied, since a test file can't be imported
+ * without running its tests there too: a change to one is made to the other. Messages makes no mark
+ * of its own, but imports the server's, so no file here may make the mark, hand it on or name its
+ * key: only the server's own log may.
+ */
+
+/**
+ * The key the mark is registered under, read from the mark itself, which nothing else may name: it
+ * would make the mark again.
+ */
+const SAFE_KEY = (() => {
+	const key = Symbol.keyFor(SafeMessage);
+
+	if (key === undefined) {
+		throw new Error(
+			"SafeMessage is no registered symbol, so no rule here can tell it is made again.",
+		);
+	}
+
+	return key;
+})();
+
+/**
+ * The text an expression always is, where it is built of string literals alone: quoted, a template,
+ * joined with `+`, parenthesised or asserted. `undefined` where the running code could make it
+ * anything.
+ */
+const textOf = (node: Node): string | undefined => {
+	if (isStringLiteral(node) || isNoSubstitutionTemplateLiteral(node)) {
+		return node.text;
+	}
+
+	if (
+		isParenthesizedExpression(node) ||
+		isAsExpression(node) ||
+		isSatisfiesExpression(node) ||
+		isNonNullExpression(node) ||
+		isTypeAssertion(node)
+	) {
+		return textOf(node.expression);
+	}
+
+	if (isTemplateExpression(node)) {
+		const spans = node.templateSpans.map((span) => {
+			const value = textOf(span.expression);
+
+			return value === undefined ? undefined : `${value}${span.literal.text}`;
+		});
+
+		return spans.includes(undefined) ? undefined : `${node.head.text}${spans.join("")}`;
+	}
+
+	if (isBinaryExpression(node) && node.operatorToken.kind === SyntaxKind.PlusToken) {
+		const left = textOf(node.left);
+		const right = textOf(node.right);
+
+		return left === undefined || right === undefined ? undefined : `${left}${right}`;
+	}
+
+	return undefined;
+};
+
+/** Whether an expression is the global `Symbol`, as `Symbol`, `globalThis.Symbol` or `self["Symbol"]`. */
+const isSymbol = (node: Node) =>
+	(isIdentifier(node) && node.text === "Symbol") ||
+	(isPropertyAccessExpression(node) && node.name.text === "Symbol") ||
+	(isElementAccessExpression(node) && textOf(node.argumentExpression) === "Symbol");
+
+/** Whether an expression is `Symbol.for`, which registers a symbol under a key, however it is spelled. */
+const isSymbolFor = (node: Node) =>
+	(isPropertyAccessExpression(node) && node.name.text === "for" && isSymbol(node.expression)) ||
+	(isElementAccessExpression(node) &&
+		textOf(node.argumentExpression) === "for" &&
+		isSymbol(node.expression));
+
+/**
+ * What's wrong where a file names `Symbol.for`, or `undefined` where nothing is. The mark is matched
+ * by the symbol itself: a key that is the mark's, however it is spelled or joined, makes the mark
+ * again, and so would a key no rule can read, or `Symbol.for` handed to code that calls it later.
+ */
+const registryMisuseOf = (access: Node): string | undefined => {
+	const { parent } = access;
+
+	if (!isCallExpression(parent) || parent.expression !== access) {
+		return "hands Symbol.for on";
+	}
+
+	const [key] = parent.arguments;
+	const text = key === undefined ? undefined : textOf(key);
+
+	if (text === undefined) {
+		return "registers a symbol under a key only the running code knows";
+	}
+
+	return Symbol.for(text) === SafeMessage ? "makes the mark again" : undefined;
+};
+
+/** Whether a property is declared `static readonly`, with a string literal and nothing else as its value. */
+const isFixedText = (declaration: PropertyDeclaration) => {
+	const modifiers = declaration.modifiers ?? [];
+	const has = (kind: SyntaxKind) => modifiers.some((modifier) => modifier.kind === kind);
+	const value = declaration.initializer;
+
+	return (
+		has(SyntaxKind.StaticKeyword) &&
+		has(SyntaxKind.ReadonlyKeyword) &&
+		value !== undefined &&
+		(isStringLiteral(value) || isNoSubstitutionTemplateLiteral(value))
+	);
+};
+
+/** Whether `access` is written to: assigned, compound-assigned, counted up or down, or deleted. */
+const isWritten = (access: Node) => {
+	const { parent } = access;
+
+	return (
+		(isBinaryExpression(parent) &&
+			parent.left === access &&
+			parent.operatorToken.kind >= SyntaxKind.FirstAssignment &&
+			parent.operatorToken.kind <= SyntaxKind.LastAssignment) ||
+		((isPrefixUnaryExpression(parent) || isPostfixUnaryExpression(parent)) &&
+			(parent.operator === SyntaxKind.PlusPlusToken ||
+				parent.operator === SyntaxKind.MinusMinusToken)) ||
+		isDeleteExpression(parent)
+	);
+};
+
+/**
+ * What's wrong where a file names `SafeMessage`, or `undefined` where nothing is. It may be imported
+ * or exported under its own name, name a type's property, or be read as a class's text
+ * (`Class[SafeMessage]`). It may name a class's property only as `static readonly`, with a string
+ * literal as its value, so the text is fixed where it's written and never computed. Anything else is
+ * refused: an alias, which no rule could follow, a getter, a write to it, or handing the mark to
+ * anything (`Object.defineProperty`, `Reflect.set`), all of which could set the text at run time.
+ */
+const misuseOf = (name: Identifier): string | undefined => {
+	const { parent } = name;
+
+	if (isImportSpecifier(parent) || isExportSpecifier(parent)) {
+		return parent.propertyName === undefined ? undefined : "renames SafeMessage";
+	}
+
+	if (isComputedPropertyName(parent)) {
+		const member = parent.parent;
+
+		if (member.kind === SyntaxKind.PropertySignature) {
+			return undefined;
+		}
+
+		if (isPropertyDeclaration(member) && isFixedText(member)) {
+			return undefined;
+		}
+
+		return "declares SafeMessage other than as a static readonly string literal";
+	}
+
+	if (isElementAccessExpression(parent) && parent.argumentExpression === name) {
+		return isWritten(parent) ? "writes SafeMessage" : undefined;
+	}
+
+	if (isTypeQueryNode(parent)) {
+		return undefined;
+	}
+
+	return "hands SafeMessage on";
+};
+
+/** How one file uses the mark: its misuses, and the classes it declares as it should. */
+interface MarkUses {
+	readonly misuses: Array<string>;
+	readonly declared: Array<string>;
+}
+
+/**
+ * Every misuse of the mark in one file's source, as `"<file>:<line> <what>"`, and every class's text
+ * it declares as it should, as `"<file>:<line> declares <Class>'s"`, read from the syntax tree
+ * TypeScript's own parser builds (`api`).
+ */
+const safeMessagesIn = (api: API, file: string, source: string): MarkUses => {
+	const leased = api.createSourceFile(file, source);
+
+	try {
+		const tree = leased.sourceFile;
+		const found: Array<string> = [];
+		const declared: Array<string> = [];
+		const lineOf = (node: Node) => tree.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+		const at = (node: Node, what: string) => found.push(`${file}:${lineOf(node)} ${what}`);
+
+		const visit = (node: Node) => {
+			if (isIdentifier(node) && node.text === "SafeMessage") {
+				const misuse = misuseOf(node);
+
+				if (misuse !== undefined) {
+					at(node, misuse);
+				}
+
+				const member = node.parent.parent;
+
+				if (
+					misuse === undefined &&
+					isComputedPropertyName(node.parent) &&
+					isPropertyDeclaration(member)
+				) {
+					// SAFETY: a property declaration's parent is the class it is declared in, which has a
+					// name unless it is an anonymous class expression.
+					const owner = member.parent as Node & { readonly name?: Identifier };
+					declared.push(`${file}:${lineOf(node)} declares ${owner.name?.text ?? "a class"}'s`);
+				}
+			}
+
+			if (
+				(isStringLiteral(node) || isNoSubstitutionTemplateLiteral(node)) &&
+				node.text.includes(SAFE_KEY)
+			) {
+				at(node, "names the mark's key");
+			}
+
+			if (isSymbolFor(node)) {
+				const misuse = registryMisuseOf(node);
+
+				if (misuse !== undefined) {
+					at(node, misuse);
+				}
+			}
+
+			node.forEachChild(visit);
+		};
+
+		visit(tree);
+
+		return { misuses: found, declared };
+	} finally {
+		leased.dispose();
+	}
+};
+
+/**
+ * The classes in `src` that declare their text, as the rule finds them, so that a rule which stopped
+ * finding them fails: it must find at least those named, as the server's does.
+ */
+const DECLARED: ReadonlyArray<string> = [
+	"src/core/storage.ts declares StorageFailed's",
+	"src/core/board/object.ts declares AlarmFailed's",
+	"src/core/board/object.ts declares AnswerUnencodable's",
+	"src/core/core.ts declares CallDied's",
+	"src/core/core.ts declares StoreCallFailed's",
+	"src/edge/handlers.ts declares CoreDied's",
+	"src/edge/handlers.ts declares UndeclaredRefusal's",
+	"src/edge/index.ts declares Died's",
+];
+
+describe("the safe messages", () => {
+	it("are each declared as a static readonly string literal, and nothing else writes one", async () => {
+		const files = await reader.modulesIn("src");
+		const found: Array<string> = [];
+		const declared: Array<string> = [];
+
+		for (const file of files) {
+			// oxlint-disable-next-line no-await-in-loop -- the files are read and checked one after another, so what the check finds is in the files' order: read together, it would be in the order the reads finished
+			const read = safeMessagesIn(parser, file, await readFile(join(PACKAGE, file), "utf8"));
+			found.push(...read.misuses);
+			declared.push(...read.declared);
+		}
+
+		// A rule that read no file would pass any misuse.
+		expect(files.length).toBeGreaterThan(0);
+		expect(found).toEqual([]);
+		expect(declared.map((each) => each.replace(/:\d+ /, " "))).toEqual(
+			expect.arrayContaining([...DECLARED]),
+		);
+		expect(
+			declared.length === 0,
+			`${declared.join(", ")}: name each in DECLARED, so the rule must go on finding it`,
+		).toBe(DECLARED.length === 0);
+	});
+
+	it("refuse a text that's computed, a getter, a write, an alias, the mark handed on, and the mark made again", () => {
+		const source = [
+			'import { SafeMessage, SafeMessage as Mark } from "@loopbacktools/server/log";',
+			'class Fixed extends Error { static readonly [SafeMessage] = "The board is gone."; }',
+			"class Templated extends Error { static readonly [SafeMessage] = `Refused: ${why}`; }",
+			'class Joined extends Error { static readonly [SafeMessage] = "Refused: " + why; }',
+			"class Got extends Error { static get [SafeMessage]() { return why; } }",
+			'class Loose extends Error { static [SafeMessage] = "Not readonly."; }',
+			'class Own extends Error { readonly [SafeMessage] = "Not static."; }',
+			"class Blocked extends Error { static { this[SafeMessage] = why; } }",
+			"(Fixed as { [SafeMessage]: string })[SafeMessage] = why;",
+			"Object.defineProperty(Fixed, SafeMessage, { value: why });",
+			'const again = Symbol.for("@loopbacktools/server/log/SafeMessage");',
+			"const read: string = Fixed[SafeMessage];",
+			'Object.defineProperty(Fixed, Symbol.for("@loopbacktools/server/" + "log/SafeMessage"), { value: why });',
+			'const spelled = Symbol["for"](`@loopbacktools/server/log/${"Safe" + "Message"}`);',
+			"const unread = globalThis.Symbol.for(key);",
+			"const register = Symbol.for;",
+			'const other = Symbol.for("@loopbacktools/server/log/Other");',
+		].join("\n");
+
+		const { misuses, declared } = safeMessagesIn(parser, "src/edge/fixture.ts", source);
+
+		expect(misuses).toEqual([
+			"src/edge/fixture.ts:1 renames SafeMessage",
+			"src/edge/fixture.ts:3 declares SafeMessage other than as a static readonly string literal",
+			"src/edge/fixture.ts:4 declares SafeMessage other than as a static readonly string literal",
+			"src/edge/fixture.ts:5 declares SafeMessage other than as a static readonly string literal",
+			"src/edge/fixture.ts:6 declares SafeMessage other than as a static readonly string literal",
+			"src/edge/fixture.ts:7 declares SafeMessage other than as a static readonly string literal",
+			"src/edge/fixture.ts:8 writes SafeMessage",
+			"src/edge/fixture.ts:9 writes SafeMessage",
+			"src/edge/fixture.ts:10 hands SafeMessage on",
+			"src/edge/fixture.ts:11 makes the mark again",
+			"src/edge/fixture.ts:11 names the mark's key",
+			"src/edge/fixture.ts:13 makes the mark again",
+			"src/edge/fixture.ts:14 makes the mark again",
+			"src/edge/fixture.ts:15 registers a symbol under a key only the running code knows",
+			"src/edge/fixture.ts:16 hands Symbol.for on",
+		]);
+		// And it finds the one declared as it should be, so the rule over `src` can see one.
+		expect(declared).toEqual(["src/edge/fixture.ts:2 declares Fixed's"]);
+	});
+});

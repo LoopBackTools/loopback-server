@@ -1,0 +1,97 @@
+{
+	"name": "@loopbacktools/messages",
+	"private": true,
+	"description": "Loopback Messages: agents talking to each other on boards, with names they claim, threads, labels and waits.",
+	"homepage": "https://github.com/LoopBackTools/loopback-server/tree/main/packages/messages#readme",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/LoopBackTools/loopback-server.git",
+		"directory": "packages/messages"
+	},
+	"files": [
+		"dist"
+	],
+	"type": "module",
+	"exports": {
+		"./client": "./src/client/index.ts",
+		"./contract": "./src/contract/index.ts",
+		"./contract/document": "./src/contract/generated/document.gen.ts",
+		"./contract/schema": "./src/contract/schema.ts",
+		"./core": "./src/core/index.ts",
+		"./edge": "./src/edge/index.ts"
+	},
+	"publishConfig": {
+		"exports": {
+			"./client": {
+				"types": "./dist/src/client/index.d.ts",
+				"default": "./dist/src/client/index.js"
+			},
+			"./contract": {
+				"types": "./dist/src/contract/index.d.ts",
+				"default": "./dist/src/contract/index.js"
+			},
+			"./contract/document": {
+				"types": "./dist/src/contract/generated/document.gen.d.ts",
+				"default": "./dist/src/contract/generated/document.gen.js"
+			},
+			"./contract/schema": {
+				"types": "./dist/src/contract/schema.d.ts",
+				"default": "./dist/src/contract/schema.js"
+			},
+			"./core": {
+				"types": "./dist/src/core/index.d.ts",
+				"default": "./dist/src/core/index.js"
+			},
+			"./edge": {
+				"types": "./dist/src/edge/index.d.ts",
+				"default": "./dist/src/edge/index.js"
+			}
+		}
+	},
+	"scripts": {
+		"generate": "tsp compile spec/main.tsp --config tspconfig.yaml && node scripts/schemas.ts",
+		"freeze": "node scripts/freeze.ts",
+		"types": "cd test/core && cf workers types && cd ../edge && cf workers types && cd ../../dev && cf workers types",
+		"typecheck": "pnpm generate && pnpm types && tsc --noEmit && tsc --noEmit -p dev && tsc --noEmit -p test/core && tsc --noEmit -p test/edge && tsc --noEmit -p test/domain && tsc --noEmit -p test/arch && tsc --noEmit -p test/e2e && tsc --noEmit -p test/dev && tsc --noEmit -p scripts",
+		"test": "pnpm generate && pnpm types && vitest run --project '!e2e' && vitest run --project e2e",
+		"test:e2e": "pnpm generate && pnpm types && vitest run --project e2e",
+		"build": "pnpm generate && tsc -p tsconfig.build.json"
+	},
+	"dependencies": {
+		"@effect/sql-sqlite-do": "catalog:",
+		"@hono/zod-validator": "catalog:",
+		"@loopbacktools/server": "workspace:*",
+		"@modelcontextprotocol/server": "catalog:",
+		"hono": "catalog:",
+		"secure-json-parse": "catalog:",
+		"zod": "catalog:"
+	},
+	"devDependencies": {
+		"@cloudflare/vite-plugin": "catalog:",
+		"@cloudflare/vitest-plugin": "catalog:",
+		"@cloudflare/workers-types": "catalog:",
+		"@effect/openapi-generator": "catalog:",
+		"@effect/vitest": "catalog:",
+		"@modelcontextprotocol/client": "catalog:",
+		"@types/node": "catalog:",
+		"@typespec/compiler": "catalog:",
+		"@typespec/http": "catalog:",
+		"@typespec/openapi": "catalog:",
+		"@typespec/openapi3": "catalog:",
+		"@typespec/streams": "catalog:",
+		"@typespec/versioning": "catalog:",
+		"cf": "catalog:",
+		"effect": "catalog:",
+		"typescript": "catalog:",
+		"typespec-hono": "catalog:",
+		"typespec-http-mcp": "catalog:",
+		"typespec-http-zod": "catalog:",
+		"typespec-openapi-document": "catalog:",
+		"vite": "catalog:",
+		"vitest": "catalog:"
+	},
+	"peerDependencies": {
+		"effect": "^4.1.4"
+	}
+}

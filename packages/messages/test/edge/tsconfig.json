@@ -1,0 +1,16 @@
+{
+	"extends": "../../../../tsconfig.base.json",
+	"compilerOptions": {
+		"lib": ["ES2024", "ES2026.TypedArrays"],
+		"types": ["@cloudflare/vitest-plugin/types", "node"],
+		// The generated content-type switches of the edge's routes end in a throw TypeScript can prove
+		// unreachable. Reset to the compiler default so that is a hint, not an error; oxlint's
+		// `no-unreachable` still refuses it in the code written here.
+		"allowUnreachableCode": null
+	},
+	// The edge's tests, and the development edge they run against, are checked against the Worker they
+	// run in, whose types `cf workers types` writes into .cloudflare (`pnpm types`). Those types read
+	// the development edge's config, which runs on Node and reads the run's environment, so Node's
+	// types are here too.
+	"include": [".", ".cloudflare/types", "../../src", "../../dev"]
+}

@@ -1,0 +1,64 @@
+import { bindings, defineConfig, exports } from "cf/config";
+// oxlint-disable-next-line import-x/no-namespace -- cf reads a Worker as the module namespace its `cf-worker` import gives; a named import would hand it one export instead.
+import * as entrypoint from "./worker.ts" with { type: "cf-worker" };
+
+/**
+ * Messages' development edge, private: the edge unit mounted alone behind the token gate, in front of
+ * the core in the same Worker (./worker.ts). Local runs, the end-to-end tests and a throwaway deploy
+ * run it; no one uses it as a deployment.
+ */
+
+/** The Worker's name, which its own binding to its core names it by. */
+export const NAME = "loopback-messages-dev";
+
+/**
+ * How long a name's lease runs, in ms, when the run sets `MESSAGES_NAME_LEASE_MS` as an end-to-end
+ * run does, to see a lease run out in seconds; unset, the plan's two minutes. The boards read it
+ * from the Worker's environment (`leaseOf` in src/core/board/object.ts).
+ */
+const lease = process.env["MESSAGES_NAME_LEASE_MS"];
+
+/** The lease the run sets, as the Worker's text binding, or nothing when it sets none. */
+const leased = () => {
+	if (lease === undefined || lease === "") {
+		return {};
+	}
+
+	return { MESSAGES_NAME_LEASE_MS: bindings.text(lease) };
+};
+
+/**
+ * The development edge's Worker, with its two secrets as `secrets` gives them: who may use it,
+ * `LOOPBACK_TOKENS`, as the token gate reads them, and the master key its boards wrap their people's
+ * keys under, `MESSAGES_KEY`. A deploy and a local run take both from their environment, as
+ * self-hosted Loopback takes its tokens; a test fixes them (test/edge/cloudflare.config.ts).
+ */
+export const developmentWorker = <const Secrets extends object>(secrets: Secrets) => ({
+	name: NAME,
+	entrypoint,
+	// The newest the installed workerd (1.20261023.1) takes: it refuses 2026-11-17 ("the newest date
+	// supported by this server binary is 2026-10-30").
+	compatibilityDate: "2026-10-30",
+	// enable_request_signal: a request's signal aborts when its client goes away, which is how the edge
+	// hears that an agent left mid-wait. A compatibility date of 2026-11-17 or later turns it on too.
+	compatibilityFlags: ["nodejs_compat", "enable_request_signal"],
+	env: {
+		// The core as the edge reaches it: a service binding to this Worker's own entrypoint.
+		MESSAGES_CORE: bindings.worker({ worker: NAME, exportName: "MessagesCore" }),
+		...secrets,
+		...leased(),
+	},
+	// Every board and every workspace's directory, each a SQLite Durable Object, which the core reaches
+	// through the runtime's binding for its export.
+	exports: {
+		Board: exports.durableObject({ storage: "sqlite" }),
+		Directory: exports.durableObject({ storage: "sqlite" }),
+	},
+});
+
+export default defineConfig({
+	worker: developmentWorker({
+		LOOPBACK_TOKENS: bindings.secret(),
+		MESSAGES_KEY: bindings.secret(),
+	}),
+});

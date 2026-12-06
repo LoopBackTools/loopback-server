@@ -1,0 +1,46 @@
+linter:
+  extends:
+    - "typespec-hono/recommended"
+emit:
+  - typespec-http-zod
+  - "@typespec/openapi3"
+  - typespec-openapi-document
+  - typespec-hono
+  - typespec-http-mcp
+options:
+  # The contract's framework-free types, which the domain, the stores and the client import, go in
+  # src/contract/generated. The library writes its zod validators too, whatever it is asked: nothing
+  # imports these, so they go in the package's cache. The edge's own emitters below generate the
+  # validators it serves with.
+  typespec-http-zod:
+    emitter-output-dir: "{project-root}/node_modules/.cache/typespec-http-zod"
+    contracts-output-dir: "{project-root}/src/contract/generated"
+    seal-object-schemas: true
+    regenerate-hint: "pnpm generate"
+  "@typespec/openapi3":
+    emitter-output-dir: "{project-root}/openapi"
+    file-type: json
+    openapi-versions:
+      - "3.1.0"
+    seal-object-schemas: true
+    # Each enum's members as `oneOf` of `const`s, so a member's own description, as a problem code's,
+    # reaches the document.
+    enum-strategy: annotated
+  # The document of each revision as a value, beside the contract's types, which import it.
+  typespec-openapi-document:
+    emitter-output-dir: "{project-root}/src/contract/generated"
+  # Both emitters write the same validators into one directory, from the same options, so one set of
+  # them serves the routes and the tools. They name no contracts package, as the server's name
+  # Loopback's: the validators and the contract's types come from this one compile, so each enum is
+  # written into the validators, and the edge needs nothing of the contract at run time to serve.
+  typespec-hono:
+    emitter-output-dir: "{project-root}/src/edge/generated"
+    seal-object-schemas: true
+    regenerate-hint: "pnpm generate"
+  typespec-http-mcp:
+    emitter-output-dir: "{project-root}/src/edge/generated"
+    seal-object-schemas: true
+    regenerate-hint: "pnpm generate"
+    # Only what an agent does is a tool; the reads and the live socket are for the SDK and the view.
+    tool-tags:
+      - Agent

@@ -1,0 +1,10 @@
+{
+	"extends": "../../../../tsconfig.base.json",
+	"compilerOptions": {
+		"lib": ["ES2024"],
+		"types": ["node"]
+	},
+	// The end-to-end tests and the setup that serves the development edge for them run on Node, as an
+	// agent's MCP client does, so they are checked with Node's types.
+	"include": ["."]
+}

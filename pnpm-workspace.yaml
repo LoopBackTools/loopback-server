@@ -88,6 +88,12 @@ catalog:
   rolldown: 1.2.19
   "@types/node": 24.19.2
   "@types/semver": 7.8.0
+  # Messages' development edge, served locally by Vite with the Cloudflare plugin
+  # (packages/messages/dev/vite.config.ts). vite is the one the workspace's vitest already
+  # resolves, so every package's vitest peers resolve once; the plugin is the one self-hosted
+  # Loopback serves its own with, and takes vite ^7 or ^8.
+  vite: 8.3.8
+  "@cloudflare/vite-plugin": 2.0.0-beta.v.6
 
   # contract
   "@typespec/compiler": 1.17.0

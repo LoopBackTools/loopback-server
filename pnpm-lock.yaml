@@ -9,6 +9,9 @@ catalogs:
     '@cloudflare/oxlint-config':
       specifier: 0.1.0
       version: 0.1.0
+    '@cloudflare/vite-plugin':
+      specifier: 2.0.0-beta.v.6
+      version: 2.0.0-beta.v.6
     '@cloudflare/vitest-plugin':
       specifier: 1.4.10
       version: 1.4.10
@@ -111,6 +114,9 @@ catalogs:
     typespec-openapi-document:
       specifier: 0.6.1
       version: 0.6.1
+    vite:
+      specifier: 8.3.8
+      version: 8.3.8
     vitest:
       specifier: 5.0.5
       version: 5.0.5
@@ -232,6 +238,97 @@ importers:
       zod:
         specifier: 'catalog:'
         version: 4.6.7
+
+  packages/messages:
+    dependencies:
+      '@effect/sql-sqlite-do':
+        specifier: 'catalog:'
+        version: 4.1.4(effect@4.1.4)
+      '@hono/zod-validator':
+        specifier: 'catalog:'
+        version: 0.9.1(hono@4.13.19)(zod@4.6.7)
+      '@loopbacktools/server':
+        specifier: workspace:*
+        version: link:../server
+      '@modelcontextprotocol/server':
+        specifier: 'catalog:'
+        version: 2.4.0
+      hono:
+        specifier: 'catalog:'
+        version: 4.13.19
+      secure-json-parse:
+        specifier: 'catalog:'
+        version: 4.1.1
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      '@cloudflare/vite-plugin':
+        specifier: 'catalog:'
+        version: 2.0.0-beta.v.6(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(yaml@2.9.1))(workerd@1.20261023.1)
+      '@cloudflare/vitest-plugin':
+        specifier: 'catalog:'
+        version: 1.4.10(@cloudflare/workers-types@5.20261030.1)(@types/node@24.19.2)(vitest@5.0.5(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(yaml@2.9.1)))
+      '@cloudflare/workers-types':
+        specifier: 'catalog:'
+        version: 5.20261030.1
+      '@effect/openapi-generator':
+        specifier: 'catalog:'
+        version: 4.1.4(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1))(effect@4.1.4)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.4(effect@4.1.4)(vitest@5.0.5(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(yaml@2.9.1)))
+      '@modelcontextprotocol/client':
+        specifier: 'catalog:'
+        version: 2.4.0
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+      '@typespec/compiler':
+        specifier: 'catalog:'
+        version: 1.17.0(@types/node@24.19.2)
+      '@typespec/http':
+        specifier: 'catalog:'
+        version: 1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))
+      '@typespec/openapi':
+        specifier: 'catalog:'
+        version: 1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))
+      '@typespec/openapi3':
+        specifier: 'catalog:'
+        version: 1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))
+      '@typespec/streams':
+        specifier: 'catalog:'
+        version: 0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))
+      '@typespec/versioning':
+        specifier: 'catalog:'
+        version: 0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))
+      cf:
+        specifier: 'catalog:'
+        version: 1.0.0-beta.24(@types/node@24.19.2)
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.4
+      typescript:
+        specifier: 'catalog:'
+        version: 7.1.0-beta
+      typespec-hono:
+        specifier: 'catalog:'
+        version: 0.31.1(@hono/zod-validator@0.9.1(hono@4.13.19)(zod@4.6.7))(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(hono@4.13.19)(secure-json-parse@4.1.1)(zod@4.6.7)
+      typespec-http-mcp:
+        specifier: 'catalog:'
+        version: 0.10.0(@modelcontextprotocol/server@2.4.0)(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(zod@4.6.7)
+      typespec-http-zod:
+        specifier: 'catalog:'
+        version: 0.34.1(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(zod@4.6.7)
+      typespec-openapi-document:
+        specifier: 'catalog:'
+        version: 0.6.1(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/openapi3@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))
+      vite:
+        specifier: 'catalog:'
+        version: 8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(yaml@2.9.1)
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.5(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(yaml@2.9.1))
 
   packages/server:
     dependencies:
@@ -363,6 +460,9 @@ packages:
   '@cloudflare/runtime-types@0.1.16':
     resolution: {integrity: sha512-znHsvvjWm7Q0uydqdZqZAFfoLj9CTYjRyeUVF3j8gf2SVAkZvb56rOXiLVinueCcCcimdzDleudJ43svdLLzqg==}
 
+  '@cloudflare/runtime-types@0.1.17':
+    resolution: {integrity: sha512-HmAFhXVuyJ9+k23gRrWquEYVkW7xfdjEly/nZP5Mr1RN0N/ao1HBDHZkyVsf253nTaFsW8C4gmqmfWFp4HQqyQ==}
+
   '@cloudflare/unenv-preset@2.16.2':
     resolution: {integrity: sha512-JBP1+Z7ZSNG/d4mRP+y8VC5dka3tZVMLEZRvS+rzQ4DGV1EoxRFQckcJTTkXbHSQiTj0DtNI01Zwb/V2fX0mvQ==}
     peerDependencies:
@@ -371,6 +471,12 @@ packages:
     peerDependenciesMeta:
       workerd:
         optional: true
+
+  '@cloudflare/vite-plugin@2.0.0-beta.v.6':
+    resolution: {integrity: sha512-sjrh1On1Bss5uhDAOoqfLomayY4bDBOIpD/KkwyhZLxQxjMbABSN45M00lvvwXd9tVd/dwvQy4EBH6mEGFUHLw==}
+    hasBin: true
+    peerDependencies:
+      vite: ^7.0.0 || ^8.0.0
 
   '@cloudflare/vitest-plugin@1.4.10':
     resolution: {integrity: sha512-F6klOeT/Wx0gKvZ4zpYVBixP6TjcT4OD/L/RJK3Yq3SwRmd+v96/y037xUEsvGytdUisL9X5Jw3ADuNdvwBHdg==}
@@ -2991,6 +3097,18 @@ packages:
     resolution: {integrity: sha512-42AtmgqjV+X1VpdOfyTGOYRi0/zsoLqtXQckTmqTeybT+BDIbM/Guxo7x3pE2vtpr1ok6xRqM9OpBe+Jyoqyww==}
     engines: {node: '>=18'}
 
+  ws@8.21.0:
+    resolution: {integrity: sha512-Vsp28b7DRcimFQvrqu2Wek3z1iYxDCWqHYB8Qsnk/S4RfaCQzPGPyBNuVjJV3cd6UiKtUtp6sNM77gWvzcCH+g==}
+    engines: {node: '>=10.0.0'}
+    peerDependencies:
+      bufferutil: ^4.0.1
+      utf-8-validate: '>=5.0.2'
+    peerDependenciesMeta:
+      bufferutil:
+        optional: true
+      utf-8-validate:
+        optional: true
+
   ws@8.23.0:
     resolution: {integrity: sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==}
     engines: {node: '>=10.0.0'}
@@ -3115,11 +3233,36 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
+  '@cloudflare/runtime-types@0.1.17(@types/node@24.19.2)':
+    dependencies:
+      miniflare: 5.20261023.1-beta(@types/node@24.19.2)
+      workerd: 1.20261023.1
+    transitivePeerDependencies:
+      - '@types/node'
+      - bufferutil
+      - utf-8-validate
+
   '@cloudflare/unenv-preset@2.16.2(unenv@2.0.0-rc.24)(workerd@1.20261023.1)':
     dependencies:
       unenv: 2.0.0-rc.24
     optionalDependencies:
       workerd: 1.20261023.1
+
+  '@cloudflare/vite-plugin@2.0.0-beta.v.6(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(yaml@2.9.1))(workerd@1.20261023.1)':
+    dependencies:
+      '@cloudflare/build-output-utils': 0.9.5
+      '@cloudflare/config': 0.28.1
+      '@cloudflare/runtime-types': 0.1.17(@types/node@24.19.2)
+      '@cloudflare/unenv-preset': 2.16.2(unenv@2.0.0-rc.24)(workerd@1.20261023.1)
+      miniflare: 5.20261023.1-beta(@types/node@24.19.2)
+      unenv: 2.0.0-rc.24
+      vite: 8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(yaml@2.9.1)
+      ws: 8.21.0
+    transitivePeerDependencies:
+      - '@types/node'
+      - bufferutil
+      - utf-8-validate
+      - workerd
 
   '@cloudflare/vitest-plugin@1.4.10(@cloudflare/workers-types@5.20261030.1)(@types/node@24.19.2)(vitest@5.0.5(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(yaml@2.9.1)))':
     dependencies:
@@ -5347,6 +5490,8 @@ snapshots:
       ansi-styles: 6.2.3
       string-width: 7.2.0
       strip-ansi: 7.2.0
+
+  ws@8.21.0: {}
 
   ws@8.23.0: {}
 

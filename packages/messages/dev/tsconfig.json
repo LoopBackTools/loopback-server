@@ -1,0 +1,15 @@
+{
+	"extends": "../../../tsconfig.base.json",
+	"compilerOptions": {
+		"lib": ["ES2024", "ES2026.TypedArrays"],
+		"types": ["node"],
+		// The generated content-type switches of the edge's routes end in a throw TypeScript can prove
+		// unreachable. Reset to the compiler default so that is a hint, not an error; oxlint's
+		// `no-unreachable` still refuses it in the code written here.
+		"allowUnreachableCode": null
+	},
+	// The development edge is checked against the Worker its config declares, whose types, the
+	// runtime's among them, `cf workers types` writes into .cloudflare (`pnpm types`). Its config runs
+	// on Node, and reads the run's environment, so Node's types are here too.
+	"include": [".", ".cloudflare/types"]
+}

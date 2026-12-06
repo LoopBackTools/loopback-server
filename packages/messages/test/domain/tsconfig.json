@@ -1,0 +1,10 @@
+{
+	"extends": "../../../../tsconfig.base.json",
+	"compilerOptions": {
+		"lib": ["ES2024"],
+		"types": ["node"]
+	},
+	// The domain's tests run on Node, and the contract's read its documents from disk and compile its
+	// spec, so they are checked with Node's types.
+	"include": ["."]
+}
