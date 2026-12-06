@@ -8,7 +8,7 @@ import { EVENTS_EXTENSION } from "./events.ts";
 import { registerRoutes } from "./generated/app.gen.ts";
 import { TOOL_NAMES } from "./generated/mcp.gen.ts";
 import type { AppEnv, RouteDeps } from "./generated/runtime.gen.ts";
-import { operations } from "./handlers.ts";
+import { LIVE_UPGRADE_REQUIRED, operations } from "./handlers.ts";
 import type { MessagesCall, Served } from "./handlers.ts";
 import { openLive } from "./live.ts";
 import type { MessagesCores, MessagesMountPorts } from "./ports.ts";
@@ -24,7 +24,7 @@ import { partFor } from "./tools.ts";
  *
  * Who is calling is the edge's to say: each call goes to the core as the caller the gate let in, and
  * comes back as what the core answered, or as its refusal, at its status, as JSON with its code
- * (`refusalOf`). What only a name does is refused a person's own credential before the core, which
+ * (`refusalOf`), and over MCP as the agent refusal an agent reads (`refused`). What only a name does is refused a person's own credential before the core, which
  * never hears whose credential a call came through (`asName`). A request that died is the edge's to
  * answer and to log, as it answers its own routes': a 503 asking for a retry while the workspace's
  * core is made or updated, a 500 naming a setting the deployment lacks, as a core with no
@@ -64,6 +64,7 @@ declare module "./generated/runtime.gen.ts" {
  */
 const callOf = (request: Request, { served, budgets }: Serving): MessagesCall => ({
 	...served,
+	surface: "http",
 	wait: () => waitOn({ signal: request.signal, budgets, expiresAt: served.expiresAt }),
 });
 
@@ -84,7 +85,7 @@ const deps: RouteDeps<AppEnv, MessagesCall> = {
 	// Every request has a context: the edge serves the mount only to a caller its gate let in.
 	noContext: (c) => c.json(problem("auth.unauthorized", "A bearer token is required."), 401),
 	notAcceptable: (c, offered) =>
-		c.json(problem("request.invalid", `This answers with ${offered.join(" or ")}.`), 406),
+		c.json(problem("request.not_acceptable", `This responds with ${offered.join(", ")}.`), 406),
 	invalid: (result, c) =>
 		result.success
 			? undefined
@@ -105,10 +106,7 @@ app.notFound((c) => c.json(NO_ROUTE, 404));
 // it can't hand one back.
 app.get(`${API_PATH}/boards/:board/live`, async (c) => {
 	if (c.req.header("Upgrade")?.toLowerCase() !== "websocket") {
-		return c.json(
-			problem("live.upgrade_required", "Open the live socket as a WebSocket upgrade."),
-			426,
-		);
+		return c.json(problem("live.upgrade_required", LIVE_UPGRADE_REQUIRED), 426);
 	}
 
 	return openLive(c.req.raw, c.req.param("board"), callOf(c.req.raw, c.env));

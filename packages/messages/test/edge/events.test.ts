@@ -434,7 +434,7 @@ describe("following a board over MCP Events", () => {
 
 		expect((await poll({ board, for: reviewer }, null, person)).error).toMatchObject({
 			code: -32_024,
-			data: { code: "watch_only" },
+			data: { code: "name.watch_only" },
 		});
 	});
 

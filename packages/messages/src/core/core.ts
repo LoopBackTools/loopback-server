@@ -1,6 +1,6 @@
 import { answeredAt, loggerLayer, SafeMessage } from "@loopbacktools/server/log";
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { Context, Effect, Exit, ManagedRuntime, Option, Result, Schema } from "effect";
+import { Cause, Context, Effect, Exit, ManagedRuntime, Option, Result, Schema } from "effect";
 import type {
 	ClaimInput,
 	Person,
@@ -15,7 +15,7 @@ import type { BoardInvalid } from "../domain/errors.ts";
 import type { Refusal } from "../domain/errors.ts";
 import { WAIT_TASK_KEEP_MS } from "../domain/limits.ts";
 import { checkBoard } from "../domain/rules.ts";
-import { MESSAGES_CORE } from "../log.ts";
+import { EVENTS, MESSAGES_CORE } from "../log.ts";
 import {
 	boardName,
 	CoreNotConfigured,
@@ -23,6 +23,7 @@ import {
 	encodeExit,
 	LIVE_PATH,
 	liveOpeningOf,
+	StoreUnreachable,
 } from "../rpc.ts";
 import type {
 	BoardEnvelope,
@@ -39,6 +40,7 @@ import type {
 import type { Board } from "./board/object.ts";
 import { KEY_UNSET, masterOf } from "./board/keys.ts";
 import type { Directory } from "./directory.ts";
+import { marksOf } from "./storage.ts";
 import { cancelledBefore, holdCheck, holdWait, openWait, WaitFor } from "./waiting.ts";
 
 /**
@@ -67,7 +69,8 @@ export interface MessagesBindings {
 /**
  * What a call to the core dies of across RPC: fixed text, whatever died, so nothing a store's error
  * quoted leaves the core, in the call's answer or in what the runtime records of it. The core logged
- * what died, once, where it happened (`answeredAt`).
+ * what died, once, where it happened (`answeredAt`). A call that died of a store that never answered
+ * fails with `StoreUnreachable` instead.
  */
 export class CallDied extends Error {
 	static readonly [SafeMessage] = "A call to Messages' core died. The core logged why.";
@@ -78,10 +81,11 @@ export class CallDied extends Error {
 }
 
 /**
- * A call to one of the core's stores, a board or a directory, that rejected, as when its storage
- * failed or the platform couldn't reach it: a defect of the core's call. The store logged nothing of
+ * A call to one of the core's stores, a board or a directory, that rejected with no mark of the
+ * platform's, as when its storage failed: a defect of the core's call. The store logged nothing of
  * it, so it is the core's own, for its boundary to log, never one passed on as `remote`. What the
- * store rejected with, `cause`, is logged by its type alone.
+ * store rejected with, `cause`, is logged by its type alone. One the platform marked never answered,
+ * and is `StoreUnanswered`.
  */
 export class StoreCallFailed extends Schema.TaggedError<StoreCallFailed>()("StoreCallFailed", {
 	cause: Schema.Unknown,
@@ -92,6 +96,31 @@ export class StoreCallFailed extends Schema.TaggedError<StoreCallFailed>()("Stor
 		return StoreCallFailed[SafeMessage];
 	}
 }
+
+/**
+ * A call to one of the core's stores that never answered, as the server's `SpaceUnreachable` is one
+ * to a space: the platform rejected it marked as one it may make again, to an object it reset, or to
+ * one overloaded (`marksOf`), or the Worker hasn't bound its stores' classes yet, as one created
+ * seconds ago. It passes, and isn't the operator's to fix, so the core's boundary logs it as a
+ * warning, and the call fails as `StoreUnreachable` (`answered`). What the platform rejected with,
+ * `cause`, is logged by its type alone.
+ */
+export class StoreUnanswered extends Schema.TaggedError<StoreUnanswered>()("StoreUnanswered", {
+	cause: Schema.Defect(),
+}) {
+	static readonly [SafeMessage] = "A store didn't answer.";
+
+	override get message(): string {
+		return StoreUnanswered[SafeMessage];
+	}
+}
+
+/** Whether the platform marked what it rejected a call to a store with, `cause`, as never answered. */
+const unanswered = (cause: unknown) => {
+	const { retryable, durableObjectReset, overloaded } = marksOf(cause);
+
+	return retryable || durableObjectReset || overloaded;
+};
 
 /**
  * The stores a call reaches: a board, by its workspace's name and its own, and a workspace's
@@ -106,13 +135,25 @@ class Stores extends Context.Service<
 >()("loopback/messages/Stores") {}
 
 /**
- * Calls a store, as `call` does, so that what it rejects with is a defect of the core's call
- * (`StoreCallFailed`).
+ * Calls a store, as `call` does, so that what it rejects with is a defect of the core's call, named
+ * for what it was: a store that never answered (`StoreUnanswered`), as the platform marked it, or as
+ * a store's class not yet bound threw it, or one that failed (`StoreCallFailed`).
  */
 const reach = <A>(call: () => Promise<A>): Effect.Effect<A> =>
-	Effect.tryPromise({ try: call, catch: (cause) => new StoreCallFailed({ cause }) }).pipe(
-		Effect.orDie,
-	);
+	Effect.promise(async () => {
+		try {
+			return await call();
+		} catch (error) {
+			// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances, as `bound` throws them
+			if (error instanceof StoreUnanswered) {
+				throw error;
+			}
+
+			throw unanswered(error)
+				? new StoreUnanswered({ cause: error })
+				: new StoreCallFailed({ cause: error });
+		}
+	});
 
 /**
  * Runs `operation` on `args` on the board `board`, in the caller's workspace, as the caller, and
@@ -635,14 +676,66 @@ interface StoreClasses {
 	readonly Directory?: DurableObjectNamespace<Directory>;
 }
 
-/** A store class the Worker exports, once the runtime has bound it. */
+/**
+ * A store class the Worker exports, once the runtime has bound it. Until then no store of it can be
+ * reached, which is `StoreUnanswered`, as for a call to one that never answered, as the server's
+ * stores are (`bound` in packages/server/src/core/spaces.ts): read inside a call to a store, which
+ * fails so.
+ */
 const bound = <A>(namespace: A | undefined): A => {
 	if (namespace === undefined) {
-		throw new Error("This Worker doesn't export Messages' stores as Board and Directory.");
+		throw new StoreUnanswered({ cause: "The store's class isn't bound yet." });
 	}
 
 	return namespace;
 };
+
+/**
+ * Whether a call died only of stores that never answered (`StoreUnanswered`), rather than of a
+ * defect: every failure its Cause holds, beside the interrupts of what it ran alongside, is such a
+ * death, and there is one, as the server's core tells one (`unreachable` in
+ * packages/server/src/core/core.ts). A defect of any other kind beside one is a defect of the call's.
+ */
+const unreachable = (cause: Cause.Cause<unknown>) => {
+	const failures = cause.reasons.filter((reason) => !Cause.isInterruptReason(reason));
+
+	return (
+		failures.length > 0 &&
+		failures.every(
+			(reason) =>
+				Cause.isDieReason(reason) &&
+				// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
+				reason.defect instanceof StoreUnanswered,
+		)
+	);
+};
+
+/**
+ * The boundary every call runs at, named `call`: a call that died only of stores that never answered
+ * (`unreachable`) is logged here, once, as a warning, `messages.store_unreachable`, and dies with
+ * `StoreUnreachable`, which its caller tells by name; anything else is answered as `answeredAt`
+ * answers it, logged as an error, `boundary.call_failed`, and dying with `CallDied`.
+ */
+const answered =
+	(call: keyof MessagesCoreRpc) =>
+	<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, never, R> =>
+		Effect.catchCause(effect, (cause) =>
+			unreachable(cause)
+				? Effect.logWarning("A store didn't answer a call to Messages' core", cause).pipe(
+						Effect.annotateLogs({ event: EVENTS.storeUnreachable, "loopback.call": call }),
+						Effect.andThen(Effect.die(new StoreUnreachable())),
+					)
+				: answeredAt(call, CallDied)(Effect.failCause(cause)),
+		);
+
+/** Whether a call died of a store that never answered, as its boundary answered it (`answered`). */
+const diedUnreached = (exit: Exit.Exit<unknown, unknown>) =>
+	Exit.isFailure(exit) &&
+	exit.cause.reasons.some(
+		(reason) =>
+			// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances, which the boundary died with
+			Cause.isDieReason(reason) && reason.defect instanceof StoreUnreachable,
+	);
 
 /**
  * Messages' core as its callers reach it: every workspace's boards and directories, served over RPC
@@ -651,10 +744,12 @@ const bound = <A>(namespace: A | undefined): A => {
  * with a wait task's id to the board the id names, and a list to the workspace's directory. A wait it
  * holds on a socket to its board (src/core/waiting.ts).
  *
- * Every call runs at its boundary (`answeredAt`): a refusal is an answer, and what died is logged
+ * Every call runs at its boundary (`answered`): a refusal is an answer, and what died is logged
  * there, once, with the call's name and workspace, and dies with fixed text (`CallDied`). A person's
  * or an agent's call answers its Exit, encoded; a host's call rejects. A live socket is opened through
- * `fetch`, which answers with the board's socket, or with its Exit, encoded, as JSON.
+ * `fetch`, which answers with the board's socket, or with its Exit, encoded, as JSON. A call of any
+ * kind whose store never answered rejects with `StoreUnreachable`, logged as a warning, as the
+ * server's core rejects one.
  *
  * A Worker with no `MESSAGES_KEY` it can use, which every board needs to start (`masterOf`), answers
  * every person's or agent's call, and every live socket, `CoreNotConfigured`, reaching no board: the
@@ -699,11 +794,15 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 		const exit = await runtime.runPromiseExit(
 			effect.pipe(
 				Effect.result,
-				answeredAt(call, CallDied),
+				answered(call),
 				Effect.annotateLogs({ "loopback.space.id": space }),
 				Effect.provideService(Stores, this.#stores()),
 			),
 		);
+
+		if (diedUnreached(exit)) {
+			throw new StoreUnreachable();
+		}
 
 		return encodeExit(
 			Exit.isSuccess(exit)
@@ -723,14 +822,14 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 	): Promise<void> {
 		const exit = await runtime.runPromiseExit(
 			effect.pipe(
-				answeredAt(call, CallDied),
+				answered(call),
 				Effect.annotateLogs({ "loopback.space.id": space }),
 				Effect.provideService(Stores, this.#stores()),
 			),
 		);
 
 		if (Exit.isFailure(exit)) {
-			throw new CallDied();
+			throw diedUnreached(exit) ? new StoreUnreachable() : new CallDied();
 		}
 	}
 
@@ -816,11 +915,15 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 		const exit = await runtime.runPromiseExit(
 			live(opening.value, request).pipe(
 				Effect.result,
-				answeredAt("fetch", CallDied),
+				answered("fetch"),
 				Effect.annotateLogs({ "loopback.space.id": opening.value.caller.space }),
 				Effect.provideService(Stores, this.#stores()),
 			),
 		);
+
+		if (diedUnreached(exit)) {
+			throw new StoreUnreachable();
+		}
 
 		if (Exit.isFailure(exit)) {
 			return Response.json(encodeExit(exit));

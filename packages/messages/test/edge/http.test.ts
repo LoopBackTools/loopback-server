@@ -1,14 +1,36 @@
-import { createEdge, Unauthorized } from "@loopbacktools/server/edge";
+import { budgetsFor, createEdge, RetryLater, Unauthorized } from "@loopbacktools/server/edge";
 import { describe, expect, it } from "@effect/vitest";
 import { createExecutionContext, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { Effect, Schema } from "effect";
 import { afterEach, vi } from "vitest";
 import { DEV_MESSAGES, DEV_PORTS } from "../../dev/edge.ts";
+import { CODES } from "../../src/contract/index.ts";
 import { Boards, Page, Released } from "../../src/contract/schema.ts";
-import { EntryNotRemovable, RateLimited } from "../../src/domain/errors.ts";
+import { MessagesCore } from "../../src/core/index.ts";
+import {
+	BoardInvalid,
+	ClaimLost,
+	CursorAhead,
+	EntryNotRemovable,
+	LabelInvalid,
+	NameHeld,
+	NameInvalid,
+	NameNotHeld,
+	NameOwned,
+	PostEmpty,
+	PostTooLarge,
+	RateLimited,
+	ThreadHeld,
+	ThreadNotFound,
+	TooManyAddressees,
+	TooManyLabels,
+	WatchOnly,
+} from "../../src/domain/errors.ts";
+import type { Refusal } from "../../src/domain/errors.ts";
 import { messagesMount, refusalOf } from "../../src/edge/index.ts";
 import { boardName } from "../../src/rpc.ts";
+import { edgeWith } from "./mcp-calls.ts";
 import {
 	BASE,
 	closeAll,
@@ -26,6 +48,24 @@ import {
 } from "./requests.ts";
 
 afterEach(closeAll);
+
+/** The development edge, as `edgeWith` makes it, with a core port that throws `thrown` for every call. */
+const failing = (thrown: Error) =>
+	edgeWith(budgetsFor("free"), {
+		core: () => {
+			throw thrown;
+		},
+	});
+
+/** A request for a person's agent's boards, as `edgeWith`'s edges take it. */
+const boards = () =>
+	new Request(`${BASE}/boards`, { headers: { Authorization: `Bearer ${TOKENS.ada.agents}` } });
+
+/** What `response` answered, read whole: its status and its body. */
+const statusAndBody = async (response: Response) => ({
+	status: response.status,
+	body: Schema.decodeUnknownSync(Schema.Json)(await response.json()),
+});
 
 /** A refusal as the edge answers it: JSON of its code and its message, and nothing else. */
 const refused = (code: string) => ({ code, message: expect.any(String) });
@@ -172,7 +212,7 @@ describe("Messages' edge over HTTP", () => {
 		).toBe(404);
 	});
 
-	it("lets a person's token read and watch, and refuses it every write as watch_only", async () => {
+	it("lets a person's token read and watch, and refuses it every write as name.watch_only", async () => {
 		const board = freshBoard();
 		const writer = await holderToken(TOKENS.ada.agents, board, "writer");
 		const first = await posted(TOKENS.ada.agents, { as: writer, text: "Hello, board." });
@@ -204,11 +244,13 @@ describe("Messages' edge over HTTP", () => {
 		];
 
 		for (const answer of writes) {
-			expect(answer).toMatchObject({ status: 403, body: refused("watch_only") });
+			expect(answer).toMatchObject({ status: 403, body: refused("name.watch_only") });
 		}
 
 		const following = await openLive(board, person, { holder: writer });
-		expect(following).toMatchObject({ refused: { status: 403, body: refused("watch_only") } });
+		expect(following).toMatchObject({
+			refused: { status: 403, body: refused("name.watch_only") },
+		});
 
 		// Nothing was written as them.
 		expect(seqs((await pageOf(person, { board, after: first.seq })).entries)).toEqual([]);
@@ -281,29 +323,30 @@ describe("Messages' edge over HTTP", () => {
 				400,
 				() => post("/release", ada, { as: reviewer, text: "A reply to no thread." }),
 			],
+			["request.invalid", 400, () => post("/wait", ada, { board })],
 			["auth.unauthorized", 401, () => send("/boards")],
-			["board.invalid", 400, () => post("/claim", ada, { name: "nameless-board" })],
-			["name.invalid", 400, () => post("/claim", ada, { board })],
-			["label.invalid", 400, () => post("/read", ada, { board, label: "Not A Key" })],
+			["board.invalid", 422, () => post("/claim", ada, { name: "nameless-board" })],
+			["name.invalid", 422, () => post("/claim", ada, { board })],
+			["label.invalid", 422, () => post("/read", ada, { board, label: "Not A Key" })],
 			[
 				"labels.too_many",
-				400,
+				422,
 				() => post("/post", ada, { as: reviewer, text: "Labels.", labels: tooManyLabels }),
 			],
-			["post.too_large", 413, () => post("/post", ada, { as: reviewer, text: "é".repeat(8193) })],
-			["post.empty", 400, () => post("/post", ada, { as: reviewer })],
+			["post.too_large", 422, () => post("/post", ada, { as: reviewer, text: "é".repeat(8193) })],
+			["post.empty", 422, () => post("/post", ada, { as: reviewer })],
 			["thread.not_found", 404, () => post("/read", ada, { board, thread: "t999999" })],
 			["cursor.ahead", 409, () => post("/read", ada, { board, after: 999_999 })],
 			["name.held", 409, () => post("/claim", ada, { board, name: "reviewer" })],
 			["name.owned", 403, () => post("/claim", ada, { board, name: "author" })],
 			[
 				"name.not_held",
-				401,
+				409,
 				() => post("/post", ada, { as: `${board}.not-a-token`, text: "Hello." }),
 			],
 			["claim.lost", 409, () => post("/post", ada, { as: lapsing, text: "Hello." })],
 			["thread.held", 409, () => post("/claim", ada, { as: reviewer, thread: started.thread })],
-			["watch_only", 403, () => post("/claim", TOKENS.ada.inbox, { board, name: "watcher" })],
+			["name.watch_only", 403, () => post("/claim", TOKENS.ada.inbox, { board, name: "watcher" })],
 			["live.upgrade_required", 426, () => send(`/boards/${board}/live`, { token: ada })],
 		];
 
@@ -347,12 +390,29 @@ describe("Messages' edge over HTTP", () => {
 		expect(retryAfterSeconds).toBeGreaterThanOrEqual(1);
 		expect(limited.headers.get("Retry-After")).toBe(String(retryAfterSeconds));
 
-		// Each says what to do: a lost claim, that the name is to be claimed again.
+		// Each states what happened, and leaves the move to make to the code (`NEXT`): a lost claim, that
+		// it ended, and never that the name is to be claimed again.
 		const lost = await post("/post", ada, { as: lapsing, text: "Hello again." });
 		expect(lost.body).toEqual({
 			code: "claim.lost",
-			message:
-				'Your claim on "lapsing" has ended: it was taken over, released or lapsed. Claim the name again to go on.',
+			message: 'Your claim on "lapsing" has ended: it was taken over, released or lapsed.',
+		});
+
+		// A thread id the board could never have written is named as no thread of its, as is the
+		// empty one a claim with a token and no thread sends.
+		for (const thread of ["17", ""]) {
+			// oxlint-disable-next-line no-await-in-loop -- one id after another
+			const missing = await post("/claim", ada, { as: reviewer, thread });
+			expect(missing.body, thread).toEqual({
+				code: "thread.not_found",
+				message: "This board has no thread with that id.",
+			});
+		}
+
+		const named = await post("/claim", ada, { as: reviewer });
+		expect(named.body).toEqual({
+			code: "thread.not_found",
+			message: "This board has no thread with that id.",
 		});
 	});
 
@@ -365,14 +425,26 @@ describe("Messages' edge over HTTP", () => {
 		});
 	});
 
-	it("says a rate refusal is of writes and waits alike, and when to try again, in whole seconds", () => {
+	it("says what a rate refusal counts, and when to call again in whole seconds, as its own field", () => {
 		expect(refusalOf(new RateLimited({ retryAfterSeconds: 12.2 }))).toEqual({
 			status: 429,
 			code: "rate.limited",
 			message:
-				"Too many writes and waits from this agent this minute: 60 at most. Try again in 13 s.",
+				"This name has made 60 writes this minute, the most a minute takes: posts, replies, label changes, claims, releases and wait tasks started each count, a wait task as no name against its person, and a held wait counts none.",
 			retryAfterSeconds: 13,
 		});
+	});
+
+	it("names a thread by its id only when the board could have written it", () => {
+		expect(refusalOf(new ThreadNotFound({ thread: "t17" })).message).toBe(
+			"This board has no thread t17.",
+		);
+
+		for (const thread of ["17", "", "t0", "T17", "t17 "]) {
+			expect(refusalOf(new ThreadNotFound({ thread })).message, thread).toBe(
+				"This board has no thread with that id.",
+			);
+		}
 	});
 
 	it("answers only /messages/*, and a path under it no route serves with its own 404", async () => {
@@ -401,6 +473,96 @@ describe("Messages' edge over HTTP", () => {
 			["/messagesx/v1/boards", 404],
 			["/messages-v1/boards", 404],
 		]);
+	});
+
+	it("answers only the codes the contract declares, and each of them", async () => {
+		// Every refusal the domain declares, one of each, as the edge's table answers it.
+		const refusals = {
+			BoardInvalid: new BoardInvalid(),
+			NameInvalid: new NameInvalid(),
+			LabelInvalid: new LabelInvalid(),
+			TooManyLabels: new TooManyLabels(),
+			PostTooLarge: new PostTooLarge(),
+			TooManyAddressees: new TooManyAddressees(),
+			PostEmpty: new PostEmpty(),
+			ThreadNotFound: new ThreadNotFound({ thread: "t1" }),
+			CursorAhead: new CursorAhead({ head: 1 }),
+			NameHeld: new NameHeld({ name: "reviewer" }),
+			NameOwned: new NameOwned({ name: "reviewer" }),
+			NameNotHeld: new NameNotHeld(),
+			ClaimLost: new ClaimLost({ name: "reviewer" }),
+			ThreadHeld: new ThreadHeld({ thread: "t1" }),
+			WatchOnly: new WatchOnly(),
+			RateLimited: new RateLimited({ retryAfterSeconds: 1 }),
+			EntryNotRemovable: new EntryNotRemovable({ seq: 1 }),
+		} satisfies { readonly [Tag in Refusal["_tag"]]: Extract<Refusal, { _tag: Tag }> };
+
+		const answered = new Set<string>(
+			Object.values(refusals).map((refusal) => refusalOf(refusal).code),
+		);
+
+		// And what the edge answers on the mount's paths itself, as it answers its own routes: the
+		// contract's validator and the gate, a path no route serves, the live socket asked for without
+		// an upgrade, and a call that failed, as a setting the deployment lacks, a core being made, or
+		// a defect.
+		const board = freshBoard();
+		const keyless = new MessagesCore(createExecutionContext(), { ...env, MESSAGES_KEY: "" });
+
+		const answers = [
+			await post("/claim", TOKENS.ada.agents, { board: "Not A Board", name: "x" }),
+			await send("/boards"),
+			await send("/nothing", { token: TOKENS.ada.agents }),
+			await send(`/boards/${board}/live`, { token: TOKENS.ada.agents }),
+			await statusAndBody(await edgeWith(budgetsFor("free"), { core: () => keyless })(boards())),
+			await statusAndBody(
+				await failing(new RetryLater("This workspace's core is being made."))(boards()),
+			),
+		];
+
+		const lines: Array<string> = [];
+
+		const spies = (["debug", "info", "log", "warn", "error"] as const).map((method) =>
+			vi.spyOn(console, method).mockImplementation((...written: Array<unknown>) => {
+				lines.push(JSON.stringify(written));
+			}),
+		);
+
+		const defect = await statusAndBody(
+			await failing(new Error("A core that can't be reached."))(boards()),
+		);
+
+		for (const spy of spies) {
+			spy.mockRestore();
+		}
+
+		const read = [...answers, defect].map(({ status, body }) => ({ status, body }));
+
+		expect(read).toEqual(
+			[
+				[400, "request.invalid"],
+				[401, "auth.unauthorized"],
+				[404, "not_found"],
+				[426, "live.upgrade_required"],
+				[500, "server.not_configured"],
+				[503, "core.retry_later"],
+				[500, "server.defect"],
+			].map(([status, code]) => ({ status, body: expect.objectContaining({ code }) })),
+		);
+
+		expect(lines.some((line) => line.includes("edge.request_died"))).toBe(true);
+
+		for (const { body } of read) {
+			answered.add(Schema.decodeUnknownSync(Schema.Struct({ code: Schema.String }))(body).code);
+		}
+
+		const declared = new Set<string>(CODES);
+
+		expect([...answered].filter((code) => !declared.has(code)).toSorted()).toEqual([]);
+
+		// Each declared code is one of these but a 406's, `request.not_acceptable`, which only a route
+		// that chooses its type by what its caller accepts answers (`RouteDeps.notAcceptable`), as the
+		// server's routes do: every route here answers the type its handler chose.
+		expect([...declared].filter((code) => !answered.has(code))).toEqual(["request.not_acceptable"]);
 	});
 
 	it("writes no line holding a post's text when a call fails", async () => {

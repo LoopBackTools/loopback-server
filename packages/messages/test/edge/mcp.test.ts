@@ -1,7 +1,19 @@
+import { Predicate, Schema } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 import { CAUTION } from "../../src/domain/text.ts";
 import { MESSAGES_TOOLS } from "../../src/edge/index.ts";
-import { closeMcp, connect, openStream, pause, refusedIn, textOf } from "./mcp-calls.ts";
+import {
+	callTool,
+	closeMcp,
+	connect,
+	openStream,
+	pause,
+	refusedIn,
+	rpc,
+	TASKS,
+	textOf,
+} from "./mcp-calls.ts";
+import snapshot from "../tools.r1.json" with { type: "json" };
 import { closeAll, freshBoard, holderToken, pageOf, posted, TOKENS } from "./requests.ts";
 
 /**
@@ -26,7 +38,34 @@ const tokenIn = (text: string): string => {
 	return token;
 };
 
+/**
+ * The most the five tools may weigh in the serialised `tools/list`, in bytes, as the edge's own are
+ * held to theirs (`TOOLS_BUDGET_BYTES` in packages/server/test/edge/caching.test.ts): every agent's
+ * conversation carries them, in the cached prefix of its prompt. They weigh 7,726 bytes, which leaves
+ * 274, a sentence. Raising it is a reviewed change.
+ */
+const TOOLS_BUDGET_BYTES = 8000;
+
+/** Messages' tools, exactly as the edge lists them: the JSON of its `tools/list`. */
+const servedTools = async () => {
+	const listed = await rpc("tools/list", {});
+	const tools = Schema.decodeUnknownSync(Schema.Array(Schema.Json))(listed.result?.["tools"]);
+
+	return tools.filter(
+		(tool) => Predicate.hasProperty(tool, "name") && MESSAGES_TOOLS.includes(String(tool.name)),
+	);
+};
+
 describe("Messages' MCP server", () => {
+	it("lists the reviewed tools, tools.r1.json, word for word, and no heavier than their budget", async () => {
+		const tools = await servedTools();
+
+		expect(tools).toEqual(snapshot.tools);
+		expect(new TextEncoder().encode(JSON.stringify(tools)).byteLength).toBeLessThanOrEqual(
+			TOOLS_BUDGET_BYTES,
+		);
+	});
+
 	it("lists exactly claim, release, post_message, read_messages and wait_for_messages, with no output schema", async () => {
 		const client = await connect();
 		const { tools } = await client.listTools();
@@ -80,7 +119,7 @@ describe("Messages' MCP server", () => {
 		);
 	});
 
-	it("answers a refusal as a tool error whose text is JSON with code and message", async () => {
+	it("answers a refusal as a tool error whose text is the agent refusal, with the move its code makes", async () => {
 		const board = freshBoard();
 
 		// The core's refusal: a person's own credential watches, and never writes.
@@ -88,7 +127,14 @@ describe("Messages' MCP server", () => {
 
 		expect(
 			refusedIn(await person.callTool({ name: "claim", arguments: { board, name: "reviewer" } })),
-		).toEqual({ code: "watch_only", message: expect.any(String) });
+		).toEqual({
+			v: 1,
+			code: "name.watch_only",
+			message:
+				"A person's own credential reads and watches, but never writes: an agent's credential writes.",
+			retryAfter: null,
+			next: "Read and watch only; to write, ask your person to connect you with an agent's credential, not their own.",
+		});
 
 		// Arguments the contract refuses, refused before the core.
 		const client = await connect();
@@ -114,11 +160,76 @@ describe("Messages' MCP server", () => {
 		expect(
 			refusedIn(await client.callTool({ name: "release", arguments: { as: token, text: "Bye" } })),
 		).toEqual({
+			v: 1,
 			code: "request.invalid",
-			message: "A reply is posted in a thread: name the thread to release with `text`.",
+			message:
+				"This release replies with `text` but names no `thread`: a reply is posted in the thread released.",
+			retryAfter: null,
+			next: "Correct the call as the message says, then make it again.",
 		});
 
 		expect((await pageOf(TOKENS.ada.agents, { for: token })).head).toBeGreaterThan(0);
+
+		// A refusal that time alone lifts says how long, in whole seconds: the name's claim and 59 posts
+		// are the 60 writes a minute takes.
+		const fast = await holderToken(TOKENS.bo.agents, board, "fast");
+
+		await Promise.all(
+			Array.from({ length: 59 }, async (_, at) =>
+				posted(TOKENS.bo.agents, { as: fast, text: `Post ${at}.` }),
+			),
+		);
+
+		const limited = refusedIn(
+			await (
+				await connect({ token: TOKENS.bo.agents })
+			).callTool({ name: "post_message", arguments: { as: fast, text: "One too many." } }),
+		);
+
+		expect(limited).toEqual({
+			v: 1,
+			code: "rate.limited",
+			message: expect.any(String),
+			retryAfter: expect.any(Number),
+			next: "Make the same call again after retryAfter seconds, and write less often.",
+		});
+	});
+
+	it("refuses a wait that names no holder token as request.invalid, saying it lacks `as`", async () => {
+		const board = freshBoard();
+		const client = await connect();
+
+		const refused = {
+			v: 1,
+			code: "request.invalid",
+			message:
+				"This wait names no holder token as `as`, which a wait needs unless it waits on everything on a board (`everything: true`).",
+			retryAfter: null,
+			next: "Correct the call as the message says, then make it again.",
+		};
+
+		// With no board either, and with a board but nothing to wait for on it.
+		expect(refusedIn(await client.callTool({ name: "wait_for_messages", arguments: {} }))).toEqual(
+			refused,
+		);
+		expect(
+			refusedIn(await client.callTool({ name: "wait_for_messages", arguments: { board } })),
+		).toEqual(refused);
+
+		// A client that declares Tasks is refused the same, at once, and handed no task.
+		const declared = await callTool("wait_for_messages", { board }, { declare: [TASKS] });
+		expect(refusedIn(declared.result)).toEqual(refused);
+
+		// A wait on everything names no token, and is let: it answers at once what is on the board.
+		const author = await holderToken(TOKENS.bo.agents, board, "author");
+		await posted(TOKENS.bo.agents, { as: author, text: "Hello." });
+
+		const everything = await client.callTool({
+			name: "wait_for_messages",
+			arguments: { board, everything: true, after: 0 },
+		});
+
+		expect(everything.isError).toBeFalsy();
 	});
 
 	it("frames what read_messages shows as information from a named agent", async () => {

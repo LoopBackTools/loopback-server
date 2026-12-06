@@ -1,17 +1,21 @@
 import { describe, expect, it } from "@effect/vitest";
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
-import { exports } from "cloudflare:workers";
-import { Effect, Option, Predicate, Schema } from "effect";
+import { createExecutionContext, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { env, exports } from "cloudflare:workers";
+import { Cause, Effect, Exit, Option, Predicate, Schema } from "effect";
+import { vi } from "vitest";
 import { Boards, Claimed, Posted, ThreadClaimed } from "../../src/contract/schema.ts";
 import { leaseOf } from "../../src/core/board/object.ts";
 import { BoardInvalid, NameNotHeld } from "../../src/domain/errors.ts";
 import { NAME_LEASE_MS } from "../../src/domain/limits.ts";
 import { claimedText } from "../../src/domain/text.ts";
-import { boardName, decodeExit } from "../../src/rpc.ts";
+import { CallDied, MessagesCore } from "../../src/core/core.ts";
+import { boardName, decodeExit, liveUpgrade, StoreUnreachable } from "../../src/rpc.ts";
 import type { ExitJson } from "../../src/rpc.ts";
 import { BO, rowsOf, stubOf } from "./board.ts";
 import { holdWorkspace } from "./clock.ts";
 import { hangAt } from "./landing.ts";
+import { reset, unanswering } from "./worker.ts";
+import type { UnansweredCore } from "./worker.ts";
 import {
 	callerIn,
 	answered,
@@ -389,4 +393,138 @@ describe("the core", () => {
 			expect(claimed).toMatchObject({ name: "reviewer", leaseMs: 1000 });
 		}),
 	);
+});
+
+/** The core's lines among the calls a spy on a console method caught that name `event`. */
+const linesOf = (calls: ReadonlyArray<ReadonlyArray<unknown>>, event: string) =>
+	calls.flatMap(([line]) =>
+		Predicate.hasProperty(line, "event") && line.event === event ? [line] : [],
+	);
+
+/**
+ * Runs `call`, catching the lines the core writes meanwhile as warnings and as errors, which are the
+ * test's to read: what `call` settled with, and the lines.
+ */
+const logging = async <A>(call: () => Promise<A>) => {
+	const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+	const errored = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+	try {
+		const [settled] = await Promise.allSettled([call()]);
+
+		return { settled, warnings: [...warned.mock.calls], errors: [...errored.mock.calls] };
+	} finally {
+		warned.mockRestore();
+		errored.mockRestore();
+	}
+};
+
+/**
+ * The core's entrypoint as a test makes it, over stores that reject every call with what `rejecting`
+ * makes, or that aren't bound yet (`unanswering`).
+ */
+const coreOver = (rejecting?: () => Error) =>
+	new MessagesCore(unanswering(createExecutionContext(), rejecting), env);
+
+/** The platform's rejection of a call to a store, with its marks. */
+const marked = (marks: Readonly<Record<string, boolean>>) => () =>
+	Object.assign(new Error("The store couldn't be reached."), marks);
+
+describe("a store that didn't answer", () => {
+	it("fails the call as StoreUnreachable across the binding, logged once as a warning and never as an error", async () => {
+		const space = freshSpace();
+		// SAFETY: the test project binds UNANSWERED_CORE to this Worker's own UnansweredCore entrypoint.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a binding the config names by its Worker's name is typed as the plain Fetcher
+		const unanswered = env.UNANSWERED_CORE as Service<UnansweredCore>;
+
+		const { settled, warnings, errors } = await logging(async () =>
+			unanswered.post(callerIn(space), { as: "alpha.token", text: "Hello." }),
+		);
+
+		// Told by its name, across RPC, as the server's is, with its fixed text alone.
+		expect(settled).toMatchObject({ status: "rejected" });
+		expect(settled.status === "rejected" ? settled.reason : undefined).toMatchObject({
+			name: "StoreUnreachable",
+			message: "A store didn't answer. The core logged why.",
+			remote: true,
+		});
+
+		expect(linesOf(warnings, "messages.store_unreachable")).toEqual([
+			expect.objectContaining({
+				"loopback.call": "post",
+				"loopback.space.id": space,
+			}),
+		]);
+
+		expect(linesOf(errors, "boundary.call_failed")).toEqual([]);
+		expect(reset().message).not.toBe(new StoreUnreachable().message);
+	});
+
+	it("tells a store that didn't answer by the platform's marks, or by its class not being bound yet", async () => {
+		const space = freshSpace();
+
+		for (const [what, unanswered] of [
+			["retryable", coreOver(marked({ retryable: true }))],
+			["reset", coreOver(marked({ durableObjectReset: true }))],
+			["overloaded", coreOver(marked({ overloaded: true }))],
+			["unbound", coreOver()],
+		] as const) {
+			// oxlint-disable-next-line no-await-in-loop -- one core after another, so each one's lines are its own
+			const { settled, warnings, errors } = await logging(async () =>
+				unanswered.boards(callerIn(space)),
+			);
+
+			expect(settled, what).toEqual({ status: "rejected", reason: new StoreUnreachable() });
+			expect(linesOf(warnings, "messages.store_unreachable"), what).toHaveLength(1);
+			expect(linesOf(errors, "boundary.call_failed"), what).toEqual([]);
+		}
+
+		// A host's call, and a live socket's opening, fail the same.
+		const reached = coreOver(marked({ durableObjectReset: true }));
+
+		for (const [what, call] of [
+			[
+				"erase",
+				async () => {
+					await reached.erase(space);
+				},
+			],
+			[
+				"fetch",
+				async () => {
+					await reached.fetch(
+						liveUpgrade(
+							{ caller: callerIn(space), input: { board: "alpha" }, until: Infinity },
+							{ Upgrade: "websocket" },
+						),
+					);
+				},
+			],
+		] as const) {
+			// oxlint-disable-next-line no-await-in-loop -- one call after another, so each one's lines are its own
+			const { settled, warnings } = await logging(call);
+
+			expect(settled, what).toEqual({ status: "rejected", reason: new StoreUnreachable() });
+			expect(linesOf(warnings, "messages.store_unreachable"), what).toHaveLength(1);
+		}
+	});
+
+	it("answers a call whose store rejected with no mark of the platform's as one that died, logged as an error", async () => {
+		const space = freshSpace();
+
+		const { settled, warnings, errors } = await logging(async () =>
+			coreOver(marked({}))
+				.boards(callerIn(space))
+				.then((json) => decodeExit(json)),
+		);
+
+		const died = settled.status === "fulfilled" ? settled.value : undefined;
+
+		expect(
+			died !== undefined && Exit.isFailure(died) ? Cause.squash(died.cause) : died,
+		).toMatchObject({ message: new CallDied().message });
+
+		expect(linesOf(warnings, "messages.store_unreachable")).toEqual([]);
+		expect(linesOf(errors, "boundary.call_failed")).toHaveLength(1);
+	});
 });

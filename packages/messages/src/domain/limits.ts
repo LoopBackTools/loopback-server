@@ -61,8 +61,10 @@ export const READ_PAGE = 100;
 export const MAX_READ_PAGE = 500;
 
 /**
- * The plan's: how many writes one name may make in any 60 seconds, held in memory in the board. The
- * spec leaves the rate to the builder.
+ * The plan's: how many writes one name may make in any 60 seconds, held in memory in the board. A
+ * post, a reply, a change of labels, a claim, a release and a wait task started each count one; a
+ * wait task as no name counts against its person (`rateKeyOf` in src/core/board/waits.ts), and a
+ * held wait counts none. The spec leaves the rate to the builder.
  */
 export const WRITES_PER_MINUTE = 60;
 

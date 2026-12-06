@@ -11,6 +11,7 @@ import { Entries, openEntries, sealEntry, Writing } from "./entries.ts";
 import type { Sealed, StoredFound } from "./entries.ts";
 import { openThreads, Threads } from "./threads.ts";
 import type { SealedLabel, StoredThread } from "./threads.ts";
+import type { Column, Looked, Opener, Row, SealedValue, Sealer } from "./sealed.ts";
 
 /**
  * What a person's agents write on a board is kept sealed, under that person's own key on the board,
@@ -61,17 +62,6 @@ const encoder = new TextEncoder();
  */
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
-/** The table and the column a value is sealed in, which its additional data names. */
-export type Column =
-	| "entries.body"
-	| "entries.person_name"
-	| "entries.data"
-	| "threads.title"
-	| "thread_labels.value";
-
-/** The row a value is sealed in, by its key: an entry's seq, a thread's id, or a label's both. */
-export type Row = ReadonlyArray<number | string>;
-
 /** A person's key on the board, and the key as the board keeps it, wrapped. */
 interface PersonKey {
 	readonly key: CryptoKey;
@@ -83,35 +73,6 @@ interface KeyRow {
 	readonly wrapped: Uint8Array;
 	readonly master: number;
 }
-
-/**
- * How a write seals what it will write (`sealing`): under its person's key, for the column and the
- * row each value goes in, as the board stood at `head`.
- */
-export interface Sealer {
-	/** The seq of the board's newest entry as the write was sealed: the write is made after it. */
-	readonly head: number;
-	readonly seal: (column: Column, row: Row, plain: string) => Effect.Effect<Uint8Array>;
-	/** The label `key`'s value `value` as the board indexes it (`Keys.index`). */
-	readonly index: (key: string, value: string) => Effect.Effect<string>;
-}
-
-/** A sealed value a read found: in `column` and `row`, as the person `person`'s agent wrote it. */
-export interface SealedValue {
-	readonly person: string;
-	readonly column: Column;
-	readonly row: Row;
-	readonly sealed: Uint8Array;
-}
-
-/**
- * How a read opens what it read: every value at once, each as its text, or none when its person was
- * removed since the read began, so what they wrote is left out, as a read after their removal leaves
- * it. A value no key opens is a defect.
- */
-export type Opener = (
-	values: ReadonlyArray<SealedValue>,
-) => Effect.Effect<ReadonlyArray<Option.Option<string>>>;
 
 /** What `MESSAGES_KEY` must be, as a Worker given none it can use is told: never what it was. */
 export const KEY_UNSET =
@@ -270,9 +231,10 @@ export class Keys extends Context.Service<
 					usages: Array<string>,
 				) =>
 					version === MASTER
-						? Effect.tryPromise({
-								try: () =>
-									crypto.subtle.unwrapKey(
+						? // A key that doesn't unwrap is a defect, of fixed text (`unwrapFailed`).
+							Effect.promise(async () => {
+								try {
+									return await crypto.subtle.unwrapKey(
 										"raw",
 										wrapped,
 										wrapping,
@@ -280,9 +242,11 @@ export class Keys extends Context.Service<
 										algorithm,
 										false,
 										usages,
-									),
-								catch: unwrapFailed,
-							}).pipe(Effect.orDie)
+									);
+								} catch {
+									throw unwrapFailed();
+								}
+							})
 						: Effect.die(
 								new Error("A key on the board is wrapped under a MESSAGES_KEY it can't read."),
 							);
@@ -469,10 +433,11 @@ export class Keys extends Context.Service<
 									}
 								}
 
-								// Opened together, as one: a page's values are many, and each is small.
-								return yield* Effect.tryPromise({
-									try: () =>
-										Promise.all(
+								// Opened together, as one: a page's values are many, and each is small. One that
+								// doesn't open is a defect (`openValue`).
+								return yield* Effect.promise(async () => {
+									try {
+										return await Promise.all(
 											values.map(async (value) => {
 												const key = keyOf.get(value.person);
 
@@ -480,10 +445,13 @@ export class Keys extends Context.Service<
 													? Option.none<string>()
 													: Option.some(await openValue(key, on, value));
 											}),
-										),
-									catch: (error) =>
-										Predicate.isError(error) ? error : new Error("A sealed value can't be opened."),
-								}).pipe(Effect.orDie);
+										);
+									} catch (error) {
+										throw Predicate.isError(error)
+											? error
+											: new Error("A sealed value can't be opened.");
+									}
+								});
 							});
 					}),
 					index: (key, value) =>
@@ -576,16 +544,6 @@ export const sealing = <S, E1, R1, A, E2, R2>(
 export interface Indexed {
 	readonly key: string;
 	readonly index?: string;
-}
-
-/**
- * A read's label filter as the board matches it (`Indexed`), whose value's index is null on a board
- * that has indexed no label's value yet: no thread carries it, and no index equals null in SQL, so
- * it matches nothing.
- */
-export interface Looked {
-	readonly key: string;
-	readonly index?: string | null;
 }
 
 /**

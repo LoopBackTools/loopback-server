@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { SPEC_VOCABULARIES } from "../../src/contract/generated/vocabularies.gen.ts";
 import { FOR_HEADER, LABEL_HEADER } from "../../src/contract/wire.ts";
 import { MAX_ADDRESSEES, MAX_READ_PAGE, NAME_PATTERN, READ_PAGE } from "../../src/domain/limits.ts";
+import { NEXT } from "../../src/edge/next.ts";
 
 /**
  * Messages' contract states the spec's limits where a schema can say them, and the domain holds
@@ -44,6 +45,17 @@ interface Document {
 		};
 	};
 }
+
+/**
+ * An agent's client keeps the tool list it fetched when its session started, in the cached prefix of
+ * its prompt, so the list changes only on purpose, as Loopback's does
+ * (packages/contract/test/tools.test.ts): `tools.r1.json` is the five tools' listing as reviewed, and
+ * the edge serves exactly it (test/edge/mcp.test.ts). Changing a tool means changing that file, in the
+ * same commit, where review sees it.
+ */
+const snapshot: { readonly tools: ReadonlyArray<Tool> } = JSON.parse(
+	readFileSync(join(root, "test/tools.r1.json"), "utf8"),
+);
 
 /** The contract's latest revision, the last it declares. */
 const LATEST = SPEC_VOCABULARIES.Revisions.at(-1);
@@ -145,6 +157,20 @@ describe("Messages' contract", () => {
 			FOR_HEADER,
 		]);
 	});
+
+	it("gives each code it declares the move an agent makes on it, and no code it doesn't", () => {
+		const declared = SPEC_VOCABULARIES.ProblemCode;
+
+		expect(Object.keys(NEXT).toSorted()).toEqual([...declared].toSorted());
+
+		for (const code of declared) {
+			expect(NEXT[code].trim(), code).not.toBe("");
+		}
+	});
+
+	it("lists its tools as reviewed, tools.r1.json, word for word", async () => {
+		expect(await generatedTools()).toEqual(snapshot.tools);
+	}, 60_000);
 
 	it("declares no output schema for any tool", async () => {
 		const tools = await generatedTools();

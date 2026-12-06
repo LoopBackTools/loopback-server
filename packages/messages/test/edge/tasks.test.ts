@@ -11,6 +11,7 @@ import {
 	legacyRequest,
 	legacySession,
 	openStream,
+	refusedIn,
 	rpc,
 	SHORT,
 	streamOf,
@@ -19,7 +20,7 @@ import {
 	edgeWith,
 } from "./mcp-calls.ts";
 import type { JsonObject } from "./mcp-calls.ts";
-import { closeAll, freshBoard, holderToken, pageOf, posted, TOKENS } from "./requests.ts";
+import { closeAll, freshBoard, holderToken, pageOf, post, posted, TOKENS } from "./requests.ts";
 
 /**
  * `wait_for_messages` over MCP: a task for a client that declares the Tasks extension, and a held
@@ -140,6 +141,29 @@ describe("wait_for_messages", () => {
 
 		// Checked again, it answers the same.
 		expect(textOf((await check(taskId)).result?.["result"])).toBe(textOf(result));
+	});
+
+	it("completes the task with the refusal an agent reads once the name's claim ends", async () => {
+		const board = freshBoard();
+		const reviewer = await holderToken(TOKENS.ada.agents, board, "reviewer");
+
+		const taskId = taskIdOf(
+			(await callTool("wait_for_messages", { as: reviewer }, { declare: [TASKS], edge })).result,
+		);
+
+		// Another of the person's agents takes the name over.
+		await post("/claim", TOKENS.ada.agents, { board, name: "reviewer", take: true });
+
+		const done = await check(taskId);
+		expect(done.result).toMatchObject({ resultType: "complete", taskId, status: "completed" });
+
+		expect(refusedIn(done.result?.["result"])).toEqual({
+			v: 1,
+			code: "claim.lost",
+			message: 'Your claim on "reviewer" has ended: it was taken over, released or lapsed.',
+			retryAfter: null,
+			next: "Stop acting under that name, read the board to see who holds it now, and claim it again only if it should still be yours.",
+		});
 	});
 
 	it("holds wait_for_messages for a client without Tasks, and answers nothing yet after the budget", async () => {

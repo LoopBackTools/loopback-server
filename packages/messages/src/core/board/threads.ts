@@ -3,7 +3,7 @@ import { SqlClient } from "effect/sql";
 import type { Thread } from "../../contract/schema.ts";
 import { threadId } from "../../domain/rules.ts";
 import { stored } from "../storage.ts";
-import type { Opener, SealedValue } from "./keys.ts";
+import type { Opener, SealedValue } from "./sealed.ts";
 
 /**
  * A board's threads as they stand: the tables derived from its history in the transaction that

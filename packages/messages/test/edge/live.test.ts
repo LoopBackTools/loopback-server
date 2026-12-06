@@ -258,11 +258,11 @@ describe("the live socket", () => {
 
 		// A label that doesn't decode is refused, and so is one that decodes to no label a thread may
 		// carry, as a read of it is.
-		for (const [sent, code] of [
-			["%E0%A4%A", "request.invalid"],
-			["team%3D%C3", "request.invalid"],
-			[encodeURIComponent("team=a\nb"), "label.invalid"],
-			[encodeURIComponent("Team=x"), "label.invalid"],
+		for (const [sent, status, code] of [
+			["%E0%A4%A", 400, "request.invalid"],
+			["team%3D%C3", 400, "request.invalid"],
+			[encodeURIComponent("team=a\nb"), 422, "label.invalid"],
+			[encodeURIComponent("Team=x"), 422, "label.invalid"],
 		] as const) {
 			// oxlint-disable-next-line no-await-in-loop -- one header after another
 			const answer = await exports.default.fetch(
@@ -276,7 +276,7 @@ describe("the live socket", () => {
 			);
 
 			expect(answer.webSocket, sent).toBeNull();
-			expect(answer.status, sent).toBe(400);
+			expect(answer.status, sent).toBe(status);
 			// oxlint-disable-next-line no-await-in-loop -- one header after another
 			expect(await answer.json(), sent).toEqual(refused(code));
 		}

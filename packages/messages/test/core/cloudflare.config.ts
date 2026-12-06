@@ -20,6 +20,8 @@ export default defineConfig({
 			BOARD_CALLER: bindings.worker({ worker: name, exportName: "BoardCaller" }),
 			// The core as an edge reaches it: a service binding to this Worker's own entrypoint.
 			MESSAGES_CORE: bindings.worker({ worker: name, exportName: "MessagesCore" }),
+			// The same core over stores that never answer (worker.ts).
+			UNANSWERED_CORE: bindings.worker({ worker: name, exportName: "UnansweredCore" }),
 			// The master key every board wraps its people's keys under: a fixed one, for tests alone. A
 			// deployment sets its own, as a secret.
 			MESSAGES_KEY: bindings.text("d3VdYcjas2Q5dYf/QrsWjMF67d4ZNsKqIs5jvBkbZnk="),

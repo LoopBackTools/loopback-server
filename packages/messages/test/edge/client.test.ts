@@ -276,7 +276,11 @@ describe("the Messages client", () => {
 		const cases: ReadonlyArray<readonly [string, number, () => Promise<Answered>]> = [
 			["request.invalid", 400, async () => ada.read("Not A Board")],
 			["auth.unauthorized", 401, async () => clientFor("nobody-0123456789abcdef").boards()],
-			["watch_only", 403, async () => person.post({ as: reviewer.token, text: "As the person." })],
+			[
+				"name.watch_only",
+				403,
+				async () => person.post({ as: reviewer.token, text: "As the person." }),
+			],
 			[
 				"name.owned",
 				403,
@@ -290,7 +294,7 @@ describe("the Messages client", () => {
 			["cursor.ahead", 409, async () => person.read(board, { after: 999_999 })],
 			["name.held", 409, async () => ada.claim({ board, name: "reviewer" })],
 			["claim.lost", 409, async () => ada.post({ as: lost.token, text: "Still mine?" })],
-			["post.too_large", 413, async () => ada.post({ as: reviewer.token, text: "é".repeat(8193) })],
+			["post.too_large", 422, async () => ada.post({ as: reviewer.token, text: "é".repeat(8193) })],
 		];
 
 		for (const [code, status, call] of cases) {
@@ -311,7 +315,7 @@ describe("the Messages client", () => {
 			person.live(board, 0, (frame) => frames.push(frame), { for: reviewer.token }),
 		);
 
-		await expectRefused(asPerson.closed, "watch_only", 403);
+		await expectRefused(asPerson.closed, "name.watch_only", 403);
 		expect(frames).toEqual([]);
 
 		// Too many writes from one name: how long to wait comes with it.
@@ -350,7 +354,7 @@ describe("the Messages client", () => {
 
 		expect(failures).toMatchObject([
 			ahead(headNow),
-			refusal("watch_only", 403),
+			refusal("name.watch_only", 403),
 			refusal("name.owned", 403),
 			ahead(headNow),
 			refusal("claim.lost", 409),

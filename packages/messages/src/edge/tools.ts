@@ -26,9 +26,9 @@ import type { TaskCaller } from "./waiting.ts";
  * reads (src/domain/text.ts), and no output schema, since every tool answers in text, and MCP Events
  * (./events.ts). Every tool is given the edge's layer for every tool, as the inbox's are: its schemas
  * converted once per isolate, and arguments its schema refuses refused as an agent reads a refusal. A
- * refusal of the core's is the tool's error, its text the refusal's JSON, `code` and `message`
- * (`refusalOf`), as an agent parses one; a call that failed is answered as the edge answers the
- * inbox's (`MountRequest.failed`).
+ * refusal of the core's is the tool's error, its text the agent refusal Loopback's edge writes for
+ * every tool, `v`, `code`, `message`, `retryAfter` and the code's `next` (`refused`); a call that
+ * failed is answered as the edge answers the inbox's (`MountRequest.failed`).
  *
  * `wait_for_messages` answers a client that declares the Tasks extension with a task at once, under
  * the edge's one Tasks extension, which the client checks with `tasks/get` until it completes, its
@@ -66,7 +66,8 @@ const guarded =
 
 /**
  * The tools' handlers, the same for every server: each is the route's operation (src/edge/handlers.ts),
- * its 200 told in text, and its refusals as they are, which the tool answers as its error, JSON.
+ * its 200 told in text, and its refusals as they are, the agent refusal's JSON in text, which the tool
+ * answers as its error.
  */
 const TOOLS = {
 	claim: guarded(async (call, input: Parameters<typeof operations.claim>[1]) => {
@@ -135,6 +136,7 @@ export const partFor = (served: Served): McpPart => ({
 			// Each call's wait is the edge's, named for a 2025-era client's cancel to reach.
 			context: (context) => ({
 				...served,
+				surface: "mcp",
 				wait: () => request.wait(context, PROGRESS),
 				tasks,
 				failed: request.failed,

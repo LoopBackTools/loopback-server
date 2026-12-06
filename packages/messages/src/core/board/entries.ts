@@ -4,7 +4,7 @@ import type { Entry, Person } from "../../contract/schema.ts";
 import { RemovalReason } from "../../contract/schema.ts";
 import { threadId } from "../../domain/rules.ts";
 import { stored } from "../storage.ts";
-import type { Column, Looked, Opener, SealedValue, Sealer } from "./keys.ts";
+import type { Column, Looked, Opener, SealedValue, Sealer } from "./sealed.ts";
 
 /**
  * A board's history: the one table that is its truth, where every entry is appended, numbered by a

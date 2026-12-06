@@ -16,7 +16,7 @@ import type { Import } from "../tools/architecture/imports.ts";
  *     client             →  contract
  *     messages/domain    →  nothing of the workspace outside Messages
  *     messages/contract  →  nothing of the workspace outside Messages
- *     messages/rpc.ts    →  nothing of the workspace outside Messages
+ *     messages/rpc.ts    →  server/log
  *     messages/log.ts    →  server/log
  *     messages/core      →  server/log
  *     messages/edge      →  server/log, server/edge
@@ -24,7 +24,8 @@ import type { Import } from "../tools/architecture/imports.ts";
  *
  * Messages is a product of its own, held out of releases until the release that mounts it, so it
  * builds on the server only through what the server already publishes: the log line its core and
- * its edge write, and the gate and budgets its edge unit is mounted behind. The server's parts may
+ * its edge write, the mark its RPC's errors declare their text with, as the server's RPC's do, and
+ * the gate and budgets its edge unit is mounted behind. The server's parts may
  * import only the contract, so none of them can import Messages. Which of its own parts each of
  * Messages' may reach is held inside it, in packages/messages/test/arch.
  *
@@ -74,6 +75,16 @@ const NAMES = `${SERVER_SRC}/names.ts`;
 /** The server's parts, by the folder or file each one's source is in. Every module is in one. */
 const SERVER_PARTS = [CORE, RPC, EDGE, LOG, RELEASE, NAMES];
 
+const MESSAGES_SRC = "packages/messages/src";
+
+/**
+ * Messages' parts, by the folder or file each one's source is in, as its own rules hold them
+ * (packages/messages/test/arch). Every module is in one.
+ */
+const MESSAGES_PARTS = ["contract", "domain", "core", "edge", "client", "rpc.ts", "log.ts"].map(
+	(part) => `${MESSAGES_SRC}/${part}`,
+);
+
 /** Each part of the workspace, by the folder or file its source is in, and the workspace modules it may import. */
 const ALLOWED: Reach = {
 	"packages/contract/src": [],
@@ -85,10 +96,11 @@ const ALLOWED: Reach = {
 	[NAMES]: [],
 	"packages/client/src": ["@loopbacktools/contract"],
 	// Messages reaches the server only by what the server publishes: its core and its log write the
-	// server's line, and its edge unit is mounted behind the server's gate and budgets.
+	// server's line, its RPC's errors declare their text with the server's mark, and its edge unit is
+	// mounted behind the server's gate and budgets.
 	"packages/messages/src/domain": [],
 	"packages/messages/src/contract": [],
-	"packages/messages/src/rpc.ts": [],
+	"packages/messages/src/rpc.ts": ["@loopbacktools/server/log"],
 	"packages/messages/src/log.ts": ["@loopbacktools/server/log"],
 	"packages/messages/src/core": ["@loopbacktools/server/log"],
 	"packages/messages/src/edge": ["@loopbacktools/server/log", "@loopbacktools/server/edge"],
@@ -146,6 +158,7 @@ const NODE_AND: Reach = {
  */
 const ACYCLIC: Reach = {
 	[SERVER_SRC]: SERVER_PARTS,
+	[MESSAGES_SRC]: MESSAGES_PARTS,
 	"packages/contract/src": ["packages/contract/src"],
 	"packages/client/src": ["packages/client/src"],
 };

@@ -43,7 +43,7 @@ const labelIn = (encoded: string): Result.Result<string, string> =>
 	});
 
 /** Every status the live socket's refusals are at, as the contract declares them. */
-const LIVE_REFUSALS: ReadonlySet<number> = new Set([400, 401, 403, 404, 409]);
+const LIVE_REFUSALS: ReadonlySet<number> = new Set([403, 404, 409, 422]);
 
 /** The headers of an upgrade the core and the board are handed: the upgrade's own, never a credential. */
 const upgradeHeaders = (request: Request): Headers => {

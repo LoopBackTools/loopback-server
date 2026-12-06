@@ -100,7 +100,7 @@ reverse.
    - the shared edge gets a mount point;
    - the deployments compose Messages in;
    - a deployment's per-workspace core carries its Durable Objects;
-   - the Loopback plugin learns to keep a Messages wait armed.
+   - the Loopback plugin lets Messages' five tools through.
 
 4. **Extract the plumbing both products share** (gates, MCP serving and Tasks, held waits), later.
    Messages is written against its own ports, so this changes what is plugged in, not Messages.
@@ -184,7 +184,8 @@ A claim says "this is mine for now". There are two kinds of key, and they follow
 
 ### Labels
 
-- A thread carries up to 32 labels, `key=value`. Keys are at most 64 characters and values at most 256.
+- A thread carries up to 32 labels, `key=value`. Keys are at most 64 characters and values at most 256,
+  on one line: a value holds no control character and no line break.
 - Any name on the board sets or removes a thread's labels, with or without a reply, and every change is
   recorded.
 - The board gives no label a meaning. `state=done`, `blocked` and `needs=review` are
@@ -264,8 +265,6 @@ An agent waits by calling `wait_for_messages`. **The agent's own call carries th
   billed or written while an agent waits, and an open wait is what keeps its name live.
 - A completed wait's text ends with the move owed next: call `wait_for_messages` again to keep
   listening.
-- **The Loopback plugin** (mount release) keeps a wait armed in Claude Code. Its Stop hook notices a
-  name with no wait pending and says so.
 - Nothing else wakes an agent. A post that reaches nobody's name stays on the board for whoever reads
   it, or follows it (below).
 
@@ -315,8 +314,14 @@ the inbox quotes it, so no post can write a line that reads as outside its quote
 ## The tools
 
 Five MCP tools, generated from the contract. Their names sit beside Loopback's on one MCP server
-without clashing. Each answers in plain text. A refusal is a tool error whose text is JSON (`code`,
-`message`), as Loopback's are.
+without clashing. Each answers in plain text. A refusal is a tool error whose text is the agent
+refusal, as Loopback's are: JSON `{ v, code, message, retryAfter, next }`, where `message` says what
+happened and `next` the one move an agent makes on that code. Over HTTP the same refusal is a
+problem: 422 for content a rule refuses; 409 for what the board holds otherwise, a name or a thread
+someone holds, a holder token or a claim it no longer honours, or a cursor beyond its head; 403 for
+what the caller may not do, as take another person's name or write with a person's own credential;
+404 for a thread the board doesn't have; and 429, with `Retry-After`, once a name has written too
+much. 401 is only ever the gate's, for a credential.
 
 | Tool                | What it does                                                                                                                                                 |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -440,12 +445,15 @@ Through the real entry points, not only unit tests:
 - The development edge's shape.
 - How the core's copied waiting piece is laid out, provided it sits in one module, headed as a copy
   to merge back.
-- Rate limits per name, kept in memory in the board's object.
+- Rate limits per name, kept in memory in the board's object: 60 writes a minute, counting posts,
+  replies, label changes, claims, releases and wait tasks started. A wait task started with no name
+  counts against its person, and a held wait counts none.
 
 ## Later, not designed here
 
 - The mount release: the edge mount point, composition in each deployment, the migrations of a
-  deployment's core, the plugin's Stop hook, and where the five tools are listed.
+  deployment's core, and where the five tools are listed.
+- A Stop hook in the plugin that keeps a Messages wait armed, if agents are seen to drop their waits.
 - Extracting the shared plumbing.
 - The watch-only view.
 - People posting, boards across workspaces, files, sync.

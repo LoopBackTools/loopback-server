@@ -1,3 +1,4 @@
+import { SafeMessage } from "@loopbacktools/server/log";
 import { Option, Result, Schema } from "effect";
 import type { Exit } from "effect";
 import type {
@@ -33,9 +34,10 @@ import type { Refusal } from "./domain/errors.ts";
 /**
  * What Messages' core and its edge share: how a call reaches a board, what it answers with, and how
  * long a waiting agent may be held. The edge reaches the core only through this, as an edge Worker
- * reaches a core Worker, so it knows the contract, the domain's refusals and Effect, and nothing of
- * the core or the edge. The server's own (packages/server/src/rpc.ts and
- * packages/server/src/core/space/rpc.ts) is the model.
+ * reaches a core Worker, so it knows the contract, the domain's refusals, Effect, and the server's
+ * `SafeMessage`, which its errors declare their fixed text with, and nothing of the core or the edge.
+ * The server's own (packages/server/src/rpc.ts and packages/server/src/core/space/rpc.ts) is the
+ * model.
  */
 
 /**
@@ -94,8 +96,9 @@ export interface MessagesCaller {
  * what the mount's `cores` port answers with. Each call a person or an agent makes answers its Exit,
  * encoded (`decodeAnswer`): what it answered, the refusal it failed with, that the deployment isn't
  * configured (`CoreNotConfigured`), or that it died, which the core logged and says in fixed text
- * alone. A host's calls answer nothing, reject with fixed text
- * when they fail, and are safe to make again: each finishes what a run before it left.
+ * alone. A host's calls answer nothing, reject with fixed text when they fail, and are safe to make
+ * again: each finishes what a run before it left. Any call whose store never answered rejects with
+ * `StoreUnreachable`, as the server's core does.
  */
 export interface MessagesCoreRpc {
 	/**
@@ -375,6 +378,26 @@ export class CoreNotConfigured extends Schema.TaggedError<CoreNotConfigured>()(
 
 /** What a call to the core fails with: a refusal, or a core that isn't configured. */
 export type CoreFailure = Refusal | CoreNotConfigured;
+
+/**
+ * What a call to the core rejects with when a store it reached never answered: as the platform
+ * rejects a call to a store it reset, as one moving onto new code, or that is overloaded, or as a
+ * Worker created seconds ago hasn't bound its stores yet. Its text is fixed, whatever the platform
+ * rejected the call with, and the core logged it, as a warning (`messages.store_unreachable`). Any
+ * other call that dies is answered as one that died, which the core logged as an error.
+ *
+ * The server's own, by its name and text (`StoreUnreachable` in packages/server/src/rpc.ts): across
+ * RPC it arrives as an `Error` of this name, marked `remote`, and a caller tells it by its name alone,
+ * read from an instance, `error.name === new StoreUnreachable().name`. The store may have run the
+ * call before it failed to answer, so only a call that is safe to make twice is made again.
+ */
+export class StoreUnreachable extends Error {
+	static readonly [SafeMessage] = "A store didn't answer. The core logged why.";
+	override readonly name = "StoreUnreachable";
+	constructor() {
+		super(StoreUnreachable[SafeMessage]);
+	}
+}
 
 /** Every refusal a board or the core answers a call with, each crossing as itself. */
 const Refusals = Schema.Union([

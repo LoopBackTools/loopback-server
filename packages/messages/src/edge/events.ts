@@ -220,7 +220,7 @@ const refusedAs = (refusal: Refusal): ProtocolError => {
 			? NOT_FOUND
 			: status === 429
 				? RESOURCE_EXHAUSTED
-				: status === 401 || status === 403 || status === 409
+				: status === 403 || status === 409
 					? FORBIDDEN
 					: ProtocolErrorCode.InvalidParams;
 

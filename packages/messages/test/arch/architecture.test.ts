@@ -15,12 +15,15 @@ import {
 	isImportSpecifier,
 	isNonNullExpression,
 	isNoSubstitutionTemplateLiteral,
+	isObjectLiteralExpression,
 	isParenthesizedExpression,
 	isPostfixUnaryExpression,
 	isPrefixUnaryExpression,
 	isPropertyAccessExpression,
+	isPropertyAssignment,
 	isPropertyDeclaration,
 	isSatisfiesExpression,
+	isShorthandPropertyAssignment,
 	isStringLiteral,
 	isTemplateExpression,
 	isTypeAssertion,
@@ -143,9 +146,9 @@ const LAYERS: Layers = {
 		packages: ["effect"],
 	},
 	"src/rpc.ts": {
-		what: "the contract, the domain's refusals and Effect",
+		what: "the contract, the domain's refusals, the mark its errors declare their text with, and Effect",
 		reaches: ["src/contract", "src/domain/errors.ts"],
-		packages: ["effect"],
+		packages: ["effect", "@loopbacktools/server/log"],
 	},
 	"src/log.ts": {
 		what: "the server's line and Effect",
@@ -502,6 +505,8 @@ const DECLARED: ReadonlyArray<string> = [
 	"src/core/board/object.ts declares AnswerUnencodable's",
 	"src/core/core.ts declares CallDied's",
 	"src/core/core.ts declares StoreCallFailed's",
+	"src/core/core.ts declares StoreUnanswered's",
+	"src/rpc.ts declares StoreUnreachable's",
 	"src/edge/handlers.ts declares CoreDied's",
 	"src/edge/handlers.ts declares UndeclaredRefusal's",
 ];
@@ -573,5 +578,112 @@ describe("the safe messages", () => {
 		]);
 		// And it finds the one declared as it should be, so the rule over `src` can see one.
 		expect(declared).toEqual(["src/edge/fixture.ts:2 declares Fixed's"]);
+	});
+});
+
+/*
+ * The rule below is the server's, in packages/server/test/arch/architecture.test.ts, copied, as the
+ * safe messages' is: a change to one is made to the other. Messages' stores are its boards and its
+ * directories, and their storage is mapped in one file, src/core/storage.ts.
+ */
+
+/** The one file of the core that maps a store's SQL failures (`stored`). */
+const STORAGE_FILE = "src/core/storage.ts";
+
+/** The stores, by the folder or the file each one's source is in, which the rule reads. */
+const STORES = ["src/core/board", "src/core/directory.ts"];
+
+/** Whether a call's argument names `SqlError`: as a tag, or as a key of the tags it catches. */
+const namesSqlError = (argument: Node) =>
+	(isStringLiteral(argument) && argument.text === "SqlError") ||
+	(isObjectLiteralExpression(argument) &&
+		argument.properties.some(
+			(property) =>
+				(isPropertyAssignment(property) || isShorthandPropertyAssignment(property)) &&
+				(isIdentifier(property.name) || isStringLiteral(property.name)) &&
+				property.name.text === "SqlError",
+		));
+
+/**
+ * Every place in one file's source that dies of a failure as it came, `Effect.orDie`, or catches a
+ * `SqlError` by its tag (`catchTag`, `catchTags`), as `"<file>:<line> <what>"`, read from the syntax
+ * tree TypeScript's own parser builds (`api`), so a comment that names either is none.
+ */
+const storageMappingsIn = (api: API, file: string, source: string): Array<string> => {
+	const leased = api.createSourceFile(file, source);
+
+	try {
+		const tree = leased.sourceFile;
+		const found: Array<string> = [];
+		const lineOf = (node: Node) => tree.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+
+		const visit = (node: Node) => {
+			if (
+				isPropertyAccessExpression(node) &&
+				isIdentifier(node.expression) &&
+				node.expression.text === "Effect" &&
+				node.name.text === "orDie"
+			) {
+				found.push(`${file}:${lineOf(node)} dies as it came`);
+			}
+
+			if (
+				isCallExpression(node) &&
+				isPropertyAccessExpression(node.expression) &&
+				(node.expression.name.text === "catchTag" || node.expression.name.text === "catchTags") &&
+				node.arguments.some(namesSqlError)
+			) {
+				found.push(`${file}:${lineOf(node)} catches a SqlError by its tag`);
+			}
+
+			node.forEachChild(visit);
+		};
+
+		visit(tree);
+
+		return found;
+	} finally {
+		leased.dispose();
+	}
+};
+
+describe("the stores' storage", () => {
+	// A store's SQL dies of a `SqlError` only as `StorageFailed`, which keeps the platform's marks
+	// where the core reads them, to tell a store that didn't answer: one `orDie`, or one `SqlError`
+	// caught by its tag, would drop them again, and a reset that surfaced through SQL would page.
+	it("maps a SqlError only in storage.ts, and nothing in a store dies as it came", async () => {
+		const files = (await Promise.all(STORES.map(async (store) => reader.modulesIn(store)))).flat();
+		const found: Array<string> = [];
+
+		for (const file of files) {
+			// oxlint-disable-next-line no-await-in-loop -- the files are read and checked one after another, so what the check finds is in the files' order: read together, it would be in the order the reads finished
+			found.push(...storageMappingsIn(parser, file, await readFile(join(PACKAGE, file), "utf8")));
+		}
+
+		expect(found).toEqual([]);
+		// A rule over a store that does not exist passes by matching nothing: each is there, and so is
+		// the mapping.
+		expect(STORES.filter((store) => !files.some((file) => within(file, store)))).toEqual([]);
+		expect(await reader.modulesIn("src/core")).toContain(STORAGE_FILE);
+	});
+
+	it("refuses Effect.orDie, and a SqlError caught by its tag, but not a comment naming either", () => {
+		const source = [
+			'import { Effect, Layer } from "effect";',
+			"const a = statement.pipe(Effect.orDie);",
+			'const b = statement.pipe(Effect.catchTag("SqlError", Effect.die));',
+			'const c = Effect.catchTag(statement, "SqlError", Effect.die);',
+			"const d = statement.pipe(Effect.catchTags({ SqlError: Effect.die }));",
+			'// Effect.orDie, and catchTag("SqlError"), named in a comment.',
+			'const e = statement.pipe(Effect.catchTag("ThreadNotFound", Effect.die));',
+			"const f = layer.pipe(Layer.orDie);",
+		].join("\n");
+
+		expect(storageMappingsIn(parser, "src/core/board/fixture.ts", source)).toEqual([
+			"src/core/board/fixture.ts:2 dies as it came",
+			"src/core/board/fixture.ts:3 catches a SqlError by its tag",
+			"src/core/board/fixture.ts:4 catches a SqlError by its tag",
+			"src/core/board/fixture.ts:5 catches a SqlError by its tag",
+		]);
 	});
 });

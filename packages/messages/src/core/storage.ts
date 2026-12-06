@@ -35,8 +35,12 @@ export class StorageFailed extends Schema.TaggedError<StorageFailed>()("StorageF
 	}
 }
 
-/** The marks the platform put on what it threw, `cause`, as a `StorageFailed` carries them. */
-const marksOf = (cause: unknown) => ({
+/**
+ * The marks the platform put on what it threw, `cause`, as a `StorageFailed` carries them, and as a
+ * call to a store it rejected carries them: one it may make again, one to an object it reset, or one
+ * to an object overloaded, which the core tells a store that didn't answer by.
+ */
+export const marksOf = (cause: unknown) => ({
 	retryable: marked(cause, "retryable"),
 	durableObjectReset: marked(cause, "durableObjectReset"),
 	overloaded: marked(cause, "overloaded"),

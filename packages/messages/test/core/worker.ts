@@ -7,13 +7,65 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import { Predicate } from "effect";
 import type { Clock } from "effect";
 import { clockHook } from "../../src/core/board/object.ts";
-import { Board as CoreBoard, Directory as CoreDirectory } from "../../src/core/index.ts";
+import {
+	Board as CoreBoard,
+	Directory as CoreDirectory,
+	MessagesCore,
+} from "../../src/core/index.ts";
+import type { MessagesBindings } from "../../src/core/index.ts";
 import { boardName } from "../../src/rpc.ts";
 import type { BoardEnvelope, BoardOperation, ExitJson } from "../../src/rpc.ts";
 import { boardClock } from "./clock.ts";
 import { reach } from "./landing.ts";
 
 export { MessagesCore } from "../../src/core/index.ts";
+
+/**
+ * What the platform rejects a call to an object it reset with, as one updated to new code: marked
+ * `durableObjectReset`, and the store never answered.
+ */
+export const reset = (): Error =>
+	Object.assign(new Error("Durable Object reset because its code was updated."), {
+		durableObjectReset: true,
+	});
+
+/**
+ * `ctx` as a core's entrypoint is given it, but with stores that never answer: every call to a board
+ * or a directory rejects with what `rejecting` makes, as the platform rejects one to a store that is
+ * reset or overloaded; or, with no `rejecting`, a Worker that hasn't bound its stores' classes yet,
+ * as one created seconds ago.
+ */
+export const unanswering = (ctx: ExecutionContext, rejecting?: () => Error): ExecutionContext => {
+	// Every member of a store's stub is a call that rejects; but `then`, so the stub is no promise.
+	const stub = new Proxy(
+		{},
+		{
+			get: (_stub, member) =>
+				member === "then" || rejecting === undefined
+					? undefined
+					: async () => {
+							throw rejecting();
+						},
+		},
+	);
+
+	const namespace = { getByName: () => stub };
+	const stores = rejecting === undefined ? {} : { Board: namespace, Directory: namespace };
+
+	// SAFETY: the context is `ctx` in every member but its exports, which the core reads its stores off.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Object.create types what it makes as any
+	return Object.create(ctx, { exports: { value: stores } }) as ExecutionContext;
+};
+
+/**
+ * The core's entrypoint over stores that never answer (`unanswering`), each call rejected as one to
+ * a store that was reset (`reset`): a test reaches it through a real binding, as an edge does.
+ */
+export class UnansweredCore extends MessagesCore {
+	constructor(ctx: ExecutionContext, env: MessagesBindings) {
+		super(unanswering(ctx, reset), env);
+	}
+}
 
 /**
  * The Board as the core exports it, reading, for its workspace, the clock the test holds it at

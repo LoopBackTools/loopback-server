@@ -55,6 +55,12 @@ export const EVENTS = {
 	 * an error, written with none of the frame, which holds what agents wrote.
 	 */
 	liveFrameUnreadable: "messages.live_frame_unreadable",
+	/**
+	 * A store didn't answer a call of the core's, as one the platform reset, overloaded, or hadn't
+	 * bound yet, and nothing else died beside it: a warning, as the server's `core.store_unreachable`
+	 * is, since it passes, and isn't the operator's to fix. The call fails as `StoreUnreachable`.
+	 */
+	storeUnreachable: "messages.store_unreachable",
 } as const;
 
 /** One of Messages' events. */

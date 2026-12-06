@@ -8,9 +8,8 @@ import { completed, toolResult } from "./generated/mcp-runtime.gen.ts";
 import type { DetailedTask, TaskStore, ToolTasks } from "./generated/mcp-runtime.gen.ts";
 import type { ToolCall } from "./generated/mcp.gen.ts";
 import { wait_for_messagesResponses } from "./generated/schemas.gen.ts";
-import { asName, settle, UndeclaredRefusal } from "./handlers.ts";
+import { asName, settle, UndeclaredRefusal, unnamedWait, waitRefused } from "./handlers.ts";
 import type { MessagesCall, Served } from "./handlers.ts";
-import { refusalOf } from "./refusals.ts";
 
 /**
  * `wait_for_messages` as a task (docs/messages.md, "Waking"), under the edge's one Tasks extension,
@@ -56,6 +55,9 @@ export interface TaskCaller extends MessagesCall {
 	readonly failed: (cause: unknown) => never;
 }
 
+/** A wait task's caller, on the one surface a task is answered on. */
+const ON_MCP = { surface: "mcp" } as const;
+
 const decodeState = Schema.decodeUnknownSync(Schema.NullOr(WaitTaskState));
 const decodeStarted = Schema.decodeUnknownSync(StartedWait);
 const decodePage = Schema.decodeUnknownSync(Page);
@@ -77,21 +79,15 @@ const stateOf = async (call: Served, taskId: string, wait: Wait) =>
  * What a completed wait task came to, as `wait_for_messages` answers a blocking call that came to
  * the same, with the `resultType` a blocking answer carries on the wire (`completed`): the entries
  * shown, then the move owed, a wait again (`waitAnswer`), or a refusal, as its claim's, when that has
- * ended. None for a task that is no longer there.
+ * ended, as the agent refusal an agent reads (`waitRefused`). None for a task that is no longer there.
  */
 const resultOf = async (call: Served, taskId: string) => {
 	const answer = await settle(call, (core) => core.waitResult(call.caller, taskId));
 	const declared = { arms: wait_for_messagesResponses, outputSchema: undefined };
 
 	if (Result.isFailure(answer)) {
-		const { status, code, message } = refusalOf(answer.failure);
-
 		return completed(
-			await toolResult(declared, "wait_for_messages", {
-				status,
-				contentType: "application/json",
-				body: { code, message },
-			}),
+			await toolResult(declared, "wait_for_messages", waitRefused(ON_MCP)(answer.failure)),
 		);
 	}
 
@@ -202,14 +198,18 @@ const STARTED = new WeakMap<ToolCall, StartedWait>();
  * call bringing its caller.
  *
  * `decide` starts the wait as a task on its board, as a call for a name is, an agent's alone
- * (`asName`). A wait refused runs inline, where the blocking handler is refused the same way, as a
- * client without Tasks is answered. A failure is answered through the call's `failed`, as the
- * blocking call answers it.
+ * (`asName`). A wait refused, before the core as one that names no token is (`unnamedWait`), or by
+ * it, runs inline, where the blocking handler is refused the same way, as a client without Tasks is
+ * answered. A failure is answered through the call's `failed`, as the blocking call answers it.
  */
 export const WAIT_TASKS: ToolTasks<TaskCaller, ToolCall> = {
 	operations: ["wait_for_messages"],
 	async decide(call, caller) {
 		if (call.operationId !== "wait_for_messages") {
+			return "inline";
+		}
+
+		if (unnamedWait(call.input) !== undefined) {
 			return "inline";
 		}
 

@@ -460,8 +460,8 @@ export const claimedText = (claimed: Claimed): string =>
 	].join("\n");
 
 /**
- * What an agent is told when its name, or as no name its person, has made the writes and wait tasks
- * a minute allows (`WRITES_PER_MINUTE`): to try again in `seconds`.
+ * What an agent is told when its name, or for a wait task as no name its person, has made the writes
+ * a minute allows (`WRITES_PER_MINUTE`), and what counts as one. When it may call again is the
+ * refusal's own field, `retryAfter`, never the text.
  */
-export const rateLimitedText = (seconds: number): string =>
-	`Too many writes and waits from this agent this minute: ${WRITES_PER_MINUTE} at most. Try again in ${seconds} s.`;
+export const RATE_LIMITED = `This name has made ${WRITES_PER_MINUTE} writes this minute, the most a minute takes: posts, replies, label changes, claims, releases and wait tasks started each count, a wait task as no name against its person, and a held wait counts none.`;
