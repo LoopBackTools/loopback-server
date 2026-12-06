@@ -69,8 +69,8 @@ versions Loopback's ([docs/messages.md](../../docs/messages.md), "Versions"):
   rolls its cores out before its edge, and may ask a core `ready(space)` once it is made.
 - Every answer of the mount's names `Loopback-Messages-Revision`. A request naming another is refused
   `409 reload`, and the client's `update` (`onUpdate`) turns `required` when it is, or when the server
-  names a later revision. The edge's CORS doesn't allow the header from another origin yet, so a
-  browser client of Messages runs on the edge's own origin.
+  names a later revision. The mount declares the header (`Mount.headers`), so the edge's CORS lets a
+  browser client on the inbox's origin send and read it.
 - Every entry carries the revision it was written at, and code older than a row passes over it.
 
 ## The development edge

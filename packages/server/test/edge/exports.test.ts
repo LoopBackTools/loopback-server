@@ -48,6 +48,7 @@ const SERVED = [
 				throw new Error("Listing the routes serves no request.");
 			},
 			() => undefined,
+			new Map(),
 		)
 			.routes.map((route) => route.path)
 			.filter((path) => !path.includes("*")),

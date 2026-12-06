@@ -1,4 +1,4 @@
-import { budgetsFor } from "@loopbacktools/server/edge";
+import { budgetsFor, createEdge, inboxAt } from "@loopbacktools/server/edge";
 import { createExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { Effect, Stream } from "effect";
@@ -8,6 +8,8 @@ import type { Update } from "../../src/client/index.ts";
 import { REVISION_HEADER } from "../../src/contract/index.ts";
 import { Page, REVISION } from "../../src/contract/schema.ts";
 import { MessagesCore } from "../../src/core/index.ts";
+import { messagesMount } from "../../src/edge/index.ts";
+import { DEV_MESSAGES, DEV_PORTS } from "../../dev/edge.ts";
 import { callTool, closeMcp, edgeWith, refusedIn } from "./mcp-calls.ts";
 import type { Edge } from "./mcp-calls.ts";
 import { BASE, closeAll, freshBoard, holderToken, ok, post, send, TOKENS } from "./requests.ts";
@@ -31,6 +33,10 @@ const NAMED = String(REVISION);
 /** What `REVISION_HEADER` a request names, or none. */
 const naming = (revision: string | undefined): Record<string, string> =>
 	revision === undefined ? {} : { [REVISION_HEADER]: revision };
+
+/** The names a list header of `response`'s holds, as a browser reads one, in lower case. */
+const listed = (response: Response, header: string) =>
+	(response.headers.get(header) ?? "").split(",").map((name) => name.trim().toLowerCase());
 
 /** A read of `board` through `token`, naming `revision`, or none. */
 const readNaming = (board: string, token: string, revision: string | undefined) =>
@@ -89,6 +95,55 @@ describe("Messages' revision over HTTP", () => {
 		const page = ok(await readNaming(board, TOKENS.ada.agents, undefined), Page);
 
 		expect(page.entries.map(({ kind }) => kind)).toEqual(["claimed"]);
+	});
+
+	it("is a header the inbox's origin may send and read across origins, as the edge's CORS says", async () => {
+		const inbox = "https://inbox.test";
+
+		const edge = createEdge({ ...DEV_PORTS, inbox: () => inboxAt(inbox) }, [
+			messagesMount(DEV_MESSAGES),
+		]);
+
+		/** What the edge answers `request`, as the Worker would. */
+		const fetched = async (request: Request) => edge.fetch(request, env, createExecutionContext());
+
+		const preflight = await fetched(
+			new Request(`${BASE}/read`, {
+				method: "OPTIONS",
+				headers: {
+					Origin: inbox,
+					"Access-Control-Request-Method": "POST",
+					"Access-Control-Request-Headers": `authorization,content-type,${REVISION_HEADER.toLowerCase()}`,
+				},
+			}),
+		);
+
+		expect(preflight.status).toBe(204);
+		expect(preflight.headers.get("Access-Control-Allow-Origin")).toBe(inbox);
+		expect(listed(preflight, "Access-Control-Allow-Headers")).toContain(
+			REVISION_HEADER.toLowerCase(),
+		);
+
+		const board = freshBoard();
+		await holderToken(TOKENS.ada.agents, board, "writer");
+
+		const read = await fetched(
+			new Request(`${BASE}/read`, {
+				method: "POST",
+				headers: {
+					Authorization: `Bearer ${TOKENS.ada.agents}`,
+					"Content-Type": "application/json",
+					Origin: inbox,
+					[REVISION_HEADER]: NAMED,
+				},
+				body: JSON.stringify({ board }),
+			}),
+		);
+
+		expect(read.status).toBe(200);
+		expect(read.headers.get("Access-Control-Allow-Origin")).toBe(inbox);
+		expect(listed(read, "Access-Control-Expose-Headers")).toContain(REVISION_HEADER.toLowerCase());
+		expect(read.headers.get(REVISION_HEADER)).toBe(NAMED);
 	});
 });
 

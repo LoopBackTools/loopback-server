@@ -213,7 +213,7 @@ const nothing = () => ({}) as Deployment;
 
 describe("the revision a client names", () => {
 	// An app with no mount: no path is a mount's.
-	const app = appOf(nothing, () => undefined);
+	const app = appOf(nothing, () => undefined, new Map());
 
 	// An environment with no bindings: the check reads none.
 	const env: EdgeEnv = {};

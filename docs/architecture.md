@@ -788,17 +788,20 @@ every time.
 units of the deployment's served behind the edge, which the edge names nowhere. A `Mount` has a
 `name`, its own among the edge's mounts; the `paths` it answers, as `run_worker_first` patterns,
 `/x/*` for every path under `/x/` or one path, none taking a path the edge's own routes or another
-mount's take; its skill files, `skills`, each skill in a folder of its own; the names of the tools
-its part registers, `tools`; the MCP extensions its part serves beside its tools, `extensions`, by
-their ids; and `serve(admitted, env, ctx, budgets)`, what it serves a caller the gate let in, a
+mount's take; the headers its paths speak, `headers`, each by its name with the value every answer
+to its paths names, as Messages' `Loopback-Messages-Revision`; its skill files, `skills`, each skill
+in a folder of its own; the names of the tools its part registers, `tools`; the MCP extensions its
+part serves beside its tools, `extensions`, by their ids; and `serve(admitted, env, ctx, budgets)`, what it serves a caller the gate let in, a
 `MountServed`, or `undefined` for one it serves nothing, handed the deployment's budgets, so a call
 to its paths waits as long as its part's calls do and the mount reads no setting of its own. A
 `MountServed` is the `fetch` that answers the caller's requests to the mount's paths, and `mcp`, the
 mount's part of the MCP server, a `McpPart`. `createEdge` refuses, `NotConfigured`, two mounts of one
 name, a path in neither form, a path another pattern takes too, a skill in a folder the inbox's
 skills or another mount's hold, a tool the inbox has (one it withholds from some callers included),
-a tool or an extension two mounts declare, or one mount twice, and an extension the edge serves
-itself: Tasks and Skills, which serve every part's.
+a tool or an extension two mounts declare, or one mount twice, an extension the edge serves itself
+(Tasks and Skills, which serve every part's), and a header that is no field name, with a value no
+header carries, the edge's own (any `Access-Control-` one among them), or one two mounts declare, or
+one mount twice, in any case.
 
 A mount's part is served on the edge's one `/mcp`, beside the inbox's tools, to a caller the mount
 serves: one connection serves them all. For each request, the edge builds its server as ever, with
@@ -831,9 +834,11 @@ A request to a mount's path is the edge's to authenticate, with its own gate: on
 answered the edge's 401, whose challenge names the MCP server's resource metadata where the gate
 takes credentials from a login; one the mount serves nothing, 404 `not_found`, as a path no one
 serves; and one it serves, by the `fetch` it serves them. The deployment's admission isn't asked:
-its refusals are the inbox's. The answer has the API's CORS, `no-store` and `nosniff`, but neither
+its refusals are the inbox's. The answer has `no-store` and `nosniff`, but neither
 `Loopback-Revision` nor `Loopback-Build`, and a request naming another revision of the contract is
-served, as a mount's paths speak a contract of their own. What a mount throws is logged and answered
+served, as a mount's paths speak a contract of their own. Its CORS is the API's for the mount's
+headers: the inbox's origin may send `Authorization`, `Content-Type` and each header the mount
+declares, and read `Retry-After` and each of them, and none of the inbox's. What a mount throws is logged and answered
 as what a route throws (see "Logging").
 
 A workspace names the core that holds it. A space is where its asks live. Every gate in this

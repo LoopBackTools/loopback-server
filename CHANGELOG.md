@@ -17,14 +17,19 @@ its revision 1.
   violation.
 - **The edge serves mounts.** `createEdge(ports, mounts)` takes a deployment's mounts after its
   ports: each a `Mount`, with its `name`, the `paths` it answers as `run_worker_first` patterns, the
-  `tools` and MCP `extensions` its part serves, its `skills`, and `serve(admitted, env, ctx,
-  budgets)`, which says what it serves a caller the gate let in. The edge answers a mount's paths
-  behind its own gate, with CORS and its own headers, but with neither the inbox's
-  `Loopback-Revision` and `Loopback-Build` nor its 409 `reload` check. On its one `/mcp` it serves a
-  mount's tools after the inbox's, each with the edge's check of its arguments and its refusals,
-  their tasks under its one Tasks extension, a 2025-era client's cancel to every mount served, and
-  the mount's skills beside the inbox's. A mount whose paths, tools, extensions or skills' folders
-  clash with the edge's own or another mount's is refused as the edge is made (`NotConfigured`).
+  `headers` its paths speak, each by its name with the value every answer to them names, the `tools`
+  and MCP `extensions` its part serves, its `skills`, and `serve(admitted, env, ctx, budgets)`,
+  which says what it serves a caller the gate let in. The edge answers a mount's paths behind its
+  own gate, with its own headers, but with neither the inbox's `Loopback-Revision` and
+  `Loopback-Build` nor its 409 `reload` check, and with CORS for the mount's headers: the inbox's
+  origin may send `Authorization`, `Content-Type` and each header the mount declares, and read
+  `Retry-After` and each of them. A deployment that builds a `Mount` of its own gives it `headers`,
+  `{}` for none. On its one `/mcp` it serves a mount's tools after the inbox's, each with the edge's
+  check of its arguments and its refusals, their tasks under its one Tasks extension, a 2025-era
+  client's cancel to every mount served, and the mount's skills beside the inbox's. A mount whose
+  paths, headers, tools, extensions or skills' folders clash with the edge's own or another mount's,
+  or with a header that is no field name or a value no header carries, is refused as the edge is
+  made (`NotConfigured`).
 - **`@loopbacktools/server/edge` no longer exports `isEdgePath` or `WORKER_FIRST`**, which knew
   none of a deployment's mounts. The edge `createEdge` returns says which paths it serves, its own
   and its mounts': `edge.workerFirst`, each as a `run_worker_first` pattern, and

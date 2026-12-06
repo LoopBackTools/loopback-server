@@ -1,3 +1,4 @@
+import { BUILD_HEADER, REVISION_HEADER } from "@loopbacktools/contract";
 import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import { SKILLS_EXTENSION_ID } from "@modelcontextprotocol/server/ext/skills";
 import type { Wait } from "../rpc.ts";
@@ -21,6 +22,16 @@ export interface Mount<E extends EdgeEnv> {
 	 * other, that path alone. None takes a path the edge's own routes, or another mount's, take.
 	 */
 	readonly paths: ReadonlyArray<string>;
+	/**
+	 * The headers its paths speak beyond the edge's own, each by its name, with the value every answer
+	 * to its paths names: as Messages' `Loopback-Messages-Revision`, the revision of the contract its
+	 * code writes, which a client sends back on each request. A browser client on the inbox's origin
+	 * may send each to its paths, and read each from their answers (the edge's CORS); and the edge
+	 * names each, with its value, on every answer to its paths but a socket's 101, its own refusals
+	 * among them. Each is a header's name, none the edge uses itself or another mount declares, with
+	 * a value a header carries (`mountHeaders`).
+	 */
+	readonly headers: Readonly<Record<string, string>>;
 	/**
 	 * Its skill files, each one's text by its path, as `skills/` holds the inbox's: `<skill>/SKILL.md`
 	 * and any file beside it. Each skill's folder is the mount's own: none of the inbox's, nor another
@@ -214,6 +225,87 @@ export const mountDeclarations = <E extends EdgeEnv>(
 			{ tools: named, extensions: ids },
 		]),
 	);
+};
+
+/**
+ * The headers the edge itself uses on a mount's paths, by their names in lower case: the caller's
+ * credential and its proof, the type of a body, a browser's origin and CORS's, the edge's own on
+ * every answer, its gate's challenge, and the inbox's revision and build, which the inbox's paths
+ * alone name. A mount declares none of them, nor any `Access-Control-` header.
+ */
+const EDGE_HEADERS: ReadonlySet<string> = new Set(
+	[
+		"Authorization",
+		"DPoP",
+		"Content-Type",
+		"Origin",
+		"Vary",
+		"Retry-After",
+		"Cache-Control",
+		"X-Content-Type-Options",
+		"Referrer-Policy",
+		"WWW-Authenticate",
+		REVISION_HEADER,
+		BUILD_HEADER,
+	].map((name) => name.toLowerCase()),
+);
+
+/** A header's name, as RFC 9110 writes a field name: one token. */
+const FIELD_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+
+/**
+ * A header's value, as RFC 9110 writes a field value, of visible ASCII alone: not empty, and with
+ * spaces and tabs only between its characters, so it carries no line break, nothing a header would
+ * trim, and nothing outside ASCII.
+ */
+const FIELD_VALUE = /^[!-~](?:[ \t!-~]*[!-~])?$/;
+
+/**
+ * Each mount's headers (`Mount.headers`), by its name, checked as the edge is made, as its paths and
+ * its declarations are: a name that is no header's, a value no header carries, and a name the edge
+ * uses itself, or any other mount declares too, or the same mount twice, in any case, are refused,
+ * `NotConfigured`, naming the mount and the header.
+ */
+export const mountHeaders = <E extends EdgeEnv>(
+	mounts: ReadonlyArray<Mount<E>>,
+): ReadonlyMap<string, Readonly<Record<string, string>>> => {
+	const declared = new Map<string, string>();
+
+	for (const { name, headers } of mounts) {
+		for (const [header, value] of Object.entries(headers)) {
+			const key = header.toLowerCase();
+
+			if (!FIELD_NAME.test(header)) {
+				throw new NotConfigured(
+					`The mount "${name}" declares the header ${header}, which is no header's name: one token, as RFC 9110 writes a field name.`,
+				);
+			}
+
+			if (!FIELD_VALUE.test(value)) {
+				throw new NotConfigured(
+					`The mount "${name}" declares the header ${header} with a value no header carries: visible ASCII, with spaces only between its characters.`,
+				);
+			}
+
+			if (EDGE_HEADERS.has(key) || key.startsWith("access-control-")) {
+				throw new NotConfigured(
+					`The mount "${name}" declares the header ${header}, which the edge uses itself on every mount's paths.`,
+				);
+			}
+
+			const other = declared.get(key);
+
+			if (other !== undefined) {
+				throw new NotConfigured(
+					`The mount "${name}" declares the header ${header}, which the mount "${other}" declares too: each header is one mount's.`,
+				);
+			}
+
+			declared.set(key, name);
+		}
+	}
+
+	return new Map(mounts.map(({ name, headers }) => [name, headers]));
 };
 
 /**

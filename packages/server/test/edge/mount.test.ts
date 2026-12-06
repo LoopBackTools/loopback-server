@@ -22,6 +22,10 @@ const AT = `${ORIGIN}/fixture/hello`;
 /** The owner's agents' token, as a request to the token-gated test deployment carries it. */
 const OWNER = { Authorization: `Bearer ${TOKENS.owner.agents}` };
 
+/** The names a list header of `response`'s holds, as a browser reads one. */
+const listed = (response: Response, header: string) =>
+	(response.headers.get(header) ?? "").split(",").map((name) => name.trim());
+
 describe("a mount's paths", () => {
 	it("serves a mount's path to a caller it serves, as the gate let them in", async () => {
 		const { mount, asked } = fixture();
@@ -169,6 +173,69 @@ describe("a mount's paths", () => {
 
 		expect(other.headers.get("Access-Control-Allow-Origin")).toBeNull();
 	});
+
+	it("lets the inbox's origin send and read the headers a mount declares, on its paths alone", async () => {
+		const inbox = "https://inbox.example";
+		const mount: Mount<Env> = { ...fixture().mount, headers: { "Fixture-Revision": "3" } };
+
+		const edge = deploy(
+			{ inbox: () => ({ home: () => `${inbox}/`, url: ({ space }) => `${inbox}/w/${space}` }) },
+			[mount],
+		);
+
+		/** A preflight from the inbox's origin to `url`, for a POST that sends `headers`. */
+		const preflight = async (url: string) =>
+			fetchEdge(
+				url,
+				{
+					method: "OPTIONS",
+					headers: {
+						Origin: inbox,
+						"Access-Control-Request-Method": "POST",
+						"Access-Control-Request-Headers": "authorization,fixture-revision",
+					},
+				},
+				edge,
+			);
+
+		const allowed = await preflight(AT);
+
+		expect(allowed.status).toBe(204);
+		expect(listed(allowed, "Access-Control-Allow-Headers")).toEqual([
+			"Authorization",
+			"Content-Type",
+			"Fixture-Revision",
+		]);
+
+		const read = await fetchEdge(AT, { headers: { ...OWNER, Origin: inbox } }, edge);
+
+		expect(read.status).toBe(200);
+		expect(listed(read, "Access-Control-Expose-Headers")).toEqual([
+			"Retry-After",
+			"Fixture-Revision",
+		]);
+
+		// The control: the inbox's API lets the same origin send and read its own, and no mount's.
+		const api = await preflight(`${BASE}/whoami`);
+
+		expect(listed(api, "Access-Control-Allow-Headers")).toEqual([
+			"Authorization",
+			"Content-Type",
+			REVISION_HEADER,
+		]);
+
+		const whoami = await fetchEdge(
+			`${BASE}/whoami`,
+			{ headers: { ...OWNER, Origin: inbox } },
+			edge,
+		);
+
+		expect(listed(whoami, "Access-Control-Expose-Headers")).toEqual([
+			"Retry-After",
+			REVISION_HEADER,
+			BUILD_HEADER,
+		]);
+	});
 });
 
 describe("the edge's paths, with a mount", () => {
@@ -240,6 +307,67 @@ describe("the edge's paths, with a mount", () => {
 		}
 
 		expect(() => createEdge(PORTS, [mount, at(["/other/*", "/fixtures"])])).not.toThrow();
+	});
+
+	it("refuses a mount's header that is no field name, has no field value, or is the edge's own or another mount's", () => {
+		const { mount } = fixture();
+
+		const declaring = (headers: Readonly<Record<string, string>>, name = "other"): Mount<Env> => ({
+			...mount,
+			name,
+			paths: [`/${name}/*`],
+			headers,
+		});
+
+		const refused: ReadonlyArray<readonly [ReadonlyArray<Mount<Env>>, string]> = [
+			[[declaring({ "Other Revision": "1" })], "Other Revision, which is no header's name"],
+			[[declaring({ "Other-Revision:": "1" })], "Other-Revision:, which is no header's name"],
+			[[declaring({ "": "1" })], ", which is no header's name"],
+			[[declaring({ "Other-Révision": "1" })], "Other-Révision, which is no header's name"],
+			[[declaring({ "Other-Revision": "" })], "Other-Revision with a value no header carries"],
+			[[declaring({ "Other-Revision": "1\r\nSet-Cookie: a=b" })], "with a value no header carries"],
+			[[declaring({ "Other-Revision": " 1" })], "with a value no header carries"],
+			[[declaring({ "Other-Revision": "ünë" })], "with a value no header carries"],
+			[[declaring({ authorization: "1" })], "authorization, which the edge uses itself"],
+			[[declaring({ "Content-Type": "1" })], "which the edge uses itself"],
+			[[declaring({ DPoP: "1" })], "which the edge uses itself"],
+			[[declaring({ "Retry-After": "1" })], "which the edge uses itself"],
+			[[declaring({ "Cache-Control": "1" })], "which the edge uses itself"],
+			[[declaring({ Vary: "1" })], "which the edge uses itself"],
+			[[declaring({ Origin: "1" })], "which the edge uses itself"],
+			[[declaring({ "WWW-Authenticate": "1" })], "which the edge uses itself"],
+			[[declaring({ "X-Content-Type-Options": "1" })], "which the edge uses itself"],
+			[[declaring({ "Referrer-Policy": "1" })], "which the edge uses itself"],
+			[[declaring({ [REVISION_HEADER]: "1" })], "which the edge uses itself"],
+			[[declaring({ [BUILD_HEADER.toUpperCase()]: "1" })], "which the edge uses itself"],
+			[[declaring({ "Access-Control-Allow-Origin": "*" })], "which the edge uses itself"],
+			[[declaring({ "access-control-max-age": "1" })], "which the edge uses itself"],
+			[
+				[declaring({ "Other-Revision": "1", "other-revision": "2" })],
+				`The mount "other" declares the header other-revision, which the mount "other" declares too`,
+			],
+			[
+				[
+					declaring({ "Shared-Revision": "1" }, "one"),
+					declaring({ "shared-revision": "1" }, "two"),
+				],
+				`The mount "two" declares the header shared-revision, which the mount "one" declares too`,
+			],
+		];
+
+		for (const [mounts, refusal] of refused) {
+			const declared = mounts.map((each) => JSON.stringify(each.headers)).join("; ");
+			expect(() => createEdge(PORTS, mounts), declared).toThrow(NotConfigured);
+			expect(() => createEdge(PORTS, mounts), declared).toThrow(refusal);
+		}
+
+		// Each declares its own, as a header's name and value are written.
+		expect(() =>
+			createEdge(PORTS, [
+				declaring({ "One-Revision": "1", "One-Build": "2026-12-06T10:00:00.000Z" }, "one"),
+				declaring({ "Two_Revision.v2": "a b\tc" }, "two"),
+			]),
+		).not.toThrow();
 	});
 });
 

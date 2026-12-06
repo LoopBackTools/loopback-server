@@ -220,6 +220,7 @@ export const fixture = (
 	const mount: Mount<Env> = {
 		name: "fixture",
 		paths: ["/fixture/*"],
+		headers: {},
 		skills: {},
 		tools: mcp === NO_MCP ? [] : [FIXTURE_TOOL],
 		extensions: [],

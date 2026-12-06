@@ -224,6 +224,9 @@ export const messagesMount = <E extends EdgeEnv>(ports: MessagesMountPorts<E>): 
 	return {
 		name: "messages",
 		paths: [`${PREFIX}*`],
+		// The revision of Messages' contract its code writes, which a browser client on the inbox's
+		// origin sends and reads across origins, as the edge's CORS allows.
+		headers: { [REVISION_HEADER]: writeRevision(REVISION) },
 		skills: SKILL_FILES,
 		tools: MESSAGES_TOOLS,
 		extensions: [EVENTS_EXTENSION],

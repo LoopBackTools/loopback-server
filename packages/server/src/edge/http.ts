@@ -18,7 +18,7 @@ import type { Context } from "hono";
 import { RegExpRouter } from "hono/router/reg-exp-router";
 import { UPLOADS_PATH, unwrapTicket } from "./addresses.ts";
 import type { EdgeCall } from "./call.ts";
-import { cors } from "./cors.ts";
+import { API_CORS, cors, mountCors } from "./cors.ts";
 import { callFor } from "./deployment.ts";
 import type { Deployment } from "./deployment.ts";
 import { registerRoutes } from "./generated/app.gen.ts";
@@ -313,14 +313,21 @@ const rayOf = (header: string | undefined): string | undefined =>
 /**
  * The edge's surface: the contract's routes, the event socket, the MCP endpoint agents connect to,
  * and the documents that describe them, each in front of the workspace's core, and each mount's
- * paths, `mountAt` naming the mount whose paths take a path (`EdgePaths`). Built once; each request
- * is served from the deployment its environment reads as.
+ * paths, `mountAt` naming the mount whose paths take a path (`EdgePaths`), with the headers each
+ * mount's paths speak, by its name (`mountHeaders`). Built once; each request is served from the
+ * deployment its environment reads as.
  */
 export const appOf = (
 	deploymentOf: (env: EdgeEnv) => Deployment,
 	mountAt: (pathname: string) => string | undefined,
+	mountHeaders: ReadonlyMap<string, Readonly<Record<string, string>>>,
 ) => {
 	const app = new Hono<AppEnv>({ router: new RegExpRouter() });
+
+	// Each mount's CORS, by its name, for the headers its paths speak.
+	const mountsCors = new Map(
+		[...mountHeaders].map(([mount, headers]) => [mount, cors(mountCors(headers))]),
+	);
 
 	// Middleware before `registerRoutes`: Hono applies it only to routes registered after it.
 	app.use(async (c, next) => {
@@ -383,8 +390,13 @@ export const appOf = (
 	});
 	// A browser client on the inbox's origin, when that is not the edge's own: of the API, and of a
 	// mount's paths, which it calls as it calls the API.
-	app.use(`${EDGE_ROUTES.api}/*`, cors);
-	app.use(async (c, next) => (c.get("mount") === undefined ? next() : cors(c, next)));
+	app.use(`${EDGE_ROUTES.api}/*`, cors(API_CORS));
+	app.use(async (c, next) => {
+		const mount = c.get("mount");
+		const own = mount === undefined ? undefined : mountsCors.get(mount);
+
+		return own === undefined ? next() : own(c, next);
+	});
 	// A client naming any revision of the contract but this code's is from other code, as a page
 	// loaded before a rollback is: it is refused before anything runs, and reloads onto this code.
 	// One that names no revision is taken to write this one. A revision is read as the contract reads

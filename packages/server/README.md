@@ -138,7 +138,9 @@ request's scope, its id and `waitUntil`, as a meter is.
 `createEdge(ports, mounts)` takes a deployment's mounts after its ports, and a deployment with none
 calls `createEdge(ports)`. A `Mount` is a unit of the deployment's served behind the edge's gate: a
 `name` of its own, the `paths` it answers, as `run_worker_first` patterns (`/x/*`, or one path) that
-no route of the edge's or other mount's takes, its `skills`, each in a folder of its own, the
+no route of the edge's or other mount's takes, the `headers` its paths speak, each with the value
+every answer to them names, which the edge's CORS lets the inbox's origin send and read, its
+`skills`, each in a folder of its own, the
 `tools` its part registers, none the inbox's and each declared by one mount, the MCP `extensions`
 its part serves, each declared by one mount, and `serve(admitted, env, ctx, budgets)`, what it
 serves a caller the gate let in, handed the deployment's budgets, or `undefined` for one it serves
