@@ -1,0 +1,10 @@
+{
+	"extends": "../../tsconfig.base.json",
+	"compilerOptions": {
+		"lib": ["ES2024"],
+		"types": ["node"]
+	},
+	// The record of the stores' shipped migrations the packages share runs on Node, in their tests and
+	// as a release ships, so it is checked with Node's types.
+	"include": ["."]
+}

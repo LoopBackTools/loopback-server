@@ -231,7 +231,9 @@ logic changes as well as shapes. A tab only has to read the messages.
   row never ends a list.
 - Migrations stay forward-only and are applied when a space starts. A change to the tables adds
   columns and never drops or repurposes one in the same release, so older code still runs against a
-  migrated table after a rollback.
+  migrated table after a rollback. Each that has shipped is recorded with a digest of its source, a
+  store's and each of Messages' (`pnpm freeze:migrations` in the package, as a release ships, through
+  `tools/migrations`), and a test fails when one that shipped changes, moves or goes.
 
 ### 5. Agents over MCP
 

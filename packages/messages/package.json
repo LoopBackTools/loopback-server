@@ -53,6 +53,7 @@
 	"scripts": {
 		"generate": "tsp compile spec/main.tsp --config tspconfig.yaml --warn-as-error && node scripts/schemas.ts && node ../../tools/generate/version.ts",
 		"freeze": "node scripts/freeze.ts",
+		"freeze:migrations": "node ../../tools/migrations/freeze.ts src/core/board/migrations.ts test/arch/migrations.board.shipped.json src/core/directory.ts test/arch/migrations.directory.shipped.json",
 		"types": "cd test/core && cf workers types && cd ../edge && cf workers types && cd ../../dev && cf workers types",
 		"typecheck": "pnpm generate && pnpm types && tsc --noEmit && tsc --noEmit -p dev && tsc --noEmit -p test/core && tsc --noEmit -p test/edge && tsc --noEmit -p test/domain && tsc --noEmit -p test/arch && tsc --noEmit -p test/e2e && tsc --noEmit -p test/dev && tsc --noEmit -p scripts",
 		"test": "pnpm generate && pnpm types && vitest run --project '!e2e' && vitest run --project e2e",

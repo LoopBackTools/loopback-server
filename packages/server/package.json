@@ -59,7 +59,7 @@
 		"test:tla": "vitest run --config tla/vitest.config.ts",
 		"build": "pnpm generate && tsc -p tsconfig.build.json && tsc -p tsconfig.release.json",
 		"pin:edge": "node scripts/pin-edge.ts",
-		"freeze:migrations": "node scripts/freeze-migrations.ts"
+		"freeze:migrations": "node ../../tools/migrations/freeze.ts src/core/space/migrations.ts test/arch/migrations.shipped.json"
 	},
 	"dependencies": {
 		"@effect/sql-sqlite-do": "catalog:",

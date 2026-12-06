@@ -15,9 +15,16 @@ const read = (path: string) => readFileSync(join(root, path), "utf8");
 
 /**
  * The source this repository writes: the packages, its scripts, what the packages' `pnpm generate`
- * shares and the import reader it shares.
+ * shares, the import reader it shares, and the record of the stores' shipped migrations.
  */
-const SOURCES = ["packages", "scripts", "tools/architecture", "tools/generate", "oxlint.config.ts"];
+const SOURCES = [
+	"packages",
+	"scripts",
+	"tools/architecture",
+	"tools/generate",
+	"tools/migrations",
+	"oxlint.config.ts",
+];
 
 /**
  * What is installed, built or generated, which nothing here writes by hand: a folder of these names,

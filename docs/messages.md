@@ -419,6 +419,11 @@ Each released revision is frozen in `packages/messages/revisions/` (`pnpm freeze
 and a test fails when the contract no longer emits it unchanged. Packing the server line refuses
 while any contract it ships, Loopback's or Messages', has a revision open.
 
+Both stores' migrations, a board's and a directory's, are frozen as the server's store's are: each
+that has shipped is recorded with a digest of its source (`pnpm freeze:migrations` in the package, as
+a release ships, through `tools/migrations`), and a test fails when one that shipped changes, moves
+or goes. The next migration goes after the last.
+
 ## How it is built
 
 Messages is built the way `@loopbacktools/server` is, and should read as if the same hand wrote it. Where

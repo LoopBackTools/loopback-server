@@ -71,6 +71,11 @@ its revision 1.
   `openRevision`, Loopback's alone. An unreleased line is stamped with the first one open. A line
   that packs unreleased names its contract's revision as
   `openRevisions: { "@loopbacktools/contract": revision }`.
+- **Messages' stores' migrations are frozen as they ship**, a board's through `0009_entry_revisions`
+  and a directory's through `0003_waiting_calls`, as the server's store's are: a test fails when one
+  that shipped changes, moves or goes. The record is written by `pnpm freeze:migrations` in each
+  package, which both run through `tools/migrations`, where the server's own script and its digest
+  moved.
 - **Every tool that isn't read-only states `readOnlyHint: false`**, where it stated nothing, which MCP
   reads the same way. A client that reads only the hints a tool states, such as the Claude Directory's
   review, counted those tools as neither. The tool list grows by 273 bytes. From typespec-http-mcp 0.11.0.
