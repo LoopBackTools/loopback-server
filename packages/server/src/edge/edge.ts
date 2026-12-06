@@ -9,11 +9,11 @@ import type { EdgeEnv, EdgePorts } from "./ports.ts";
  * The Worker an edge is: a `fetch` for each request, in the environment the runtime hands it, and the
  * paths it serves, for a deployment's router: `workerFirst`, each as a `run_worker_first` pattern,
  * its own routes' and then each mount's, and `isEdgePath(pathname)`, whether one of them takes a
- * path.
+ * path, which works handed on alone, as `paths.filter(edge.isEdgePath)` hands it.
  */
 interface EdgeWorker<E> {
 	fetch(request: Request, env: E, ctx: ExecutionContext): Promise<Response>;
-	isEdgePath(pathname: string): boolean;
+	readonly isEdgePath: (pathname: string) => boolean;
 	readonly workerFirst: ReadonlyArray<string>;
 }
 
@@ -21,7 +21,8 @@ interface EdgeWorker<E> {
  * An edge's Worker, as a deployment exports it as its default. A binding to the default entrypoint
  * reaches each own property of an object default export, and nothing its class has (SC-RPC-1,
  * `test/core/served.ts`): `fetch`, its one own property, it reaches as a request, and the paths are
- * the class's, so it reaches no call of the edge's.
+ * the class's getters, so it reaches no call of the edge's. `isEdgePath` is a getter of the paths'
+ * own predicate, which needs no `this`, so it works handed on alone.
  */
 class Edge<E> implements EdgeWorker<E> {
 	readonly fetch: EdgeWorker<E>["fetch"];
@@ -36,8 +37,8 @@ class Edge<E> implements EdgeWorker<E> {
 		return this.#paths.workerFirst;
 	}
 
-	isEdgePath(pathname: string): boolean {
-		return this.#paths.isEdgePath(pathname);
+	get isEdgePath(): (pathname: string) => boolean {
+		return this.#paths.isEdgePath;
 	}
 }
 

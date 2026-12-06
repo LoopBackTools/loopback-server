@@ -36,6 +36,8 @@ declare module "./generated/runtime.gen.ts" {
 		readonly Bindings: EdgeEnv;
 		readonly Variables: {
 			readonly requestId: string;
+			/** The mount whose paths take the request's, by its name, when one's do. */
+			readonly mount?: string;
 			/** The deployment the request is served from: its ports, read from its environment. */
 			readonly deployment: Deployment;
 			/** Who the gate, and the deployment after it, let in. */
@@ -322,6 +324,13 @@ export const appOf = (
 	// Middleware before `registerRoutes`: Hono applies it only to routes registered after it.
 	app.use(async (c, next) => {
 		c.set("requestId", rayOf(c.req.header("cf-ray")) ?? crypto.randomUUID());
+		// Which mount's path this is, if any's, read once: every middleware after asks it.
+		const mount = mountAt(c.req.path);
+
+		if (mount !== undefined) {
+			c.set("mount", mount);
+		}
+
 		await next();
 		// An upload answered without its body read, as a refusal is, would hold its connection open
 		// to the end of the body. A body the core took is locked, and is left to it. The cancel is not
@@ -356,7 +365,7 @@ export const appOf = (
 			c.res.status === 200 && PUBLIC_DOCUMENTS.has(c.req.path) ? "public, max-age=300" : "no-store",
 		);
 
-		if (mountAt(c.req.path) !== undefined) {
+		if (c.get("mount") !== undefined) {
 			return;
 		}
 
@@ -374,7 +383,7 @@ export const appOf = (
 	// A browser client on the inbox's origin, when that is not the edge's own: of the API, and of a
 	// mount's paths, which it calls as it calls the API.
 	app.use(`${EDGE_ROUTES.api}/*`, cors);
-	app.use(async (c, next) => (mountAt(c.req.path) === undefined ? next() : cors(c, next)));
+	app.use(async (c, next) => (c.get("mount") === undefined ? next() : cors(c, next)));
 	// A client naming any revision of the contract but this code's is from other code, as a page
 	// loaded before a rollback is: it is refused before anything runs, and reloads onto this code.
 	// One that names no revision is taken to write this one. A revision is read as the contract reads
@@ -383,11 +392,7 @@ export const appOf = (
 	app.use(async (c, next) => {
 		const named = c.req.header(REVISION_HEADER);
 
-		if (
-			named !== undefined &&
-			mountAt(c.req.path) === undefined &&
-			readRevision(named) !== REVISION
-		) {
+		if (named !== undefined && c.get("mount") === undefined && readRevision(named) !== REVISION) {
 			return c.json(
 				problem(
 					RELOAD_CODE,
@@ -529,7 +534,7 @@ export const appOf = (
 	// its refusals are the inbox's. What a mount throws is answered as what a route throws
 	// (`answerUnhandled`).
 	app.use(async (c, next) => {
-		const mount = mountAt(c.req.path);
+		const mount = c.get("mount");
 
 		if (mount === undefined) {
 			await next();

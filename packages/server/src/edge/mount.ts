@@ -131,11 +131,14 @@ export const edgePaths = <E extends EdgeEnv>(
 		}
 	}
 
-	const workerFirst = taken.map(({ pattern }) => pattern);
+	// Frozen, the paths the app routes by and the patterns a deployment's router reads are the same
+	// for the isolate's life: no cast of `workerFirst` to a mutable array changes one without the other.
+	const served = Object.freeze(taken);
+	const workerFirst = Object.freeze(served.map(({ pattern }) => pattern));
 
 	return {
 		workerFirst,
 		isEdgePath: (pathname) => workerFirst.some((pattern) => takes(pattern, pathname)),
-		mountAt: (pathname) => taken.find(({ pattern }) => takes(pattern, pathname))?.mount,
+		mountAt: (pathname) => served.find(({ pattern }) => takes(pattern, pathname))?.mount,
 	};
 };

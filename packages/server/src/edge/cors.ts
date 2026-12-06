@@ -35,10 +35,11 @@ export const allowedOrigin = (deployment: Deployment, own: string): string | und
 };
 
 /**
- * CORS for `/api/v1/*`, for the deployment's inbox when it is on another origin. A caller from any
- * other origin gets no CORS headers, and a preflight from it is answered without the allow headers,
- * so the browser refuses it. There is no `Access-Control-Allow-Credentials`: the API takes bearer
- * tokens, never cookies. Needs `deployment` set, so it is registered after it.
+ * CORS for `/api/v1/*`, and for each mount's paths, which the inbox calls as it calls the API, for
+ * the deployment's inbox when it is on another origin. A caller from any other origin gets no CORS
+ * headers, and a preflight from it is answered without the allow headers, so the browser refuses it.
+ * There is no `Access-Control-Allow-Credentials`: the API takes bearer tokens, never cookies. Needs
+ * `deployment` set, so it is registered after it.
  */
 export const cors: MiddlewareHandler<AppEnv> = async (c, next) => {
 	const allowed = allowedOrigin(c.get("deployment"), new URL(c.req.url).origin);

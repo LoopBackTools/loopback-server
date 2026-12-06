@@ -188,6 +188,19 @@ describe("the edge's paths, with a mount", () => {
 		expect(asked).toEqual([]);
 	});
 
+	it("are a list no one can change under the router, and a predicate that works handed on alone", () => {
+		const edge = createEdge(PORTS, [fixture().mount]);
+		const { isEdgePath } = edge;
+
+		expect(Object.isFrozen(edge.workerFirst)).toBe(true);
+		expect(isEdgePath("/fixture/hello")).toBe(true);
+		expect(isEdgePath("/fixture")).toBe(false);
+		expect(["/fixture/a", "/fixture", "/mcp", "/w/default"].filter(edge.isEdgePath)).toEqual([
+			"/fixture/a",
+			"/mcp",
+		]);
+	});
+
 	it("refuses two mounts with one name, a path in another form, and one a route of the edge's or another mount's takes", () => {
 		const { mount } = fixture();
 
