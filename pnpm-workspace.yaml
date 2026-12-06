@@ -5,9 +5,10 @@ packages:
 overrides:
   "@effect/platform-node": 4.1.4
   "@effect/platform-node-shared": 4.1.4
-  # Security fixes a parent can't take: @scalar/json-magic 0.13 (through @typespec/openapi3) and miniflare
-  # pin undici and ws exactly.
+  # Security fixes a parent can't take: @scalar/json-magic 0.13 (through @typespec/openapi3) pins undici
+  # exactly, and miniflare and the Cloudflare Vite plugin pin ws exactly.
   "@scalar/json-magic@0.13>undici": 7.30.2
+  "@cloudflare/vite-plugin>ws": 8.23.0
   "miniflare>ws": 8.23.0
 
 # A release must be two weeks old (in minutes) before a resolution may pick it.
