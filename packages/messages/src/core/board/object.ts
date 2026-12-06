@@ -1,7 +1,7 @@
 import { SqliteClient } from "@effect/sql-sqlite-do";
 import { log, loggerLayer, SafeMessage } from "@loopbacktools/server/log";
 import { buildOf, Outdated, restarter } from "@loopbacktools/server/restart";
-import type { Calling } from "@loopbacktools/server/restart";
+import type { Calling, Running } from "@loopbacktools/server/restart";
 import { DurableObject } from "cloudflare:workers";
 import {
 	Cause,
@@ -29,6 +29,7 @@ import {
 import type { BoardEnvelope, BoardFailure, BoardOperation, ExitJson } from "../../rpc.ts";
 import type { Directory } from "../directory.ts";
 import { storedCall, Transactions } from "../storage.ts";
+import { onDirectory } from "../stores.ts";
 import { WAIT_PATH, waitForOf, Waits } from "../waiting.ts";
 import { Entries, WriteLock } from "./entries.ts";
 import { Keys, masterOf } from "./keys.ts";
@@ -140,40 +141,39 @@ const hostOf = ({ storage }: DurableObjectState, lease: number) =>
 	});
 
 /**
- * How a board tells its workspace's directory of itself (`Listing`): the `Directory` the Worker
- * exports, by the workspace's name, read at every use. A board reached by no name has no workspace,
- * and tells nothing; it serves no call either.
+ * How a board tells its workspace's directory of itself (`Listing`), as code at `calling`: through
+ * the `Directory` the Worker exports, by the workspace's name, read at every use, as the core calls
+ * it (`onDirectory`), so a directory on older code is called again until it is on the new code. A
+ * board reached by no name has no workspace, and tells nothing; it serves no call either.
  */
 const listingOf = (
 	ctx: DurableObjectState,
 	here: { readonly space: string; readonly board: string } | undefined,
+	calling: Calling,
 ) => {
+	if (here === undefined) {
+		const untold = Effect.die(new Error("This board has no directory to tell."));
+
+		return Listing.of({ reached: () => untold, opened: () => untold });
+	}
+
 	const directory = () => {
 		// SAFETY: a Worker serving Messages' core exports the directories' class as Directory, which
 		// the runtime binds in `exports`, undefined until it is bound.
 		const namespace = (ctx.exports as { readonly Directory?: DurableObjectNamespace<Directory> })
 			.Directory;
 
-		if (here === undefined || namespace === undefined) {
+		if (namespace === undefined) {
 			throw new Error("This board has no directory to tell.");
 		}
 
-		return { stub: namespace.getByName(here.space), board: here.board };
+		return namespace.getByName(here.space);
 	};
 
 	return Listing.of({
-		reached: (person) =>
-			Effect.promise(() => {
-				const { stub, board } = directory();
-
-				return stub.reached(board, person);
-			}),
+		reached: (person) => onDirectory(directory, calling, "reached", { board: here.board, person }),
 		opened: (at) =>
-			Effect.promise(() => {
-				const { stub, board } = directory();
-
-				return stub.opened(board, at);
-			}),
+			Effect.asVoid(onDirectory(directory, calling, "opened", { board: here.board, at })),
 	});
 };
 
@@ -245,6 +245,9 @@ export class Board extends DurableObject {
 	 */
 	readonly #outdatedFor: (caller: Calling | undefined) => boolean;
 
+	/** The code the board runs, which it names in every call it makes to its directory (`Listing`). */
+	readonly #own: Running;
+
 	/** Its agents' waits: the sockets it accepts for them (src/core/waiting.ts). */
 	readonly #waits: Waits;
 	/** Its live sockets: the sockets it accepts for whoever follows it (live.ts). */
@@ -258,9 +261,8 @@ export class Board extends DurableObject {
 		super(ctx, env as never);
 		this.#lease = leaseOf(env);
 		this.#master = masterOf(env);
-		this.#outdatedFor = restarter({ revision: REVISION, build: buildOf(env) }, () =>
-			this.ctx.abort(RESTART_REASON),
-		);
+		this.#own = { revision: REVISION, build: buildOf(env) };
+		this.#outdatedFor = restarter(this.#own, () => this.ctx.abort(RESTART_REASON));
 		this.#board = Result.match(Schema.decodeUnknownResult(BoardNamed)(ctx.id.name), {
 			onSuccess: ([space, board]) => ({ space, board }),
 			onFailure: () => undefined,
@@ -301,7 +303,7 @@ export class Board extends DurableObject {
 			Layer.merge(Layer.succeed(Host, hostOf(this.ctx, this.#lease))),
 			Layer.merge(this.#waits.layer),
 			Layer.merge(this.#lives.layer),
-			Layer.merge(Layer.succeed(Listing, listingOf(this.ctx, this.#board))),
+			Layer.merge(Layer.succeed(Listing, listingOf(this.ctx, this.#board, this.#own))),
 			Layer.merge(loggerLayer(MESSAGES_CORE)),
 			Layer.orDie,
 		);

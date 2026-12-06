@@ -1,12 +1,17 @@
 import { SqliteClient, SqliteMigrator } from "@effect/sql-sqlite-do";
 import { loggerLayer } from "@loopbacktools/server/log";
+import { buildOf, Outdated, restarter } from "@loopbacktools/server/restart";
+import type { Calling } from "@loopbacktools/server/restart";
 import { DurableObject } from "cloudflare:workers";
-import { Clock, Effect, Layer, ManagedRuntime } from "effect";
+import { Clock, Effect, Exit, Layer, ManagedRuntime, Schema } from "effect";
 import { Migrator, SqlClient } from "effect/sql";
-import type { Boards } from "../contract/index.ts";
+import { Boards, REVISION } from "../contract/schema.ts";
 import { CANCEL_KEEP_MS } from "../domain/limits.ts";
 import { MESSAGES_CORE } from "../log/index.ts";
+import { encodeExit, RESTART_REASON } from "../rpc.ts";
+import type { ExitJson } from "../rpc.ts";
 import { stored, transaction, Transactions } from "./storage.ts";
+import { argumentsOf } from "./arguments.ts";
 
 /**
  * A workspace's directory: one small Durable Object per workspace, named by it, which knows the
@@ -28,6 +33,11 @@ import { stored, transaction, Transactions } from "./storage.ts";
  * waited on, so a cancel reaches the board that may have handed the call something, to take it back.
  * A cancel names nothing but its call, so the workspace's one directory is where a wait and its
  * cancel meet.
+ *
+ * Every call to it names the code making it, as a call to a board does, and a directory on older
+ * code refuses one from newer code as `Outdated`, running nothing, and restarts onto it, as a board
+ * does (`Directory.call`); its caller makes the call again until it is answered (`onDirectory` in
+ * stores.ts).
  */
 
 /**
@@ -229,21 +239,148 @@ const endRemoval = Effect.fn("Directory.endRemoval")(function* (person: string) 
 	yield* sql`DELETE FROM removals WHERE person = ${person}`.pipe(stored);
 });
 
+/** The names of boards, as the directory answers them. */
+const BoardNames = Schema.Array(Schema.String);
+
 /**
- * A workspace's directory, called by the core alone: each call runs as one fiber of the one runtime
- * it builds as it starts, its migrations finished before it takes a call, as a board does
- * (src/core/board/object.ts). A call that fails rejects with what it died of, fixed text, as storage
- * failing is (`StorageFailed`), for the core to log.
+ * What each of the directory's operations reads, by name, as its caller writes it. A call's
+ * arguments cross the binding as they came, and are read by these before anything runs
+ * (`argumentsOf`), as a board reads its own.
+ */
+const DIRECTORY_ARGUMENTS = {
+	/** The board may hold something of the person's from now on (`reached`). */
+	reached: Schema.Struct({ board: Schema.String, person: Schema.String }),
+	/** The board opened at `at`, in ms since the epoch, with its first post (`opened`). */
+	opened: Schema.Struct({ board: Schema.String, at: Schema.Number }),
+	/** The workspace's boards that have opened, oldest first (`listed`). */
+	boards: Schema.Undefined,
+	/** Every board the directory knows, for the core to erase (`known`). */
+	known: Schema.Undefined,
+	/** The person's removal is under way: the boards to remove them from (`beginRemoval`). */
+	beginRemoval: Schema.Struct({ person: Schema.String }),
+	/** The person's removal is done (`endRemoval`). */
+	endRemoval: Schema.Struct({ person: Schema.String }),
+	/** The call waits on the board, for a cancel of it to reach the board (`waitingOn`). */
+	waitingOn: Schema.Struct({ call: Schema.String, board: Schema.String }),
+	/** The call was cancelled on another request: the boards it waited on (`cancelCall`). */
+	cancelCall: Schema.Struct({ call: Schema.String }),
+	/** Whether the call was cancelled, within the last `CANCEL_KEEP_MS` (`cancelled`). */
+	cancelled: Schema.Struct({ call: Schema.String }),
+};
+
+/** Everything the directory serves through its `call`, by name. */
+export type DirectoryOperation = keyof typeof DIRECTORY_ARGUMENTS;
+
+/** What the directory's operation `O` reads, as its caller writes it. */
+export type DirectoryArguments<O extends DirectoryOperation> =
+	(typeof DIRECTORY_ARGUMENTS)[O]["Type"];
+
+/**
+ * What each of the directory's operations answers, by name, as its caller reads it (`onDirectory` in
+ * stores.ts).
+ */
+export const DIRECTORY_ANSWERS = {
+	reached: Schema.Boolean,
+	opened: Schema.Null,
+	boards: Boards,
+	known: BoardNames,
+	beginRemoval: BoardNames,
+	endRemoval: Schema.Null,
+	waitingOn: Schema.Null,
+	cancelCall: BoardNames,
+	cancelled: Schema.Boolean,
+} satisfies Record<DirectoryOperation, Schema.Decoder<Schema.Json>>;
+
+/**
+ * Runs `operation` on `args`, read by its own schema first (`argumentsOf`), answering JSON: what an
+ * operation that answers nothing did is answered as `null`. An operation the directory doesn't serve,
+ * or arguments it can't read, die, running nothing.
+ */
+const operate = (
+	operation: DirectoryOperation,
+	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- a call's arguments cross the binding as they came, for the operation's own schema to decode
+	args: unknown,
+): Effect.Effect<Schema.Json, never, DirectoryServices> => {
+	/** Runs `run` on the arguments `schema` reads. */
+	const served = <A>(
+		schema: Schema.Codec<A, unknown>,
+		run: (input: A) => Effect.Effect<Schema.Json, never, DirectoryServices>,
+	) => Effect.flatMap(argumentsOf(`Directory.${operation}`, schema, args), run);
+
+	switch (operation) {
+		case "reached": {
+			return served(DIRECTORY_ARGUMENTS.reached, ({ board, person }) => reached(board, person));
+		}
+
+		case "opened": {
+			return served(DIRECTORY_ARGUMENTS.opened, ({ board, at }) =>
+				Effect.as(opened(board, at), null),
+			);
+		}
+
+		case "boards": {
+			return served(DIRECTORY_ARGUMENTS.boards, () => listed());
+		}
+
+		case "known": {
+			return served(DIRECTORY_ARGUMENTS.known, () => known());
+		}
+
+		case "beginRemoval": {
+			return served(DIRECTORY_ARGUMENTS.beginRemoval, ({ person }) => beginRemoval(person));
+		}
+
+		case "endRemoval": {
+			return served(DIRECTORY_ARGUMENTS.endRemoval, ({ person }) =>
+				Effect.as(endRemoval(person), null),
+			);
+		}
+
+		case "waitingOn": {
+			return served(DIRECTORY_ARGUMENTS.waitingOn, ({ call, board }) =>
+				Effect.as(waitingOn(call, board), null),
+			);
+		}
+
+		case "cancelCall": {
+			return served(DIRECTORY_ARGUMENTS.cancelCall, ({ call }) => cancelCall(call));
+		}
+
+		case "cancelled": {
+			return served(DIRECTORY_ARGUMENTS.cancelled, ({ call }) => cancelled(call));
+		}
+
+		default: {
+			return Effect.die(new Error(`No operation ${String(operation)}`));
+		}
+	}
+};
+
+/**
+ * A workspace's directory, called by the core, and by its boards as each tells it of itself: each
+ * call runs as one fiber of the one runtime it builds as it starts, its migrations finished before it
+ * takes a call, as a board does (src/core/board/object.ts). A call answers with its Exit, encoded,
+ * what it answered or what it died of, as a board's does, for its caller to log.
  */
 export class Directory extends DurableObject {
 	#runtime: ManagedRuntime.ManagedRuntime<DirectoryServices, never>;
 
+	/**
+	 * Whether a call comes from newer code than the directory's own: a later revision of Messages'
+	 * contract, or a later build. The directory then refuses it, running nothing, and restarts onto
+	 * the new code a moment later, by the server's stores' own rule (`restarter`), as a board does.
+	 */
+	readonly #outdatedFor: (caller: Calling | undefined) => boolean;
+
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- published: a deployment's env is the deployment's to type, and its own subclass may pass it on as unknown, which a narrower type here would refuse
 	constructor(ctx: DurableObjectState, env: unknown) {
 		// SAFETY: the env is the one the platform hands this class, which DurableObject keeps as it
-		// came; the directory reads nothing of it.
+		// came; the directory reads only its build of it (`buildOf`).
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- published: DurableObject types its env as the Cloudflare.Env a deployment's subclass reads, and taking it so would change the published directory's type
 		super(ctx, env as never);
+		this.#outdatedFor = restarter({ revision: REVISION, build: buildOf(env) }, () =>
+			this.ctx.abort(RESTART_REASON),
+		);
 		this.#runtime = this.#build();
 
 		// Build the runtime, migrations included, before the object takes any call.
@@ -262,61 +399,21 @@ export class Directory extends DurableObject {
 	}
 
 	/**
-	 * The board `board` may hold something of the person `person`'s from now on, as before a name is
-	 * first taken on it: whether the directory let it, which it refuses a person whose removal is under
-	 * way.
+	 * Runs the operation `operation` on `args`, for the code `envelope` names, and answers with its
+	 * Exit, encoded: what it answered, or what it died of. A call from newer code than the
+	 * directory's is refused as `Outdated`, running nothing (`#outdatedFor`).
 	 */
-	reached(board: string, person: string): Promise<boolean> {
-		return this.#runtime.runPromise(reached(board, person));
-	}
+	async call(
+		envelope: Calling,
+		operation: DirectoryOperation,
+		// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the operation's arguments cross the binding as they came, for its own schema to decode (`operate`)
+		args: unknown,
+	): Promise<ExitJson> {
+		if (this.#outdatedFor(envelope)) {
+			return encodeExit(Exit.fail(new Outdated()));
+		}
 
-	/** The board `board` opened at `at`, in ms since the epoch, with its first post. */
-	opened(board: string, at: number): Promise<void> {
-		return this.#runtime.runPromise(opened(board, at));
-	}
-
-	/** The workspace's boards that have opened, oldest first. */
-	boards(): Promise<Boards> {
-		return this.#runtime.runPromise(listed());
-	}
-
-	/** Every board the directory knows, opened or not, for the core to erase. */
-	known(): Promise<ReadonlyArray<string>> {
-		return this.#runtime.runPromise(known());
-	}
-
-	/**
-	 * Marks the person `person`'s removal as under way and answers the boards to remove them from:
-	 * every one it knows. Beginning again answers the same, and keeps when it first began.
-	 */
-	beginRemoval(person: string): Promise<ReadonlyArray<string>> {
-		return this.#runtime.runPromise(beginRemoval(person));
-	}
-
-	/** The person `person`'s removal is done: every board has removed them. */
-	endRemoval(person: string): Promise<void> {
-		return this.#runtime.runPromise(endRemoval(person));
-	}
-
-	/**
-	 * The call `call`, a hash of who called and the name the edge gave it, waits on the board `board`,
-	 * for a cancel of it to reach the board (`cancelCall`).
-	 */
-	waitingOn(call: string, board: string): Promise<void> {
-		return this.#runtime.runPromise(waitingOn(call, board));
-	}
-
-	/**
-	 * The call `call`, a hash of who called and the name the edge gave it, was cancelled on another
-	 * request: a wait held for it hears so (`cancelled`). Answers the boards it waited on.
-	 */
-	cancelCall(call: string): Promise<ReadonlyArray<string>> {
-		return this.#runtime.runPromise(cancelCall(call));
-	}
-
-	/** Whether the call `call` was cancelled, within the last `CANCEL_KEEP_MS`. */
-	cancelled(call: string): Promise<boolean> {
-		return this.#runtime.runPromise(cancelled(call));
+		return encodeExit(await this.#runtime.runPromiseExit(operate(operation, args)));
 	}
 
 	/**

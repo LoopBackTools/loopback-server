@@ -59,9 +59,12 @@ its revision 1.
     heard the answer. The core answers `revision()`, the revision of Messages' contract it speaks,
     and `ready(space)`, once the workspace's stores can be reached;
   - **every call and socket from the core to a board names the revision and the build** of the code
-    making it. A board on older code refuses it, `Outdated` or a 503, running nothing, and restarts
-    onto the new code, and the core asks again, as the server's stores and core do. A deployment
-    binds version metadata, `CF_VERSION_METADATA`, on the Worker that serves Messages' core;
+    making it, and so does every call to a workspace's directory, the core's and a board's. A store
+    on older code refuses it, `Outdated` or a 503, running nothing, and restarts onto the new code,
+    and the caller asks again, as the server's stores and core do. A directory serves its calls
+    through one `call(envelope, operation, args)`, as a board does, where it served a method for
+    each. A deployment binds version metadata, `CF_VERSION_METADATA`, on the Worker that serves
+    Messages' core;
   - **the mount checks each workspace's core** before its first call, with the server's own check:
     a core still behind is sent nothing, and the caller is answered `core.retry_later`; a core ahead
     is served. `@loopbacktools/server/edge` exports the check, `revisionCheck`, which takes the

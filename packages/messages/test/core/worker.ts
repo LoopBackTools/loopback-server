@@ -4,6 +4,7 @@
 // Worker's own exports, and the core's entrypoint as a deployment declares it, which reaches this
 // Worker's own Board and Directory.
 import { WorkerEntrypoint } from "cloudflare:workers";
+import type { Calling } from "@loopbacktools/server/restart";
 import { Predicate } from "effect";
 import type { Clock } from "effect";
 import { clockHook } from "../../src/core/board/object.ts";
@@ -13,10 +14,12 @@ import {
 	MessagesCore,
 } from "../../src/core/index.ts";
 import type { MessagesBindings } from "../../src/core/index.ts";
+import type { DirectoryOperation } from "../../src/core/directory.ts";
 import { boardName } from "../../src/rpc.ts";
 import type { BoardEnvelope, BoardOperation, ExitJson } from "../../src/rpc.ts";
 import { boardClock } from "./clock.ts";
 import { reach } from "./landing.ts";
+import type { Moment } from "./landing.ts";
 
 export { MessagesCore } from "../../src/core/index.ts";
 
@@ -85,30 +88,40 @@ export class Board extends CoreBoard {
  * a board's call to its directory in flight, as a slow directory would.
  */
 export class Directory extends CoreDirectory {
-	override async waitingOn(call: string, board: string): Promise<void> {
-		await reach(this.ctx.id.name, "before waitingOn");
-		await super.waitingOn(call, board);
-	}
+	override async call(
+		envelope: Calling,
+		operation: DirectoryOperation,
+		// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the operation's arguments cross the binding as they came, for the directory to decode
+		args: unknown,
+	): Promise<ExitJson> {
+		const before = BEFORE[operation];
+		const after = AFTER[operation];
 
-	override async cancelled(call: string): Promise<boolean> {
-		const answer = await super.cancelled(call);
-		await reach(this.ctx.id.name, "after cancelled");
+		if (before !== undefined) {
+			await reach(this.ctx.id.name, before);
+		}
+
+		const answer = await super.call(envelope, operation, args);
+
+		if (after !== undefined) {
+			await reach(this.ctx.id.name, after);
+		}
 
 		return answer;
-	}
-
-	override async reached(board: string, person: string): Promise<boolean> {
-		const answer = await super.reached(board, person);
-		await reach(this.ctx.id.name, "after reached");
-
-		return answer;
-	}
-
-	override async opened(board: string, at: number): Promise<void> {
-		await reach(this.ctx.id.name, "before opened");
-		await super.opened(board, at);
 	}
 }
+
+/** The moment a test may land at before each of the directory's operations, where it has one. */
+const BEFORE: Partial<Record<DirectoryOperation, Moment>> = {
+	waitingOn: "before waitingOn",
+	opened: "before opened",
+};
+
+/** The moment a test may land at after each of the directory's operations, where it has one. */
+const AFTER: Partial<Record<DirectoryOperation, Moment>> = {
+	cancelled: "after cancelled",
+	reached: "after reached",
+};
 
 /**
  * A board whose deployment shortens its names' lease to two seconds (`MESSAGES_NAME_LEASE_MS`), as

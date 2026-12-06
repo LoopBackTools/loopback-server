@@ -71,10 +71,11 @@ export interface BoardEnvelope {
 }
 
 /**
- * What a board that has refused newer code aborts with when it restarts onto it, and so the message
- * of the error a call that reaches it as it restarts is rejected with (`restartReason`).
+ * What one of Messages' stores, a board or a directory, that has refused newer code aborts with when
+ * it restarts onto it, and so the message of the error a call that reaches it as it restarts is
+ * rejected with (`restartReason`).
  */
-export const RESTART_REASON = restartReason("board");
+export const RESTART_REASON = restartReason("store");
 
 /**
  * The header a socket's upgrade names the build of the code that opened it in, from the core to a
@@ -595,14 +596,17 @@ const exitCodec = () =>
 		Schema.Exit(Schema.Json, BoardFailures, Schema.Defect({ includeStack: true })),
 	));
 
-/** A board's operation's Exit, encoded for the trip back over a binding to the core. */
+/**
+ * A store's operation's Exit, encoded for the trip back over a binding to its caller: a board's, or a
+ * directory's (src/core/directory.ts), which fails only as `Outdated`, one of a board's failures.
+ */
 export const encodeExit = (exit: Exit.Exit<unknown, BoardFailure>): ExitJson =>
 	// SAFETY: what an operation succeeds with is JSON, as the contract's messages are, and the codec
 	// checks it is as it encodes it.
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the codec refuses, as it encodes, a result that isn't JSON; a check before it would refuse the same result with another error
 	Schema.encodeSync(exitCodec())(exit as Exit.Exit<Schema.Json, BoardFailure>);
 
-/** An Exit a board answered the core with, decoded: its refusal as itself, its success as JSON. */
+/** An Exit a store answered its caller with, decoded: its refusal as itself, its success as JSON. */
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- an Exit arrives as an RPC result, and the codec reads it as it came
 export const decodeExit = (json: unknown): Exit.Exit<Schema.Json, BoardFailure> =>
 	Schema.decodeUnknownSync(exitCodec())(json);

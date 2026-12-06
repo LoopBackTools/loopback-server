@@ -1,5 +1,5 @@
 import { answeredAt, loggerLayer, SafeMessage } from "@loopbacktools/server/log";
-import { buildOf, isRestart, Outdated, OUTDATED_RETRY } from "@loopbacktools/server/restart";
+import { buildOf, Outdated, OUTDATED_RETRY } from "@loopbacktools/server/restart";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { Cause, Context, Effect, Exit, ManagedRuntime, Option, Result, Schema } from "effect";
 import type {
@@ -32,7 +32,6 @@ import {
 	handedOn,
 	LIVE_PATH,
 	liveOpeningOf,
-	RESTART_REASON,
 	RESTARTING_STATUS,
 	StartedWait,
 	StoreUnreachable,
@@ -43,7 +42,6 @@ import type {
 	BoardEnvelope,
 	BoardOperation,
 	CoreAnswer,
-	ExitJson,
 	LiveOpening,
 	MessagesCaller,
 	MessagesCoreRpc,
@@ -52,8 +50,8 @@ import type {
 } from "../rpc.ts";
 import type { Board } from "./board/object.ts";
 import { KEY_UNSET, masterOf } from "./board/keys.ts";
-import type { Directory } from "./directory.ts";
-import { marksOf } from "./storage.ts";
+import type { Directory, DirectoryArguments, DirectoryOperation } from "./directory.ts";
+import { onDirectory, reach, storeAnswer, StoreUnanswered } from "./stores.ts";
 import { cancelledBefore, holdCheck, holdWait, openWait, WaitFor } from "./waiting.ts";
 
 /**
@@ -94,52 +92,6 @@ export class CallDied extends Error {
 }
 
 /**
- * A call to one of the core's stores, a board or a directory, that rejected with no mark of the
- * platform's, as when its storage failed: a defect of the core's call. The store logged nothing of
- * it, so it is the core's own, for its boundary to log, never one passed on as `remote`. What the
- * store rejected with, `cause`, is logged by its type alone. One the platform marked never answered,
- * and is `StoreUnanswered`.
- */
-export class StoreCallFailed extends Schema.TaggedError<StoreCallFailed>()("StoreCallFailed", {
-	cause: Schema.Unknown,
-}) {
-	static readonly [SafeMessage] = "A call to one of Messages' stores failed.";
-
-	override get message(): string {
-		return StoreCallFailed[SafeMessage];
-	}
-}
-
-/**
- * A call to one of the core's stores that never answered, as the server's `SpaceUnreachable` is one
- * to a space: the platform rejected it marked as one it may make again, to an object it reset, or to
- * one overloaded (`marksOf`), or the Worker hasn't bound its stores' classes yet, as one created
- * seconds ago. It passes, and isn't the operator's to fix, so the core's boundary logs it as a
- * warning, and the call fails as `StoreUnreachable` (`answered`). What the platform rejected with,
- * `cause`, is logged by its type alone.
- */
-export class StoreUnanswered extends Schema.TaggedError<StoreUnanswered>()("StoreUnanswered", {
-	cause: Schema.Defect(),
-}) {
-	static readonly [SafeMessage] = "A store didn't answer.";
-
-	override get message(): string {
-		return StoreUnanswered[SafeMessage];
-	}
-}
-
-/**
- * Whether the platform marked what it rejected a call to a store with, `cause`, as never answered, or
- * the call met a board's own restart onto newer code, which rejects it with `RESTART_REASON` as its
- * message, unmarked (`isRestart`), as the server's client tells one.
- */
-const unanswered = (cause: unknown) => {
-	const { retryable, durableObjectReset, overloaded } = marksOf(cause);
-
-	return retryable || durableObjectReset || overloaded || isRestart(cause, RESTART_REASON);
-};
-
-/**
  * The stores a call reaches: a board, by its workspace's name and its own, and a workspace's
  * directory, by the workspace's name, each a stub from the Worker's own exports.
  */
@@ -154,46 +106,6 @@ class Stores extends Context.Service<
 		readonly build: string | undefined;
 	}
 >()("loopback/messages/Stores") {}
-
-/**
- * Calls a store, as `call` does, so that what it rejects with is a defect of the core's call, named
- * for what it was: a store that never answered (`StoreUnanswered`), as the platform marked it, or as
- * a store's class not yet bound threw it, or one that failed (`StoreCallFailed`).
- */
-const reach = <A>(call: () => Promise<A>): Effect.Effect<A> =>
-	Effect.promise(async () => {
-		try {
-			return await call();
-		} catch (error) {
-			// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances, as `bound` throws them
-			if (error instanceof StoreUnanswered) {
-				throw error;
-			}
-
-			throw unanswered(error)
-				? new StoreUnanswered({ cause: error })
-				: new StoreCallFailed({ cause: error });
-		}
-	});
-
-/**
- * What a board answered a call `send` makes, decoded: what it answered, the refusal it failed with,
- * or what it died of. A call it refused as `Outdated`, from newer code than its own, ran nothing, so
- * it is made again, whatever it is, until the board is on the new code (`OUTDATED_RETRY`); one it
- * still refuses so once the tries are spent was never answered on its merits, and dies as one that
- * never answered (`StoreUnanswered`). `send` reaches the board on a fresh stub each time it runs, as
- * one is no use once its object has restarted.
- */
-export const boardAnswer = (send: () => Promise<ExitJson>): Effect.Effect<Schema.Json, Refusal> =>
-	reach(send).pipe(
-		Effect.flatMap((answer) => decodeExit(answer)),
-		Effect.retry(OUTDATED_RETRY),
-		Effect.catchIf(
-			// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
-			(failure) => failure instanceof Outdated,
-			(outdated) => Effect.die(new StoreUnanswered({ cause: outdated })),
-		),
-	);
 
 /**
  * The answer a board gives the socket's upgrade `send` makes: the socket, or its refusal. A board on
@@ -219,7 +131,7 @@ export const boardSocket = (send: () => Promise<Response>): Effect.Effect<Respon
 
 /**
  * Runs `operation` on `args` on the board `board`, in the caller's workspace, as the caller, and
- * answers as the board did (`boardAnswer`). The call names the revision and the build of the code
+ * answers as the board did (`storeAnswer`). The call names the revision and the build of the code
  * making it, which a board on older code refuses (`BoardEnvelope`).
  */
 const onBoard = (
@@ -243,10 +155,29 @@ const onBoard = (
 		// What the board answers arrives as an RPC result, which carries a disposer for the board's call.
 		// Handed on as it is, the core's own answer would hold that call until the garbage collector took
 		// it, which the runtime warns of, so this keeps a copy of the JSON alone.
-		return yield* boardAnswer(async () =>
+		return yield* storeAnswer(async () =>
 			structuredClone(await stores.board(caller.space, board).call(envelope, operation, args)),
 		);
 	});
+
+/**
+ * Runs `operation` on `args` in the workspace `space`'s directory, and answers as the directory did
+ * (`onDirectory`). The call names the revision and the build of the code making it, which a
+ * directory on older code refuses, as a board does.
+ */
+const inDirectory = <O extends DirectoryOperation>(
+	space: string,
+	operation: O,
+	args: DirectoryArguments<O>,
+) =>
+	Effect.flatMap(Stores, (stores) =>
+		onDirectory(
+			() => stores.directory(space),
+			{ revision: REVISION, build: stores.build },
+			operation,
+			args,
+		),
+	);
 
 /**
  * The board a holder token names: what comes before its first dot (`newToken` in
@@ -297,10 +228,7 @@ const post = (caller: MessagesCaller, input: PostInput) =>
 	Effect.flatMap(boardOf(input.as), (board) => onBoard(caller, board, "post", defined(input)));
 
 /** The workspace's boards that have opened, from its directory. */
-const boards = (caller: MessagesCaller) =>
-	Effect.flatMap(Stores, (stores) =>
-		reach(async () => structuredClone(await stores.directory(caller.space).boards())),
-	);
+const boards = (caller: MessagesCaller) => inDirectory(caller.space, "boards", undefined);
 
 /**
  * A read of `board`, or with `for` alone, of the board the token names; with neither, the
@@ -426,12 +354,7 @@ const cancelCall = Effect.fn("MessagesCore.cancelCall")(function* (
 	call: string,
 ) {
 	const key = yield* callKey(caller, call);
-	const stores = yield* Stores;
-
-	// A copy, as the boards' list arrives as an RPC result, which carries a disposer (`onBoard`).
-	const waitedOn = yield* reach(async () =>
-		structuredClone(await stores.directory(caller.space).cancelCall(key)),
-	);
+	const waitedOn = yield* inDirectory(caller.space, "cancelCall", { call: key });
 
 	yield* Effect.forEach(waitedOn, (board) => onBoard(caller, board, "takeBack", { call: key }), {
 		discard: true,
@@ -458,17 +381,16 @@ const waitHeld = Effect.fn("MessagesCore.wait")(function* (
 	wait: Wait,
 ) {
 	const board = yield* waitBoard(input);
-	const stores = yield* Stores;
 	const named = wait.call === undefined ? undefined : yield* callKey(caller, wait.call);
 
 	if (named !== undefined) {
-		yield* reach(() => stores.directory(caller.space).waitingOn(named, board));
+		yield* inDirectory(caller.space, "waitingOn", { call: named, board });
 	}
 
 	const cancelled =
 		named === undefined
 			? Effect.succeed(false)
-			: reach(() => stores.directory(caller.space).cancelled(named));
+			: inDirectory(caller.space, "cancelled", { call: named });
 
 	if (yield* cancelled) {
 		return yield* cancelledBefore(input.after ?? 0);
@@ -719,15 +641,13 @@ const HOST: Person = { id: "" };
  */
 const removePerson = (space: string, person: string) =>
 	Effect.gen(function* () {
-		const stores = yield* Stores;
-		const directory = () => stores.directory(space);
-		const known = yield* reach(async () => structuredClone(await directory().beginRemoval(person)));
+		const known = yield* inDirectory(space, "beginRemoval", { person });
 
 		yield* everyOf(known, (board) =>
 			onBoard({ space, person: HOST }, board, "removePerson", { person }),
 		);
 
-		yield* reach(() => directory().endRemoval(person));
+		yield* inDirectory(space, "endRemoval", { person });
 	});
 
 /**
@@ -737,7 +657,7 @@ const removePerson = (space: string, person: string) =>
 const erase = (space: string) =>
 	Effect.gen(function* () {
 		const stores = yield* Stores;
-		const known = yield* reach(async () => structuredClone(await stores.directory(space).known()));
+		const known = yield* inDirectory(space, "known", undefined);
 
 		yield* everyOf(known, (board) => reach(() => stores.board(space, board).erase()));
 		yield* reach(() => stores.directory(space).erase());
@@ -838,11 +758,9 @@ const RESULT = Schema.NullOr(Page);
  * no one, and no board is made.
  */
 const readied = (space: string) =>
-	Effect.flatMap(Stores, (stores) =>
-		reach(async () => {
-			stores.boardsBound();
-			await stores.directory(space).boards();
-		}),
+	Effect.andThen(
+		Effect.flatMap(Stores, (stores) => reach(async () => stores.boardsBound())),
+		inDirectory(space, "boards", undefined),
 	);
 
 /**
@@ -858,8 +776,9 @@ const readied = (space: string) =>
  * (`CoreAnswer`); a host's call answers nothing. A live socket is opened through `fetch`, which
  * answers with the board's socket, or with its refusal at its status. A call of any kind whose store
  * never answered rejects with `StoreUnreachable`, logged as a warning, as the server's core rejects
- * one. Every call to a board names the revision and the build of the code making it, and one a
- * board on older code refuses as `Outdated` is made again until it is on the new code (`boardAnswer`).
+ * one. Every call to a board or a directory names the revision and the build of the code making it,
+ * and one a store on older code refuses as `Outdated` is made again until it is on the new code
+ * (`storeAnswer`).
  *
  * A Worker with no `MESSAGES_KEY` it can use, which every board needs to start (`masterOf`), answers
  * every person's or agent's call, and every live socket, that it isn't configured (`NotConfigured`),

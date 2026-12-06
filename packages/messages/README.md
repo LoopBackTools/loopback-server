@@ -61,9 +61,10 @@ came through. A request that dies is the edge's to answer and to log, as it answ
 Messages versions its crossings against its own contract's revisions, from r1, as the server
 versions Loopback's ([docs/messages.md](../../docs/messages.md), "Versions"):
 
-- A board on older code than the core calling it refuses the call, and any socket, until it has
-  restarted onto the new code, and the core asks again. A deployment binds version metadata on the
-  Worker that serves the core, so a board can tell a later deploy from its own.
+- A board or a directory on older code than the code calling it refuses the call, and a board any
+  socket, until it has restarted onto the new code, and the caller asks again. A deployment binds
+  version metadata on the Worker that serves the core, so a store can tell a later deploy from its
+  own.
 - Before a workspace's first call, the edge asks its core `revision()`, and sends a core still behind
   nothing, answering `core.retry_later` until it catches up; a core ahead is served. So a deployment
   rolls its cores out before its edge, and may ask a core `ready(space)` once it is made.

@@ -1,12 +1,16 @@
 import { describe, expect, it } from "@effect/vitest";
 import { buildOf, Outdated } from "@loopbacktools/server/restart";
+import type { Calling } from "@loopbacktools/server/restart";
 import { createExecutionContext } from "cloudflare:test";
-import { env } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { Effect, Exit, Schema } from "effect";
 import { REVISION } from "../../src/contract/schema.ts";
-import { boardAnswer, boardSocket, MessagesCore } from "../../src/core/core.ts";
+import { boardSocket, MessagesCore } from "../../src/core/core.ts";
+import type { DirectoryOperation } from "../../src/core/directory.ts";
+import { storeAnswer } from "../../src/core/stores.ts";
 import { NameNotHeld } from "../../src/domain/errors.ts";
 import {
+	decodeExit,
 	encodeExit,
 	handedOn,
 	liveUpgrade,
@@ -120,6 +124,109 @@ describe("a board called by newer code", () => {
 	);
 });
 
+/** What the workspace `space`'s directory answers code at `calling` running `operation` on `args`. */
+const directoryCall = (
+	space: string,
+	calling: Calling,
+	operation: DirectoryOperation,
+	args?: Readonly<Record<string, string | number>>,
+) =>
+	Effect.promise(async () =>
+		structuredClone(await exports.Directory.getByName(space).call(calling, operation, args)),
+	);
+
+describe("a directory called by newer code", () => {
+	it.live("refuses a call from a later build as Outdated, running nothing, and restarts", () =>
+		Effect.gen(function* () {
+			const space = freshSpace();
+
+			const refused = yield* directoryCall(space, { revision: REVISION, build: later }, "opened", {
+				board: "alpha",
+				at: 1,
+			});
+
+			expect(isOutdated(refused)).toBe(true);
+			yield* restarted;
+			expect(yield* directoryRows(space, "boards")).toEqual([]);
+
+			// Its own code's calls are served once it has restarted.
+			yield* directoryCall(space, { revision: REVISION, build: own }, "opened", {
+				board: "alpha",
+				at: 1,
+			});
+
+			expect(yield* directoryRows(space, "boards")).toEqual([{ name: "alpha", opened_at: 1 }]);
+		}),
+	);
+
+	it.live("refuses a call writing a later revision, where there is no build to compare", () =>
+		Effect.gen(function* () {
+			const space = freshSpace();
+
+			const refused = yield* directoryCall(space, { revision: REVISION + 1 }, "reached", {
+				board: "alpha",
+				person: ADA.id,
+			});
+
+			expect(isOutdated(refused)).toBe(true);
+			yield* restarted;
+			expect(yield* directoryRows(space, "boards")).toEqual([]);
+		}),
+	);
+
+	it.effect("serves a call from older code, as from its own", () =>
+		Effect.gen(function* () {
+			const space = freshSpace();
+			const earlier = new Date(Date.parse(own ?? "") - 60_000).toISOString();
+
+			const answer = decodeExit(
+				yield* directoryCall(space, { revision: REVISION, build: earlier }, "reached", {
+					board: "alpha",
+					person: ADA.id,
+				}),
+			);
+
+			expect(Exit.isSuccess(answer) && answer.value).toBe(true);
+			expect(yield* directoryRows(space, "boards")).toEqual([{ name: "alpha", opened_at: null }]);
+		}),
+	);
+});
+
+describe("the core and a board, meeting a directory's restart", () => {
+	it.live("the core makes its call again until the directory is on the new code", () =>
+		Effect.gen(function* () {
+			const space = freshSpace();
+			const ada = callerIn(space);
+			const writer = yield* tokenVia(ada, "alpha", "writer");
+			yield* postVia(ada, { as: writer, text: "Opens it" });
+
+			// Called by newer code, the directory refuses every call until it has restarted.
+			expect(isOutdated(yield* directoryCall(space, { revision: REVISION + 1 }, "boards"))).toBe(
+				true,
+			);
+
+			expect((yield* boardsVia(ada)).boards.map(({ name }) => name)).toEqual(["alpha"]);
+		}),
+	);
+
+	it.live(
+		"a board tells its directory of itself again until the directory is on the new code",
+		() =>
+			Effect.gen(function* () {
+				const space = freshSpace();
+
+				expect(isOutdated(yield* directoryCall(space, { revision: REVISION + 1 }, "boards"))).toBe(
+					true,
+				);
+
+				// A first claim on a board tells the directory of it before it takes the name.
+				yield* tokenVia(callerIn(space), "alpha", "writer");
+
+				expect(yield* directoryRows(space, "boards")).toEqual([{ name: "alpha", opened_at: null }]);
+			}),
+	);
+});
+
 describe("a board, asked for a socket by newer code", () => {
 	it.live("refuses the upgrade while it restarts, opening nothing, and opens it once it has", () =>
 		Effect.gen(function* () {
@@ -196,7 +303,7 @@ describe("the core, meeting a board's restart", () => {
 		Effect.gen(function* () {
 			let calls = 0;
 
-			const answer = yield* boardAnswer(async () => {
+			const answer = yield* storeAnswer(async () => {
 				calls += 1;
 
 				return encodeExit(calls < 3 ? Exit.fail(new Outdated()) : Exit.succeed("served"));
@@ -212,7 +319,7 @@ describe("the core, meeting a board's restart", () => {
 			let calls = 0;
 
 			const refused = yield* Effect.flip(
-				boardAnswer(async () => {
+				storeAnswer(async () => {
 					calls += 1;
 
 					return encodeExit(Exit.fail(new NameNotHeld()));
@@ -229,7 +336,7 @@ describe("the core, meeting a board's restart", () => {
 			let calls = 0;
 
 			const exit = yield* Effect.exit(
-				boardAnswer(async () => {
+				storeAnswer(async () => {
 					calls += 1;
 
 					return encodeExit(Exit.fail(new Outdated()));

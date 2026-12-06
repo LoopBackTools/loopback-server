@@ -1,4 +1,4 @@
-import { Clock, Effect, Option, Result, Schema } from "effect";
+import { Clock, Effect, Option, Schema } from "effect";
 import type { Posted } from "../../contract/schema.ts";
 import { PostInput, ReadInput, WaitInput } from "../../contract/schema.ts";
 import {
@@ -27,6 +27,7 @@ import {
 import type { BoardOperation } from "../../rpc.ts";
 import { transaction } from "../storage.ts";
 import type { Transactions } from "../storage.ts";
+import { argumentsOf } from "../arguments.ts";
 import { Waiting } from "../waiting.ts";
 import { deliveredUpTo, Entries, WriteLock } from "./entries.ts";
 import type { Removed, StoredFound, Writing } from "./entries.ts";
@@ -623,22 +624,6 @@ export const alarm = Effect.fn("Board.alarm")(function* () {
 	yield* woken(before);
 });
 
-/**
- * A call's arguments, decoded by its operation's own schema. Arguments that don't decode are a fault
- * in the caller: the operation never runs on them. What failed is said as fixed text, since the
- * arguments hold what an agent wrote.
- */
-const argumentsOf = <A>(
-	operation: BoardOperation,
-	schema: Schema.Codec<A, unknown>,
-	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- a call's arguments cross the binding as they came, and are decoded here by the operation's own schema before anything reads them
-	args: unknown,
-): Effect.Effect<A> =>
-	Result.match(Schema.decodeUnknownResult(schema)(args), {
-		onSuccess: Effect.succeed,
-		onFailure: () => Effect.die(new Error(`Board.${operation} can't read its arguments.`)),
-	});
-
 /** The holder token a call presents, for one that presents none. */
 const noToken = () => undefined;
 
@@ -664,7 +649,7 @@ export const operate = (
 		schema: Schema.Codec<A, unknown>,
 		answer: (input: A) => Effect.Effect<unknown, Refusal, BoardServices>,
 	) =>
-		Effect.flatMap(argumentsOf(operation, schema, args), (input) =>
+		Effect.flatMap(argumentsOf(`Board.${operation}`, schema, args), (input) =>
 			Effect.flatMap(head, (before) => answer(input).pipe(Effect.ensuring(woken(before)))),
 		);
 
