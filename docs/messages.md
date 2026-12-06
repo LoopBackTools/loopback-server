@@ -415,12 +415,15 @@ Loopback's revision nor the release's version.
   given Messages' revision): a core ahead is served, as a deployment may move its cores first; a core
   still behind after three asks, a second apart, is sent nothing, and the caller is answered
   `core.retry_later` (503), the next call asking again.
-- **HTTP.** Every answer of the mount's names the revision of Messages' contract its code writes, in
-  `Loopback-Messages-Revision`, a refusal's included, but a socket's 101. A request naming any other
-  is refused `409 reload` before anything runs, as Loopback's routes refuse one naming another of
-  Loopback's revisions; one naming none is served. The client names its own revision on every
-  request, the live socket's included, and its `update` (`onUpdate` on the promise client) turns
-  `required` once the server names a later revision, or refuses it `reload`.
+- **HTTP.** Every answer on the mount's paths names the revision of Messages' contract its code
+  writes, in `Loopback-Messages-Revision`, a refusal's included, but a socket's 101: the mount
+  declares the header with its value (`Mount.headers`), and the edge names it on every answer to the
+  mount's paths, its own 401, 404, 500 and 503 among them, and lets the inbox's origin send and read
+  it across origins. A request naming any other is refused `409 reload` before anything runs, as
+  Loopback's routes refuse one naming another of Loopback's revisions; one naming none is served.
+  The client names its own revision on every request, the live socket's included, and its `update`
+  (`onUpdate` on the promise client) turns `required` once the server names a later revision, or
+  refuses it `reload`.
 - **Stored rows.** Every entry carries the revision it was written at, stamped as it is written. A
   board on older code, after a rollback, passes over a row newer code wrote, in every read and every
   lookup, so no operation rewrites it, and its reader's cursor moves on past it. It comes back when the

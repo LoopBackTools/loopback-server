@@ -352,10 +352,11 @@ export const appOf = (
 		}
 	});
 	// Nothing the edge answers is to be sniffed as another type, and only the public documents are
-	// cached. Every answer but a mount's names the code that answered, so a client can tell when
-	// Loopback has been updated under it: the revision and build are the inbox's, and a mount's paths
-	// speak a contract of their own. A WebSocket's 101 is the space's own response, or a mount's, and
-	// is left as it is.
+	// cached. Every answer names the code that answered, so a client can tell when it has been updated
+	// under it: an answer to the inbox's paths the inbox's revision and build, and one to a mount's
+	// paths the headers the mount declares (`Mount.headers`), as its paths speak a contract of their
+	// own: the mount's own answers and the edge's alike, its 401, 404, 500 and 503 among them. A
+	// WebSocket's 101 is the space's own response, or a mount's, and is left as it is.
 	app.use(async (c, next) => {
 		await next();
 
@@ -373,7 +374,13 @@ export const appOf = (
 			c.res.status === 200 && PUBLIC_DOCUMENTS.has(c.req.path) ? "public, max-age=300" : "no-store",
 		);
 
-		if (c.get("mount") !== undefined) {
+		const mount = c.get("mount");
+
+		if (mount !== undefined) {
+			for (const [header, value] of Object.entries(mountHeaders.get(mount) ?? {})) {
+				c.res.headers.set(header, value);
+			}
+
 			return;
 		}
 

@@ -2,7 +2,7 @@ import { budgetsFor, createEdge, inboxAt } from "@loopbacktools/server/edge";
 import { createExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { Effect, Stream } from "effect";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Messages, MessagesClient } from "../../src/client/index.ts";
 import type { Update } from "../../src/client/index.ts";
 import { REVISION_HEADER } from "../../src/contract/index.ts";
@@ -67,6 +67,36 @@ describe("Messages' revision over HTTP", () => {
 		expect(read.status).toBe(200);
 		expect(refused.status).toBe(403);
 		expect(unrouted.status).toBe(404);
+	});
+
+	it("names it on what the edge writes itself: its 401, and a 500 for a deployment set up wrong", async () => {
+		const unauthenticated = await send("/boards", {});
+		const refused = await send("/boards", { token: "not-a-token" });
+
+		// The core of a Worker whose key is unset, as a deployment that never set it serves one.
+		const keyless = new MessagesCore(createExecutionContext(), { ...env, MESSAGES_KEY: "" });
+		const unset = edgeWith(budgetsFor("free"), { core: () => keyless });
+
+		const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+		const failed = await unset(
+			new Request(`${BASE}/boards`, { headers: { Authorization: `Bearer ${TOKENS.ada.agents}` } }),
+		);
+
+		errors.mockRestore();
+
+		expect(unauthenticated.status).toBe(401);
+		expect(refused.status).toBe(401);
+		expect(failed.status).toBe(500);
+		expect(await failed.json()).toMatchObject({ code: "server.not_configured" });
+
+		for (const [what, headers] of [
+			["unauthenticated", unauthenticated.headers],
+			["refused", refused.headers],
+			["failed", failed.headers],
+		] as const) {
+			expect(headers.get(REVISION_HEADER), what).toBe(NAMED);
+		}
 	});
 
 	it("refuses a request naming another revision 409 reload, running nothing, and serves one naming none", async () => {
@@ -208,6 +238,8 @@ describe("the edge, meeting its core", () => {
 
 		expect(boards.status).toBe(503);
 		expect(await boards.json()).toMatchObject({ code: "core.retry_later" });
+		// The edge writes it, as it writes its own 503s, naming the revision as the mount's answers do.
+		expect(boards.headers.get(REVISION_HEADER)).toBe(NAMED);
 		// Asked once, and three times again a second apart, as the server's edge asks its own core.
 		expect(asked.revision).toBe(4);
 

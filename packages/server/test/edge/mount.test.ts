@@ -117,6 +117,50 @@ describe("a mount's paths", () => {
 		expect(api.headers.get(BUILD_HEADER)).not.toBeNull();
 	});
 
+	it("names the headers a mount declares on every answer to its paths, the edge's own among them", async () => {
+		const headers = { "Fixture-Revision": "3" };
+		const serving = { ...fixture().mount, headers };
+		const servingNobody = { ...fixture(() => false).mount, headers };
+
+		const failing = {
+			...fixture(
+				() => true,
+				async () => {
+					throw new Error("The fixture failed.");
+				},
+			).mount,
+			headers,
+		};
+
+		const { edge: gated } = await jwtDeployment({}, {}, [serving]);
+		const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+		const answers = {
+			served: await fetchEdge(AT, { headers: OWNER }, deploy({}, [serving])),
+			unauthenticated: await fetchEdge(AT, {}, gated),
+			unserved: await fetchEdge(AT, { headers: OWNER }, deploy({}, [servingNobody])),
+			failed: await fetchEdge(AT, { headers: OWNER }, deploy({}, [failing])),
+		};
+
+		errors.mockRestore();
+
+		expect(Object.entries(answers).map(([what, { status }]) => [what, status])).toEqual([
+			["served", 200],
+			["unauthenticated", 401],
+			["unserved", 404],
+			["failed", 500],
+		]);
+
+		for (const [what, answer] of Object.entries(answers)) {
+			expect(answer.headers.get("Fixture-Revision"), what).toBe("3");
+		}
+
+		// The control: the inbox's API names none of the mount's.
+		const api = await fetchEdge(`${BASE}/whoami`, { headers: OWNER }, deploy({}, [serving]));
+
+		expect(api.headers.get("Fixture-Revision")).toBeNull();
+	});
+
 	it("serves a request naming another revision of the inbox's contract, which the inbox's API refuses", async () => {
 		const { mount } = fixture();
 		const edge = deploy({}, [mount]);

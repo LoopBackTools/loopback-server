@@ -100,47 +100,28 @@ const deps: RouteDeps<AppEnv, MessagesCall> = {
 			: c.json(problem("request.invalid", "The request does not match the API contract."), 400),
 };
 
-/**
- * `response`, naming the revision of Messages' contract this code writes. A response the core sent
- * through the binding can't have its headers changed, so each is one of the mount's own.
- */
-const stamped = (response: Response): Response => {
-	const own = new Response(response.body, response);
-	own.headers.set(REVISION_HEADER, writeRevision(REVISION));
-
-	return own;
-};
-
 /** The mount's routes, built once, each request served for the caller the edge let in. */
 const app = new Hono<AppEnv>({ router: new RegExpRouter() });
 
 // Every answer but a socket's 101 names the revision of Messages' contract this code writes, so a
 // client can tell when Messages has been updated under it, as the edge names Loopback's on its own
-// routes. A client naming any other revision is from other code, as one from newer code is after a
-// rollback: it is refused before anything runs, and reloads onto this code. One that names none is
-// taken to write this one. A revision is read as the contract reads one (`readRevision`), so `01` or
-// `1.0` is no name for revision 1. The edge leaves a mount's paths to the mount, as they speak a
-// contract of their own.
+// routes: the mount declares the header (`headers` in `messagesMount`), and the edge names it on
+// every answer to the mount's paths, its own refusals among them. A client naming any other revision
+// is from other code, as one from newer code is after a rollback: it is refused before anything
+// runs, and reloads onto this code. One that names none is taken to write this one. A revision is
+// read as the contract reads one (`readRevision`), so `01` or `1.0` is no name for revision 1. The
+// edge leaves this check on a mount's paths to the mount, as they speak a contract of their own.
 app.use(async (c, next) => {
 	const named = c.req.header(REVISION_HEADER);
 
 	if (named !== undefined && readRevision(named) !== REVISION) {
-		return stamped(
-			c.json(
-				problem(
-					RELOAD_CODE,
-					"This is from another version of Messages than the server. Reload it.",
-				),
-				409,
-			),
+		return c.json(
+			problem(RELOAD_CODE, "This is from another version of Messages than the server. Reload it."),
+			409,
 		);
 	}
 
 	await next();
-
-	if (c.res.status !== 101) {
-		c.res = stamped(c.res);
-	}
 
 	return undefined;
 });
@@ -224,8 +205,9 @@ export const messagesMount = <E extends EdgeEnv>(ports: MessagesMountPorts<E>): 
 	return {
 		name: "messages",
 		paths: [`${PREFIX}*`],
-		// The revision of Messages' contract its code writes, which a browser client on the inbox's
-		// origin sends and reads across origins, as the edge's CORS allows.
+		// The revision of Messages' contract its code writes, which the edge names on every answer to
+		// the mount's paths, and which a browser client on the inbox's origin sends and reads across
+		// origins, as the edge's CORS allows.
 		headers: { [REVISION_HEADER]: writeRevision(REVISION) },
 		skills: SKILL_FILES,
 		tools: MESSAGES_TOOLS,

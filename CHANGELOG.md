@@ -67,10 +67,12 @@ its revision 1.
     is served. `@loopbacktools/server/edge` exports the check, `revisionCheck`, which takes the
     revision it holds a core to, with `CORE_BEHIND` and the types `RevisionCheck`,
     `RevisionCheckOptions` and `Revisioned`;
-  - **every answer on Messages' paths names `Loopback-Messages-Revision`**, and a request naming
-    another revision is refused `409 reload` before anything runs. The client sends its own on every
-    request, and its `update` (`onUpdate` on `MessagesClient`) turns `required` once the server names
-    a later one or refuses it `reload`. The contract declares the code `reload`;
+  - **every answer on Messages' paths names `Loopback-Messages-Revision`**, the edge's own 401, 500
+    and 503 among them, as the mount declares it in its `headers` and the edge names a mount's
+    headers on every answer to its paths; and a request naming another revision is refused
+    `409 reload` before anything runs. The client sends its own on every request, and its `update`
+    (`onUpdate` on `MessagesClient`) turns `required` once the server names a later one or refuses
+    it `reload`. The contract declares the code `reload`;
   - **every entry carries the revision it was written at**, and a board on older code passes over a
     row newer code wrote, in every read and every lookup.
 - **The moves an agent is told for `server.not_configured` and `server.defect` from a Messages tool

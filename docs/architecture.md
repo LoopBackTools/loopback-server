@@ -830,16 +830,17 @@ of its own: `MountRequest`; `waitOn` and `checkOn`, which take the request as it
 `Departure`, `Departed`, `Wait` and `CallerGone`; `callName`, the name a 2025-era client's cancel
 reaches a call by; and `agentRefusal` and `AgentRefusal`, the refusal an agent reads.
 
-A request to a mount's path is the edge's to authenticate, with its own gate: one the gate refuses is
-answered the edge's 401, whose challenge names the MCP server's resource metadata where the gate
+A request to a mount's path is the edge's to authenticate, with its own gate: one the gate refuses
+is answered the edge's 401, whose challenge names the MCP server's resource metadata where the gate
 takes credentials from a login; one the mount serves nothing, 404 `not_found`, as a path no one
 serves; and one it serves, by the `fetch` it serves them. The deployment's admission isn't asked:
-its refusals are the inbox's. The answer has `no-store` and `nosniff`, but neither
-`Loopback-Revision` nor `Loopback-Build`, and a request naming another revision of the contract is
-served, as a mount's paths speak a contract of their own. Its CORS is the API's for the mount's
-headers: the inbox's origin may send `Authorization`, `Content-Type` and each header the mount
-declares, and read `Retry-After` and each of them, and none of the inbox's. What a mount throws is logged and answered
-as what a route throws (see "Logging").
+its refusals are the inbox's. The answer has `no-store` and `nosniff`, and each header the mount
+declares, with its value, as every answer to its paths but a socket's 101 has, the edge's own 401,
+404 and 500 among them; but neither `Loopback-Revision` nor `Loopback-Build`, and a request naming
+another revision of the contract is served, as a mount's paths speak a contract of their own. Its
+CORS is the API's for the mount's headers: the inbox's origin may send `Authorization`,
+`Content-Type` and each header the mount declares, and read `Retry-After` and each of them, and none
+of the inbox's. What a mount throws is logged and answered as what a route throws (see "Logging").
 
 A workspace names the core that holds it. A space is where its asks live. Every gate in this
 repository sets the workspace to the space.
