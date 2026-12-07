@@ -19,7 +19,8 @@
 		"./contract/document": "./src/contract/generated/document.gen.ts",
 		"./contract/schema": "./src/contract/schema.ts",
 		"./core": "./src/core/index.ts",
-		"./edge": "./src/edge/index.ts"
+		"./edge": "./src/edge/index.ts",
+		"./rpc": "./src/rpc.ts"
 	},
 	"publishConfig": {
 		"exports": {
@@ -46,6 +47,10 @@
 			"./edge": {
 				"types": "./dist/src/edge/index.d.ts",
 				"default": "./dist/src/edge/index.js"
+			},
+			"./rpc": {
+				"types": "./dist/src/rpc.d.ts",
+				"default": "./dist/src/rpc.js"
 			}
 		},
 		"access": "public"

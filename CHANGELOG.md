@@ -9,7 +9,13 @@ its revision 1.
   boards, is released with the contract, the server and the client, at their version, and depends on
   `@loopbacktools/server` at exactly that version. Its entry points are `/core`, its stores and the
   entrypoint in front of them; `/edge`, the mount a deployment hands its edge (`messagesMount`);
-  `/client`; and its contract, `/contract`, `/contract/schema` and `/contract/document`. Its log
+  `/client`; its contract, `/contract`, `/contract/schema` and `/contract/document`; and `/rpc`, its
+  core's RPC, which a host that calls the core imports, as an edge imports
+  `@loopbacktools/server/rpc`: `MessagesCoreRpc` and the caller it names, `MessagesCaller`;
+  `MESSAGES_CORE_CALLS` and `MESSAGES_REPEATABLE_CALLS`; the answers, `Answer`, `Refusal`,
+  `NotConfigured` and `CoreAnswer`; a wait's `StartedWait`, `WaitTaskState`, `Wait`, `DEPARTURES`
+  and `Departed`; the live socket's `liveUpgrade`, `liveOpeningOf`, `LiveOpening`, `LiveInput`,
+  `LIVE_PATH`, `LIVE_HEADER` and `percentDecoded`; and `StoreUnreachable`. Its log
   lines, `loopback-messages-core` and `loopback-messages-edge`, name the line's version as their
   service's, as the server's do. `pnpm pack:release` packs four packages, and the line's
   `release.json` names all four, so a deployment that checks the line (`checkReleases`) installs

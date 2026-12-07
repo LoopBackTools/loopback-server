@@ -23,7 +23,7 @@ export const serverLine = (root: string): PackOptions => ({
 	// A deployment imports each of the server's subpaths by name, and each of Messages', so every one
 	// ships its types and its code, as publishConfig.exports names them: the server's /core, /edge,
 	// /log, /names, /release, /restart and /rpc, and Messages' /client, /contract, /contract/document,
-	// /contract/schema, /core and /edge. Messages' contract document imports the OpenAPI document of
+	// /contract/schema, /core, /edge and /rpc. Messages' contract document imports the OpenAPI document of
 	// each of its revisions, which its build copies into dist/openapi.
 	mustShip: {
 		"@loopbacktools/contract": ["dist/src/generated/", "openapi/"],
@@ -62,6 +62,8 @@ export const serverLine = (root: string): PackOptions => ({
 			"dist/src/core/index.js",
 			"dist/src/edge/index.d.ts",
 			"dist/src/edge/index.js",
+			"dist/src/rpc.d.ts",
+			"dist/src/rpc.js",
 		],
 		"@loopbacktools/client": ["dist/src/"],
 	},

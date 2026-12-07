@@ -109,6 +109,8 @@ describe("the server line, as pnpm pack:release packs it", () => {
 				"dist/src/core/index.js",
 				"dist/src/edge/index.d.ts",
 				"dist/src/edge/index.js",
+				"dist/src/rpc.d.ts",
+				"dist/src/rpc.js",
 			],
 			"@loopbacktools/client": ["dist/src/"],
 		});

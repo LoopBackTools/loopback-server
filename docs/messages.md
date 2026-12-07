@@ -358,6 +358,7 @@ on `@loopbacktools/server` for the log and the edge's mount (`/log`, `/edge`). I
 | `@loopbacktools/messages/contract`          | The generated types, the refusal codes, and how a refusal is written.                     |
 | `@loopbacktools/messages/contract/schema`   | The generated Effect schemas a reader decodes with, `unknown` members included.           |
 | `@loopbacktools/messages/contract/document` | The OpenAPI document of each revision, as a value.                                        |
+| `@loopbacktools/messages/rpc`               | The core's RPC (`MessagesCoreRpc`), which calls are safe to make again, and their types.  |
 
 **The mount.** A deployment hands `messagesMount` to `createEdge`, after its own ports, and the edge
 serves it as it serves every mount (architecture, "The ports"):
@@ -415,7 +416,8 @@ Loopback's revision nor the release's version.
   later revision than the store reads is refused the same way, so a mismatch is caught where no
   version metadata is bound.
 - **Edge → core.** Each call of the core's RPC answers the contract's `Answer` or `Refusal`, a status
-  and a body, rather than an encoded Effect exit (`MessagesCoreRpc` in `src/rpc.ts`); the edge answers
+  and a body, rather than an encoded Effect exit (`MessagesCoreRpc`, `@loopbacktools/messages/rpc`,
+  which a host that calls the core imports, as an edge imports `@loopbacktools/server/rpc`); the edge answers
   each refusal at its status, as JSON with its code, and over MCP as the agent refusal it is.
   `MESSAGES_CORE_CALLS` names every call, and a test holds it to what the core serves;
   `MESSAGES_REPEATABLE_CALLS` names those a caller may make again when it never heard the answer. The
