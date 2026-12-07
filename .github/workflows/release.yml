@@ -69,7 +69,7 @@ jobs:
       # say another version would publish something the tag doesn't name.
       - name: Refuse a tag that isn't the packages' version
         run: |
-          for package in contract server client; do
+          for package in contract server messages client; do
             version="$(node -p "require('./packages/$package/package.json').version")"
             if [ "v$version" != "$GITHUB_REF_NAME" ]; then
               echo "::error::packages/$package is $version, and the tag is $GITHUB_REF_NAME."
@@ -78,12 +78,14 @@ jobs:
           done
 
       # `pnpm pack:release` builds the line's four packages and packs them, with the release's
-      # manifest (`release.json`) in the server's tarball, and refuses while the contract has a
-      # revision open. Its last line is the pin a deployment holds its install to (`checkReleases`):
-      # the version, the commit and the manifest's sha256, which no one can work out from the version
-      # alone. The manifest hashes each file the tarballs hold, so a build of the same commit
-      # anywhere gives the same pin: measured on macOS and in a Linux container, where the tarballs'
-      # bytes differ and the pin doesn't.
+      # manifest (`release.json`) in the server's tarball. Before it packs anything, it refuses while
+      # any contract the line ships, Loopback's or Messages', has a revision open, and while a
+      # migration of a store the line ships isn't recorded as shipped, as it shipped (`unshippedIn`),
+      # naming the package, the store and the migration. Its last line is the pin a deployment holds
+      # its install to (`checkReleases`): the version, the commit and the manifest's sha256, which no
+      # one can work out from the version alone. The manifest hashes each file the tarballs hold, so
+      # a build of the same commit anywhere gives the same pin: measured on macOS and in a Linux
+      # container, where the tarballs' bytes differ and the pin doesn't.
       - name: Pack the release, and print its pin
         run: |
           pnpm pack:release | tee /tmp/pack.log
@@ -129,10 +131,12 @@ jobs:
 
       # **The pin is for this tag and this commit, and for every tarball.** Its manifest is the
       # sha256 of the `release.json` the server's tarball carries, and that holds the sha256 of every
-      # file of each package: each tarball must hold exactly those files, with nothing added.
+      # file of each package: each tarball must hold exactly those files, with nothing added. Messages'
+      # is checked too, though it isn't published below: its first version is published by hand, from
+      # this run's artifact, so this is the check that it holds what the pin names.
       - name: Check the pin against the tag, the commit and every tarball
         env:
-          PACKAGES: contract server client
+          PACKAGES: contract server messages client
           CARRIER: server
         run: |
           version="${GITHUB_REF_NAME#v}"
