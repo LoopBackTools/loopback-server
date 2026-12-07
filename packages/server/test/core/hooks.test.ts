@@ -513,7 +513,7 @@ describe("session_project", () => {
 	const STARTED = "/Users/x/projects/loopback";
 
 	/** A folder the agent's shell went to since the session started. */
-	const WENT = `${STARTED}/.superpowers/sdd`;
+	const WENT = `${STARTED}/docs/plans`;
 
 	const THIRTY_DAYS = 30 * 24 * 60 * 60 * 1000;
 
@@ -557,8 +557,8 @@ describe("session_project", () => {
 		await nameSession(caller, crypto.randomUUID(), "loopback");
 
 		expect(await promptedIn(caller, promptFrom(WENT, session))).toBe(projectOf(WENT));
-		expect(await plannedIn(caller, { ...planned(PLAN, session), cwd: WENT })).toBe("sdd");
-		expect(await blockedIn(caller, session, WENT)).toBe("sdd");
+		expect(await plannedIn(caller, { ...planned(PLAN, session), cwd: WENT })).toBe("plans");
+		expect(await blockedIn(caller, session, WENT)).toBe("plans");
 	});
 
 	it("is the caller's own: another's project for the same session id names none of its asks", async () => {
@@ -576,8 +576,8 @@ describe("session_project", () => {
 		// And another person's of the same workspace, in their own.
 		await nameSession(callerFor("ben", caller.space), session, "bens");
 
-		expect(await promptedIn(caller, promptFrom(WENT, session))).toBe("sdd");
-		expect(await blockedIn(caller, session, WENT)).toBe("sdd");
+		expect(await promptedIn(caller, promptFrom(WENT, session))).toBe("plans");
+		expect(await blockedIn(caller, session, WENT)).toBe("plans");
 	});
 
 	it("is the latest the session was given", async () => {
@@ -607,7 +607,7 @@ describe("session_project", () => {
 		holdWorkspace(caller.space, start + THIRTY_DAYS + 1000);
 		await nameSession(caller, latest, "latest");
 		expect(await sessionsIn(caller)).toEqual([recent, latest].toSorted());
-		expect(await promptedIn(caller, promptFrom(WENT, old, "pnpm lint"))).toBe("sdd");
+		expect(await promptedIn(caller, promptFrom(WENT, old, "pnpm lint"))).toBe("plans");
 	});
 
 	it("changes no ask's identity: the same call from the same directory rejoins the prompt it opened, named before or after", async () => {
@@ -624,7 +624,7 @@ describe("session_project", () => {
 		const again = askOf(await askPermission(caller, promptFrom(WENT, session), waiting(300)));
 		expect(again).toBe(before);
 		// An ask's project is the one it opened in.
-		expect((await read(caller, again)).project).toBe("sdd");
+		expect((await read(caller, again)).project).toBe("plans");
 		expect(
 			askOf(await reviewPlan(caller, { ...planned(PLAN, session), cwd: WENT }, waiting(300))),
 		).toBe(planId);

@@ -259,7 +259,7 @@ describe("session_project, as the plugin's mod names a session's project", () =>
 		const named = await callTool("session_project", { v: 1, session, project }, { declare: false });
 		expect(named.error).toBeUndefined();
 		expect(withoutMeta(named.result)).toEqual(NOTHING);
-		expect(await blockedUnder(session, `${cwd}/.superpowers/sdd`)).toBe(project);
+		expect(await blockedUnder(session, `${cwd}/docs/plans`)).toBe(project);
 
 		const answered = await api(
 			"/agent/projects",

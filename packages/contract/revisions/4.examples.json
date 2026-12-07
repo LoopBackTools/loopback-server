@@ -436,7 +436,7 @@
 			"client": "claude-code",
 			"prompt": {
 				"title": "Add STRIPE_KEY to your Personal vault",
-				"steps": "In 1Password, add an item named `STRIPE_KEY` to your Personal vault, and share it with the Loopback agent."
+				"steps": "In your password manager, add an item named `STRIPE_KEY` to your Personal vault, and share it with the Loopback agent."
 			},
 			"thread": [
 				{
@@ -456,7 +456,7 @@
 						"version": 1,
 						"prompt": {
 							"title": "Add STRIPE_KEY to the Loopback vault",
-							"steps": "In 1Password, open the Loopback vault and add an item named `STRIPE_KEY` holding the test secret key."
+							"steps": "In your password manager, open the Loopback vault and add an item named `STRIPE_KEY` holding the test secret key."
 						}
 					},
 					"at": "2026-11-18T14:02:00.000Z"

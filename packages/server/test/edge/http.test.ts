@@ -2556,10 +2556,10 @@ const linesWritten = async (work: () => Promise<void>): Promise<ReadonlyArray<st
 
 describe("the plugin's hook before Claude Code's own check", () => {
 	it("drops a command no outward family names: no answer, no ask, no core reached, no line, on either surface", async () => {
-		const canary = `OC1-PRIVACY-CANARY-${crypto.randomUUID()}`;
+		const marker = `privacy-marker-${crypto.randomUUID()}`;
 		const calls: Array<string> = [];
 		const edge = counting(calls);
-		const input = preToolUseCall(`echo $(date) # ${canary}`);
+		const input = preToolUseCall(`echo $(date) # ${marker}`);
 		const answers: Array<string> = [];
 
 		const lines = await linesWritten(async () => {
@@ -2576,12 +2576,12 @@ describe("the plugin's hook before Claude Code's own check", () => {
 		expect(answers).toEqual(["{}", "{}"]);
 		// Matched in memory and dropped: no core was reached, so nothing is stored, metered or asked.
 		expect(calls).toEqual([]);
-		expect(lines.filter((line) => line.includes(canary))).toEqual([]);
-		expect(await ids(`query=${canary}`)).toEqual([]);
+		expect(lines.filter((line) => line.includes(marker))).toEqual([]);
+		expect(await ids(`query=${marker}`)).toEqual([]);
 	});
 
 	it("reaches the core with, and stores, an outward command planted the same way: the control the drop is measured against", async () => {
-		const canary = `canary${crypto.randomUUID().replaceAll("-", "")}`;
+		const marker = `marker${crypto.randomUUID().replaceAll("-", "")}`;
 		const calls: Array<string> = [];
 
 		const edge = deploy({
@@ -2589,18 +2589,18 @@ describe("the plugin's hook before Claude Code's own check", () => {
 			budgets: () => budgetsFor("free", { ...TEST_BUDGETS, waitMs: 300 }),
 		});
 
-		const input = preToolUseCall(`git push origin ${canary}`);
+		const input = preToolUseCall(`git push origin ${marker}`);
 
 		const lines = await linesWritten(async () => {
 			await callTool("ask_permission", input, { edge, declare: false });
 			// A line the Worker writes while the call runs is caught, as the drop's check reads them.
 			// oxlint-disable-next-line no-console -- the control writes the line the drop's check must be able to see
-			console.warn(`seen ${canary}`);
+			console.warn(`seen ${marker}`);
 		});
 
 		expect(calls).not.toEqual([]);
-		expect(lines.filter((line) => line.includes(canary))).toHaveLength(1);
-		const [stored] = await ids(`query=${canary}`);
+		expect(lines.filter((line) => line.includes(marker))).toHaveLength(1);
+		const [stored] = await ids(`query=${marker}`);
 		expect(stored).toBeDefined();
 		expect((await reply(stored ?? "", { outcome: "dismissed" })).status).toBe(200);
 	});

@@ -31,7 +31,7 @@ const waiting = (budgetMs = 10_000): Wait => ({
 
 const stripeKey: ActionInput = {
 	title: "Add STRIPE_KEY to the Loopback vault",
-	steps: "In 1Password, open the Loopback vault and add an item named `STRIPE_KEY`.",
+	steps: "In your password manager, open the Loopback vault and add an item named `STRIPE_KEY`.",
 	project: "loopback",
 };
 

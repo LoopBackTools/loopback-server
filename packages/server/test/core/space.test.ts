@@ -939,7 +939,7 @@ describe("presence", () => {
 	it.live("shows no agent waiting on an update no task follows, as no call waits on it", () =>
 		Effect.gen(function* () {
 			const { space } = fresh();
-			const input = { title: "Deployed", body: "Canary is green.", project: "loopback" };
+			const input = { title: "Deployed", body: "The pilot is green.", project: "loopback" };
 			const sent = yield* space.open({ actor: OWNER, kind: "update", input });
 			expect(yield* waitingOn(space, sent.id)).toBe(false);
 		}),

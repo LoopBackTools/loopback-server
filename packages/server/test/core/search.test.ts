@@ -534,7 +534,7 @@ describe("searching", () => {
 
 		const update = await core().sendUpdate(
 			caller,
-			{ title: "Deployed", body: "The rollout reached the canary fleet.", project: "loopback" },
+			{ title: "Deployed", body: "The rollout reached the pilot fleet.", project: "loopback" },
 			undefined,
 			undefined,
 			undefined,
@@ -579,7 +579,7 @@ describe("searching", () => {
 		expect(await closed("pipeline")).toEqual([promptId]);
 		expect(await closed("rehearsal")).toEqual([planId]);
 		expect(await closed("sandbox")).toEqual([actionId]);
-		expect(await closed("canary")).toEqual([updateId]);
+		expect(await closed("pilot")).toEqual([updateId]);
 		expect(await closed("monday")).toEqual([updateId]);
 	});
 
