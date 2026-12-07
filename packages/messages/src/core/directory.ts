@@ -8,8 +8,8 @@ import { Migrator, SqlClient } from "effect/sql";
 import { Boards, REVISION } from "../contract/schema.ts";
 import { CANCEL_KEEP_MS } from "../domain/limits.ts";
 import { MESSAGES_CORE } from "../log/index.ts";
-import { encodeExit, RESTART_REASON } from "../rpc.ts";
-import type { ExitJson } from "../rpc.ts";
+import { encodeExit, RESTART_REASON } from "./rpc.ts";
+import type { ExitJson, StoreStub } from "./rpc.ts";
 import { stored, transaction, Transactions } from "./storage.ts";
 import { argumentsOf } from "./arguments.ts";
 
@@ -36,7 +36,7 @@ import { argumentsOf } from "./arguments.ts";
  *
  * Every call to it names the code making it, as a call to a board does, and a directory on older
  * code refuses one from newer code as `Outdated`, running nothing, and restarts onto it, as a board
- * does (`Directory.call`); its caller makes the call again until it is answered (`onDirectory` in
+ * does (`Directory.call`); its caller makes the call again until it is answered (`callDirectory` in
  * stores.ts).
  */
 
@@ -276,7 +276,7 @@ export type DirectoryArguments<O extends DirectoryOperation> =
 	(typeof DIRECTORY_ARGUMENTS)[O]["Type"];
 
 /**
- * What each of the directory's operations answers, by name, as its caller reads it (`onDirectory` in
+ * What each of the directory's operations answers, by name, as its caller reads it (`callDirectory` in
  * stores.ts).
  */
 export const DIRECTORY_ANSWERS = {
@@ -362,7 +362,7 @@ const operate = (
  * takes a call, as a board does (src/core/board/object.ts). A call answers with its Exit, encoded,
  * what it answered or what it died of, as a board's does, for its caller to log.
  */
-export class Directory extends DurableObject {
+export class Directory extends DurableObject implements StoreStub<DirectoryOperation, Calling> {
 	#runtime: ManagedRuntime.ManagedRuntime<DirectoryServices, never>;
 
 	/**
@@ -404,10 +404,10 @@ export class Directory extends DurableObject {
 	 * directory's is refused as `Outdated`, running nothing (`#outdatedFor`).
 	 */
 	async call(
-		envelope: Calling,
 		operation: DirectoryOperation,
 		// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the operation's arguments cross the binding as they came, for its own schema to decode (`operate`)
 		args: unknown,
+		envelope: Calling,
 	): Promise<ExitJson> {
 		if (this.#outdatedFor(envelope)) {
 			return encodeExit(Exit.fail(new Outdated()));

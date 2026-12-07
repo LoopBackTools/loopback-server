@@ -11,18 +11,13 @@ import { refusalOf as refusalAnswer } from "../../src/domain/refusals.ts";
 import { NAME_LEASE_MS } from "../../src/domain/limits.ts";
 import { claimedText } from "../../src/domain/text.ts";
 import { CallDied, MessagesCore } from "../../src/core/core.ts";
-import {
-	boardName,
-	decodeExit,
-	liveUpgrade,
-	RESTART_REASON,
-	StoreUnreachable,
-} from "../../src/rpc.ts";
-import type { ExitJson } from "../../src/rpc.ts";
+import { liveUpgrade, StoreUnreachable } from "../../src/rpc.ts";
+import { boardName, decodeExit, RESTART_REASON } from "../../src/core/rpc.ts";
+import type { ExitJson } from "../../src/core/rpc.ts";
 import { BO, rowsOf, stubOf } from "./board.ts";
 import { holdWorkspace } from "./clock.ts";
-import { hangAt } from "./landing.ts";
-import { reset, unanswering } from "./worker.ts";
+import { hangAt, silence } from "./landing.ts";
+import { refusing, reset, unanswering } from "./worker.ts";
 import type { UnansweredCore } from "./worker.ts";
 import {
 	callerIn,
@@ -314,7 +309,7 @@ describe("the core", () => {
 
 				const claimed = yield* Effect.promise(() =>
 					runInDurableObject(board, (short) =>
-						short.call(envelope, "claimName", { name: "reviewer" }),
+						short.call("claimName", { name: "reviewer" }, envelope),
 					),
 				).pipe(
 					Effect.flatMap((json) => decodeExit(json)),
@@ -345,7 +340,7 @@ describe("the core", () => {
 
 			yield* Effect.promise(() =>
 				runInDurableObject(board, (short) =>
-					short.call(envelope, "claimName", { name: "reviewer" }),
+					short.call("claimName", { name: "reviewer" }, envelope),
 				),
 			);
 
@@ -382,7 +377,7 @@ describe("the core", () => {
 					const stub = exports.LeasedBoard.getByName(boardName(space, board));
 
 					return structuredClone(
-						await stub.call(boardIn(space, board), "claimName", { name: "reviewer" }),
+						await stub.call("claimName", { name: "reviewer" }, boardIn(space, board)),
 					);
 				});
 
@@ -484,9 +479,10 @@ describe("a store that didn't answer", () => {
 			["restarting", coreOver(() => new Error(RESTART_REASON))],
 			["unbound", coreOver()],
 		] as const) {
+			// A post, which is never made twice, so each core is called once.
 			// oxlint-disable-next-line no-await-in-loop -- one core after another, so each one's lines are its own
 			const { settled, warnings, errors } = await logging(async () =>
-				unanswered.boards(callerIn(space)),
+				unanswered.post(callerIn(space), { as: "alpha.token", text: "Hello." }),
 			);
 
 			expect(settled, what).toEqual({ status: "rejected", reason: new StoreUnreachable() });
@@ -494,7 +490,8 @@ describe("a store that didn't answer", () => {
 			expect(linesOf(errors, "boundary.call_failed"), what).toEqual([]);
 		}
 
-		// A host's call, and a live socket's opening, fail the same.
+		// A host's call, and a live socket's opening, fail the same, once their tries are spent, as each
+		// is safe to make twice.
 		const reached = coreOver(marked({ durableObjectReset: true }));
 
 		for (const [what, call] of [
@@ -522,7 +519,31 @@ describe("a store that didn't answer", () => {
 			expect(settled, what).toEqual({ status: "rejected", reason: new StoreUnreachable() });
 			expect(linesOf(warnings, "messages.store_unreachable"), what).toHaveLength(1);
 		}
-	});
+	}, 30_000);
+
+	it("fails a call as StoreUnreachable when its board's call to the directory was never answered, logged once as a warning", async () => {
+		const space = freshSpace();
+		silence(space);
+
+		const { settled, warnings, errors } = await logging(async () =>
+			core().claim(callerIn(space), { board: "alpha", name: "planner" }),
+		);
+
+		// The board tells its directory of itself before it takes a first name, and the directory never
+		// answered it: what the board's call died of crossed the board's RPC as itself, a store that
+		// never answered, one hop away.
+		expect(settled).toMatchObject({ status: "rejected" });
+		expect(settled.status === "rejected" ? settled.reason : undefined).toMatchObject({
+			name: "StoreUnreachable",
+			message: "A store didn't answer. The core logged why.",
+		});
+
+		expect(linesOf(warnings, "messages.store_unreachable")).toEqual([
+			expect.objectContaining({ "loopback.call": "claim", "loopback.space.id": space }),
+		]);
+
+		expect(linesOf(errors, "boundary.call_failed")).toEqual([]);
+	}, 30_000);
 
 	it("answers a call whose store rejected with no mark of the platform's as one that died, logged as an error", async () => {
 		const space = freshSpace();
@@ -536,4 +557,55 @@ describe("a store that didn't answer", () => {
 		expect(linesOf(warnings, "messages.store_unreachable")).toEqual([]);
 		expect(linesOf(errors, "boundary.call_failed")).toHaveLength(1);
 	});
+});
+
+describe("a store reset as a call reached it", () => {
+	it("is called again, on a fresh stub, where the call is safe to run twice, and never otherwise", async () => {
+		const space = freshSpace();
+		const ada = callerIn(space);
+		const writer = await Effect.runPromise(tokenVia(ada, "alpha", "writer"));
+		await Effect.runPromise(postVia(ada, { as: writer, text: "Opens alpha" }));
+		const refusals: Array<Error> = [];
+		const { ctx, stubs } = refusing(createExecutionContext(), refusals);
+		const refused = new MessagesCore(ctx, env);
+
+		// A follower's read moves nothing, so a board reset as it reached it is called again.
+		refusals.push(reset());
+		expect(await refused.follow(ada, { board: "alpha", after: 0 })).toMatchObject({ status: 200 });
+		expect(stubs()).toBe(2);
+
+		// So is one that met the board's own restart onto newer code, which the platform doesn't mark.
+		refusals.push(new Error(RESTART_REASON));
+		expect(await refused.follow(ada, { board: "alpha", after: 0 })).toMatchObject({ status: 200 });
+		expect(stubs()).toBe(4);
+
+		// And the workspace's boards, from its directory.
+		refusals.push(reset());
+
+		expect(await refused.boards(ada)).toMatchObject({
+			status: 200,
+			body: { boards: [expect.objectContaining({ name: "alpha" })] },
+		});
+
+		expect(stubs()).toBe(6);
+
+		// A post is not: the board may have taken it before its answer was lost, so making it again
+		// could post it twice. It is the caller's to make again.
+		refusals.push(reset());
+
+		const posted = await logging(async () => refused.post(ada, { as: writer, text: "Twice?" }));
+
+		expect(posted.settled).toEqual({ status: "rejected", reason: new StoreUnreachable() });
+		expect(linesOf(posted.warnings, "messages.store_unreachable")).toHaveLength(1);
+		expect(stubs()).toBe(7);
+
+		// Nor is any call to an object overloaded.
+		refusals.push(Object.assign(reset(), { overloaded: true }));
+
+		const overloaded = await logging(async () => refused.follow(ada, { board: "alpha", after: 0 }));
+
+		expect(overloaded.settled).toEqual({ status: "rejected", reason: new StoreUnreachable() });
+		expect(stubs()).toBe(8);
+		expect(refusals).toEqual([]);
+	}, 30_000);
 });

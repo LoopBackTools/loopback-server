@@ -7,19 +7,17 @@ import { Effect, Exit, Schema } from "effect";
 import { REVISION } from "../../src/contract/schema.ts";
 import { boardSocket, MessagesCore } from "../../src/core/core.ts";
 import type { DirectoryOperation } from "../../src/core/directory.ts";
-import { storeAnswer } from "../../src/core/stores.ts";
+import type { Board } from "../../src/core/board/object.ts";
+import { callBoard } from "../../src/core/stores.ts";
 import { NameNotHeld } from "../../src/domain/errors.ts";
 import {
-	decodeExit,
-	encodeExit,
-	handedOn,
 	liveUpgrade,
 	MESSAGES_CORE_CALLS,
 	MESSAGES_REPEATABLE_CALLS,
-	RESTARTING_STATUS,
 	StoreUnreachable,
 } from "../../src/rpc.ts";
-import type { ExitJson } from "../../src/rpc.ts";
+import { decodeExit, encodeExit, handedOn, RESTARTING_STATUS } from "../../src/core/rpc.ts";
+import type { ExitJson } from "../../src/core/rpc.ts";
 import { ADA, agent, call, everyBoardRow, freshBoard, head, post, read, stubOf } from "./board.ts";
 import { holdWorkspace } from "./clock.ts";
 import {
@@ -74,10 +72,11 @@ describe("a board called by newer code", () => {
 
 			const refused = yield* Effect.promise(async () =>
 				structuredClone(
-					await stubOf(board).call({ ...board, build: later }, "post", {
-						as: builder,
-						text: "From the future?",
-					}),
+					await stubOf(board).call(
+						"post",
+						{ as: builder, text: "From the future?" },
+						{ ...board, build: later },
+					),
 				),
 			);
 
@@ -96,10 +95,11 @@ describe("a board called by newer code", () => {
 
 			const refused = yield* Effect.promise(async () =>
 				structuredClone(
-					await stubOf(board).call({ ...board, revision: REVISION + 1 }, "post", {
-						as: builder,
-						text: "From a later contract?",
-					}),
+					await stubOf(board).call(
+						"post",
+						{ as: builder, text: "From a later contract?" },
+						{ ...board, revision: REVISION + 1 },
+					),
 				),
 			);
 
@@ -135,7 +135,7 @@ const directoryCall = (
 	args?: Readonly<Record<string, string | number>>,
 ) =>
 	Effect.promise(async () =>
-		structuredClone(await exports.Directory.getByName(space).call(calling, operation, args)),
+		structuredClone(await exports.Directory.getByName(space).call(operation, args, calling)),
 	);
 
 describe("a directory called by newer code", () => {
@@ -265,6 +265,15 @@ describe("a board, asked for a socket by newer code", () => {
 	);
 });
 
+/**
+ * A board as the core reaches one, on a fresh stub each time, whose every call `answer` answers, so a
+ * test says what the board answered each try.
+ */
+const answering = (answer: () => Promise<ExitJson>) => () =>
+	// SAFETY: the core reaches a board through its `call` alone, which `answer` answers.
+	// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- a stub's type holds every member of the Board's and the platform's, of which the core's calls reach `call` alone
+	({ call: answer }) as unknown as DurableObjectStub<Board>;
+
 describe("the core, meeting a board's restart", () => {
 	it.live("opens a socket a board refused as it restarts again, until it is opened", () =>
 		Effect.gen(function* () {
@@ -306,11 +315,16 @@ describe("the core, meeting a board's restart", () => {
 		Effect.gen(function* () {
 			let calls = 0;
 
-			const answer = yield* storeAnswer(async () => {
-				calls += 1;
+			const answer = yield* callBoard(
+				answering(async () => {
+					calls += 1;
 
-				return encodeExit(calls < 3 ? Exit.fail(new Outdated()) : Exit.succeed("served"));
-			});
+					return encodeExit(calls < 3 ? Exit.fail(new Outdated()) : Exit.succeed("served"));
+				}),
+				freshBoard(),
+				"post",
+				{},
+			);
 
 			expect(answer).toBe("served");
 			expect(calls).toBe(3);
@@ -322,11 +336,16 @@ describe("the core, meeting a board's restart", () => {
 			let calls = 0;
 
 			const refused = yield* Effect.flip(
-				storeAnswer(async () => {
-					calls += 1;
+				callBoard(
+					answering(async () => {
+						calls += 1;
 
-					return encodeExit(Exit.fail(new NameNotHeld()));
-				}),
+						return encodeExit(Exit.fail(new NameNotHeld()));
+					}),
+					freshBoard(),
+					"follow",
+					{},
+				),
 			);
 
 			expect(refused).toEqual(new NameNotHeld());
@@ -339,11 +358,16 @@ describe("the core, meeting a board's restart", () => {
 			let calls = 0;
 
 			const exit = yield* Effect.exit(
-				storeAnswer(async () => {
-					calls += 1;
+				callBoard(
+					answering(async () => {
+						calls += 1;
 
-					return encodeExit(Exit.fail(new Outdated()));
-				}),
+						return encodeExit(Exit.fail(new Outdated()));
+					}),
+					freshBoard(),
+					"post",
+					{},
+				),
 			);
 
 			expect(Exit.isFailure(exit) && exit.cause.reasons.length).toBe(1);

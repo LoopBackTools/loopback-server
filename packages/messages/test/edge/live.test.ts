@@ -8,7 +8,8 @@ import { Claimed } from "../../src/contract/schema.ts";
 import type { ReadInput } from "../../src/contract/index.ts";
 import type { Entry } from "../../src/contract/schema.ts";
 import { messagesCoreOf } from "../../src/edge/index.ts";
-import { boardName, liveUpgrade } from "../../src/rpc.ts";
+import { liveUpgrade } from "../../src/rpc.ts";
+import { boardName } from "../../src/core/rpc.ts";
 import type { MessagesCaller } from "../../src/rpc.ts";
 import {
 	accepted,

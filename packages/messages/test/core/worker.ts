@@ -3,7 +3,7 @@
 // a test-only entrypoint that calls a board by its name, the workspace's and the board's, through the
 // Worker's own exports, and the core's entrypoint as a deployment declares it, which reaches this
 // Worker's own Board and Directory.
-import { WorkerEntrypoint } from "cloudflare:workers";
+import { exports, WorkerEntrypoint } from "cloudflare:workers";
 import type { Calling } from "@loopbacktools/server/restart";
 import { Predicate } from "effect";
 import type { Clock } from "effect";
@@ -15,10 +15,10 @@ import {
 } from "../../src/core/index.ts";
 import type { MessagesBindings } from "../../src/core/index.ts";
 import type { DirectoryOperation } from "../../src/core/directory.ts";
-import { boardName } from "../../src/rpc.ts";
-import type { BoardEnvelope, BoardOperation, ExitJson } from "../../src/rpc.ts";
+import { boardName, RESTART_REASON } from "../../src/core/rpc.ts";
+import type { BoardEnvelope, BoardOperation, ExitJson } from "../../src/core/rpc.ts";
 import { boardClock } from "./clock.ts";
-import { reach } from "./landing.ts";
+import { isSilenced, reach } from "./landing.ts";
 import type { Moment } from "./landing.ts";
 
 export { MessagesCore } from "../../src/core/index.ts";
@@ -61,6 +61,73 @@ export const unanswering = (ctx: ExecutionContext, rejecting?: () => Error): Exe
 };
 
 /**
+ * `ctx` as a core's entrypoint is given it, its stores the Worker's own, but with each call to one
+ * rejected first with what `refusals` holds, in turn, while it holds anything, as the platform rejects
+ * a call to a store it reset; and how many stubs the core has asked for, `stubs`.
+ */
+export const refusing = (ctx: ExecutionContext, refusals: Array<Error>) => {
+	let stubs = 0;
+
+	/** Throws what `refusals` holds next, if anything, as the platform rejects a call to a store. */
+	const refuseNext = () => {
+		const refusal = refusals.shift();
+
+		if (refusal !== undefined) {
+			throw refusal;
+		}
+	};
+
+	const stores = {
+		Board: {
+			getByName: (name: string) => {
+				stubs += 1;
+				const board = exports.Board.getByName(name);
+
+				return {
+					call: async (
+						operation: BoardOperation,
+						// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the operation's arguments cross the binding as they came, for the board to decode
+						args: unknown,
+						envelope: BoardEnvelope,
+					) => {
+						refuseNext();
+
+						return board.call(operation, args, envelope);
+					},
+				};
+			},
+		},
+		Directory: {
+			getByName: (name: string) => {
+				stubs += 1;
+				const directory = exports.Directory.getByName(name);
+
+				return {
+					call: async (
+						operation: DirectoryOperation,
+						// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the operation's arguments cross the binding as they came, for the directory to decode
+						args: unknown,
+						envelope: Calling,
+					) => {
+						refuseNext();
+
+						return directory.call(operation, args, envelope);
+					},
+				};
+			},
+		},
+	};
+
+	return {
+		// SAFETY: the context is `ctx` in every member but its exports, which the core reads its stores
+		// off.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Object.create types what it makes as any
+		ctx: Object.create(ctx, { exports: { value: stores } }) as ExecutionContext,
+		stubs: () => stubs,
+	};
+};
+
+/**
  * The core's entrypoint over stores that never answer (`unanswering`), each call rejected as one to
  * a store that was reset (`reset`): a test reaches it through a real binding, as an edge does.
  */
@@ -89,11 +156,15 @@ export class Board extends CoreBoard {
  */
 export class Directory extends CoreDirectory {
 	override async call(
-		envelope: Calling,
 		operation: DirectoryOperation,
 		// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the operation's arguments cross the binding as they came, for the directory to decode
 		args: unknown,
+		envelope: Calling,
 	): Promise<ExitJson> {
+		if (isSilenced(this.ctx.id.name)) {
+			throw new Error(RESTART_REASON);
+		}
+
 		const before = BEFORE[operation];
 		const after = AFTER[operation];
 
@@ -101,7 +172,7 @@ export class Directory extends CoreDirectory {
 			await reach(this.ctx.id.name, before);
 		}
 
-		const answer = await super.call(envelope, operation, args);
+		const answer = await super.call(operation, args, envelope);
 
 		if (after !== undefined) {
 			await reach(this.ctx.id.name, after);
@@ -175,12 +246,12 @@ export class MiskeyedBoard extends Board {
 /** Calls the board an envelope names, as the core's entrypoint will, and answers what it answered. */
 export class BoardCaller extends WorkerEntrypoint {
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the operation's input crosses as it came, for the Board to decode by the operation's own schema, as the Board's `call` takes it
-	async call(envelope: BoardEnvelope, operation: BoardOperation, args: unknown): Promise<ExitJson> {
+	async call(operation: BoardOperation, args: unknown, envelope: BoardEnvelope): Promise<ExitJson> {
 		const board = this.ctx.exports.Board.getByName(boardName(envelope.space, envelope.board));
 
 		// What the Board answers arrives as an RPC result, which carries a disposer for the Board's call.
 		// Handed on as it is, the caller's own result would hold that call until the garbage collector
 		// took it, which the runtime warns of, so this answers with a copy of the JSON alone.
-		return structuredClone(await board.call(envelope, operation, args));
+		return structuredClone(await board.call(operation, args, envelope));
 	}
 }

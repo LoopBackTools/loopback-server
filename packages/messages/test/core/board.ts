@@ -10,8 +10,8 @@ import {
 	REVISION,
 	ThreadClaimed,
 } from "../../src/contract/schema.ts";
-import { boardName, decodeExit } from "../../src/rpc.ts";
-import type { BoardEnvelope, BoardOperation, ExitJson } from "../../src/rpc.ts";
+import { boardName, decodeExit } from "../../src/core/rpc.ts";
+import type { BoardEnvelope, BoardOperation, ExitJson } from "../../src/core/rpc.ts";
 import type { BoardCaller } from "./worker.ts";
 
 /**
@@ -52,7 +52,7 @@ export const call = <A>(
 	args: unknown,
 	schema: Schema.Codec<A, unknown>,
 ) =>
-	Effect.promise((): Promise<ExitJson> => caller().call(envelope, operation, args)).pipe(
+	Effect.promise((): Promise<ExitJson> => caller().call(operation, args, envelope)).pipe(
 		Effect.flatMap((json) => decodeExit(json)),
 		Effect.flatMap((value) => Schema.decodeUnknownEffect(schema)(value).pipe(Effect.orDie)),
 	);

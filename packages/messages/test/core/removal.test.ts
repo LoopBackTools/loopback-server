@@ -24,7 +24,8 @@ import {
 } from "../../src/domain/errors.ts";
 import { refusalOf as refusalAnswer } from "../../src/domain/refusals.ts";
 import { NAME_LEASE_MS, REMOVED_KEEP_MS } from "../../src/domain/limits.ts";
-import type { BoardEnvelope, MessagesCaller, Wait } from "../../src/rpc.ts";
+import type { MessagesCaller, Wait } from "../../src/rpc.ts";
+import type { BoardEnvelope } from "../../src/core/rpc.ts";
 import {
 	ADA,
 	agent,

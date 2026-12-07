@@ -4,7 +4,7 @@ import { Predicate } from "effect";
 import { budgetsFor } from "@loopbacktools/server/edge";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import manifest from "../../package.json" with { type: "json" };
-import { boardName } from "../../src/rpc.ts";
+import { boardName } from "../../src/core/rpc.ts";
 import type { MessagesCoreRpc } from "../../src/rpc.ts";
 import {
 	closeMcp,

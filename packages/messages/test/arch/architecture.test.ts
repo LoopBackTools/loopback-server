@@ -74,8 +74,9 @@ import { storageMappingsIn } from "../../../../tools/storage/storage.ts";
  * - The domain is the rules (claims, delivery, the text an agent is shown), so it knows Effect and
  *   the contract and nothing else.
  * - The core, the stores and the entrypoint in front of them, knows the domain, the contract, the
- *   RPC it answers, the line it writes, how a store meets newer code (the server's, as its stores
- *   meet it), Effect and SQLite on Durable Objects. Only the core reaches the Workers runtime.
+ *   RPC it answers, the line it writes, how a store meets newer code and is called (the server's, as
+ *   its stores meet it), Effect and SQLite on Durable Objects. Only the core reaches the Workers
+ *   runtime. How the core and its stores call one another is the core's own (src/core/rpc.ts).
  * - The edge mount knows the contract, the domain's refusals and the text it shows an agent, the RPC,
  *   the line, Effect, the server's edge, Hono and MCP, and never the core's code: it reaches the core
  *   through the RPC, as an edge Worker reaches a core Worker. The routes and tools
@@ -178,9 +179,9 @@ const LAYERS: Layers = {
 		packages: ["effect"],
 	},
 	"src/rpc.ts": {
-		what: "the contract, the domain's refusals and how each is answered, the mark its errors declare their text with, how a store meets newer code, and Effect",
-		reaches: ["src/contract", "src/domain/errors.ts", "src/domain/refusals.ts"],
-		packages: ["effect", "@loopbacktools/server/log", "@loopbacktools/server/restart"],
+		what: "the contract, how the domain's refusals are answered, the mark its errors declare their text with, and Effect",
+		reaches: ["src/contract", "src/domain/refusals.ts"],
+		packages: ["effect", "@loopbacktools/server/log"],
 	},
 	"src/log": {
 		what: "the server's line and Effect",
@@ -290,8 +291,8 @@ describe("Messages' layers", () => {
 });
 
 /*
- * What Messages shares, and holds no copy of: how a store meets newer code, the server's
- * `@loopbacktools/server/restart`, which its core and its RPC import; and Loopback's contract's rule
+ * What Messages shares, and holds no copy of: how a store meets newer code and is called, the
+ * server's `@loopbacktools/server/restart`, which its core imports; and Loopback's contract's rule
  * for writing and reading a revision, which its contract imports, and nothing else of that contract.
  * A copy of either drifts from the original without a word, so no file in `src` declares a name the
  * shared module exports, or one of the revision rule's names, at any depth: a function, a class, a
@@ -814,7 +815,7 @@ const DECLARED: ReadonlyArray<string> = [
 	"src/core/board/object.ts declares AnswerUnencodable's",
 	"src/core/core.ts declares CallDied's",
 	"src/core/stores.ts declares StoreCallFailed's",
-	"src/core/stores.ts declares StoreUnanswered's",
+	"src/core/rpc.ts declares StoreUnanswered's",
 	"src/rpc.ts declares StoreUnreachable's",
 	"src/edge/handlers.ts declares CoreDied's",
 	"src/edge/handlers.ts declares UndeclaredRefusal's",

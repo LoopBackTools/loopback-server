@@ -11,7 +11,8 @@ import type {
 } from "../../src/contract/index.ts";
 import { Boards, Claimed, Page, Posted, REVISION } from "../../src/contract/schema.ts";
 import { StartedWait, WaitTaskState } from "../../src/rpc.ts";
-import type { BoardEnvelope, MessagesCaller, Wait } from "../../src/rpc.ts";
+import type { MessagesCaller, Wait } from "../../src/rpc.ts";
+import type { BoardEnvelope } from "../../src/core/rpc.ts";
 import { ADA, everyRowIn } from "./board.ts";
 import type { MessagesCore } from "./worker.ts";
 

@@ -18,18 +18,12 @@ import {
 import { REVISION } from "../../contract/schema.ts";
 import { NAME_LEASE_MS } from "../../domain/limits.ts";
 import { EVENTS, MESSAGES_CORE } from "../../log/index.ts";
-import {
-	encodeExit,
-	handedBy,
-	LIVE_PATH,
-	liveOpeningOf,
-	RESTART_REASON,
-	RESTARTING_STATUS,
-} from "../../rpc.ts";
-import type { BoardEnvelope, BoardFailure, BoardOperation, ExitJson } from "../../rpc.ts";
+import { LIVE_PATH, liveOpeningOf } from "../../rpc.ts";
 import type { Directory } from "../directory.ts";
+import { encodeExit, handedBy, RESTART_REASON, RESTARTING_STATUS } from "../rpc.ts";
+import type { BoardEnvelope, BoardFailure, BoardOperation, ExitJson, StoreStub } from "../rpc.ts";
 import { storedCall, Transactions } from "../storage.ts";
-import { onDirectory } from "../stores.ts";
+import { callDirectory } from "../stores.ts";
 import { WAIT_PATH, waitForOf, Waits } from "../waiting.ts";
 import { Entries, WriteLock } from "./entries.ts";
 import { Keys, masterOf } from "./keys.ts";
@@ -143,7 +137,7 @@ const hostOf = ({ storage }: DurableObjectState, lease: number) =>
 /**
  * How a board tells its workspace's directory of itself (`Listing`), as code at `calling`: through
  * the `Directory` the Worker exports, by the workspace's name, read at every use, as the core calls
- * it (`onDirectory`), so a directory on older code is called again until it is on the new code. A
+ * it (`callDirectory`), so a directory on older code is called again until it is on the new code. A
  * board reached by no name has no workspace, and tells nothing; it serves no call either.
  */
 const listingOf = (
@@ -171,9 +165,10 @@ const listingOf = (
 	};
 
 	return Listing.of({
-		reached: (person) => onDirectory(directory, calling, "reached", { board: here.board, person }),
+		reached: (person) =>
+			callDirectory(directory, calling, "reached", { board: here.board, person }),
 		opened: (at) =>
-			Effect.asVoid(onDirectory(directory, calling, "opened", { board: here.board, at })),
+			Effect.asVoid(callDirectory(directory, calling, "opened", { board: here.board, at })),
 	});
 };
 
@@ -220,7 +215,7 @@ export const clockHook: unique symbol = Symbol("Board.clock");
  * (`alarm`). Its agents wait on it, and anyone who may read it follows it, through sockets it accepts
  * (`fetch`), which let it hibernate.
  */
-export class Board extends DurableObject {
+export class Board extends DurableObject implements StoreStub<BoardOperation, BoardEnvelope> {
 	#runtime: ManagedRuntime.ManagedRuntime<Exclude<BoardServices, Caller | ThisBoard>, never>;
 
 	/**
@@ -330,13 +325,15 @@ export class Board extends DurableObject {
 	 * Runs the operation `operation` on `args`, as the caller `envelope` names, and answers with its
 	 * Exit, encoded: what it answered, the refusal it failed with, or what it died of. A call from newer
 	 * code than the board's is refused as `Outdated`, running nothing (`#outdatedFor`). A call meant
-	 * for another board, or for an operation the board doesn't serve, runs nothing, and dies.
+	 * for another board, or for an operation the board doesn't serve, runs nothing, and dies. Its
+	 * parameters come in the order the server's stores take theirs (`call` in
+	 * packages/server/src/core/space/object.ts).
 	 */
 	async call(
-		envelope: BoardEnvelope,
 		operation: BoardOperation,
 		// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the operation's arguments cross the binding as they came, for its own schema to decode (`operate`)
 		args: unknown,
+		envelope: BoardEnvelope,
 	): Promise<ExitJson> {
 		if (this.#outdatedFor(envelope)) {
 			return answerOf(operation, Exit.fail(new Outdated()));

@@ -17,7 +17,7 @@ import type { Import } from "../tools/architecture/imports.ts";
  *     client             →  contract
  *     messages/domain    →  nothing of the workspace outside Messages
  *     messages/contract  →  contract, for its rule for writing and reading a revision
- *     messages/rpc.ts    →  server/log, server/restart
+ *     messages/rpc.ts    →  server/log
  *     messages/log       →  server/log
  *     messages/core      →  server/log, server/restart
  *     messages/edge      →  server/log, server/edge
@@ -110,7 +110,7 @@ const ALLOWED: Reach = {
 	// contract writes and reads a revision by Loopback's contract's rule.
 	"packages/messages/src/domain": [],
 	"packages/messages/src/contract": ["@loopbacktools/contract"],
-	"packages/messages/src/rpc.ts": ["@loopbacktools/server/log", "@loopbacktools/server/restart"],
+	"packages/messages/src/rpc.ts": ["@loopbacktools/server/log"],
 	"packages/messages/src/log": ["@loopbacktools/server/log"],
 	"packages/messages/src/core": ["@loopbacktools/server/log", "@loopbacktools/server/restart"],
 	"packages/messages/src/edge": ["@loopbacktools/server/log", "@loopbacktools/server/edge"],

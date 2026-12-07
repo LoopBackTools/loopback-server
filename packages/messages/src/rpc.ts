@@ -1,9 +1,5 @@
 import { SafeMessage } from "@loopbacktools/server/log";
-import { Outdated, restartReason } from "@loopbacktools/server/restart";
-import type { Calling } from "@loopbacktools/server/restart";
 import { Option, Result, Schema } from "effect";
-import type { Exit } from "effect";
-import { readRevision, REVISION_HEADER, writeRevision } from "./contract/index.ts";
 import type {
 	ClaimInput,
 	Person,
@@ -14,137 +10,17 @@ import type {
 } from "./contract/index.ts";
 import { Person as PersonSchema } from "./contract/schema.ts";
 import type { Boards, Claimed, Page, Posted, Released, ThreadClaimed } from "./contract/schema.ts";
-import {
-	BoardInvalid,
-	ClaimLost,
-	CursorAhead,
-	EntryNotRemovable,
-	LabelInvalid,
-	NameHeld,
-	NameInvalid,
-	NameNotHeld,
-	NameOwned,
-	PostEmpty,
-	PostTooLarge,
-	RateLimited,
-	ThreadHeld,
-	ThreadNotFound,
-	TooManyAddressees,
-	TooManyLabels,
-	WatchOnly,
-} from "./domain/errors.ts";
-import type { Refusal as DomainRefusal } from "./domain/errors.ts";
 import type { RefusalProblem, RefusalStatus } from "./domain/refusals.ts";
 
 /**
- * What Messages' core and its edge share: how a call reaches a board, what it answers with, and how
- * long a waiting agent may be held. The edge reaches the core only through this, as an edge Worker
- * reaches a core Worker, so it knows the contract, the domain's refusals, Effect, the server's
- * `SafeMessage`, which its errors declare their fixed text with, and how a store meets newer code,
- * the server's own (`@loopbacktools/server/restart`), and nothing of the core or the edge. The
- * server's own RPC (packages/server/src/rpc.ts and packages/server/src/core/space/rpc.ts) is the
- * model.
+ * What Messages' core and whatever calls it share: the core's calls, what each answers with, which
+ * are safe to make again, and how long a waiting agent may be held. Messages' own edge reaches the
+ * core only through this, as an edge Worker reaches a core Worker, and so does a host that mounts
+ * Messages beside its own edge, which imports it as `@loopbacktools/messages/rpc`. It knows the
+ * contract, the domain's refusals, Effect and the server's `SafeMessage`, which its errors declare
+ * their fixed text with, and nothing of the core or the edge. How the core calls its own stores is
+ * the core's (src/core/rpc.ts). The server's own RPC (packages/server/src/rpc.ts) is the model.
  */
-
-/**
- * What every call to a board carries beside its arguments: the workspace and the board it is for,
- * which name the board's object, and who is calling, as the gate let them in. The core has
- * established all of it. A board refuses as a defect, running nothing, a call meant for another.
- *
- * Never whether the call came through the person's own credential or one of their agents': the edge
- * decides what that allows, before the core (docs/architecture.md, "The ports"), so the core and its
- * boards never see it.
- */
-export interface BoardEnvelope {
-	readonly space: string;
-	readonly board: string;
-	/** The person calling, or whose agent is. */
-	readonly person: Person;
-	/**
-	 * The revision of Messages' contract the calling code writes (`REVISION`), and the deploy it is
-	 * part of (`buildOf`), absent where there is none, as in local tests: a board on older code than
-	 * either refuses the call as `Outdated`, running nothing, and restarts onto the new code, by the
-	 * server's stores' own rule (`restarter` in `@loopbacktools/server/restart`).
-	 */
-	readonly revision: number;
-	readonly build?: string | undefined;
-}
-
-/**
- * What one of Messages' stores, a board or a directory, that has refused newer code aborts with when
- * it restarts onto it, and so the message of the error a call that reaches it as it restarts is
- * rejected with (`restartReason`).
- */
-export const RESTART_REASON = restartReason("store");
-
-/**
- * The header a socket's upgrade names the build of the code that opened it in, from the core to a
- * board, beside the revision of Messages' contract it writes (`REVISION_HEADER`), as a call's envelope
- * names both. The server's stores read theirs the same way (`BUILD_HEADER` in
- * packages/contract/src/versions.ts).
- */
-export const BUILD_HEADER = "Loopback-Messages-Build";
-
-/**
- * `request`, a socket's upgrade the core hands a board, naming the revision of Messages' contract
- * and the build of the code handing it on, as a call's envelope names them (`BoardEnvelope`), for
- * the board to refuse it while it is on older code (`handedBy`).
- */
-export const handedOn = (request: Request, { revision, build }: Calling): Request => {
-	const headers = new Headers(request.headers);
-	headers.delete(REVISION_HEADER);
-	headers.delete(BUILD_HEADER);
-
-	if (revision !== undefined) {
-		headers.set(REVISION_HEADER, writeRevision(revision));
-	}
-
-	if (build !== undefined) {
-		headers.set(BUILD_HEADER, build);
-	}
-
-	return new Request(request.url, { headers });
-};
-
-/**
- * What a socket's upgrade names of the code that handed it to a board (`handedOn`): its revision, as
- * the contract reads one (`readRevision`), so one written as no code writes it is none, and never
- * taken for newer code; and its build.
- */
-export const handedBy = (request: Request): Calling => ({
-	revision: readRevision(request.headers.get(REVISION_HEADER)),
-	build: request.headers.get(BUILD_HEADER) ?? undefined,
-});
-
-/**
- * What a board answers a socket's upgrade with while it restarts onto newer code: a 503, which the
- * core takes as a board it can't reach yet, and opens again (`boardSocket`).
- */
-export const RESTARTING_STATUS = 503;
-
-/** Everything a board serves through its `call`, by name. */
-export type BoardOperation =
-	| "claimName"
-	| "claimThread"
-	| "release"
-	| "post"
-	| "read"
-	| "follow"
-	| "head"
-	| "waited"
-	| "startWait"
-	| "checkWait"
-	| "waitResult"
-	| "cancelWait"
-	| "takeBack"
-	| "removeEntry"
-	| "removePerson";
-
-/**
- * The name a board goes by in its namespace: the workspace and the board, so two workspaces' boards
- * of one name are two objects. The board reads its own back from its object's id.
- */
-export const boardName = (space: string, board: string): string => JSON.stringify([space, board]);
 
 /**
  * Who is calling Messages' core, as the edge's gate let them in: the workspace they are in, and the
@@ -526,13 +402,6 @@ export const DEPARTURES = {
 export type Departed = keyof typeof DEPARTURES;
 
 /**
- * An operation's outcome as it crosses a binding: its Exit encoded as JSON, since errors don't keep
- * their classes through structured clone. A refusal crosses as itself, a defect as its name, message
- * and stack, and a success value as the contract's JSON it already is.
- */
-export type ExitJson = Schema.Json;
-
-/**
  * What a call to the core rejects with when a store it reached never answered: as the platform
  * rejects a call to a store it reset, as one moving onto new code, or that is overloaded, or as a
  * Worker created seconds ago hasn't bound its stores yet. Its text is fixed, whatever the platform
@@ -551,62 +420,3 @@ export class StoreUnreachable extends Error {
 		super(StoreUnreachable[SafeMessage]);
 	}
 }
-
-/** Every refusal a board or the core answers a call with, each crossing as itself. */
-const Refusals = Schema.Union([
-	BoardInvalid,
-	NameInvalid,
-	LabelInvalid,
-	TooManyLabels,
-	PostTooLarge,
-	TooManyAddressees,
-	PostEmpty,
-	ThreadNotFound,
-	CursorAhead,
-	NameHeld,
-	NameOwned,
-	NameNotHeld,
-	ClaimLost,
-	ThreadHeld,
-	WatchOnly,
-	RateLimited,
-	EntryNotRemovable,
-]);
-
-/** What a call to a board fails with, each crossing as itself: a refusal, or `Outdated`. */
-const BoardFailures = Schema.Union([Refusals, Outdated]);
-
-/** What a call to a board fails with. */
-export type BoardFailure = DomainRefusal | Outdated;
-
-/** A refusal the domain declares that the codec above leaves out, which wouldn't cross as itself. */
-type Uncrossed = Exclude<DomainRefusal, typeof Refusals.Type>;
-
-/** The compiler's check that every refusal crosses as itself. */
-const everyRefusalCrosses: [Uncrossed] extends [never] ? true : Uncrossed = true;
-
-void everyRefusalCrosses;
-
-// Built once, on its first use. It only ever runs between Messages' own Workers and objects, never
-// towards a client, so a defect keeps its stack across the hop and is logged where it happened.
-let boardCodec: Schema.Codec<Exit.Exit<Schema.Json, BoardFailure>, Schema.Json> | undefined;
-
-const exitCodec = () =>
-	(boardCodec ??= Schema.toCodecJson(
-		Schema.Exit(Schema.Json, BoardFailures, Schema.Defect({ includeStack: true })),
-	));
-
-/**
- * A store's operation's Exit, encoded for the trip back over a binding to its caller: a board's, or a
- * directory's (src/core/directory.ts), which fails only as `Outdated`, one of a board's failures.
- */
-export const encodeExit = (exit: Exit.Exit<unknown, BoardFailure>): ExitJson =>
-	// SAFETY: what an operation succeeds with is JSON, as the contract's messages are, and the codec
-	// checks it is as it encodes it.
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the codec refuses, as it encodes, a result that isn't JSON; a check before it would refuse the same result with another error
-	Schema.encodeSync(exitCodec())(exit as Exit.Exit<Schema.Json, BoardFailure>);
-
-/** An Exit a store answered its caller with, decoded: its refusal as itself, its success as JSON. */
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- an Exit arrives as an RPC result, and the codec reads it as it came
-export const decodeExit = (json: unknown): Exit.Exit<Schema.Json, BoardFailure> =>
-	Schema.decodeUnknownSync(exitCodec())(json);

@@ -62,10 +62,14 @@ its revision 1.
   - **every call and socket from the core to a board names the revision and the build** of the code
     making it, and so does every call to a workspace's directory, the core's and a board's. A store
     on older code refuses it, `Outdated` or a 503, running nothing, and restarts onto the new code,
-    and the caller asks again, as the server's stores and core do. A directory serves its calls
-    through one `call(envelope, operation, args)`, as a board does, where it served a method for
-    each. A deployment binds version metadata, `CF_VERSION_METADATA`, on the Worker that serves
-    Messages' core;
+    and the caller asks again, as the server's stores and core do. A board and a directory serve
+    their calls through one `call(operation, args, envelope)`, in the server's stores' order, the
+    directory where it served a method for each. A call a board or a directory never answered, as
+    one a deploy's reset met, is made again where its operation is safe to run twice, as the
+    server's core makes one to a space, and one still unanswered rejects with `StoreUnreachable`,
+    logged as a warning, where it died as a defect, logged as an error: a board's call to its
+    directory too, which crosses the board's answer as itself. A deployment binds version metadata,
+    `CF_VERSION_METADATA`, on the Worker that serves Messages' core;
   - **the mount checks each workspace's core** before its first call, with the server's own check:
     a core still behind is sent nothing, and the caller is answered `core.retry_later`; a core ahead
     is served. `@loopbacktools/server/edge` exports the check, `revisionCheck`, which takes the
@@ -101,8 +105,11 @@ its revision 1.
   the server's stores, its edge and Messages' stores all import: `buildOf`, a deployment's build
   from its version metadata; `isLater`; `Outdated`, a store's refusal of newer code, and
   `OUTDATED_RETRY`, how a caller makes the call again; `restarter`, a store's rule for refusing newer
-  code and restarting onto it `RESTART_DELAY_MS` later; and `restartReason` and `isRestart`, the
-  reason a store aborts with and the check a caller tells it by. It imports only Effect. Messages'
+  code and restarting onto it `RESTART_DELAY_MS` later; `restartReason` and `isRestart`, the
+  reason a store aborts with and the check a caller tells it by; and `storeCalls`, how a caller
+  makes every call to one kind of store, made again where it is safe to run twice and the store
+  never answered, with `platformRetryable`, the platform's marks read. It imports only Effect.
+  Messages'
   contract takes `writeRevision`, `readRevision` and `RELOAD_CODE` from `@loopbacktools/contract`,
   which it now depends on, and holds a copy of none of them.
 - **Every tool that isn't read-only states `readOnlyHint: false`**, where it stated nothing, which MCP

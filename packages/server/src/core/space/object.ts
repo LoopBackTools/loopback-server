@@ -23,14 +23,13 @@ import { IdentityStore } from "./outbox-store.ts";
 import { pausedShared } from "./paused-feed.ts";
 import { PauseWords } from "./pauses.ts";
 import { leavesJob } from "./rooms.ts";
-import { buildOf, Outdated, restarter } from "../../restart.ts";
+import { buildOf, Outdated, platformRetryable, restarter } from "../../restart.ts";
 import type { Calling } from "../../restart.ts";
 import {
 	encodeExit,
 	ERASING_STATUS,
 	locationOf,
 	personClient,
-	platformRetryable,
 	personName,
 	RESTART_REASON,
 	STORE_HEADER,

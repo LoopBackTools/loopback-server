@@ -4,7 +4,7 @@ import { exports } from "cloudflare:workers";
 import { Predicate } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CAUTION } from "../../src/domain/text.ts";
-import { boardName } from "../../src/rpc.ts";
+import { boardName } from "../../src/core/rpc.ts";
 import {
 	callTool,
 	closeMcp,

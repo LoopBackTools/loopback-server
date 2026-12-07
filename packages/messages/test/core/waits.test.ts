@@ -9,7 +9,8 @@ import { CANCEL_KEEP_MS, NAME_LEASE_MS, WAIT_TASK_KEEP_MS } from "../../src/doma
 import { WaitFor } from "../../src/core/waiting.ts";
 import { EVENTS } from "../../src/log/index.ts";
 import { WaitTaskState } from "../../src/rpc.ts";
-import type { BoardEnvelope, Wait } from "../../src/rpc.ts";
+import type { Wait } from "../../src/rpc.ts";
+import type { BoardEnvelope } from "../../src/core/rpc.ts";
 import {
 	ADA,
 	agent,

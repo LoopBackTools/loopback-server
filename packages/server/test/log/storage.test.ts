@@ -4,7 +4,7 @@
 import { Cause, Data, Effect, Exit, Predicate } from "effect";
 import { SqlError } from "effect/sql";
 import { assert, describe, expect, it } from "vitest";
-import { platformRetryable } from "../../src/core/space/rpc.ts";
+import { platformRetryable } from "../../src/restart.ts";
 import { StorageFailed, stored, storedCall } from "../../src/core/space/storage.ts";
 
 /** What the platform throws from a statement, quoting `words`, with the marks it puts on it. */

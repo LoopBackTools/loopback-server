@@ -5,7 +5,7 @@ import { vi } from "vitest";
 import { ClaimLost, NameOwned, ThreadHeld } from "../../src/domain/errors.ts";
 import { NAME_LEASE_MS } from "../../src/domain/limits.ts";
 import { EVENTS } from "../../src/log/index.ts";
-import type { BoardEnvelope } from "../../src/rpc.ts";
+import type { BoardEnvelope } from "../../src/core/rpc.ts";
 import {
 	BO,
 	claim,

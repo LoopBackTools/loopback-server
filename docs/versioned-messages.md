@@ -110,10 +110,10 @@ logic changes as well as shapes. A tab only has to read the messages.
   refusal means nothing ran. It has a backoff of its own (`OUTDATED_RETRY`, `src/restart.ts`): six
   tries more, from 50 ms, doubling, with jitter, which outlast a space's restart. A call still
   refused once they are spent is `SpaceUnreachable`, as one the space never answered is.
-- **One rule for every product's stores.** How a store meets newer code is one module,
-  `@loopbacktools/server/restart` (`buildOf`, `restarter`, `Outdated`, `OUTDATED_RETRY`,
-  `isRestart`), which the inbox's stores and Messages' boards both import
-  ([Messages](messages.md), "Versions").
+- **One rule for every product's stores.** How a store meets newer code, and how every call to one
+  is made, is one module, `@loopbacktools/server/restart` (`buildOf`, `restarter`, `Outdated`,
+  `OUTDATED_RETRY`, `isRestart`, `storeCalls`), which the inbox's stores and Messages' boards both
+  import ([Messages](messages.md), "Versions").
 - **A core answers an edge older than it in what that edge's contract declares.** A deployment may
   move its cores onto a release ahead of its edge, so for the whole rollout a new core answers the
   old edge, which serves each answer against its own contract, sealed (typespec-hono's

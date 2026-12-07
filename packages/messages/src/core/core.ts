@@ -26,21 +26,9 @@ import { refusalOf } from "../domain/refusals.ts";
 import { WAIT_TASK_KEEP_MS } from "../domain/limits.ts";
 import { checkBoard } from "../domain/rules.ts";
 import { EVENTS, MESSAGES_CORE } from "../log/index.ts";
-import {
-	boardName,
-	decodeExit,
-	handedOn,
-	LIVE_PATH,
-	liveOpeningOf,
-	RESTARTING_STATUS,
-	StartedWait,
-	StoreUnreachable,
-	WaitTaskState,
-} from "../rpc.ts";
+import { LIVE_PATH, liveOpeningOf, StartedWait, StoreUnreachable, WaitTaskState } from "../rpc.ts";
 import type {
 	Answer,
-	BoardEnvelope,
-	BoardOperation,
 	CoreAnswer,
 	LiveOpening,
 	MessagesCaller,
@@ -51,7 +39,9 @@ import type {
 import type { Board } from "./board/object.ts";
 import { KEY_UNSET, masterOf } from "./board/keys.ts";
 import type { Directory, DirectoryArguments, DirectoryOperation } from "./directory.ts";
-import { onDirectory, reach, storeAnswer, StoreUnanswered } from "./stores.ts";
+import { boardName, decodeExit, handedOn, RESTARTING_STATUS, StoreUnanswered } from "./rpc.ts";
+import type { BoardEnvelope, BoardOperation } from "./rpc.ts";
+import { callBoard, callDirectory, reach } from "./stores.ts";
 import { cancelledBefore, holdCheck, holdWait, openWait, WaitFor } from "./waiting.ts";
 
 /**
@@ -108,19 +98,20 @@ class Stores extends Context.Service<
 >()("loopback/messages/Stores") {}
 
 /**
- * The answer a board gives the socket's upgrade `send` makes: the socket, or its refusal. A board on
- * older code than the core's refuses every upgrade while it restarts onto the new code
- * (`RESTARTING_STATUS`), so the upgrade is made again, as a call it refused `Outdated` is
- * (`OUTDATED_RETRY`); one still refused once the tries are spent was never answered on its merits,
- * and dies as one that never answered (`StoreUnanswered`). `send` reaches the board on a fresh stub
- * each time it runs.
+ * The answer a board gives the live socket's upgrade `send` makes: the socket, or its refusal. A live
+ * socket follows the board, moving no name's cursor, so an upgrade the board never answered is safe
+ * to hand over again (`reach`). A board on older code than the core's refuses every upgrade while it
+ * restarts onto the new code (`RESTARTING_STATUS`), so the upgrade is made again, as a call it
+ * refused `Outdated` is (`OUTDATED_RETRY`); one still refused once the tries are spent was never
+ * answered on its merits, and dies as one that never answered (`StoreUnanswered`). `send` reaches the
+ * board on a fresh stub each time it runs.
  */
 export const boardSocket = (send: () => Promise<Response>): Effect.Effect<Response> =>
-	reach(send).pipe(
+	reach(send, true).pipe(
 		Effect.flatMap((answer) =>
 			answer.status === RESTARTING_STATUS
 				? Effect.andThen(
-						reach(async () => answer.text()),
+						reach(async () => answer.text(), false),
 						Effect.fail(new Outdated()),
 					)
 				: Effect.succeed(answer),
@@ -131,7 +122,7 @@ export const boardSocket = (send: () => Promise<Response>): Effect.Effect<Respon
 
 /**
  * Runs `operation` on `args` on the board `board`, in the caller's workspace, as the caller, and
- * answers as the board did (`storeAnswer`). The call names the revision and the build of the code
+ * answers as the board did (`callBoard`). The call names the revision and the build of the code
  * making it, which a board on older code refuses (`BoardEnvelope`).
  */
 const onBoard = (
@@ -152,17 +143,12 @@ const onBoard = (
 			build: stores.build,
 		};
 
-		// What the board answers arrives as an RPC result, which carries a disposer for the board's call.
-		// Handed on as it is, the core's own answer would hold that call until the garbage collector took
-		// it, which the runtime warns of, so this keeps a copy of the JSON alone.
-		return yield* storeAnswer(async () =>
-			structuredClone(await stores.board(caller.space, board).call(envelope, operation, args)),
-		);
+		return yield* callBoard(() => stores.board(caller.space, board), envelope, operation, args);
 	});
 
 /**
  * Runs `operation` on `args` in the workspace `space`'s directory, and answers as the directory did
- * (`onDirectory`). The call names the revision and the build of the code making it, which a
+ * (`callDirectory`). The call names the revision and the build of the code making it, which a
  * directory on older code refuses, as a board does.
  */
 const inDirectory = <O extends DirectoryOperation>(
@@ -171,7 +157,7 @@ const inDirectory = <O extends DirectoryOperation>(
 	args: DirectoryArguments<O>,
 ) =>
 	Effect.flatMap(Stores, (stores) =>
-		onDirectory(
+		callDirectory(
 			() => stores.directory(space),
 			{ revision: REVISION, build: stores.build },
 			operation,
@@ -584,7 +570,7 @@ const live = Effect.fn("MessagesCore.live")(function* (
 		return answer;
 	}
 
-	const exit = decodeExit(yield* reach(() => answer.json()));
+	const exit = decodeExit(yield* reach(() => answer.json(), false));
 
 	if (Exit.isSuccess(exit)) {
 		return yield* Effect.die(new Error("A board answered a live socket with no socket."));
@@ -659,8 +645,8 @@ const erase = (space: string) =>
 		const stores = yield* Stores;
 		const known = yield* inDirectory(space, "known", undefined);
 
-		yield* everyOf(known, (board) => reach(() => stores.board(space, board).erase()));
-		yield* reach(() => stores.directory(space).erase());
+		yield* everyOf(known, (board) => reach(() => stores.board(space, board).erase(), true));
+		yield* reach(() => stores.directory(space).erase(), true);
 	});
 
 /**
@@ -759,7 +745,7 @@ const RESULT = Schema.NullOr(Page);
  */
 const readied = (space: string) =>
 	Effect.andThen(
-		Effect.flatMap(Stores, (stores) => reach(async () => stores.boardsBound())),
+		Effect.flatMap(Stores, (stores) => reach(async () => stores.boardsBound(), false)),
 		inDirectory(space, "boards", undefined),
 	);
 
@@ -777,8 +763,9 @@ const readied = (space: string) =>
  * answers with the board's socket, or with its refusal at its status. A call of any kind whose store
  * never answered rejects with `StoreUnreachable`, logged as a warning, as the server's core rejects
  * one. Every call to a board or a directory names the revision and the build of the code making it,
- * and one a store on older code refuses as `Outdated` is made again until it is on the new code
- * (`storeAnswer`).
+ * and is made as the server's core makes a call to a store (`callBoard`, `callDirectory`): one a
+ * store on older code refuses as `Outdated` is made again until it is on the new code, and one it
+ * never answered is made again where its operation is safe to run twice.
  *
  * A Worker with no `MESSAGES_KEY` it can use, which every board needs to start (`masterOf`), answers
  * every person's or agent's call, and every live socket, that it isn't configured (`NotConfigured`),

@@ -24,7 +24,7 @@ import {
 	threadId,
 	threadSeq,
 } from "../../domain/rules.ts";
-import type { BoardOperation } from "../../rpc.ts";
+import type { BoardOperation } from "../rpc.ts";
 import { transaction } from "../storage.ts";
 import type { Transactions } from "../storage.ts";
 import { argumentsOf } from "../arguments.ts";

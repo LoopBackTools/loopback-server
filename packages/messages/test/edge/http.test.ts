@@ -30,7 +30,7 @@ import {
 import type { Refusal } from "../../src/domain/errors.ts";
 import { refusalOf } from "../../src/domain/refusals.ts";
 import { messagesMount } from "../../src/edge/index.ts";
-import { boardName } from "../../src/rpc.ts";
+import { boardName } from "../../src/core/rpc.ts";
 import { edgeWith } from "./mcp-calls.ts";
 import {
 	BASE,

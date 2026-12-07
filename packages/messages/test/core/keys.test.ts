@@ -12,8 +12,9 @@ import type { Sealed } from "../../src/core/board/entries.ts";
 import { Keys, masterOf, sealing } from "../../src/core/board/keys.ts";
 import { Transactions } from "../../src/core/storage.ts";
 import { threadId } from "../../src/domain/rules.ts";
-import { boardName } from "../../src/rpc.ts";
-import type { BoardEnvelope, Wait } from "../../src/rpc.ts";
+import { boardName } from "../../src/core/rpc.ts";
+import type { Wait } from "../../src/rpc.ts";
+import type { BoardEnvelope } from "../../src/core/rpc.ts";
 import { BO, bytesOf, head, openWith, read, readable, rowsOf, stubOf } from "./board.ts";
 import {
 	callerIn,
@@ -795,7 +796,7 @@ describe("keys", () => {
 
 				const refused = yield* Effect.flip(
 					Effect.tryPromise(async () => {
-						await board.call(envelope, "head", undefined);
+						await board.call("head", undefined, envelope);
 					}),
 				);
 

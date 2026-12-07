@@ -1,4 +1,5 @@
-import { Predicate, Schedule, Schema } from "effect";
+import { Data, Effect, Predicate, Schedule, Schema } from "effect";
+import type { Exit } from "effect";
 
 /**
  * How a store meets newer code, for every product's stores: the inbox's spaces and people's stores,
@@ -8,7 +9,9 @@ import { Predicate, Schedule, Schema } from "effect";
  * product's contract it writes, and the build of its deploy (`buildOf`). A store called by newer
  * code refuses, running nothing (`Outdated`), and restarts onto that code a moment later
  * (`restarter`); its caller makes the call again until it is answered (`OUTDATED_RETRY`), and tells
- * a call that met the restart itself by the reason the store aborted with (`isRestart`).
+ * a call that met the restart itself by the reason the store aborted with (`isRestart`). A call a
+ * store never answered, as one the platform reset, is made again where running it twice is safe, and
+ * is otherwise a store that never answered (`storeCalls`).
  *
  * One implementation, which the server's core and edge import, and Messages' core: it knows Effect
  * and nothing else, so it loads in any of them.
@@ -113,4 +116,109 @@ export const restarter = (
 
 		return true;
 	};
+};
+
+/** What the platform marks a failure of a Durable Object's call or storage with. */
+type PlatformMarks =
+	| {
+			readonly retryable?: unknown;
+			readonly overloaded?: unknown;
+			readonly durableObjectReset?: unknown;
+			readonly message?: unknown;
+	  }
+	| null
+	| undefined;
+
+/**
+ * What the platform marked a failure with: its own properties and its class's, when it is an object or
+ * a function. Anything else holds no marks, as a string's or a number's properties are none of them.
+ */
+const marksOf = (cause: unknown): PlatformMarks =>
+	Predicate.isObjectKeyword(cause) ? cause : undefined;
+
+/**
+ * Whether the platform says what failed may be tried again: never when the object is overloaded;
+ * otherwise when Cloudflare marks it retryable, or the object was reset. Cloudflare marks any reset
+ * of the object `durableObjectReset`: an abort, as a store's own restart onto newer code is, but also
+ * a storage operation that ran past its timeout, an internal storage error, or the storage cache
+ * overflowing the isolate's memory. It reads a call's rejection and a failure inside a store alike.
+ */
+export const platformRetryable = (cause: unknown): boolean => {
+	const marks = marksOf(cause);
+
+	return (
+		marks?.overloaded !== true && (marks?.retryable === true || marks?.durableObjectReset === true)
+	);
+};
+
+/**
+ * One try at a call that the object never answered: it was reset (by a deploy, or by the store
+ * restarting itself onto newer code), was overloaded, or the transport failed.
+ */
+class Refused extends Data.TaggedError("Refused")<{ readonly cause: unknown }> {}
+
+/**
+ * A deploy resets every store, and a store restarts itself once newer code calls it; either way its
+ * new instance is up within moments, and a retry on a fresh stub reaches it: five more tries, from
+ * 100 ms, doubling, with jitter.
+ */
+const RETRY = {
+	schedule: Schedule.exponential("100 millis").pipe(Schedule.jittered),
+	times: 5,
+};
+
+/**
+ * How code calls one kind of store, the inbox's spaces or Messages' boards and directories: `reason`
+ * is what such a store aborts with as it restarts onto newer code (`restartReason`), and `unanswered`
+ * makes the defect a call it never answered dies with, from what the platform last rejected it with,
+ * or the `Outdated` a store went on refusing it with: the server's `SpaceUnreachable`, Messages'
+ * `StoreUnanswered`. Every call to every store is made by these two, so each retries the same
+ * refusals, within the same bound.
+ *
+ * - `reach` sends one call. `send` must reach the store on a fresh stub each time it runs, since a
+ *   stub is no use once its object has reset. A call the object never answered is the defect, unless
+ *   `safeTwice` says running it again is safe: then it is tried again while the refusal is one to try
+ *   again, at most five times more, and is the defect once the tries are spent. A refusal is one to try
+ *   again when the platform says so (`platformRetryable`), or the call met the store's own restart,
+ *   which rejects it with `reason` as its message and Cloudflare does not mark retryable; never when
+ *   the object is overloaded. Only a call that is safe to run twice is tried again, even after a reset:
+ *   a reset can land after the store ran the call and before its answer left, so a reply, say, may
+ *   already be recorded, and running it again could apply it twice. A reset the call itself causes,
+ *   such as a read that overflows the cache, comes back with every try, so none is tried again more
+ *   than five times.
+ * - `answer` sends one call, as `reach` does, and reads what the store answered with `decode`: what
+ *   it answered, the failure it refused the call with, or what it died of. A call the store refused
+ *   as `Outdated`, from newer code than its own, ran nothing, so it is made again, whatever it is,
+ *   until the store is on the new code (`OUTDATED_RETRY`); one it still refuses so once the tries are
+ *   spent was never answered on its merits, and is the defect too.
+ */
+export const storeCalls = (reason: string, unanswered: (cause: unknown) => Error) => {
+	/** Whether a call the object refused may be tried again, for a call that is safe to run twice. */
+	const retryable = ({ cause }: Refused) =>
+		platformRetryable(cause) || (marksOf(cause)?.overloaded !== true && isRestart(cause, reason));
+
+	const reach = <A>(send: () => Promise<A>, safeTwice: boolean): Effect.Effect<A> => {
+		const once = Effect.tryPromise({ try: send, catch: (cause) => new Refused({ cause }) });
+
+		return (safeTwice ? Effect.retry(once, { ...RETRY, while: retryable }) : once).pipe(
+			Effect.catchTag("Refused", ({ cause }) => Effect.die(unanswered(cause))),
+		);
+	};
+
+	const answer = <J, A, E>(
+		send: () => Promise<J>,
+		safeTwice: boolean,
+		decode: (answered: J) => Exit.Exit<A, E | Outdated>,
+	) =>
+		reach(send, safeTwice).pipe(
+			Effect.flatMap(decode),
+			Effect.retry(OUTDATED_RETRY),
+			Effect.catchIf(
+				// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
+				(failure): failure is Outdated => failure instanceof Outdated,
+				(outdated) => Effect.die(unanswered(outdated)),
+			),
+		);
+
+	return { reach, answer };
 };

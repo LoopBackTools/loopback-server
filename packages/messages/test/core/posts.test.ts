@@ -4,8 +4,8 @@ import { Cause, Effect, Exit, Schema } from "effect";
 import { REVISION } from "../../src/contract/schema.ts";
 import type { Page } from "../../src/contract/schema.ts";
 import { CursorAhead, LabelInvalid, PostEmpty, ThreadNotFound } from "../../src/domain/errors.ts";
-import { decodeExit } from "../../src/rpc.ts";
-import type { ExitJson } from "../../src/rpc.ts";
+import { decodeExit } from "../../src/core/rpc.ts";
+import type { ExitJson } from "../../src/core/rpc.ts";
 import {
 	ADA,
 	agent,
@@ -538,10 +538,11 @@ describe("a board", () => {
 			// The board `board` names, called with an envelope meant for another.
 			const elsewhere = yield* Effect.exit(
 				Effect.promise((): Promise<ExitJson> =>
-					stubOf(board).call({ ...board, board: "elsewhere" }, "post", {
-						as: builder,
-						text: "Lost",
-					}),
+					stubOf(board).call(
+						"post",
+						{ as: builder, text: "Lost" },
+						{ ...board, board: "elsewhere" },
+					),
 				).pipe(Effect.flatMap((json) => decodeExit(json))),
 			);
 

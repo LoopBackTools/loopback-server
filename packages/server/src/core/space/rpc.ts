@@ -1,4 +1,4 @@
-import { Data, Effect, Predicate, Schedule, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import type { Exit } from "effect";
 import {
 	AskChanged,
@@ -24,7 +24,7 @@ import {
 	UploadRejected,
 } from "../domain/errors.ts";
 import type { Reading } from "../domain/reader.ts";
-import { isRestart, Outdated, OUTDATED_RETRY, restartReason } from "../../restart.ts";
+import { Outdated, restartReason, storeCalls } from "../../restart.ts";
 import type { StoreName } from "./names.ts";
 import { SpaceUnreachable } from "./services.ts";
 import { ThreadUnreadable } from "./store.ts";
@@ -299,86 +299,22 @@ export type PersonByRefClient = StoreClient<typeof personOperations, UploadNotFo
 
 export type SpaceClient = StoreClient<typeof spaceOperations>;
 
-/** What the platform marks a failure of a Durable Object's call or storage with. */
-type PlatformMarks =
-	| {
-			readonly retryable?: unknown;
-			readonly overloaded?: unknown;
-			readonly durableObjectReset?: unknown;
-			readonly message?: unknown;
-	  }
-	| null
-	| undefined;
-
 /**
- * What the platform marked a failure with: its own properties and its class's, when it is an object or
- * a function. Anything else holds no marks, as a string's or a number's properties are none of them.
+ * How the core and the stores call a space: a call the object never answered is a defect,
+ * `SpaceUnreachable`, carrying what the platform last rejected it with, unless running it again is
+ * safe, and then it is tried again while the refusal is one to try again; a call a space refused as
+ * `Outdated` is made again until it is on the new code (`storeCalls`, which Messages' stores share).
  */
-const marksOf = (cause: unknown): PlatformMarks =>
-	Predicate.isObjectKeyword(cause) ? cause : undefined;
-
-/**
- * Whether the platform says what failed may be tried again: never when the object is overloaded;
- * otherwise when Cloudflare marks it retryable, or the object was reset. Cloudflare marks any reset
- * of the object `durableObjectReset`: an abort, as a space's own restart onto newer code is, but also
- * a storage operation that ran past its timeout, an internal storage error, or the storage cache
- * overflowing the isolate's memory. It reads a call's rejection and a failure inside a store alike.
- */
-export const platformRetryable = (cause: unknown): boolean => {
-	const marks = marksOf(cause);
-
-	return (
-		marks?.overloaded !== true && (marks?.retryable === true || marks?.durableObjectReset === true)
-	);
-};
-
-/**
- * One try at a call that the object never answered: it was reset (by a deploy, or by the space
- * restarting itself onto newer code), was overloaded, or the transport failed.
- */
-class Refused extends Data.TaggedError("Refused")<{ readonly cause: unknown }> {
-	/**
-	 * Whether it is safe to try again, for a call that is safe to run twice: when the platform says so
-	 * (`platformRetryable`), or the call met a space's own restart, which rejects it with
-	 * `RESTART_REASON` as its message and Cloudflare does not mark retryable; never when the object is
-	 * overloaded. A reset the call itself causes, such as a read that overflows the cache, comes back
-	 * with every try, so no refusal is tried again more than `RETRY.times` times.
-	 */
-	get retryable(): boolean {
-		const marks = marksOf(this.cause);
-
-		return (
-			platformRetryable(marks) ||
-			(marks?.overloaded !== true && isRestart(this.cause, RESTART_REASON))
-		);
-	}
-}
-
-/**
- * A deploy resets every space, and a space restarts itself once newer code calls it; either way its
- * new instance is up within moments, and a retry on a fresh stub reaches it.
- */
-const RETRY = {
-	schedule: Schedule.exponential("100 millis").pipe(Schedule.jittered),
-	times: 5,
-	while: (refused: Refused) => refused.retryable,
-};
+const spaces = storeCalls(RESTART_REASON, (cause) => new SpaceUnreachable({ cause }));
 
 /**
  * Sends one call to a space. `send` must reach it on a fresh stub each time it runs, since a stub is
  * no use once its object has reset. A call the object never answered is a defect, `SpaceUnreachable`
  * carrying what the platform last rejected it with, unless `safeTwice` says running it again is
- * safe: then it is tried again while the refusal is retryable, at most `RETRY.times` times, and is
- * that defect once the tries are spent. Every call sent through this retries the same refusals,
- * within the same bound.
+ * safe: then it is tried again while the refusal is retryable, within the bound every call to a store
+ * keeps, and is that defect once the tries are spent (`storeCalls`).
  */
-export const callSpace = <A>(send: () => Promise<A>, safeTwice: boolean): Effect.Effect<A> => {
-	const once = Effect.tryPromise({ try: send, catch: (cause) => new Refused({ cause }) });
-
-	return (safeTwice ? Effect.retry(once, RETRY) : once).pipe(
-		Effect.catchTag("Refused", ({ cause }) => Effect.die(new SpaceUnreachable({ cause }))),
-	);
-};
+export const callSpace = spaces.reach;
 
 /**
  * A typed client builder for one kind of store, over its operations table: `idempotent` names the
@@ -407,21 +343,13 @@ export const storeClient =
 				// Only an operation that is safe to run twice is tried again, even after a reset: a reset
 				// can land after the store ran the call and before its answer left, so a reply, say, may
 				// already be recorded, and running it again could apply it twice.
-				const attempt = (args: ReadonlyArray<unknown>) =>
-					callSpace(() => stub().call(method, args, envelope), idempotent.has(method)).pipe(
-						Effect.flatMap((json) => decodeExit(json)),
-					);
-
 				return [
 					method,
 					(...args: Array<unknown>) =>
-						attempt(args).pipe(
-							Effect.retry(OUTDATED_RETRY),
-							Effect.catchIf(
-								// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
-								(failure) => failure instanceof Outdated,
-								(outdated) => Effect.die(new SpaceUnreachable({ cause: outdated })),
-							),
+						spaces.answer(
+							() => stub().call(method, args, envelope),
+							idempotent.has(method),
+							decodeExit,
 						),
 				];
 			}),

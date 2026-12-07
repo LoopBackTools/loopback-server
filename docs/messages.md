@@ -393,20 +393,27 @@ edge, so the older side must already refuse what it can't read. Its revision is 
 `REVISION` in `@loopbacktools/messages/contract/schema`, 1 for r1, and moves with neither
 Loopback's revision nor the release's version.
 
-- **Core → board, and to a directory.** Every call to a board names the revision of Messages'
-  contract the core writes, and the build of its deploy, from the Worker's version metadata binding
+- **Core → board, and to a directory.** A board and a directory each serve their operations through
+  one `call(operation, args, envelope)`, in the server's stores' order, and answer with its Exit,
+  encoded (`src/core/rpc.ts`). Every call to a board names the revision of Messages' contract the
+  core writes, and the build of its deploy, from the Worker's version metadata binding
   (`BoardEnvelope`), and so does every call to a workspace's directory, the core's and a board's
-  telling it of itself (`onDirectory` in `src/core/stores.ts`). A store on older code refuses the
-  call `Outdated`, running nothing, then restarts onto the new code (`RESTART_REASON`); one on newer
-  code carries on. A socket's upgrade, a wait's or a live socket's, names the same in its headers,
-  and a board on older code refuses it with a 503 while it restarts. The caller makes a call or an
-  upgrade refused so again, with the server's backoff (`OUTDATED_RETRY`: six tries more, from 50 ms,
-  doubling, with jitter), and takes one still refused once they are spent for a store that never
-  answered (`StoreUnreachable`). All of it is the server's stores' own rule, imported, not copied
-  (`@loopbacktools/server/restart`: `buildOf`, `restarter`, `Outdated`, `OUTDATED_RETRY`,
-  `isRestart`), and both stores answer each call with its Exit, encoded, which the caller decodes
-  the same way (`storeAnswer` in `src/core/stores.ts`). A call writing a later revision than the
-  store reads is refused the same way, so a mismatch is caught where no version metadata is bound.
+  telling it of itself (`callBoard` and `callDirectory` in `src/core/stores.ts`). A store on older
+  code refuses the call `Outdated`, running nothing, then restarts onto the new code
+  (`RESTART_REASON`); one on newer code carries on. A socket's upgrade, a wait's or a live socket's,
+  names the same in its headers, and a board on older code refuses it with a 503 while it restarts.
+  The caller makes a call or an upgrade refused so again, with the server's backoff
+  (`OUTDATED_RETRY`: six tries more, from 50 ms, doubling, with jitter). A call the store never
+  answered, as one a deploy's reset met, is made again on a fresh stub where its operation is safe
+  to run twice (a board's `follow`, `head`, `waitResult` and `removePerson`, and all of a
+  directory's), at most five times more, from 100 ms, doubling, with jitter, and never where the
+  object is overloaded. A call still unanswered once its tries are spent rejects with
+  `StoreUnreachable`, logged as a warning, from the core's own call to a store or from a board's
+  call to its directory, which crosses the board's answer as itself (`StoreUnanswered`). All of it
+  is the server's stores' own rule, imported, not copied (`@loopbacktools/server/restart`:
+  `buildOf`, `restarter`, `Outdated`, `OUTDATED_RETRY`, `isRestart`, `storeCalls`). A call writing a
+  later revision than the store reads is refused the same way, so a mismatch is caught where no
+  version metadata is bound.
 - **Edge → core.** Each call of the core's RPC answers the contract's `Answer` or `Refusal`, a status
   and a body, rather than an encoded Effect exit (`MessagesCoreRpc` in `src/rpc.ts`); the edge answers
   each refusal at its status, as JSON with its code, and over MCP as the agent refusal it is.
