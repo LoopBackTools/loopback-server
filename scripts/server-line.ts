@@ -1,7 +1,9 @@
 import { join } from "node:path";
 import { OPEN_REVISION } from "../packages/contract/scripts/open-revision.ts";
 import { OPEN_REVISION as MESSAGES_OPEN_REVISION } from "../packages/messages/scripts/open-revision.ts";
+import { PackRefusal, packRelease } from "../packages/server/src/release/index.ts";
 import type { PackOptions } from "../packages/server/src/release/index.ts";
+import { unshippedIn } from "../tools/migrations/migrations.ts";
 
 /** The server line, as `pnpm pack:release` packs it from the workspace at `root`, into `release/`. */
 export const serverLine = (root: string): PackOptions => ({
@@ -72,3 +74,27 @@ export const serverLine = (root: string): PackOptions => ({
 		"@loopbacktools/messages": MESSAGES_OPEN_REVISION,
 	},
 });
+
+/**
+ * Packs `line`'s release, as `pnpm pack:release` does (`packRelease`), but first refuses, packing
+ * nothing, while any migration of a store the line ships is not recorded as shipped, or is recorded
+ * otherwise (`unshippedIn`, from tools/migrations): a store runs each migration once, so one a release
+ * ships must be recorded, with `pnpm freeze:migrations` in its package, for a test to hold it as it
+ * shipped. An unreleased pack (`pnpm pack:unreleased`) ships nothing a store keeps, so its migrations
+ * stay free, and it packs with `packRelease` alone.
+ */
+export const packLine = async (line: PackOptions) => {
+	const unshipped = await unshippedIn(
+		Object.fromEntries(
+			Object.entries(line.folders).map(([name, folder]) => [name, join(line.root, folder)]),
+		),
+	);
+
+	if (unshipped.length > 0) {
+		throw new PackRefusal(
+			`the migrations a release ships are each recorded as shipped, and these aren't: ${unshipped.join("; ")}. Record them with pnpm freeze:migrations in the package, and commit the record, before releasing`,
+		);
+	}
+
+	return packRelease(line);
+};

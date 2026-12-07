@@ -11,34 +11,13 @@
  * script exits 1.
  *
  * Before anything is packed, it refuses while any migration of a store the line ships is not
- * recorded as shipped, or is recorded otherwise (`unshippedIn`, from tools/migrations): a store runs
- * each migration once, so one a release ships must be recorded, with `pnpm freeze:migrations` in its
- * package, for a test to hold it as it shipped. An unreleased pack (`pnpm pack:unreleased`) ships
- * nothing a store keeps, so its migrations stay free.
+ * recorded as shipped, or is recorded otherwise (`packLine`, in server-line.ts, which a test holds to
+ * it).
  */
-import { join, resolve } from "node:path";
-import {
-	PackRefusal,
-	packRelease,
-	runReleaseScript,
-} from "../packages/server/src/release/index.ts";
-import { unshippedIn } from "../tools/migrations/migrations.ts";
-import { serverLine } from "./server-line.ts";
+import { resolve } from "node:path";
+import { runReleaseScript } from "../packages/server/src/release/index.ts";
+import { packLine, serverLine } from "./server-line.ts";
 
-const line = serverLine(resolve(import.meta.dirname, ".."));
-
-await runReleaseScript("pack-release", async () => {
-	const unshipped = await unshippedIn(
-		Object.fromEntries(
-			Object.entries(line.folders).map(([name, folder]) => [name, join(line.root, folder)]),
-		),
-	);
-
-	if (unshipped.length > 0) {
-		throw new PackRefusal(
-			`the migrations a release ships are each recorded as shipped, and these aren't: ${unshipped.join("; ")}. Record them with pnpm freeze:migrations in the package, and commit the record, before releasing`,
-		);
-	}
-
-	return packRelease(line);
-});
+await runReleaseScript("pack-release", () =>
+	packLine(serverLine(resolve(import.meta.dirname, ".."))),
+);

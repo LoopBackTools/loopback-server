@@ -6,7 +6,8 @@ import { storesOf, unshippedIn } from "../tools/migrations/migrations.ts";
 import { OPEN_REVISION } from "../packages/contract/scripts/open-revision.ts";
 import { REVISION as MESSAGES_REVISION } from "../packages/messages/src/contract/schema.ts";
 import { OPEN_REVISION as MESSAGES_OPEN_REVISION } from "../packages/messages/scripts/open-revision.ts";
-import { serverLine } from "./server-line.ts";
+import { PackRefusal } from "../packages/server/src/release/index.ts";
+import { packLine, serverLine } from "./server-line.ts";
 
 describe("the server line, as pnpm pack:release packs it", () => {
 	const line = serverLine("/workspace");
@@ -188,34 +189,7 @@ describe("the line's stores' migrations, which packing a release holds to their 
 
 	it("are refused where one isn't recorded, or is recorded otherwise, naming the package and the migration", async () => {
 		const scratch = mkdtempSync(join(tmpdir(), "unshipped-"));
-
-		/** A package of one store, `migrations` written and `record` shipped, in `scratch`. */
-		const store = (name: string, migrations: string, record: Readonly<Record<string, string>>) => {
-			const folder = join(scratch, name);
-			mkdirSync(join(folder, "src"), { recursive: true });
-			writeFileSync(
-				join(folder, "package.json"),
-				JSON.stringify({
-					name,
-					scripts: {
-						"freeze:migrations":
-							"node ../../tools/migrations/freeze.ts src/migrations.ts src/shipped.json",
-					},
-				}),
-			);
-			writeFileSync(join(folder, "src", "migrations.ts"), migrations);
-			writeFileSync(join(folder, "src", "shipped.json"), `${JSON.stringify(record, null, "\t")}\n`);
-
-			return folder;
-		};
-
-		const MIGRATIONS = [
-			"export const MIGRATIONS = {",
-			'\t"0001_first": run("first"),',
-			'\t"0002_second": run("second"),',
-			"};",
-			"",
-		].join("\n");
+		const store = storeIn(scratch);
 
 		try {
 			const unrecorded = store("unrecorded", MIGRATIONS, {});
@@ -235,4 +209,60 @@ describe("the line's stores' migrations, which packing a release holds to their 
 			rmSync(scratch, { recursive: true, force: true });
 		}
 	});
+
+	it("refuse the line's packing, as pnpm pack:release packs it, before anything is built or packed", async () => {
+		const scratch = mkdtempSync(join(tmpdir(), "unshipped-"));
+		const store = storeIn(scratch);
+
+		try {
+			store("unrecorded", MIGRATIONS, {});
+			const line = { ...serverLine(scratch), folders: { unrecorded: "unrecorded" } };
+
+			await expect(packLine(line)).rejects.toThrow(
+				new PackRefusal(
+					"the migrations a release ships are each recorded as shipped, and these aren't: unrecorded: src/migrations.ts, 0001_first: not recorded as shipped; unrecorded: src/migrations.ts, 0002_second: not recorded as shipped. Record them with pnpm freeze:migrations in the package, and commit the record, before releasing",
+				),
+			);
+
+			// Nothing was packed, nor anything of a release written.
+			expect(existsSync(line.out)).toBe(false);
+		} finally {
+			rmSync(scratch, { recursive: true, force: true });
+		}
+	});
 });
+
+/**
+ * Makes a package of one store in `scratch`, named `name`: its migrations as `migrations` writes
+ * them, recorded as shipped as `record` says, read by its `freeze:migrations` script, as the line's
+ * own packages are.
+ */
+const storeIn =
+	(scratch: string) =>
+	(name: string, migrations: string, record: Readonly<Record<string, string>>) => {
+		const folder = join(scratch, name);
+		mkdirSync(join(folder, "src"), { recursive: true });
+		writeFileSync(
+			join(folder, "package.json"),
+			JSON.stringify({
+				name,
+				scripts: {
+					"freeze:migrations":
+						"node ../../tools/migrations/freeze.ts src/migrations.ts src/shipped.json",
+				},
+			}),
+		);
+		writeFileSync(join(folder, "src", "migrations.ts"), migrations);
+		writeFileSync(join(folder, "src", "shipped.json"), `${JSON.stringify(record, null, "\t")}\n`);
+
+		return folder;
+	};
+
+/** A store's two migrations, as a store's migrations file writes them. */
+const MIGRATIONS = [
+	"export const MIGRATIONS = {",
+	'\t"0001_first": run("first"),',
+	'\t"0002_second": run("second"),',
+	"};",
+	"",
+].join("\n");
