@@ -161,7 +161,7 @@ const LAYERS: Layers = {
 		packages: ["effect"],
 	},
 	"src/rpc.ts": {
-		what: "the contract, how the domain's refusals are answered, the server's RPC, for the error a store that never answered fails a call with, and Effect",
+		what: "the contract, how the domain's refusals are answered, what it shares of the server's RPC, and Effect",
 		reaches: ["src/contract", "src/domain/refusals.ts"],
 		packages: ["effect", "@loopbacktools/server/rpc"],
 	},

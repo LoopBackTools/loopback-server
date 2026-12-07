@@ -492,8 +492,9 @@ this section and the server's code differ, the server's code is the reference
   in [architecture](architecture.md) hold unchanged: each failure is logged once, where it's handled,
   and no line or error that leaves a boundary holds what an agent wrote.
 - **The server's own exports** of `@loopbacktools/server` are imported: `/log`; `/restart`, how a
-  store meets newer code, in the core; from `/rpc`, in the RPC, `StoreUnreachable`, which a call
-  whose store never answered fails with; and from `/edge` the mount's interface (`Mount`,
+  store meets newer code, in the core; from `/rpc`, in the RPC, the answers' shape (`Answer`), a
+  wait's departures (`DEPARTURES`, `Departed`) and `StoreUnreachable`, which a call whose store
+  never answered fails with; and from `/edge` the mount's interface (`Mount`,
   `McpPart`, `MountRequest`) and what every mount waits and refuses with (`waitOn`, `holdFor`,
   `NotConfigured`). Nothing of the inbox's core or edge code is. The
   development edge is the one exception, as a composition root: like a deployment's Worker, it

@@ -1,3 +1,4 @@
+import type { Answer } from "@loopbacktools/server/rpc";
 import { Option, Result, Schema } from "effect";
 import type {
 	ClaimInput,
@@ -16,9 +17,9 @@ import type { RefusalProblem, RefusalStatus } from "./domain/refusals.ts";
  * are safe to make again, and how long a waiting agent may be held. Messages' own edge reaches the
  * core only through this, as an edge Worker reaches a core Worker, and so does a host that mounts
  * Messages beside its own edge, which imports it as `@loopbacktools/messages/rpc`. It knows the
- * contract, the domain's refusals, Effect and the server's RPC, whose `StoreUnreachable` a call to
- * the core rejects with when a store never answered, and nothing of the core or the edge. How the
- * core calls its own stores is the core's (src/core/rpc.ts). The server's own RPC
+ * contract, the domain's refusals, Effect and the server's RPC, whose answers' shape, wait
+ * departures and `StoreUnreachable` it publishes as its own, and nothing of the core or the edge.
+ * How the core calls its own stores is the core's (src/core/rpc.ts). The server's own RPC
  * (packages/server/src/rpc.ts) is the model.
  */
 
@@ -33,11 +34,11 @@ export interface MessagesCaller {
 	readonly person: Person;
 }
 
-/** An answer the contract declares: its status and the body it carries. */
-export interface Answer<Status extends number, Body> {
-	readonly status: Status;
-	readonly body: Body;
-}
+/**
+ * An answer the contract declares: its status and the body it carries. The server's own (`Answer`
+ * in packages/server/src/rpc.ts), so an answer of either product's core has the one shape.
+ */
+export type { Answer };
 
 /** A refusal the contract declares, with its problem (`refusalOf` in src/domain/refusals.ts). */
 export type Refusal<Status extends number> = Answer<Status, RefusalProblem>;
@@ -383,23 +384,13 @@ export interface Wait {
 }
 
 /**
- * What an edge heard that told it a wait's caller had gone, as its callbacks' rejection says it: the
- * rejection's message is one of these texts, fixed English. The core notes a departure by the key
- * whose text the message is, and never writes the message, which as anything else could hold
- * anything. The server's own texts (`DEPARTURES` in packages/server/src/rpc.ts), declared here as
- * `Wait` is, so one edge says both products' departures alike.
+ * What an edge heard that told it a wait's caller had gone, as its callbacks' rejection says it, and
+ * the key each is noted by (`Departed`): the rejection's message is one of these texts, fixed
+ * English. The core notes a departure by the key whose text the message is, and never writes the
+ * message, which as anything else could hold anything. The server's own (`DEPARTURES` and
+ * `Departed` in packages/server/src/rpc.ts), so one edge says both products' departures alike.
  */
-export const DEPARTURES = {
-	/** The request's signal aborted, as the runtime aborts it when the client disconnects. */
-	signal: "The caller has gone: its request's signal aborted.",
-	/** On MCP, the SDK ended the call, as it does once the response stream is cancelled. */
-	sdk: "The caller has gone: the MCP SDK ended its call.",
-	/** On MCP, the client cancelled the response stream the edge was sending it. */
-	stream: "The caller has gone: its response stream was cancelled.",
-} as const;
-
-/** What told an edge its caller had gone. */
-export type Departed = keyof typeof DEPARTURES;
+export { DEPARTURES, type Departed } from "@loopbacktools/server/rpc";
 
 /**
  * What a call to the core rejects with when a store it reached never answered, whatever the
