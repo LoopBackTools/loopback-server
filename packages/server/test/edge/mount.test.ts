@@ -353,7 +353,7 @@ describe("the edge's paths, with a mount", () => {
 		expect(() => createEdge(PORTS, [mount, at(["/other/*", "/fixtures"])])).not.toThrow();
 	});
 
-	it("refuses a mount's header that is no field name, has no field value, or is the edge's own or another mount's", () => {
+	it("refuses a mount's header that is no field name, has no field value, is one HTTP frames or routes an answer by, or is the edge's own or another mount's", () => {
 		const { mount } = fixture();
 
 		const declaring = (headers: Readonly<Record<string, string>>, name = "other"): Mount<Env> => ({
@@ -386,6 +386,18 @@ describe("the edge's paths, with a mount", () => {
 			[[declaring({ [BUILD_HEADER.toUpperCase()]: "1" })], "which the edge uses itself"],
 			[[declaring({ "Access-Control-Allow-Origin": "*" })], "which the edge uses itself"],
 			[[declaring({ "access-control-max-age": "1" })], "which the edge uses itself"],
+			[[declaring({ "Content-Length": "1" })], "Content-Length, which HTTP reads"],
+			[[declaring({ "transfer-encoding": "chunked" })], "transfer-encoding, which HTTP reads"],
+			[[declaring({ "Content-Encoding": "gzip" })], "which HTTP reads"],
+			[[declaring({ "Content-Range": "bytes 0-1/2" })], "which HTTP reads"],
+			[[declaring({ Trailer: "Other-Revision" })], "which HTTP reads"],
+			[[declaring({ Connection: "close" })], "which HTTP reads"],
+			[[declaring({ "Keep-Alive": "timeout=5" })], "which HTTP reads"],
+			[[declaring({ "Proxy-Connection": "close" })], "which HTTP reads"],
+			[[declaring({ TE: "trailers" })], "which HTTP reads"],
+			[[declaring({ Upgrade: "websocket" })], "which HTTP reads"],
+			[[declaring({ "Set-Cookie": "a=b" })], "which HTTP reads"],
+			[[declaring({ Location: "/elsewhere" })], "which HTTP reads"],
 			[
 				[declaring({ "Other-Revision": "1", "other-revision": "2" })],
 				`The mount "other" declares the header other-revision, which the mount "other" declares too`,

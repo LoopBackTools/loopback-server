@@ -28,8 +28,10 @@ its revision 1.
   check of its arguments and its refusals, their tasks under its one Tasks extension, a 2025-era
   client's cancel to every mount served, and the mount's skills beside the inbox's. A mount whose
   paths, headers, tools, extensions or skills' folders clash with the edge's own or another mount's,
-  or with a header that is no field name or a value no header carries, is refused as the edge is
-  made (`NotConfigured`).
+  or with a header that is no field name, a value no header carries, or a header HTTP reads to
+  frame, route or keep an answer (`Content-Length`, `Transfer-Encoding`, `Content-Encoding`,
+  `Content-Range`, `Trailer`, `TE`, `Connection`, `Keep-Alive`, `Proxy-Connection`, `Upgrade`,
+  `Set-Cookie`, `Location`), is refused as the edge is made (`NotConfigured`).
 - **`@loopbacktools/server/edge` no longer exports `isEdgePath` or `WORKER_FIRST`**, which knew
   none of a deployment's mounts. The edge `createEdge` returns says which paths it serves, its own
   and its mounts': `edge.workerFirst`, each as a `run_worker_first` pattern, and

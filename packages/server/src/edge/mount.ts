@@ -28,8 +28,8 @@ export interface Mount<E extends EdgeEnv> {
 	 * code writes, which a client sends back on each request. A browser client on the inbox's origin
 	 * may send each to its paths, and read each from their answers (the edge's CORS); and the edge
 	 * names each, with its value, on every answer to its paths but a socket's 101, its own refusals
-	 * among them. Each is a header's name, none the edge uses itself or another mount declares, with
-	 * a value a header carries (`mountHeaders`).
+	 * among them. Each is a header's name, none HTTP reads to frame or route an answer, the edge uses
+	 * itself or another mount declares, with a value a header carries (`mountHeaders`).
 	 */
 	readonly headers: Readonly<Record<string, string>>;
 	/**
@@ -254,6 +254,31 @@ const EDGE_HEADERS: ReadonlySet<string> = new Set(
 	].map((name) => name.toLowerCase()),
 );
 
+/**
+ * The headers HTTP itself reads, by their names in lower case, which the edge naming on every answer
+ * to a mount's paths would corrupt or misroute: how an answer is framed and encoded
+ * (`Content-Length`, `Transfer-Encoding`, `Content-Encoding`, `Content-Range`, `Trailer`, `TE`),
+ * what holds or changes its connection, hop by hop (`Connection`, `Keep-Alive`, `Proxy-Connection`,
+ * `Upgrade`), a cookie it sets (`Set-Cookie`), and where it sends the client (`Location`). A mount
+ * declares none of them.
+ */
+const HTTP_HEADERS: ReadonlySet<string> = new Set(
+	[
+		"Content-Length",
+		"Transfer-Encoding",
+		"Content-Encoding",
+		"Content-Range",
+		"Trailer",
+		"TE",
+		"Connection",
+		"Keep-Alive",
+		"Proxy-Connection",
+		"Upgrade",
+		"Set-Cookie",
+		"Location",
+	].map((name) => name.toLowerCase()),
+);
+
 /** A header's name, as RFC 9110 writes a field name: one token. */
 const FIELD_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 
@@ -266,9 +291,9 @@ const FIELD_VALUE = /^[!-~](?:[ \t!-~]*[!-~])?$/;
 
 /**
  * Each mount's headers (`Mount.headers`), by its name, checked as the edge is made, as its paths and
- * its declarations are: a name that is no header's, a value no header carries, and a name the edge
- * uses itself, or any other mount declares too, or the same mount twice, in any case, are refused,
- * `NotConfigured`, naming the mount and the header.
+ * its declarations are: a name that is no header's, a value no header carries, and a name HTTP reads
+ * itself (`HTTP_HEADERS`), the edge uses itself, or any other mount declares too, or the same mount
+ * twice, in any case, are refused, `NotConfigured`, naming the mount and the header.
  */
 export const mountHeaders = <E extends EdgeEnv>(
 	mounts: ReadonlyArray<Mount<E>>,
@@ -288,6 +313,12 @@ export const mountHeaders = <E extends EdgeEnv>(
 			if (!FIELD_VALUE.test(value)) {
 				throw new NotConfigured(
 					`The mount "${name}" declares the header ${header} with a value no header carries: visible ASCII, with spaces only between its characters.`,
+				);
+			}
+
+			if (HTTP_HEADERS.has(key)) {
+				throw new NotConfigured(
+					`The mount "${name}" declares the header ${header}, which HTTP reads to frame, route or keep an answer: named on every answer to its paths, it would break them.`,
 				);
 			}
 
