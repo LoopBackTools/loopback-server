@@ -91,10 +91,11 @@ its revision 1.
     it `reload`. The contract declares the code `reload`;
   - **every entry carries the revision it was written at**, and a board on older code passes over a
     row newer code wrote, in every read and every lookup.
-- **The moves an agent is told for `server.not_configured` and `server.defect` from a Messages tool
-  are the server's own:** "Ask the person in the conversation instead.", as the edge writes both
-  codes itself for every tool it serves; a test holds each code the edge writes to the server's
-  move.
+- **The moves an agent is told for the four codes the edge writes itself for a Messages tool are the
+  server's own,** as it writes them for every tool it serves: `request.invalid`, "Correct the call
+  as the message says, then make it again."; `core.retry_later`, "Make the same call again after
+  retryAfter seconds."; and `server.not_configured` and `server.defect`, "Ask the person in the
+  conversation instead." A test holds each code the edge writes to the server's move.
 - **Packing refuses while any contract the line ships has a revision open**, Loopback's or
   Messages': `PackOptions.openRevisions` names each contract's, by its package, in place of
   `openRevision`, Loopback's alone. An unreleased line is stamped with the first one open. A line

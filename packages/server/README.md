@@ -2,15 +2,15 @@
 
 The [Loopback](https://github.com/LoopBackTools/loopback) server, in seven entry points:
 
-| Entry point                     | What it is                                                                                                                                    |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@loopbacktools/server/core`    | The core: each person's asks in a `Person` Durable Object, their images in R2, and `STORE_LOCATIONS`, where its stores may be made.           |
-| `@loopbacktools/server/rpc`     | `CoreRpc`, what an edge calls the core with, `CORE_CALLS`, `REPEATABLE_CALLS`, `OPERATIONS` and `StoreUnreachable`.                           |
-| `@loopbacktools/server/edge`    | The shared edge: the routes and MCP tools, with a deployment's ports and mounts plugged in.                                                   |
-| `@loopbacktools/server/log`     | `loggerLayer`, `log`: the one log line every part writes, its boundary `answeredAt`, `isRemote` and `local`, and the server's `EVENTS`.       |
-| `@loopbacktools/server/names`   | `nameProblem`, `NAME_MAX`: the rule the JWT gate holds a display name to, with the reason, for a login to refuse at save. It imports nothing. |
-| `@loopbacktools/server/release` | `packRelease`, `checkReleases`: release lines, the check that an install is them, and the readers of the pin and the vendor note.             |
-| `@loopbacktools/server/restart` | `buildOf`, `Outdated`, `OUTDATED_RETRY`, `restarter`: how a store meets newer code, for the server's stores and Messages'.                    |
+| Entry point                     | What it is                                                                                                                                                                                                                                                                                         |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@loopbacktools/server/core`    | The core: each person's asks in a `Person` Durable Object, their images in R2, and `STORE_LOCATIONS`, where its stores may be made.                                                                                                                                                                |
+| `@loopbacktools/server/rpc`     | `CoreRpc`, what an edge calls the core with, `CORE_CALLS`, `REPEATABLE_CALLS`, `OPERATIONS` and `StoreUnreachable`.                                                                                                                                                                                |
+| `@loopbacktools/server/edge`    | The shared edge: the routes and MCP tools, with a deployment's ports and mounts plugged in.                                                                                                                                                                                                        |
+| `@loopbacktools/server/log`     | `loggerLayer`, `log`: the one log line every part writes, its boundary `answeredAt`, `isRemote` and `local`, and the server's `EVENTS`.                                                                                                                                                            |
+| `@loopbacktools/server/names`   | `nameProblem`, `NAME_MAX`: the rule the JWT gate holds a display name to, with the reason, for a login to refuse at save. It imports nothing.                                                                                                                                                      |
+| `@loopbacktools/server/release` | `packRelease`, `checkReleases`: release lines, the check that an install is them, and the readers of the pin and the vendor note.                                                                                                                                                                  |
+| `@loopbacktools/server/restart` | `buildOf`, `isLater`, `Outdated`, `OUTDATED_RETRY`, `RESTART_DELAY_MS`, `restarter`, `restartReason`, `isRestart`, `storeCalls`, `platformRetryable` and the types `Calling` and `Running`: how a store meets newer code, and how each call to one is made, for the server's stores and Messages'. |
 
 ```sh
 pnpm add @loopbacktools/server effect

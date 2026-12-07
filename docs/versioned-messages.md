@@ -112,8 +112,8 @@ logic changes as well as shapes. A tab only has to read the messages.
   refused once they are spent is `SpaceUnreachable`, as one the space never answered is.
 - **One rule for every product's stores.** How a store meets newer code, and how every call to one
   is made, is one module, `@loopbacktools/server/restart` (`buildOf`, `restarter`, `Outdated`,
-  `OUTDATED_RETRY`, `isRestart`, `storeCalls`), which the inbox's stores and Messages' boards both
-  import ([Messages](messages.md), "Versions").
+  `OUTDATED_RETRY`, `isRestart`, `storeCalls`), which the inbox's stores and Messages' boards and
+  directories all import ([Messages](messages.md), "Versions").
 - **A core answers an edge older than it in what that edge's contract declares.** A deployment may
   move its cores onto a release ahead of its edge, so for the whole rollout a new core answers the
   old edge, which serves each answer against its own contract, sealed (typespec-hono's

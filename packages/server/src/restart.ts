@@ -72,8 +72,10 @@ export const OUTDATED_RETRY = {
 export const RESTART_DELAY_MS = 100;
 
 /**
- * What a store aborts with as it restarts onto newer code, naming what it is, as "space" or "board",
- * and so the message of the error a call that reaches it as it restarts is rejected with.
+ * What a store aborts with as it restarts onto newer code, naming the kind of store `store` says, as
+ * each product passes it: "space" for the server's spaces and people's stores, "store" for Messages'
+ * boards and directories. So it is the message of the error a call that reaches it as it restarts is
+ * rejected with.
  */
 export const restartReason = (store: string): string =>
 	`Newer code called this ${store}: restarting onto it.`;
