@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (0.9.0)
+## [0.9.0] - 2026-12-07
 
 The contract is unchanged, at revision 6. Messages joins the line, with a contract of its own, at
 its revision 1.
