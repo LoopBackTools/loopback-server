@@ -314,6 +314,15 @@ export const LIVE_PATH = "/live";
 export const LIVE_HEADER = "Loopback-Messages-Live";
 
 /**
+ * The code a board closes a socket with once it has ended for good, which the core and the edge both
+ * read: a wait whose holder's claim ended, taken over, released or lapsed, or whose person was
+ * removed; a live socket whose credential ran out, whose name's claim ended, or whose person was
+ * removed. A wait opened again for it gets no further, and the edge ends the stream relaying a live
+ * socket closed so. One in the range applications define.
+ */
+export const ENDED_CODE = 4001;
+
+/**
  * The request that opens a board's live socket through `MessagesCoreRpc.fetch`: an upgrade carrying
  * who opens it, `caller`, what it follows, `input`, and when the caller's credential runs out,
  * `until`, in epoch milliseconds, or `Infinity` for one that doesn't; and `headers`, which should be

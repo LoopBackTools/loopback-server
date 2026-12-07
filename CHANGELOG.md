@@ -15,13 +15,13 @@ its revision 1.
   `MESSAGES_CORE_CALLS` and `MESSAGES_REPEATABLE_CALLS`; the answers, `Answer`, `Refusal`,
   `NotConfigured` and `CoreAnswer`; a wait's `StartedWait`, `WaitTaskState`, `Wait`, `DEPARTURES`
   and `Departed`; the live socket's `liveUpgrade`, `liveOpeningOf`, `LiveOpening`, `LiveInput`,
-  `LIVE_PATH`, `LIVE_HEADER` and `percentDecoded`; and `StoreUnreachable`. `Answer`, `DEPARTURES`,
-  `Departed` and `StoreUnreachable` are the server's own, from `@loopbacktools/server/rpc`. Its log
-  lines, `loopback-messages-core` and `loopback-messages-edge`, name the line's version as their
-  service's, as the server's do. `pnpm pack:release` packs four packages, and the line's
-  `release.json` names all four, so a deployment that checks the line (`checkReleases`) installs
-  Messages too, whether it mounts it or not: a package of a line that isn't installed is a
-  violation.
+  `LIVE_PATH`, `LIVE_HEADER` and `percentDecoded`; `ENDED_CODE`, the close code a board ends a wait
+  or a live socket with for good; and `StoreUnreachable`. `Answer`, `DEPARTURES`, `Departed` and
+  `StoreUnreachable` are the server's own, from `@loopbacktools/server/rpc`. Its log lines,
+  `loopback-messages-core` and `loopback-messages-edge`, name the line's version as their service's,
+  as the server's do. `pnpm pack:release` packs four packages, and the line's `release.json` names
+  all four, so a deployment that checks the line (`checkReleases`) installs Messages too, whether it
+  mounts it or not: a package of a line that isn't installed is a violation.
 - **The edge serves mounts.** `createEdge(ports, mounts)` takes a deployment's mounts after its
   ports: each a `Mount`, with its `name`, the `paths` it answers as `run_worker_first` patterns, the
   `headers` its paths speak, each by its name with the value every answer to them names, the `tools`

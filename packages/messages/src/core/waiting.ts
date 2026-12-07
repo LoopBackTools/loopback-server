@@ -7,7 +7,7 @@ import { Context, Data, Effect, Exit, Layer, Option, Queue, Schema, Scope } from
 import type { Page } from "../contract/schema.ts";
 import type { Refusal } from "../domain/errors.ts";
 import { EVENTS } from "../log/index.ts";
-import { DEPARTURES } from "../rpc.ts";
+import { DEPARTURES, ENDED_CODE } from "../rpc.ts";
 import type { Departed, Wait } from "../rpc.ts";
 
 /**
@@ -53,12 +53,6 @@ export const WAIT_PATH = "/wait";
 
 /** What a board sends a wait something it waits for was written. */
 export const WAKE_FRAME = "wake";
-
-/**
- * The code a board closes a wait with that has ended for good: its holder's claim ended, taken over,
- * released or lapsed, or its person was removed. One in the range applications define.
- */
-export const ENDED_CODE = 4001;
 
 /** The tag every wait socket is accepted under. */
 const WAIT_TAG = "wait";

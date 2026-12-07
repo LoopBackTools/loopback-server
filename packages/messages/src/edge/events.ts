@@ -15,7 +15,7 @@ import { LiveFrame } from "../contract/schema.ts";
 import type { Entry } from "../contract/schema.ts";
 import type { RefusalStatus } from "../domain/refusals.ts";
 import { EVENTS, MESSAGES_EDGE } from "../log/index.ts";
-import { liveUpgrade } from "../rpc.ts";
+import { ENDED_CODE, liveUpgrade } from "../rpc.ts";
 import type { CoreAnswer, LiveInput, MessagesCoreRpc, Refusal } from "../rpc.ts";
 import { readInputSchema } from "./generated/schemas.gen.ts";
 import { asName, liveRefusal, settle } from "./handlers.ts";
@@ -387,9 +387,6 @@ const liveSocket = async (call: Served, input: LiveInput): Promise<WebSocket> =>
 
 	throw refusedAs(await liveRefusal(answer));
 };
-
-/** The code a board closes a live socket with that has ended for good (`ENDED_CODE` in src/core/waiting.ts). */
-const ENDED_CODE = 4001;
 
 /** What a stream's notifications carry, by method, besides the `_meta` naming the stream. */
 interface Notices {
