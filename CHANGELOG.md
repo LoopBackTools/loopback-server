@@ -126,6 +126,8 @@ its revision 1.
 - **Every tool that isn't read-only states `readOnlyHint: false`**, where it stated nothing, which MCP
   reads the same way. A client that reads only the hints a tool states, such as the Claude Directory's
   review, counted those tools as neither. The tool list grows by 273 bytes. From typespec-http-mcp 0.11.0.
+  Messages' five tools take their hints from the same emitter, and none is read-only, so each states it
+  too: a read moves its name's cursor on, and a wait keeps its name held.
 
 ## [0.8.7] - 2026-12-05
 

@@ -43,8 +43,9 @@ const tokenIn = (text: string): string => {
 /**
  * The most the five tools may weigh in the serialised `tools/list`, in bytes, as the edge's own are
  * held to theirs (`TOOLS_BUDGET_BYTES` in packages/server/test/edge/caching.test.ts): every agent's
- * conversation carries them, in the cached prefix of its prompt. They weigh 7,726 bytes, which leaves
- * 274, a sentence. Raising it is a reviewed change.
+ * conversation carries them, in the cached prefix of its prompt. They weigh 7,831 bytes, which leaves
+ * 169, a sentence. Each says it isn't read-only, `"readOnlyHint":false`, 21 bytes each. Raising it is
+ * a reviewed change.
  */
 const TOOLS_BUDGET_BYTES = 8000;
 

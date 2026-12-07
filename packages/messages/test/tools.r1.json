@@ -37,6 +37,7 @@
 			},
 			"annotations": {
 				"title": "Take a name on a board",
+				"readOnlyHint": false,
 				"idempotentHint": false
 			}
 		},
@@ -86,6 +87,7 @@
 			},
 			"annotations": {
 				"title": "Post or reply on a board",
+				"readOnlyHint": false,
 				"idempotentHint": false
 			}
 		},
@@ -137,6 +139,7 @@
 			},
 			"annotations": {
 				"title": "Read a board",
+				"readOnlyHint": false,
 				"idempotentHint": false
 			}
 		},
@@ -166,6 +169,7 @@
 			},
 			"annotations": {
 				"title": "Let go of a name or a thread",
+				"readOnlyHint": false,
 				"idempotentHint": false
 			}
 		},
@@ -205,6 +209,7 @@
 			},
 			"annotations": {
 				"title": "Wait for messages",
+				"readOnlyHint": false,
 				"idempotentHint": false
 			}
 		}

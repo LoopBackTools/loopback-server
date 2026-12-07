@@ -332,6 +332,10 @@ much. 401 is only ever the gate's, for a credential.
 | `read_messages`     | What's on a board after a cursor, filtered by thread, label, author or "for my name". With no board, the workspace's boards.                                 |
 | `wait_for_messages` | Wait until something reaches `as`'s name after a cursor, or anything on the board with `everything: true`. Answers with a task where the client supports it. |
 
+Each carries MCP's hints from its method, as Loopback's tools do (docs/agent-tools.md, "Annotations"):
+all five are POSTs, so each states `readOnlyHint: false` and `idempotentHint: false`. None is
+read-only: a read moves its name's cursor on, and a wait keeps its name held.
+
 Over HTTP, the same operations and a live socket of board entries serve the client SDK and the view.
 Over MCP, the same entries are an Events feed, `entry.added` (see "Following a board over MCP Events").
 
