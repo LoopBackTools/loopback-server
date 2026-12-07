@@ -17,7 +17,7 @@ import type { Import } from "../tools/architecture/imports.ts";
  *     client             →  contract
  *     messages/domain    →  nothing of the workspace outside Messages
  *     messages/contract  →  contract, for its rule for writing and reading a revision
- *     messages/rpc.ts    →  server/log
+ *     messages/rpc.ts    →  server/rpc.ts
  *     messages/log       →  server/log
  *     messages/core      →  server/log, server/restart
  *     messages/edge      →  server/log, server/edge
@@ -25,15 +25,16 @@ import type { Import } from "../tools/architecture/imports.ts";
  *     messages/dev       →  server/core, server/edge: the development edge's composition root
  *
  * Messages is a product of its own, released in the server line, so it builds on the server only
- * through what the server publishes: the log line its core and its edge write, the mark its RPC's
- * errors declare their text with, as the server's RPC's do, how its stores meet newer code, as the
- * server's stores do (`restart.ts`), and the gate and budgets its edge unit is mounted behind; and on
- * Loopback's contract only for how a revision is written and read. It holds a copy of none of them
- * (packages/messages/test/arch). The server's parts may import only the contract, so none of them can
- * import Messages. Which of its own parts each of Messages' may reach is held inside it, in
- * packages/messages/test/arch. Messages' development edge is a composition root, as a deployment's
- * Worker is: it builds the inbox's edge in front of the inbox's core, with Messages mounted and
- * Messages' core beside, so it imports the server's core, which no part of Messages' source may.
+ * through what the server publishes: the log line its core and its edge write, the error its RPC
+ * fails a call with when a store never answered, the server's RPC's own, how its stores meet newer
+ * code, as the server's stores do (`restart.ts`), and the gate and budgets its edge unit is mounted
+ * behind; and on Loopback's contract only for how a revision is written and read. It holds a copy
+ * of none of them (packages/messages/test/arch). The server's parts may import only the contract,
+ * so none of them can import Messages. Which of its own parts each of Messages' may reach is held
+ * inside it, in packages/messages/test/arch. Messages' development edge is a composition root, as a
+ * deployment's Worker is: it builds the inbox's edge in front of the inbox's core, with Messages
+ * mounted and Messages' core beside, so it imports the server's core, which no part of Messages'
+ * source may.
  *
  * The core and the edge in front of it are the build every deployment shares, and a deployment
  * differs only in the ports it hands the edge. The edge reaches the core only through `rpc.ts`, as
@@ -105,12 +106,13 @@ const ALLOWED: Reach = {
 	[RESTART]: [],
 	"packages/client/src": ["@loopbacktools/contract"],
 	// Messages reaches the server only by what the server publishes: its core and its log write the
-	// server's line, its RPC's errors declare their text with the server's mark, its stores meet newer
-	// code as the server's do, and its edge unit is mounted behind the server's gate and budgets. Its
-	// contract writes and reads a revision by Loopback's contract's rule.
+	// server's line, its RPC fails a call whose store never answered with the server's RPC's own
+	// error, its stores meet newer code as the server's do, and its edge unit is mounted behind the
+	// server's gate and budgets. Its contract writes and reads a revision by Loopback's contract's
+	// rule.
 	"packages/messages/src/domain": [],
 	"packages/messages/src/contract": ["@loopbacktools/contract"],
-	"packages/messages/src/rpc.ts": ["@loopbacktools/server/log"],
+	"packages/messages/src/rpc.ts": ["@loopbacktools/server/rpc"],
 	"packages/messages/src/log": ["@loopbacktools/server/log"],
 	"packages/messages/src/core": ["@loopbacktools/server/log", "@loopbacktools/server/restart"],
 	"packages/messages/src/edge": ["@loopbacktools/server/log", "@loopbacktools/server/edge"],

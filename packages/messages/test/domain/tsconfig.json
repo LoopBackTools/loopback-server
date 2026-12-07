@@ -1,10 +1,12 @@
 {
 	"extends": "../../../../tsconfig.base.json",
 	"compilerOptions": {
-		"lib": ["ES2024"],
+		"lib": ["ES2024", "DOM"],
 		"types": ["node"]
 	},
 	// The domain's tests run on Node, and the contract's read its documents from disk and compile its
-	// spec, so they are checked with Node's types.
+	// spec, so they are checked with Node's types. The RPC's tests read `src/rpc.ts`, which takes
+	// `StoreUnreachable` from the server's RPC, whose types name the Fetch standard's `HeadersInit`:
+	// Node implements it, but its types leave the name out, so the DOM's library is here too.
 	"include": ["."]
 }

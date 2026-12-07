@@ -10,7 +10,7 @@ import { BoardInvalid, NameNotHeld } from "../../src/domain/errors.ts";
 import { refusalOf as refusalAnswer } from "../../src/domain/refusals.ts";
 import { NAME_LEASE_MS } from "../../src/domain/limits.ts";
 import { claimedText } from "../../src/domain/text.ts";
-import { CallDied, MessagesCore } from "../../src/core/core.ts";
+import { MessagesCore } from "../../src/core/core.ts";
 import { liveUpgrade, StoreUnreachable } from "../../src/rpc.ts";
 import { boardName, decodeExit, RESTART_REASON } from "../../src/core/rpc.ts";
 import type { ExitJson } from "../../src/core/rpc.ts";
@@ -468,7 +468,7 @@ describe("a store that didn't answer", () => {
 		expect(reset().message).not.toBe(new StoreUnreachable().message);
 	});
 
-	it("tells a store that didn't answer by the platform's marks, or by its class not being bound yet", async () => {
+	it("fails a call as StoreUnreachable whatever the platform marked its store's rejection with, as the store restarts, or while its class isn't bound yet", async () => {
 		const space = freshSpace();
 
 		for (const [what, unanswered] of [
@@ -545,17 +545,28 @@ describe("a store that didn't answer", () => {
 		expect(linesOf(errors, "boundary.call_failed")).toEqual([]);
 	}, 30_000);
 
-	it("answers a call whose store rejected with no mark of the platform's as one that died, logged as an error", async () => {
+	it("fails a call whose store rejected with no mark of the platform's as StoreUnreachable, logged once as a warning, as the server's core does", async () => {
 		const space = freshSpace();
+		const words = `unmarked-${crypto.randomUUID()}`;
 
+		// As the platform rejects a call to an object it can't reach: an error quoting what it likes,
+		// marked as nothing it may try again (`unreached` in packages/server/test/edge/worker.ts).
 		const { settled, warnings, errors } = await logging(async () =>
-			coreOver(marked({})).boards(callerIn(space)),
+			coreOver(() => new Error(`internal error; reference = ${words}`)).boards(callerIn(space)),
 		);
 
-		expect(settled).toEqual({ status: "rejected", reason: new CallDied() });
+		expect(settled).toEqual({ status: "rejected", reason: new StoreUnreachable() });
 
-		expect(linesOf(warnings, "messages.store_unreachable")).toEqual([]);
-		expect(linesOf(errors, "boundary.call_failed")).toHaveLength(1);
+		expect(linesOf(warnings, "messages.store_unreachable")).toEqual([
+			expect.objectContaining({
+				"exception.type": "StoreUnanswered",
+				"loopback.call": "boards",
+				"loopback.space.id": space,
+			}),
+		]);
+
+		expect(errors).toEqual([]);
+		expect(JSON.stringify(warnings)).not.toContain(words);
 	});
 });
 

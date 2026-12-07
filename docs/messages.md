@@ -408,10 +408,11 @@ Loopback's revision nor the release's version.
   answered, as one a deploy's reset met, is made again on a fresh stub where its operation is safe
   to run twice (a board's `follow`, `head`, `waitResult` and `removePerson`, and all of a
   directory's), at most five times more, from 100 ms, doubling, with jitter, and never where the
-  object is overloaded. A call still unanswered once its tries are spent rejects with
-  `StoreUnreachable`, logged as a warning, from the core's own call to a store or from a board's
-  call to its directory, which crosses the board's answer as itself (`StoreUnanswered`). All of it
-  is the server's stores' own rule, imported, not copied (`@loopbacktools/server/restart`:
+  object is overloaded. A call still unanswered once its tries are spent, whatever the platform
+  rejected it with, rejects with `StoreUnreachable`, the server's own (`@loopbacktools/server/rpc`),
+  logged as a warning, from the core's own call to a store or from a board's call to its directory,
+  which crosses the board's answer as itself (`StoreUnanswered`). All of it is the server's stores'
+  own rule, imported, not copied (`@loopbacktools/server/restart`:
   `buildOf`, `restarter`, `Outdated`, `OUTDATED_RETRY`, `isRestart`, `storeCalls`). A call writing a
   later revision than the store reads is refused the same way, so a mismatch is caught where no
   version metadata is bound.
@@ -491,7 +492,8 @@ this section and the server's code differ, the server's code is the reference
   in [architecture](architecture.md) hold unchanged: each failure is logged once, where it's handled,
   and no line or error that leaves a boundary holds what an agent wrote.
 - **The server's own exports** of `@loopbacktools/server` are imported: `/log`; `/restart`, how a
-  store meets newer code, in the core and the RPC; and from `/edge` the mount's interface (`Mount`,
+  store meets newer code, in the core; from `/rpc`, in the RPC, `StoreUnreachable`, which a call
+  whose store never answered fails with; and from `/edge` the mount's interface (`Mount`,
   `McpPart`, `MountRequest`) and what every mount waits and refuses with (`waitOn`, `holdFor`,
   `NotConfigured`). Nothing of the inbox's core or edge code is. The
   development edge is the one exception, as a composition root: like a deployment's Worker, it

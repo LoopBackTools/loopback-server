@@ -15,12 +15,12 @@ its revision 1.
   `MESSAGES_CORE_CALLS` and `MESSAGES_REPEATABLE_CALLS`; the answers, `Answer`, `Refusal`,
   `NotConfigured` and `CoreAnswer`; a wait's `StartedWait`, `WaitTaskState`, `Wait`, `DEPARTURES`
   and `Departed`; the live socket's `liveUpgrade`, `liveOpeningOf`, `LiveOpening`, `LiveInput`,
-  `LIVE_PATH`, `LIVE_HEADER` and `percentDecoded`; and `StoreUnreachable`. Its log
-  lines, `loopback-messages-core` and `loopback-messages-edge`, name the line's version as their
-  service's, as the server's do. `pnpm pack:release` packs four packages, and the line's
-  `release.json` names all four, so a deployment that checks the line (`checkReleases`) installs
-  Messages too, whether it mounts it or not: a package of a line that isn't installed is a
-  violation.
+  `LIVE_PATH`, `LIVE_HEADER` and `percentDecoded`; and `StoreUnreachable`, the server's own, from
+  `@loopbacktools/server/rpc`. Its log lines, `loopback-messages-core` and `loopback-messages-edge`,
+  name the line's version as their service's, as the server's do. `pnpm pack:release` packs four
+  packages, and the line's `release.json` names all four, so a deployment that checks the line
+  (`checkReleases`) installs Messages too, whether it mounts it or not: a package of a line that
+  isn't installed is a violation.
 - **The edge serves mounts.** `createEdge(ports, mounts)` takes a deployment's mounts after its
   ports: each a `Mount`, with its `name`, the `paths` it answers as `run_worker_first` patterns, the
   `headers` its paths speak, each by its name with the value every answer to them names, the `tools`
@@ -74,10 +74,11 @@ its revision 1.
     their calls through one `call(operation, args, envelope)`, in the server's stores' order, the
     directory where it served a method for each. A call a board or a directory never answered, as
     one a deploy's reset met, is made again where its operation is safe to run twice, as the
-    server's core makes one to a space, and one still unanswered rejects with `StoreUnreachable`,
-    logged as a warning, where it died as a defect, logged as an error: a board's call to its
-    directory too, which crosses the board's answer as itself. A deployment binds version metadata,
-    `CF_VERSION_METADATA`, on the Worker that serves Messages' core;
+    server's core makes one to a space, and one still unanswered, whatever the platform rejected it
+    with, rejects with `StoreUnreachable`, logged as a warning, where it died as a defect, logged as
+    an error: a board's call to its directory too, which crosses the board's answer as itself. A
+    deployment binds version metadata, `CF_VERSION_METADATA`, on the Worker that serves Messages'
+    core;
   - **the mount checks each workspace's core** before its first call, with the server's own check:
     a core still behind is sent nothing, and the caller is answered `core.retry_later`; a core ahead
     is served. `@loopbacktools/server/edge` exports the check, `revisionCheck`, which takes the

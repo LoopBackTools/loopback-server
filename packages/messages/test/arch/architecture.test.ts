@@ -161,9 +161,9 @@ const LAYERS: Layers = {
 		packages: ["effect"],
 	},
 	"src/rpc.ts": {
-		what: "the contract, how the domain's refusals are answered, the mark its errors declare their text with, and Effect",
+		what: "the contract, how the domain's refusals are answered, the server's RPC, for the error a store that never answered fails a call with, and Effect",
 		reaches: ["src/contract", "src/domain/refusals.ts"],
-		packages: ["effect", "@loopbacktools/server/log"],
+		packages: ["effect", "@loopbacktools/server/rpc"],
 	},
 	"src/log": {
 		what: "the server's line and Effect",
@@ -567,9 +567,7 @@ const DECLARED: ReadonlyArray<string> = [
 	"src/core/board/object.ts declares AlarmFailed's",
 	"src/core/board/object.ts declares AnswerUnencodable's",
 	"src/core/core.ts declares CallDied's",
-	"src/core/stores.ts declares StoreCallFailed's",
 	"src/core/rpc.ts declares StoreUnanswered's",
-	"src/rpc.ts declares StoreUnreachable's",
 	"src/edge/handlers.ts declares CoreDied's",
 	"src/edge/handlers.ts declares UndeclaredRefusal's",
 ];

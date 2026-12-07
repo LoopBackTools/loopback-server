@@ -1,12 +1,10 @@
-import { SafeMessage } from "@loopbacktools/server/log";
-import { isRestart, Outdated, storeCalls } from "@loopbacktools/server/restart";
+import { storeCalls } from "@loopbacktools/server/restart";
 import type { Calling } from "@loopbacktools/server/restart";
 import { Effect, Schema } from "effect";
 import { decodeExit, RESTART_REASON, StoreUnanswered } from "./rpc.ts";
 import type { BoardEnvelope, BoardOperation, StoreStub } from "./rpc.ts";
 import { DIRECTORY_ANSWERS } from "./directory.ts";
 import type { DirectoryArguments, DirectoryOperation } from "./directory.ts";
-import { marksOf } from "./storage.ts";
 
 /**
  * How Messages' stores, its boards and its directories, are called, by the core and by a board
@@ -17,60 +15,27 @@ import { marksOf } from "./storage.ts";
  * which the caller decodes. Every call is made by the server's own rule (`storeCalls`): one a store
  * never answered is made again where the store's operation is safe to run twice
  * (`BOARD_SAFE_TWICE`, `DIRECTORY_SAFE_TWICE`), and one it refused as `Outdated` until it is on the
- * new code. What a call that was never answered dies of is named for what it was (`unanswered`).
+ * new code. A call that was never answered dies of `StoreUnanswered`, whatever the platform rejected
+ * it with (`unanswered`), as a call the server's core makes to a space dies of `SpaceUnreachable`.
  */
 
 /**
- * A call to one of Messages' stores, a board or a directory, that rejected with no mark of the
- * platform's, as when the store's object failed to start: a defect of the call. The store logged
- * nothing of it, so it is the caller's own, for the core's boundary to log, never one passed on as
- * `remote`. What the store rejected with, `cause`, is logged by its type alone. One the platform
- * marked, or that met the store's restart, never answered, and is `StoreUnanswered`.
+ * What a call to one of Messages' stores dies of when the store never answered it, whatever the
+ * platform last rejected it with, `cause`, as `storeCalls` takes it: `StoreUnanswered`, as the
+ * server's stores' is `SpaceUnreachable` (`spaces` in packages/server/src/core/space/rpc.ts); or the
+ * one a store's class not yet bound threw, as it is (`bound` in core.ts).
  */
-export class StoreCallFailed extends Schema.TaggedError<StoreCallFailed>()("StoreCallFailed", {
-	cause: Schema.Unknown,
-}) {
-	static readonly [SafeMessage] = "A call to one of Messages' stores failed.";
-
-	override get message(): string {
-		return StoreCallFailed[SafeMessage];
-	}
-}
-
-/**
- * What a call to one of Messages' stores dies of when the store never answered it, by what the
- * platform last rejected it with, `cause` (`storeCalls`): a store that never answered
- * (`StoreUnanswered`) when the platform marked it as one it may make again, to an object it reset,
- * or to one overloaded (`marksOf`), when it met the store's own restart onto newer code, which
- * rejects it with `RESTART_REASON` as its message, unmarked (`isRestart`), or when the store went on
- * refusing it as `Outdated`; the one a store's class not yet bound threw, as it is (`bound` in
- * core.ts). Anything else is a call that failed (`StoreCallFailed`).
- */
-const unanswered = (cause: unknown): StoreUnanswered | StoreCallFailed => {
+const unanswered = (cause: unknown): StoreUnanswered =>
 	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances, as `bound` in core.ts throws them
-	if (cause instanceof StoreUnanswered) {
-		return cause;
-	}
-
-	const { retryable, durableObjectReset, overloaded } = marksOf(cause);
-
-	return retryable ||
-		durableObjectReset ||
-		overloaded ||
-		isRestart(cause, RESTART_REASON) ||
-		// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
-		cause instanceof Outdated
-		? new StoreUnanswered({ cause })
-		: new StoreCallFailed({ cause });
-};
+	cause instanceof StoreUnanswered ? cause : new StoreUnanswered({ cause });
 
 /** How every call to one of Messages' stores is made: the server's stores' own rule. */
 const calls = storeCalls(RESTART_REASON, unanswered);
 
 /**
  * Makes one call `send` makes to a store, as `storeCalls` reaches one: what it rejects with is a
- * defect, named for what it was (`unanswered`), unless `safeTwice` says running it again is safe, and
- * the store never answered it: then it is made again, within the bound every call to a store keeps.
+ * defect, `StoreUnanswered` (`unanswered`), unless `safeTwice` says running it again is safe, and the
+ * refusal is one to try again: then it is made again, within the bound every call to a store keeps.
  * `send` reaches the store on a fresh stub each time it runs.
  */
 export const reach = calls.reach;

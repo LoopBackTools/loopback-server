@@ -1,4 +1,3 @@
-import { SafeMessage } from "@loopbacktools/server/log";
 import { Option, Result, Schema } from "effect";
 import type {
 	ClaimInput,
@@ -17,9 +16,10 @@ import type { RefusalProblem, RefusalStatus } from "./domain/refusals.ts";
  * are safe to make again, and how long a waiting agent may be held. Messages' own edge reaches the
  * core only through this, as an edge Worker reaches a core Worker, and so does a host that mounts
  * Messages beside its own edge, which imports it as `@loopbacktools/messages/rpc`. It knows the
- * contract, the domain's refusals, Effect and the server's `SafeMessage`, which its errors declare
- * their fixed text with, and nothing of the core or the edge. How the core calls its own stores is
- * the core's (src/core/rpc.ts). The server's own RPC (packages/server/src/rpc.ts) is the model.
+ * contract, the domain's refusals, Effect and the server's RPC, whose `StoreUnreachable` a call to
+ * the core rejects with when a store never answered, and nothing of the core or the edge. How the
+ * core calls its own stores is the core's (src/core/rpc.ts). The server's own RPC
+ * (packages/server/src/rpc.ts) is the model.
  */
 
 /**
@@ -402,21 +402,13 @@ export const DEPARTURES = {
 export type Departed = keyof typeof DEPARTURES;
 
 /**
- * What a call to the core rejects with when a store it reached never answered: as the platform
- * rejects a call to a store it reset, as one moving onto new code, or that is overloaded, or as a
- * Worker created seconds ago hasn't bound its stores yet. Its text is fixed, whatever the platform
- * rejected the call with, and the core logged it, as a warning (`messages.store_unreachable`). Any
- * other call that dies is answered as one that died, which the core logged as an error.
- *
- * The server's own, by its name and text (`StoreUnreachable` in packages/server/src/rpc.ts): across
- * RPC it arrives as an `Error` of this name, marked `remote`, and a caller tells it by its name alone,
- * read from an instance, `error.name === new StoreUnreachable().name`. The store may have run the
- * call before it failed to answer, so only a call that is safe to make twice is made again.
+ * What a call to the core rejects with when a store it reached never answered, whatever the
+ * platform rejected the call with: the server's own (`StoreUnreachable` in
+ * packages/server/src/rpc.ts), fixed text, which the core logged, as a warning
+ * (`messages.store_unreachable`). Any other call that dies is answered as one that died, which the
+ * core logged as an error. Across RPC it arrives as an `Error` of this name, marked `remote`, and a
+ * caller of either product tells it by its name alone, read from an instance:
+ * `error.name === new StoreUnreachable().name`. The store may have run the call before it failed to
+ * answer, so only a call that is safe to make twice is made again.
  */
-export class StoreUnreachable extends Error {
-	static readonly [SafeMessage] = "A store didn't answer. The core logged why.";
-	override readonly name = "StoreUnreachable";
-	constructor() {
-		super(StoreUnreachable[SafeMessage]);
-	}
-}
+export { StoreUnreachable } from "@loopbacktools/server/rpc";

@@ -158,12 +158,13 @@ export interface StoreStub<Operation extends string, Envelope> {
 
 /**
  * A call to one of Messages' stores that never answered, as the server's `SpaceUnreachable` is one
- * to a space: the platform rejected it marked as one it may make again, to an object it reset, or to
- * one overloaded, or it met the store's own restart onto newer code, or the store went on refusing it
- * as `Outdated` until its caller gave up waiting, or the Worker hasn't bound its stores' classes yet,
- * as one created seconds ago (`unanswered` in stores.ts). It passes, and isn't the operator's to fix,
- * so the core's boundary logs it as a warning, and the call fails as `StoreUnreachable` (`answered`
- * in core.ts). What the platform rejected with, `cause`, is logged by its type alone.
+ * to a space: the platform rejected every try at it, whatever it marked the rejection with, as when
+ * the store's object was reset or overloaded, the transport failed, or the call met the store's own
+ * restart onto newer code; or the store went on refusing it as `Outdated` until its caller gave up
+ * waiting; or the Worker hasn't bound its stores' classes yet, as one created seconds ago
+ * (`unanswered` in stores.ts). It passes, and isn't the operator's to fix, so the core's boundary
+ * logs it as a warning, and the call fails as `StoreUnreachable` (`answered` in core.ts). What the
+ * platform rejected with, `cause`, is logged by its type alone.
  *
  * It crosses a store's RPC as itself, the defect of the board whose call to its directory never
  * answered (the exit codec below), so the core tells it by its class from a store away as it does
