@@ -1,0 +1,10 @@
+{
+	"extends": "../../tsconfig.base.json",
+	"compilerOptions": {
+		"lib": ["ES2024"],
+		"types": ["node"]
+	},
+	// The SafeMessage rule the packages' architecture tests share runs on Node, in their tests, so
+	// it is checked with Node's types.
+	"include": ["."]
+}

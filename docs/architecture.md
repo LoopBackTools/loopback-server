@@ -1268,7 +1268,8 @@ as written. So:
 
 An error class declares its text as `static readonly [SafeMessage] = "…"`, a string literal, and the
 architecture rules hold every one in `src` to that, and nothing to assigning it after
-(`test/arch/architecture.test.ts`). `test/log/boundaries.test.ts` holds the rest, in the edge's test
+(`test/arch/architecture.test.ts`), by the rule Messages' architecture test holds its own `src` to
+as well (`tools/safe-messages`). `test/log/boundaries.test.ts` holds the rest, in the edge's test
 Worker: a store that fails on a reply's words, quoted by a `SyntaxError`, leaves them in no line, no
 error that leaves the core, and no answer, and neither does a store whose answer holds words beside
 a value JSON can't carry.

@@ -1,34 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { projectFiles } from "archunit";
-import { SyntaxKind } from "typescript/ast";
-import type { Identifier, Node, PropertyDeclaration } from "typescript/ast";
-import {
-	isAsExpression,
-	isBinaryExpression,
-	isCallExpression,
-	isComputedPropertyName,
-	isDeleteExpression,
-	isElementAccessExpression,
-	isExportSpecifier,
-	isIdentifier,
-	isImportSpecifier,
-	isNonNullExpression,
-	isNoSubstitutionTemplateLiteral,
-	isParenthesizedExpression,
-	isPostfixUnaryExpression,
-	isPrefixUnaryExpression,
-	isPropertyAccessExpression,
-	isPropertyDeclaration,
-	isSatisfiesExpression,
-	isStringLiteral,
-	isTemplateExpression,
-	isTypeAssertion,
-	isTypeQueryNode,
-} from "typescript/ast/is";
 import { API } from "typescript/sync";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ImportReader, within } from "../../../../tools/architecture/imports.ts";
+import { safeMessagesIn } from "../../../../tools/safe-messages/safe-messages.ts";
 import { storageMappingsIn } from "../../../../tools/storage/storage.ts";
 import type { Import } from "../../../../tools/architecture/imports.ts";
 import { SafeMessage } from "../../src/log/safe.ts";
@@ -245,244 +221,13 @@ describe("the log line's helper", () => {
 	});
 });
 
-/** The file that makes the mark, and reads it, where it may be named as anywhere else it may not. */
-const SAFE_FILE = "src/log/safe.ts";
-
-/**
- * The key the mark is registered under, read from the mark itself, which nothing else may name: it
- * would make the mark again.
+/*
+ * The rule below is the one every package shares, from tools/safe-messages (`safeMessagesIn`): the
+ * server makes the mark, in src/log/safe.ts, the one file that may name it as no other may.
  */
-const SAFE_KEY = (() => {
-	const key = Symbol.keyFor(SafeMessage);
 
-	if (key === undefined) {
-		throw new Error(
-			"SafeMessage is no registered symbol, so no rule here can tell it is made again.",
-		);
-	}
-
-	return key;
-})();
-
-/**
- * The text an expression always is, where it is built of string literals alone: quoted, a template,
- * joined with `+`, parenthesised or asserted. `undefined` where the running code could make it
- * anything.
- */
-const textOf = (node: Node): string | undefined => {
-	if (isStringLiteral(node) || isNoSubstitutionTemplateLiteral(node)) {
-		return node.text;
-	}
-
-	if (
-		isParenthesizedExpression(node) ||
-		isAsExpression(node) ||
-		isSatisfiesExpression(node) ||
-		isNonNullExpression(node) ||
-		isTypeAssertion(node)
-	) {
-		return textOf(node.expression);
-	}
-
-	if (isTemplateExpression(node)) {
-		const spans = node.templateSpans.map((span) => {
-			const value = textOf(span.expression);
-
-			return value === undefined ? undefined : `${value}${span.literal.text}`;
-		});
-
-		return spans.includes(undefined) ? undefined : `${node.head.text}${spans.join("")}`;
-	}
-
-	if (isBinaryExpression(node) && node.operatorToken.kind === SyntaxKind.PlusToken) {
-		const left = textOf(node.left);
-		const right = textOf(node.right);
-
-		return left === undefined || right === undefined ? undefined : `${left}${right}`;
-	}
-
-	return undefined;
-};
-
-/** Whether an expression is the global `Symbol`, as `Symbol`, `globalThis.Symbol` or `self["Symbol"]`. */
-const isSymbol = (node: Node) =>
-	(isIdentifier(node) && node.text === "Symbol") ||
-	(isPropertyAccessExpression(node) && node.name.text === "Symbol") ||
-	(isElementAccessExpression(node) && textOf(node.argumentExpression) === "Symbol");
-
-/** Whether an expression is `Symbol.for`, which registers a symbol under a key, however it is spelled. */
-const isSymbolFor = (node: Node) =>
-	(isPropertyAccessExpression(node) && node.name.text === "for" && isSymbol(node.expression)) ||
-	(isElementAccessExpression(node) &&
-		textOf(node.argumentExpression) === "for" &&
-		isSymbol(node.expression));
-
-/**
- * What's wrong where a file names `Symbol.for`, or `undefined` where nothing is. The mark is matched
- * by the symbol itself: a key that is the mark's, however it is spelled or joined, makes the mark
- * again, and so would a key no rule can read, or `Symbol.for` handed to code that calls it later.
- */
-const registryMisuseOf = (access: Node): string | undefined => {
-	const { parent } = access;
-
-	if (!isCallExpression(parent) || parent.expression !== access) {
-		return "hands Symbol.for on";
-	}
-
-	const [key] = parent.arguments;
-	const text = key === undefined ? undefined : textOf(key);
-
-	if (text === undefined) {
-		return "registers a symbol under a key only the running code knows";
-	}
-
-	return Symbol.for(text) === SafeMessage ? "makes the mark again" : undefined;
-};
-
-/** Whether a property is declared `static readonly`, with a string literal and nothing else as its value. */
-const isFixedText = (declaration: PropertyDeclaration) => {
-	const modifiers = declaration.modifiers ?? [];
-	const has = (kind: SyntaxKind) => modifiers.some((modifier) => modifier.kind === kind);
-	const value = declaration.initializer;
-
-	return (
-		has(SyntaxKind.StaticKeyword) &&
-		has(SyntaxKind.ReadonlyKeyword) &&
-		value !== undefined &&
-		(isStringLiteral(value) || isNoSubstitutionTemplateLiteral(value))
-	);
-};
-
-/** Whether `access` is written to: assigned, compound-assigned, counted up or down, or deleted. */
-const isWritten = (access: Node) => {
-	const { parent } = access;
-
-	return (
-		(isBinaryExpression(parent) &&
-			parent.left === access &&
-			parent.operatorToken.kind >= SyntaxKind.FirstAssignment &&
-			parent.operatorToken.kind <= SyntaxKind.LastAssignment) ||
-		((isPrefixUnaryExpression(parent) || isPostfixUnaryExpression(parent)) &&
-			(parent.operator === SyntaxKind.PlusPlusToken ||
-				parent.operator === SyntaxKind.MinusMinusToken)) ||
-		isDeleteExpression(parent)
-	);
-};
-
-/**
- * What's wrong where a file names `SafeMessage`, or `undefined` where nothing is. It may be imported
- * or exported under its own name, name a type's property, or be read as a class's text
- * (`Class[SafeMessage]`). It may name a class's property only as `static readonly`, with a string
- * literal as its value, so the text is fixed where it's written and never computed. Anything else is
- * refused: an alias, which no rule could follow, a getter, a write to it, or handing the mark to
- * anything (`Object.defineProperty`, `Reflect.set`), all of which could set the text at run time.
- * Only the file that makes the mark may name it otherwise, to make it and read it.
- */
-const misuseOf = (name: Identifier, file: string): string | undefined => {
-	const { parent } = name;
-
-	if (isImportSpecifier(parent) || isExportSpecifier(parent)) {
-		return parent.propertyName === undefined ? undefined : "renames SafeMessage";
-	}
-
-	if (isComputedPropertyName(parent)) {
-		const member = parent.parent;
-
-		if (member.kind === SyntaxKind.PropertySignature) {
-			return undefined;
-		}
-
-		if (isPropertyDeclaration(member) && isFixedText(member)) {
-			return undefined;
-		}
-
-		return "declares SafeMessage other than as a static readonly string literal";
-	}
-
-	if (isElementAccessExpression(parent) && parent.argumentExpression === name) {
-		return isWritten(parent) ? "writes SafeMessage" : undefined;
-	}
-
-	if (isTypeQueryNode(parent)) {
-		return undefined;
-	}
-
-	return file === SAFE_FILE ? undefined : "hands SafeMessage on";
-};
-
-/** How one file uses the mark: its misuses, and the classes it declares as it should. */
-interface MarkUses {
-	readonly misuses: Array<string>;
-	readonly declared: Array<string>;
-}
-
-/**
- * Every misuse of the mark in one file's source, as `"<file>:<line> <what>"`, and every class's text
- * it declares as it should, as `"<file>:<line> declares <Class>'s"`, read from the syntax tree
- * TypeScript's own parser builds (`api`).
- */
-const safeMessagesIn = (api: API, file: string, source: string): MarkUses => {
-	const leased = api.createSourceFile(file, source);
-
-	try {
-		const tree = leased.sourceFile;
-		const found: Array<string> = [];
-		const declared: Array<string> = [];
-		const lineOf = (node: Node) => tree.getLineAndCharacterOfPosition(node.getStart()).line + 1;
-		const at = (node: Node, what: string) => found.push(`${file}:${lineOf(node)} ${what}`);
-
-		const visit = (node: Node) => {
-			if (isIdentifier(node) && node.text === "SafeMessage") {
-				const misuse = misuseOf(node, file);
-
-				if (misuse !== undefined) {
-					at(node, misuse);
-				}
-
-				const member = node.parent.parent;
-
-				if (
-					misuse === undefined &&
-					isComputedPropertyName(node.parent) &&
-					isPropertyDeclaration(member)
-				) {
-					// SAFETY: a property declaration's parent is the class it is declared in, which has a
-					// name unless it is an anonymous class expression.
-					const owner = member.parent as Node & { readonly name?: Identifier };
-					declared.push(`${file}:${lineOf(node)} declares ${owner.name?.text ?? "a class"}'s`);
-				}
-			}
-
-			if (
-				(isStringLiteral(node) || isNoSubstitutionTemplateLiteral(node)) &&
-				node.text.includes(SAFE_KEY) &&
-				file !== SAFE_FILE
-			) {
-				at(node, "names the mark's key");
-			}
-
-			if (isSymbolFor(node) && file !== SAFE_FILE) {
-				const misuse = registryMisuseOf(node);
-
-				if (misuse !== undefined) {
-					at(node, misuse);
-				}
-			}
-
-			node.forEachChild(visit);
-		};
-
-		visit(tree);
-
-		return { misuses: found, declared };
-	} finally {
-		leased.dispose();
-	}
-};
-
-/** Every misuse of the mark in one file's source, as `safeMessagesIn` finds them. */
-const safeMessageMisuses = (api: API, file: string, source: string): Array<string> =>
-	safeMessagesIn(api, file, source).misuses;
+/** The server's mark, and the file that makes it and reads it. */
+const SERVER_MARK = { mark: SafeMessage, maker: "src/log/safe.ts" };
 
 describe("the safe messages", () => {
 	it("are each declared as a static readonly string literal, and nothing else writes one", async () => {
@@ -491,7 +236,7 @@ describe("the safe messages", () => {
 
 		for (const file of await reader.modulesIn("src")) {
 			// oxlint-disable-next-line no-await-in-loop -- the files are read and checked one after another, so what the check finds is in the files' order: read together, it would be in the order the reads finished
-			const read = safeMessagesIn(parser, file, await readFile(file, "utf8"));
+			const read = safeMessagesIn(parser, SERVER_MARK, file, await readFile(file, "utf8"));
 			found.push(...read.misuses);
 			declared.push(...read.declared);
 		}
@@ -508,46 +253,6 @@ describe("the safe messages", () => {
 				"src/rpc.ts declares StoreUnreachable's",
 			]),
 		);
-	});
-
-	it("refuse a text that's computed, a getter, a write, an alias, the mark handed on, and the mark made again", () => {
-		const source = [
-			'import { SafeMessage, SafeMessage as Mark } from "../log/index.ts";',
-			'class Fixed extends Error { static readonly [SafeMessage] = "The store is gone."; }',
-			"class Templated extends Error { static readonly [SafeMessage] = `Refused: ${why}`; }",
-			'class Joined extends Error { static readonly [SafeMessage] = "Refused: " + why; }',
-			"class Got extends Error { static get [SafeMessage]() { return why; } }",
-			'class Loose extends Error { static [SafeMessage] = "Not readonly."; }',
-			'class Own extends Error { readonly [SafeMessage] = "Not static."; }',
-			"class Blocked extends Error { static { this[SafeMessage] = why; } }",
-			"(Fixed as { [SafeMessage]: string })[SafeMessage] = why;",
-			"Object.defineProperty(Fixed, SafeMessage, { value: why });",
-			'const again = Symbol.for("@loopbacktools/server/log/SafeMessage");',
-			"const read: string = Fixed[SafeMessage];",
-			'Object.defineProperty(Fixed, Symbol.for("@loopbacktools/server/" + "log/SafeMessage"), { value: why });',
-			'const spelled = Symbol["for"](`@loopbacktools/server/log/${"Safe" + "Message"}`);',
-			"const unread = globalThis.Symbol.for(key);",
-			"const register = Symbol.for;",
-			'const other = Symbol.for("@loopbacktools/server/log/Other");',
-		].join("\n");
-
-		expect(safeMessageMisuses(parser, "src/edge/fixture.ts", source)).toEqual([
-			"src/edge/fixture.ts:1 renames SafeMessage",
-			"src/edge/fixture.ts:3 declares SafeMessage other than as a static readonly string literal",
-			"src/edge/fixture.ts:4 declares SafeMessage other than as a static readonly string literal",
-			"src/edge/fixture.ts:5 declares SafeMessage other than as a static readonly string literal",
-			"src/edge/fixture.ts:6 declares SafeMessage other than as a static readonly string literal",
-			"src/edge/fixture.ts:7 declares SafeMessage other than as a static readonly string literal",
-			"src/edge/fixture.ts:8 writes SafeMessage",
-			"src/edge/fixture.ts:9 writes SafeMessage",
-			"src/edge/fixture.ts:10 hands SafeMessage on",
-			"src/edge/fixture.ts:11 makes the mark again",
-			"src/edge/fixture.ts:11 names the mark's key",
-			"src/edge/fixture.ts:13 makes the mark again",
-			"src/edge/fixture.ts:14 makes the mark again",
-			"src/edge/fixture.ts:15 registers a symbol under a key only the running code knows",
-			"src/edge/fixture.ts:16 hands Symbol.for on",
-		]);
 	});
 });
 
