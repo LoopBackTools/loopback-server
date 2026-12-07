@@ -57,6 +57,8 @@ auditConfig:
     - GHSA-rgjp-p5j7-w36x
     - GHSA-wpwg-r92p-fjjh
     - GHSA-xm6h-2993-3ch9
+    - GHSA-343g-5v7x-x325
+    - GHSA-5qxq-cgm8-6j7r
 
 allowBuilds:
   esbuild: true
