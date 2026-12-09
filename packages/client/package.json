@@ -1,6 +1,6 @@
 {
 	"name": "@loopbacktools/client",
-	"version": "0.9.0",
+	"version": "0.9.1",
 	"description": "A client for Loopback: read and answer what agents ask, and follow the inbox live, from any frontend.",
 	"homepage": "https://github.com/LoopBackTools/loopback-server/tree/main/packages/client#readme",
 	"license": "MIT",
@@ -40,6 +40,6 @@
 		"vitest": "catalog:"
 	},
 	"peerDependencies": {
-		"effect": "^4.1.4"
+		"effect": "^4.2.0"
 	}
 }

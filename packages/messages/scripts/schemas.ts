@@ -135,9 +135,12 @@ export const generateSchemas = (root: string, declared: ReadonlyArray<string>) =
 			),
 		});
 
-		const [definitions = "", roots = ""] = generator
-			.generate("openapi-3.1", schemas, false)
-			.split(/^\/\/ schemas$/m);
+		// Effect 4.2's generator writes the roots after the definitions they reach, with no marker
+		// between them, so the definitions end where the synthetic root's type begins.
+		const generated = generator.generate("openapi-3.1", schemas, false);
+		const rootAt = generated.search(new RegExp(`^export type ${ROOT} `, "m"));
+		const definitions = rootAt === -1 ? "" : generated.slice(0, rootAt);
+		const roots = rootAt === -1 ? "" : generated.slice(rootAt);
 
 		if (roots.match(/^export const /gm)?.length !== 1 || !roots.includes(`export const ${ROOT} `)) {
 			throw new Error(

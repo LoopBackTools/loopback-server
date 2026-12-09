@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.9.1] - 2026-12-09
+
+The contract is unchanged, at revision 6, and Messages' at revision 1. Nothing in the server, the
+client or Messages changes.
+
+- **Effect 4.2.** The line is built and tested on Effect 4.2.0, and each package's `effect` peer is
+  `^4.2.0`. A deployment that checks the line (`checkReleases`) installs Effect 4.2.0 with it, as the
+  release was tested with.
+
 ## [0.9.0] - 2026-12-07
 
 The contract is unchanged, at revision 6. Messages joins the line, with a contract of its own, at

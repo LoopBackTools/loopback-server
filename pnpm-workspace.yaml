@@ -3,8 +3,8 @@ packages:
 
 # The OpenAPI generator's Node platform would otherwise resolve releases built for a different Effect.
 overrides:
-  "@effect/platform-node": 4.1.4
-  "@effect/platform-node-shared": 4.1.4
+  "@effect/platform-node": 4.2.0
+  "@effect/platform-node-shared": 4.2.0
   # Security fixes a parent can't take: @scalar/json-magic 0.13 (through @typespec/openapi3) pins undici
   # exactly, and miniflare and the Cloudflare Vite plugin pin ws exactly.
   "@scalar/json-magic@0.13>undici": 7.30.2
@@ -19,6 +19,14 @@ minimumReleaseAge: 20160
 # (scripts/workspace.test.ts fails on one kept past it). A version that isn't in the lockfile has no
 # place here.
 minimumReleaseAgeExclude:
+  - "@effect/openapi-generator@4.2.0" # published 2026-12-02, two weeks old on 2026-12-16
+  - "@effect/platform-node@4.2.0" # published 2026-12-02, two weeks old on 2026-12-16
+  - "@effect/platform-node-shared@4.2.0" # published 2026-12-02, two weeks old on 2026-12-16
+  - "@effect/sql-sqlite-do@4.2.0" # published 2026-12-02, two weeks old on 2026-12-16
+  - "@effect/vitest@4.2.0" # published 2026-12-02, two weeks old on 2026-12-16
+  - "effect@4.2.0" # published 2026-12-02, two weeks old on 2026-12-16
+  - "undici@8.14.0" # published 2026-11-27, two weeks old on 2026-12-11
+  - "ws@8.23.1" # published 2026-11-27, two weeks old on 2026-12-11
   - "cross-spawn@7.1.2" # published 2026-11-29, two weeks old on 2026-12-13
   - "minimatch@11.0.10" # published 2026-11-30, two weeks old on 2026-12-14
   - "tar@7.5.24" # published 2026-11-26, two weeks old on 2026-12-10
@@ -77,7 +85,7 @@ catalog:
   "@oxlint/plugins": 1.94.0
   oxfmt: 0.75.0
   vitest: 5.0.5
-  "@effect/vitest": 4.1.4
+  "@effect/vitest": 4.2.0
   "@cloudflare/vitest-plugin": 1.4.10
   "@cloudflare/workers-types": 5.20261030.1
   cf: 1.0.0-beta.24
@@ -109,11 +117,11 @@ catalog:
   typespec-http-mcp: 0.11.0
   typespec-http-zod: 0.34.1
   typespec-openapi-document: 0.6.1
-  "@effect/openapi-generator": 4.1.4
+  "@effect/openapi-generator": 4.2.0
 
   # runtime
-  effect: 4.1.4
-  "@effect/sql-sqlite-do": 4.1.4
+  effect: 4.2.0
+  "@effect/sql-sqlite-do": 4.2.0
   "@modelcontextprotocol/server": 2.4.0
   "@modelcontextprotocol/client": 2.4.0
   zod: 4.6.7
