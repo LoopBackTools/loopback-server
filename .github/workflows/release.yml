@@ -195,15 +195,15 @@ jobs:
           console.log(`Every file of ${PACKAGES} is as release.json says.`);
           EOF
 
-      # The contract first, then what depends on it. Messages' tarball is in the artifact, and its
-      # files in `release.json`, but it isn't published here: npm takes a trusted publisher only for a
-      # package it already holds, so Messages' first version is published by hand. **A re-run
+      # The contract first, then what depends on it: Messages last, as it depends on the server at
+      # exactly this version. Each package publishes through its trusted publisher (Messages has had
+      # one since its first version, which npm made us publish by hand). **A re-run
       # finishes a partial publish**: a version npm already holds is skipped, but only when npm holds
       # these very bytes, and a version npm holds as anything else fails the run. Each tarball is
       # named from `./`: npm reads `release/<file>.tgz` as a GitHub repository, `release`'s.
-      - name: Publish the contract, the server and the client
+      - name: Publish the contract, the server, the client and Messages
         env:
-          PACKAGES: contract server client
+          PACKAGES: contract server client messages
         run: |
           version="${GITHUB_REF_NAME#v}"
           for package in $PACKAGES; do
