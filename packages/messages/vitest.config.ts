@@ -64,7 +64,43 @@ export default defineConfig({
 					include: ["test/edge/**/*.test.ts"],
 					setupFiles: ["./test/edge/setup.ts"],
 					maxWorkers: 11,
-					sequence: { groupOrder: 1 },
+					sequence: { groupOrder: 3 },
+				},
+			},
+			// The core beside the published 0.9.1 (test/core-091/worker.ts): a board's tables moved
+			// between the two codes, and 0.9.1's core calling this code's stores. A project of its own,
+			// so 0.9.1 isn't in the core's main module, which every core test would pay for.
+			{
+				plugins: [
+					cloudflareTest({
+						experimental: { newConfig: { configPath: "./test/core-091/cloudflare.config.ts" } },
+					}),
+					aSlotForEveryFile,
+				],
+				test: {
+					name: "core-091",
+					include: ["test/core-091/**/*.test.ts"],
+					setupFiles: ["./test/core-091/setup.ts"],
+					maxWorkers: 3,
+					sequence: { groupOrder: 2 },
+				},
+			},
+			// The published 0.9.1 edge in front of this code's core (test/edge-091/worker.ts), as a
+			// deployment whose cores moved first runs until its edge deploys. A project of its own, so
+			// 0.9.1 isn't in the edge's main module.
+			{
+				plugins: [
+					cloudflareTest({
+						experimental: { newConfig: { configPath: "./test/edge-091/cloudflare.config.ts" } },
+					}),
+					aSlotForEveryFile,
+				],
+				test: {
+					name: "edge-091",
+					include: ["test/edge-091/**/*.test.ts"],
+					setupFiles: ["./test/edge-091/setup.ts"],
+					maxWorkers: 3,
+					sequence: { groupOrder: 4 },
 				},
 			},
 			// The domain is Effect and the contract's types, with no Workers API, so its tests run on
@@ -74,7 +110,7 @@ export default defineConfig({
 					name: "domain",
 					include: ["test/domain/**/*.test.ts"],
 					environment: "node",
-					sequence: { groupOrder: 2 },
+					sequence: { groupOrder: 5 },
 				},
 			},
 			// The architecture rules read the source with the TypeScript compiler and the file system,
@@ -85,7 +121,7 @@ export default defineConfig({
 					include: ["test/arch/**/*.test.ts"],
 					environment: "node",
 					testTimeout: 30_000,
-					sequence: { groupOrder: 2 },
+					sequence: { groupOrder: 5 },
 				},
 			},
 			// The throwaway deploy's helpers (dev/throwaway.ts) run on Node, as the deploy and its teardown
@@ -95,7 +131,7 @@ export default defineConfig({
 					name: "dev",
 					include: ["test/dev/**/*.test.ts"],
 					environment: "node",
-					sequence: { groupOrder: 2 },
+					sequence: { groupOrder: 5 },
 				},
 			},
 			// The development edge end to end, as Vite's dev server serves it locally, which the
@@ -110,7 +146,7 @@ export default defineConfig({
 					globalSetup: ["./test/e2e/setup.ts"],
 					testTimeout: 60_000,
 					hookTimeout: 90_000,
-					sequence: { groupOrder: 3 },
+					sequence: { groupOrder: 6 },
 				},
 			},
 		],
