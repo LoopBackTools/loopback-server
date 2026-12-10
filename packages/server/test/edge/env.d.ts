@@ -5,5 +5,10 @@
 declare namespace Cloudflare {
 	interface Env {
 		readonly PERSON_STORES: DurableObjectNamespace;
+		/**
+		 * The Worker that takes the edge test Worker's tail, which only the `upload-workers` project
+		 * starts and binds (`core-tail`, in `vitest.config.ts`): how each of the core's calls ended.
+		 */
+		readonly CORE_TAIL?: Fetcher;
 	}
 }

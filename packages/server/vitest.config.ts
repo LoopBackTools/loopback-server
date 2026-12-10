@@ -62,6 +62,36 @@ const coreProject = (
 	},
 });
 
+/**
+ * The Worker that takes the tail of the edge's test Worker in the `upload-workers` project: it keeps
+ * how each of the core's calls ended, by its method, its outcome and the exceptions the runtime
+ * logged for it, and answers them, oldest first, to `GET /` (`?clear` empties them first, after
+ * reading). Every other invocation's tail, the pool's own included, it lets go.
+ */
+const CORE_TAIL = `
+const ended = [];
+export default {
+	tail(events) {
+		for (const event of events) {
+			if (event.entrypoint === "Core" && event.event?.rpcMethod !== undefined) {
+				ended.push({
+					method: event.event.rpcMethod,
+					outcome: event.outcome,
+					exceptions: (event.exceptions ?? []).map((exception) => exception.message),
+				});
+			}
+		}
+	},
+	fetch(request) {
+		const answer = Response.json(ended);
+		if (new URL(request.url).searchParams.has("clear")) {
+			ended.length = 0;
+		}
+		return answer;
+	},
+};
+`;
+
 export default defineConfig({
 	test: {
 		projects: [
@@ -171,11 +201,12 @@ export default defineConfig({
 						"test/edge/skills.test.ts",
 						"test/edge/sockets.test.ts",
 						"test/edge/tasks.test.ts",
+						"test/edge/upload-hang.test.ts",
 						"test/edge/website.test.ts",
 					],
 					environment: "node",
 					// With the architecture rules' group: both take the default number of workers.
-					sequence: { groupOrder: 4 },
+					sequence: { groupOrder: 5 },
 				},
 			},
 			// Where the core and the edge write their lines, and what leaves them when something fails,
@@ -198,6 +229,37 @@ export default defineConfig({
 					sequence: { groupOrder: 3 },
 				},
 			},
+			// How the core's calls end, as Workers Logs records them, read from the tail of the edge's
+			// test Worker: every invocation's tail is handed to `core-tail`, started beside it, which
+			// keeps the outcome and the exceptions of each of the core's calls for a test to read.
+			{
+				plugins: [
+					cloudflareTest({
+						experimental: { newConfig: { configPath: "./test/edge/tailed.cloudflare.config.ts" } },
+						miniflare: {
+							durableObjects: { PERSON_STORES: "Person" },
+							serviceBindings: { CORE_TAIL: "core-tail" },
+							workers: [
+								{
+									name: "core-tail",
+									modules: true,
+									compatibilityDate: "2026-10-19",
+									script: CORE_TAIL,
+								},
+							],
+						},
+					}),
+					aSlotForEveryFile,
+				],
+				test: {
+					name: "upload-workers",
+					include: ["test/edge/upload-hang.test.ts"],
+					setupFiles: ["./test/edge/setup.ts"],
+					// A slot for every file, in a group of its own, as the other Workers projects have.
+					maxWorkers: 2,
+					sequence: { groupOrder: 4 },
+				},
+			},
 			// The log line's helper uses nothing but `console` and Effect, so its tests run on Node.
 			{
 				test: {
@@ -207,7 +269,7 @@ export default defineConfig({
 					exclude: ["test/log/boundaries.test.ts"],
 					environment: "node",
 					// With the edge's Node tests: both take the default number of workers.
-					sequence: { groupOrder: 4 },
+					sequence: { groupOrder: 5 },
 				},
 			},
 			// The release check reads an install from the file system, with nothing but Node.
@@ -217,7 +279,7 @@ export default defineConfig({
 					include: ["test/release/**/*.test.ts"],
 					environment: "node",
 					// With the edge's Node tests: both take the default number of workers.
-					sequence: { groupOrder: 4 },
+					sequence: { groupOrder: 5 },
 				},
 			},
 			// The architecture rules read the source with the TypeScript compiler and the file system,
@@ -232,7 +294,7 @@ export default defineConfig({
 					testTimeout: 30_000,
 					// After the Workers projects' groups, since it takes the default number of workers and
 					// they do not.
-					sequence: { groupOrder: 4 },
+					sequence: { groupOrder: 5 },
 				},
 			},
 		],
