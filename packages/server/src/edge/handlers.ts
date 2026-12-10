@@ -265,7 +265,13 @@ export const HANDLERS = {
 				token: input.token,
 				"Content-Type": input["Content-Type"],
 				length: input["content-length"] ?? Number.NaN,
-				body: input.body,
+				// The body goes without its length, which the core is told above and holds it to. The
+				// runtime ends a stream of known length for its reader once that many bytes have come,
+				// so the core could store the file and answer while this Worker still holds the stream,
+				// and would then be cancelled as hung. It goes through a TransformStream, not the
+				// runtime's IdentityTransformStream, which passes nothing on from a body that is itself
+				// one, as a FixedLengthStream is.
+				body: input.body?.pipeThrough(new TransformStream<Uint8Array, Uint8Array>()) ?? null,
 			});
 		} catch (error) {
 			if (noCore(error) === undefined) {

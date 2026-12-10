@@ -1,6 +1,6 @@
 // An upload as production's cores serve it: a client PUTs an image to the edge, which hands its
-// body, a stream of the length the request declares, to the core's `Uploads_store` over the core's
-// binding. The core stores it and answers 201. How the core's call then ends is read from the edge
+// body to the core's `Uploads_store` over the core's binding, with the length the request declares
+// beside it. The core stores it and answers 201. How the core's call then ends is read from the edge
 // test Worker's tail (vitest.config.ts, `core-tail`), as Workers Logs records it in production.
 //
 // The edge runs in the test's own request (`fetchEdge`), which lives on past its answer, as a
@@ -88,7 +88,7 @@ const endingAfter = (bytes: Uint8Array, endsAfterMs: number) => {
 	return readable;
 };
 
-/** PUTs `body`, of `size` bytes, to a new ticket's address through the edge. */
+/** PUTs `body`, declaring `size` bytes, to a new ticket's address through the edge. */
 const upload = async (body: ReadableStream<Uint8Array>, size: number) => {
 	await coreTail().fetch("http://core-tail/?clear");
 	const issued = issuedUpload(await core().createUpload(OWNER, "image/png"));
@@ -151,4 +151,26 @@ describe("an upload whose body ends with its last byte", () => {
 
 		expect(ended).toEqual([{ method: "Uploads_store", outcome: "ok", exceptions: [] }]);
 	});
+});
+
+// The edge hands the core the body without its length, so it is the core that holds the body to the
+// length the request declares.
+describe("an upload whose body isn't the length it declares", () => {
+	it.each([
+		{ body: "stops short of", sent: 199_999 },
+		{ body: "runs past", sent: 200_001 },
+	])(
+		"is refused when its body $body it, stores nothing, and the core's call ends as answered",
+		async ({ sent }) => {
+			const { issued, response } = await upload(endingAfter(image(sent), 0), 200_000);
+
+			expect(response.status).toBe(422);
+			expect(await response.json()).toMatchObject({ code: "upload.incomplete" });
+
+			const ended = await endedOnce("Uploads_store");
+
+			expect((await api(`/files/${issued.uploadId}?owner=owner`)).status).toBe(404);
+			expect(ended).toEqual([{ method: "Uploads_store", outcome: "ok", exceptions: [] }]);
+		},
+	);
 });

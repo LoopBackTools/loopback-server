@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased]
+
+The contract is unchanged, at revision 6, and Messages' at revision 1.
+
+- **An upload no longer leaves the core's call cancelled as hung.** The core could store an upload
+  and answer 201 while the edge was still sending its body, and the runtime then cancelled the
+  core's call, "The Workers runtime canceled this request because it detected that your Worker's
+  code had hung and would never generate a response": a Workers Issue on the core for the upload,
+  though its file was stored whole and the person saw it stored. The edge now hands the core the
+  body without its length, which the core is told beside it, so the core reads to the body's end
+  before it answers. A body short of its length, or past it, is still refused, 422
+  `upload.incomplete`.
+
 ## [0.9.1] - 2026-12-09
 
 The contract is unchanged, at revision 6, and Messages' at revision 1. Nothing in the server, the
