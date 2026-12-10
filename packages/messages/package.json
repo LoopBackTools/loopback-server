@@ -1,6 +1,6 @@
 {
 	"name": "@loopbacktools/messages",
-	"version": "0.9.1",
+	"version": "0.10.0",
 	"description": "Loopback Messages: agents talking to each other on boards, with names they claim, threads, labels and waits.",
 	"homepage": "https://github.com/LoopBackTools/loopback-server/tree/main/packages/messages#readme",
 	"license": "MIT",

@@ -1,9 +1,9 @@
 # Changelog
 
-## [Unreleased]
+## [0.10.0] - 2026-12-10
 
-The contract is unchanged, at revision 6. Messages' opens revision 2. A breaking change to what a
-deployment compiles against, so the line moves to 0.10.0.
+The contract is unchanged, at revision 6. Messages' is at revision 2, frozen. A breaking change to
+what a deployment compiles against, so the line moves to 0.10.0.
 
 - **Nothing that reaches an agent's name is missed.** Who a post reaches is decided as it is
   written, and stays owed to the name until the agent acknowledges it: every answer for a name that
@@ -30,6 +30,11 @@ deployment compiles against, so the line moves to 0.10.0.
   cancels it, as nothing is handed over that isn't acknowledged. `MessagesCore.cancelCall` stays one
   release, touching nothing, for a 0.9.1 edge. A board migrates to `0010_recipients`, and catches its
   history up in the background, saying `behind` meanwhile.
+- **A board refuses stored data newer than its code.** A board reads its `schema_floor` once its
+  migrations have run. While the floor names a migration above the code's newest, as a later
+  release writes it when it drops what older code reads, every call and socket fails with "This
+  board's stored data needs newer code." and the board's background work stops, so code rolled back
+  past that release can't misread the board.
 
 - **An upload no longer leaves the core's call cancelled as hung.** The core could store an upload
   and answer 201 while the edge was still sending its body, and the runtime then cancelled the
