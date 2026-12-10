@@ -806,10 +806,10 @@ one mount twice, in any case.
 A mount's part is served on the edge's one `/mcp`, beside the inbox's tools, to a caller the mount
 serves: one connection serves them all. For each request, the edge builds its server as ever, with
 the inbox's tools, and then hands each served mount's part, in the deployment's order, the request
-as a `MountRequest`: its id, its signal and its response stream's end, the session a 2025-era client
-names, when the caller's credential runs out, the deployment's budgets, `failed`, which answers a
-call that failed as the inbox's are, and `wait` and `check`, the waits a tool call and a task's check
-hand a core, as the inbox's are handed theirs. The part makes its task store from it
+as a `MountRequest`: its id, its signal and its response stream's end, when the caller's credential
+runs out, the deployment's budgets, `failed`, which answers a call that failed as the inbox's are,
+and `wait` and `check`, the waits a tool call and a task's check hand a core, as the inbox's are
+handed theirs. The part makes its task store from it
 (`store(request)`), and registers its tools on the server (`register(server, tasks, request)`),
 making its tasks through `tasks`, a `MountTasks` (see "MCP Tasks"). Every tool on the server is given
 the edge's layer for every tool: its schemas converted once per isolate, arguments its schema
@@ -827,8 +827,8 @@ the inbox's: a mount's tools are served to a caller it refused, as to any caller
 
 `@loopbacktools/server/edge` publishes what a mount's part builds its tools from, so it builds none
 of its own: `MountRequest`; `waitOn` and `checkOn`, which take the request as it is, with
-`Departure`, `Departed`, `Wait` and `CallerGone`; `callName`, the name a 2025-era client's cancel
-reaches a call by; and `agentRefusal` and `AgentRefusal`, the refusal an agent reads.
+`Departure`, `Departed`, `Wait` and `CallerGone`; and `agentRefusal` and `AgentRefusal`, the refusal
+an agent reads.
 
 A request to a mount's path is the edge's to authenticate, with its own gate: one the gate refuses
 is answered the edge's 401, whose challenge names the MCP server's resource metadata where the gate
@@ -914,16 +914,17 @@ So the call is named, and its cancel passed on through the core:
 
 - the edge gives each 2025-era client a session as it connects: an `Mcp-Session-Id` on the answer
   to its `initialize`, which the client names on every request after. The edge keeps nothing of it.
-- each tool call's `Wait` carries `call`, the session and the call's JSON-RPC id.
+- each of the inbox's tool calls has a `Wait` that carries `call`, the session and the call's
+  JSON-RPC id.
 - a cancel in that session is passed on as `cancelCall(caller, call)` before it is answered, whoever
   sent it: a cancel opens nothing, so one from a caller the deployment refuses everything is passed
   on too, and stops a call that began before the refusal, keeping its reply.
-- the same cancel is passed on to each mount whose part the caller is served, as its part's
-  `cancel(call)`: the edge can't tell whose tool the call was, which only the call's own request
-  knew, so each hears every cancel, and a mount's tool's wait is named as the inbox's are
-  (`MountRequest.wait`). One the inbox's core or a mount can't be told of is a warning,
-  `edge.cancel_not_passed`, naming the mount (`loopback.mount`) for a mount's, and the others are
-  told as ever.
+- one the inbox's core can't be told of is a warning, `edge.cancel_not_passed`, and the call goes on
+  waiting, as before cancels were heard.
+
+Only the inbox's calls are named. A mount's tool call names no call (`MountRequest.wait`), so a
+2025-era client's cancel of one reaches nothing: the call goes on to answer, and the client drops the
+answer.
 
 The edge finds these by reading at most 64 KiB of a POST from a copy of its body, ahead of the SDK
 (`src/edge/mcp/cancel.ts`). A longer body, such as a large review, and one that fails as it is read,

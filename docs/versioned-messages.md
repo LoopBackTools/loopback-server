@@ -121,7 +121,9 @@ logic changes as well as shapes. A tab only has to read the messages.
   answer is declared in one release and sent in the next (as `Ask.waitingUntil` was), and
   `test/edge/live-edge.test.ts` holds every REST answer through the edge to the schemas of the edge
   deployments run, pinned from its packed tarballs (`pnpm pin:edge`, `test/edges/live.ts`). Repin it
-  as that edge moves.
+  as that edge moves. This is the inbox's rule. Messages answers at the revision its caller names
+  instead: every call to its core names the revision of Messages' contract the caller reads, and the
+  core answers in what that revision declares ([Messages](messages.md), "Versions").
 - **A key only a request can make ships in the release that declares it,** so long as only a request
   the live edge's sealed input refuses as an unknown key (400) can make it, and the core never sets
   it itself: no answer through that edge can hold one. A reply's `diagrams`, a review's diagrams as
@@ -143,7 +145,13 @@ logic changes as well as shapes. A tab only has to read the messages.
 - A space whose build is newer than its caller's carries on: a Worker isolate still finishing on the
   old code. Once a later revision exists, it accepts every older one and upgrades the arguments.
 - **A call writing a later revision than the space reads is refused as `Outdated` too,** and the
-  space restarts, so a mismatch is caught even where no version metadata is bound.
+  space restarts, so a mismatch is caught even where no version metadata is bound. From 0.10.0,
+  Messages' core answers a caller naming a later revision of Messages' contract `CoreBehind`, before
+  anything runs, as a value, never a throw ([Messages](messages.md), "Versions").
+- **A store serves an operation for one release after its last caller is gone,** in both products,
+  as a table keeps a column for one release after its last reader (section 4): a store on newer code
+  still meets calls from a core on the release before it, and a store that doesn't serve an operation
+  fails the call.
 - **Each operation decodes its arguments** with the generated schemas before running
   (`space/arguments.ts`). Arguments that don't decode, or that decode to an `unknown` member, are a
   fault in the caller: the call dies unread, and nothing is kept. The compiler checks that every
@@ -218,13 +226,22 @@ logic changes as well as shapes. A tab only has to read the messages.
 
 - Requests carry `Loopback-Revision`. A server refuses a request naming any revision but its own
   with `409` and the code `reload`, and the SDK reloads. A request from newer code meets it after a
-  rollback; once a later revision exists, a server on it upgrades an older request body instead.
+  rollback; once a later revision exists, the inbox's server on it upgrades an older request body
+  instead. Messages keeps refusing an HTTP request at another revision with `409` `reload`: its HTTP
+  clients are the SDK and the view, which reload onto the server's own version, and agents reach
+  Messages over MCP, whose requests its board upgrades ([Messages](messages.md), "Versions").
 - Strict validation of the current revision stays.
 
 ### 4. Stored asks
 
-- Asks and their entries carry a `revision` column. Every write stamps the current revision, and an
-  ask's is the newest any of it was written at, its thread included.
+- **A row names a revision no newer than its writer's: the oldest whose reader reads it without
+  misreading.** Asks and their entries carry a `revision` column. The inbox stamps its writer's own
+  revision, the case the rule always allows, and an ask's is the newest any of it was written at, its
+  thread included. Messages stamps each entry by its kind ([Messages](messages.md), "Versions").
+- **A reason belongs to a revision.** Where a row records why something reached a reader, as
+  Messages' rows record why an entry reached a name, a caller is answered only the reasons its
+  revision knows. A later release ranks its new reasons below every earlier one, so a row a caller
+  can't see is never one that would have carried a reason it knows.
 - Reading decodes a row at its revision, and, once a later revision exists, upgrades an older one.
 - **A row newer than the code reading it** (after a rollback) is left out of every list and found by
   no lookup, so no operation can rewrite it. It comes back when the code that wrote it does.
