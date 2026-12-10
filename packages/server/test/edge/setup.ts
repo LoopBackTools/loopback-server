@@ -4,3 +4,5 @@
 import "./worker.ts";
 // And refuses a fake of the global clock (global-clock.ts).
 import "../core/global-clock.ts";
+// And imports the Worker's main module once, not once for each call (main-module.ts).
+import "../core/main-module.ts";
