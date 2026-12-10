@@ -2,10 +2,8 @@ import { describe, expect, it } from "@effect/vitest";
 import { runInDurableObject } from "cloudflare:test";
 import { Cause, Effect, Exit, Predicate, Result } from "effect";
 import type { Page } from "../../src/contract/schema.ts";
-import { reaches } from "../../src/domain/delivery.ts";
 import {
 	ClaimLost,
-	CursorAhead,
 	NameHeld,
 	NameInvalid,
 	NameNotHeld,
@@ -50,22 +48,6 @@ const seqs = (page: Page) => page.entries.map(({ seq }) => seq);
 const range = (first: number, last: number) =>
 	Array.from({ length: last - first + 1 }, (_, index) => first + index);
 
-/** The seqs of the entries of `page` that reach `name`, as the domain's delivery decides it. */
-const reachingIn = (page: Page, name: string) => {
-	const facts = new Map(
-		page.threads.map(({ id, startedBy, heldBy, to }) => [
-			id,
-			{ startedBy, heldBy: heldBy ?? null, to },
-		]),
-	);
-
-	return page.entries.flatMap((entry) => {
-		const thread = "thread" in entry ? facts.get(entry.thread) : undefined;
-
-		return thread !== undefined && reaches(entry, name, thread) ? [entry.seq] : [];
-	});
-};
-
 /** What a call died of, as the board's answer said it, or why it didn't die. */
 const defectOf = <A, E>(exit: Exit.Exit<A, E>) => {
 	if (Exit.isSuccess(exit)) {
@@ -103,6 +85,8 @@ describe("a board's names and claims", () => {
 				leaseMs: NAME_LEASE_MS,
 				waiting: 0,
 				threads: [],
+				receipt: expect.any(String),
+				repeats: 0,
 			});
 
 			// The claim is the board's first entry, and the board's first post opens it.
@@ -202,7 +186,9 @@ describe("a board's names and claims", () => {
 						holder_person: winner.id,
 						epoch: 1,
 						heard_at: expect.any(Number),
-						cursor: 0,
+						// The handed-through mark: nothing is owed to it, so it stands at the checkpoint.
+						cursor: expect.any(Number),
+						last_receipt: null,
 					},
 				]);
 				expect(yield* rowsOf(board, "holders")).toEqual([
@@ -212,6 +198,9 @@ describe("a board's names and claims", () => {
 						epoch: 1,
 						person: winner.id,
 						ended_at: null,
+						open_call: null,
+						acked: null,
+						last_acked: expect.any(String),
 					},
 				]);
 				expect((yield* read(board)).entries).toEqual([
@@ -244,6 +233,8 @@ describe("a board's names and claims", () => {
 				leaseMs: NAME_LEASE_MS,
 				waiting: 0,
 				threads: [],
+				receipt: expect.any(String),
+				repeats: 0,
 			});
 			expect(second.token).not.toBe(first.token);
 
@@ -282,13 +273,16 @@ describe("a board's names and claims", () => {
 				},
 			]);
 
-			// Another name is refused it, and can't let it go either, while its holder is live.
+			// Another name is refused it while its holder is live, and letting it go changes no claim,
+			// naming the holder.
 			expect(yield* Effect.flip(claimThread(board, builder, "t4"))).toEqual(
 				new ThreadHeld({ thread: "t4" }),
 			);
-			expect(yield* Effect.flip(release(board, { token: builder, thread: "t4" }))).toEqual(
-				new ThreadHeld({ thread: "t4" }),
-			);
+			expect(yield* release(board, { token: builder, thread: "t4" })).toMatchObject({
+				released: "thread",
+				freed: false,
+				heldBy: "reviewer",
+			});
 
 			// Its holder claiming it again keeps it as it is, writing nothing.
 			expect(yield* claimThread(asBo, reviewer, "t4")).toEqual({ thread: "t4", epoch: 1 });
@@ -304,7 +298,7 @@ describe("a board's names and claims", () => {
 			// Released, with a reply first, it is free, and the next name's claim is at a higher epoch.
 			expect(
 				yield* release(asBo, { token: reviewer, thread: "t4", text: "Not mine after all." }),
-			).toEqual({ released: "thread" });
+			).toMatchObject({ released: "thread", freed: true, replied: 6 });
 			const page = yield* read(board, { after: 5 });
 			expect(page.entries).toEqual([
 				{
@@ -322,23 +316,29 @@ describe("a board's names and claims", () => {
 
 			expect(yield* claimThread(board, builder, "t4")).toEqual({ thread: "t4", epoch: 2 });
 
-			// Letting go of a thread one doesn't hold, now held by nobody live but the builder, is
-			// refused; one held by nobody is let go of at once, writing nothing.
-			expect(yield* Effect.flip(release(asBo, { token: reviewer, thread: "t4" }))).toEqual(
-				new ThreadHeld({ thread: "t4" }),
-			);
-			const { thread: free } = yield* post(board, { as: builder, text: "Another" });
+			// Letting go of a thread one doesn't hold changes no claim and writes nothing, naming its
+			// holder; one held by nobody is the same. (A caller at revision 1 is refused `thread.held`, as
+			// 0.9.1 refused it: recipients.test.ts holds that.)
 			const before = yield* head(board);
-			expect(yield* release(asBo, { token: reviewer, thread: free })).toEqual({
+			expect(yield* release(asBo, { token: reviewer, thread: "t4" })).toMatchObject({
 				released: "thread",
+				freed: false,
+				heldBy: "builder",
 			});
-			expect(yield* head(board)).toBe(before);
+			const { thread: free } = yield* post(board, { as: builder, text: "Another" });
+			const freeHead = yield* head(board);
+			expect(yield* release(asBo, { token: reviewer, thread: free })).toMatchObject({
+				released: "thread",
+				freed: false,
+			});
+			expect(yield* head(board)).toBe(freeHead);
+			expect(freeHead).toBeGreaterThan(before);
 
 			// Text is a reply in the thread let go of, so without a thread it is no call the board takes.
 			expect(
 				defectOf(yield* Effect.exit(release(asBo, { token: reviewer, text: "Bye" }))),
 			).toBeInstanceOf(Error);
-			expect(yield* head(board)).toBe(before);
+			expect(yield* head(board)).toBe(freeHead);
 		}),
 	);
 
@@ -365,12 +365,19 @@ describe("a board's names and claims", () => {
 				new ClaimLost({ name: "reviewer" }),
 			);
 
-			// A message to the released name waits for whoever takes it next, anyone's agent, from where
-			// the name had read to: only what came after.
+			// A message to the released name waits for whoever takes it next, anyone's agent. What the
+			// released holder was shown and never acknowledged stays too: it never passed `ack`, so its
+			// last answer is kept, marked, for the next holder.
 			yield* post(board, { as: builder, text: "Are you there?", to: ["reviewer"] }); // 8 t8
 			const next = yield* claim({ ...board, person: BO }, "reviewer");
-			expect(next).toMatchObject({ name: "reviewer", epoch: 2, waiting: 1, threads: [] });
-			expect(seqs(yield* read({ ...board, person: BO }, { for: next.token }))).toEqual([8]);
+			expect(next).toMatchObject({
+				name: "reviewer",
+				epoch: 2,
+				waiting: 2,
+				repeats: 1,
+				threads: [],
+			});
+			expect(seqs(yield* read({ ...board, person: BO }, { for: next.token }))).toEqual([4, 8]);
 
 			// Its threads are anyone's.
 			expect(yield* claimThread(board, builder, "t4")).toEqual({ thread: "t4", epoch: 2 });
@@ -565,8 +572,13 @@ describe("a read for a name", () => {
 
 			const page = yield* read(asBo, { for: reviewer });
 			expect(seqs(page)).toEqual([6, 7, 10, 13]);
-			// As the domain's delivery says of every entry on the board.
-			expect(seqs(page)).toEqual(reachingIn(yield* read(board), "reviewer"));
+			// As the board's recipients, written as each entry was, say of every entry on the board.
+			expect(seqs(page)).toEqual(
+				(yield* rowsOf(board, "recipients"))
+					.filter((row) => row["name"] === "reviewer")
+					.map((row) => row["seq"])
+					.toSorted((a, b) => Number(a) - Number(b)),
+			);
 			expect(page.threads.map(({ id }) => id)).toEqual(["t5", "t6", "t9"]);
 			expect(page.head).toBe(15);
 
@@ -577,93 +589,15 @@ describe("a read for a name", () => {
 				7, 10, 13,
 			]);
 
-			// Another name reads what reaches it.
-			expect(seqs(yield* read(board, { for: planner }))).toEqual([14]);
+			// Another name reads what reaches it: planner took part in t9, so the reviewer's reply there
+			// reaches it.
+			expect(seqs(yield* read(board, { for: planner }))).toEqual([11, 14]);
 			// The builder started t5 and t6, so the replies in them reach it.
 			expect(seqs(yield* read(board, { for: builder }))).toEqual([7, 13]);
 		}),
 	);
 
-	it.effect("reads from where the name last read to, and moves that on", () =>
-		Effect.gen(function* () {
-			const board = freshBoard();
-			const builder = yield* agent(board, "builder"); // 1
-			const reviewer = yield* agent(board, "reviewer"); // 2
-
-			for (const text of ["One", "Two", "Three"]) {
-				yield* post(board, { as: builder, text, to: ["reviewer"] }); // 3 opened, 4, 5, 6
-			}
-
-			// From the start, a page at a time, each read moving the cursor to its last entry.
-			const first = yield* read(board, { for: reviewer, limit: 2 });
-			expect([seqs(first), first.more, first.head]).toEqual([[4, 5], true, 6]);
-			const second = yield* read(board, { for: reviewer });
-			expect([seqs(second), second.more]).toEqual([[6], false]);
-			expect(yield* read(board, { for: reviewer })).toEqual({
-				entries: [],
-				threads: [],
-				head: 6,
-				more: false,
-			});
-
-			// A cursor it names reads from there, and never moves the name's back.
-			expect(seqs(yield* read(board, { for: reviewer, after: 0 }))).toEqual([4, 5, 6]);
-			expect(seqs(yield* read(board, { for: reviewer }))).toEqual([]);
-
-			// Nor does a read of the board, without `for`.
-			yield* post(board, { as: builder, text: "Four", to: ["reviewer"] }); // 7
-			expect(seqs(yield* read(board, { after: 6 }))).toEqual([7]);
-			expect(seqs(yield* read(board, { for: reviewer }))).toEqual([7]);
-
-			// What waits for it is counted from the cursor when the name is next taken.
-			yield* post(board, { as: builder, text: "Five", to: ["reviewer"] }); // 8
-			yield* post(board, { as: builder, text: "Six", to: ["reviewer"] }); // 9
-			const next = yield* claim(board, "reviewer", true); // 10
-			expect(next).toMatchObject({ epoch: 2, waiting: 2 });
-
-			// A cursor it names beyond the head is refused, naming the head.
-			expect(yield* Effect.flip(read(board, { for: next.token, after: 99 }))).toEqual(
-				new CursorAhead({ head: 10 }),
-			);
-			expect(seqs(yield* read(board, { for: next.token }))).toEqual([8, 9]);
-		}),
-	);
-
-	it.effect(
-		"moves the cursor on to the head a read answers, so a read after it, as the answer says, moves it on",
-		() =>
-			Effect.gen(function* () {
-				const board = freshBoard();
-				const builder = yield* agent(board, "builder"); // 1
-				const reviewer = yield* agent(board, "reviewer"); // 2
-				yield* post(board, { as: builder, text: "For you", to: ["reviewer"] }); // 3 opened, 4
-				yield* post(board, { as: builder, text: "For the planner", to: ["planner"] }); // 5
-
-				// The answer's head is past its last entry, and nothing between them reaches the name.
-				const first = yield* read(board, { for: reviewer });
-				expect([seqs(first), first.more, first.head]).toEqual([[4], false, 5]);
-
-				// Read on with after: the head, as the answer says, it is handed what came since.
-				yield* post(board, { as: builder, text: "And this", to: ["reviewer"] }); // 6
-				expect(seqs(yield* read(board, { for: reviewer, after: first.head }))).toEqual([6]);
-
-				// An answer with nothing in it moves the cursor on to its head too.
-				yield* post(board, { as: builder, text: "For the planner again", to: ["planner"] }); // 7
-				expect(yield* read(board, { for: reviewer, after: 6 })).toMatchObject({
-					entries: [],
-					head: 7,
-				});
-				yield* post(board, { as: builder, text: "One more", to: ["reviewer"] }); // 8
-				expect(seqs(yield* read(board, { for: reviewer, after: 7 }))).toEqual([8]);
-
-				// So the name's next holder is handed nothing its predecessor read.
-				const next = yield* claim(board, "reviewer", true); // 9
-				expect(next.waiting).toBe(0);
-				expect(seqs(yield* read(board, { for: next.token }))).toEqual([]);
-			}),
-	);
-
-	it.effect("leaves the cursor where it was after a read narrowed by thread, label or author", () =>
+	it.effect("hands a filtered read what matches, and counts the rest outside its filter", () =>
 		Effect.gen(function* () {
 			const board = freshBoard();
 			const builder = yield* agent(board, "builder"); // 1
@@ -677,44 +611,22 @@ describe("a read for a name", () => {
 				labels: { state: "open" },
 			}); // 6 t6, 7 labels
 
-			// Each narrows the name's read to the later thread, which skips the earlier, so none moves the
-			// cursor past it.
-			expect(seqs(yield* read(board, { for: reviewer, thread: "t6" }))).toEqual([6]);
-			expect(seqs(yield* read(board, { for: reviewer, label: "state" }))).toEqual([6]);
-			expect(seqs(yield* read(board, { for: reviewer, label: "state=open" }))).toEqual([6]);
-			expect(seqs(yield* read(board, { for: reviewer, author: "planner" }))).toEqual([6]);
+			// Each narrows the name's read to the later thread, and counts the earlier outside its filter.
+			for (const filter of [
+				{ thread: "t6" },
+				{ label: "state" },
+				{ label: "state=open" },
+				{ author: "planner" },
+			]) {
+				const narrowed = yield* read(board, { for: reviewer, ...filter });
+				expect([seqs(narrowed), narrowed.outside]).toEqual([[6], 1]);
+			}
 
-			// Both still wait for the name: its next holder is told so, and its read from the cursor answers
-			// both, which moves the cursor on.
+			// Both are still owed: its next holder is told so, and a read answers both, marked.
 			const next = yield* claim(board, "reviewer", true); // 8
-			expect(next.waiting).toBe(2);
+			expect([next.waiting, next.repeats]).toEqual([2, 1]);
 			expect(seqs(yield* read(board, { for: next.token }))).toEqual([5, 6]);
-			expect(seqs(yield* read(board, { for: next.token }))).toEqual([]);
 		}),
-	);
-
-	it.effect(
-		"leaves the cursor where it was after a read from beyond it, and moves it from at or before it",
-		() =>
-			Effect.gen(function* () {
-				const board = freshBoard();
-				const builder = yield* agent(board, "builder"); // 1
-				const reviewer = yield* agent(board, "reviewer"); // 2
-
-				for (const text of ["One", "Two", "Three", "Four"]) {
-					yield* post(board, { as: builder, text, to: ["reviewer"] }); // 3 opened, 4, 5, 6, 7
-				}
-
-				// From beyond the cursor, which is at 0, it skips 4 and 5, so the cursor stays.
-				expect(seqs(yield* read(board, { for: reviewer, after: 5 }))).toEqual([6, 7]);
-				expect(seqs(yield* read(board, { for: reviewer, limit: 1 }))).toEqual([4]);
-
-				// From before the cursor, now at 4, or at it, it runs on past it, so the cursor follows.
-				expect(seqs(yield* read(board, { for: reviewer, after: 2, limit: 2 }))).toEqual([4, 5]);
-				expect(seqs(yield* read(board, { for: reviewer, after: 5, limit: 1 }))).toEqual([6]);
-				expect(seqs(yield* read(board, { for: reviewer }))).toEqual([7]);
-				expect(seqs(yield* read(board, { for: reviewer }))).toEqual([]);
-			}),
 	);
 
 	it.effect(
@@ -736,7 +648,13 @@ describe("a read for a name", () => {
 
 				const cut = yield* read(board, { for: reviewer, limit: 1 });
 				expect([seqs(cut), cut.more, cut.head]).toEqual([[116], true, 117]);
-				const next = yield* read(board, { for: reviewer, limit: 1 });
+
+				const next = yield* read(board, {
+					for: reviewer,
+					limit: 1,
+					...(cut.receipt === undefined ? {} : { ack: cut.receipt }),
+				});
+
 				expect([seqs(next), next.more]).toEqual([[117], false]);
 			}),
 		30_000,

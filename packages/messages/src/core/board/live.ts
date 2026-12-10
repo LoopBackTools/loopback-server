@@ -4,6 +4,7 @@ import { checkHolder } from "../../domain/claims.ts";
 import { CursorAhead, ThreadNotFound } from "../../domain/errors.ts";
 import type { Refusal } from "../../domain/errors.ts";
 import { MAX_READ_PAGE } from "../../domain/limits.ts";
+import { reasonsAt } from "../../domain/recipients.ts";
 import { EVENTS } from "../../log/index.ts";
 import { threadId, threadSeq } from "../../domain/rules.ts";
 import { ENDED_CODE } from "../../rpc.ts";
@@ -13,6 +14,8 @@ import type { Transactions } from "../storage.ts";
 import { Entries, openEntries } from "./entries.ts";
 import { indexedOf, keptFilterOf, Keys } from "./keys.ts";
 import { authorOf, Caller, Host, Names, tokenHash } from "./names.ts";
+import { Owed } from "./owed.ts";
+import { Recipients } from "./projection.ts";
 import { Threads } from "./threads.ts";
 
 /**
@@ -58,6 +61,8 @@ const Follow = Schema.Struct({
 	name: Schema.NullOr(Schema.String),
 	epoch: Schema.Number,
 	until: Schema.NullOr(Schema.Number),
+	/** The revision of the contract its opener reads; absent from one opened before it was kept. */
+	reads: Schema.optionalKey(Schema.Number),
 });
 
 type Follow = typeof Follow.Type;
@@ -66,7 +71,15 @@ type Follow = typeof Follow.Type;
 const LIVE_TAG = "live";
 
 /** What following the board needs of it. */
-export type LiveServices = Entries | Threads | Names | Host | Keys | Transactions;
+export type LiveServices =
+	| Entries
+	| Threads
+	| Names
+	| Host
+	| Keys
+	| Transactions
+	| Recipients
+	| Owed;
 
 /** A board's live sockets as its operations reach them. */
 export class Following extends Context.Service<
@@ -147,18 +160,36 @@ const frameTo = (socket: WebSocket, follow: Follow) =>
 
 		const read = yield* transaction(
 			Effect.gen(function* () {
+				const head = yield* entries.head;
+				const reads = follow.reads ?? 1;
+
+				// A watch over a name moves at most to the lesser of the head and the checkpoint, so it
+				// never passes an entry whose recipients the catch-up hasn't written yet.
+				const reached =
+					follow.name === null ? head : Math.min(head, yield* (yield* Recipients).checkpoint);
+
 				const found = yield* entries.page(
 					{
 						after: follow.sent,
 						thread: follow.thread ?? undefined,
 						label: follow.label === null ? undefined : indexedOf(follow.label),
 						author: follow.author ?? undefined,
-						reaching: follow.name ?? undefined,
+						reads,
+						...(follow.name === null
+							? {}
+							: {
+									recipients: {
+										name: follow.name,
+										reasons: reasonsAt(reads),
+										keep: "watch" as const,
+									},
+									upTo: reached,
+								}),
 					},
 					MAX_READ_PAGE,
 				);
 
-				return { found, head: yield* entries.head };
+				return { found, head: reached };
 			}),
 		);
 
@@ -251,7 +282,7 @@ export class Lives {
 	readonly #open = Effect.fn("Board.openLive")(
 		{ self: this },
 		function* (this: Lives, input: LiveInput, until: number | undefined) {
-			const { person } = yield* Caller;
+			const { person, reads } = yield* Caller;
 
 			const thread = input.thread === undefined ? null : yield* threadSeq(input.thread);
 			const label = yield* keptFilterOf(input.label);
@@ -271,6 +302,7 @@ export class Lives {
 				name: null,
 				epoch: 0,
 				until: until ?? null,
+				reads,
 			};
 
 			server.serializeAttachment(provisional);
@@ -280,22 +312,30 @@ export class Lives {
 					Effect.gen(function* () {
 						const names = yield* Names;
 
+						const head = yield* entries.head;
+						const reached = Math.min(head, yield* (yield* Recipients).checkpoint);
+						void names;
+
+						// A watch over a name with no cursor starts just before its oldest owed row, or at the
+						// lesser of the head and the checkpoint when nothing is owed.
 						const reader =
 							held === undefined
 								? undefined
 								: yield* Effect.flatMap(authorOf(held), ({ name, state }) =>
-										Effect.map(names.cursorOf(name), (cursor) => ({
-											name,
-											epoch: state.epoch,
-											cursor,
-										})),
+										Effect.map(
+											Effect.flatMap(Owed, (owed) => owed.oldest(name, reads)),
+											(oldest) => ({
+												name,
+												epoch: state.epoch,
+												cursor: oldest ?? reached,
+											}),
+										),
 									);
 
 						if (thread !== null && Option.isNone(yield* (yield* Threads).find(thread))) {
 							return yield* new ThreadNotFound({ thread: threadId(thread) });
 						}
 
-						const head = yield* entries.head;
 						const after = input.after ?? reader?.cursor ?? 0;
 
 						if (after > head) {

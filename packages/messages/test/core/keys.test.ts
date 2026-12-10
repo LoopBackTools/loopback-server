@@ -8,6 +8,8 @@ import type { Mock } from "vitest";
 import { ThreadClaimed } from "../../src/contract/schema.ts";
 import type { Entry, Page, Person } from "../../src/contract/schema.ts";
 import { Entries, sealEntry, WriteLock, Writing } from "../../src/core/board/entries.ts";
+import { noWakes, Recipients, Wakes } from "../../src/core/board/projection.ts";
+import { Owed } from "../../src/core/board/owed.ts";
 import type { Sealed } from "../../src/core/board/entries.ts";
 import { Keys, masterOf, sealing } from "../../src/core/board/keys.ts";
 import { Transactions } from "../../src/core/storage.ts";
@@ -337,7 +339,9 @@ const interleaved = (board: BoardEnvelope, held: "lock" | "no lock") =>
 					}).pipe(
 						Effect.provide(
 							Layer.mergeAll(
-								Entries.layer,
+								Entries.layer.pipe(Layer.provideMerge(Recipients.layer)),
+								Owed.layer,
+								Layer.succeed(Wakes, noWakes()),
 								Keys.layer(masterOf(env), { space: board.space, board: board.board }),
 								Transactions.layer,
 								WriteLock.layer,

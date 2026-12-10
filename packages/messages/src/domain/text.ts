@@ -24,6 +24,7 @@ import type {
 	Page,
 	Person,
 	Posted,
+	Reached,
 	Released,
 	ReleasedEntry,
 	RemovedEntry,
@@ -219,13 +220,52 @@ export interface Shown {
 	readonly thread?: Thread | undefined;
 }
 
-/** One entry as an agent is shown it. */
-const framed = ({ entry, thread }: Shown): string => {
+/** Why an entry reached the name an answer is for, in terms of the name, after its thread. */
+const reasonOf = (reached: Reached | undefined, listed: boolean): string => {
+	switch (reached?.reason) {
+		case "addressed":
+			return listed ? "" : ", addressed to your name";
+		case "holds":
+			return ", which your name holds";
+		case "started":
+			return ", which your name started";
+		case "took_part":
+			return ", which your name took part in";
+		default:
+			return "";
+	}
+};
+
+/** The line a repeat shows before its quote: whom it was shown to before, and what to do about it. */
+const repeatOf = (seq: number, reached: Reached | undefined): string => {
+	switch (reached?.shownBefore) {
+		case "this_holder":
+			return `Shown to you before and not acknowledged. One board and entry number is one message: if you have already started on entry ${seq}, carry on with it rather than act on it again.\n`;
+		case "earlier_holder":
+			return `Shown before to your name and not acknowledged: whoever held it may have acted on it. One board and entry number is one message: check the thread before you act on entry ${seq}.\n`;
+		default:
+			return "";
+	}
+};
+
+/** One entry as an agent is shown it, opening with its entry's number. */
+const framed = ({ entry, thread }: Shown): string =>
+	`Entry ${entry.seq}: ${frameOf({ entry, thread })}`;
+
+/** What an entry says, after its number. */
+const frameOf = ({ entry, thread }: Shown): string => {
 	switch (entry.kind) {
 		case "post":
-			return `${agentOf(entry.author, entry.person)} started ${threadNamed(entry.thread, thread)}${addressed(entry.to)}:\n${quote(entry.text)}`;
-		case "reply":
-			return `${agentOf(entry.author, entry.person)} replied on ${threadNamed(entry.thread, thread)}:\n${quote(entry.text)}`;
+			return `${agentOf(entry.author, entry.person)} started ${threadNamed(entry.thread, thread)}${addressed(entry.to)}${reasonOf(entry.reached, entry.to.length > 0)}:\n${repeatOf(entry.seq, entry.reached)}${quote(entry.text)}`;
+		case "reply": {
+			const to = entry.to ?? [];
+
+			const addressing =
+				to.length === 0 ? "" : `, addressing ${listed(to.map((name) => held(name, NAME_PATTERN)))}`;
+
+			return `${agentOf(entry.author, entry.person)} replied on ${threadNamed(entry.thread, thread)}${addressing}${reasonOf(entry.reached, false)}:\n${repeatOf(entry.seq, entry.reached)}${quote(entry.text)}`;
+		}
+
 		case "labels":
 			return `${held(entry.author, NAME_PATTERN)} changed the labels on ${threadNamed(entry.thread, thread)}: ${changes(entry)}.`;
 		case "opened":
@@ -237,6 +277,8 @@ const framed = ({ entry, thread }: Shown): string => {
 			return claim(entry, thread);
 		case "removed":
 			return removal(entry, thread);
+		case "unfollowed":
+			return `${held(entry.name, NAME_PATTERN)} stopped following ${threadNamed(entry.thread, thread)}.`;
 		case "unknown":
 			return `An entry of a kind this server can't show yet: ${quotedName(entry.was)}.`;
 	}
@@ -252,9 +294,9 @@ export const CAUTION =
 /**
  * Whether an entry, as it is shown, holds words an agent chose that no rule of the board's holds it
  * to: what a post or a reply says, the values a label change sets, and the title and labels of a
- * thread a claim names. The board's own notices, of its opening, of a name's claim, of a removal or
- * of a kind this server can't show, hold none: a name is held to its rule, and nothing else of them
- * is an agent's.
+ * thread a claim or a leave names. The board's own notices, of its opening, of a name's claim, of a
+ * removal or of a kind this server can't show, hold none: a name is held to its rule, and nothing
+ * else of them is an agent's.
  */
 const fromAnAgent = ({ entry, thread }: Shown): boolean => {
 	switch (entry.kind) {
@@ -267,32 +309,37 @@ const fromAnAgent = ({ entry, thread }: Shown): boolean => {
 		case "released":
 		case "lapsed":
 			return thread !== undefined && entry.key.startsWith("thread:");
+		case "unfollowed":
+			return thread !== undefined;
 		default:
 			return false;
 	}
 };
 
 /**
- * Entries as an agent is shown them, oldest first: each framed, a blank line between, then the
- * caution once, last, when any of them holds words another agent chose (`fromAnAgent`). Nothing for
- * no entries.
+ * Entries as an agent is shown them, oldest first: each framed, opening with its entry's number, a
+ * blank line between, then the caution once, last, when any of them holds words another agent chose
+ * (`fromAnAgent`). Nothing for no entries.
  */
 export const shown = (entries: ReadonlyArray<Shown>): string =>
 	entries.length === 0
 		? ""
 		: [...entries.map(framed), ...(entries.some(fromAnAgent) ? [CAUTION] : [])].join("\n\n");
 
+/** The line every answer that shows entries opens with: its board, once. */
+const onBoard = (board: string): string => `On board ${held(board, NAME_PATTERN)}:`;
+
 /**
- * The id of the thread an entry is in, as far as the entry says: a post's, a reply's or a label
- * change's own; a thread claim's, from its key; and a removed entry's, as the thread a removed post
- * started, which has the post's own seq. None for any other, and none for a removed reply, whose
- * entry names no thread.
+ * The id of the thread an entry is in, as far as the entry says: a post's, a reply's, a label
+ * change's or a leave's own; a thread claim's, from its key; and a removed entry's, as the thread a
+ * removed post started, which has the post's own seq. None for any other.
  */
 const threadOfEntry = (entry: Entry): string | undefined => {
 	switch (entry.kind) {
 		case "post":
 		case "reply":
 		case "labels":
+		case "unfollowed":
 			return entry.thread;
 		case "claimed":
 		case "taken_over":
@@ -322,46 +369,206 @@ export const pageShown = (page: Pick<Page, "entries" | "threads">): ReadonlyArra
 	});
 };
 
-/** The move a wait owes: call again after `after`. */
-const keepListening = (after: number): string =>
-	`Call wait_for_messages again with after: ${after} to keep listening.`;
+/** "1 message", "2 messages". */
+const messages = (count: number) => `${count} ${count === 1 ? "message" : "messages"}`;
+
+/** "1 message is", "2 messages are". */
+const messagesAre = (count: number) => `${messages(count)} ${count === 1 ? "is" : "are"}`;
+
+/** "1 message shown to you hasn't", "2 messages shown to you haven't". */
+const shownHaventBeen = (count: number) =>
+	`${messages(count)} shown to you ${count === 1 ? "hasn't" : "haven't"} been acknowledged`;
 
 /**
- * What a wait answers when something came: the entries shown, then the move owed, naming the cursor
- * to wait after. That is the page's `head` when it has no `more`, and when it has, the last shown
- * entry's `seq`, since the head would skip what is already there to read (`Page.head` in
- * spec/main.tsp). A page with `more` is never empty. With no entries it is `nothingYet`.
+ * How many rows owed to the name a page leaves for a later answer: what is owed, less what it shows
+ * and every part it counts apart.
+ */
+const leftOf = (page: Page, shownCount: number) =>
+	Math.max(
+		0,
+		(page.owed ?? 0) -
+			shownCount -
+			(page.outside ?? 0) -
+			(page.inResults ?? 0) -
+			(page.unacknowledged ?? 0) -
+			(page.stillUnacknowledged ?? 0) -
+			(page.reported ?? 0),
+	);
+
+/** The notice an answer for a name gives when the board is still bringing older entries up to date. */
+const BEHIND =
+	"This board is still bringing older messages up to date, so this count may grow: your wait is woken when more reach your name.";
+
+/** The notice an `after` given to a call for a name gets: it is ignored. */
+const afterIgnored = (call: "wait" | "read") =>
+	`\`after\` doesn't place a ${call} for your name: the board keeps your place, and this is what your name is owed.`;
+
+/** What an answer says of an `ack` it couldn't take, and what to do about what is still unacknowledged. */
+const ackUnknown = (page: Pick<Page, "inResults" | "unacknowledged" | "stillUnacknowledged">) =>
+	`Nothing was acknowledged: that receipt isn't one this board made for your name in the last two days. ${
+		(page.inResults ?? 0) + (page.unacknowledged ?? 0) + (page.stillUnacknowledged ?? 0) > 0
+			? "read_messages with for shows them again, marked."
+			: "Nothing shown to your name is waiting for acknowledgement."
+	}`;
+
+/** What a page for a name counts beside what it shows, each with its move, as it applies. */
+const counted = (page: Page, call: "wait" | "read", filtered: boolean): ReadonlyArray<string> => [
+	...((page.outside ?? 0) > 0
+		? [
+				call === "read"
+					? `${page.outside} more owed to your name are outside this filter: read_messages with for and no filter shows them.`
+					: `${page.outside} more owed to your name are outside this ${filtered ? "label" : "filter"}: an unlabelled wait, or read_messages with for, shows them.`,
+			]
+		: []),
+	...((page.inResults ?? 0) > 0
+		? [
+				`${page.inResults} ${page.inResults === 1 ? "is" : "are"} in the result of an earlier wait, which may not have reached you: if it hasn't, read_messages with for shows them, marked.`,
+			]
+		: []),
+	...((page.unacknowledged ?? 0) > 0
+		? [
+				`${shownHaventBeen(page.unacknowledged ?? 0)}: read_messages with for shows them again, marked.`,
+			]
+		: []),
+	...((page.stillUnacknowledged ?? 0) > 0
+		? [
+				`${page.stillUnacknowledged} shown to you before ${page.stillUnacknowledged === 1 ? "is" : "are"} still unacknowledged: act only on what you haven't handled.`,
+			]
+		: []),
+];
+
+/** The notices an answer for a name ends with, as they apply: a skipped `after`, an unknown `ack`, behind. */
+const notices = (page: Page, call: "wait" | "read"): ReadonlyArray<string> => [
+	...(page.afterIgnored === true ? [afterIgnored(call)] : []),
+	...(page.ackUnknown === true ? [ackUnknown(page)] : []),
+	...(page.behind === true ? [BEHIND] : []),
+];
+
+/** The move a wait for a name owes: call again, with the receipt it names, if it names one. */
+const keepListening = (receipt: string | undefined): string =>
+	receipt === undefined
+		? "Call wait_for_messages again to keep listening."
+		: `Call wait_for_messages again with ack: \`${receipt}\` to keep listening.`;
+
+/** The move a wait on everything owes: call again after its board cursor, and with its receipt. */
+const keepListeningAfter = (after: number, receipt: string | undefined): string =>
+	receipt === undefined
+		? `Call wait_for_messages again with everything: true and after: ${after} to keep listening.`
+		: `Call wait_for_messages again with everything: true, after: ${after} and ack: \`${receipt}\` to keep listening.`;
+
+/** What a replaced wait answers: nothing was handed over, and what to do, by which branch holds. */
+export const REPLACED =
+	"A newer wait for your name replaced this one before it showed you anything, so nothing was handed over. If you started another wait since, do nothing for this one. Otherwise another session is using your token: stop, and claim a name of your own.";
+
+/** Whether a page is an answer for a name: one that carries a name's counts. */
+const forAName = (page: Page) => page.owed !== undefined;
+
+/**
+ * What a wait answers (docs/messages.md, "Waking"): for a name, its board once, the entries it shows,
+ * each marked where it was shown before, then its receipt and the move owed, a wait again with it as
+ * `ack`, and every count it applies; or, when it shows nothing, that nothing is new yet, a one-time
+ * report of what was shown and not acknowledged, or that it was replaced. A wait on everything ends
+ * naming its board cursor. A wait as no name names the cursor to wait after, as before.
  */
 export const waitAnswer = (
 	entries: ReadonlyArray<Shown>,
-	page: Pick<Page, "head" | "more">,
+	page: Page,
+	board: string,
+	filtered = false,
 ): string => {
-	const last = entries.at(-1);
-
-	if (last === undefined) {
-		return nothingYet(page.head);
+	if (page.replaced === true) {
+		return REPLACED;
 	}
 
-	const move = page.more
-		? `More is already there to read. ${keepListening(last.entry.seq)}`
-		: keepListening(page.head);
+	if (!forAName(page)) {
+		const last = entries.at(-1);
 
-	return `${shown(entries)}\n\n${move}`;
+		if (last === undefined) {
+			return `Nothing new yet. Call wait_for_messages again with after: ${page.head} to keep listening.`;
+		}
+
+		const after = page.more ? last.entry.seq : page.head;
+
+		return `${onBoard(board)}\n\n${shown(entries)}\n\n${page.more ? "More is already there to read. " : ""}Call wait_for_messages again with after: ${after} to keep listening.`;
+	}
+
+	const owedCount = page.owed ?? 0;
+
+	if ((page.reported ?? 0) > 0 && entries.length === 0) {
+		return [
+			`${shownHaventBeen(page.reported ?? 0)}: read_messages with for shows them, marked. Act on what you haven't handled: the entry numbers tell you which.${
+				page.receipt === undefined
+					? ""
+					: " Then call wait_for_messages again with ack set to the receipt of the last answer you finished handling."
+			}`,
+			...notices(page, "wait"),
+		].join("\n\n");
+	}
+
+	if (entries.length === 0) {
+		return [
+			`Nothing new yet. ${keepListening(page.receipt)}`,
+			...(owedCount > 0 ? [`${messagesAre(owedCount)} owed to your name.`] : []),
+			...counted(page, "wait", filtered),
+			...notices(page, "wait"),
+		].join("\n\n");
+	}
+
+	const move =
+		page.boardAfter === undefined
+			? `Receipt: \`${page.receipt ?? ""}\`. Once you have handled these, ${keepListening(page.receipt).replace("Call", "call")}`
+			: keepListeningAfter(page.boardAfter, page.receipt);
+
+	return [
+		onBoard(board),
+		shown(entries),
+		move,
+		...(page.more && page.boardAfter === undefined
+			? [
+					`${leftOf(page, entries.length)} more ${leftOf(page, entries.length) === 1 ? "is" : "are"} owed to your name: the next wait with this ack answers them at once.`,
+				]
+			: []),
+		...counted(page, "wait", filtered),
+		...notices(page, "wait"),
+	].join("\n\n");
 };
 
-/** What a wait answers when its time ran out with nothing come: the move owed, after the head. */
-export const nothingYet = (head: number): string => `Nothing new yet. ${keepListening(head)}`;
+/** What a wait answers when its time ran out with nothing come, as no name: the move owed, after the head. */
+export const nothingYet = (head: number): string =>
+	`Nothing new yet. Call wait_for_messages again with after: ${head} to keep listening.`;
 
 /**
- * What a read answers: the entries shown, then where to read on from, as a wait names its cursor
- * (`waitAnswer`): the page's head when it has no `more`, and when it has, the last shown entry's
- * `seq`. With no entries, that there is nothing to read yet, and the head to read on from.
+ * What a read answers: its board once, the entries shown, then where to read on from, the page's head
+ * when it has no `more`, and when it has, the last shown entry's `seq`. A read for a name ends with
+ * its receipt, to pass as `ack` next, and its counts; with nothing owed, it says so.
  */
-export const pageText = (
-	entries: ReadonlyArray<Shown>,
-	page: Pick<Page, "head" | "more">,
-): string => {
+export const pageText = (entries: ReadonlyArray<Shown>, page: Page, board: string): string => {
 	const last = entries.at(-1);
+
+	if (forAName(page)) {
+		if (last === undefined) {
+			return [
+				"Nothing is owed to your name.",
+				...counted(page, "read", true),
+				...notices(page, "read"),
+			].join("\n\n");
+		}
+
+		const more = leftOf(page, entries.length);
+
+		return [
+			onBoard(board),
+			shown(entries),
+			`Receipt: \`${page.receipt ?? ""}\`. Once you have handled these, pass it as ack on your next call for your name.`,
+			...(page.more
+				? [
+						`${more} more ${more === 1 ? "is" : "are"} owed to your name: acknowledge these, then read again, or read again with a larger limit, up to 500, to see more at once.`,
+					]
+				: []),
+			...counted(page, "read", true),
+			...notices(page, "read"),
+		].join("\n\n");
+	}
 
 	if (last === undefined) {
 		return `Nothing to read yet. Read on later with after: ${page.head}.`;
@@ -371,7 +578,7 @@ export const pageText = (
 		? `More is already there to read. Read on with after: ${last.entry.seq}.`
 		: `Read on later with after: ${page.head}.`;
 
-	return `${shown(entries)}\n\n${move}`;
+	return `${onBoard(board)}\n\n${shown(entries)}\n\n${move}`;
 };
 
 /** What a list of the workspace's boards answers: each board, oldest first, and when it opened. */
@@ -392,9 +599,21 @@ export const boardsText = (boards: Boards): string => {
 	].join("\n");
 };
 
-/** What an agent is told when it posts: where its post went, then the move owed, a wait. */
+/** How many rows owed to the name haven't been shown to this holder, as a post or a release says it. */
+const unshownOf = (unshown: number | undefined): ReadonlyArray<string> =>
+	(unshown ?? 0) > 0
+		? [
+				`${messages(unshown ?? 0)} owed to your name ${unshown === 1 ? "hasn't" : "haven't"} been shown to you yet.`,
+			]
+		: [];
+
+/** What an agent is told when it posts: where its post went, then the move owed, a wait, and its counts. */
 export const postedText = (posted: Posted): string =>
-	`Posted entry ${posted.seq} on thread ${held(posted.thread, THREAD_ID)}. Call wait_for_messages to hear the replies.`;
+	[
+		`Posted entry ${posted.seq} on thread ${held(posted.thread, THREAD_ID)}. If your wait isn't already open, call wait_for_messages to hear the replies, with ack set to the receipt of the last answer you finished handling.`,
+		...unshownOf(posted.unshown),
+		...(posted.behind === true ? [BEHIND] : []),
+	].join("\n\n");
 
 /** What an agent is told when it claims a thread for its name. */
 export const threadClaimedText = (claimed: ThreadClaimed): string =>
@@ -402,14 +621,77 @@ export const threadClaimedText = (claimed: ThreadClaimed): string =>
 
 /**
  * What an agent is told when it lets go: of its name, whose token then stops working, or of the
- * thread it named, `thread`, which any name may claim then.
+ * thread it named, `thread`, saying what changed: the reply it posted, the claim it freed, whether it
+ * stopped following the thread, and whether the thread still reaches its name.
  */
-export const releasedText = (released: Released, thread: string | undefined): string =>
-	released.released === "name" || thread === undefined
-		? "You released your name, and its token no longer works. Claim a name again to go on."
-		: `You released thread ${held(thread, THREAD_ID)}, so any name may claim it now.`;
+export const releasedText = (released: Released, thread: string | undefined): string => {
+	if (released.released === "name" || thread === undefined) {
+		return [
+			"You released your name, and its token no longer works. Claim a name again to go on.",
+			...(released.ackUnknown === true
+				? [
+						"Nothing was acknowledged: that receipt isn't one this board made for your name in the last two days. What wasn't acknowledged waits, marked, for whoever takes the name next.",
+					]
+				: []),
+		].join("\n\n");
+	}
 
-/** How many messages wait for a name. */
+	const id = held(thread, THREAD_ID);
+
+	const holder =
+		released.heldBy === undefined ? "" : `; ${held(released.heldBy, NAME_PATTERN)} holds it`;
+
+	const posted =
+		released.replied === undefined ? [] : [`Posted your reply as entry ${released.replied}.`];
+
+	const lines: Array<string> = [...posted];
+
+	if (released.unfollowed === true) {
+		lines.push(
+			`You stopped following thread ${id}${released.freed === true ? " and released it" : ""}: its replies reach your name only if one addresses it or you reply in it again.`,
+		);
+	} else if (
+		released.unfollowed === false &&
+		released.following === false &&
+		released.freed !== true &&
+		released.replied === undefined
+	) {
+		lines.push(`Thread ${id} doesn't reach your name. Nothing changed.`);
+	} else if (released.freed === true) {
+		lines.push(
+			`You released thread ${id}, so any name may claim it now.`,
+			released.following === true
+				? "You still follow it: release it with leave: true to stop."
+				: "Its replies no longer reach your name: reply in it to follow it.",
+		);
+	} else if (released.freed === false) {
+		lines.push(
+			released.replied === undefined
+				? `You don't hold thread ${id}${holder}. Nothing changed. To stop following it, release it with leave: true.`
+				: `You don't hold thread ${id}${holder}, so no claim changed.`,
+		);
+	} else {
+		lines.push(`You released thread ${id}, so any name may claim it now.`);
+	}
+
+	return [
+		...lines,
+		...unshownOf(released.unshown),
+		...(released.ackUnknown === true ? [ackUnknown({})] : []),
+		...(released.behind === true ? [BEHIND] : []),
+	].join("\n\n");
+};
+
+/** What is owed to a name a claim takes, and how many of those were shown before to it. */
+const owedTo = (waiting: number, repeats: number | undefined): string => {
+	if (waiting === 0) {
+		return "Nothing is owed to the name.";
+	}
+
+	return `${messagesAre(waiting)} owed to the name${(repeats ?? 0) > 0 ? `, ${repeats} of them shown before to it and not acknowledged` : ""}.`;
+};
+
+/** How many messages wait for a name, as a claim at revision 1 says it. */
 const waitingFor = (waiting: number): string => {
 	if (waiting === 0) {
 		return "Nothing is waiting for it.";
@@ -449,15 +731,27 @@ const every = (lease: number): string => {
 
 /**
  * What an agent is told when it takes a name: the name and its board, the token to pass as `as`
- * from now on and how long the name stays its own unheard from, by the lease the board says it runs
- * (`leaseMs`), what is waiting for the name and the threads it holds, then the move owed, a wait.
+ * from now on and how long the name stays its own unheard from, what is owed to the name and the
+ * threads it holds, then the receipt to pass as `ack` first and the move owed, a wait.
  */
-export const claimedText = (claimed: Claimed): string =>
-	[
-		`You hold the name ${held(claimed.name, NAME_PATTERN)} on board ${held(claimed.board, NAME_PATTERN)}. Your token is \`${claimed.token}\`: pass it as \`as\` on every later call. The name stays yours while you call or wait at least every ${every(claimed.leaseMs)}.`,
-		`${waitingFor(claimed.waiting)}${holding(claimed.threads)}`,
-		`Call wait_for_messages with your token as \`as\` to hear what reaches your name${claimed.waiting === 0 ? "" : ", starting with what is waiting"}.`,
+export const claimedText = (claimed: Claimed): string => {
+	const first = `You hold the name ${held(claimed.name, NAME_PATTERN)} on board ${held(claimed.board, NAME_PATTERN)}. Your token is \`${claimed.token}\`: pass it as \`as\` on every later call. The name stays yours while you call or wait at least every ${every(claimed.leaseMs)}.`;
+
+	if (claimed.receipt === undefined) {
+		return [
+			first,
+			`${waitingFor(claimed.waiting)}${holding(claimed.threads)}`,
+			`Call wait_for_messages with your token as \`as\` to hear what reaches your name${claimed.waiting === 0 ? "" : ", starting with what is waiting"}.`,
+		].join("\n");
+	}
+
+	return [
+		first,
+		`${owedTo(claimed.waiting, claimed.repeats)}${holding(claimed.threads)}`,
+		`If you kept the receipt of the last answer you finished handling for this name, pass it as ack; otherwise pass \`${claimed.receipt}\`. Call wait_for_messages with your token as \`as\` to hear what reaches your name, starting with what is owed.`,
+		...(claimed.behind === true ? [BEHIND] : []),
 	].join("\n");
+};
 
 /**
  * What an agent is told when its name, or for a wait task as no name its person, has made the writes

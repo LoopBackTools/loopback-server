@@ -1,21 +1,25 @@
 import { Clock, Effect, Option, Schema } from "effect";
-import type { Posted } from "../../contract/schema.ts";
+import type { Page, Posted } from "../../contract/schema.ts";
 import { PostInput, ReadInput, WaitInput } from "../../contract/schema.ts";
 import {
 	CursorAhead,
 	EntryNotRemovable,
 	NameNotHeld,
 	PostEmpty,
+	PostToWithoutText,
 	ThreadNotFound,
 } from "../../domain/errors.ts";
 import type { Refusal } from "../../domain/errors.ts";
 import {
-	CANCEL_KEEP_MS,
+	CATCH_UP_CHUNKS_PER_ALARM,
 	MAX_READ_PAGE,
 	READ_PAGE,
+	RECEIPT_KEEP_MS,
 	REMOVED_KEEP_MS,
 	WAIT_TASK_KEEP_MS,
 } from "../../domain/limits.ts";
+import { reasonsAt } from "../../domain/recipients.ts";
+import { upgradePost, upgradeRead, upgradeWait } from "../../contract/upgrades.ts";
 import {
 	checkAddressees,
 	checkLabels,
@@ -29,9 +33,9 @@ import { transaction } from "../storage.ts";
 import type { Transactions } from "../storage.ts";
 import { argumentsOf } from "../arguments.ts";
 import { Waiting } from "../waiting.ts";
-import { deliveredUpTo, Entries, WriteLock } from "./entries.ts";
-import type { Removed, StoredFound, Writing } from "./entries.ts";
-import { CallHandovers, TakeBackArguments, takeBack } from "./handovers.ts";
+import { Entries, WriteLock } from "./entries.ts";
+import type { Removed, Writing } from "./entries.ts";
+import { TakeBackArguments, takeBack } from "./handovers.ts";
 import { Following } from "./live.ts";
 import {
 	Keys,
@@ -45,6 +49,7 @@ import {
 import type { SealedLabels, SealedPage } from "./keys.ts";
 import { Listing } from "./listing.ts";
 import {
+	appendReply,
 	authorOf,
 	claimName,
 	ClaimNameArguments,
@@ -61,17 +66,26 @@ import {
 } from "./names.ts";
 import { Caller, Host } from "./names.ts";
 import type { ThisBoard, TokenHash } from "./names.ts";
+import { Owed } from "./owed.ts";
+import { noWakes, Recipients, Wakes } from "./projection.ts";
 import { Threads } from "./threads.ts";
 import {
+	behind,
 	cancelWait,
+	catchUp,
 	checkWait,
+	drain,
+	drawReceipts,
+	fieldsOf,
+	holdingOf,
+	openedAnswer,
+	sealedOf,
 	startWait,
 	TaskArguments,
 	waited,
 	WaitedArguments,
 	waitResult,
 	WaitTasks,
-	woken,
 } from "./waits.ts";
 
 /**
@@ -110,11 +124,13 @@ export type BoardServices =
 	| Waiting
 	| Following
 	| WaitTasks
-	| CallHandovers
 	| Listing
 	| Keys
 	| Transactions
-	| WriteLock;
+	| WriteLock
+	| Recipients
+	| Owed
+	| Wakes;
 
 /** Runs `effect` holding the board's one write lock (`WriteLock`). */
 const locked = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -130,14 +146,22 @@ const relabel = (
 	author: string,
 	person: string,
 	at: number,
+	accompanies: number | undefined,
 ) =>
 	Effect.gen(function* () {
 		if (entry === undefined) {
 			return Option.none<number>();
 		}
 
+		// Its routing keys, plain, beside the sealed change: each key it set with its value's index, and
+		// the post or reply it accompanies.
+		const routes = {
+			set: Object.entries(set).map(([key, label]) => [key, label.index] as const),
+			...(accompanies === undefined ? {} : { with: accompanies }),
+		};
+
 		const seq = yield* (yield* Entries).append(
-			{ kind: "labels", thread, author, person, sealed: entry },
+			{ kind: "labels", thread, author, person, sealed: entry, routes },
 			at,
 		);
 
@@ -164,7 +188,7 @@ const relabel = (
  * it writes is sealed first, as the board stands, under its person's key (`sealing`).
  */
 export const post = Effect.fn("Board.post")(function* (input: PostInput) {
-	const { person } = yield* Caller;
+	const { person, reads } = yield* Caller;
 	const entries = yield* Entries;
 	const threads = yield* Threads;
 	const rate = yield* WriteRate;
@@ -206,6 +230,7 @@ export const post = Effect.fn("Board.post")(function* (input: PostInput) {
 						author,
 						person.id,
 						at,
+						seq,
 					);
 
 					yield* threads.start({
@@ -217,9 +242,7 @@ export const post = Effect.fn("Board.post")(function* (input: PostInput) {
 						lastSeq: Option.getOrElse(labelled, () => seq),
 					});
 
-					const posted: Posted = { seq, thread: threadId(seq) };
-
-					return posted;
+					return yield* postedOf(seq, threadId(seq), author);
 				}),
 		);
 	}
@@ -229,6 +252,13 @@ export const post = Effect.fn("Board.post")(function* (input: PostInput) {
 
 	if (text === undefined && Object.keys(change).length === 0) {
 		return yield* new PostEmpty();
+	}
+
+	// A reply's own `to`, for that reply alone: an r1 caller's was dropped as its call was upgraded.
+	const to = reads < 2 ? [] : yield* checkAddressees(input.to ?? []);
+
+	if (to.length > 0 && text === undefined) {
+		return yield* new PostToWithoutText();
 	}
 
 	return yield* sealing(
@@ -251,175 +281,272 @@ export const post = Effect.fn("Board.post")(function* (input: PostInput) {
 				const replied =
 					sealed.reply === undefined
 						? Option.none<number>()
-						: Option.some(
-								yield* entries.append(
-									{ kind: "reply", thread, author, person: person.id, sealed: sealed.reply },
-									at,
-								),
-							);
+						: Option.some(yield* appendReply(thread, author, person.id, to, sealed.reply, at));
 
-				const labelled = yield* relabel(thread, labels, author, person.id, at);
+				const labelled = yield* relabel(
+					thread,
+					labels,
+					author,
+					person.id,
+					at,
+					Option.getOrUndefined(replied),
+				);
+
 				const newest = Option.orElse(labelled, () => replied);
 
 				if (Option.isSome(newest)) {
 					yield* threads.touch(thread, newest.value);
 				}
 
-				const posted: Posted = {
-					seq: Option.getOrElse(
+				return yield* postedOf(
+					Option.getOrElse(
 						Option.orElse(replied, () => labelled),
 						() => found.value.lastSeq,
 					),
-					thread: threadId(thread),
-				};
-
-				return posted;
+					threadId(thread),
+					author,
+				);
 			}),
 	);
 });
 
 /**
- * The name the holder token hashed to `hash` holds, as a read for it acts as that name (`authorOf`),
- * and the name's cursor: the seq of the last entry delivered to it.
+ * What a post answers: where it went, and to an r2 caller how many rows owed to its name it hasn't
+ * been shown, and whether the board is still behind.
  */
-const readerOf = (hash: TokenHash) =>
+const postedOf = (seq: number, thread: string, author: string) =>
 	Effect.gen(function* () {
-		const { name } = yield* authorOf(hash);
+		const { person, reads } = yield* Caller;
+		const posted: Posted = { seq, thread };
 
-		return { name, cursor: yield* (yield* Names).cursorOf(name) };
+		if (reads < 2) {
+			return posted;
+		}
+
+		const state = yield* (yield* Names).find(author);
+		const epoch = Option.match(state, { onNone: () => 0, onSome: ({ epoch }) => epoch });
+		const unshown = yield* (yield* Owed).unshown({ name: author, epoch, person: person.id, reads });
+		const late = yield* behind;
+
+		const answer: Posted = {
+			...posted,
+			...(unshown > 0 ? { unshown } : {}),
+			...(late ? { behind: true } : {}),
+		};
+
+		return answer;
 	});
 
 /**
- * A page of the board's entries after a cursor, oldest first, filtered by thread, by label (`key` or
- * `key=value`) and by author, each narrowing the others, with the threads they are in as they stand,
- * for `read` and `follow`. It holds 100 entries unless `limit` says otherwise, at most 500, and says
- * whether more follow it; a page with more is never short of its limit. A cursor beyond the head is
- * `CursorAhead`, naming the head. A page for a name, `for` its holder token, keeps only what reaches
- * the name (`authorOf`), as the name stands, and the other filters narrow that; it acts as the name,
- * so it is an agent's, which the edge holds it to (`asName` in src/edge/handlers.ts). With no
- * `after`, it starts where `from` says, given the head and the name's cursor, if it is for one. It
- * hands the page to `delivered`, with the cursor it began from, the head it was read up to and the
- * name it was for, if any, before the transaction it is read in ends. A page with more after it that
- * opening leaves with nothing, as a removal landing mid-read does, is read on from its last entry
- * (`readOnAfter`).
+ * A page of the board's entries after the cursor `after`, oldest first, filtered by thread, by label
+ * (`key` or `key=value`) and by author, each narrowing the others, with the threads they are in as
+ * they stand. It holds 100 entries unless `limit` says otherwise, at most 500, and says whether more
+ * follow it. A cursor beyond the head is `CursorAhead`, naming the head. With no `after`, it starts
+ * where `from` says. An entry stamped above the revision the caller reads is in no page of theirs. A
+ * page with more after it that opening leaves with nothing, as a removal landing mid-read does, is
+ * read on from its last entry (`readOnAfter`).
  */
-const paged = Effect.fn("Board.paged")(function* (
-	input: ReadInput,
-	from: (head: number, cursor: number | undefined) => number,
-	delivered: (
-		found: StoredFound,
-		after: number,
-		head: number,
-		reader: { readonly name: string; readonly cursor: number } | undefined,
-	) => Effect.Effect<void, never, Names>,
-) {
-	const entries = yield* Entries;
-	const threads = yield* Threads;
-	const label = yield* lookedFilterOf(input.label);
-	const thread = input.thread === undefined ? undefined : yield* threadSeq(input.thread);
-	const limit = Math.min(input.limit ?? READ_PAGE, MAX_READ_PAGE);
-	const held = input.for === undefined ? undefined : yield* tokenHash(input.for);
-	const keys = yield* Keys;
+const boardPage = (input: ReadInput, from: (head: number) => number) =>
+	Effect.gen(function* () {
+		const entries = yield* Entries;
+		const threads = yield* Threads;
+		const { reads } = yield* Caller;
+		const label = yield* lookedFilterOf(input.label);
+		const thread = input.thread === undefined ? undefined : yield* threadSeq(input.thread);
+		const limit = Math.min(input.limit ?? READ_PAGE, MAX_READ_PAGE);
+		const keys = yield* Keys;
+		let begin: number | undefined;
 
-	/** The page after `begin`, or with none, after where the input says, sealed, in a transaction. */
-	const pageAfter = (begin: number | undefined) =>
-		transaction(
+		for (;;) {
+			const open = yield* keys.opener;
+
+			const sealed = yield* transaction(
+				Effect.gen(function* () {
+					if (thread !== undefined && Option.isNone(yield* threads.find(thread))) {
+						return yield* new ThreadNotFound({ thread: threadId(thread) });
+					}
+
+					const head = yield* entries.head;
+					const after = begin ?? input.after ?? from(head);
+
+					if (after > head) {
+						return yield* new CursorAhead({ head });
+					}
+
+					const found = yield* entries.page(
+						{ after, thread, label, author: input.author, reads },
+						limit,
+					);
+
+					const page: SealedPage = {
+						found,
+						threads: yield* threads.standing(found.threads),
+						head,
+					};
+
+					return page;
+				}),
+			);
+
+			const page = yield* openPage(sealed, open);
+			const on = readOnAfter(sealed, page);
+
+			if (on === undefined) {
+				return page;
+			}
+
+			begin = on;
+		}
+	});
+
+/**
+ * A read for a name, `for` its holder token (docs/messages.md, "Reading"): what the name is owed,
+ * every owed row its filters keep, oldest first, marked where it was shown before, handed over as a
+ * read with its own receipt, and counted; its `ack` acknowledged first. `after` is accepted and
+ * ignored, and the answer says so. It acts as the name, so it is an agent's, which the edge holds it
+ * to. An r1 caller is answered, after the r1 rule, what was never handed to this holder, in r1's
+ * shape.
+ */
+const readFor = (input: ReadInput, held: TokenHash) =>
+	Effect.gen(function* () {
+		const { reads } = yield* Caller;
+		const label = yield* lookedFilterOf(input.label);
+		const thread = input.thread === undefined ? undefined : yield* threadSeq(input.thread);
+		const limit = Math.min(input.limit ?? READ_PAGE, MAX_READ_PAGE);
+		const receipts = yield* drawReceipts();
+		const r1 = reads < 2;
+
+		yield* catchUp;
+
+		const looked = yield* transaction(
 			Effect.gen(function* () {
-				const reader = held === undefined ? undefined : yield* readerOf(held);
+				const now = yield* Clock.currentTimeMillis;
+				const { holding } = yield* holdingOf(held);
 
-				if (thread !== undefined && Option.isNone(yield* threads.find(thread))) {
+				if (thread !== undefined && Option.isNone(yield* (yield* Threads).find(thread))) {
 					return yield* new ThreadNotFound({ thread: threadId(thread) });
 				}
 
-				const head = yield* entries.head;
-				const after = begin ?? input.after ?? from(head, reader?.cursor);
+				const owed = yield* Owed;
+				const acked = yield* owed.begin(holding, r1 ? undefined : input.ack, now);
 
-				if (after > head) {
-					return yield* new CursorAhead({ head });
-				}
-
-				const found = yield* entries.page(
-					{ after, thread, label, author: input.author, reaching: reader?.name },
-					limit,
+				const formed = yield* owed.form(
+					holding,
+					{ kind: "read", filter: { thread, label, author: input.author }, limit, r1 },
+					"read",
+					receipts,
+					now,
 				);
 
-				yield* delivered(found, after, head, reader);
+				if (formed.rows.length > 0) {
+					yield* owed.handedThrough(holding.name, yield* (yield* Recipients).checkpoint);
+				}
 
-				const page: SealedPage = { found, threads: yield* threads.standing(found.threads), head };
+				const handBack =
+					!r1 && formed.rows.length === 0 && input.ack !== undefined
+						? yield* owed.handBack(holding, now)
+						: undefined;
 
-				return page;
+				const head = yield* (yield* Entries).head;
+
+				const sealed = yield* sealedOf(
+					formed.rows.map(({ seq }) => seq),
+					undefined,
+					head,
+				);
+
+				const fields: Partial<Page> = {
+					...fieldsOf(formed),
+					...(handBack === undefined ? {} : { receipt: handBack }),
+					...(!r1 && (yield* behind) ? { behind: true } : {}),
+					...(acked !== undefined && !acked.known ? { ackUnknown: true } : {}),
+					...(!r1 && input.after !== undefined ? { afterIgnored: true } : {}),
+				};
+
+				return { sealed, rows: formed.rows, fields };
 			}),
 		);
 
-	let begin: number | undefined;
-
-	for (;;) {
-		const open = yield* keys.opener;
-		const sealed = yield* pageAfter(begin);
-		const page = yield* openPage(sealed, open);
-		const on = readOnAfter(sealed, page);
-
-		if (on === undefined) {
-			return page;
-		}
-
-		begin = on;
-	}
-});
+		return yield* openedAnswer(looked.sealed, looked.rows, looked.fields, r1);
+	});
 
 /**
- * A page of the board's entries after the cursor `after`, oldest first, filtered by thread, by label
- * and by author (`paged`). A cursor beyond the head is `CursorAhead`, naming the head, so a reader
- * whose cursor came from before an erasure learns where the board is, rather than reading nothing
- * and missing what is written next.
- *
- * A read for a name, `for` its holder token (`authorOf`), keeps only what reaches the name, and the
- * other filters narrow that. With no `after`, it reads from the name's cursor, the last entry
- * delivered to it; any other read with no `after` reads from the board's start. It moves the cursor
- * on, never back, only when its page ran straight on from the cursor: with no `thread`, `label` or
- * `author`, and from the cursor or before it. It moves it to the last entry it answers when more
- * follow, and otherwise to the head, the page empty or not (`deliveredUpTo`), so an agent that reads
- * on after the head it was answered goes on moving it. Any other read for a name answers its page and
- * leaves the cursor where it was, as a page narrowed by a filter, or begun past the cursor, leaves
- * out entries that reach the name, and nothing addressed to a name is ever skipped
- * (docs/messages.md, "Claims"). It acts as the name, so it is an agent's, as a write is, which the
- * edge holds it to: a person's own credential, which only watches, reads the board without `for`.
+ * A page of the board's entries after the cursor `after`, filtered by thread, by label and by
+ * author (`boardPage`); or, `for` a holder token, what the name is owed (`readFor`). A board read with
+ * no `after` reads from the board's start.
  */
 export const read = Effect.fn("Board.read")(function* (input: ReadInput) {
-	return yield* paged(
-		input,
-		(_head, cursor) => cursor ?? 0,
-		(found, after, head, reader) =>
-			Effect.gen(function* () {
-				// Delivered only when the page ran straight on from the cursor, so it answered every entry
-				// that reaches the name up to where it delivers.
-				const straightOn =
-					reader !== undefined &&
-					after <= reader.cursor &&
-					input.thread === undefined &&
-					input.label === undefined &&
-					input.author === undefined;
+	if (input.for !== undefined) {
+		return yield* readFor(input, yield* tokenHash(input.for));
+	}
 
-				if (straightOn) {
-					yield* (yield* Names).deliver(reader.name, deliveredUpTo(found, head));
-				}
-			}),
-	);
+	return yield* boardPage(input, () => 0);
 });
 
 /**
- * A page of the board's entries for a follower (docs/messages.md, "Following a board over MCP
- * Events"), filtered as a read's is (`paged`), and watching, as a live socket is: it moves no name's
- * cursor, and is served hearing from no name, so it keeps none live. With no `after` it starts at the
- * head, an empty page that names it, as a follower that starts from now does. With `for`, it keeps
- * only what reaches the name, as the name stands now.
+ * A page of the board's entries for a follower, filtered as a read's is, watching, as a live socket
+ * is: it hands nothing, and is served hearing from no name, so it keeps none live. With no `after` it
+ * starts at the head. With `for`, it is a watch over the name's recipients, of a reason the caller's
+ * revision knows, filtered as a read is; with no `after` it starts just before the oldest row owed to
+ * the name, and its cursor and head never pass the lesser of the head and the checkpoint, so it never
+ * moves past an entry the catch-up hasn't reached.
  */
 export const follow = Effect.fn("Board.follow")(function* (input: ReadInput) {
-	return yield* paged(
-		input,
-		(head) => head,
-		() => Effect.void,
+	if (input.for === undefined) {
+		return yield* boardPage(input, (head) => head);
+	}
+
+	const held = yield* tokenHash(input.for);
+	const entries = yield* Entries;
+	const threads = yield* Threads;
+	const { reads } = yield* Caller;
+	const label = yield* lookedFilterOf(input.label);
+	const thread = input.thread === undefined ? undefined : yield* threadSeq(input.thread);
+	const limit = Math.min(input.limit ?? READ_PAGE, MAX_READ_PAGE);
+	const open = yield* (yield* Keys).opener;
+
+	yield* catchUp;
+
+	const sealed = yield* transaction(
+		Effect.gen(function* () {
+			const { name } = yield* authorOf(held);
+
+			if (thread !== undefined && Option.isNone(yield* threads.find(thread))) {
+				return yield* new ThreadNotFound({ thread: threadId(thread) });
+			}
+
+			const head = yield* entries.head;
+			const reached = Math.min(head, yield* (yield* Recipients).checkpoint);
+			const after = input.after ?? (yield* (yield* Owed).oldest(name, reads)) ?? reached;
+
+			if (after > head) {
+				return yield* new CursorAhead({ head: reached });
+			}
+
+			const found = yield* entries.page(
+				{
+					after,
+					thread,
+					label,
+					author: input.author,
+					reads,
+					recipients: { name, reasons: reasonsAt(reads), keep: "watch" },
+					upTo: reached,
+				},
+				limit,
+			);
+
+			const page: SealedPage = {
+				found,
+				threads: yield* threads.standing(found.threads),
+				head: reached,
+			};
+
+			return page;
+		}),
 	);
+
+	return yield* openPage(sealed, open);
 });
 
 /** The seq of the board's newest entry: 0 on a board with none. */
@@ -489,7 +616,13 @@ const RemoveEntryArguments = Schema.Struct({ seq: Schema.Number });
  * thread loses its title, which was the post's first line, and each thread's newest entry is the
  * `removed` entry appended in it.
  */
-const rederive = (removed: ReadonlyArray<Removed>) =>
+const rederive = ({
+	removed,
+	seqs,
+}: {
+	readonly removed: ReadonlyArray<Removed>;
+	readonly seqs: ReadonlyArray<number>;
+}) =>
 	Effect.gen(function* () {
 		const threads = yield* Threads;
 
@@ -500,6 +633,10 @@ const rederive = (removed: ReadonlyArray<Removed>) =>
 
 			yield* threads.touch(thread, notice);
 		}
+
+		// Who the removed entries reached, what is owed of them and the receipts naming them: one
+		// statement per table per removal.
+		yield* (yield* Recipients).forget(seqs);
 	});
 
 /**
@@ -593,10 +730,17 @@ export const removeEntry = Effect.fn("Board.removeEntry")(function* ({
 export const alarm = Effect.fn("Board.alarm")(function* () {
 	const host = yield* Host;
 	const tasks = yield* WaitTasks;
-	const handovers = yield* CallHandovers;
 	const following = yield* Following;
 	const names = yield* Names;
-	const before = yield* head;
+	const owed = yield* Owed;
+	const woke = noWakes();
+
+	// The catch-up: at most ten chunks, each its own transaction, outside the write lock.
+	for (let run = 0; run < CATCH_UP_CHUNKS_PER_ALARM; run++) {
+		if (yield* catchUp) {
+			break;
+		}
+	}
 
 	yield* locked(
 		transaction(
@@ -604,24 +748,26 @@ export const alarm = Effect.fn("Board.alarm")(function* () {
 				const now = yield* Clock.currentTimeMillis;
 				const lease = yield* leasesDue(now);
 				const oldest = yield* tasks.expire(now - WAIT_TASK_KEEP_MS);
-				const handed = yield* handovers.forget(now - CANCEL_KEEP_MS);
+				const receipts = yield* owed.expire(now - RECEIPT_KEEP_MS);
 				const live = yield* following.expire(now);
 				const removed = yield* names.forgetRemoved(now - REMOVED_KEEP_MS);
 
 				const due = [
 					lease,
 					oldest === null ? null : oldest + WAIT_TASK_KEEP_MS,
-					handed === null ? null : handed + CANCEL_KEEP_MS,
+					receipts === null ? null : receipts + RECEIPT_KEEP_MS,
 					live,
 					removed === null ? null : removed + REMOVED_KEEP_MS,
+					// Still behind: the alarm runs the catch-up again at once.
+					(yield* behind) ? now : null,
 				].filter((at) => at !== null);
 
 				yield* host.schedule(due.length === 0 ? null : Math.min(...due));
 			}),
 		),
-	);
+	).pipe(Effect.provideService(Wakes, woke));
 
-	yield* woken(before);
+	yield* drain(woke);
 });
 
 /** The holder token a call presents, for one that presents none. */
@@ -640,17 +786,27 @@ export const operate = (
 	operation: BoardOperation,
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- a call's arguments cross the binding as they came, for the operation's own schema to decode
 	args: unknown,
-): Effect.Effect<unknown, Refusal, BoardServices> => {
+): Effect.Effect<unknown, Refusal, Exclude<BoardServices, Wakes>> => {
 	/**
-	 * Runs `answer` on the arguments `schema` reads, then wakes the waits what was written matches,
-	 * whatever came of it (`woken`).
+	 * Runs `answer` on the arguments `schema` reads, upgraded from the revision the caller reads
+	 * (src/contract/upgrades.ts), then wakes the waits what was written reaches, whatever came of it
+	 * (`drain`), from the wakes the call collected as it wrote (`Wakes`).
 	 */
 	const served = <A>(
 		schema: Schema.Codec<A, unknown>,
 		answer: (input: A) => Effect.Effect<unknown, Refusal, BoardServices>,
+		upgrade: (input: A) => A = (input) => input,
 	) =>
-		Effect.flatMap(argumentsOf(`Board.${operation}`, schema, args), (input) =>
-			Effect.flatMap(head, (before) => answer(input).pipe(Effect.ensuring(woken(before)))),
+		Effect.flatMap(argumentsOf(`Board.${operation}`, schema, args), (given) =>
+			Effect.flatMap(Caller, ({ reads }) => {
+				const woke = noWakes();
+				const input = reads < 2 ? upgrade(given) : given;
+
+				return answer(input).pipe(
+					Effect.provideService(Wakes, woke),
+					Effect.ensuring(drain(woke).pipe(Effect.provideService(Wakes, woke))),
+				);
+			}),
 		);
 
 	/**
@@ -661,7 +817,13 @@ export const operate = (
 		schema: Schema.Codec<A, unknown>,
 		run: (input: A) => Effect.Effect<unknown, Refusal, BoardServices>,
 		tokenOf: (input: A) => string | undefined,
-	) => served(schema, (input) => Effect.andThen(locked(settleLeases(tokenOf(input))), run(input)));
+		upgrade?: (input: A) => A,
+	) =>
+		served(
+			schema,
+			(input) => Effect.andThen(locked(settleLeases(tokenOf(input))), run(input)),
+			upgrade,
+		);
 
 	/**
 	 * Serves a write, `run`, once the leases are settled and the holder of the token its arguments
@@ -674,30 +836,51 @@ export const operate = (
 		run: (input: A) => Effect.Effect<unknown, Refusal, BoardServices | Writing>,
 		tokenOf: (input: A) => string | undefined,
 		told: (input: A) => Effect.Effect<void, Refusal, BoardServices> = () => Effect.void,
+		upgrade?: (input: A) => A,
 	) =>
-		served(schema, (input) =>
-			Effect.andThen(told(input), locked(Effect.andThen(settleLeases(tokenOf(input)), run(input)))),
+		served(
+			schema,
+			(input) =>
+				Effect.andThen(
+					told(input),
+					locked(Effect.andThen(settleLeases(tokenOf(input)), run(input))),
+				),
+			upgrade,
 		);
 
 	switch (operation) {
+		// A claim catches up a chunk first, outside the lock, and its receipt is drawn before its
+		// transaction.
 		case "claimName": {
-			return writing(ClaimNameArguments, claimName, noToken, toldOfClaim);
+			return writing(
+				ClaimNameArguments,
+				(input) => Effect.flatMap(drawReceipts(), ([receipt]) => claimName(input, receipt)),
+				noToken,
+				(input) => Effect.andThen(toldOfClaim(input), catchUp),
+			);
 		}
 
 		case "claimThread": {
 			return writing(ClaimThreadArguments, claimThread, ({ token }) => token);
 		}
 
+		// A release that acknowledges, or leaves, catches up a chunk first, outside the lock.
 		case "release": {
-			return writing(ReleaseArguments, release, ({ token }) => token);
+			return writing(
+				ReleaseArguments,
+				release,
+				({ token }) => token,
+				(input) =>
+					input.ack !== undefined || input.leave === true ? Effect.asVoid(catchUp) : Effect.void,
+			);
 		}
 
 		case "post": {
-			return writing(PostInput, post, (input) => input.as, toldOfOpening);
+			return writing(PostInput, post, (input) => input.as, toldOfOpening, upgradePost);
 		}
 
 		case "read": {
-			return reading(ReadInput, read, (input) => input.for);
+			return reading(ReadInput, read, (input) => input.for, upgradeRead);
 		}
 
 		// Watching: the token it presents is not heard from, so following keeps no name live.
@@ -710,11 +893,11 @@ export const operate = (
 		}
 
 		case "waited": {
-			return reading(WaitedArguments, waited, (input) => input.as);
+			return reading(WaitedArguments, waited, (input) => input.as, upgradeWait);
 		}
 
 		case "startWait": {
-			return reading(WaitInput, startWait, (input) => input.as);
+			return reading(WaitInput, startWait, (input) => input.as, upgradeWait);
 		}
 
 		case "checkWait": {

@@ -2,7 +2,34 @@
 
 ## [Unreleased]
 
-The contract is unchanged, at revision 6, and Messages' at revision 1.
+The contract is unchanged, at revision 6. Messages' opens revision 2. A breaking change to what a
+deployment compiles against, so the line moves to 0.10.0.
+
+- **Nothing that reaches an agent's name is missed.** Who a post reaches is decided as it is
+  written, and stays owed to the name until the agent acknowledges it: every answer for a name that
+  shows messages gives a receipt, which the next call passes as `ack` (`wait_for_messages`,
+  `read_messages` with `for`, and `release`). An answer a client lost, a session that crashed or
+  was taken over, and a context cleared mid-task all come again, marked as shown before, with the
+  board and the entry number, so an agent handles each once. A wait's or a read's `after` no longer
+  places a call for a name: it is accepted, ignored, and the answer says so. The claim's answer
+  gives a receipt to pass first, and says how many messages are owed and how many were shown before.
+- **Replies reach every name that took part.** A reply reaches the thread's addressees, its holder
+  when it was written, its starter, and every name that replied in it; a reply's own `to` reaches
+  its names for that reply alone (422 `post.to_without_text` without text). `release` with
+  `thread` and `leave: true` stops a thread reaching the name, and `release` with `text` always
+  posts the reply.
+- **Every answer counts what is owed.** Posts, claims, releases, waits and reads for a name say how
+  many messages are owed, how many lie outside a filter, and point out once what was shown and not
+  acknowledged. A newer wait for a name replaces its older one, which answers that it was replaced.
+- **A held wait answers within 50 s of the call's arrival** (`Wait.until`), so a client that gives
+  up after 60 s is answered first.
+- **Breaking, for a deployment:** `MessagesCaller` gains `revision`, and a core older than its
+  caller answers `CoreBehind` (503) as a value, which Messages' edge serves as `core.retry_later`.
+  Messages' `Wait.call` is gone, and so are the server's `McpPart.cancel`, `MountRequest.session`
+  and the published `callName`: a mount's call is no longer taken back when a 2025-era client
+  cancels it, as nothing is handed over that isn't acknowledged. `MessagesCore.cancelCall` stays one
+  release, touching nothing, for a 0.9.1 edge. A board migrates to `0010_recipients`, and catches its
+  history up in the background, saying `behind` meanwhile.
 
 - **An upload no longer leaves the core's call cancelled as hung.** The core could store an upload
   and answer 201 while the edge was still sending its body, and the runtime then cancelled the

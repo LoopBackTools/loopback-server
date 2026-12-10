@@ -73,8 +73,9 @@ export interface MountServed {
 
 /**
  * A mount's part of the edge's MCP server, for one caller: the tools it registers, the tasks it
- * owns, by their ids, the store that holds them, and a 2025-era client's cancel of a call, by the
- * call's name.
+ * owns, by their ids, and the store that holds them. A 2025-era client's cancel of one of its calls,
+ * sent on a request of its own, reaches nothing: the call goes on to answer, and the client drops the
+ * answer.
  *
  * The edge builds a server for each `/mcp` request, and hands each part the request (`MountRequest`)
  * as it builds it: `store` once, and then `register`, after the inbox's tools, on the server that
@@ -104,8 +105,6 @@ export interface McpPart {
 	 * isn't there.
 	 */
 	store(request: MountRequest): TaskStore;
-	/** Tells the mount's core the caller cancelled the call the edge named `callName` (`callName`). */
-	cancel(callName: string): Promise<void>;
 }
 
 /**
@@ -116,9 +115,9 @@ export type MountTasks = Pick<TasksExtension, "create">;
 
 /**
  * What the edge hands each part of its MCP server for one `/mcp` request, as it hands the inbox's
- * own tools: the request's id, signals and session, the caller's credential's end, the deployment's
- * budgets, how a call that failed is answered, and the waits a call and a task's check hand a core.
- * The edge's `waitOn` and `checkOn` take it as it is.
+ * own tools: the request's id and signals, the caller's credential's end, the deployment's budgets,
+ * how a call that failed is answered, and the waits a call and a task's check hand a core. The edge's
+ * `waitOn` and `checkOn` take it as it is.
  */
 export interface MountRequest {
 	/** The request's id, which every line logged of it, and every incident its caller is told, names. */
@@ -130,11 +129,6 @@ export interface MountRequest {
 	 * stream the part holds open, hear as their client gone: neither has an SDK end of its own.
 	 */
 	readonly streamEnded: AbortSignal;
-	/**
-	 * The session a 2025-era client names, as the edge gave it when it connected, which a tool call's
-	 * wait is named by, with the call's id (`callName`); none for a client that names none.
-	 */
-	readonly session: string | undefined;
 	/** When the caller's credential runs out, in ms since the epoch: `Infinity` for one that never does. */
 	readonly expiresAt: number;
 	/** The deployment's budgets: how long a call waits, and a check holds. */
@@ -148,10 +142,11 @@ export interface MountRequest {
 	/**
 	 * The wait one tool call hands its core, as the inbox's tool calls are handed theirs (`waitOn`):
 	 * for the plan's wait, while the caller's credential lasts, hearing the caller go from the
-	 * request's signal and the SDK's end of the call, named for a 2025-era client's cancel, and
-	 * telling a client that asked for progress `progress`, every lap.
+	 * request's signal and the SDK's end of the call, and telling a client that asked for progress
+	 * `progress`, every lap. It names no call (`Wait.call`): only the inbox's calls are named, for a
+	 * 2025-era client's cancel to reach.
 	 */
-	readonly wait: (context: ServerContext, progress: string) => Wait;
+	readonly wait: (context: ServerContext, progress: string) => Omit<Wait, "call">;
 	/**
 	 * The wait one check of a task hands its core, as the inbox's checks are handed theirs
 	 * (`checkOn`): for the plan's hold, hearing the response stream's end too.

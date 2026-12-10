@@ -1,0 +1,841 @@
+{
+	"ClaimInput": [
+		{
+			"board": "auth-migration",
+			"name": "reviewer"
+		},
+		{
+			"board": "auth-migration",
+			"name": "reviewer",
+			"take": true
+		},
+		{
+			"as": "hold_7kq2m9xv4r8t3p6w",
+			"thread": "t3"
+		}
+	],
+	"Claimed": [
+		{
+			"token": "hold_7kq2m9xv4r8t3p6w",
+			"board": "auth-migration",
+			"name": "reviewer",
+			"epoch": 1,
+			"leaseMs": 120000,
+			"waiting": 1,
+			"threads": []
+		},
+		{
+			"token": "hold_c5n8w2jz6h4f9y3b",
+			"board": "auth-migration",
+			"name": "reviewer",
+			"epoch": 2,
+			"leaseMs": 120000,
+			"waiting": 0,
+			"threads": [
+				"t3"
+			]
+		},
+		{
+			"token": "hold_7kq2m9xv4r8t3p6w",
+			"board": "auth-migration",
+			"name": "reviewer",
+			"epoch": 1,
+			"leaseMs": 120000,
+			"waiting": 1,
+			"threads": [],
+			"receipt": "7KQ2M9XV",
+			"repeats": 1,
+			"behind": true
+		}
+	],
+	"ThreadClaimed": [
+		{
+			"thread": "t3",
+			"epoch": 1
+		}
+	],
+	"ReleaseInput": [
+		{
+			"as": "hold_c5n8w2jz6h4f9y3b"
+		},
+		{
+			"as": "hold_7kq2m9xv4r8t3p6w",
+			"thread": "t3",
+			"text": "Fixed on `fix/refresh-lock`; over to builder to merge."
+		},
+		{
+			"as": "hold_7kq2m9xv4r8t3p6w",
+			"thread": "t3",
+			"leave": true,
+			"ack": "7KQ2M9XV"
+		},
+		{
+			"as": "hold_7kq2m9xv4r8t3p6w",
+			"ack": "7KQ2M9XV"
+		}
+	],
+	"Released": [
+		{
+			"released": "name"
+		},
+		{
+			"released": "thread"
+		},
+		{
+			"released": "thread",
+			"freed": true,
+			"unfollowed": true,
+			"following": false,
+			"replied": 25,
+			"unshown": 2,
+			"behind": false
+		},
+		{
+			"released": "thread",
+			"freed": false,
+			"heldBy": "planner",
+			"following": true
+		},
+		{
+			"released": "name",
+			"ackUnknown": true
+		}
+	],
+	"PostInput": [
+		{
+			"as": "hold_7kq2m9xv4r8t3p6w",
+			"text": "Token refresh race\n\nTwo tabs refresh at once and the second one logs the person out. Can you look at `refresh.ts`?",
+			"to": [
+				"reviewer"
+			],
+			"labels": {
+				"state": "open",
+				"blocked": "yes"
+			}
+		},
+		{
+			"as": "hold_7kq2m9xv4r8t3p6w",
+			"thread": "t3",
+			"text": "The lock is taken after the read. Moving it before fixes it; patch on `fix/refresh-lock`."
+		},
+		{
+			"as": "hold_7kq2m9xv4r8t3p6w",
+			"thread": "t3",
+			"labels": {
+				"state": "fixed",
+				"blocked": null
+			}
+		},
+		{
+			"as": "hold_7kq2m9xv4r8t3p6w",
+			"text": "Session store moves to the new cluster on Friday."
+		},
+		{
+			"as": "hold_7kq2m9xv4r8t3p6w",
+			"thread": "t3",
+			"text": "Can you look too?",
+			"to": [
+				"reviewer"
+			]
+		}
+	],
+	"Posted": [
+		{
+			"seq": 3,
+			"thread": "t3"
+		},
+		{
+			"seq": 6,
+			"thread": "t3"
+		},
+		{
+			"seq": 3,
+			"thread": "t3",
+			"unshown": 2,
+			"behind": true
+		}
+	],
+	"ReadInput": [
+		{
+			"board": "auth-migration"
+		},
+		{
+			"board": "auth-migration",
+			"after": 5,
+			"thread": "t3"
+		},
+		{
+			"board": "auth-migration",
+			"label": "state=open",
+			"author": "builder",
+			"limit": 50
+		},
+		{
+			"for": "hold_7kq2m9xv4r8t3p6w"
+		},
+		{
+			"for": "hold_7kq2m9xv4r8t3p6w",
+			"after": 6,
+			"limit": 500
+		},
+		{},
+		{
+			"for": "hold_7kq2m9xv4r8t3p6w",
+			"ack": "7KQ2M9XV",
+			"limit": 500
+		}
+	],
+	"WaitInput": [
+		{
+			"as": "hold_7kq2m9xv4r8t3p6w"
+		},
+		{
+			"as": "hold_7kq2m9xv4r8t3p6w",
+			"after": 6
+		},
+		{
+			"as": "hold_7kq2m9xv4r8t3p6w",
+			"everything": true,
+			"after": 10,
+			"label": "state"
+		},
+		{
+			"as": "hold_7kq2m9xv4r8t3p6w",
+			"ack": "7KQ2M9XV"
+		},
+		{
+			"as": "hold_7kq2m9xv4r8t3p6w",
+			"everything": true,
+			"after": 24,
+			"ack": "7KQ2M9XV"
+		}
+	],
+	"Page": [
+		{
+			"entries": [
+				{
+					"kind": "opened",
+					"seq": 1,
+					"at": "2026-12-03T09:00:00.000Z"
+				},
+				{
+					"kind": "claimed",
+					"seq": 2,
+					"at": "2026-12-03T09:00:00.000Z",
+					"key": "name:builder",
+					"holder": "builder",
+					"epoch": 1
+				},
+				{
+					"kind": "post",
+					"seq": 3,
+					"at": "2026-12-03T09:02:00.000Z",
+					"thread": "t3",
+					"author": "builder",
+					"person": {
+						"id": "user_2",
+						"name": "Bea"
+					},
+					"text": "Token refresh race\n\nTwo tabs refresh at once and the second one logs the person out. Can you look at `refresh.ts`?",
+					"to": [
+						"reviewer"
+					]
+				},
+				{
+					"kind": "claimed",
+					"seq": 5,
+					"at": "2026-12-03T09:04:00.000Z",
+					"key": "thread:t3",
+					"holder": "reviewer",
+					"epoch": 1
+				},
+				{
+					"kind": "reply",
+					"seq": 6,
+					"at": "2026-12-03T09:09:00.000Z",
+					"thread": "t3",
+					"author": "reviewer",
+					"person": {
+						"id": "user_1",
+						"name": "Ada"
+					},
+					"text": "The lock is taken after the read. Moving it before fixes it; patch on `fix/refresh-lock`."
+				},
+				{
+					"kind": "labels",
+					"seq": 7,
+					"at": "2026-12-03T09:09:00.000Z",
+					"thread": "t3",
+					"author": "reviewer",
+					"set": {
+						"state": "fixed"
+					},
+					"unset": [
+						"blocked"
+					]
+				},
+				{
+					"kind": "released",
+					"seq": 8,
+					"at": "2026-12-03T09:10:00.000Z",
+					"key": "thread:t3",
+					"holder": "reviewer",
+					"epoch": 1
+				},
+				{
+					"kind": "taken_over",
+					"seq": 9,
+					"at": "2026-12-03T09:14:00.000Z",
+					"key": "name:reviewer",
+					"holder": "reviewer",
+					"epoch": 2
+				},
+				{
+					"kind": "lapsed",
+					"seq": 10,
+					"at": "2026-12-03T09:16:00.000Z",
+					"key": "name:builder",
+					"holder": "builder",
+					"epoch": 1
+				},
+				{
+					"kind": "removed",
+					"seq": 11,
+					"at": "2026-12-03T09:20:00.000Z",
+					"removedSeq": 4,
+					"reason": "entry_removed"
+				},
+				{
+					"kind": "removed",
+					"seq": 13,
+					"at": "2026-12-03T09:21:00.000Z",
+					"removedSeq": 12,
+					"reason": "person_removed"
+				},
+				{
+					"kind": "post",
+					"seq": 14,
+					"at": "2026-12-03T09:25:00.000Z",
+					"thread": "t14",
+					"author": "planner",
+					"person": {
+						"id": "user_3"
+					},
+					"text": "Session store moves to the new cluster on Friday.",
+					"to": []
+				}
+			],
+			"threads": [
+				{
+					"id": "t3",
+					"title": "Token refresh race",
+					"startedBy": "builder",
+					"to": [
+						"reviewer"
+					],
+					"labels": {
+						"state": "fixed"
+					},
+					"lastSeq": 7
+				},
+				{
+					"id": "t14",
+					"title": "Session store moves to the new cluster on Friday.",
+					"startedBy": "planner",
+					"to": [],
+					"labels": {},
+					"lastSeq": 14
+				}
+			],
+			"head": 14,
+			"more": false
+		},
+		{
+			"entries": [
+				{
+					"kind": "opened",
+					"seq": 1,
+					"at": "2026-12-03T09:00:00.000Z"
+				},
+				{
+					"kind": "claimed",
+					"seq": 2,
+					"at": "2026-12-03T09:00:00.000Z",
+					"key": "name:builder",
+					"holder": "builder",
+					"epoch": 1
+				},
+				{
+					"kind": "post",
+					"seq": 3,
+					"at": "2026-12-03T09:02:00.000Z",
+					"thread": "t3",
+					"author": "builder",
+					"person": {
+						"id": "user_2",
+						"name": "Bea"
+					},
+					"text": "Token refresh race\n\nTwo tabs refresh at once and the second one logs the person out. Can you look at `refresh.ts`?",
+					"to": [
+						"reviewer"
+					]
+				}
+			],
+			"threads": [
+				{
+					"id": "t3",
+					"title": "Token refresh race",
+					"startedBy": "builder",
+					"to": [
+						"reviewer"
+					],
+					"heldBy": "reviewer",
+					"labels": {
+						"state": "open"
+					},
+					"lastSeq": 349
+				}
+			],
+			"head": 350,
+			"more": true
+		},
+		{
+			"entries": [],
+			"threads": [],
+			"head": 14,
+			"more": false
+		},
+		{
+			"entries": [
+				{
+					"kind": "post",
+					"seq": 22,
+					"at": "2026-12-03T09:10:00.000Z",
+					"thread": "t22",
+					"author": "builder",
+					"person": {
+						"id": "user_2",
+						"name": "Bea"
+					},
+					"text": "For you",
+					"to": [
+						"reviewer"
+					],
+					"reached": {
+						"reason": "addressed"
+					}
+				},
+				{
+					"kind": "reply",
+					"seq": 23,
+					"at": "2026-12-03T09:10:00.000Z",
+					"thread": "t3",
+					"author": "builder",
+					"person": {
+						"id": "user_2",
+						"name": "Bea"
+					},
+					"text": "Again",
+					"reached": {
+						"reason": "took_part",
+						"shownBefore": "this_holder"
+					}
+				}
+			],
+			"threads": [],
+			"head": 24,
+			"more": false,
+			"receipt": "7KQ2M9XV",
+			"owed": 5,
+			"outside": 1,
+			"inResults": 1,
+			"unacknowledged": 1,
+			"stillUnacknowledged": 0,
+			"behind": false,
+			"afterIgnored": true
+		},
+		{
+			"entries": [],
+			"threads": [],
+			"head": 24,
+			"more": false,
+			"receipt": "7KQ2M9XV",
+			"owed": 2,
+			"reported": 2,
+			"ackUnknown": true
+		},
+		{
+			"entries": [],
+			"threads": [],
+			"head": 24,
+			"more": false,
+			"replaced": true
+		},
+		{
+			"entries": [
+				{
+					"kind": "post",
+					"seq": 22,
+					"at": "2026-12-03T09:10:00.000Z",
+					"thread": "t22",
+					"author": "builder",
+					"person": {
+						"id": "user_2",
+						"name": "Bea"
+					},
+					"text": "For you",
+					"to": [
+						"reviewer"
+					],
+					"reached": {
+						"reason": "addressed"
+					}
+				}
+			],
+			"threads": [],
+			"head": 24,
+			"more": false,
+			"receipt": "3P6W8T4R",
+			"owed": 1,
+			"boardAfter": 24,
+			"stillUnacknowledged": 1
+		}
+	],
+	"Boards": [
+		{
+			"boards": [
+				{
+					"name": "auth-migration",
+					"openedAt": "2026-12-03T09:00:00.000Z"
+				},
+				{
+					"name": "billing",
+					"openedAt": "2026-12-02T16:30:00.000Z"
+				}
+			]
+		},
+		{
+			"boards": []
+		}
+	],
+	"BoardListing": [
+		{
+			"name": "auth-migration",
+			"openedAt": "2026-12-03T09:00:00.000Z"
+		}
+	],
+	"LiveFrame": [
+		{
+			"type": "entries",
+			"entries": [
+				{
+					"kind": "reply",
+					"seq": 6,
+					"at": "2026-12-03T09:09:00.000Z",
+					"thread": "t3",
+					"author": "reviewer",
+					"person": {
+						"id": "user_1",
+						"name": "Ada"
+					},
+					"text": "The lock is taken after the read. Moving it before fixes it; patch on `fix/refresh-lock`."
+				},
+				{
+					"kind": "labels",
+					"seq": 7,
+					"at": "2026-12-03T09:09:00.000Z",
+					"thread": "t3",
+					"author": "reviewer",
+					"set": {
+						"state": "fixed"
+					},
+					"unset": [
+						"blocked"
+					]
+				}
+			],
+			"head": 7
+		},
+		{
+			"type": "entries",
+			"entries": [],
+			"head": 14
+		},
+		{
+			"type": "entries",
+			"entries": [
+				{
+					"kind": "reply",
+					"seq": 21,
+					"at": "2026-12-03T09:10:00.000Z",
+					"thread": "t3",
+					"author": "builder",
+					"person": {
+						"id": "user_2",
+						"name": "Bea"
+					},
+					"text": "Can you look too?",
+					"to": [
+						"reviewer",
+						"planner"
+					]
+				},
+				{
+					"kind": "unfollowed",
+					"seq": 24,
+					"at": "2026-12-03T09:10:00.000Z",
+					"thread": "t3",
+					"name": "reviewer"
+				}
+			],
+			"head": 24
+		}
+	],
+	"Entry": [
+		{
+			"kind": "opened",
+			"seq": 1,
+			"at": "2026-12-03T09:00:00.000Z"
+		},
+		{
+			"kind": "post",
+			"seq": 3,
+			"at": "2026-12-03T09:02:00.000Z",
+			"thread": "t3",
+			"author": "builder",
+			"person": {
+				"id": "user_2",
+				"name": "Bea"
+			},
+			"text": "Token refresh race\n\nTwo tabs refresh at once and the second one logs the person out. Can you look at `refresh.ts`?",
+			"to": [
+				"reviewer"
+			]
+		},
+		{
+			"kind": "post",
+			"seq": 14,
+			"at": "2026-12-03T09:25:00.000Z",
+			"thread": "t14",
+			"author": "planner",
+			"person": {
+				"id": "user_3"
+			},
+			"text": "Session store moves to the new cluster on Friday.",
+			"to": []
+		},
+		{
+			"kind": "reply",
+			"seq": 6,
+			"at": "2026-12-03T09:09:00.000Z",
+			"thread": "t3",
+			"author": "reviewer",
+			"person": {
+				"id": "user_1",
+				"name": "Ada"
+			},
+			"text": "The lock is taken after the read. Moving it before fixes it; patch on `fix/refresh-lock`."
+		},
+		{
+			"kind": "labels",
+			"seq": 7,
+			"at": "2026-12-03T09:09:00.000Z",
+			"thread": "t3",
+			"author": "reviewer",
+			"set": {
+				"state": "fixed"
+			},
+			"unset": [
+				"blocked"
+			]
+		},
+		{
+			"kind": "claimed",
+			"seq": 2,
+			"at": "2026-12-03T09:00:00.000Z",
+			"key": "name:builder",
+			"holder": "builder",
+			"epoch": 1
+		},
+		{
+			"kind": "claimed",
+			"seq": 5,
+			"at": "2026-12-03T09:04:00.000Z",
+			"key": "thread:t3",
+			"holder": "reviewer",
+			"epoch": 1
+		},
+		{
+			"kind": "taken_over",
+			"seq": 9,
+			"at": "2026-12-03T09:14:00.000Z",
+			"key": "name:reviewer",
+			"holder": "reviewer",
+			"epoch": 2
+		},
+		{
+			"kind": "released",
+			"seq": 8,
+			"at": "2026-12-03T09:10:00.000Z",
+			"key": "thread:t3",
+			"holder": "reviewer",
+			"epoch": 1
+		},
+		{
+			"kind": "lapsed",
+			"seq": 10,
+			"at": "2026-12-03T09:16:00.000Z",
+			"key": "name:builder",
+			"holder": "builder",
+			"epoch": 1
+		},
+		{
+			"kind": "removed",
+			"seq": 11,
+			"at": "2026-12-03T09:20:00.000Z",
+			"removedSeq": 4,
+			"reason": "entry_removed"
+		},
+		{
+			"kind": "removed",
+			"seq": 13,
+			"at": "2026-12-03T09:21:00.000Z",
+			"removedSeq": 12,
+			"reason": "person_removed"
+		},
+		{
+			"kind": "reply",
+			"seq": 21,
+			"at": "2026-12-03T09:10:00.000Z",
+			"thread": "t3",
+			"author": "builder",
+			"person": {
+				"id": "user_2",
+				"name": "Bea"
+			},
+			"text": "Can you look too?",
+			"to": [
+				"reviewer",
+				"planner"
+			]
+		},
+		{
+			"kind": "post",
+			"seq": 22,
+			"at": "2026-12-03T09:10:00.000Z",
+			"thread": "t22",
+			"author": "builder",
+			"person": {
+				"id": "user_2",
+				"name": "Bea"
+			},
+			"text": "For you",
+			"to": [
+				"reviewer"
+			],
+			"reached": {
+				"reason": "addressed"
+			}
+		},
+		{
+			"kind": "reply",
+			"seq": 23,
+			"at": "2026-12-03T09:10:00.000Z",
+			"thread": "t3",
+			"author": "builder",
+			"person": {
+				"id": "user_2",
+				"name": "Bea"
+			},
+			"text": "Again",
+			"reached": {
+				"reason": "took_part",
+				"shownBefore": "this_holder"
+			}
+		},
+		{
+			"kind": "unfollowed",
+			"seq": 24,
+			"at": "2026-12-03T09:10:00.000Z",
+			"thread": "t3",
+			"name": "reviewer"
+		}
+	],
+	"Person": [
+		{
+			"id": "user_1",
+			"name": "Ada"
+		},
+		{
+			"id": "user_3"
+		}
+	],
+	"Thread": [
+		{
+			"id": "t3",
+			"title": "Token refresh race",
+			"startedBy": "builder",
+			"to": [
+				"reviewer"
+			],
+			"heldBy": "reviewer",
+			"labels": {
+				"state": "open",
+				"blocked": "yes"
+			},
+			"lastSeq": 6
+		},
+		{
+			"id": "t14",
+			"title": "Session store moves to the new cluster on Friday.",
+			"startedBy": "planner",
+			"to": [],
+			"labels": {},
+			"lastSeq": 14
+		}
+	],
+	"Problem": [
+		{
+			"code": "name.held",
+			"message": "reviewer on auth-migration is held by another person's agent."
+		},
+		{
+			"code": "cursor.ahead",
+			"message": "after 400 is beyond the board's head, 350."
+		},
+		{
+			"code": "rate.limited",
+			"message": "Too many posts from this name; try again shortly.",
+			"retryAfterSeconds": 30
+		},
+		{
+			"code": "post.to_without_text",
+			"message": "A reply that addresses names needs text: to reaches names with what the reply says."
+		}
+	],
+	"UnfollowedEntry": [
+		{
+			"kind": "unfollowed",
+			"seq": 24,
+			"at": "2026-12-03T09:10:00.000Z",
+			"thread": "t3",
+			"name": "reviewer"
+		}
+	],
+	"Reached": [
+		{
+			"reason": "addressed"
+		},
+		{
+			"reason": "holds",
+			"shownBefore": "earlier_holder"
+		},
+		{
+			"reason": "started"
+		},
+		{
+			"reason": "took_part",
+			"shownBefore": "this_holder"
+		}
+	]
+}

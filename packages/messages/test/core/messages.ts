@@ -36,6 +36,7 @@ export const freshSpace = () => `space-${crypto.randomUUID()}`;
 export const callerIn = (space: string, person: Person = ADA): MessagesCaller => ({
 	space,
 	person,
+	revision: REVISION,
 });
 
 /** An answer of the core's, as a test reads it: its status, and its body. */
@@ -91,7 +92,7 @@ export const boardsVia = (caller: MessagesCaller) => answered(core().boards(call
  * as an edge's client goes: the next `progress` rejects. Its keep-alive is long, so a test sees only
  * the laps a wake brings.
  */
-export const recording = (budgetMs = 30_000, keepAliveMs = 20_000, call?: string) => {
+export const recording = (budgetMs = 30_000, keepAliveMs = 20_000) => {
 	const laps: Array<number> = [];
 	let left = false;
 
@@ -107,8 +108,7 @@ export const recording = (budgetMs = 30_000, keepAliveMs = 20_000, call?: string
 		},
 	};
 
-	// Named, as an edge names a 2025-era client's call, for a cancel on another request to reach.
-	const wait: Wait = call === undefined ? told : { ...told, call };
+	const wait: Wait = told;
 
 	return {
 		wait,
@@ -138,8 +138,8 @@ export const until = (ready: () => boolean, what: string) =>
  * socket is open on the board once `open` has run, as the core tells its caller the first lap only
  * once it is. Named `named`, when given, as an edge names a 2025-era client's call.
  */
-export const holding = (caller: MessagesCaller, input: WaitInput, named?: string) => {
-	const recorded = recording(undefined, undefined, named);
+export const holding = (caller: MessagesCaller, input: WaitInput) => {
+	const recorded = recording();
 	const call = core().wait(caller, input, recorded.wait);
 
 	return {
@@ -189,6 +189,7 @@ export const boardIn = (space: string, board: string): BoardEnvelope => ({
 	board,
 	person: ADA,
 	revision: REVISION,
+	reads: REVISION,
 });
 
 /** Every row of every table the workspace `space`'s directory keeps, by table, read inside it. */
@@ -206,7 +207,3 @@ export const directoryRows = (space: string, table: string) =>
 			state.storage.sql.exec(`SELECT * FROM ${table}`).toArray(),
 		),
 	);
-
-/** A call the caller cancelled on another request, named as its edge named it, through the core. */
-export const cancelVia = (caller: MessagesCaller, call: string) =>
-	answered(core().cancelCall(caller, call), Schema.Null);

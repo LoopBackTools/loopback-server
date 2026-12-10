@@ -1,4 +1,4 @@
-import { agentRefusal, NotConfigured } from "@loopbacktools/server/edge";
+import { agentRefusal, CORE_BEHIND, NotConfigured, RetryLater } from "@loopbacktools/server/edge";
 import { SafeMessage } from "@loopbacktools/server/log";
 import { Schema } from "effect";
 import { problem } from "../contract/index.ts";
@@ -9,6 +9,7 @@ import type { RefusalStatus } from "../domain/refusals.ts";
 import type {
 	Answer,
 	CoreAnswer,
+	CoreBehind,
 	MessagesCaller,
 	MessagesCoreRpc,
 	NotConfigured as CoreNotConfigured,
@@ -131,6 +132,11 @@ export const settle = async <Body>(
 		throw new NotConfigured(answered.body.message);
 	}
 
+	// A core behind the revision this edge reads, as after a rollback: nothing ran, so try again.
+	if (answered.status === 503) {
+		throw new RetryLater(CORE_BEHIND);
+	}
+
 	return answered;
 };
 
@@ -140,12 +146,16 @@ export const settle = async <Body>(
  */
 export const unrefused = async <Body>(
 	call: Pick<MessagesCall, "core">,
-	answer: (core: MessagesCoreRpc) => Promise<Answer<200, Body> | CoreNotConfigured>,
+	answer: (core: MessagesCoreRpc) => Promise<Answer<200, Body> | CoreNotConfigured | CoreBehind>,
 ): Promise<Body> => {
 	const answered = await answer(await call.core());
 
 	if (answered.status === 500) {
 		throw new NotConfigured(answered.body.message);
+	}
+
+	if (answered.status === 503) {
+		throw new RetryLater(CORE_BEHIND);
 	}
 
 	return answered.body;
@@ -356,14 +366,43 @@ const entriesRefused = problemsAt("Board_entries", ENTRIES_REFUSALS);
 export const unnamedWait = (input: {
 	readonly as?: string | undefined;
 	readonly everything?: boolean | undefined;
+	readonly ack?: string | undefined;
 }): Refusal<400> | undefined =>
-	input.as === undefined && input.everything !== true
+	unheldAck(input) ??
+	(input.as === undefined && input.everything !== true
 		? {
 				status: 400,
 				body: {
 					code: "request.invalid",
 					message:
 						"This wait names no holder token as `as`, which a wait needs unless it waits on everything on a board (`everything: true`).",
+				},
+			}
+		: undefined);
+
+/**
+ * The board a call for a name, or a read of a board, is on, as its answer names it: its `board`, or
+ * the board its token names, before the token's first dot (`newToken` in src/core/board/names.ts).
+ */
+export const boardOfCall = (board: string | undefined, token: string | undefined): string =>
+	board ?? (token === undefined ? "" : token.slice(0, Math.max(0, token.indexOf("."))));
+
+/**
+ * Why `ack` with no holder is refused, before the core: it acknowledges an answer for a name, so it
+ * needs the name's token, as `as` on a wait or `for` on a read.
+ */
+export const unheldAck = (input: {
+	readonly ack?: string | undefined;
+	readonly as?: string | undefined;
+	readonly for?: string | undefined;
+}): Refusal<400> | undefined =>
+	input.ack !== undefined && input.as === undefined && input.for === undefined
+		? {
+				status: 400,
+				body: {
+					code: "request.invalid",
+					message:
+						"ack acknowledges an answer for your name, so it needs your token as `as`, or `for` on a read.",
 				},
 			}
 		: undefined;
@@ -386,6 +425,18 @@ export const operations = {
 			: claimRefused(call)(answer);
 	},
 	release: async (call, input) => {
+		// `leave` stops following a thread, so it needs the thread. Refused here, before the core, as
+		// the contract can't say it of the fields alone.
+		if (input.leave !== undefined && input.thread === undefined) {
+			return refused(call, {
+				status: 400,
+				body: {
+					code: "request.invalid",
+					message: "leave stops following a thread, so it needs the thread.",
+				},
+			});
+		}
+
 		// A reply is posted in a thread, so `text` names the thread it replies in. Refused here, before
 		// the core, as the contract can't say it of the fields alone.
 		if (input.text !== undefined && input.thread === undefined) {
@@ -411,6 +462,12 @@ export const operations = {
 		return answer.status === 200 ? succeeded(postedSchema, answer.body) : postRefused(call)(answer);
 	},
 	read_messages: async (call, input) => {
+		const unheld = unheldAck(input);
+
+		if (unheld !== undefined) {
+			return refused(call, unheld);
+		}
+
 		const answer = await (input.for === undefined ? settle : asName)(call, (core) =>
 			core.read(call.caller, input),
 		);

@@ -29,12 +29,13 @@ export const NEXT: Readonly<Record<ProblemCode, string>> = {
 		"Remove labels the thread no longer needs, setting each to null in the same call.",
 	"post.too_large": "Shorten the text to 16 KB, or post the first part and the rest as replies.",
 	"post.too_many_addressees":
-		"Address at most 16 names, or leave out the to list to post for everyone on the board.",
+		"Address at most 16 names: leave out to for a new thread for everyone, or for a reply that reaches only the thread's own audience.",
+	"post.to_without_text": "Give the reply text, or leave out to, then make the call again.",
 	"post.empty": "Give a new thread text, or a reply text or labels, then make the call again.",
 	"thread.not_found": "Read the board to find the thread's id, then make the call again.",
 	"cursor.ahead": "Make the call again with after at or before the head the message names.",
 	"name.held":
-		"If that agent is your own earlier session, as after /clear or a restart, claim again with take: true; otherwise choose another name.",
+		"If that agent is your own earlier session, as after your context is cleared, a restart, claim again with take: true; otherwise choose another name.",
 	"name.owned": "Choose another name; this one stays theirs until their agent releases it.",
 	"name.not_held": "Claim a name, then make the call again with the token it gives you.",
 	"claim.lost":

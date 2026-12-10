@@ -1,6 +1,7 @@
 import { Brand, Clock, Context, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import type { Claimed, Person, Released, ThreadClaimed } from "../../contract/schema.ts";
+import { recipientsOf } from "../../domain/recipients.ts";
 import {
 	checkHolder,
 	isLive,
@@ -17,7 +18,11 @@ import { checkName, textOf, threadId, threadSeq } from "../../domain/rules.ts";
 import { stored, transaction } from "../storage.ts";
 import { Waiting } from "../waiting.ts";
 import { Entries, sealEntry } from "./entries.ts";
+import type { Sealed } from "./entries.ts";
 import { sealing } from "./keys.ts";
+import { Owed } from "./owed.ts";
+import type { Holding } from "./owed.ts";
+import { Recipients } from "./projection.ts";
 import { Threads } from "./threads.ts";
 
 /**
@@ -116,20 +121,21 @@ export class Names extends Context.Service<
 		readonly find: (name: string) => Effect.Effect<Option.Option<NameState>>;
 		/** Every name with a holder, live or not, in the order they were last heard from. */
 		readonly held: Effect.Effect<ReadonlyArray<NameState>>;
-		/** Keeps a name's new state. Its delivery cursor stays where it was. */
+		/** Keeps a name's new state. Its handed-through mark stays where it was. */
 		readonly keep: (state: NameState) => Effect.Effect<void>;
-		/** The seq of the last entry delivered to `name`: 0 before any, and for a name never given. */
-		readonly cursorOf: (name: string) => Effect.Effect<number>;
-		/** Moves `name`'s cursor on to `seq`, never back, writing nothing where it is there already. */
-		readonly deliver: (name: string, seq: number) => Effect.Effect<void>;
-		/** Moves `name`'s cursor back to `seq`, never on: what it was handed goes to it again. */
-		readonly rewind: (name: string, seq: number) => Effect.Effect<void>;
 		/** Keeps the token whose SHA-256 is `hash` as the one `holder` was given. */
 		readonly hold: (hash: string, holder: Holder) => Effect.Effect<void>;
 		/** Who the token whose SHA-256 is `hash` was given to; none for a token the board doesn't know. */
 		readonly holderOf: (hash: string) => Effect.Effect<Option.Option<Holder>>;
 		/** Ends, `at` ms since the epoch, the claim of every token that still holds `name`. */
 		readonly end: (name: string, at: number) => Effect.Effect<void>;
+		/** A thread's facts now: who started it, whom it addressed, who holds it, and who follows it. */
+		readonly followedBy: (thread: number) => Effect.Effect<{
+			readonly startedBy: string;
+			readonly to: ReadonlyArray<string>;
+			readonly heldBy: string | null;
+			readonly followers: ReadonlyMap<string, "took_part" | "unfollowed">;
+		} | null>;
 		/** Forgets every token whose claim ended before `before`, in ms since the epoch. */
 		readonly forget: (before: number) => Effect.Effect<void>;
 		/** The claim on the thread `thread`, by its seq; none when no post started one there. */
@@ -190,21 +196,6 @@ export class Names extends Context.Service<
 							epoch = excluded.epoch,
 							heard_at = excluded.heard_at
 					`.pipe(Effect.asVoid, stored),
-				cursorOf: (name) =>
-					sql<{ readonly cursor: number }>`SELECT cursor FROM names WHERE name = ${name}`.pipe(
-						Effect.map((rows) => rows[0]?.cursor ?? 0),
-						stored,
-					),
-				deliver: (name, seq) =>
-					sql`UPDATE names SET cursor = ${seq} WHERE name = ${name} AND cursor < ${seq}`.pipe(
-						Effect.asVoid,
-						stored,
-					),
-				rewind: (name, seq) =>
-					sql`UPDATE names SET cursor = MIN(cursor, ${seq}) WHERE name = ${name}`.pipe(
-						Effect.asVoid,
-						stored,
-					),
 				hold: (hash, { name, epoch, person }) =>
 					sql`INSERT INTO holders ${sql.insert({ token_hash: hash, name, epoch, person })}`.pipe(
 						Effect.asVoid,
@@ -222,6 +213,37 @@ export class Names extends Context.Service<
 					),
 				forget: (before) =>
 					sql`DELETE FROM holders WHERE ended_at < ${before}`.pipe(Effect.asVoid, stored),
+				followedBy: (thread) =>
+					Effect.gen(function* () {
+						const [found] = yield* sql<{
+							readonly startedBy: string;
+							readonly heldBy: string | null;
+						}>`
+							SELECT started_by AS startedBy, held_by AS heldBy FROM threads WHERE id = ${thread}
+						`.pipe(stored);
+
+						if (found === undefined) {
+							return null;
+						}
+
+						const to = yield* sql<{ readonly name: string }>`
+							SELECT name FROM thread_to WHERE thread = ${thread}
+						`.pipe(stored);
+
+						const followers = yield* sql<{
+							readonly name: string;
+							readonly standing: "took_part" | "unfollowed";
+						}>`
+							SELECT name, standing FROM thread_followers WHERE thread = ${thread}
+						`.pipe(stored);
+
+						return {
+							startedBy: found.startedBy,
+							to: to.map(({ name }) => name),
+							heldBy: found.heldBy,
+							followers: new Map(followers.map(({ name, standing }) => [name, standing])),
+						};
+					}),
 				threadClaimOf: (thread) =>
 					sql<ThreadClaim>`
 						SELECT held_by AS heldBy, claim_epoch AS epoch FROM threads WHERE id = ${thread}
@@ -363,6 +385,8 @@ export class Caller extends Context.Service<
 	{
 		/** The person calling, or whose agent is. */
 		readonly person: Person;
+		/** The revision of Messages' contract the caller reads, which the board answers at. */
+		readonly reads: number;
 	}
 >()("loopback/messages/Caller") {}
 
@@ -384,12 +408,48 @@ export const ClaimNameArguments = Schema.Struct({
 /** What `claimThread` takes: the holder token of the name to claim for, and the thread. */
 export const ClaimThreadArguments = Schema.Struct({ token: Schema.String, thread: Schema.String });
 
-/** What `release` takes: the holder token, and the thread to let go of, with a reply first. */
+/** What `release` takes: the holder token, the thread to let go of, a reply first, and its form. */
 export const ReleaseArguments = Schema.Struct({
 	token: Schema.String,
 	thread: Schema.optionalKey(Schema.String),
 	text: Schema.optionalKey(Schema.String),
+	leave: Schema.optionalKey(Schema.Boolean),
+	ack: Schema.optionalKey(Schema.String),
 });
+
+/**
+ * Ends the holder of `name`, at `at`: the rules at a holder's end first, reading its holding row
+ * (`Owed.judge`), then its tokens. Every place a holder ends runs this: a claim that takes the name,
+ * `letGo`, and a lapse `settle` writes.
+ */
+const endHolder = (name: string, at: number) =>
+	Effect.gen(function* () {
+		yield* (yield* Owed).judge(name);
+		yield* (yield* Names).end(name, at);
+	});
+
+/**
+ * Appends a reply in `thread` by `author`, addressed to `to` beside the thread's audience, sealed
+ * as `sealed`, and moves the thread on: for `post` and for `release` with `text`.
+ */
+export const appendReply = (
+	thread: number,
+	author: string,
+	person: string,
+	to: ReadonlyArray<string>,
+	sealed: Sealed,
+	at: number,
+) =>
+	Effect.gen(function* () {
+		const seq = yield* (yield* Entries).append(
+			{ kind: "reply", thread, author, person, to, sealed },
+			at,
+		);
+
+		yield* (yield* Threads).touch(thread, seq);
+
+		return seq;
+	});
 
 /**
  * The name the holder token hashed to `hash` holds (`tokenHash`), and the name as it stands, for the
@@ -450,8 +510,9 @@ const liveAt = (name: string | null, now: number) =>
  */
 export const claimName = Effect.fn("Board.claimName")(function* (
 	input: typeof ClaimNameArguments.Type,
+	receipt: string,
 ) {
-	const { person } = yield* Caller;
+	const { person, reads } = yield* Caller;
 	const { board } = yield* ThisBoard;
 	const names = yield* Names;
 	const entries = yield* Entries;
@@ -481,7 +542,7 @@ export const claimName = Effect.fn("Board.claimName")(function* (
 			);
 
 			yield* rate.admit(name, now);
-			yield* names.end(name, now);
+			yield* endHolder(name, now);
 			yield* (yield* Waiting).end(name);
 			yield* names.forget(now - ENDED_TOKEN_KEEP_MS);
 			yield* names.keep(next);
@@ -489,20 +550,35 @@ export const claimName = Effect.fn("Board.claimName")(function* (
 			yield* entries.append({ kind, thread: undefined, holder: name, epoch: next.epoch }, now);
 			yield* host.arm(now + host.lease);
 
-			const claimed: Claimed = {
+			const owed = yield* Owed;
+			const recipients = yield* Recipients;
+			const checkpoint = yield* recipients.checkpoint;
+			const counted = yield* owed.counted(name, reads);
+			const holding: Holding = { name, epoch: next.epoch, person: person.id, reads };
+
+			yield* owed.handedThrough(name, checkpoint);
+
+			const base: Claimed = {
 				token,
 				board,
 				name,
 				epoch: next.epoch,
 				leaseMs: host.lease,
-				waiting: yield* entries.count({
-					after: yield* names.cursorOf(name),
-					thread: undefined,
-					label: undefined,
-					author: undefined,
-					reaching: name,
-				}),
+				waiting: counted.waiting,
 				threads: (yield* names.threadsHeldBy(name)).map(({ id }) => threadId(id)),
+			};
+
+			if (reads < 2) {
+				return base;
+			}
+
+			yield* owed.claimReceipt(holding, receipt, now);
+
+			const claimed: Claimed = {
+				...base,
+				receipt,
+				repeats: counted.repeats,
+				...(checkpoint < (yield* entries.head) ? { behind: true } : {}),
 			};
 
 			return claimed;
@@ -582,7 +658,7 @@ export const letGo = (state: NameState, now: number) =>
 			{ discard: true },
 		);
 
-		yield* names.end(name, now);
+		yield* endHolder(name, now);
 		yield* (yield* Waiting).end(name);
 		yield* names.keep(released(state));
 		yield* entries.append(
@@ -591,18 +667,32 @@ export const letGo = (state: NameState, now: number) =>
 		);
 	});
 
-/** Lets go of the name the token holds, freeing its threads, each recorded as released first. */
-const releaseName = (token: string) =>
+/** The holder a release is made as, and the acknowledgement of its `ack`, in its transaction. */
+const releasing = (hash: TokenHash, ack: string | undefined, now: number) =>
+	Effect.gen(function* () {
+		const { person, reads } = yield* Caller;
+		const { name, state } = yield* authorOf(hash);
+		const holding: Holding = { name, epoch: state.epoch, person: person.id, reads };
+		const acked = yield* (yield* Owed).begin(holding, ack, now);
+
+		return { name, state, holding, ackUnknown: acked !== undefined && !acked.known };
+	});
+
+/**
+ * Lets go of the name the token holds, freeing its threads, each recorded as released first, once
+ * the release's `ack` is acknowledged: the rules at the holder's end read its `acked` after it.
+ */
+const releaseName = (token: string, ack: string | undefined) =>
 	Effect.flatMap(tokenHash(token), (held) =>
 		transaction(
 			Effect.gen(function* () {
-				const { name, state } = yield* authorOf(held);
 				const now = yield* Clock.currentTimeMillis;
+				const { name, state, ackUnknown } = yield* releasing(held, ack, now);
 
 				yield* (yield* WriteRate).admit(name, now);
 				yield* letGo(state, now);
 
-				const answer: Released = { released: "name" };
+				const answer: Released = { released: "name", ...(ackUnknown ? { ackUnknown: true } : {}) };
 
 				return answer;
 			}),
@@ -610,11 +700,27 @@ const releaseName = (token: string) =>
 	);
 
 /**
- * Lets go of the thread `thread` for the name the token holds, replying `text` in it first when it
- * says something. A thread another live name holds is `ThreadHeld`, and nothing is written; one no
- * live name holds is let go of at once.
+ * Whether the thread `thread` still reaches the name `name` now: whether a reply another name wrote
+ * in it, as it stands, would reach it (`recipientsOf`).
  */
-const releaseThread = (token: string, thread: string, given: string | undefined) =>
+const following = (thread: number, name: string) =>
+	Effect.gen(function* () {
+		const facts = yield* (yield* Names).followedBy(thread);
+
+		return (
+			facts !== null &&
+			recipientsOf({ kind: "reply", author: null, to: [] }, facts).some(
+				(recipient) => recipient.name === name,
+			)
+		);
+	});
+
+/**
+ * Lets go of the thread `thread` for an r1 caller, as 0.9.1 does: one another live name holds is
+ * `ThreadHeld`, and nothing is written; otherwise `text` posts the reply first, and a claim the name
+ * holds is let go of.
+ */
+const releaseThreadAtFirst = (token: string, thread: string, given: string | undefined) =>
 	Effect.gen(function* () {
 		const { person } = yield* Caller;
 		const names = yield* Names;
@@ -632,42 +738,38 @@ const releaseThread = (token: string, thread: string, given: string | undefined)
 					: sealEntry(sealer, sealer.head + 1, { kind: "reply", person, text }),
 			(reply) =>
 				Effect.gen(function* () {
-					const { name } = yield* authorOf(held);
+					const now = yield* Clock.currentTimeMillis;
+					const { name, holding } = yield* releasing(held, undefined, now);
 					const claim = yield* names.threadClaimOf(seq);
 
 					if (Option.isNone(claim)) {
 						return yield* new ThreadNotFound({ thread: threadId(seq) });
 					}
 
-					const now = yield* Clock.currentTimeMillis;
 					const { heldBy, epoch } = claim.value;
-					const holding = heldBy === name;
+					const holds = heldBy === name;
 
-					if (!holding && (yield* liveAt(heldBy, now))) {
+					if (!holds && (yield* liveAt(heldBy, now))) {
 						return yield* new ThreadHeld({ thread: threadId(seq) });
 					}
 
-					if (text !== undefined || holding) {
+					if (text !== undefined || holds) {
 						yield* (yield* WriteRate).admit(name, now);
 					}
 
 					if (reply !== undefined) {
-						yield* threads.touch(
-							seq,
-							yield* entries.append(
-								{ kind: "reply", thread: seq, author: name, person: person.id, sealed: reply },
-								now,
-							),
-						);
+						yield* appendReply(seq, name, person.id, [], reply, now);
 					}
 
-					if (holding) {
+					if (holds) {
 						yield* names.keepThreadClaim(seq, { heldBy: null, epoch });
 						yield* threads.touch(
 							seq,
 							yield* entries.append({ kind: "released", thread: seq, holder: name, epoch }, now),
 						);
 					}
+
+					void holding;
 
 					const answer: Released = { released: "thread" };
 
@@ -677,22 +779,122 @@ const releaseThread = (token: string, thread: string, given: string | undefined)
 	});
 
 /**
- * Lets go of a claim the token holds: with `thread`, that thread, replying `text` in it first; without
- * it, the name itself. A released name ends its holder and its owner, so any person's agent may take
- * it next, and frees its threads; its cursor stays with it, so what is addressed to it waits for
- * whoever takes it next. Text is a reply in the thread let go of, so a call with text and no thread
- * is no call the board takes, and dies.
+ * Lets go of the thread `thread` for the name the token holds (docs/messages.md, "Leaving a thread"):
+ * `text` always posts the reply first; a claim the name holds is freed, one it doesn't changes
+ * nothing; with `leave` the name stops following the thread, an `unfollowed` entry written unless the
+ * board is caught up and the thread no longer reaches the name. A release that changes nothing writes
+ * nothing. The answer says what changed: freed, unfollowed, whether the thread still reaches the
+ * name, who holds it when the name doesn't, and the reply's seq.
+ */
+const releaseThread = (
+	token: string,
+	thread: string,
+	given: string | undefined,
+	leave: boolean,
+	ack: string | undefined,
+) =>
+	Effect.gen(function* () {
+		const { person } = yield* Caller;
+		const names = yield* Names;
+		const entries = yield* Entries;
+		const threads = yield* Threads;
+		const seq = yield* threadSeq(thread);
+		const text = yield* textOf(given);
+		const held = yield* tokenHash(token);
+
+		return yield* sealing(
+			person.id,
+			(sealer) =>
+				text === undefined
+					? Effect.succeed(undefined)
+					: sealEntry(sealer, sealer.head + 1, { kind: "reply", person, text }),
+			(reply) =>
+				Effect.gen(function* () {
+					const now = yield* Clock.currentTimeMillis;
+					const { name, holding, ackUnknown } = yield* releasing(held, ack, now);
+					const claim = yield* names.threadClaimOf(seq);
+
+					if (Option.isNone(claim)) {
+						return yield* new ThreadNotFound({ thread: threadId(seq) });
+					}
+
+					const { heldBy, epoch } = claim.value;
+					const holds = heldBy === name;
+					const caughtUp = (yield* (yield* Recipients).checkpoint) >= (yield* entries.head);
+					const followed = yield* following(seq, name);
+					const unfollows = leave && (text !== undefined || followed || !caughtUp);
+
+					if (text !== undefined || holds || unfollows) {
+						yield* (yield* WriteRate).admit(name, now);
+					}
+
+					const replied =
+						reply === undefined
+							? undefined
+							: yield* appendReply(seq, name, person.id, [], reply, now);
+
+					if (holds) {
+						yield* names.keepThreadClaim(seq, { heldBy: null, epoch });
+						yield* threads.touch(
+							seq,
+							yield* entries.append({ kind: "released", thread: seq, holder: name, epoch }, now),
+						);
+					}
+
+					if (unfollows) {
+						yield* threads.touch(
+							seq,
+							yield* entries.append({ kind: "unfollowed", thread: seq, name }, now),
+						);
+					}
+
+					const unshown = yield* (yield* Owed).unshown(holding);
+					const behind = (yield* (yield* Recipients).checkpoint) < (yield* entries.head);
+
+					const answer: Released = {
+						released: "thread",
+						freed: holds,
+						unfollowed: unfollows,
+						following: yield* following(seq, name),
+						...(holds || heldBy === null ? {} : { heldBy }),
+						...(replied === undefined ? {} : { replied }),
+						...(unshown > 0 ? { unshown } : {}),
+						...(behind ? { behind: true } : {}),
+						...(ackUnknown ? { ackUnknown: true } : {}),
+					};
+
+					return answer;
+				}),
+		);
+	});
+
+/**
+ * Lets go of a claim the token holds: with `thread`, that thread, replying `text` in it first, and
+ * with `leave` stopping following it; without it, the name itself, once its `ack` is acknowledged. A
+ * released name ends its holder and its owner, so any person's agent may take it next, and frees its
+ * threads; what is owed to it waits for whoever takes it next. Text and `leave` name a thread, so a
+ * call with either and no thread is no call the board takes, and dies: the edge refuses it first.
  */
 export const release = Effect.fn("Board.release")(function* (input: typeof ReleaseArguments.Type) {
+	const { reads } = yield* Caller;
+
 	if (input.thread !== undefined) {
-		return yield* releaseThread(input.token, input.thread, input.text);
+		return reads < 2
+			? yield* releaseThreadAtFirst(input.token, input.thread, input.text)
+			: yield* releaseThread(
+					input.token,
+					input.thread,
+					input.text,
+					input.leave === true,
+					input.ack,
+				);
 	}
 
-	if (input.text !== undefined) {
-		return yield* Effect.die(new Error("Board.release takes text only with a thread."));
+	if (input.text !== undefined || input.leave !== undefined) {
+		return yield* Effect.die(new Error("Board.release takes text and leave only with a thread."));
 	}
 
-	return yield* releaseName(input.token);
+	return yield* releaseName(input.token, reads < 2 ? undefined : input.ack);
 });
 
 /**
@@ -727,7 +929,7 @@ const settle = (now: number) =>
 					return [now + host.lease];
 				}
 
-				yield* names.end(state.name, now);
+				yield* endHolder(state.name, now);
 				yield* waiting.end(state.name);
 				yield* names.keep(lapsed(state));
 				yield* entries.append(

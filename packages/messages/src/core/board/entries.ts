@@ -4,6 +4,9 @@ import type { Entry, Person } from "../../contract/schema.ts";
 import { RemovalReason, REVISION } from "../../contract/schema.ts";
 import { threadId } from "../../domain/rules.ts";
 import { stored } from "../storage.ts";
+import type { Host } from "./names.ts";
+import { Recipients } from "./projection.ts";
+import type { Wakes } from "./projection.ts";
 import type { Column, Looked, Opener, SealedValue, Sealer } from "./sealed.ts";
 
 /**
@@ -57,12 +60,36 @@ export type Appended =
 			readonly sealed: Sealed;
 	  }
 	| {
-			readonly kind: "reply" | "labels";
+			readonly kind: "reply";
+			readonly thread: number;
+			readonly author: string;
+			/** The id of the person behind its author. */
+			readonly person: string;
+			/** The names the reply addressed itself, beside the thread's audience: none for most. */
+			readonly to: ReadonlyArray<string>;
+			readonly sealed: Sealed;
+	  }
+	| {
+			readonly kind: "labels";
 			readonly thread: number;
 			readonly author: string;
 			/** The id of the person behind its author. */
 			readonly person: string;
 			readonly sealed: Sealed;
+			/**
+			 * Its routing keys, plain (`label_routes`): each key it set with its value's index, and the
+			 * seq of the post or reply it accompanies, absent for a change of labels alone.
+			 */
+			readonly routes: {
+				readonly set: ReadonlyArray<readonly [string, string]>;
+				readonly with?: number;
+			};
+	  }
+	| {
+			/** A name stopped following a thread (`release` with `leave`). */
+			readonly kind: "unfollowed";
+			readonly thread: number;
+			readonly name: string;
 	  }
 	| {
 			readonly kind: "removed";
@@ -100,9 +127,22 @@ export interface Filter {
 	 */
 	readonly label: Looked | undefined;
 	readonly author: string | undefined;
-	/** The name whose delivery the entries are for: only what reaches it. */
-	readonly reaching: string | undefined;
-	/** The seq of the last entry kept, as a wait task's page ends where it came; none for the head. */
+	/**
+	 * The revision of the contract its caller reads: an entry stamped above it is in no page for them.
+	 * The code's own revision unless given.
+	 */
+	readonly reads?: number;
+	/**
+	 * Entries in this name's recipients, of a reason the caller's revision knows (`reasonsAt`): kept
+	 * with `watch`, as a watch over the name shows them, or left out with `outside`, as an `everything`
+	 * wait's board part leaves out what reached the name.
+	 */
+	readonly recipients?: {
+		readonly name: string;
+		readonly reasons: ReadonlyArray<string>;
+		readonly keep: "watch" | "outside";
+	};
+	/** The seq of the last entry kept; none for the head. */
 	readonly upTo?: number;
 }
 
@@ -119,6 +159,12 @@ export interface Removed {
 	readonly notice: number;
 }
 
+/** What a removal erased: the entries it noticed, and every seq it erased, unknown kinds included. */
+export interface Erased {
+	readonly removed: ReadonlyArray<Removed>;
+	readonly seqs: ReadonlyArray<number>;
+}
+
 /**
  * A page of entries, oldest first, as they are stored, what agents wrote in them sealed
  * (`openEntries`), and whether more after it match.
@@ -129,18 +175,6 @@ export interface StoredFound {
 	readonly threads: ReadonlyArray<number>;
 	readonly more: boolean;
 }
-
-/**
- * How far the page `found` delivers to a name when it ran straight on from the name's cursor, read up
- * to the head `head`: to its last entry when more follow it, and to the head when none do, empty
- * pages included. Nothing after its last entry up to the head reaches the name then, so moving past
- * it skips nothing, and the agent, told to read on after the head, goes on moving the cursor.
- */
-export const deliveredUpTo = ({ rows, more }: StoredFound, head: number): number => {
-	const last = rows.at(-1);
-
-	return more && last !== undefined ? last.seq : head;
-};
 
 /** A column's value as it is stored: sealed, plain, or none. */
 type StoredValue = Uint8Array | string | null;
@@ -175,7 +209,10 @@ interface EntryRow extends Omit<StoredEntry, "personName" | "body" | "data"> {
 }
 
 /** What a post keeps beside its text: the names it is addressed to, in the order given. */
-const PostData = Schema.fromJsonString(Schema.Struct({ to: Schema.Array(Schema.String) }));
+export const PostData = Schema.fromJsonString(Schema.Struct({ to: Schema.Array(Schema.String) }));
+
+/** What a leave keeps: the name that stopped following the thread. */
+const UnfollowedData = Schema.fromJsonString(Schema.Struct({ name: Schema.String }));
 
 /** What a label change keeps: the labels it set and the keys it removed. */
 const LabelsData = Schema.fromJsonString(
@@ -194,7 +231,7 @@ const RemovedData = Schema.fromJsonString(
 );
 
 /** What a claim's entry keeps: the name holding it, or that held it, and its epoch. */
-const ClaimData = Schema.fromJsonString(
+export const ClaimData = Schema.fromJsonString(
 	Schema.Struct({ holder: Schema.String, epoch: Schema.Number }),
 );
 
@@ -202,6 +239,14 @@ const decodePost = Schema.decodeUnknownResult(PostData);
 const decodeLabels = Schema.decodeUnknownResult(LabelsData);
 const decodeClaim = Schema.decodeUnknownResult(ClaimData);
 const decodeRemoved = Schema.decodeUnknownResult(RemovedData);
+const decodeUnfollowed = Schema.decodeUnknownResult(UnfollowedData);
+
+/**
+ * The revision an entry is stamped with: the oldest whose reader reads it without misreading
+ * (docs/versioned-messages.md, "4. Stored asks"). 0.9.1 reads every kind but a leave, and a reply's
+ * text from its body, ignoring whom it addressed, so only `unfollowed` is stamped 2.
+ */
+export const stampOf = (kind: Appended["kind"]): number => (kind === "unfollowed" ? 2 : 1);
 
 /** The columns an appended entry fills beside its seq, when and kind, as `seq` numbers it. */
 const columnsOf = (entry: Appended, seq: number) => {
@@ -230,7 +275,18 @@ const columnsOf = (entry: Appended, seq: number) => {
 			};
 		}
 
-		case "reply":
+		case "reply": {
+			return {
+				thread: entry.thread,
+				author: entry.author,
+				person: entry.person,
+				person_name: entry.sealed.name,
+				body: entry.sealed.body,
+				// Whom it addressed is routed by, and stays plain, as a post's addressees do.
+				data: entry.to.length === 0 ? null : JSON.stringify({ to: entry.to }),
+			};
+		}
+
 		case "labels": {
 			return {
 				thread: entry.thread,
@@ -239,6 +295,19 @@ const columnsOf = (entry: Appended, seq: number) => {
 				person_name: entry.sealed.name,
 				body: entry.sealed.body,
 				data: entry.sealed.data,
+				label_routes: JSON.stringify(entry.routes),
+			};
+		}
+
+		case "unfollowed": {
+			// No one's writing: the board's own word that a name stopped following the thread.
+			return {
+				thread: entry.thread,
+				author: null,
+				person: null,
+				person_name: null,
+				body: null,
+				data: JSON.stringify({ name: entry.name }),
 			};
 		}
 
@@ -291,6 +360,18 @@ const entryOf = (row: EntryRow): Option.Option<Entry> => {
 		return Option.some({ kind: "opened", seq: row.seq, at });
 	}
 
+	if (row.kind === "unfollowed") {
+		return Option.flatMap(Option.fromNullishOr(row.thread), (thread) =>
+			Option.map(Result.getSuccess(decodeUnfollowed(row.data)), ({ name }) => ({
+				kind: "unfollowed" as const,
+				seq: row.seq,
+				at,
+				thread: threadId(thread),
+				name,
+			})),
+		);
+	}
+
 	if (row.kind === "removed") {
 		return Option.map(Result.getSuccess(decodeRemoved(row.data)), ({ removedSeq, reason }) => ({
 			kind: "removed" as const,
@@ -319,7 +400,7 @@ const entryOf = (row: EntryRow): Option.Option<Entry> => {
 		}));
 	}
 
-	return Option.flatMap(writtenOf(row), ({ thread, author, person }) => {
+	return Option.flatMap(writtenOf(row), ({ thread, author, person }): Option.Option<Entry> => {
 		switch (row.kind) {
 			case "post": {
 				return Option.flatMap(Option.fromNullishOr(row.body), (text) =>
@@ -337,15 +418,24 @@ const entryOf = (row: EntryRow): Option.Option<Entry> => {
 			}
 
 			case "reply": {
-				return Option.map(Option.fromNullishOr(row.body), (text) => ({
-					kind: "reply" as const,
-					seq: row.seq,
-					at,
-					thread,
-					author,
-					person,
-					text,
-				}));
+				// A reply that addressed no one keeps no data; one that did, its `to`, plain.
+				const to =
+					row.data === null
+						? Option.some([])
+						: Option.map(Result.getSuccess(decodePost(row.data)), (data) => data.to);
+
+				return Option.flatMap(Option.fromNullishOr(row.body), (text) =>
+					Option.map(to, (addressed) => ({
+						kind: "reply" as const,
+						seq: row.seq,
+						at,
+						thread,
+						author,
+						person,
+						text,
+						...(addressed.length === 0 ? {} : { to: addressed }),
+					})),
+				);
 			}
 
 			case "labels": {
@@ -519,6 +609,9 @@ export class WriteLock extends Context.Service<
 	});
 }
 
+/** What appending an entry needs: the write lock, the alarm for a catch-up, and the call's wakes. */
+export type Appending = Writing | Host | Wakes;
+
 /** The board's history. */
 export class Entries extends Context.Service<
 	Entries,
@@ -532,7 +625,7 @@ export class Entries extends Context.Service<
 		 * answers its seq: what an agent wrote in it was sealed for that seq, or it dies. Run it inside
 		 * the transaction that updates what it derives, holding the board's write lock (`Writing`).
 		 */
-		readonly append: (entry: Appended, at: number) => Effect.Effect<number, never, Writing>;
+		readonly append: (entry: Appended, at: number) => Effect.Effect<number, never, Appending>;
 		/**
 		 * The oldest `limit` entries `filter` keeps, oldest first, as they are stored, and whether any
 		 * more after them match. It reads on past what the filter leaves out, so a page short of
@@ -541,6 +634,8 @@ export class Entries extends Context.Service<
 		readonly page: (filter: Filter, limit: number) => Effect.Effect<StoredFound>;
 		/** How many entries `filter` keeps. */
 		readonly count: (filter: Filter) => Effect.Effect<number>;
+		/** The entries at `seqs`, as stored, oldest first: an answer's rows, read by seq. */
+		readonly atSeqs: (seqs: ReadonlyArray<number>) => Effect.Effect<StoredFound>;
 		/**
 		 * The person whose agent wrote the post or the reply at `seq`, removed since or not; none when
 		 * no post or reply is there.
@@ -557,13 +652,14 @@ export class Entries extends Context.Service<
 			which: Removing,
 			reason: RemovalReason,
 			at: number,
-		) => Effect.Effect<ReadonlyArray<Removed>, never, Writing>;
+		) => Effect.Effect<Erased, never, Appending>;
 	}
 >()("loopback/messages/Entries") {
 	static readonly layer = Layer.effect(
 		Entries,
 		Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
+			const projection = yield* Recipients;
 
 			/**
 			 * Whether this code reads an entry, as SQL: one written at its revision or an earlier one. One a
@@ -573,6 +669,10 @@ export class Entries extends Context.Service<
 			 * never written twice, and a reader's cursor moves on past it.
 			 */
 			const readable = sql`revision <= ${REVISION}`;
+
+			/** Whether a caller reading revision `reads` reads an entry, as SQL. */
+			const readableAt = (reads: number | undefined) =>
+				sql`revision <= ${Math.min(reads ?? REVISION, REVISION)}`;
 
 			const head = sql<{ readonly head: number }>`
 				SELECT COALESCE(MAX(seq), 0) AS head FROM entries
@@ -585,9 +685,9 @@ export class Entries extends Context.Service<
 			 * What `filter` keeps of an entry, as SQL. An entry removed in place is never kept, nor one a
 			 * later revision wrote (`readable`).
 			 */
-			const kept = ({ after, thread, label, author, reaching, upTo }: Filter) => [
+			const kept = ({ after, thread, label, author, reads, recipients, upTo }: Filter) => [
 				sql`removed = 0`,
-				readable,
+				readableAt(reads),
 				sql`seq > ${after}`,
 				...(upTo === undefined ? [] : [sql`seq <= ${upTo}`]),
 				...(thread === undefined ? [] : [sql`thread = ${thread}`]),
@@ -602,24 +702,14 @@ export class Entries extends Context.Service<
 									WHERE key = ${label.key} AND value_index = ${label.index}
 								)`,
 							]),
-				// What reaches a name, as `reaches` in src/domain/delivery.ts decides it of each entry: a post
-				// or a reply another name wrote, of a thread addressed to the name, or a reply in a thread it
-				// holds or started. Asked of the store, so a page is filled from what reaches it alone.
-				...(reaching === undefined
+				// What reached a name, as its recipients' rows say it, fixed when each entry was written.
+				...(recipients === undefined
 					? []
 					: [
-							sql`(
-								kind IN ('post', 'reply')
-								AND author <> ${reaching}
-								AND (
-									thread IN (SELECT thread FROM thread_to WHERE name = ${reaching})
-									OR (
-										kind = 'reply'
-										AND thread IN (
-											SELECT id FROM threads WHERE held_by = ${reaching} OR started_by = ${reaching}
-										)
-									)
-								)
+							sql`${recipients.keep === "outside" ? sql`NOT ` : sql``}EXISTS (
+								SELECT 1 FROM recipients r
+								WHERE r.name = ${recipients.name} AND r.seq = entries.seq
+									AND r.reason IN ${sql.in(recipients.reasons)}
 							)`,
 						]),
 			];
@@ -636,8 +726,12 @@ export class Entries extends Context.Service<
 					}
 
 					yield* sql`
-						INSERT INTO entries ${sql.insert({ seq, at, kind: entry.kind, revision: REVISION, ...columnsOf(entry, seq) })}
+						INSERT INTO entries ${sql.insert({ seq, at, kind: entry.kind, revision: stampOf(entry.kind), writer: REVISION, ...columnsOf(entry, seq) })}
 					`.pipe(stored);
+
+					// Who it reached, in the same transaction, or left for the catch-up when the checkpoint is
+					// behind (projection.ts).
+					yield* projection.project(entry, seq);
 
 					return seq;
 				});
@@ -680,6 +774,23 @@ export class Entries extends Context.Service<
 						Effect.map((rows) => rows[0]?.count ?? 0),
 						stored,
 					),
+				atSeqs: (seqs) =>
+					seqs.length === 0
+						? Effect.succeed({ rows: [], threads: [], more: false })
+						: Effect.gen(function* () {
+								const rows = yield* sql<StoredEntry>`
+									SELECT seq, at, kind, thread, author, person, person_name AS personName, body, data
+									FROM entries
+									WHERE seq IN (SELECT value FROM json_each(${JSON.stringify(seqs)}))
+									ORDER BY seq
+								`.pipe(stored);
+
+								const threads = [
+									...new Set(rows.flatMap(({ thread }) => (thread === null ? [] : [thread]))),
+								];
+
+								return { rows, threads, more: false };
+							}),
 				postedBy: (seq) =>
 					sql<{ readonly person: string }>`
 						SELECT person FROM entries
@@ -690,8 +801,8 @@ export class Entries extends Context.Service<
 					),
 				remove: (which, reason, at) =>
 					Effect.gen(function* () {
-						const found = yield* sql<Omit<Removed, "notice">>`
-							SELECT seq, kind, thread FROM entries
+						const found = yield* sql<Omit<Removed, "notice"> & { readonly author: string | null }>`
+							SELECT seq, kind, thread, author FROM entries
 							WHERE removed = 0
 								AND ${readable}
 								AND kind IN ('post', 'reply', 'labels')
@@ -699,12 +810,25 @@ export class Entries extends Context.Service<
 							ORDER BY seq
 						`.pipe(stored);
 
+						// A person's removal also erases every entry of theirs stamped above this code's own
+						// revision, whatever its kind: this code can't tell which of a later release's kinds hold
+						// their content. Such an entry gets no notice, as this code can't say what went.
+						const unknown =
+							"by" in which
+								? yield* sql<{ readonly seq: number }>`
+										SELECT seq FROM entries
+										WHERE removed = 0 AND revision > ${REVISION} AND person = ${which.by}
+										ORDER BY seq
+									`.pipe(stored)
+								: [];
+
 						const removed: Array<Removed> = [];
 
 						for (const { seq, kind, thread } of found) {
 							yield* sql`
 								UPDATE entries
-								SET body = NULL, data = NULL, author = NULL, person_name = NULL, removed = 1
+								SET body = NULL, data = NULL, author = NULL, person_name = NULL, label_routes = NULL,
+									removed = 1
 								WHERE seq = ${seq}
 							`.pipe(stored);
 
@@ -716,7 +840,26 @@ export class Entries extends Context.Service<
 							removed.push({ seq, kind, thread, notice });
 						}
 
-						return removed;
+						for (const { seq } of unknown) {
+							yield* sql`
+								UPDATE entries
+								SET body = NULL, data = NULL, author = NULL, person_name = NULL, label_routes = NULL,
+									removed = 1
+								WHERE seq = ${seq}
+							`.pipe(stored);
+						}
+
+						// Each removed reply's author's standing in its thread, recomputed from the log.
+						const replied = found.flatMap(({ kind, thread, author }) =>
+							kind === "reply" && author !== null ? [{ thread, author }] : [],
+						);
+
+						yield* projection.standingAfterRemoval(replied);
+
+						return {
+							removed,
+							seqs: [...found.map(({ seq }) => seq), ...unknown.map(({ seq }) => seq)],
+						};
 					}),
 			});
 		}),

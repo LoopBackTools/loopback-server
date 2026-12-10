@@ -1,3 +1,4 @@
+import { MAX_HOLD_MS } from "@loopbacktools/server/edge";
 import type { McpPart } from "@loopbacktools/server/edge";
 import { Schema } from "effect";
 import { Page } from "../contract/schema.ts";
@@ -15,7 +16,7 @@ import { attachEvents } from "./events.ts";
 import { registerTools } from "./generated/mcp.gen.ts";
 import type { ToolCall } from "./generated/mcp.gen.ts";
 import type { ToolDeps } from "./generated/mcp-runtime.gen.ts";
-import { operations, unrefused } from "./handlers.ts";
+import { boardOfCall, operations } from "./handlers.ts";
 import type { Served } from "./handlers.ts";
 import { isWaitTask, taskStoreFor, WAIT_TASKS } from "./waiting.ts";
 import type { TaskCaller } from "./waiting.ts";
@@ -36,10 +37,10 @@ import type { TaskCaller } from "./waiting.ts";
  * until something reaches the name, or the wait runs out, with progress every lap to a client that
  * asked for it, on the edge's wait (`MountRequest.wait`).
  *
- * A 2025-era client cancels a held wait on a request of its own, and stays: the edge names each of
- * its tool calls by its session and the call's JSON-RPC id, and passes a cancel in that session on to
- * the part (`McpPart.cancel`), which tells the core before the SDK answers it, so the wait stops
- * before it hands anything over, as the inbox's do.
+ * A held wait is answered within 50 s of the call's arrival (`Wait.until`), so a client that gives up
+ * on a request after 60 s is answered first. What a wait or a read for a name shows stays owed until
+ * the agent acknowledges it, so a call its client drops loses nothing, and there is no cancel to
+ * pass on.
  */
 
 /** What a held wait tells a client that asked for progress, every lap. */
@@ -102,7 +103,7 @@ const TOOLS = {
 
 		const page = decodePage(answer.body);
 
-		return text(pageText(pageShown(page), page));
+		return text(pageText(pageShown(page), page, boardOfCall(input.board, input.for)));
 	}),
 	wait_for_messages: guarded(
 		async (call, input: Parameters<typeof operations.wait_for_messages>[1]) => {
@@ -114,7 +115,14 @@ const TOOLS = {
 
 			const page = decodePage(answer.body);
 
-			return text(waitAnswer(pageShown(page), page));
+			return text(
+				waitAnswer(
+					pageShown(page),
+					page,
+					boardOfCall(input.board, input.as),
+					input.label !== undefined,
+				),
+			);
 		},
 	),
 };
@@ -123,9 +131,8 @@ const handlers = () => TOOLS;
 
 /**
  * Messages' part of the edge's MCP server, for one caller, `served` as the mount serves them: its
- * five tools and MCP Events, registered on each request's server; its wait tasks, by their ids
- * (`isWaitTask`), in a store that calls the core as the caller; and a 2025-era client's cancel of a
- * call, passed on to the core.
+ * five tools and MCP Events, registered on each request's server; and its wait tasks, by their ids
+ * (`isWaitTask`), in a store that calls the core as the caller.
  */
 export const partFor = (served: Served): McpPart => ({
 	register: (server, tasks, request) => {
@@ -133,14 +140,19 @@ export const partFor = (served: Served): McpPart => ({
 
 		const deps: ToolDeps<TaskCaller, ToolCall> = {
 			permits: () => true,
-			// Each call's wait is the edge's, named for a 2025-era client's cancel to reach.
-			context: (context) => ({
-				...served,
-				surface: "mcp",
-				wait: () => request.wait(context, PROGRESS),
-				tasks,
-				failed: request.failed,
-			}),
+			// Each call's wait is the edge's, answered within 50 s of the call's arrival, or by the
+			// credential's end if that comes first.
+			context: (context) => {
+				const until = Math.min(Date.now() + MAX_HOLD_MS, served.expiresAt);
+
+				return {
+					...served,
+					surface: "mcp",
+					wait: () => ({ ...request.wait(context, PROGRESS), until }),
+					tasks,
+					failed: request.failed,
+				};
+			},
 			// Every call has a context: the edge serves the part only to a caller its gate let in, so
 			// this is never sent.
 			noContext: () => ({
@@ -154,8 +166,4 @@ export const partFor = (served: Served): McpPart => ({
 	},
 	owns: isWaitTask,
 	store: (request) => taskStoreFor(served, request),
-	/** Tells the core the caller cancelled the call the edge named `named`, which it refuses nothing. */
-	cancel: async (named) => {
-		await unrefused(served, (core) => core.cancelCall(served.caller, named));
-	},
 });

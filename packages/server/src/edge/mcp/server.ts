@@ -11,7 +11,7 @@ import { agentRefusal, narrowListing } from "@loopbacktools/contract";
 import type { Refused } from "@loopbacktools/contract";
 import { z } from "zod";
 import { Predicate } from "effect";
-import type { CoreRpc } from "../../rpc.ts";
+import type { CoreRpc, Wait } from "../../rpc.ts";
 import { AGENT_OPERATIONS, coreOnFirstUse, hookText, NO_DECISION } from "../agent.ts";
 import type { AgentCaller, Terminal } from "../agent.ts";
 import type { Budgets } from "../budgets.ts";
@@ -256,10 +256,11 @@ export interface ServedPart {
  * also aborts when the call's response stream is cancelled.
  *
  * A client of the 2025 era names the session the edge gave it as it connected, on every request
- * after (`session`), and its tool calls are named by it (`callName`, in `./cancel.ts`). The skills
- * are the catalog for the mounts the caller is served (`./skills.ts`), loaded before the request is
- * served. What the edge hands each part of the server, the inbox's own tools as each mount's, is
- * `handed`, and the mounts whose parts the caller is served are `parts`, in the deployment's order.
+ * after (`session`), and its calls of the inbox's tools are named by it (`callName`, in
+ * `./cancel.ts`). The skills are the catalog for the mounts the caller is served (`./skills.ts`),
+ * loaded before the request is served. What the edge hands each part of the server, the inbox's own
+ * tools as each mount's, is `handed`, and the mounts whose parts the caller is served are `parts`, in
+ * the deployment's order.
  */
 interface McpRequest {
 	readonly call: McpCall;
@@ -372,13 +373,28 @@ const clientOf = (context: ServerContext): string | undefined => {
 };
 
 /**
+ * The wait one tool call hands its core (`waitOn`), any part's: for the plan's wait, while the
+ * caller's credential lasts, hearing the caller go from the request's signal and the SDK's end of
+ * the call, and telling a client that asked for progress `progress`, every lap. Named `named` for an
+ * inbox call a 2025-era client's cancel reaches (`callName`), and for no other.
+ */
+const toolWait = (
+	held: Pick<EdgeCall, "signal" | "budgets" | "expiresAt">,
+	context: ServerContext,
+	progress: string,
+	named?: string,
+): Wait => waitOn(held, progressTo(context, progress), [sdkEnded(context)], named);
+
+/**
  * One tool call, from the request it came in and what the client said with it. Its wait is the one
- * the edge hands every part's tool call (`MountRequest.wait`): it hears the caller has gone from
- * either signal, the request the edge received and the SDK's for the call, is named for a 2025-era
- * client's cancel, and ends before the caller's credential does.
+ * the edge hands every part's tool call (`toolWait`): it hears the caller has gone from either
+ * signal, the request the edge received and the SDK's for the call, and ends before the caller's
+ * credential does. A mount's is that alone (`MountRequest.wait`); the inbox's is named too, for a
+ * 2025-era client, by its session and the call's id (`callName`), so the client's cancel on a
+ * request of its own reaches it.
  */
 const agentOf = (request: McpRequest, context: ServerContext): AgentCaller => {
-	const { call, core, handed } = request;
+	const { call, core, handed, session } = request;
 	const client = clientOf(context) ?? namedBy(request.userAgent);
 
 	const reached: Pick<
@@ -398,7 +414,12 @@ const agentOf = (request: McpRequest, context: ServerContext): AgentCaller => {
 	return {
 		...(client === undefined ? reached : { ...reached, client }),
 		terminal: terminalOf(request, context),
-		wait: handed.wait(context, "Waiting for the person to reply"),
+		wait: toolWait(
+			handed,
+			context,
+			"Waiting for the person to reply",
+			session === undefined ? undefined : callName(session, context.mcpReq.id),
+		),
 		failed: handed.failed,
 		unsaid: (cause) => logUnsaid(cause, call.requestId),
 		refuse: (said) => refusingWith(said)(),
@@ -788,15 +809,10 @@ export interface McpMounts {
 
 /**
  * What the edge hands each part of its server for one request, the inbox's own tools as each mount's
- * (`MountRequest`): the request's id, signals, session and credential's end, the deployment's budgets,
- * and the waits and failures every tool call is served with (`./tools.ts`).
+ * (`MountRequest`): the request's id, signals and credential's end, the deployment's budgets, and the
+ * waits and failures every tool call is served with (`./tools.ts`).
  */
-const handedFor = (
-	call: McpCall,
-	budgets: Budgets,
-	session: string | undefined,
-	streamEnded: AbortSignal,
-): MountRequest => {
+const handedFor = (call: McpCall, budgets: Budgets, streamEnded: AbortSignal): MountRequest => {
 	const { requestId, signal, expiresAt } = call;
 	const held = { signal, budgets, expiresAt };
 
@@ -804,17 +820,10 @@ const handedFor = (
 		requestId,
 		signal,
 		streamEnded,
-		session,
 		expiresAt,
 		budgets,
 		failed: failedFor(requestId),
-		wait: (context, progress) =>
-			waitOn(
-				held,
-				progressTo(context, progress),
-				[sdkEnded(context)],
-				session === undefined ? undefined : callName(session, context.mcpReq.id),
-			),
+		wait: (context, progress) => toolWait(held, context, progress),
 		check: () => checkOn(held, [{ signal: streamEnded, means: "stream" }]),
 	};
 };
@@ -895,7 +904,7 @@ export const mcpOf = (budgets: Budgets, mounts: McpMounts) => {
 			skills: await mounts.skills(parts.map(({ mount }) => mount)),
 			userAgent: request.headers.get("user-agent") ?? undefined,
 			outlet,
-			handed: handedFor(call, budgets, session, ended.signal),
+			handed: handedFor(call, budgets, ended.signal),
 			parts,
 		};
 
@@ -906,10 +915,6 @@ export const mcpOf = (budgets: Budgets, mounts: McpMounts) => {
 			{
 				session,
 				cancel: async (named) => (await served.core()).cancelCall(call.caller, named),
-				mounts: parts.map(({ mount, mcp }) => ({
-					mount,
-					cancel: async (named) => mcp.cancel(named),
-				})),
 				requestId: call.requestId,
 			},
 			() => handler.fetch(request, { authInfo }),

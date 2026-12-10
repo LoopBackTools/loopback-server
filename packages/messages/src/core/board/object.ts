@@ -28,14 +28,24 @@ import { WAIT_PATH, waitForOf, Waits } from "../waiting.ts";
 import { Entries, WriteLock } from "./entries.ts";
 import { Keys, masterOf } from "./keys.ts";
 import { Following, Lives } from "./live.ts";
-import { migrations } from "./migrations.ts";
+import { migrationsUpTo } from "./migrations.ts";
 import { Caller, Host, Names, ThisBoard, WriteRate } from "./names.ts";
-import { CallHandovers } from "./handovers.ts";
 import { Listing } from "./listing.ts";
+import { Owed } from "./owed.ts";
+import { Recipients } from "./projection.ts";
+import type { Wakes } from "./projection.ts";
 import { alarm, operate } from "./operations.ts";
 import type { BoardServices } from "./operations.ts";
 import { Threads } from "./threads.ts";
 import { opening, WaitTasks } from "./waits.ts";
+
+/**
+ * The board start's three bounded steps, once the migrations have run (`Recipients.start`), in a
+ * transaction: they project nothing, and arm the alarm for the catch-up when the board is behind.
+ */
+const started = Effect.flatMap(Recipients, (recipients) =>
+	Effect.flatMap(Transactions, (transactions) => transactions.run(recipients.start)),
+);
 
 /** The board's writer, for what it logs outside Effect, at its entry point. */
 const write = log(MESSAGES_CORE);
@@ -207,6 +217,13 @@ const BoardNamed = Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.Str
 export const clockHook: unique symbol = Symbol("Board.clock");
 
 /**
+ * The hook a test's board overrides to apply its migrations only up to an older one, so a test loads
+ * an older release's rows into a board at that schema, then starts it on every migration: named by a
+ * symbol, as `clockHook` is.
+ */
+export const migrationsHook: unique symbol = Symbol("Board.migrations");
+
+/**
  * One board: its history, and the threads, labels, names and claims derived from it, in the object's
  * own SQLite, named by its workspace and its name (`boardName`). It serves the core alone, through
  * `call`, one fiber a call, on one runtime it builds as it starts, its migrations finished before it
@@ -216,7 +233,10 @@ export const clockHook: unique symbol = Symbol("Board.clock");
  * (`fetch`), which let it hibernate.
  */
 export class Board extends DurableObject implements StoreStub<BoardOperation, BoardEnvelope> {
-	#runtime: ManagedRuntime.ManagedRuntime<Exclude<BoardServices, Caller | ThisBoard>, never>;
+	#runtime: ManagedRuntime.ManagedRuntime<
+		Exclude<BoardServices, Caller | ThisBoard | Wakes>,
+		never
+	>;
 
 	/**
 	 * The workspace and the board this object is, read from the name it was reached by; none for an
@@ -271,28 +291,32 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 		ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
 		this.#runtime = this.#build();
 
-		// Build the runtime, migrations included, before the object takes any call.
-		void ctx.blockConcurrencyWhile(() => this.#runtime.runPromise(Effect.void));
+		// Build the runtime, migrations included, then the board start's three bounded steps
+		// (`Recipients.start`), before the object takes any call: it projects nothing.
+		void ctx.blockConcurrencyWhile(() => this.#runtime.runPromise(this.#started()));
 	}
 
 	/**
 	 * The board's one runtime: its stores over its own SQLite, its schema migrated as it is built, and
 	 * what its operations need of the object, reading the clock the board reads.
 	 */
-	#build(): ManagedRuntime.ManagedRuntime<Exclude<BoardServices, Caller | ThisBoard>, never> {
+	#build(): ManagedRuntime.ManagedRuntime<
+		Exclude<BoardServices, Caller | ThisBoard | Wakes>,
+		never
+	> {
 		const sql = SqliteClient.layer({ storage: this.ctx.storage });
 
 		const services = Layer.mergeAll(
-			Entries.layer,
+			Entries.layer.pipe(Layer.provideMerge(Recipients.layer)),
+			Owed.layer,
 			Threads.layer,
 			Names.layer,
 			WaitTasks.layer,
-			CallHandovers.layer,
 			WriteRate.layer,
 			WriteLock.layer,
 			Transactions.layer,
 			Keys.layer(this.#master, this.#board),
-			migrations,
+			migrationsUpTo(this[migrationsHook]()),
 		).pipe(
 			Layer.provide(sql),
 			Layer.merge(Layer.succeed(Host, hostOf(this.ctx, this.#lease))),
@@ -318,6 +342,22 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 	 * once, as the board starts.
 	 */
 	protected [clockHook](): Clock.Clock | undefined {
+		return undefined;
+	}
+
+	/**
+	 * What the board runs as it starts, after its migrations: the start's steps (`started`), unless a
+	 * test holds it at an older schema, which has none of the tables they read.
+	 */
+	#started() {
+		return this[migrationsHook]() === undefined ? started : Effect.void;
+	}
+
+	/**
+	 * The newest migration the board applies, when it isn't the newest there is: none, so a deployed
+	 * board applies every one. A test's board holds an older one, to load an older release's rows.
+	 */
+	protected [migrationsHook](): string | undefined {
 		return undefined;
 	}
 
@@ -352,7 +392,10 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 			operation,
 			await this.#runtime.runPromiseExit(
 				operate(operation, args).pipe(
-					Effect.provideService(Caller, Caller.of({ person: envelope.person })),
+					Effect.provideService(
+						Caller,
+						Caller.of({ person: envelope.person, reads: envelope.reads ?? 1 }),
+					),
 					Effect.provideService(ThisBoard, ThisBoard.of(here)),
 				),
 			),
@@ -445,7 +488,10 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 
 		const exit = await this.#runtime.runPromiseExit(
 			Effect.flatMap(Following, (following) => following.open(input, until)).pipe(
-				Effect.provideService(Caller, Caller.of({ person: caller.person })),
+				Effect.provideService(
+					Caller,
+					Caller.of({ person: caller.person, reads: caller.revision ?? 1 }),
+				),
 			),
 		);
 
@@ -519,7 +565,7 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 			await this.ctx.storage.deleteAlarm();
 			await this.ctx.storage.deleteAll();
 			this.#runtime = this.#build();
-			await this.#runtime.runPromise(Effect.void);
+			await this.#runtime.runPromise(this.#started());
 			await erased.dispose();
 		});
 	}

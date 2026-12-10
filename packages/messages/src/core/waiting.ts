@@ -1,7 +1,9 @@
 /**
  * COPIED from @loopbacktools/server 0.8.7: the wait sockets of packages/server/src/core/space/waits.ts
  * and the waiter of packages/server/src/core/spaces.ts. It stays a copy until the plumbing both products
- * share is extracted (docs/messages.md, "The order", step 4), which merges it back. Change both or neither.
+ * share is extracted (docs/messages.md, "The order", step 4), which merges it back. Since 0.10.0 the
+ * copy diverges on purpose: no take-back of a cancelled call, held waits timed from the call's arrival
+ * and held at most 50 s, and a held wait returning on a page that is replaced or reports.
  */
 import { Context, Data, Effect, Exit, Layer, Option, Queue, Schema, Scope } from "effect";
 import type { Page } from "../contract/schema.ts";
@@ -21,10 +23,7 @@ import type { Departed, Wait } from "../rpc.ts";
  * `heldTask`, of packages/server/src/core/agent.ts. Adapted from the server's: a board wakes a wait
  * with `WAKE_FRAME`, where a store sends its reply frame, and ends the waits of a claim that has
  * ended, or of a person removed, by closing them with `ENDED_CODE`, which no wait opened again for
- * it gets past. A wait whose caller cancels it on another request (`Wait.call`) hears it at every lap
- * and before anything is handed over (`Holding.cancelled`), as the core keeps the cancel in the
- * workspace's directory; the board takes back what it handed the call just before
- * (src/core/board/handovers.ts). A check held on a task its caller cancels is woken by its wait tag
+ * it gets past. A check held on a task its caller cancels is woken by its wait tag
  * (`Waiting.wakeAs`), as the server's store wakes a cancelled task's check. A check's socket kept
  * open past its answer isn't copied yet.
  */
@@ -44,6 +43,12 @@ export const WaitFor = Schema.Struct({
 	after: Schema.Number,
 	everything: Schema.Boolean,
 	label: Schema.NullOr(Schema.String),
+	/** The id of the r2 wait this is, held or a task, which a newer wait of its holder replaces. */
+	openCall: Schema.optionalKey(Schema.String),
+	/** Whether it passed `ack`, and whether the board knew it: its form. Absent when it passed none. */
+	passedAck: Schema.optionalKey(Schema.Literals(["known", "unknown"])),
+	/** The revision of the contract its caller reads; absent from a 0.9.1 core's, which reads 1. */
+	reads: Schema.optionalKey(Schema.Number),
 });
 
 export type WaitFor = typeof WaitFor.Type;
@@ -81,6 +86,18 @@ export const waitRequest = (waitFor: WaitFor): Request => {
 		url.searchParams.set("label", waitFor.label);
 	}
 
+	if (waitFor.openCall !== undefined) {
+		url.searchParams.set("openCall", waitFor.openCall);
+	}
+
+	if (waitFor.passedAck !== undefined) {
+		url.searchParams.set("passedAck", waitFor.passedAck);
+	}
+
+	if (waitFor.reads !== undefined) {
+		url.searchParams.set("reads", String(waitFor.reads));
+	}
+
 	return new Request(url, { headers: { Upgrade: "websocket" } });
 };
 
@@ -95,6 +112,9 @@ const WaitQuery = Schema.Struct({
 	after: Count,
 	everything: Schema.Literals(["0", "1"]),
 	label: Schema.optionalKey(Schema.String),
+	openCall: Schema.optionalKey(Schema.String),
+	passedAck: Schema.optionalKey(Schema.Literals(["known", "unknown"])),
+	reads: Schema.optionalKey(Count),
 });
 
 /**
@@ -104,7 +124,7 @@ const WaitQuery = Schema.Struct({
 export const waitForOf = (url: URL): Option.Option<WaitFor> =>
 	Option.flatMap(
 		Schema.decodeUnknownOption(WaitQuery)(Object.fromEntries(url.searchParams)),
-		({ name, epoch, person, after, everything, label }) =>
+		({ name, epoch, person, after, everything, label, openCall, passedAck, reads }) =>
 			(name === undefined) === (epoch === undefined)
 				? Option.some({
 						name: name ?? null,
@@ -113,6 +133,9 @@ export const waitForOf = (url: URL): Option.Option<WaitFor> =>
 						after,
 						everything: everything === "1",
 						label: label ?? null,
+						...(openCall === undefined ? {} : { openCall }),
+						...(passedAck === undefined ? {} : { passedAck }),
+						...(reads === undefined ? {} : { reads }),
 					})
 				: Option.none(),
 	);
@@ -247,7 +270,12 @@ export class Waits {
 	#waits() {
 		return this.#open(WAIT_TAG).flatMap((socket) =>
 			Option.match(Schema.decodeUnknownOption(WaitFor)(socket.deserializeAttachment()), {
-				onNone: () => [],
+				// One that doesn't decode is closed so its core opens it again, on this board's terms.
+				onNone: () => {
+					closing(socket, 1012, "The wait's attachment can't be read.");
+
+					return [];
+				},
 				onSome: (waitFor) => [{ socket, waitFor }],
 			}),
 		);
@@ -355,9 +383,8 @@ export const openWait = Effect.fn("Waiting.openWait")(function* (
 });
 
 /**
- * The caller's progress callback rejected: its client has gone, and no one is waiting any more; or
- * the caller cancelled the call on another request (`CallCancelled`). It says at which lap, whether
- * what came was about to be handed over, and what the callback said.
+ * The caller's progress callback rejected: its client has gone, and no one is waiting any more. It
+ * says at which lap, whether what came was about to be handed over, and what the callback said.
  */
 class CallerLeft extends Data.TaggedError("CallerLeft")<{
 	readonly cause: unknown;
@@ -365,23 +392,15 @@ class CallerLeft extends Data.TaggedError("CallerLeft")<{
 	readonly handingOver: boolean;
 }> {}
 
-/** What a wait's caller said by cancelling its call on another request, as a 2025-era MCP client does. */
-class CallCancelled extends Data.TaggedError("CallCancelled") {}
-
 /** Whether a key is one of the departures' own. */
 const isDeparted = (key: string): key is Departed => Object.hasOwn(DEPARTURES, key);
 
 /**
- * What told the core its caller had gone: a cancel of its call, `cancelled`; the edge's departure
- * that its callback's rejection names (`DEPARTURES`); or else a callback that refused for some other
- * reason. A rejection's message is compared with the departures' fixed texts, and never written.
+ * What told the core its caller had gone: the edge's departure that its callback's rejection names
+ * (`DEPARTURES`), or else a callback that refused for some other reason. A rejection's message is
+ * compared with the departures' fixed texts, and never written.
  */
-const departureOf = (cause: unknown): Departed | "refused" | "cancelled" => {
-	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag test would also take another module's error of the same tag
-	if (cause instanceof CallCancelled) {
-		return "cancelled";
-	}
-
+const departureOf = (cause: unknown): Departed | "refused" => {
 	const said = cause instanceof Error ? cause.message : undefined;
 
 	const named = Object.keys(DEPARTURES).find(
@@ -411,6 +430,19 @@ const noteLeft = (left: CallerLeft) =>
 const RECONNECTS = 8;
 
 /**
+ * The longest a held wait or a check is held, whatever its wait allows: a client gives up on a
+ * request after 60 s without its answer's first byte, so an edge that passed a longer budget is held
+ * to this.
+ */
+export const HOLD_AT_MOST_MS = 50_000;
+
+/**
+ * What a held wait keeps back from its hold for its last look and its answer's way back to the edge,
+ * so a wait timed from the call's arrival is answered before its end, not just after it.
+ */
+const LAST_LOOK_MS = 1000;
+
+/**
  * What a held wait looks at and how it waits, given by the core for one wait: `open` opens its
  * socket on the board, `look` asks the board what the wait has now, handing it over, and `ended` is
  * what a wait the board ended answers.
@@ -421,12 +453,11 @@ export interface Holding<R> {
 	readonly ended: Effect.Effect<Page, Refusal, R>;
 	/** The cursor the wait waits after: the head a caller that left is answered with. */
 	readonly after: number;
-	/**
-	 * Whether the caller has cancelled the call on another request, as a wait its edge named
-	 * (`Wait.call`) asks: with every lap, and before anything is handed over. Never, for one unnamed.
-	 */
-	readonly cancelled: Effect.Effect<boolean, never, R>;
 }
+
+/** Whether a held wait answers a page now: one that shows entries, was replaced, or reports. */
+export const answers = (page: Page): boolean =>
+	page.entries.length > 0 || page.replaced === true || (page.reported ?? 0) > 0;
 
 /** What a wait whose caller has gone is answered: nothing, at the cursor it waited after. */
 const nothingAfter = (after: number): Page => ({
@@ -435,16 +466,6 @@ const nothingAfter = (after: number): Page => ({
 	head: after,
 	more: false,
 });
-
-/**
- * What a wait whose call its caller cancelled before it began is answered: nothing, at the cursor it
- * would have waited after, noted as a wait whose caller left as it was handed what came.
- */
-export const cancelledBefore = (after: number): Effect.Effect<Page> =>
-	Effect.as(
-		noteLeft(new CallerLeft({ cause: new CallCancelled(), lap: 0, handingOver: true })),
-		nothingAfter(after),
-	);
 
 /**
  * Waits until something the wait waits for is written, and takes it. The wait is a socket to the
@@ -460,7 +481,14 @@ export const cancelledBefore = (after: number): Effect.Effect<Page> =>
  */
 export const holdWait = <R>(wait: Wait, holding: Holding<R>): Effect.Effect<Page, Refusal, R> =>
 	Effect.gen(function* () {
-		const until = Date.now() + wait.budgetMs;
+		// Held until the edge's `until`, timed from the call's arrival, and never past 50 s from here,
+		// less the time its last look takes, so the answer leaves before then.
+		const at = Date.now();
+
+		const until =
+			Math.min(at + wait.budgetMs, at + HOLD_AT_MOST_MS, wait.until ?? Number.POSITIVE_INFINITY) -
+			LAST_LOOK_MS;
+
 		let step = 0;
 		let drops = 0;
 
@@ -472,16 +500,10 @@ export const holdWait = <R>(wait: Wait, holding: Holding<R>): Effect.Effect<Page
 			const lap = step;
 			step += 1;
 
-			const told = Effect.tryPromise({
+			return Effect.tryPromise({
 				try: () => wait.progress(lap),
 				catch: (cause) => new CallerLeft({ cause, lap, handingOver }),
 			});
-
-			return Effect.flatMap(holding.cancelled, (cancelled) =>
-				cancelled
-					? Effect.fail(new CallerLeft({ cause: new CallCancelled(), lap, handingOver }))
-					: told,
-			);
 		};
 
 		/** What the board has for the wait now, once its caller has said it is still there. */
@@ -520,7 +542,7 @@ export const holdWait = <R>(wait: Wait, holding: Holding<R>): Effect.Effect<Page
 
 						const page = yield* handOver(holding.look);
 
-						if (page.entries.length > 0) {
+						if (answers(page)) {
 							return page;
 						}
 					}
@@ -546,12 +568,6 @@ export const holdWait = <R>(wait: Wait, holding: Holding<R>): Effect.Effect<Page
 	}).pipe(
 		Effect.catchTag("CallerLeft", (left) => Effect.as(noteLeft(left), nothingAfter(holding.after))),
 	);
-
-/**
- * The longest a check is held, whatever its wait allows: a client gives up on a request after 60 s
- * without its answer's first byte, so an edge that passed a longer budget is held to this.
- */
-const HOLD_AT_MOST_MS = 50_000;
 
 /**
  * One check of a wait task, held on a wait socket to its board while the task works, for as long as

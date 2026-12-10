@@ -5,6 +5,8 @@ import { env } from "cloudflare:workers";
 import { Deferred, Effect, Exit, Fiber, Layer, Schema } from "effect";
 import { LiveFrame } from "../../src/contract/schema.ts";
 import { Entries, WriteLock } from "../../src/core/board/entries.ts";
+import { noWakes, Recipients, Wakes } from "../../src/core/board/projection.ts";
+import { Owed } from "../../src/core/board/owed.ts";
 import { Keys, masterOf } from "../../src/core/board/keys.ts";
 import { Following, Lives } from "../../src/core/board/live.ts";
 import { Caller, Host, Names } from "../../src/core/board/names.ts";
@@ -82,7 +84,9 @@ describe("a board's live socket", () => {
 								);
 
 								const services = Layer.mergeAll(
-									Entries.layer,
+									Entries.layer.pipe(Layer.provideMerge(Recipients.layer)),
+									Owed.layer,
+									Layer.succeed(Wakes, noWakes()),
 									Threads.layer,
 									Names.layer,
 									Transactions.layer,
@@ -101,7 +105,7 @@ describe("a board's live socket", () => {
 											}),
 										),
 									),
-									Layer.merge(Layer.succeed(Caller, Caller.of({ person: ADA }))),
+									Layer.merge(Layer.succeed(Caller, Caller.of({ person: ADA, reads: 2 }))),
 								);
 
 								return yield* Effect.gen(function* () {

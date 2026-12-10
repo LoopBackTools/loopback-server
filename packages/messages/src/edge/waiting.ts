@@ -92,7 +92,8 @@ const resultOf = async (call: Served, taskId: string) => {
 		await toolResult(declared, "wait_for_messages", {
 			status: 200,
 			contentType: "text/plain",
-			body: waitAnswer(pageShown(page), page),
+			// Rendered at each `tasks/get`, naming the board the task's id starts with.
+			body: waitAnswer(pageShown(page), page, taskId.slice(0, taskId.indexOf("."))),
 		}),
 	);
 };

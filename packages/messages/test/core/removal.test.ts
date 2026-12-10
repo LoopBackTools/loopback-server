@@ -8,7 +8,8 @@ import { vi } from "vitest";
 import { Claimed, Page, ThreadClaimed } from "../../src/contract/schema.ts";
 import type { Entry } from "../../src/contract/schema.ts";
 import { Entries, WriteLock } from "../../src/core/board/entries.ts";
-import { CallHandovers } from "../../src/core/board/handovers.ts";
+import { noWakes, Recipients, Wakes } from "../../src/core/board/projection.ts";
+import { Owed } from "../../src/core/board/owed.ts";
 import { Keys, masterOf } from "../../src/core/board/keys.ts";
 import { Caller, Host, Names, ThisBoard } from "../../src/core/board/names.ts";
 import { read as readOn } from "../../src/core/board/operations.ts";
@@ -168,7 +169,9 @@ type Stores =
 	| Threads
 	| Names
 	| WaitTasks
-	| CallHandovers
+	| Recipients
+	| Owed
+	| Wakes
 	| Transactions
 	| WriteLock
 	| Keys
@@ -209,11 +212,12 @@ const midRead = <A, E>(board: BoardEnvelope, effect: Effect.Effect<A, E, Stores>
 			).pipe(Layer.provide(Keys.layer(masterOf(env), { space: board.space, board: board.board })));
 
 			const stores = Layer.mergeAll(
-				Entries.layer,
+				Entries.layer.pipe(Layer.provideMerge(Recipients.layer)),
+				Owed.layer,
+				Layer.succeed(Wakes, noWakes()),
 				Threads.layer,
 				Names.layer,
 				WaitTasks.layer,
-				CallHandovers.layer,
 				Transactions.layer,
 				WriteLock.layer,
 				keys,
@@ -225,7 +229,7 @@ const midRead = <A, E>(board: BoardEnvelope, effect: Effect.Effect<A, E, Stores>
 						Host.of({ arm: () => Effect.void, schedule: () => Effect.void, lease: NAME_LEASE_MS }),
 					),
 				),
-				Layer.merge(Layer.succeed(Caller, Caller.of({ person: ADA }))),
+				Layer.merge(Layer.succeed(Caller, Caller.of({ person: ADA, reads: 2 }))),
 				Layer.merge(
 					Layer.succeed(ThisBoard, ThisBoard.of({ space: board.space, board: board.board })),
 				),

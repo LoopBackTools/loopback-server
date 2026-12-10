@@ -49,13 +49,6 @@ export const NAME_LEASE_MS = 120_000;
  */
 export const RENEW_BELOW_MS = 60_000;
 
-/**
- * How long a cancel of a 2025-era MCP client's call is kept, by the workspace's directory and by a
- * board: an hour, as Loopback's own server keeps one (`REATTACH_WINDOW_MS` in
- * packages/server/src/core/domain/ask.ts), long past the hold of any wait a cancel could still reach.
- */
-export const CANCEL_KEEP_MS = 60 * 60 * 1000;
-
 /** The plan's: how many entries a read answers with when it names no limit. */
 export const READ_PAGE = 100;
 
@@ -79,6 +72,22 @@ export const ENDED_TOKEN_KEEP_MS = 2_592_000_000;
 
 /** The plan's: how long the board keeps a wait's task, for the agent to come back for it: a day. */
 export const WAIT_TASK_KEEP_MS = 86_400_000;
+
+/**
+ * How long a board keeps a receipt, from when its answer was made or last acknowledged: two days,
+ * longer than a wait task's day, so a receipt a task started with outlives the task. An older one
+ * acknowledges nothing, and the answer says so.
+ */
+export const RECEIPT_KEEP_MS = 2 * 86_400_000;
+
+/**
+ * The most entries one run of the catch-up projects, in one transaction: a fixed handful of
+ * statements, each reading in proportion to it, so the input gate is held for tens of milliseconds.
+ */
+export const CATCH_UP_CHUNK = 500;
+
+/** The most chunks of the catch-up one alarm runs; a call for a name runs at most one. */
+export const CATCH_UP_CHUNKS_PER_ALARM = 10;
 
 /**
  * How long a board refuses the writes of a person removed from its workspace, once their removal

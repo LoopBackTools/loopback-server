@@ -151,10 +151,10 @@ isn't asked, and the answers name neither the inbox's revision nor its build: se
 
 A mount's part of the MCP server (`McpPart`) is served on the edge's one `/mcp`, after the inbox's
 tools, to a caller the mount serves: its tools, its tasks under the server's one Tasks extension,
-each by the ids it `owns`, a 2025-era client's cancels, and its skills. The edge hands it each request
-as a `MountRequest`, and publishes what its tools are built from as the inbox's are: `waitOn`,
-`checkOn`, `Departure`, `CallerGone`, `callName` and `agentRefusal`. See the architecture's "The
-ports" and "MCP Tasks".
+each by the ids it `owns`, and its skills. A 2025-era client's cancel of one of its calls reaches
+nothing: the call answers, and the client drops the answer. The edge hands it each request as a
+`MountRequest`, and publishes what its tools are built from as the inbox's are: `waitOn`, `checkOn`,
+`Departure`, `CallerGone` and `agentRefusal`. See the architecture's "The ports" and "MCP Tasks".
 
 The edge `createEdge` makes says which paths it serves, its mounts' among them. A Worker that serves
 its inbox as its static assets gives them the edge's `workerFirst` as their `run_worker_first`,

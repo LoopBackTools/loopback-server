@@ -961,7 +961,6 @@ describe("a failure at a boundary", () => {
 					cancel: async () => {
 						throw failure;
 					},
-					mounts: [],
 				},
 				serve,
 			);

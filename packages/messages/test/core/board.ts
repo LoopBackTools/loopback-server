@@ -35,6 +35,7 @@ export const freshBoard = (board = "auth-migration"): BoardEnvelope => ({
 	board,
 	person: ADA,
 	revision: REVISION,
+	reads: REVISION,
 });
 
 /** The Board an envelope names, as a stub, for a test to reach inside it or evict it. */

@@ -82,7 +82,12 @@ const refusedWith: (refusal: Refusal) => Refused = Match.typeTags<Refusal, Refus
 	TooManyAddressees: () => ({
 		status: 422,
 		code: "post.too_many_addressees",
-		message: "A thread is addressed to at most 16 names.",
+		message: "A thread, or a reply, is addressed to at most 16 names.",
+	}),
+	PostToWithoutText: () => ({
+		status: 422,
+		code: "post.to_without_text",
+		message: "A reply that addresses names needs text: to reaches names with what the reply says.",
 	}),
 	PostEmpty: () => ({
 		status: 422,

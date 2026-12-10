@@ -32,6 +32,11 @@ import type { RefusalProblem, RefusalStatus } from "./domain/refusals.ts";
 export interface MessagesCaller {
 	readonly space: string;
 	readonly person: Person;
+	/**
+	 * The revision of Messages' contract the caller reads, which the core answers at: an r2 edge names
+	 * 2, and a 0.9.1 edge names none, which reads as 1. A core older than it answers `CoreBehind`.
+	 */
+	readonly revision?: number;
 }
 
 /**
@@ -54,10 +59,21 @@ export type NotConfigured = Answer<
 >;
 
 /**
- * What a person's or an agent's call answers: `Body`, at 200, a refusal at its status, or that the
- * deployment isn't configured.
+ * What a call answers when its caller names a later revision of Messages' contract than the core
+ * reads: nothing ran, and the edge tells its caller to try again once the core is updated
+ * (`CORE_BEHIND`), as a value, never a throw.
  */
-export type CoreAnswer<Body> = Answer<200, Body> | Refusal<RefusalStatus> | NotConfigured;
+export type CoreBehind = Answer<503, { readonly code: "CoreBehind"; readonly message: string }>;
+
+/**
+ * What a person's or an agent's call answers: `Body`, at 200, a refusal at its status, that the
+ * deployment isn't configured, or that the core is behind its caller.
+ */
+export type CoreAnswer<Body> =
+	| Answer<200, Body>
+	| Refusal<RefusalStatus>
+	| NotConfigured
+	| CoreBehind;
 
 /**
  * Messages' core as its callers reach it, over a service binding to its `MessagesCore` entrypoint:
@@ -109,10 +125,10 @@ export interface MessagesCoreRpc {
 	 */
 	wait(caller: MessagesCaller, input: WaitInput, wait: Wait): Promise<CoreAnswer<Page>>;
 	/**
-	 * The caller cancelled the call its edge named `call` (`Wait.call`) on another request, as a
-	 * 2025-era MCP client does (`null`): a wait held for it stops at its next lap, and before it hands
-	 * anything over, leaving what came for the name's next wait, and one it opens after answers nothing
-	 * at once; what a board handed it in the 30 s before goes back to the name. Kept an hour.
+	 * Kept one release for a 0.9.1 edge, which still cancels a 2025-era client's call on another
+	 * request: it touches no store and answers `null`. Nothing on 0.10.0 calls it, and 0.10.1 deletes
+	 * it (docs/versioned-messages.md, "a store serves an operation for one release after its last
+	 * caller is gone").
 	 */
 	cancelCall(caller: MessagesCaller, call: string): Promise<Answer<200, null> | NotConfigured>;
 	/** Starts the same wait as a task, and answers it at once (`StartedWait`). */
@@ -127,7 +143,7 @@ export interface MessagesCoreRpc {
 		caller: MessagesCaller,
 		taskId: string,
 		wait: Wait,
-	): Promise<Answer<200, WaitTaskState | null> | NotConfigured>;
+	): Promise<Answer<200, WaitTaskState | null> | NotConfigured | CoreBehind>;
 	/**
 	 * What the caller's completed wait task `taskId` came to (`Page`), the same page each time it is
 	 * read, handed over as a read for the name is; refused as its claim is once that has ended, and
@@ -144,7 +160,7 @@ export interface MessagesCoreRpc {
 	cancelWait(
 		caller: MessagesCaller,
 		taskId: string,
-	): Promise<Answer<200, WaitTaskState | null> | NotConfigured>;
+	): Promise<Answer<200, WaitTaskState | null> | NotConfigured | CoreBehind>;
 	/**
 	 * WebSocket upgrades only, as `liveUpgrade` makes one: a board's live socket, for the caller it
 	 * names, following what it names (`LiveInput`). The board answers 101 with the socket, which sends
@@ -296,7 +312,11 @@ export type WaitTaskState = typeof WaitTaskState.Type;
  * them (`liveUpgrade`).
  */
 const LiveOpening = Schema.Struct({
-	caller: Schema.Struct({ space: Schema.String, person: PersonSchema }),
+	caller: Schema.Struct({
+		space: Schema.String,
+		person: PersonSchema,
+		revision: Schema.optionalKey(Schema.Number),
+	}),
 	input: LiveInput,
 	until: Schema.optionalKey(Schema.Number),
 });
@@ -388,8 +408,12 @@ export interface Wait {
 	 * names by key.
 	 */
 	readonly progress: (step: number) => Promise<void>;
-	/** The name the edge gave this call, for a caller that cancels it on another request. */
-	readonly call?: string;
+	/**
+	 * When the call must be answered by, in epoch milliseconds: the edge sets it as the call arrives,
+	 * to the earlier of its arrival plus 50 s and the credential's end, so a client that gives up after
+	 * 60 s is answered first. An edge that names none is held to `budgetMs` and 50 s.
+	 */
+	readonly until?: number;
 }
 
 /**

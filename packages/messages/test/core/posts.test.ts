@@ -15,6 +15,7 @@ import {
 	head,
 	post,
 	read,
+	release,
 	rowsOf,
 	stubOf,
 	writers,
@@ -581,16 +582,29 @@ const writtenLater = (board: ReturnType<typeof freshBoard>, seq: number) =>
  * it, and its reader's cursor moves on past it. It comes back when the code that wrote it does.
  */
 describe("a board's rows", () => {
-	it.effect("stamps each entry with the revision it was written at", () =>
-		Effect.gen(function* () {
-			const board = freshBoard();
-			const builder = yield* agent(board, "builder");
-			yield* post(board, { as: builder, text: "Stamped" });
+	it.effect(
+		"stamps each entry with the oldest revision that reads it, and names the code that wrote it",
+		() =>
+			Effect.gen(function* () {
+				const board = freshBoard();
+				const builder = yield* agent(board, "builder");
+				const { thread } = yield* post(board, { as: builder, text: "Stamped" });
+				yield* post(board, { as: builder, thread, text: "Addressing", to: ["reviewer"] });
+				yield* release(board, { token: builder, thread, leave: true });
 
-			const rows = yield* rowsOf(board, "entries");
+				const rows = yield* rowsOf(board, "entries");
 
-			expect(rows.map(({ revision }) => revision)).toEqual([REVISION, REVISION, REVISION]);
-		}),
+				// 0.9.1 reads every kind but a leave, a reply with `to` included, so only `unfollowed` is
+				// stamped 2; every entry names this code as its writer.
+				expect(rows.map(({ kind, revision }) => [kind, revision])).toEqual([
+					["claimed", 1],
+					["opened", 1],
+					["post", 1],
+					["reply", 1],
+					["unfollowed", 2],
+				]);
+				expect(rows.every(({ writer }) => writer === REVISION)).toBe(true);
+			}),
 	);
 
 	it.effect("passes over an entry a newer revision wrote, and reads on past it", () =>

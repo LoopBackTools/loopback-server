@@ -1,4 +1,4 @@
-import { revisionCheck, waitOn } from "@loopbacktools/server/edge";
+import { MAX_HOLD_MS, revisionCheck, waitOn } from "@loopbacktools/server/edge";
 import type { Admitted, Budgets, EdgeEnv, Mount, RevisionCheck } from "@loopbacktools/server/edge";
 import { Hono } from "hono";
 import { RegExpRouter } from "hono/router/reg-exp-router";
@@ -70,11 +70,19 @@ declare module "./generated/runtime.gen.ts" {
  * A request's call, for the caller the mount serves: over HTTP, a wait tells its client nothing
  * until it answers, and hears it go from the request's signal, as the edge's own routes' waits do.
  */
-const callOf = (request: Request, { served, budgets }: Serving): MessagesCall => ({
-	...served,
-	surface: "http",
-	wait: () => waitOn({ signal: request.signal, budgets, expiresAt: served.expiresAt }),
-});
+const callOf = (request: Request, { served, budgets }: Serving): MessagesCall => {
+	// A held wait is answered within 50 s of the call's arrival, or by the credential's end.
+	const until = Math.min(Date.now() + MAX_HOLD_MS, served.expiresAt);
+
+	return {
+		...served,
+		surface: "http",
+		wait: () => ({
+			...waitOn({ signal: request.signal, budgets, expiresAt: served.expiresAt }),
+			until,
+		}),
+	};
+};
 
 const deps: RouteDeps<AppEnv, MessagesCall> = {
 	// Every operation takes a bearer token, as the contract declares, which the edge's gate checked
@@ -160,7 +168,12 @@ const servedTo = (
 	let core: MessagesCoreRpc | undefined;
 
 	return {
-		caller: { space: access.space, person: name === undefined ? { id } : { id, name } },
+		// The revision of Messages' contract this edge reads, which its core answers at.
+		caller: {
+			space: access.space,
+			person: name === undefined ? { id } : { id, name },
+			revision: REVISION,
+		},
 		as: access.as,
 		workspace: access.workspace,
 		// The check remembers a workspace once its core has caught up, and only then, so a call after a

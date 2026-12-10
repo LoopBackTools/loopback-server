@@ -20,6 +20,7 @@ import {
 	RateLimited,
 	ThreadHeld,
 	ThreadNotFound,
+	PostToWithoutText,
 	TooManyAddressees,
 	TooManyLabels,
 	WatchOnly,
@@ -56,6 +57,12 @@ export interface BoardEnvelope {
 	 */
 	readonly revision: number;
 	readonly build?: string | undefined;
+	/**
+	 * The revision of Messages' contract the call's caller reads, which the board answers at, beside
+	 * `revision`, the core's own, which the `Outdated` check reads. A call from a 0.9.1 core names
+	 * none, which reads as 1.
+	 */
+	readonly reads?: number;
 }
 
 /**
@@ -188,6 +195,7 @@ const Refusals = Schema.Union([
 	TooManyLabels,
 	PostTooLarge,
 	TooManyAddressees,
+	PostToWithoutText,
 	PostEmpty,
 	ThreadNotFound,
 	CursorAhead,

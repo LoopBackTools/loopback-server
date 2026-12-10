@@ -52,6 +52,14 @@ export const EVENTS = {
 	 */
 	liveFailed: "messages.live_failed",
 	/**
+	 * A board's projection passed over an entry it can't decode (a claim's holder, a post's or a
+	 * reply's addressees), named by its seq and kind alone, never its content: a warning, once, and
+	 * the checkpoint moves past it.
+	 */
+	projectionSkipped: "messages.projection_skipped",
+	/** A chunk of a board's catch-up failed, and the call answered the prefix it had: an error. */
+	catchUpFailed: "messages.catch_up_failed",
+	/**
 	 * A frame a board's live socket sent couldn't be read, so the MCP Events stream relaying it ended:
 	 * an error, written with none of the frame, which holds what agents wrote.
 	 */

@@ -19,6 +19,7 @@ import {
 	REVISION,
 	ThreadClaimed,
 } from "../contract/schema.ts";
+import * as R1 from "../contract/generated/schemas.r1.gen.ts";
 import { NameNotHeld } from "../domain/errors.ts";
 import type { BoardInvalid } from "../domain/errors.ts";
 import type { Refusal } from "../domain/errors.ts";
@@ -30,6 +31,7 @@ import { LIVE_PATH, liveOpeningOf, StartedWait, StoreUnreachable, WaitTaskState 
 import type {
 	Answer,
 	CoreAnswer,
+	CoreBehind,
 	LiveOpening,
 	MessagesCaller,
 	MessagesCoreRpc,
@@ -42,7 +44,7 @@ import type { Directory, DirectoryArguments, DirectoryOperation } from "./direct
 import { boardName, decodeExit, handedOn, RESTARTING_STATUS, StoreUnanswered } from "./rpc.ts";
 import type { BoardEnvelope, BoardOperation } from "./rpc.ts";
 import { callBoard, callDirectory, reach } from "./stores.ts";
-import { cancelledBefore, holdCheck, holdWait, openWait, WaitFor } from "./waiting.ts";
+import { answers, holdCheck, holdWait, openWait, WaitFor } from "./waiting.ts";
 
 /**
  * What a Worker serving Messages' core is given beside its own classes, which it reaches through
@@ -141,6 +143,7 @@ const onBoard = (
 			person: caller.person,
 			revision: REVISION,
 			build: stores.build,
+			reads: readsOf(caller),
 		};
 
 		return yield* callBoard(() => stores.board(caller.space, board), envelope, operation, args);
@@ -185,6 +188,9 @@ const defined = <A extends object>(input: A): Partial<A> =>
 		Object.entries(input).filter(([, value]) => value !== undefined),
 	) as Partial<A>;
 
+/** The revision of Messages' contract a caller reads: the one it names, or 1 for a 0.9.1 edge's. */
+const readsOf = (caller: MessagesCaller): number => caller.revision ?? 1;
+
 /**
  * Takes a name on a board, or with `as`, a holder token, claims a thread for the name it holds, on
  * the board it names. A board, name or thread left out is refused as the domain refuses an empty one.
@@ -205,7 +211,13 @@ const release = (caller: MessagesCaller, input: ReleaseInput) =>
 			caller,
 			board,
 			"release",
-			defined({ token: input.as, thread: input.thread, text: input.text }),
+			defined({
+				token: input.as,
+				thread: input.thread,
+				text: input.text,
+				leave: input.leave,
+				ack: input.ack,
+			}),
 		),
 	);
 
@@ -262,6 +274,12 @@ const decoded =
 /** What a board's look for a held wait answers (`waited` in src/core/board/waits.ts). */
 const Waited = Schema.Struct({ waitFor: WaitFor, page: Page });
 
+/** The flags a held wait's first look sets, which the page it answers carries, whichever look forms it. */
+const firstFlags = (page: Page) => ({
+	...(page.ackUnknown === true ? { ackUnknown: true } : {}),
+	...(page.afterIgnored === true ? { afterIgnored: true } : {}),
+});
+
 /** What a board's check of a wait task answers (`checkWait` in src/core/board/waits.ts). */
 const Checked = Schema.NullOr(
 	Schema.Union([
@@ -308,58 +326,22 @@ const boardFetch = (caller: MessagesCaller, board: string) =>
 	);
 
 /**
- * The key a call its caller may cancel on another request is kept under, in the workspace's
- * directory: the hex SHA-256 of who called and the name the edge gave the call, as the server keys
- * its own (`callKeyOf` in packages/server/src/core/agent.ts), so one person's cancel never reaches
- * another's call of the same name.
+ * Kept one release for a 0.9.1 edge, which still cancels a 2025-era client's call: it touches no
+ * store and answers `null`, as 0.9.1's own did once it was done. 0.10.1 deletes it.
  */
-const callKey = (caller: MessagesCaller, call: string): Effect.Effect<string> =>
-	Effect.promise(async () =>
-		[
-			...new Uint8Array(
-				await crypto.subtle.digest(
-					"SHA-256",
-					new TextEncoder().encode(JSON.stringify([caller.person.id, call])),
-				),
-			),
-		]
-			.map((byte) => byte.toString(16).padStart(2, "0"))
-			.join(""),
-	);
-
-/**
- * The caller cancelled the call its edge named `call` on another request, as a 2025-era MCP client
- * does: kept in the workspace's directory, where a wait held for the call, on whichever board, hears
- * it at its next lap, and before it hands over what came. A wait the call opens after the cancel
- * answers nothing at once. Each board the call waited on, as the directory names them, hears it too,
- * and takes back what it handed the call in the 30 s before (`takeBack` in
- * src/core/board/handovers.ts), as the client drops what the call answers.
- */
-const cancelCall = Effect.fn("MessagesCore.cancelCall")(function* (
-	caller: MessagesCaller,
-	call: string,
-) {
-	const key = yield* callKey(caller, call);
-	const waitedOn = yield* inDirectory(caller.space, "cancelCall", { call: key });
-
-	yield* Effect.forEach(waitedOn, (board) => onBoard(caller, board, "takeBack", { call: key }), {
-		discard: true,
-	});
-
-	return null;
+const cancelCall = Effect.fn("MessagesCore.cancelCall")(function* () {
+	return yield* Effect.succeed(null);
 });
 
 /**
- * Waits on a board, as a blocking call held for as long as `wait` allows (`holdWait`): the board
- * looks first, and answers at once what already waits after the cursor; otherwise the wait opens a
- * socket on the board, and every look after it gives the cursor the first answered with, so it stays
- * where the wait began. A wait as a name the board ends is told why its claim did; a wait as no name
- * ends only with its person's removal, and is `NameNotHeld`, as their calls are.
- *
- * A wait its edge named (`Wait.call`) tells the workspace's directory which board it waits on first,
- * so a cancel of its call reaches the board from then on; then asks whether its caller cancelled it,
- * before it looks, at every lap, and before it hands anything over; and each look names the call to
- * the board, which keeps what it hands the call for a cancel to take back (`cancelCall`).
+ * Waits on a board, as a blocking call held until the edge's `until`, timed from the call's arrival,
+ * and never more than 50 s (`holdWait`): the board looks first, acknowledging the call's `ack` and
+ * replacing the holder's older wait, and answers at once what it has to show, a replacement or a
+ * report; otherwise the wait opens a socket on the board, and every look after it carries the call's
+ * id and form, which the board keeps the wait's answer by. The first look's notices, an unknown
+ * `ack` and an ignored `after`, are carried onto whichever page it answers. A wait as a name the
+ * board ends is told why its claim did; a wait as no name ends only with its person's removal, and is
+ * `NameNotHeld`, as their calls are.
  */
 const waitHeld = Effect.fn("MessagesCore.wait")(function* (
 	caller: MessagesCaller,
@@ -367,47 +349,33 @@ const waitHeld = Effect.fn("MessagesCore.wait")(function* (
 	wait: Wait,
 ) {
 	const board = yield* waitBoard(input);
-	const named = wait.call === undefined ? undefined : yield* callKey(caller, wait.call);
 
-	if (named !== undefined) {
-		yield* inDirectory(caller.space, "waitingOn", { call: named, board });
-	}
+	const look = (given: Record<string, unknown>) =>
+		Effect.flatMap(onBoard(caller, board, "waited", given), decoded(Waited));
 
-	const cancelled =
-		named === undefined
-			? Effect.succeed(false)
-			: inDirectory(caller.space, "cancelled", { call: named });
+	const first = yield* look(defined(input));
 
-	if (yield* cancelled) {
-		return yield* cancelledBefore(input.after ?? 0);
-	}
-
-	const look = (given: WaitInput) =>
-		Effect.flatMap(
-			onBoard(
-				caller,
-				board,
-				"waited",
-				named === undefined ? defined(given) : { ...defined(given), call: named },
-			),
-			decoded(Waited),
-		);
-
-	const first = yield* look(input);
-
-	if (first.page.entries.length > 0) {
+	if (answers(first.page)) {
 		return first.page;
 	}
 
 	const { waitFor } = first;
-	const again = Effect.map(look({ ...input, after: waitFor.after }), ({ page }) => page);
+	const flags = firstFlags(first.page);
+
+	const later = {
+		...defined({ ...input, ack: undefined }),
+		...(waitFor.openCall === undefined ? {} : { openCall: waitFor.openCall }),
+		...(waitFor.passedAck === undefined ? {} : { passedAck: waitFor.passedAck }),
+		...(waitFor.everything ? { after: waitFor.after } : {}),
+	};
+
+	const again = Effect.map(look(later), ({ page }): Page => ({ ...page, ...flags }));
 
 	return yield* holdWait(wait, {
 		open: openWait(yield* boardFetch(caller, board), waitFor),
 		look: again,
 		ended: waitFor.name === null ? Effect.fail(new NameNotHeld()) : again,
 		after: waitFor.after,
-		cancelled,
 	});
 });
 
@@ -738,6 +706,37 @@ const TASK_STATE = Schema.NullOr(WaitTaskState);
 /** A completed wait task's page, or none. */
 const RESULT = Schema.NullOr(Page);
 
+/** What a claim answers an r1 caller, encoded through revision 1's own schemas. */
+const CLAIMED_R1 = Schema.Union([R1.Claimed, R1.ThreadClaimed]);
+
+/** What a read answers an r1 caller. */
+const READ_R1 = Schema.Union([R1.Page, R1.Boards]);
+
+/**
+ * The schema an answer is encoded through for `caller`: revision 1's for a caller that reads 1, so
+ * no field revision 2 added reaches an edge whose strict schemas would refuse it.
+ */
+const at = <S extends Schema.Decoder<unknown>, T extends Schema.Decoder<unknown>>(
+	caller: MessagesCaller,
+	latest: S,
+	first: T,
+): S => (readsOf(caller) < 2 ? (first as unknown as S) : latest);
+
+/**
+ * A call from a caller that reads a later revision of Messages' contract than this core: refused
+ * before anything runs, as a value (`CoreBehind`), which the edge serves as `core.retry_later`.
+ */
+const coreBehind = (caller: MessagesCaller): CoreBehind | undefined =>
+	readsOf(caller) > REVISION
+		? {
+				status: 503,
+				body: {
+					code: "CoreBehind",
+					message: `The core reads revision ${REVISION} of Messages' contract, and the call revision ${readsOf(caller)}.`,
+				},
+			}
+		: undefined;
+
 /**
  * Whether the workspace `space`'s directory answers, and the Worker has bound its boards' class, so
  * the core can reach its stores (`MessagesCoreRpc.ready`). The directory is only read, so it records
@@ -810,7 +809,7 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 	 */
 	async #answer<S extends Schema.Decoder<unknown>>(
 		call: keyof MessagesCoreRpc,
-		space: string,
+		caller: MessagesCaller | string,
 		effect: Effect.Effect<unknown, Refusal, Stores>,
 		schema: S,
 	): Promise<CoreAnswer<S["Type"]>> {
@@ -818,6 +817,13 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 
 		if (unconfigured !== undefined) {
 			return unconfigured;
+		}
+
+		const space = typeof caller === "string" ? caller : caller.space;
+		const behind = typeof caller === "string" ? undefined : coreBehind(caller);
+
+		if (behind !== undefined) {
+			return behind;
 		}
 
 		const exit = await runtime.runPromiseExit(
@@ -847,13 +853,13 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 	 */
 	async #unrefused<S extends Schema.Decoder<unknown>>(
 		call: keyof MessagesCoreRpc,
-		space: string,
+		caller: MessagesCaller,
 		effect: Effect.Effect<unknown, Refusal, Stores>,
 		schema: S,
-	): Promise<Answer<200, S["Type"]> | NotConfigured> {
-		const answer = await this.#answer(call, space, Effect.orDie(effect), schema);
+	): Promise<Answer<200, S["Type"]> | NotConfigured | CoreBehind> {
+		const answer = await this.#answer(call, caller, Effect.orDie(effect), schema);
 
-		if (answer.status === 200 || answer.status === 500) {
+		if (answer.status === 200 || answer.status === 500 || answer.status === 503) {
 			return answer;
 		}
 
@@ -884,62 +890,78 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 	}
 
 	claim(caller: MessagesCaller, input: ClaimInput): Promise<CoreAnswer<Claimed | ThreadClaimed>> {
-		return this.#answer("claim", caller.space, claim(caller, input), CLAIMED);
+		return this.#answer("claim", caller, claim(caller, input), at(caller, CLAIMED, CLAIMED_R1));
 	}
 
 	release(caller: MessagesCaller, input: ReleaseInput): Promise<CoreAnswer<Released>> {
-		return this.#answer("release", caller.space, release(caller, input), Released);
+		return this.#answer(
+			"release",
+			caller,
+			release(caller, input),
+			at(caller, Released, R1.Released),
+		);
 	}
 
 	post(caller: MessagesCaller, input: PostInput): Promise<CoreAnswer<Posted>> {
-		return this.#answer("post", caller.space, post(caller, input), Posted);
+		return this.#answer("post", caller, post(caller, input), at(caller, Posted, R1.Posted));
 	}
 
 	read(caller: MessagesCaller, input: ReadInput): Promise<CoreAnswer<Page | Boards>> {
-		return this.#answer("read", caller.space, read(caller, input), READ);
+		return this.#answer("read", caller, read(caller, input), at(caller, READ, READ_R1));
 	}
 
 	follow(caller: MessagesCaller, input: ReadInput): Promise<CoreAnswer<Page>> {
-		return this.#answer("follow", caller.space, follow(caller, input), Page);
+		return this.#answer("follow", caller, follow(caller, input), at(caller, Page, R1.Page));
 	}
 
 	boards(caller: MessagesCaller): Promise<CoreAnswer<Boards>> {
-		return this.#answer("boards", caller.space, boards(caller), Boards);
+		return this.#answer("boards", caller, boards(caller), Boards);
 	}
 
 	removeEntry(caller: MessagesCaller, board: string, seq: number): Promise<CoreAnswer<null>> {
-		return this.#answer("removeEntry", caller.space, removeEntry(caller, board, seq), Schema.Null);
+		return this.#answer("removeEntry", caller, removeEntry(caller, board, seq), Schema.Null);
 	}
 
 	wait(caller: MessagesCaller, input: WaitInput, wait: Wait): Promise<CoreAnswer<Page>> {
-		return this.#answer("wait", caller.space, waitHeld(caller, input, wait), Page);
+		return this.#answer("wait", caller, waitHeld(caller, input, wait), at(caller, Page, R1.Page));
 	}
 
-	cancelCall(caller: MessagesCaller, call: string): Promise<Answer<200, null> | NotConfigured> {
-		return this.#unrefused("cancelCall", caller.space, cancelCall(caller, call), Schema.Null);
+	/** Kept one release, for a 0.9.1 edge: it touches no store, and answers `null`, bare. */
+	async cancelCall(
+		_caller: MessagesCaller,
+		_call: string,
+	): Promise<Answer<200, null> | NotConfigured> {
+		await runtime.runPromise(cancelCall());
+
+		return { status: 200, body: null };
 	}
 
 	startWait(caller: MessagesCaller, input: WaitInput): Promise<CoreAnswer<StartedWait>> {
-		return this.#answer("startWait", caller.space, startWait(caller, input), StartedWait);
+		return this.#answer("startWait", caller, startWait(caller, input), StartedWait);
 	}
 
 	checkWait(
 		caller: MessagesCaller,
 		taskId: string,
 		wait: Wait,
-	): Promise<Answer<200, WaitTaskState | null> | NotConfigured> {
-		return this.#unrefused("checkWait", caller.space, checkWait(caller, taskId, wait), TASK_STATE);
+	): Promise<Answer<200, WaitTaskState | null> | NotConfigured | CoreBehind> {
+		return this.#unrefused("checkWait", caller, checkWait(caller, taskId, wait), TASK_STATE);
 	}
 
 	waitResult(caller: MessagesCaller, taskId: string): Promise<CoreAnswer<Page | null>> {
-		return this.#answer("waitResult", caller.space, waitResult(caller, taskId), RESULT);
+		return this.#answer(
+			"waitResult",
+			caller,
+			waitResult(caller, taskId),
+			at(caller, RESULT, Schema.NullOr(R1.Page)),
+		);
 	}
 
 	cancelWait(
 		caller: MessagesCaller,
 		taskId: string,
-	): Promise<Answer<200, WaitTaskState | null> | NotConfigured> {
-		return this.#unrefused("cancelWait", caller.space, cancelWait(caller, taskId), TASK_STATE);
+	): Promise<Answer<200, WaitTaskState | null> | NotConfigured | CoreBehind> {
+		return this.#unrefused("cancelWait", caller, cancelWait(caller, taskId), TASK_STATE);
 	}
 
 	/**

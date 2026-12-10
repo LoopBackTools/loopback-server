@@ -8,7 +8,7 @@ import { Boards, Claimed, Posted, ThreadClaimed } from "../../src/contract/schem
 import { leaseOf } from "../../src/core/board/object.ts";
 import { BoardInvalid, NameNotHeld } from "../../src/domain/errors.ts";
 import { refusalOf as refusalAnswer } from "../../src/domain/refusals.ts";
-import { NAME_LEASE_MS } from "../../src/domain/limits.ts";
+import { NAME_LEASE_MS, RECEIPT_KEEP_MS } from "../../src/domain/limits.ts";
 import { claimedText } from "../../src/domain/text.ts";
 import { MessagesCore } from "../../src/core/core.ts";
 import { liveUpgrade, StoreUnreachable } from "../../src/rpc.ts";
@@ -286,12 +286,12 @@ describe("the core", () => {
 			const followed = yield* followVia(ada, { for: reviewer, after: 0 });
 			expect(followed.entries.map((entry) => entry.seq)).toEqual([seq]);
 			expect(followed.head).toBe(seq);
-			expect(yield* reviewerRow()).toEqual({ heardAt: start, cursor: 0 });
+			expect(yield* reviewerRow()).toEqual({ heardAt: start, cursor: 1 });
 
 			// Following the board itself hears from no name.
 			const watched = yield* followVia(callerIn(space), { board: "alpha", after: 0 });
 			expect(watched.entries.length).toBeGreaterThan(0);
-			expect(yield* reviewerRow()).toEqual({ heardAt: start, cursor: 0 });
+			expect(yield* reviewerRow()).toEqual({ heardAt: start, cursor: 1 });
 
 			// A read for the name, by contrast, is heard from and moves the cursor.
 			yield* readVia(ada, { for: reviewer });
@@ -360,7 +360,11 @@ describe("the core", () => {
 
 			holdWorkspace(space, start + 2000);
 			expect(yield* Effect.promise(() => runDurableObjectAlarm(board))).toBe(true);
-			expect(yield* kinds()).toEqual({ alarm: null, kinds: ["claimed", "lapsed"] });
+			// Set for nothing but the claim's receipt, kept two days.
+			expect(yield* kinds()).toEqual({
+				alarm: start + RECEIPT_KEEP_MS,
+				kinds: ["claimed", "lapsed"],
+			});
 		}),
 	);
 

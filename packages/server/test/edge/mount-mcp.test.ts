@@ -7,7 +7,6 @@ import { newId } from "../../src/core/domain/ids.ts";
 import type { Caller } from "../../src/rpc.ts";
 import {
 	agentRefusal,
-	callName,
 	CallerGone,
 	checkOn,
 	createEdge,
@@ -17,6 +16,7 @@ import {
 } from "../../src/edge/index.ts";
 import type { McpPart, Mount, Refusal } from "../../src/edge/index.ts";
 import { TASKS_EXTENSION_ID } from "../../src/edge/generated/mcp-runtime.gen.ts";
+import { callName } from "../../src/edge/mcp/cancel.ts";
 import { inboxOwns, TASK_OPERATIONS, taskIdOf } from "../../src/edge/mcp/tasks.ts";
 import { PORTS, TEST_BUDGETS } from "./deployment.ts";
 import {
@@ -47,8 +47,8 @@ import type { JsonObject } from "../json.ts";
  * A deployment's mount serves its part of the MCP server on the edge's one `/mcp`, beside the inbox's
  * tools: its tools after the inbox's, for a caller it serves, with every tool's layer the edge gives
  * and none of the inbox's own; its tasks under the request's one Tasks extension, each part keeping
- * its own; and a 2025-era client's cancels. Through the test Worker's real `/mcp`, with the fixture
- * mount's one task-making tool.
+ * its own; and a 2025-era client's cancels, which reach the inbox's core alone. Through the test
+ * Worker's real `/mcp`, with the fixture mount's one task-making tool.
  */
 
 /** The fixture mount, with the fixture part, serving `serves`: every caller unless told. */
@@ -226,14 +226,16 @@ describe("a mount's part, handed the request", () => {
 		vi.restoreAllMocks();
 	});
 
-	it("waits as the inbox's tools do: the deployment's budgets, the caller's credential, and the call named for a 2025-era cancel", async () => {
+	it("waits as the inbox's tools do, the deployment's budgets and the caller's credential, its call named for no cancel, a 2025-era client's included", async () => {
 		const { edge } = mounted();
+		// A 2025-era client names the session the edge gave it on every request after its first.
 		const agent = await connect({ mode: "legacy", edge });
 		const answer = answerIn(await agent.callTool({ name: FIXTURE_TOOL, arguments: { say: "Hi" } }));
 		await agent.close();
 
 		expect(answer).toMatchObject({
 			said: "Hi",
+			named: false,
 			budgetMs: TEST_BUDGETS.waitMs,
 			keepAliveMs: TEST_BUDGETS.keepAliveMs,
 			holdMs: TEST_BUDGETS.holdMs,
@@ -241,10 +243,6 @@ describe("a mount's part, handed the request", () => {
 			expiresAt: null,
 		});
 		expect(answer.requestId).toMatch(/^[0-9a-f-]{36}$/);
-		expect(answer.session).toMatch(/^[0-9a-f-]{36}$/);
-		const [session, id] = JSON.parse(answer.call ?? "[]");
-		expect(session).toBe(answer.session);
-		expect(answer.call).toBe(callName(String(session), id));
 	});
 
 	it("tells a client that asked for progress what the part says its wait is for", async () => {
@@ -266,8 +264,6 @@ describe("a mount's part, handed the request", () => {
 				}),
 			}),
 		);
-		// A modern call names no session, so no cancel reaches it by name.
-		expect(answerIn(called.result)).toMatchObject({ session: null, call: null });
 	});
 
 	it("answers a call that failed as the inbox's are: logged once under the request's id, and an incident to quote", async () => {
@@ -447,18 +443,8 @@ describe("the tasks of the inbox and its mounts, under the request's one Tasks e
 });
 
 describe("a 2025-era client's cancel", () => {
-	it("sends a 2025-era cancel to the inbox's core and to each served mount", async () => {
+	it("sends a 2025-era cancel to the inbox's core, a mount served beside it", async () => {
 		const cancelled: Array<string> = [];
-		const served = fixturePart();
-		const unserved = fixturePart();
-
-		const other: Mount<Env> = {
-			...fixture(() => false, undefined, unserved.part).mount,
-			name: "other",
-			paths: ["/other/*"],
-			// Its part is never served, so it registers nothing.
-			tools: [],
-		};
 
 		const edge = deploy(
 			{
@@ -480,61 +466,13 @@ describe("a 2025-era client's cancel", () => {
 						}),
 				}),
 			},
-			[fixture(() => true, undefined, served.part).mount, other],
+			[fixture(() => true, undefined, fixturePart().part).mount],
 		);
 
-		// The fixture's tool, as a 2025-era client calls it, names its wait by the session and the call.
-		const agent = await connect({ mode: "legacy", edge });
-		const answer = answerIn(await agent.callTool({ name: FIXTURE_TOOL, arguments: { say: "Hi" } }));
-		await agent.close();
-		const call = answer.call ?? "";
-		const [session, id] = JSON.parse(call);
-		expect(call).toBe(callName(String(session), id));
-
-		const response = await post2025(edge, cancelOf(id), String(session));
+		const response = await post2025(edge, cancelOf(3), "session-1");
 		expect(response.ok).toBe(true);
 
-		expect(cancelled).toEqual([call]);
-		expect(served.heard).toEqual([{ method: "cancelCall", call }] satisfies Array<Heard>);
-		// A mount that serves the caller nothing hears nothing of their calls.
-		expect(unserved.heard).toEqual([]);
-	});
-
-	it("is passed on to every one that hears it, though one of them failed to hear it, which is logged", async () => {
-		const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
-
-		try {
-			const { part, heard } = fixturePart();
-
-			const breaking: McpPart = {
-				...part,
-				cancel: async () => {
-					throw new Error("The fixture's core is down.");
-				},
-			};
-
-			// A second mount's part, which hears cancels as the first's does, and registers no tool of its own.
-			const deaf = fixturePart();
-
-			const second: Mount<Env> = {
-				...fixture(() => true, undefined, { ...deaf.part, register: () => undefined }).mount,
-				name: "second",
-				paths: ["/second/*"],
-				tools: [],
-			};
-
-			const edge = deploy({}, [fixture(() => true, undefined, breaking).mount, second]);
-			const response = await post2025(edge, cancelOf(3), "session-1");
-
-			expect(response.ok).toBe(true);
-			expect(heard).toEqual([]);
-			expect(deaf.heard).toEqual([{ method: "cancelCall", call: callName("session-1", 3) }]);
-			expect(lines(warned)).toEqual([
-				expect.objectContaining({ event: "edge.cancel_not_passed", "loopback.mount": "fixture" }),
-			]);
-		} finally {
-			vi.restoreAllMocks();
-		}
+		expect(cancelled).toEqual([callName("session-1", 3)]);
 	});
 });
 

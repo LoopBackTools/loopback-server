@@ -3,7 +3,7 @@ import type { Admitted, Budgets, McpPart, Mount } from "../../src/edge/index.ts"
 import { declaresTasks } from "../../src/edge/generated/mcp-runtime.gen.ts";
 import type { CreateTaskParams, Task } from "../../src/edge/generated/mcp-runtime.gen.ts";
 
-/** A mount's part of the MCP server that adds nothing to it: no tools, no tasks and no cancels. */
+/** A mount's part of the MCP server that adds nothing to it: no tools and no tasks. */
 export const NO_MCP: McpPart = {
 	register: () => undefined,
 	owns: () => false,
@@ -13,7 +13,6 @@ export const NO_MCP: McpPart = {
 		update: () => Promise.resolve(false),
 		cancel: () => Promise.resolve(false),
 	}),
-	cancel: () => Promise.resolve(),
 };
 
 /** The fixture part's one tool, which answers with a task to a client that declares Tasks. */
@@ -39,9 +38,8 @@ export const FixtureInput = z.strictObject({
 export interface FixtureAnswer {
 	readonly said: string;
 	readonly requestId: string;
-	readonly session: string | null;
-	/** The name the wait carries, for a 2025-era client's cancel to reach (`Wait.call`). */
-	readonly call: string | null;
+	/** Whether the wait carries a call's name (`Wait.call`), which only the inbox's waits do. */
+	readonly named: boolean;
 	readonly budgetMs: number;
 	readonly keepAliveMs: number;
 	/** How long one check of a task is held (`MountRequest.check`). */
@@ -55,7 +53,7 @@ export const fixtureTaskId = (): string => `fixture.${crypto.randomUUID()}`;
 /** The task ids the fixture part makes, and only those. */
 const FIXTURE_TASK = /^fixture\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/** One thing the fixture part was asked: of its tasks, by method, or to cancel a call, by its name. */
+/** One thing the fixture part was asked of its tasks, by method. */
 export type Heard =
 	| {
 			readonly method: "create";
@@ -68,8 +66,7 @@ export type Heard =
 			readonly method: "get" | "update" | "cancel";
 			readonly taskId: string;
 			readonly principal: string | undefined;
-	  }
-	| { readonly method: "cancelCall"; readonly call: string };
+	  };
 
 /** A task the fixture part holds, with the principal it was made for, and whether it was cancelled. */
 interface Held {
@@ -86,7 +83,7 @@ interface Held {
  *
  * Its store holds its tasks in memory for the isolate's life, each bound to the principal it was made
  * for, as a store must: a task asked for under another principal is answered as one that isn't
- * there. Everything the part is asked, of its tasks and of cancels, is kept in `heard`, in order.
+ * there. Everything the part is asked of its tasks is kept in `heard`, in order.
  */
 export const fixturePart = () => {
 	const heard: Array<Heard> = [];
@@ -119,8 +116,7 @@ export const fixturePart = () => {
 					const answer: FixtureAnswer = {
 						said: say,
 						requestId: request.requestId,
-						session: request.session ?? null,
-						call: wait.call ?? null,
+						named: "call" in wait,
 						budgetMs: wait.budgetMs,
 						keepAliveMs: wait.keepAliveMs,
 						holdMs: request.check().budgetMs,
@@ -178,9 +174,6 @@ export const fixturePart = () => {
 				return found !== undefined;
 			},
 		}),
-		cancel: async (call) => {
-			heard.push({ method: "cancelCall", call });
-		},
 	};
 
 	return { part, heard };

@@ -6,7 +6,6 @@ import { DurableObject } from "cloudflare:workers";
 import { Clock, Effect, Exit, Layer, ManagedRuntime, Schema } from "effect";
 import { Migrator, SqlClient } from "effect/sql";
 import { Boards, REVISION } from "../contract/schema.ts";
-import { CANCEL_KEEP_MS } from "../domain/limits.ts";
 import { MESSAGES_CORE } from "../log/index.ts";
 import { encodeExit, RESTART_REASON } from "./rpc.ts";
 import type { ExitJson, StoreStub } from "./rpc.ts";
@@ -171,65 +170,27 @@ const beginRemoval = Effect.fn("Directory.beginRemoval")(function* (person: stri
 	);
 });
 
-/**
- * The call `call`, a hash of who called and the name the edge gave it, waits on the board `board`
- * from now: kept for a cancel of it to reach the board (`cancelCall`). What is older than
- * `CANCEL_KEEP_MS` is let go as it is kept.
+/*
+ * A 0.9.1 core's take-back of a 2025-era client's cancelled call: there is nothing to take back once
+ * an answer moves no read point, so each operation answers what is true and touches no table. A 0.9.1
+ * core still calls them while it runs beside this directory, for one release: a store serves an
+ * operation for one release after its last caller is gone (docs/versioned-messages.md). 0.10.1 deletes
+ * them, with the `waiting_calls` and `cancelled_calls` tables.
  */
-const waitingOn = Effect.fn("Directory.waitingOn")(function* (call: string, board: string) {
-	const sql = yield* SqlClient.SqlClient;
-	const now = yield* Clock.currentTimeMillis;
 
-	yield* transaction(
-		Effect.gen(function* () {
-			yield* sql`DELETE FROM waiting_calls WHERE at < ${now - CANCEL_KEEP_MS}`.pipe(stored);
-			yield* sql`
-				INSERT INTO waiting_calls (call, board, at) VALUES (${call}, ${board}, ${now})
-				ON CONFLICT (call, board) DO NOTHING
-			`.pipe(stored);
-		}),
-	);
+/** A 0.9.1 core's wait says which board it waits on: nothing is kept, so `null`. */
+const waitingOn = Effect.fn("Directory.waitingOn")(function* (_call: string, _board: string) {
+	return yield* Effect.succeed(null);
 });
 
-/**
- * The call `call`, a hash of who called and the name the edge gave it, was cancelled now: answers
- * the boards it waited on, for each to take back what it handed the call. Cancels older than
- * `CANCEL_KEEP_MS` are let go as it is kept; cancelling it again keeps when it first was.
- */
-const cancelCall = Effect.fn("Directory.cancelCall")(function* (call: string) {
-	const sql = yield* SqlClient.SqlClient;
-	const now = yield* Clock.currentTimeMillis;
-
-	return yield* transaction(
-		Effect.gen(function* () {
-			yield* sql`DELETE FROM cancelled_calls WHERE cancelled_at < ${now - CANCEL_KEEP_MS}`.pipe(
-				stored,
-			);
-			yield* sql`
-				INSERT INTO cancelled_calls (call, cancelled_at) VALUES (${call}, ${now})
-				ON CONFLICT (call) DO NOTHING
-			`.pipe(stored);
-
-			const waited = yield* sql<{ readonly board: string }>`
-				SELECT board FROM waiting_calls WHERE call = ${call} AND at >= ${now - CANCEL_KEEP_MS}
-				ORDER BY board
-			`.pipe(stored);
-
-			return waited.map(({ board }) => board);
-		}),
-	);
+/** A 0.9.1 core's cancel of a call: no board has anything to take back. */
+const cancelCall = Effect.fn("Directory.cancelCall")(function* (_call: string) {
+	return yield* Effect.succeed<ReadonlyArray<string>>([]);
 });
 
-/** Whether the call `call` was cancelled, within the last `CANCEL_KEEP_MS`. */
-const cancelled = Effect.fn("Directory.cancelled")(function* (call: string) {
-	const sql = yield* SqlClient.SqlClient;
-	const now = yield* Clock.currentTimeMillis;
-
-	const rows = yield* sql`
-		SELECT 1 FROM cancelled_calls WHERE call = ${call} AND cancelled_at >= ${now - CANCEL_KEEP_MS}
-	`.pipe(stored);
-
-	return rows.length > 0;
+/** Whether a 0.9.1 core's call was cancelled: none is kept, so never. */
+const cancelled = Effect.fn("Directory.cancelled")(function* (_call: string) {
+	return yield* Effect.succeed(false);
 });
 
 /** Lets the mark of the person `person`'s removal go, once every board has removed them. */

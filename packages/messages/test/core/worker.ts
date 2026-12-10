@@ -7,7 +7,7 @@ import { exports, WorkerEntrypoint } from "cloudflare:workers";
 import type { Calling } from "@loopbacktools/server/restart";
 import { Predicate } from "effect";
 import type { Clock } from "effect";
-import { clockHook } from "../../src/core/board/object.ts";
+import { clockHook, migrationsHook } from "../../src/core/board/object.ts";
 import {
 	Board as CoreBoard,
 	Directory as CoreDirectory,
@@ -18,6 +18,7 @@ import type { DirectoryOperation } from "../../src/core/directory.ts";
 import { boardName, RESTART_REASON } from "../../src/core/rpc.ts";
 import type { BoardEnvelope, BoardOperation, ExitJson } from "../../src/core/rpc.ts";
 import { boardClock } from "./clock.ts";
+import { heldMigration } from "./migrations.ts";
 import { isSilenced, reach } from "./landing.ts";
 import type { Moment } from "./landing.ts";
 
@@ -145,7 +146,18 @@ export class Board extends CoreBoard {
 	protected override [clockHook](): Clock.Clock {
 		return boardClock(this.ctx);
 	}
+
+	protected override [migrationsHook](): string | undefined {
+		return heldMigration(workspaceNamed(this.ctx.id.name));
+	}
 }
+
+/** The workspace a board's name says it is in: `[workspace, board]`; none for another name. */
+const workspaceNamed = (name: string | undefined): string | undefined => {
+	const named: unknown = JSON.parse(name ?? "[]");
+
+	return Array.isArray(named) && Predicate.isString(named[0]) ? named[0] : undefined;
+};
 
 /**
  * The Directory as the core exports it, running what a test landed (`landAt`) before a wait says

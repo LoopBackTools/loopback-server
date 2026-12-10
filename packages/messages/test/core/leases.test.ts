@@ -3,7 +3,7 @@ import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "c
 import { Effect, Predicate } from "effect";
 import { vi } from "vitest";
 import { ClaimLost, NameOwned, ThreadHeld } from "../../src/domain/errors.ts";
-import { NAME_LEASE_MS } from "../../src/domain/limits.ts";
+import { NAME_LEASE_MS, RECEIPT_KEEP_MS } from "../../src/domain/limits.ts";
 import { EVENTS } from "../../src/log/index.ts";
 import type { BoardEnvelope } from "../../src/core/rpc.ts";
 import {
@@ -169,11 +169,12 @@ describe("a name's lease", () => {
 			expect(yield* nameRow(board, "planner")).toMatchObject({ holder_person: "ada" });
 			expect(yield* alarmOf(board)).toBe(start + 30_000 + NAME_LEASE_MS);
 
-			// At the planner's, it lapses the planner, and with no name held, it is set for nothing.
+			// At the planner's, it lapses the planner, and with no name held, it is set for nothing but
+			// the first claim's receipt, kept two days.
 			yield* holdAt(board, start + 30_000 + NAME_LEASE_MS);
 			expect(yield* runAlarm(board)).toBe(true);
 			expect(yield* kindsOf(board)).toEqual(["claimed", "claimed", "lapsed", "lapsed"]);
-			expect(yield* alarmOf(board)).toBeNull();
+			expect(yield* alarmOf(board)).toBe(start + RECEIPT_KEEP_MS);
 
 			expect((yield* read(board)).entries.slice(2)).toEqual([
 				{ ...lapsedEntry("reviewer", 1, start + NAME_LEASE_MS), seq: 3 },
@@ -489,11 +490,11 @@ describe("a name's lease", () => {
 			expect(failed).toHaveLength(1);
 			expect(yield* alarmOf(board)).toBe(start + NAME_LEASE_MS + 10_000);
 
-			// Run again, it lapses the name, and is set for nothing.
+			// Run again, it lapses the name, and is set for nothing but the claim's receipt's keep.
 			yield* holdAt(board, start + NAME_LEASE_MS + 10_000);
 			expect(yield* runAlarm(board)).toBe(true);
 			expect(yield* kindsOf(board)).toEqual(["claimed", "lapsed"]);
-			expect(yield* alarmOf(board)).toBeNull();
+			expect(yield* alarmOf(board)).toBe(start + RECEIPT_KEEP_MS);
 		}),
 	);
 });

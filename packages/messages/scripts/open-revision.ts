@@ -5,7 +5,7 @@
  * spec names revision `n` `r<n>`. Loopback's contract keeps its own the same way
  * (packages/contract/scripts/open-revision.ts).
  */
-export const OPEN_REVISION: number | undefined = undefined;
+export const OPEN_REVISION: number | undefined = 2;
 
 /** A revision's name as the spec declares it, `r<n>`, where there is one. */
 const named = (revision: number | undefined): string | undefined =>

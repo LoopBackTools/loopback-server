@@ -99,8 +99,8 @@ export const MIGRATIONS = {
 				ended_at INTEGER
 			)
 		`;
-		// A name's holder, ended when the next one takes it or it is released, and the ended ones to
-		// forget.
+		// A name's holder, ended when the next one takes it, it is released, or it lapses, and the ended
+		// ones to forget.
 		yield* sql`CREATE INDEX holders_holding ON holders (name) WHERE ended_at IS NULL`;
 		yield* sql`CREATE INDEX holders_ended ON holders (ended_at) WHERE ended_at IS NOT NULL`;
 		// The threads a name holds, handed to its next holder and freed when it is released.
@@ -215,7 +215,92 @@ export const MIGRATIONS = {
 		// Every entry written before it was recorded was written at revision 1, the first.
 		yield* sql`ALTER TABLE entries ADD COLUMN revision INTEGER NOT NULL DEFAULT 1`;
 	}),
+	"0010_recipients": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+		// Who each entry reached, and why: fixed once written, deleted only with its entry.
+		yield* sql`
+			CREATE TABLE recipients (
+				name TEXT NOT NULL, seq INTEGER NOT NULL, reason TEXT NOT NULL,
+				PRIMARY KEY (name, seq)
+			) WITHOUT ROWID
+		`;
+		// What each name hasn't acknowledged: why it reached the name; the last hand-over (the holder's
+		// epoch, 0 when older code showed it; the receipt; how; at which revision); and the epoch of the
+		// holder it was last shown again or pointed out to.
+		yield* sql`
+			CREATE TABLE owed (
+				name TEXT NOT NULL, seq INTEGER NOT NULL, reason TEXT NOT NULL,
+				handed_epoch INTEGER, handed_receipt TEXT, handed_how TEXT, handed_reads INTEGER,
+				repeated_epoch INTEGER,
+				PRIMARY KEY (name, seq)
+			) WITHOUT ROWID
+		`;
+		// Each answer to a name that showed anything, and each r2 claim's empty one, and their rows: for
+		// `ack` and a task's stored result, for two days from when it was made or last acknowledged.
+		yield* sql`
+			CREATE TABLE receipts (
+				id TEXT NOT NULL, name TEXT NOT NULL, person TEXT NOT NULL, epoch INTEGER NOT NULL,
+				how TEXT NOT NULL, reads INTEGER NOT NULL, made_at INTEGER NOT NULL,
+				PRIMARY KEY (id)
+			) WITHOUT ROWID
+		`;
+		yield* sql`CREATE INDEX receipts_by_age ON receipts (made_at)`;
+		yield* sql`
+			CREATE TABLE receipt_rows (
+				receipt TEXT NOT NULL, seq INTEGER NOT NULL, reason TEXT NOT NULL, shown_before TEXT,
+				PRIMARY KEY (receipt, seq)
+			) WITHOUT ROWID
+		`;
+		// The projection's checkpoint, whether an older-code sweep is due, and each name's standing in
+		// each thread.
+		yield* sql`
+			CREATE TABLE recipients_through (
+				one INTEGER PRIMARY KEY CHECK (one = 1), seq INTEGER NOT NULL, sweep_due INTEGER
+			)
+		`;
+		yield* sql`
+			CREATE TABLE thread_followers (
+				thread INTEGER NOT NULL, name TEXT NOT NULL, standing TEXT NOT NULL,
+				PRIMARY KEY (thread, name)
+			) WITHOUT ROWID
+		`;
+		// Who held a thread at a seq: one seek, billing a write only for claim entries.
+		yield* sql`CREATE INDEX entries_claims ON entries (thread, seq) WHERE kind IN ('claimed', 'released')`;
+		// Which code wrote each entry: none for code before 0.10.0.
+		yield* sql`ALTER TABLE entries ADD COLUMN writer INTEGER`;
+		// A label change's routing keys, plain: the keys and value indexes it set, and the post or reply
+		// it accompanies.
+		yield* sql`ALTER TABLE entries ADD COLUMN label_routes TEXT`;
+		// The name's most recent answer with rows, whichever holder it went to.
+		yield* sql`ALTER TABLE names ADD COLUMN last_receipt TEXT`;
+		// One open wait per holder, whether the holder ever passed ack, and the last receipt it
+		// acknowledged.
+		yield* sql`ALTER TABLE holders ADD COLUMN open_call TEXT`;
+		yield* sql`ALTER TABLE holders ADD COLUMN acked INTEGER`;
+		yield* sql`ALTER TABLE holders ADD COLUMN last_acked TEXT`;
+		// A task's form and notices, set as it starts; when it was replaced; and its answer, set at its
+		// first fetch: its own receipt when it showed rows, and everything else it said, as JSON.
+		yield* sql`ALTER TABLE wait_tasks ADD COLUMN answers_repeats INTEGER`;
+		yield* sql`ALTER TABLE wait_tasks ADD COLUMN ack_unknown INTEGER`;
+		yield* sql`ALTER TABLE wait_tasks ADD COLUMN after_ignored INTEGER`;
+		yield* sql`ALTER TABLE wait_tasks ADD COLUMN replaced_at INTEGER`;
+		yield* sql`ALTER TABLE wait_tasks ADD COLUMN receipt TEXT`;
+		yield* sql`ALTER TABLE wait_tasks ADD COLUMN answer TEXT`;
+		// The oldest migration set code must ship to run this database: none until a release contracts
+		// the schema.
+		yield* sql`CREATE TABLE schema_floor (one INTEGER PRIMARY KEY CHECK (one = 1), migration TEXT NOT NULL)`;
+	}),
 };
 
-/** The migrations as Effect's migrator runs them, those newer than the newest a board recorded. */
-export const migrations = SqliteMigrator.layer({ loader: Migrator.fromRecord(MIGRATIONS) });
+/**
+ * The migrations as Effect's migrator runs them, those newer than the newest a board recorded: every
+ * one, or, for a test's board held at an older schema, those up to `newest`.
+ */
+export const migrationsUpTo = (newest: string | undefined) =>
+	SqliteMigrator.layer({
+		loader: Migrator.fromRecord(
+			newest === undefined
+				? MIGRATIONS
+				: Object.fromEntries(Object.entries(MIGRATIONS).filter(([name]) => name <= newest)),
+		),
+	});

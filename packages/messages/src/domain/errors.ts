@@ -25,6 +25,12 @@ export class TooManyAddressees extends Schema.TaggedError<TooManyAddressees>()(
 	{},
 ) {}
 
+/** A reply that addresses names with `to` but has no text, which is what reaches them. */
+export class PostToWithoutText extends Schema.TaggedError<PostToWithoutText>()(
+	"PostToWithoutText",
+	{},
+) {}
+
 /** A new thread with no text, or a reply with neither text nor label changes. */
 export class PostEmpty extends Schema.TaggedError<PostEmpty>()("PostEmpty", {}) {}
 
@@ -87,6 +93,7 @@ export type Refusal =
 	| TooManyLabels
 	| PostTooLarge
 	| TooManyAddressees
+	| PostToWithoutText
 	| PostEmpty
 	| ThreadNotFound
 	| CursorAhead

@@ -5,7 +5,7 @@ import { vi } from "vitest";
 import { Page } from "../../src/contract/schema.ts";
 import { ClaimLost, RateLimited } from "../../src/domain/errors.ts";
 import { refusalOf as refusalAnswer } from "../../src/domain/refusals.ts";
-import { CANCEL_KEEP_MS, NAME_LEASE_MS, WAIT_TASK_KEEP_MS } from "../../src/domain/limits.ts";
+import { NAME_LEASE_MS, RECEIPT_KEEP_MS, WAIT_TASK_KEEP_MS } from "../../src/domain/limits.ts";
 import { WaitFor } from "../../src/core/waiting.ts";
 import { EVENTS } from "../../src/log/index.ts";
 import { WaitTaskState } from "../../src/rpc.ts";
@@ -21,16 +21,15 @@ import {
 	freshBoard,
 	head,
 	post,
+	read,
 	rowsOf,
 	stubOf,
 } from "./board.ts";
 import { holdWorkspace } from "./clock.ts";
-import { landAt } from "./landing.ts";
 import {
 	callerIn,
 	answered,
 	boardIn,
-	cancelVia,
 	checkWaitVia,
 	claimVia,
 	core,
@@ -279,6 +278,16 @@ describe("waiting", () => {
 			expect(yield* heardBy(forHolder)).toEqual(["wake"]);
 			expect(yield* heardBy(forBystander)).toEqual([]);
 
+			// Each acknowledges the reply, as a read for its name and its receipt do, so a wait opened now
+			// has nothing owed to answer, and only what a write brings could wake it.
+			for (const { token } of [starter, holder]) {
+				const shown = yield* read(board, { for: token });
+				yield* read(board, {
+					for: token,
+					...(shown.receipt === undefined ? {} : { ack: shown.receipt }),
+				});
+			}
+
 			const [again, ...others] = yield* waits();
 			yield* post(board, { as: replier.token, thread, labels: { state: "done" } });
 
@@ -323,12 +332,13 @@ describe("waiting", () => {
 			expect(yield* heardBy(forReader)).toEqual([]);
 
 			// Labelled, the thread wakes the wait on everything in it, the label change itself included,
-			// and a reply in it that reaches the reader wakes the reader's wait on its label too.
+			// and the reader's wait on its label, as the reader is owed the post in it now carrying the
+			// label; a reply in it that reaches the reader wakes it again.
 			yield* post(board, { as: writer.token, thread, labels: { state: "open" } });
 			expect(yield* heardBy(open)).toEqual(["wake"]);
-			expect(yield* heardBy(forReader)).toEqual([]);
-			yield* post(board, { as: writer.token, thread, text: "Now labelled" });
 			expect(yield* heardBy(forReader)).toEqual(["wake"]);
+			yield* post(board, { as: writer.token, thread, text: "Now labelled" });
+			expect(yield* heardBy(forReader)).toEqual(["wake", "wake"]);
 		}),
 	);
 
@@ -361,14 +371,12 @@ describe("waiting", () => {
 			yield* postVia(ada, { as: reviewer, text: "For the planner", to: ["planner"] });
 			const { seq } = yield* postVia(ada, { as: planner, text: "For everyone" });
 
-			expect(yield* waitVia(ada, { as: reviewer }, briefly())).toEqual({
+			expect(yield* waitVia(ada, { as: reviewer }, briefly())).toMatchObject({
 				entries: [],
 				threads: [],
 				head: seq,
 				more: false,
 			});
-			// Nothing up to the head reaches the name, so the cursor moves on to it.
-			expect(yield* nameRow(alpha, "reviewer")).toMatchObject({ cursor: seq });
 
 			// A wait after that head, as the answer says, is handed what comes, and moves the cursor on.
 			const { seq: next } = yield* postVia(ada, {
@@ -379,54 +387,7 @@ describe("waiting", () => {
 
 			const page = yield* waitVia(ada, { as: reviewer, after: seq }, briefly());
 			expect(said(page)).toEqual(["planner: Now for you"]);
-			expect(yield* nameRow(alpha, "reviewer")).toMatchObject({ cursor: next });
 		}),
-	);
-
-	it.live(
-		"moves the name's cursor on to the head each wait answers, so its next holder is handed nothing again",
-		() =>
-			Effect.gen(function* () {
-				const space = freshSpace();
-				const ada = callerIn(space, ADA);
-				const bo = callerIn(space, BO);
-				const alpha = boardIn(space, "alpha");
-				const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
-				const planner = yield* tokenVia(bo, "alpha", "planner");
-
-				// Something for the reviewer, then something that doesn't reach it: the wait answers the
-				// first, its head past it.
-				yield* postVia(bo, { as: planner, text: "For you", to: ["reviewer"] });
-
-				const { seq: elsewhere } = yield* postVia(bo, {
-					as: planner,
-					text: "For the builder",
-					to: ["builder"],
-				});
-
-				const answer = yield* waitVia(ada, { as: reviewer }, recording().wait);
-				expect(said(answer)).toEqual(["planner: For you"]);
-				expect(answer).toMatchObject({ head: elsewhere, more: false });
-
-				// Waiting again after that head, as the answer says, it is handed what comes next.
-				const held = holding(ada, { as: reviewer, after: answer.head });
-				yield* held.open;
-
-				const { seq: next } = yield* postVia(bo, {
-					as: planner,
-					text: "And this",
-					to: ["reviewer"],
-				});
-
-				expect(said(yield* waited(held.call))).toEqual(["planner: And this"]);
-				expect(yield* nameRow(alpha, "reviewer")).toMatchObject({ cursor: next });
-
-				// Released and taken again: nothing waits for the name, and its first wait is handed nothing.
-				yield* releaseVia(ada, { as: reviewer });
-				const taken = yield* claimVia(ada, { board: "alpha", name: "reviewer" });
-				expect(taken.waiting).toBe(0);
-				expect((yield* waitVia(ada, { as: taken.token }, briefly())).entries).toEqual([]);
-			}),
 	);
 
 	it.live("delivers a wait task's page up to the head it completed at", () =>
@@ -486,14 +447,15 @@ describe("waiting", () => {
 					"loopback.departure": "refused",
 				}),
 			]);
-			// The cursor stays at the head the wait's first look found, before what came: nothing up to
-			// it reached the name.
-			expect(yield* nameRow(alpha, "reviewer")).toMatchObject({ cursor: looked });
+			// Nothing was handed over: the post is owed, never handed.
+			expect(yield* rowsOf(alpha, "owed")).toEqual([
+				expect.objectContaining({ name: "reviewer", seq, handed_epoch: null }),
+			]);
+			expect(looked).toBeLessThan(seq);
 
 			// The name's next wait is handed it.
 			const page = yield* waitVia(ada, { as: reviewer }, recording().wait);
 			expect(said(page)).toEqual(["planner: For you"]);
-			expect(yield* nameRow(alpha, "reviewer")).toMatchObject({ cursor: seq });
 		}),
 	);
 
@@ -530,14 +492,20 @@ describe("waiting", () => {
 			const page = yield* waitResultVia(ada, taskId);
 			expect(page === null ? [] : said(page)).toEqual(["planner: For you"]);
 			expect(page).toMatchObject({ head: seq, more: false });
-			expect(yield* nameRow(alpha, "reviewer")).toMatchObject({ cursor: seq });
+			// Its first fetch stored the answer it formed, and its receipt.
+			const [fetched] = yield* rowsOf(alpha, "wait_tasks");
+			expect(fetched).toMatchObject({
+				...task,
+				receipt: page?.receipt,
+				answer: expect.any(String),
+			});
 
 			// What comes after it completed is no part of it, however often it is read.
 			yield* postVia(bo, { as: planner, text: "And this", to: ["reviewer"] });
 			expect(yield* checkWaitVia(ada, taskId, briefly())).toBe("completed");
 			expect(yield* waitResultVia(ada, taskId)).toEqual(page);
 			expect(yield* waitResultVia(ada, taskId)).toEqual(page);
-			expect(yield* rowsOf(alpha, "wait_tasks")).toEqual([task]);
+			expect(yield* rowsOf(alpha, "wait_tasks")).toEqual([fetched]);
 		}),
 	);
 
@@ -733,7 +701,8 @@ describe("waiting", () => {
 			expect(yield* checkWaitVia(ada, taskId, briefly())).toBeNull();
 			expect(yield* runAlarm(alpha)).toBe(true);
 			expect(yield* rowsOf(alpha, "wait_tasks")).toEqual([]);
-			expect(yield* alarmOf(alpha)).toBeNull();
+			// The claim's receipt is kept two days from its making, so the alarm is set for that.
+			expect(yield* alarmOf(alpha)).toBe(start + RECEIPT_KEEP_MS);
 		}),
 	);
 });
@@ -781,249 +750,6 @@ describe("starting wait tasks", () => {
 			yield* starts(board, { everything: true }, 60);
 			expect(yield* Effect.flip(startOn(board, { everything: true }))).toBeInstanceOf(RateLimited);
 			expect((yield* rowsOf(board, "wait_tasks")).length).toBe(119);
-		}),
-	);
-});
-
-describe("a call its caller cancels on another request, as a 2025-era MCP client does", () => {
-	it.live("stops the held wait, and leaves what comes for the name's next wait", () =>
-		Effect.gen(function* () {
-			const space = freshSpace();
-			const ada = callerIn(space, ADA);
-			const bo = callerIn(space, BO);
-			const alpha = boardIn(space, "alpha");
-			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
-			const planner = yield* tokenVia(bo, "alpha", "planner");
-			const held = holding(ada, { as: reviewer }, "session-1:7");
-			yield* held.open;
-
-			// The client cancels the call and stays: neither of its signals aborts, so the wait's laps
-			// would say it is still there. Then something reaches the name: it isn't handed over.
-			expect(yield* cancelVia(ada, "session-1:7")).toBeNull();
-			const logged = vi.spyOn(console, "info").mockImplementation(() => undefined);
-			const { seq } = yield* postVia(bo, { as: planner, text: "For you", to: ["reviewer"] });
-			const answer = yield* waited(held.call);
-			const left = linesOf(logged.mock.calls, EVENTS.callerLeft);
-			logged.mockRestore();
-
-			expect(answer.entries).toEqual([]);
-			expect(left).toEqual([
-				expect.objectContaining({
-					"loopback.handing_over": true,
-					"loopback.departure": "cancelled",
-				}),
-			]);
-			expect(yield* nameRow(alpha, "reviewer")).toMatchObject({ cursor: 0 });
-
-			// The name's next wait is handed it.
-			const page = yield* waitVia(ada, { as: reviewer }, recording().wait);
-			expect(said(page)).toEqual(["planner: For you"]);
-			expect(yield* nameRow(alpha, "reviewer")).toMatchObject({ cursor: seq });
-		}),
-	);
-
-	it.live("takes back what it handed a call cancelled within 30 s, for the name's next wait", () =>
-		Effect.gen(function* () {
-			const space = freshSpace();
-			const ada = callerIn(space, ADA);
-			const bo = callerIn(space, BO);
-			const alpha = boardIn(space, "alpha");
-			const start = Date.now();
-			holdWorkspace(space, start);
-			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
-			const planner = yield* tokenVia(bo, "alpha", "planner");
-			const { seq } = yield* postVia(bo, { as: planner, text: "Handed over", to: ["reviewer"] });
-
-			// The call is handed what waits at once, and its cursor moves on.
-			const handed = yield* waitVia(
-				ada,
-				{ as: reviewer },
-				recording(30_000, 20_000, "session-4:2").wait,
-			);
-
-			expect(said(handed)).toEqual(["planner: Handed over"]);
-			expect(yield* nameRow(alpha, "reviewer")).toMatchObject({ cursor: seq });
-
-			// Its client cancels it 29 s later, dropping what it answered: the cursor goes back.
-			holdWorkspace(space, start + 29_000);
-			expect(yield* cancelVia(ada, "session-4:2")).toBeNull();
-			expect(yield* nameRow(alpha, "reviewer")).toMatchObject({ cursor: 0 });
-
-			// The name's next wait is handed it again.
-			expect(said(yield* waitVia(ada, { as: reviewer }, briefly()))).toEqual([
-				"planner: Handed over",
-			]);
-		}),
-	);
-
-	it.live("leaves what it handed a call cancelled more than 30 s later", () =>
-		Effect.gen(function* () {
-			const space = freshSpace();
-			const ada = callerIn(space, ADA);
-			const bo = callerIn(space, BO);
-			const alpha = boardIn(space, "alpha");
-			const start = Date.now();
-			holdWorkspace(space, start);
-			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
-			const planner = yield* tokenVia(bo, "alpha", "planner");
-			const { seq } = yield* postVia(bo, { as: planner, text: "Long read", to: ["reviewer"] });
-			yield* waitVia(ada, { as: reviewer }, recording(30_000, 20_000, "session-5:2").wait);
-
-			// A cancel 31 s on is of an answer the client may well have used: it isn't taken back.
-			holdWorkspace(space, start + 31_000);
-			yield* cancelVia(ada, "session-5:2");
-			expect(yield* nameRow(alpha, "reviewer")).toMatchObject({ cursor: seq });
-			expect((yield* waitVia(ada, { as: reviewer }, briefly())).entries).toEqual([]);
-		}),
-	);
-
-	it.live("answers a wait whose call was cancelled before it began with nothing, at once", () =>
-		Effect.gen(function* () {
-			const space = freshSpace();
-			const ada = callerIn(space, ADA);
-			const bo = callerIn(space, BO);
-			const alpha = boardIn(space, "alpha");
-			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
-			const planner = yield* tokenVia(bo, "alpha", "planner");
-			yield* postVia(bo, { as: planner, text: "Waiting already", to: ["reviewer"] });
-
-			// The cancel overtakes its call, which then finds something already waiting.
-			yield* cancelVia(ada, "session-2:3");
-
-			const answer = yield* waitVia(
-				ada,
-				{ as: reviewer },
-				recording(30_000, 20_000, "session-2:3").wait,
-			);
-
-			expect(answer.entries).toEqual([]);
-			expect(yield* nameRow(alpha, "reviewer")).toMatchObject({ cursor: 0 });
-		}),
-	);
-
-	it.live("hears a cancel that lands before the wait says which board it waits on", () =>
-		Effect.gen(function* () {
-			const space = freshSpace();
-			const ada = callerIn(space, ADA);
-			const bo = callerIn(space, BO);
-			const alpha = boardIn(space, "alpha");
-			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
-			const planner = yield* tokenVia(bo, "alpha", "planner");
-			yield* postVia(bo, { as: planner, text: "Not for that call", to: ["reviewer"] });
-
-			// The cancel reaches the directory before the board is named to it, so no board hears it:
-			// only the directory, which the wait asks after naming its board.
-			landAt(space, "before waitingOn", () =>
-				Effect.runPromise(Effect.asVoid(cancelVia(ada, "session-7:2"))),
-			);
-
-			const answer = yield* waitVia(
-				ada,
-				{ as: reviewer },
-				recording(30_000, 20_000, "session-7:2").wait,
-			);
-
-			expect(answer.entries).toEqual([]);
-			expect(yield* nameRow(alpha, "reviewer")).toMatchObject({ cursor: 0 });
-			expect(said(yield* waitVia(ada, { as: reviewer }, briefly()))).toEqual([
-				"planner: Not for that call",
-			]);
-		}),
-	);
-
-	it.live("takes nothing for a call cancelled between its check and its look", () =>
-		Effect.gen(function* () {
-			const space = freshSpace();
-			const ada = callerIn(space, ADA);
-			const bo = callerIn(space, BO);
-			const alpha = boardIn(space, "alpha");
-			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
-			const planner = yield* tokenVia(bo, "alpha", "planner");
-			yield* postVia(bo, { as: planner, text: "Still not for it", to: ["reviewer"] });
-			vi.spyOn(console, "info").mockImplementation(() => undefined);
-
-			// The directory has said the call isn't cancelled; the cancel lands before the board looks,
-			// with nothing handed over yet to take back: the board's look must take nothing.
-			landAt(space, "after cancelled", () =>
-				Effect.runPromise(Effect.asVoid(cancelVia(ada, "session-8:2"))),
-			);
-
-			const answer = yield* waitVia(
-				ada,
-				{ as: reviewer },
-				recording(30_000, 20_000, "session-8:2").wait,
-			);
-
-			expect(answer.entries).toEqual([]);
-			expect(yield* nameRow(alpha, "reviewer")).toMatchObject({ cursor: 0 });
-			expect(said(yield* waitVia(ada, { as: reviewer }, briefly()))).toEqual([
-				"planner: Still not for it",
-			]);
-		}),
-	);
-
-	it.live("lets go of what it handed a call an hour on, as it hands the next call something", () =>
-		Effect.gen(function* () {
-			const { space, start, ada, bo } = heldSpace();
-			const alpha = boardIn(space, "alpha");
-			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
-			const planner = yield* tokenVia(bo, "alpha", "planner");
-			yield* postVia(bo, { as: planner, text: "First", to: ["reviewer"] });
-			yield* waitVia(ada, { as: reviewer }, recording(30_000, 20_000, "session-9:1").wait);
-			expect(yield* rowsOf(alpha, "call_handovers")).toHaveLength(1);
-
-			// An hour on, both names claimed afresh, another call is handed what came.
-			holdWorkspace(space, start + CANCEL_KEEP_MS);
-			const again = yield* tokenVia(ada, "alpha", "reviewer");
-			const planning = yield* tokenVia(bo, "alpha", "planner");
-			yield* postVia(bo, { as: planning, text: "Second", to: ["reviewer"] });
-			yield* waitVia(ada, { as: again }, recording(30_000, 20_000, "session-9:2").wait);
-
-			expect(yield* rowsOf(alpha, "call_handovers")).toEqual([
-				expect.objectContaining({ handed_at: start + CANCEL_KEEP_MS }),
-			]);
-		}),
-	);
-
-	it.live("lets go of what it handed a call an hour on from the alarm, on a board gone quiet", () =>
-		Effect.gen(function* () {
-			const { space, start, ada, bo } = heldSpace();
-			const alpha = boardIn(space, "alpha");
-			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
-			const planner = yield* tokenVia(bo, "alpha", "planner");
-			yield* postVia(bo, { as: planner, text: "Handed", to: ["reviewer"] });
-			yield* waitVia(ada, { as: reviewer }, recording(30_000, 20_000, "session-10:1").wait);
-			expect(yield* rowsOf(alpha, "call_handovers")).toHaveLength(1);
-
-			// The leases' end comes first; the call's hour is kept for after it.
-			expect(yield* alarmOf(alpha)).toBe(start + NAME_LEASE_MS);
-			holdWorkspace(space, start + NAME_LEASE_MS);
-			expect(yield* runAlarm(alpha)).toBe(true);
-			expect(yield* alarmOf(alpha)).toBe(start + CANCEL_KEEP_MS);
-
-			// An hour on, the alarm lets it go, set for nothing after.
-			holdWorkspace(space, start + CANCEL_KEEP_MS);
-			expect(yield* runAlarm(alpha)).toBe(true);
-			expect(yield* rowsOf(alpha, "call_handovers")).toEqual([]);
-			expect(yield* alarmOf(alpha)).toBeNull();
-		}),
-	);
-
-	it.live("reaches only the caller's own call of that name", () =>
-		Effect.gen(function* () {
-			const space = freshSpace();
-			const ada = callerIn(space, ADA);
-			const bo = callerIn(space, BO);
-			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
-			const planner = yield* tokenVia(bo, "alpha", "planner");
-			const held = holding(ada, { as: reviewer }, "session-3:1");
-			yield* held.open;
-
-			// Another person's agent cancels a call of the same name: Ada's goes on waiting.
-			yield* cancelVia(bo, "session-3:1");
-			yield* postVia(bo, { as: planner, text: "Still for you", to: ["reviewer"] });
-
-			expect(said(yield* waited(held.call))).toEqual(["planner: Still for you"]);
 		}),
 	);
 });
