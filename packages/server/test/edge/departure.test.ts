@@ -376,7 +376,9 @@ describe.each<[string, Surface]>([
 			// closed the stream of a request whose signal aborted, so it answers nothing.
 			expect((await first) ?? null).toBeNull();
 			await retryHears(ask, question, open.id, "After you left.");
-			// The core notes it, naming the request's signal as what said the caller had gone.
+			// The core notes it, naming the request's signal as what said the caller had gone. The first
+			// call notes it as it hands the reply over, and the retry can hear the reply first.
+			await until(() => departuresIn(logged, open.id).length > 0, "noted the caller left");
 			const left = departuresIn(logged, open.id);
 			logged.mockRestore();
 			expect(left).toEqual(["lap 1, handing over, signal"]);
@@ -422,7 +424,9 @@ describe.each<Era>(["legacy", "modern"])("an agent over MCP (%s era)", (era) => 
 			});
 			await waitOnExecutionContext(ctx);
 			await retryHears(overMcp(era), question, open.id, "After the stream went.");
-			// The core notes it, naming the SDK's end of the call as what said the caller had gone.
+			// The core notes it, naming the SDK's end of the call as what said the caller had gone. The
+			// first call notes it as it hands the reply over, and the retry can hear the reply first.
+			await until(() => departuresIn(logged, open.id).length > 0, "noted the caller left");
 			const left = departuresIn(logged, open.id);
 			logged.mockRestore();
 			expect(left).toEqual(["lap 1, handing over, sdk"]);
