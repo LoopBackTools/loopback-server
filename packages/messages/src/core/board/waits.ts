@@ -16,11 +16,11 @@ import { Following } from "./live.ts";
 import { indexedOf, keptFilterOf, Keys, openPage } from "./keys.ts";
 import type { Indexed, SealedPage } from "./keys.ts";
 import { Listing } from "./listing.ts";
+import { Host } from "./host.ts";
 import {
 	authorOf,
 	Caller,
 	hearFrom,
-	Host,
 	Names,
 	newToken,
 	ThisBoard,

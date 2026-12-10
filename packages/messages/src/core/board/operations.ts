@@ -64,7 +64,8 @@ import {
 	tokenHash,
 	WriteRate,
 } from "./names.ts";
-import { Caller, Host } from "./names.ts";
+import { Host } from "./host.ts";
+import { Caller } from "./names.ts";
 import type { ThisBoard, TokenHash } from "./names.ts";
 import { Owed } from "./owed.ts";
 import { noWakes, Recipients, Wakes } from "./projection.ts";

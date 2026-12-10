@@ -6,8 +6,8 @@ import { reasonsAt, recipientsOf } from "../../domain/recipients.ts";
 import type { Recipient, Standing, ThreadAt } from "../../domain/recipients.ts";
 import { EVENTS } from "../../log/index.ts";
 import { stored } from "../storage.ts";
-import type { Appended } from "./entries.ts";
-import { Host } from "./names.ts";
+import type { Appended } from "./sealed.ts";
+import { Host } from "./host.ts";
 
 /**
  * Who each entry reached, as a projection of the board's log with a checkpoint (docs/messages.md,
