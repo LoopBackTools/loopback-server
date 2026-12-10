@@ -59,6 +59,12 @@ export type Form =
 			readonly r1: boolean;
 	  };
 
+/** Whether a form narrows what it shows: a wait by its label, a read by any of its filter. */
+const filtered = (form: Form) =>
+	form.kind === "wait"
+		? form.label !== undefined
+		: Object.values(form.filter).some((value) => value !== undefined);
+
 /** Whom a row was shown to before, and not acknowledged by. */
 export type ShownBefore = "this_holder" | "earlier_holder";
 
@@ -210,11 +216,6 @@ export class Owed extends Context.Service<
 					...(author === undefined ? [] : [sql`e.author = ${author}`]),
 				]);
 			};
-
-			const filtered = (form: Form) =>
-				form.kind === "wait"
-					? form.label !== undefined
-					: Object.values(form.filter).some((value) => value !== undefined);
 
 			/** Never handed to this holder: never handed, or handed to an earlier one, or by older code. */
 			const neverHanded = (epoch: number) =>
@@ -432,29 +433,26 @@ export class Owed extends Context.Service<
 
 					const reported = isWait && rows.length === 0 && pointing > 0 ? pointing : 0;
 
-					const parts = {
-						...(filtered(given) && (counts?.outside ?? 0) > 0
-							? { outside: counts?.outside ?? 0 }
-							: {}),
-						...(reported === 0 && isWait && (counts?.inResults ?? 0) > 0
-							? { inResults: counts?.inResults ?? 0 }
-							: {}),
-						...(reported === 0 && isWait && (counts?.unacknowledged ?? 0) > 0
-							? { unacknowledged: counts?.unacknowledged ?? 0 }
-							: {}),
-						...(isWait && (counts?.still ?? 0) > 0
-							? { stillUnacknowledged: counts?.still ?? 0 }
-							: {}),
-						...(reported > 0 ? { reported } : {}),
-					};
+					const outside = filtered(given) ? (counts?.outside ?? 0) : 0;
+					const inResults = reported === 0 && isWait ? (counts?.inResults ?? 0) : 0;
+					const unacknowledged = reported === 0 && isWait ? (counts?.unacknowledged ?? 0) : 0;
+					const still = isWait ? (counts?.still ?? 0) : 0;
 
-					const formed: Formed = {
-						rows,
-						more,
-						owed: counts?.owed ?? 0,
-						...parts,
-						...(receipt === undefined ? {} : { receipt }),
-					};
+					// Each part is said only when it counts something.
+					const total: Formed = { rows, more, owed: counts?.owed ?? 0 };
+					const withOutside: Formed = outside > 0 ? { ...total, outside } : total;
+					const withInResults: Formed = inResults > 0 ? { ...withOutside, inResults } : withOutside;
+
+					const withUnacknowledged: Formed =
+						unacknowledged > 0 ? { ...withInResults, unacknowledged } : withInResults;
+
+					const withStill: Formed =
+						still > 0 ? { ...withUnacknowledged, stillUnacknowledged: still } : withUnacknowledged;
+
+					const withReported: Formed = reported > 0 ? { ...withStill, reported } : withStill;
+
+					const formed: Formed =
+						receipt === undefined ? withReported : { ...withReported, receipt };
 
 					return formed;
 				});

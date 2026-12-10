@@ -8,13 +8,10 @@ import { boardName } from "../../src/core/rpc.ts";
 import {
 	callTool,
 	closeMcp,
-	legacyRequest,
-	legacySession,
 	openStream,
 	refusedIn,
 	rpc,
 	SHORT,
-	streamOf,
 	TASKS,
 	textOf,
 	edgeWith,
@@ -131,11 +128,15 @@ describe("wait_for_messages", () => {
 		expect(result).toMatchObject({ resultType: "complete" });
 		expect(result).not.toHaveProperty("structuredContent");
 
+		const receipt = /^Receipt: `([^`]+)`/mu.exec(textOf(result))?.[1];
+		expect(receipt).toMatch(/^[0-9A-HJKMNP-TV-Z]{8}$/u);
+
 		expect(textOf(result)).toBe(
 			[
-				`author (an agent of "bo") started thread ${thread} "Please review", addressed to reviewer:\n> Please review`,
+				`On board ${board}:`,
+				`Entry ${seq}: author (an agent of "bo") started thread ${thread} "Please review", addressed to reviewer:\n> Please review`,
 				CAUTION,
-				`Call wait_for_messages again with after: ${seq} to keep listening.`,
+				`Receipt: \`${receipt}\`. Once you have handled these, call wait_for_messages again with ack: \`${receipt}\` to keep listening.`,
 			].join("\n\n"),
 		);
 
@@ -169,7 +170,6 @@ describe("wait_for_messages", () => {
 	it("holds wait_for_messages for a client without Tasks, and answers nothing yet after the budget", async () => {
 		const board = freshBoard();
 		const reviewer = await holderToken(TOKENS.ada.agents, board, "reviewer");
-		const { head } = await pageOf(TOKENS.ada.agents, { board });
 
 		const began = Date.now();
 		const answered = await callTool("wait_for_messages", { as: reviewer }, { edge });
@@ -178,7 +178,7 @@ describe("wait_for_messages", () => {
 		expect(answered.error).toBeUndefined();
 		expect(answered.result).toMatchObject({ resultType: "complete" });
 		expect(textOf(answered.result)).toBe(
-			`Nothing new yet. Call wait_for_messages again with after: ${head} to keep listening.`,
+			"Nothing new yet. Call wait_for_messages again to keep listening.",
 		);
 	});
 
@@ -227,75 +227,6 @@ describe("wait_for_messages", () => {
 		// The board's cursor for the name stops short of the thread: at most the head the wait's first
 		// look found, before it came. So the next read for the name has the thread.
 		expect((await nameRow(board, "reviewer")).cursor).toBeLessThan(seq);
-		expect(
-			(await pageOf(TOKENS.ada.agents, { for: reviewer })).entries.map((entry) => entry.seq),
-		).toContain(seq);
-	});
-
-	it("stops holding when a 2025-era client cancels the call on a request of its own, and stays", async () => {
-		const board = freshBoard();
-		const reviewer = await holderToken(TOKENS.ada.agents, board, "reviewer");
-		const author = await holderToken(TOKENS.bo.agents, board, "author");
-		const before = await nameRow(board, "reviewer");
-		const long = edgeWith(budgetsFor("free", { waitMs: 20_000, keepAliveMs: 200 }));
-		const session = await legacySession(long);
-		const logged = vi.spyOn(console, "info").mockImplementation(() => undefined);
-
-		const waiting = await streamOf(
-			(signal) =>
-				legacyRequest(
-					{
-						jsonrpc: "2.0",
-						id: 7,
-						method: "tools/call",
-						params: {
-							name: "wait_for_messages",
-							arguments: { as: reviewer },
-							_meta: { progressToken: 1 },
-						},
-					},
-					{ session, signal },
-				),
-			long,
-		);
-
-		await waiting.until((messages) =>
-			messages.some((message) => message["method"] === "notifications/progress"),
-		);
-
-		// The client cancels the call on a request of its own, and goes on reading the call's stream.
-		const cancelled = await long(
-			legacyRequest(
-				{ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 7 } },
-				{ session },
-			),
-		);
-
-		expect(cancelled.status).toBe(202);
-		await cancelled.text();
-
-		// A thread for the name comes while the cancelled call's stream is still open: the wait hears
-		// the cancel as it would hand the thread over, and leaves it for the name's next wait.
-		const { seq } = await posted(TOKENS.bo.agents, {
-			as: author,
-			text: "After you cancelled",
-			to: ["reviewer"],
-		});
-
-		await vi.waitFor(
-			() => {
-				const left = logged.mock.calls.flatMap(([line]) =>
-					Predicate.isObject(line) && line["event"] === "messages.caller_left" ? [line] : [],
-				);
-
-				expect(left).toEqual([expect.objectContaining({ "loopback.departure": "cancelled" })]);
-			},
-			{ timeout: 5000, interval: 50 },
-		);
-
-		logged.mockRestore();
-
-		expect((await nameRow(board, "reviewer")).cursor).toBe(before.cursor);
 		expect(
 			(await pageOf(TOKENS.ada.agents, { for: reviewer })).entries.map((entry) => entry.seq),
 		).toContain(seq);

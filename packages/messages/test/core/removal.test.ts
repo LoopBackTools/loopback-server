@@ -11,12 +11,16 @@ import { Entries, WriteLock } from "../../src/core/board/entries.ts";
 import { noWakes, Recipients, Wakes } from "../../src/core/board/projection.ts";
 import { Owed } from "../../src/core/board/owed.ts";
 import { Keys, masterOf } from "../../src/core/board/keys.ts";
+import { Lives } from "../../src/core/board/live.ts";
+import type { Following } from "../../src/core/board/live.ts";
 import { Caller, Host, Names, ThisBoard } from "../../src/core/board/names.ts";
 import { read as readOn } from "../../src/core/board/operations.ts";
 import { Threads } from "../../src/core/board/threads.ts";
 import { waited as lookOn, waitResult as resultOn, WaitTasks } from "../../src/core/board/waits.ts";
 import { CallDied } from "../../src/core/core.ts";
 import { Transactions } from "../../src/core/storage.ts";
+import { Waits } from "../../src/core/waiting.ts";
+import type { Waiting } from "../../src/core/waiting.ts";
 import {
 	BoardInvalid,
 	EntryNotRemovable,
@@ -61,6 +65,7 @@ import {
 	until,
 	waited,
 } from "./messages.ts";
+import { owedSeqs, receiptOf } from "./owed.ts";
 
 /**
  * A person removed from a workspace leaves nothing of theirs readable on its boards: every post,
@@ -177,7 +182,9 @@ type Stores =
 	| Keys
 	| Host
 	| Caller
-	| ThisBoard;
+	| ThisBoard
+	| Waiting
+	| Following;
 
 /**
  * Runs `effect` inside the board `board`'s object, on its own stores, as one of Ada's agents, as its
@@ -233,6 +240,8 @@ const midRead = <A, E>(board: BoardEnvelope, effect: Effect.Effect<A, E, Stores>
 				Layer.merge(
 					Layer.succeed(ThisBoard, ThisBoard.of({ space: board.space, board: board.board })),
 				),
+				Layer.merge(new Waits(state).layer),
+				Layer.merge(new Lives(state).layer),
 			);
 
 			return Effect.runPromise(effect.pipe(Effect.provide(stores)));
@@ -247,6 +256,23 @@ const StartedTask = Schema.Struct({ taskId: Schema.String, createdAt: Schema.Num
 
 /** What the board answers a wait task's check with, as far as a test reads it. */
 const CheckedTask = Schema.NullOr(Schema.Struct({ status: Schema.String }));
+
+/** A board with 101 posts for the reviewer: a page of 100 owed with more after it, then one. */
+const owing = (name: string) =>
+	Effect.gen(function* () {
+		const board = freshBoard(name);
+		const reviewer = yield* agent(board, "reviewer"); // 1
+		const writer = yield* writers(board, 3); // 2 to 4
+		const { taskId } = yield* call(board, "startWait", { as: reviewer }, StartedTask);
+
+		yield* Effect.forEach(
+			Array.from({ length: 101 }, (_, index) => index),
+			(index) => post(board, { as: writer(index), text: `Post ${index}`, to: ["reviewer"] }),
+			{ discard: true },
+		); // 5 opened, 6 to 106
+
+		return { board, reviewer, taskId };
+	});
 
 describe("removal", () => {
 	it.effect("is refused secure_delete, so removal relies on emptying the row", () =>
@@ -276,11 +302,12 @@ describe("removal", () => {
 			const alpha = boardIn(space, "alpha");
 			const { reviewer, adaPost, boReply, adaReply } = yield* populated(ada, bo);
 
-			// Ada's agent waits on a label of hers, as a task and as a held call, and Ada herself
-			// watches the board.
+			// Ada's agent waits on a label of hers, as a task, then, once it has read and acknowledged
+			// what its name is owed, as a held call; and Ada herself watches the board.
 			const taskId = yield* startWaitVia(ada, { as: reviewer, label: `${SECRET}-key` });
 			const { head: after } = yield* readVia(bo, { board: "alpha" });
-			const named = holding(ada, { as: reviewer, after });
+			const owed = yield* readVia(ada, { for: reviewer });
+			const named = holding(ada, { as: reviewer, ack: receiptOf(owed) });
 			const watching = holding(callerIn(space), { board: "alpha", everything: true, after });
 			yield* named.open;
 			yield* watching.open;
@@ -317,6 +344,7 @@ describe("removal", () => {
 								data: null,
 								author: null,
 								person_name: null,
+								label_routes: null,
 								removed: 1,
 							}
 						: before.find(({ seq }) => seq === row["seq"]),
@@ -802,35 +830,33 @@ describe("removal", () => {
 	);
 
 	it.live(
-		"reads on from a page with more that a removal mid-read leaves with nothing, never answering it empty",
+		"answers a name's page that a removal mid-read leaves with nothing as more owed, dropping nothing",
 		() =>
 			Effect.gen(function* () {
-				const board = freshBoard("mid-read");
-				const reviewer = yield* agent(board, "reviewer"); // 1
-				const writer = yield* writers(board, 3); // 2 to 4
-				const { taskId } = yield* call(board, "startWait", { as: reviewer }, StartedTask);
+				const all = Array.from({ length: 101 }, (_, index) => index + 6);
 
-				// 101 posts for the reviewer: a page of 100 with more after it, then one.
-				yield* Effect.forEach(
-					Array.from({ length: 101 }, (_, index) => index),
-					(index) => post(board, { as: writer(index), text: `Post ${index}`, to: ["reviewer"] }),
-					{ discard: true },
-				); // 5 opened, 6 to 106
+				// Each answer for the name opens its page of 100 with nothing in it: it says more is owed,
+				// and drops nothing, so what the removal left comes in the name's next answer. No cursor
+				// is named that could skip it.
+				const reading = yield* owing("mid-read");
+				const read = yield* midRead(reading.board, readOn({ for: reading.reviewer }));
+				expect([seqsOf(read), read.more]).toEqual([[], true]);
+				expect(yield* owedSeqs(reading.board, "reviewer")).toEqual(all);
 
-				expect(yield* call(board, "checkWait", { taskId }, CheckedTask)).toEqual({
-					status: "completed",
-				});
+				const waiting = yield* owing("mid-look");
+				const looked = yield* midRead(waiting.board, lookOn({ as: waiting.reviewer }));
+				expect([seqsOf(looked.page), looked.page.more]).toEqual([[], true]);
+				expect(yield* owedSeqs(waiting.board, "reviewer")).toEqual(all);
 
-				// Each read's first page, of 100 with more after it, is opened with nothing in it: each reads
-				// on after its last entry, 105, rather than answer it empty, which would name the head.
-				const read = yield* midRead(board, readOn({ for: reviewer }));
-				expect([seqsOf(read), read.more]).toEqual([[106], false]);
+				const tasked = yield* owing("mid-result");
 
-				const looked = yield* midRead(board, lookOn({ as: reviewer, after: 0 }));
-				expect([seqsOf(looked.page), looked.page.more]).toEqual([[106], false]);
+				expect(
+					yield* call(tasked.board, "checkWait", { taskId: tasked.taskId }, CheckedTask),
+				).toEqual({ status: "completed" });
 
-				const result = yield* midRead(board, resultOn({ taskId }));
-				expect([seqsOf(result), result?.more]).toEqual([[106], false]);
+				const result = yield* midRead(tasked.board, resultOn({ taskId: tasked.taskId }));
+				expect([seqsOf(result), result?.more]).toEqual([[], true]);
+				expect(yield* owedSeqs(tasked.board, "reviewer")).toEqual(all);
 			}),
 		30_000,
 	);

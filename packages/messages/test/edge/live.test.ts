@@ -38,6 +38,25 @@ const ENDED = 4001;
 /** A refusal as the edge answers it. */
 const refused = (code: string) => ({ code, message: expect.any(String) });
 
+/** An entry as a watch shows it: without why it reached a name, which only an answer for the name says. */
+const watched = (entry: Entry): Entry => {
+	if (entry.kind !== "post" && entry.kind !== "reply") {
+		return entry;
+	}
+
+	const { reached: _reached, ...shown } = entry;
+
+	return shown;
+};
+
+/** Each post or reply of an answer for a name, by its seq, with whom it was shown to before. */
+const marks = (entries: ReadonlyArray<Entry>) =>
+	entries.flatMap((entry) =>
+		entry.kind === "post" || entry.kind === "reply"
+			? [[entry.seq, entry.reached?.shownBefore] as const]
+			: [],
+	);
+
 describe("the live socket", () => {
 	it("streams the backlog, then each new entry, on the live socket", async () => {
 		const board = freshBoard();
@@ -140,7 +159,8 @@ describe("the live socket", () => {
 
 		/**
 		 * A filter as the live socket's query, and as a read's body, through one of Ada's agents. The
-		 * socket for the reviewer's name starts from its cursor, as its read does.
+		 * socket for the reviewer's name starts just before its oldest owed entry, as its read shows
+		 * from there.
 		 */
 		const filters: ReadonlyArray<{
 			readonly query: Readonly<Record<string, string>>;
@@ -155,8 +175,7 @@ describe("the live socket", () => {
 			{ query: { author: "bystander" }, read: { author: "bystander" } },
 		];
 
-		// Each socket opens before its read: the read for the name moves its cursor, and the socket
-		// sent its backlog as it opened.
+		// Each socket opens before its read, and sent its backlog as it opened.
 		const sockets = await Promise.all(
 			filters.map(async ({ query, label, holder, read }) => {
 				const live = liveOf(await openLive(board, TOKENS.ada.agents, { query, label, holder }));
@@ -170,7 +189,7 @@ describe("the live socket", () => {
 
 		for (const [at, { live, expected }] of sockets.entries()) {
 			expect(expected.length, JSON.stringify(filters[at])).toBeGreaterThan(0);
-			expect(live.entries(), JSON.stringify(filters[at])).toEqual(expected);
+			expect(live.entries(), JSON.stringify(filters[at])).toEqual(expected.map(watched));
 		}
 
 		// What is written next reaches the sockets whose filters keep it, and only those.
@@ -209,10 +228,11 @@ describe("the live socket", () => {
 		expect(latest(thread)).toEqual([noted.seq]);
 		expect(latest(byBystander)).toEqual([noted.seq]);
 
-		// Following a name moved its cursor nowhere: the socket read its backlog from where the name's
-		// read went on to read the same, and the name's read now finds what the socket was sent since.
-		expect(seqs((await pageOf(TOKENS.ada.agents, { for: reviewer })).entries)).toEqual([
-			replied.seq,
+		// Following a name acknowledged nothing: the name's read shows again what its first read
+		// showed, marked, and what came since.
+		expect(marks((await pageOf(TOKENS.ada.agents, { for: reviewer })).entries)).toEqual([
+			[asked.seq, "this_holder"],
+			[replied.seq, undefined],
 		]);
 
 		// A thread the board doesn't have is refused, as a read of it is.

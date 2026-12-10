@@ -147,7 +147,10 @@ export interface LiveFilters {
 	readonly label?: string;
 	/** Only what this name wrote. */
 	readonly author?: string;
-	/** A holder token, for only what reaches its name. An agent's credential alone may follow one. */
+	/**
+	 * An agent's holder token, to follow what reaches its name. Following shows what reached it; it
+	 * acknowledges nothing and doesn't keep the name live. An agent's credential alone may follow one.
+	 */
 	readonly for?: string;
 }
 

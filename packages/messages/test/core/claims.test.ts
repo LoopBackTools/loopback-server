@@ -649,11 +649,12 @@ describe("a read for a name", () => {
 				const cut = yield* read(board, { for: reviewer, limit: 1 });
 				expect([seqs(cut), cut.more, cut.head]).toEqual([[116], true, 117]);
 
-				const next = yield* read(board, {
-					for: reviewer,
-					limit: 1,
-					...(cut.receipt === undefined ? {} : { ack: cut.receipt }),
-				});
+				const next = yield* read(
+					board,
+					cut.receipt === undefined
+						? { for: reviewer, limit: 1 }
+						: { for: reviewer, limit: 1, ack: cut.receipt },
+				);
 
 				expect([seqs(next), next.more]).toEqual([[117], false]);
 			}),

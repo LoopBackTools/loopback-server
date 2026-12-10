@@ -10,14 +10,11 @@ import {
 	closeMcp,
 	connect,
 	edgeWith,
-	legacyRequest,
-	legacySession,
 	MCP_URL,
 	openStream,
 	pause,
 	refusedIn,
 	rpc,
-	streamOf,
 	TASKS,
 	textOf,
 } from "./mcp-calls.ts";
@@ -130,51 +127,6 @@ describe("Messages, mounted on the edge", () => {
 		expect(new URL(MCP_URL).pathname).toBe("/mcp");
 	});
 
-	it("ends a held wait_for_messages at once when a 2025-era client cancels it", async () => {
-		const board = freshBoard();
-		const reviewer = await holderToken(TOKENS.ada.agents, board, "reviewer");
-		const long = edgeWith(budgetsFor("free", { waitMs: 20_000, keepAliveMs: 200 }));
-		const session = await legacySession(long);
-
-		const waiting = await streamOf(
-			(signal) =>
-				legacyRequest(
-					{
-						jsonrpc: "2.0",
-						id: 7,
-						method: "tools/call",
-						params: {
-							name: "wait_for_messages",
-							arguments: { as: reviewer },
-							_meta: { progressToken: 1 },
-						},
-					},
-					{ session, signal },
-				),
-			long,
-		);
-
-		await waiting.until((messages) =>
-			messages.some((message) => message["method"] === "notifications/progress"),
-		);
-
-		const began = Date.now();
-
-		const cancelled = await long(
-			legacyRequest(
-				{ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 7 } },
-				{ session },
-			),
-		);
-
-		expect(cancelled.status).toBe(202);
-		await cancelled.text();
-
-		// The held call hears the cancel at its next lap, and answers, long before its wait runs out.
-		await waiting.until((messages) => messages.some((message) => message["id"] === 7), 5000);
-		expect(Date.now() - began).toBeLessThan(5000);
-	});
-
 	it("cancels a wait task on tasks/cancel: a check held on it ends, and every check after answers cancelled", async () => {
 		const board = freshBoard();
 		const reviewer = await holderToken(TOKENS.ada.agents, board, "reviewer");
@@ -216,7 +168,7 @@ describe("Messages, mounted on the edge", () => {
 		expect(after.result).not.toHaveProperty("result");
 
 		const next = await callTool("wait_for_messages", { as: reviewer }, { edge: holding });
-		expect(textOf(next.result)).toContain(`after: ${seq}`);
+		expect(textOf(next.result)).toContain(`Entry ${seq}:`);
 
 		// Cancelled again, it stays cancelled; a task no one started is one that isn't there.
 		const again = await rpc("tasks/cancel", { taskId }, { declare: [TASKS], edge: holding });

@@ -124,20 +124,25 @@ const WaitQuery = Schema.Struct({
 export const waitForOf = (url: URL): Option.Option<WaitFor> =>
 	Option.flatMap(
 		Schema.decodeUnknownOption(WaitQuery)(Object.fromEntries(url.searchParams)),
-		({ name, epoch, person, after, everything, label, openCall, passedAck, reads }) =>
-			(name === undefined) === (epoch === undefined)
-				? Option.some({
-						name: name ?? null,
-						epoch: epoch ?? 0,
-						person,
-						after,
-						everything: everything === "1",
-						label: label ?? null,
-						...(openCall === undefined ? {} : { openCall }),
-						...(passedAck === undefined ? {} : { passedAck }),
-						...(reads === undefined ? {} : { reads }),
-					})
-				: Option.none(),
+		({ name, epoch, person, after, everything, label, openCall, passedAck, reads }) => {
+			if ((name === undefined) !== (epoch === undefined)) {
+				return Option.none();
+			}
+
+			const waits: WaitFor = {
+				name: name ?? null,
+				epoch: epoch ?? 0,
+				person,
+				after,
+				everything: everything === "1",
+				label: label ?? null,
+			};
+
+			const opened: WaitFor = openCall === undefined ? waits : { ...waits, openCall };
+			const passed: WaitFor = passedAck === undefined ? opened : { ...opened, passedAck };
+
+			return Option.some(reads === undefined ? passed : { ...passed, reads });
+		},
 	);
 
 /**
@@ -481,13 +486,15 @@ const nothingAfter = (after: number): Page => ({
  */
 export const holdWait = <R>(wait: Wait, holding: Holding<R>): Effect.Effect<Page, Refusal, R> =>
 	Effect.gen(function* () {
-		// Held until the edge's `until`, timed from the call's arrival, and never past 50 s from here,
-		// less the time its last look takes, so the answer leaves before then.
+		// Held for its budget from here, but never past the edge's `until`, timed from the call's
+		// arrival, nor 50 s from here: each of those less the time its last look takes, so the answer
+		// leaves before then.
 		const at = Date.now();
 
-		const until =
-			Math.min(at + wait.budgetMs, at + HOLD_AT_MOST_MS, wait.until ?? Number.POSITIVE_INFINITY) -
-			LAST_LOOK_MS;
+		const until = Math.min(
+			at + wait.budgetMs,
+			Math.min(at + HOLD_AT_MOST_MS, wait.until ?? Number.POSITIVE_INFINITY) - LAST_LOOK_MS,
+		);
 
 		let step = 0;
 		let drops = 0;

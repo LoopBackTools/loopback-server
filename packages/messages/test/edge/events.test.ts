@@ -4,6 +4,7 @@ import { Predicate } from "effect";
 import { budgetsFor } from "@loopbacktools/server/edge";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import manifest from "../../package.json" with { type: "json" };
+import snapshot from "../tools.r2.json" with { type: "json" };
 import { boardName } from "../../src/core/rpc.ts";
 import type { MessagesCoreRpc } from "../../src/rpc.ts";
 import {
@@ -61,7 +62,15 @@ const nameRow = (board: string, name: string) =>
 			)
 			.one();
 
-		return { heardAt: row.heard_at, cursor: row.cursor };
+		const owed = state.storage.sql
+			.exec<{ seq: number; handed_epoch: number | null }>(
+				"SELECT seq, handed_epoch FROM owed WHERE name = ? ORDER BY seq",
+				name,
+			)
+			.toArray()
+			.map(({ seq, handed_epoch }) => [seq, handed_epoch] as const);
+
+		return { heardAt: row.heard_at, cursor: row.cursor, owed };
 	});
 
 /**
@@ -132,13 +141,14 @@ describe("following a board over MCP Events", () => {
 		const client = await connect();
 		expect(client.getServerCapabilities()?.extensions?.[EVENTS]).toEqual({});
 
+		// As reviewed, word for word (tools.r2.json): poll and push only, over read_messages' filters.
 		const listed = await rpc("events/list", {}, declaring());
 		expect(listed.error).toBeUndefined();
 		expect(listed.result).toMatchObject({ resultType: "complete" });
-		expect(listed.result?.["events"]).toEqual([
-			{
+		expect(listed.result?.["events"]).toEqual(snapshot.events);
+		expect(snapshot.events).toEqual([
+			expect.objectContaining({
 				name: NAME,
-				description: expect.any(String),
 				delivery: ["poll", "push"],
 				inputSchema: expect.objectContaining({
 					type: "object",
@@ -151,8 +161,7 @@ describe("following a board over MCP Events", () => {
 					},
 					additionalProperties: false,
 				}),
-				payloadSchema: expect.objectContaining({ type: "object" }),
-			},
+			}),
 		]);
 
 		// A request that doesn't declare the extension is refused.
@@ -173,6 +182,7 @@ describe("following a board over MCP Events", () => {
 			as: author,
 			thread: first.thread,
 			text: "Secret reply",
+			to: ["planner"],
 		});
 
 		// The board's opening, the post, its label change and the reply, each an entry of its own.
@@ -191,7 +201,12 @@ describe("following a board over MCP Events", () => {
 			event(first.seq - 1, { kind: "opened" }),
 			event(first.seq, { kind: "post", thread: first.thread, author: "author", to: ["reviewer"] }),
 			event(first.seq + 1, { kind: "labels", thread: first.thread, author: "author" }),
-			event(reply.seq, { kind: "reply", thread: first.thread, author: "author" }),
+			event(reply.seq, {
+				kind: "reply",
+				thread: first.thread,
+				author: "author",
+				to: ["planner"],
+			}),
 		]);
 
 		expect(polled.result).toMatchObject({
@@ -281,7 +296,7 @@ describe("following a board over MCP Events", () => {
 		]);
 	});
 
-	it("moves no delivery cursor and keeps no name live while a board is followed", async () => {
+	it("hands nothing to a name, acknowledges nothing and keeps no name live while a board is followed", async () => {
 		const { board, reviewer, author } = await twoNames();
 
 		const { seq } = await posted(TOKENS.bo.agents, {
@@ -290,11 +305,12 @@ describe("following a board over MCP Events", () => {
 			to: ["reviewer"],
 		});
 
-		// Nothing has been delivered to the name, so a read for it from 0 would move its cursor; and its
-		// lease has less than a minute left, so anything that heard from it would renew the lease.
+		// Nothing has been shown to the name, so the post is owed to it and was never handed, which a
+		// read for it would change; and its lease has less than a minute left, so anything that heard
+		// from it would renew the lease.
 		await heardAgo(board, "reviewer", 70_000);
 		const before = await nameRow(board, "reviewer");
-		expect(before.cursor).toBe(0);
+		expect(before.owed).toEqual([[seq, null]]);
 
 		const polled = await poll({ board, for: reviewer }, "0");
 

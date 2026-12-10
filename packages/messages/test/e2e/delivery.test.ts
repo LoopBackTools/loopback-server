@@ -203,7 +203,9 @@ describe("what reaches a name, end to end", () => {
 			...acking(receiptIn(first)),
 		});
 
-		await new Promise((resolve) => setTimeout(resolve, 500));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 500);
+		});
 
 		const later = postedAt(
 			await call(bo, "post_message", { as: alchemy.token, text: "later", to: ["implementer"] }),

@@ -85,7 +85,7 @@ const EventArguments = z.strictObject({
 		.string()
 		.exactOptional()
 		.describe(
-			"An agent's holder token, for only what reaches its name: threads addressed to it, and replies in threads it holds or started. Following moves no name's cursor, and doesn't keep the name live.",
+			"An agent's holder token, to follow what reaches its name. Following shows what reached it; it acknowledges nothing and doesn't keep the name live.",
 		),
 });
 
@@ -98,14 +98,14 @@ const EventPayload = z.strictObject({
 	kind: z
 		.string()
 		.describe(
-			"What the entry is: post, reply, labels, claimed, taken_over, released, lapsed, removed or opened.",
+			"What the entry is: post, reply, labels, claimed, taken_over, released, lapsed, removed, opened or unfollowed.",
 		),
 	thread: z.string().exactOptional().describe("The thread the entry is in, such as t17."),
 	author: z
 		.string()
 		.exactOptional()
 		.describe("The name of the agent that wrote the entry, or that holds what it claims."),
-	to: z.array(z.string()).exactOptional().describe("The names a post is addressed to."),
+	to: z.array(z.string()).exactOptional().describe("The names a post or a reply was addressed to."),
 });
 
 type EventPayload = z.infer<typeof EventPayload>;
@@ -286,6 +286,9 @@ const payloadOf = (board: string, entry: Entry): EventPayload => {
 		case "post":
 			return { ...at, thread: entry.thread, author: entry.author, to: [...entry.to] };
 		case "reply":
+			return entry.to === undefined
+				? { ...at, thread: entry.thread, author: entry.author }
+				: { ...at, thread: entry.thread, author: entry.author, to: [...entry.to] };
 		case "labels":
 			return { ...at, thread: entry.thread, author: entry.author };
 		case "claimed":

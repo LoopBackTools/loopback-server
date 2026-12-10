@@ -28,6 +28,7 @@ import {
 	owedRows,
 	owedSeqs,
 	query,
+	receiptOf,
 	r1In,
 	r2In,
 	readNow,
@@ -68,11 +69,11 @@ const heldSpace = () => {
 
 /** A session's claim of `name`: its token, and the receipt its answer gives. */
 const session = (caller: MessagesCaller, name: string, take?: boolean) =>
-	Effect.map(claimNow(caller, "b", name, take), ({ token, receipt, waiting, repeats }) => ({
-		token,
-		receipt,
-		waiting,
-		repeats,
+	Effect.map(claimNow(caller, "b", name, take), (claimed) => ({
+		token: claimed.token,
+		receipt: receiptOf(claimed),
+		waiting: claimed.waiting,
+		repeats: claimed.repeats,
 	}));
 
 /** A wait that answers nothing for long: a short budget, for a wait that must hold. */
@@ -118,13 +119,13 @@ describe("a lost answer", () => {
 				expect(labelled.outside).toBe(1);
 
 				// The unlabelled wait's answer, with six, is formed and lost.
-				yield* waitNow(ada, { as: me.token, ack: labelled.receipt });
+				yield* waitNow(ada, { as: me.token, ack: receiptOf(labelled) });
 
-				const retry = yield* waitNow(ada, { as: me.token, ack: labelled.receipt });
+				const retry = yield* waitNow(ada, { as: me.token, ack: receiptOf(labelled) });
 				expect(shownOf(retry)).toEqual([[six.seq, "addressed", "this_holder"]]);
 
 				// Lost too: the next retry only counts it, and a read for the name shows it.
-				const held = heldOpen(ada, { as: me.token, ack: labelled.receipt });
+				const held = heldOpen(ada, { as: me.token, ack: receiptOf(labelled) });
 				yield* held.open;
 				const later = yield* postVia(bo, { as: alchemy, text: "later", to: ["implementer"] });
 				const answer = yield* held.answer;
@@ -192,7 +193,7 @@ describe("receipts", () => {
 				const read = yield* readNow(ada, { for: me.token, thread: t9.thread });
 				expect(shownOf(read)).toEqual([[t9.seq, "addressed", "this_holder"]]);
 
-				const next = yield* waitNow(ada, { as: me.token, ack: read.receipt });
+				const next = yield* waitNow(ada, { as: me.token, ack: receiptOf(read) });
 				expect(yield* owedSeqs(b, "implementer")).toEqual([lost.seq]);
 				expect(shownOf(next)).toEqual([[lost.seq, "addressed", "this_holder"]]);
 			}),
@@ -214,7 +215,7 @@ describe("receipts", () => {
 				yield* pass(NAME_LEASE_MS + 1);
 				const back = yield* session(ada, "implementer");
 				const again = yield* tokenVia(bo, "b", "alchemy");
-				const held = heldOpen(ada, { as: back.token, ack: r1.receipt });
+				const held = heldOpen(ada, { as: back.token, ack: receiptOf(r1) });
 				yield* held.open;
 				const three = yield* postVia(bo, { as: again, text: "three", to: ["implementer"] });
 				void alchemy;
@@ -242,22 +243,22 @@ describe("receipts", () => {
 				const other = yield* session(bo, "other");
 
 				// Another name's receipt.
-				const unknown = yield* readNow(ada, { for: me.token, ack: other.receipt ?? "AAAAAAAA" });
+				const unknown = yield* readNow(ada, { for: me.token, ack: receiptOf(other) ?? "AAAAAAAA" });
 				expect(unknown.ackUnknown).toBe(true);
 				expect((yield* owedRows(b, "implementer")).length).toBe(1);
 
 				// Acknowledging twice deletes nothing more.
-				yield* readNow(ada, { for: me.token, ack: shown.receipt });
+				yield* readNow(ada, { for: me.token, ack: receiptOf(shown) });
 				expect((yield* owedRows(b, "implementer")).length).toBe(0);
 				yield* postVia(bo, { as: alchemy, text: "two", to: ["implementer"] });
-				yield* readNow(ada, { for: me.token, ack: shown.receipt });
+				yield* readNow(ada, { for: me.token, ack: receiptOf(shown) });
 				expect((yield* owedRows(b, "implementer")).length).toBe(1);
 
 				// Older than two days.
 				yield* pass(RECEIPT_KEEP_MS + 1);
 				yield* runAlarm(b);
 				const fresh = yield* session(ada, "implementer", true);
-				const expired = yield* readNow(ada, { for: fresh.token, ack: shown.receipt });
+				const expired = yield* readNow(ada, { for: fresh.token, ack: receiptOf(shown) });
 				expect(expired.ackUnknown).toBe(true);
 
 				const acked = yield* query(
@@ -292,7 +293,7 @@ describe("receipts", () => {
 
 					const idle = yield* waitVia(
 						ada,
-						{ as: token, ...(receipt === undefined ? {} : { ack: receipt }) },
+						receipt === undefined ? { as: token } : { as: token, ack: receipt },
 						shortly(),
 					);
 
@@ -322,13 +323,13 @@ describe("receipts", () => {
 				yield* postVia(bo, { as: alchemy, text: "one", to: ["implementer"] });
 				const shown = yield* waitNow(ada, { as: me.token, ack: me.receipt });
 
-				yield* startWaitVia(ada, { as: me.token, ack: shown.receipt });
+				yield* startWaitVia(ada, { as: me.token, ack: receiptOf(shown) });
 				yield* pass(WAIT_TASK_KEEP_MS + 1);
 				yield* runAlarm(b);
 				expect(yield* query(b, "SELECT id FROM wait_tasks")).toEqual([]);
 
 				const back = yield* session(ada, "implementer");
-				const next = yield* readNow(ada, { for: back.token, ack: shown.receipt });
+				const next = yield* readNow(ada, { for: back.token, ack: receiptOf(shown) });
 				expect(next.ackUnknown).toBeUndefined();
 			}),
 		30_000,
@@ -387,7 +388,7 @@ describe("one open wait per holder", () => {
 		"leaves an r1 caller's waits alone",
 		() =>
 			Effect.gen(function* () {
-				const { space, ada, bo } = heldSpace();
+				const { space, bo } = heldSpace();
 				const old = r1In(space, ADA);
 				const token = (yield* claimNow(old, "b", "implementer")).token;
 				const alchemy = yield* tokenVia(bo, "b", "alchemy");
@@ -440,7 +441,7 @@ describe("a wait task's result", () => {
 				const { ada, bo } = heldSpace();
 				const five = yield* session(ada, "implementer");
 				const alchemy = yield* tokenVia(bo, "b", "alchemy");
-				const task = yield* startWaitVia(ada, { as: five.token, ack: five.receipt });
+				const task = yield* startWaitVia(ada, { as: five.token, ack: receiptOf(five) });
 				const row = yield* postVia(bo, { as: alchemy, text: "row", to: ["implementer"] });
 				expect(yield* checkWaitVia(ada, task, shortly())).toBe("completed");
 
@@ -448,7 +449,7 @@ describe("a wait task's result", () => {
 				const refused = yield* Effect.flip(waitResultVia(ada, task));
 				expect(refused).toEqual(refusalOf(new ClaimLost({ name: "implementer" })));
 
-				const answer = yield* waitNow(ada, { as: six.token, ack: six.receipt });
+				const answer = yield* waitNow(ada, { as: six.token, ack: receiptOf(six) });
 				expect(shownOf(answer)).toEqual([[row.seq, "addressed", undefined]]);
 			}),
 		30_000,
@@ -472,7 +473,7 @@ describe("the bounds on what isn't acknowledged", () => {
 				expect(next.waiting).toBe(1);
 				expect(next.repeats).toBe(1);
 				expect(yield* owedSeqs(b, "implementer")).toEqual([last.seq]);
-				const answer = yield* waitNow(ada, { as: next.token, ack: next.receipt });
+				const answer = yield* waitNow(ada, { as: next.token, ack: receiptOf(next) });
 				expect(shownOf(answer)).toEqual([[last.seq, "addressed", "earlier_holder"]]);
 			}),
 		30_000,
@@ -491,7 +492,7 @@ describe("the bounds on what isn't acknowledged", () => {
 				// B takes over, its claim's answer is lost, and it takes over again.
 				yield* session(ada, "implementer", true);
 				const c = yield* session(ada, "implementer", true);
-				const answer = yield* waitNow(ada, { as: c.token, ack: c.receipt });
+				const answer = yield* waitNow(ada, { as: c.token, ack: receiptOf(c) });
 				expect(shownOf(answer)).toEqual([[forty.seq, "addressed", "earlier_holder"]]);
 			}),
 		30_000,
@@ -511,7 +512,7 @@ describe("the bounds on what isn't acknowledged", () => {
 
 				yield* pass(NAME_LEASE_MS + 1);
 				const back = yield* session(ada, "implementer");
-				const answer = yield* waitNow(ada, { as: back.token, ack: back.receipt });
+				const answer = yield* waitNow(ada, { as: back.token, ack: receiptOf(back) });
 				expect(shownOf(answer)).toEqual([
 					[lost.seq, "addressed", "earlier_holder"],
 					[t9.seq, "addressed", "earlier_holder"],
@@ -567,7 +568,7 @@ describe("the bounds on what isn't acknowledged", () => {
 
 					const answer = yield* waitNow(ada, { as: bee.token, ack: receipt, label: "area=other" });
 					expect(shownOf(answer).map(([seq]) => seq)).toContain(labelled.seq);
-					receipt = answer.receipt;
+					receipt = receiptOf(answer);
 				}
 
 				yield* releaseNow(ada, { as: bee.token, ack: receipt });
@@ -710,7 +711,7 @@ describe("a lapse the board writes", () => {
 				expect(other.token).toBeDefined();
 
 				const back = yield* session(ada, "implementer");
-				const answer = yield* waitNow(ada, { as: back.token, ack: back.receipt });
+				const answer = yield* waitNow(ada, { as: back.token, ack: receiptOf(back) });
 				expect(shownOf(answer)).toEqual([[a.seq, "addressed", "earlier_holder"]]);
 			}),
 		30_000,

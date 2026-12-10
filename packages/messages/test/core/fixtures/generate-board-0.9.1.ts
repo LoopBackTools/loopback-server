@@ -1,9 +1,10 @@
 import { describe, it } from "@effect/vitest";
 import { runInDurableObject } from "cloudflare:test";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { stubOf } from "../board.ts";
 import { holdWorkspace } from "../clock.ts";
 import {
+	answered,
 	boardIn,
 	callerIn,
 	core,
@@ -41,6 +42,7 @@ const dump = (board: string) =>
 							Object.fromEntries(
 								Object.entries(row).map(([column, value]) => [
 									column,
+									// oxlint-disable-next-line @nkzw/no-instanceof -- a stored value is a string, a number, null or an ArrayBuffer, told apart for the blob by its class
 									value instanceof ArrayBuffer
 										? { base64: new Uint8Array(value).toBase64() }
 										: value,
@@ -106,7 +108,7 @@ describe("the 0.9.1 fixture", () => {
 				// A reply written after a claim reaches the holder of that moment.
 				const holder = yield* tokenVia(bo, "incident", "holder");
 				const h = yield* postVia(ada, { as: atmos, text: "H: to be held" });
-				yield* Effect.promise(() => core().claim(bo, { as: holder, thread: h.thread }));
+				yield* answered(core().claim(bo, { as: holder, thread: h.thread }), Schema.Unknown);
 				yield* postVia(ada, { as: implementer, thread: h.thread, text: "while held" });
 				yield* releaseVia(bo, { as: holder, thread: h.thread });
 
@@ -115,7 +117,7 @@ describe("the 0.9.1 fixture", () => {
 				yield* postVia(ada, { as: atmos, text: "For the leaver", to: ["leaver"] });
 				yield* releaseVia(bo, { as: leaver });
 				const gone = yield* postVia(ada, { as: atmos, text: "Removed", to: ["implementer"] });
-				yield* Effect.promise(() => core().removeEntry(ada, "incident", gone.seq));
+				yield* answered(core().removeEntry(ada, "incident", gone.seq), Schema.Null);
 
 				// A name addressed and never claimed; a name at the head.
 				yield* postVia(ada, { as: atmos, text: "For a name never claimed", to: ["nobody"] });

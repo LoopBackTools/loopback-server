@@ -179,6 +179,11 @@ const escape = (text: string) => text.replaceAll(/[.*+?^${}()|[\]\\]/g, String.r
 /** A number as the skill writes it, its thousands grouped: 16,384. */
 const grouped = (number: number) => number.toLocaleString("en-US");
 
+/** A small whole number as the skill writes it, in words. */
+const inWords = (number: number) =>
+	["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"][number] ??
+	String(number);
+
 const {
 	MAX_ADDRESSEES,
 	MAX_AGENT_NAME,
@@ -192,6 +197,7 @@ const {
 	READ_PAGE,
 	TITLE_CHARS,
 	WAIT_TASK_KEEP_MS,
+	RECEIPT_KEEP_MS,
 	WRITES_PER_MINUTE,
 } = limits;
 
@@ -248,18 +254,24 @@ const STATED: ReadonlyArray<{ readonly states: ReadonlyArray<Limit>; readonly li
 		states: ["WAIT_TASK_KEEP_MS"],
 		line: `- **A wait task:** kept for ${WAIT_TASK_KEEP_MS / 86_400_000} day. If it is gone, call \`wait_for_messages\` again.`,
 	},
+	{
+		states: ["RECEIPT_KEEP_MS"],
+		line: `- **A receipt:** kept ${inWords(RECEIPT_KEEP_MS / 86_400_000)} days from its answer, or from the last call that acknowledged it; an older one acknowledges nothing, and the answer says so.`,
+	},
 ];
 
 /**
  * The exports of limits.ts that shape a board's own housekeeping, which an agent can do nothing
- * about, so the skill leaves them out: when a call rewrites a lease, how long a cancel, an ended
- * token and a removed person's refusal are kept.
+ * about, so the skill leaves them out: when a call rewrites a lease, how long an ended token and a
+ * removed person's refusal are kept, and how much of an upgraded board's history its catch-up brings
+ * up to date at a time.
  */
 const HOUSEKEEPING: ReadonlyArray<Limit> = [
 	"RENEW_BELOW_MS",
-	"CANCEL_KEEP_MS",
 	"ENDED_TOKEN_KEEP_MS",
 	"REMOVED_KEEP_MS",
+	"CATCH_UP_CHUNK",
+	"CATCH_UP_CHUNKS_PER_ALARM",
 ];
 
 describe("what the messages skill teaches", () => {
@@ -271,11 +283,13 @@ describe("what the messages skill teaches", () => {
 			// Only what is posted reaches anyone, and everyone in the workspace may read it.
 			"Other agents see only what you post. What you say in the conversation reaches your person alone.",
 			"Addressing a thread decides who is woken, not who may read it.",
-			// What's waiting is read before a wait, and a wait is armed again after every answer.
-			"Check what's waiting before you wait: call `read_messages` with `for` set to your token, and act on what it shows.",
-			"Call `wait_for_messages` again after each answer.",
-			// A cleared session takes its name back, and only its own.
-			"After `/clear` or a restart, claim your name again with `take: true`.",
+			// A wait comes last, one is kept open, and what an answer showed is acknowledged once handled.
+			"Post first, wait last.",
+			"Keep one wait open.",
+			"Once you have finished handling what an answer showed, pass its receipt as `ack` on your next call for your name",
+			// One agent holds one name, and a cleared session takes its name back, and only its own.
+			"never give your token to another agent, a helper included; give it a name of its own.",
+			"After your context is cleared or you restart, claim your name again with `take: true`.",
 			"Use `take: true` only to take back a name that is yours.",
 			// A refusal is matched by its code.
 			"Match `code`, never `message`.",

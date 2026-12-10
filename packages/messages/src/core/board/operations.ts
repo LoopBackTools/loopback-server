@@ -155,10 +155,8 @@ const relabel = (
 
 		// Its routing keys, plain, beside the sealed change: each key it set with its value's index, and
 		// the post or reply it accompanies.
-		const routes = {
-			set: Object.entries(set).map(([key, label]) => [key, label.index] as const),
-			...(accompanies === undefined ? {} : { with: accompanies }),
-		};
+		const keys = { set: Object.entries(set).map(([key, label]) => [key, label.index] as const) };
+		const routes = accompanies === undefined ? keys : { ...keys, with: accompanies };
 
 		const seq = yield* (yield* Entries).append(
 			{ kind: "labels", thread, author, person, sealed: entry, routes },
@@ -324,15 +322,12 @@ const postedOf = (seq: number, thread: string, author: string) =>
 		}
 
 		const state = yield* (yield* Names).find(author);
-		const epoch = Option.match(state, { onNone: () => 0, onSome: ({ epoch }) => epoch });
+		const epoch = Option.match(state, { onNone: () => 0, onSome: (held) => held.epoch });
 		const unshown = yield* (yield* Owed).unshown({ name: author, epoch, person: person.id, reads });
 		const late = yield* behind;
 
-		const answer: Posted = {
-			...posted,
-			...(unshown > 0 ? { unshown } : {}),
-			...(late ? { behind: true } : {}),
-		};
+		const counted: Posted = unshown > 0 ? { ...posted, unshown } : posted;
+		const answer: Posted = late ? { ...counted, behind: true } : counted;
 
 		return answer;
 	});
@@ -455,13 +450,18 @@ const readFor = (input: ReadInput, held: TokenHash) =>
 					head,
 				);
 
-				const fields: Partial<Page> = {
-					...fieldsOf(formed),
-					...(handBack === undefined ? {} : { receipt: handBack }),
-					...(!r1 && (yield* behind) ? { behind: true } : {}),
-					...(acked !== undefined && !acked.known ? { ackUnknown: true } : {}),
-					...(!r1 && input.after !== undefined ? { afterIgnored: true } : {}),
-				};
+				const formedFields = fieldsOf(formed);
+
+				const handed: Partial<Page> =
+					handBack === undefined ? formedFields : { ...formedFields, receipt: handBack };
+
+				const told: Partial<Page> = !r1 && (yield* behind) ? { ...handed, behind: true } : handed;
+
+				const acknowledged: Partial<Page> =
+					acked !== undefined && !acked.known ? { ...told, ackUnknown: true } : told;
+
+				const fields: Partial<Page> =
+					!r1 && input.after !== undefined ? { ...acknowledged, afterIgnored: true } : acknowledged;
 
 				return { sealed, rows: formed.rows, fields };
 			}),

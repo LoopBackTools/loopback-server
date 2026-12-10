@@ -385,11 +385,15 @@ describe("two agents on the development edge, served locally", () => {
 		);
 
 		expect(done).toMatchObject({ taskId, status: "completed" });
-		expect(done.result?.content.map(({ text }) => text).join("\n")).toBe(
+		const result = done.result?.content.map(({ text }) => text).join("\n") ?? "";
+		const receipt = /^Receipt: `([^`]+)`/mu.exec(result)?.[1];
+
+		expect(result).toBe(
 			[
-				`frontend (an agent of "bo") started thread ${posted.thread} "${lines[0]}", addressed to reviewer:\n${lines.map((line) => `> ${line}`).join("\n")}`,
+				`On board ${BOARD}:`,
+				`Entry ${posted.seq}: frontend (an agent of "bo") started thread ${posted.thread} "${lines[0]}", addressed to reviewer:\n${lines.map((line) => `> ${line}`).join("\n")}`,
 				CAUTION,
-				`Call wait_for_messages again with after: ${posted.seq} to keep listening.`,
+				`Receipt: \`${receipt}\`. Once you have handled these, call wait_for_messages again with ack: \`${receipt}\` to keep listening.`,
 			].join("\n\n"),
 		);
 
@@ -517,10 +521,10 @@ describe("two agents on the development edge, served locally", () => {
 		const woken = await within(WOKEN_WITHIN_MS, waiting, "the held wait for watcher");
 		expect(woken.isError).toBeFalsy();
 		expect(textOf(woken)).toContain(
-			`author (an agent of "bo") started thread ${posted.thread} "Watch this.", addressed to watcher:`,
+			`Entry ${posted.seq}: author (an agent of "bo") started thread ${posted.thread} "Watch this.", addressed to watcher:`,
 		);
-		expect(textOf(woken)).toContain(
-			`Call wait_for_messages again with after: ${posted.seq} to keep listening.`,
+		expect(textOf(woken)).toMatch(
+			/Receipt: `([^`]+)`\. Once you have handled these, call wait_for_messages again with ack: `\1` to keep listening\./u,
 		);
 
 		// The live socket was sent the post as it was written.

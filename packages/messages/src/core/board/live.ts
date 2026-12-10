@@ -12,6 +12,7 @@ import type { LiveInput } from "../../rpc.ts";
 import { transaction } from "../storage.ts";
 import type { Transactions } from "../storage.ts";
 import { Entries, openEntries } from "./entries.ts";
+import type { Filter } from "./entries.ts";
 import { indexedOf, keptFilterOf, Keys } from "./keys.ts";
 import { authorOf, Caller, Host, Names, tokenHash } from "./names.ts";
 import { Owed } from "./owed.ts";
@@ -168,24 +169,22 @@ const frameTo = (socket: WebSocket, follow: Follow) =>
 				const reached =
 					follow.name === null ? head : Math.min(head, yield* (yield* Recipients).checkpoint);
 
+				const filter: Filter = {
+					after: follow.sent,
+					thread: follow.thread ?? undefined,
+					label: follow.label === null ? undefined : indexedOf(follow.label),
+					author: follow.author ?? undefined,
+					reads,
+				};
+
 				const found = yield* entries.page(
-					{
-						after: follow.sent,
-						thread: follow.thread ?? undefined,
-						label: follow.label === null ? undefined : indexedOf(follow.label),
-						author: follow.author ?? undefined,
-						reads,
-						...(follow.name === null
-							? {}
-							: {
-									recipients: {
-										name: follow.name,
-										reasons: reasonsAt(reads),
-										keep: "watch" as const,
-									},
-									upTo: reached,
-								}),
-					},
+					follow.name === null
+						? filter
+						: {
+								...filter,
+								recipients: { name: follow.name, reasons: reasonsAt(reads), keep: "watch" },
+								upTo: reached,
+							},
 					MAX_READ_PAGE,
 				);
 

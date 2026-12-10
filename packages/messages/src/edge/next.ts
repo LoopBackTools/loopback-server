@@ -35,7 +35,7 @@ export const NEXT: Readonly<Record<ProblemCode, string>> = {
 	"thread.not_found": "Read the board to find the thread's id, then make the call again.",
 	"cursor.ahead": "Make the call again with after at or before the head the message names.",
 	"name.held":
-		"If that agent is your own earlier session, as after your context is cleared, a restart, claim again with take: true; otherwise choose another name.",
+		"If that agent is your own earlier session, as after your context is cleared or you restart, claim again with take: true; otherwise choose another name.",
 	"name.owned": "Choose another name; this one stays theirs until their agent releases it.",
 	"name.not_held": "Claim a name, then make the call again with the token it gives you.",
 	"claim.lost":

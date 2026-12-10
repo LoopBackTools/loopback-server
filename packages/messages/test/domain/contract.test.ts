@@ -49,12 +49,13 @@ interface Document {
 /**
  * An agent's client keeps the tool list it fetched when its session started, in the cached prefix of
  * its prompt, so the list changes only on purpose, as Loopback's does
- * (packages/contract/test/tools.test.ts): `tools.r1.json` is the five tools' listing as reviewed, and
- * the edge serves exactly it (test/edge/mcp.test.ts). Changing a tool means changing that file, in the
- * same commit, where review sees it.
+ * (packages/contract/test/tools.test.ts): `tools.r2.json` is the five tools' listing as reviewed at
+ * revision 2, and the edge serves exactly it (test/edge/mcp.test.ts); `tools.r1.json` stays as
+ * revision 1 reviewed it. Changing a tool means changing that file, in the same commit, where review
+ * sees it.
  */
 const snapshot: { readonly tools: ReadonlyArray<Tool> } = JSON.parse(
-	readFileSync(join(root, "test/tools.r1.json"), "utf8"),
+	readFileSync(join(root, "test/tools.r2.json"), "utf8"),
 );
 
 /** The contract's latest revision, the last it declares. */
@@ -168,7 +169,7 @@ describe("Messages' contract", () => {
 		}
 	});
 
-	it("lists its tools as reviewed, tools.r1.json, word for word", async () => {
+	it("lists its tools as reviewed, tools.r2.json, word for word", async () => {
 		expect(await generatedTools()).toEqual(snapshot.tools);
 	}, 60_000);
 

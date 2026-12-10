@@ -87,15 +87,10 @@ const caughtUp = (board: BoardEnvelope) =>
 	Effect.gen(function* () {
 		yield* runAlarm(board);
 
-		const [{ seq }] = (yield* query(board, "SELECT seq FROM recipients_through")) as Array<{
-			seq: number;
-		}>;
+		const through = (yield* query(board, "SELECT seq FROM recipients_through"))[0]?.["seq"];
+		const head = (yield* query(board, "SELECT MAX(seq) AS head FROM entries"))[0]?.["head"];
 
-		const [{ head }] = (yield* query(board, "SELECT MAX(seq) AS head FROM entries")) as Array<{
-			head: number;
-		}>;
-
-		return seq === head;
+		return through !== undefined && through === head;
 	});
 
 describe("a board 0.9.1 wrote", () => {
@@ -154,8 +149,7 @@ describe("a board 0.9.1 wrote", () => {
 			expect(yield* caughtUp(board)).toBe(true);
 
 			const lines = spies
-				.flatMap((spy) => spy.mock.calls.flat())
-				.map((value) => (typeof value === "string" ? value : JSON.stringify(value)))
+				.flatMap((spy) => spy.mock.calls.map((args) => JSON.stringify(args)))
 				.join("\n");
 
 			spies.forEach((spy) => spy.mockRestore());

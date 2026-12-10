@@ -282,10 +282,10 @@ describe("waiting", () => {
 			// has nothing owed to answer, and only what a write brings could wake it.
 			for (const { token } of [starter, holder]) {
 				const shown = yield* read(board, { for: token });
-				yield* read(board, {
-					for: token,
-					...(shown.receipt === undefined ? {} : { ack: shown.receipt }),
-				});
+				yield* read(
+					board,
+					shown.receipt === undefined ? { for: token } : { for: token, ack: shown.receipt },
+				);
 			}
 
 			const [again, ...others] = yield* waits();
@@ -364,7 +364,6 @@ describe("waiting", () => {
 		Effect.gen(function* () {
 			const space = freshSpace();
 			const ada = callerIn(space, ADA);
-			const alpha = boardIn(space, "alpha");
 			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
 			const planner = yield* tokenVia(ada, "alpha", "planner");
 			// Nothing of these reaches the reviewer.
@@ -378,14 +377,10 @@ describe("waiting", () => {
 				more: false,
 			});
 
-			// A wait after that head, as the answer says, is handed what comes, and moves the cursor on.
-			const { seq: next } = yield* postVia(ada, {
-				as: planner,
-				text: "Now for you",
-				to: ["reviewer"],
-			});
+			// The next wait is handed what reaches the name after it.
+			yield* postVia(ada, { as: planner, text: "Now for you", to: ["reviewer"] });
 
-			const page = yield* waitVia(ada, { as: reviewer, after: seq }, briefly());
+			const page = yield* waitVia(ada, { as: reviewer }, briefly());
 			expect(said(page)).toEqual(["planner: Now for you"]);
 		}),
 	);

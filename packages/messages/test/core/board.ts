@@ -87,7 +87,13 @@ export const claimThread = (envelope: BoardEnvelope, token: string, thread: stri
 /** Lets go of the name the token holds, or with `thread`, of that thread, replying `text` first. */
 export const release = (
 	envelope: BoardEnvelope,
-	input: { readonly token: string; readonly thread?: string; readonly text?: string },
+	input: {
+		readonly token: string;
+		readonly thread?: string;
+		readonly text?: string;
+		readonly leave?: boolean;
+		readonly ack?: string;
+	},
 ) => call(envelope, "release", input, Released);
 
 /** A post or a reply on the board, under the token `as`. */

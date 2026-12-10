@@ -425,16 +425,19 @@ const entryOf = (row: EntryRow): Option.Option<Entry> => {
 						: Option.map(Result.getSuccess(decodePost(row.data)), (data) => data.to);
 
 				return Option.flatMap(Option.fromNullishOr(row.body), (text) =>
-					Option.map(to, (addressed) => ({
-						kind: "reply" as const,
-						seq: row.seq,
-						at,
-						thread,
-						author,
-						person,
-						text,
-						...(addressed.length === 0 ? {} : { to: addressed }),
-					})),
+					Option.map(to, (addressed) => {
+						const reply = {
+							kind: "reply" as const,
+							seq: row.seq,
+							at,
+							thread,
+							author,
+							person,
+							text,
+						};
+
+						return addressed.length === 0 ? reply : { ...reply, to: addressed };
+					}),
 				);
 			}
 

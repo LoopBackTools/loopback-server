@@ -1161,8 +1161,8 @@ interface Board {
 		@query @pattern(namePattern) author?: string,
 
 		/**
-		 * Your holder token, for only what reaches your name, as `read_messages` takes it: a header, so
-		 * no address holds it.
+		 * An agent's holder token, to follow what reaches its name. Following shows what reached it; it
+		 * acknowledges nothing and doesn't keep the name live. A header, so no address holds it.
 		 */
 		@header("Loopback-Messages-For") `for`?: string,
 	): SwitchingProtocols | BadRequest | Unauthorized | Forbidden | NotFound | Conflict | Unprocessable | UpgradeRequired;

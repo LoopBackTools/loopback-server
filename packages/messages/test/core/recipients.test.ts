@@ -18,6 +18,7 @@ import {
 	owedRows,
 	owedSeqs,
 	query,
+	receiptOf,
 	r1In,
 	r2In,
 	readNow,
@@ -37,6 +38,9 @@ import {
  */
 
 const DAY = 86_400_000;
+
+/** A label change's routing keys, as the board writes them in `label_routes`. */
+const decodeRoutes = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 
 /** A workspace of its own, its boards' clock held a day ahead, so a test moves time itself. */
 const heldSpace = () => {
@@ -71,7 +75,7 @@ describe("who a post reaches", () => {
 				yield* claimThreadNow(ada, implementer, y.thread);
 				const later = yield* postVia(ada, { as: atmos, text: "for you", to: ["implementer"] });
 
-				const next = yield* waitNow(ada, { as: implementer, ack: first.receipt });
+				const next = yield* waitNow(ada, { as: implementer, ack: receiptOf(first) });
 				expect(shownOf(next)).toEqual([[later.seq, "addressed", undefined]]);
 			}),
 		30_000,
@@ -98,7 +102,7 @@ describe("who a post reaches", () => {
 				// A reply posted with `release`'s text reaches alchemy too, and the next wait with the receipt
 				// shows nothing it showed before.
 				const parting = yield* releaseNow(ada, { as: implementer, thread: x.thread, text: "bye" });
-				const again = yield* waitNow(bo, { as: alchemy, ack: heard.receipt });
+				const again = yield* waitNow(bo, { as: alchemy, ack: receiptOf(heard) });
 				expect(shownOf(again)).toEqual([[parting.replied, "took_part", undefined]]);
 
 				// The bystander is owed only what is addressed to it.
@@ -135,7 +139,7 @@ describe("who a post reaches", () => {
 
 				yield* postVia(bo, { as: reviewer, thread: x.thread, text: "Looking" });
 				const after = yield* postVia(ada, { as: implementer, thread: x.thread, text: "thanks" });
-				const next = yield* waitNow(bo, { as: reviewer, ack: looked.receipt });
+				const next = yield* waitNow(bo, { as: reviewer, ack: receiptOf(looked) });
 				expect(shownOf(next)).toEqual([[after.seq, "took_part", undefined]]);
 
 				// The reply carries whom it addressed; the thread keeps its own addressees.
@@ -204,7 +208,7 @@ describe("releasing and leaving a thread", () => {
 				yield* postVia(ada, { as: implementer, thread: x.thread, text: "on it" });
 				const shown = yield* waitNow(ada, { as: implementer });
 
-				yield* releaseNow(ada, { as: implementer, ack: shown.receipt });
+				yield* releaseNow(ada, { as: implementer, ack: receiptOf(shown) });
 				expect(yield* owedSeqs(boardOf(space, "b"), "implementer")).toEqual([]);
 
 				// Another person's agent takes the released name: it took part in nothing.
@@ -345,7 +349,7 @@ describe("the projection", () => {
 					() =>
 						Effect.gen(function* () {
 							const p = yield* postVia(bo, { as: other, text: "to remove" });
-							yield* Effect.promise(() => core().removeEntry(bo, "b", p.seq));
+							yield* answered(core().removeEntry(bo, "b", p.seq), Schema.Null);
 						}),
 					() => releaseNow(ada, { as: implementer, thread: x.thread, leave: true }),
 				];
@@ -357,7 +361,7 @@ describe("the projection", () => {
 					const post = yield* postVia(bo, { as: alchemy, text: "for you", to: ["implementer"] });
 					const answer = yield* held.answer;
 					expect(answer.entries.map(({ seq }) => seq)).toContain(post.seq);
-					yield* readNow(ada, { for: implementer, ack: answer.receipt });
+					yield* readNow(ada, { for: implementer, ack: receiptOf(answer) });
 				}
 
 				// A lapse that `settle` writes, of another name, as the next call arrives.
@@ -436,10 +440,7 @@ describe("no statement binds more than 100 values", () => {
 
 				const page = yield* readNow(bo, { for: parts[0] ?? "", limit: 500 });
 				expect(page.receipt).toBeDefined();
-				yield* readNow(bo, {
-					for: parts[0] ?? "",
-					...(page.receipt === undefined ? {} : { ack: page.receipt }),
-				});
+				yield* readNow(bo, { for: parts[0] ?? "", ack: receiptOf(page) });
 
 				const task = yield* startWaitVia(ada, { as: implementer });
 				expect(task).toBeDefined();
@@ -472,7 +473,7 @@ describe("the next release's rules", () => {
 				const routes = (yield* query(
 					b,
 					"SELECT label_routes FROM entries WHERE kind = 'labels' ORDER BY seq",
-				)).map((row) => JSON.parse(String(row["label_routes"])));
+				)).map(({ label_routes }) => decodeRoutes(label_routes));
 
 				const indexes = yield* query(b, "SELECT key, value_index FROM thread_labels ORDER BY key");
 
@@ -493,7 +494,7 @@ describe("the next release's rules", () => {
 			Effect.gen(function* () {
 				const { space, ada, bo } = heldSpace();
 				const b = boardOf(space, "b");
-				const implementer = yield* tokenVia(ada, "b", "implementer");
+				yield* tokenVia(ada, "b", "implementer");
 				const alchemy = yield* tokenVia(bo, "b", "alchemy");
 				const later = yield* postVia(bo, { as: alchemy, text: "labelled for a later release" });
 				yield* query(
@@ -550,10 +551,9 @@ describe("the next release's rules", () => {
 				);
 				yield* readNow(ada, { for: implementer });
 
-				const [{ head }] = (yield* query(b, "SELECT MAX(seq) AS head FROM entries")) as Array<{
-					head: number;
-				}>;
+				const head = (yield* query(b, "SELECT MAX(seq) AS head FROM entries"))[0]?.["head"];
 
+				expect(head).toBeTypeOf("number");
 				expect((yield* query(b, "SELECT seq FROM recipients_through"))[0]?.["seq"]).toBe(head);
 				expect(logged.mock.calls.flat().join("\n")).not.toContain(EVENTS.projectionSkipped);
 				logged.mockRestore();
@@ -567,7 +567,7 @@ describe("the next release's rules", () => {
 			Effect.gen(function* () {
 				const { space, ada, bo } = heldSpace();
 				const b = boardOf(space, "b");
-				const implementer = yield* tokenVia(ada, "b", "implementer");
+				yield* tokenVia(ada, "b", "implementer");
 				const alchemy = yield* tokenVia(bo, "b", "alchemy");
 				const known = yield* postVia(bo, { as: alchemy, text: "known", to: ["implementer"] });
 				const later = yield* postVia(bo, { as: alchemy, text: "later" });
@@ -649,7 +649,7 @@ describe("removal", () => {
 				const task = yield* startWaitVia(ada, { as: implementer });
 				const gone = yield* postVia(bo, { as: alchemy, text: "a secret", to: ["implementer"] });
 				const ran = yield* watchStatements(b);
-				yield* Effect.promise(() => core().removeEntry(bo, "b", gone.seq));
+				yield* answered(core().removeEntry(bo, "b", gone.seq), Schema.Null);
 
 				expect(yield* owedSeqs(b, "implementer")).toEqual([]);
 
@@ -682,7 +682,7 @@ describe("removal", () => {
 				yield* postVia(ada, { as: implementer, thread: x.thread, text: "r1" });
 				yield* releaseNow(ada, { as: implementer, thread: x.thread, leave: true });
 				const r2 = yield* postVia(ada, { as: implementer, thread: x.thread, text: "r2" });
-				yield* Effect.promise(() => core().removeEntry(ada, "b", r2.seq));
+				yield* answered(core().removeEntry(ada, "b", r2.seq), Schema.Null);
 
 				expect(
 					yield* query(b, "SELECT standing FROM thread_followers WHERE name = 'implementer'"),
@@ -694,7 +694,7 @@ describe("removal", () => {
 				yield* releaseNow(ada, { as: n });
 				const theirs = (yield* claimNow(bo, "b", "n")).token;
 				const removed = yield* postVia(bo, { as: theirs, thread: x.thread, text: "the new n's" });
-				yield* Effect.promise(() => core().removeEntry(bo, "b", removed.seq));
+				yield* answered(core().removeEntry(bo, "b", removed.seq), Schema.Null);
 				expect(yield* query(b, "SELECT standing FROM thread_followers WHERE name = 'n'")).toEqual(
 					[],
 				);

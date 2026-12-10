@@ -90,6 +90,33 @@ const KNOWN_KINDS: ReadonlySet<string> = new Set([
 /** The reasons this code's own revision knows, for the one statement that touches rows for no caller. */
 const OWN_REASONS = reasonsAt(REVISION);
 
+/** A row the projection can't decode, passed over and logged once, by its seq and kind alone. */
+const skipped = (seq: number, kind: string) =>
+	Effect.logWarning("A board passed over an entry its projection can't decode").pipe(
+		Effect.annotateLogs({
+			event: EVENTS.projectionSkipped,
+			"loopback.entry.seq": seq,
+			"loopback.entry.kind": kind,
+		}),
+	);
+
+/** Notes in the call's wakes the names `rows` owe, in `thread`. */
+const woke = (wakes: Woke, rows: ReadonlyArray<Recipient>, thread: number) => {
+	for (const { name } of rows) {
+		const threads = wakes.owed.get(name) ?? new Set<number>();
+		threads.add(thread);
+		wakes.owed.set(name, threads);
+	}
+};
+
+/** The rows the names `reached` take for the entry at `seq`, marked when older code wrote it. */
+const rowsOf = (
+	reached: ReadonlyArray<Recipient>,
+	seq: number,
+	olderCode: boolean,
+): ReadonlyArray<Row> =>
+	reached.map(({ name, reason }) => [name, seq, reason, olderCode ? 0 : null] as const);
+
 /** What a catch-up chunk did: how many entries it read, and whether the board is caught up after it. */
 export interface Chunk {
 	readonly entries: number;
@@ -134,21 +161,19 @@ export class Recipients extends Context.Service<
 				stored,
 			);
 
+			/** The seq of the board's newest entry, 0 on an empty board. */
+			const headNow = sql<{ readonly head: number }>`
+				SELECT COALESCE(MAX(seq), 0) AS head FROM entries
+			`.pipe(
+				Effect.map((rows) => rows[0]?.head ?? 0),
+				stored,
+			);
+
 			const moveCheckpoint = (seq: number) =>
 				sql`
 					INSERT INTO recipients_through (one, seq) VALUES (1, ${seq})
 					ON CONFLICT (one) DO UPDATE SET seq = excluded.seq
 				`.pipe(Effect.asVoid, stored);
-
-			/** A row the projection can't decode, passed over and logged once, by its seq and kind alone. */
-			const skipped = (seq: number, kind: string) =>
-				Effect.logWarning("A board passed over an entry its projection can't decode").pipe(
-					Effect.annotateLogs({
-						event: EVENTS.projectionSkipped,
-						"loopback.entry.seq": seq,
-						"loopback.entry.kind": kind,
-					}),
-				);
 
 			/** The facts of each thread in `threads`: who started it, and whom its post addressed. */
 			const factsOf = (threads: ReadonlyArray<number>) =>
@@ -290,22 +315,6 @@ export class Recipients extends Context.Service<
 						`.pipe(stored);
 					}
 				});
-
-			/** Notes in the call's wakes the names `rows` owe, in `thread`. */
-			const woke = (wakes: Woke, rows: ReadonlyArray<Recipient>, thread: number) => {
-				for (const { name } of rows) {
-					const threads = wakes.owed.get(name) ?? new Set<number>();
-					threads.add(thread);
-					wakes.owed.set(name, threads);
-				}
-			};
-
-			const rowsOf = (
-				reached: ReadonlyArray<Recipient>,
-				seq: number,
-				olderCode: boolean,
-			): ReadonlyArray<Row> =>
-				reached.map(({ name, reason }) => [name, seq, reason, olderCode ? 0 : null] as const);
 
 			const project = (entry: Appended, seq: number) =>
 				Effect.gen(function* () {
@@ -583,9 +592,7 @@ export class Recipients extends Context.Service<
 				yield* moveCheckpoint(last.seq);
 				wakes.moved = true;
 
-				const [{ head }] = (yield* sql<{ readonly head: number }>`
-					SELECT COALESCE(MAX(seq), 0) AS head FROM entries
-				`.pipe(stored)) as [{ readonly head: number }];
+				const head = yield* headNow;
 
 				return { entries: log.length, caughtUp: last.seq >= head };
 			});
@@ -593,9 +600,7 @@ export class Recipients extends Context.Service<
 			const start = Effect.gen(function* () {
 				const through = yield* checkpoint;
 
-				const [{ head }] = (yield* sql<{ readonly head: number }>`
-					SELECT COALESCE(MAX(seq), 0) AS head FROM entries
-				`.pipe(stored)) as [{ readonly head: number }];
+				const head = yield* headNow;
 
 				if (through < head) {
 					yield* (yield* Host).arm(yield* Clock.currentTimeMillis);
@@ -608,11 +613,14 @@ export class Recipients extends Context.Service<
 						AND owed.reason IN ${sql.in(OWN_REASONS)}
 				`.pipe(stored);
 
-				const [{ older }] = (yield* sql<{ readonly older: number }>`
+				const older = yield* sql<{ readonly older: number }>`
 					SELECT EXISTS (SELECT 1 FROM entries WHERE seq > ${through} AND writer IS NULL) AS older
-				`.pipe(stored)) as [{ readonly older: number }];
+				`.pipe(
+					Effect.map((rows) => rows[0]?.older === 1),
+					stored,
+				);
 
-				if (older === 1) {
+				if (older) {
 					yield* sql`
 						INSERT INTO recipients_through (one, seq, sweep_due) VALUES (1, ${through}, 1)
 						ON CONFLICT (one) DO UPDATE SET sweep_due = 1

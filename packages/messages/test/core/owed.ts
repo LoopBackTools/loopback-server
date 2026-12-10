@@ -75,6 +75,18 @@ export const shownOf = (page: Page) =>
 			: [],
 	);
 
+/**
+ * The receipt an answer for a name gave, to pass as `ack`: an answer at revision 2 always gives one,
+ * so one without it fails the test there.
+ */
+export const receiptOf = (answer: { readonly receipt?: string }): string => {
+	if (answer.receipt === undefined) {
+		throw new Error("The answer gave no receipt.");
+	}
+
+	return answer.receipt;
+};
+
 /** The seqs of the entries a page shows. */
 export const seqsOf = (page: Page) => page.entries.map(({ seq }) => seq);
 

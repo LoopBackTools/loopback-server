@@ -574,12 +574,10 @@ export const claimName = Effect.fn("Board.claimName")(function* (
 
 			yield* owed.claimReceipt(holding, receipt, now);
 
-			const claimed: Claimed = {
-				...base,
-				receipt,
-				repeats: counted.repeats,
-				...(checkpoint < (yield* entries.head) ? { behind: true } : {}),
-			};
+			const counts: Claimed = { ...base, receipt, repeats: counted.repeats };
+
+			const claimed: Claimed =
+				checkpoint < (yield* entries.head) ? { ...counts, behind: true } : counts;
 
 			return claimed;
 		}),
@@ -692,7 +690,9 @@ const releaseName = (token: string, ack: string | undefined) =>
 				yield* (yield* WriteRate).admit(name, now);
 				yield* letGo(state, now);
 
-				const answer: Released = { released: "name", ...(ackUnknown ? { ackUnknown: true } : {}) };
+				const answer: Released = ackUnknown
+					? { released: "name", ackUnknown: true }
+					: { released: "name" };
 
 				return answer;
 			}),
@@ -851,17 +851,18 @@ const releaseThread = (
 					const unshown = yield* (yield* Owed).unshown(holding);
 					const behind = (yield* (yield* Recipients).checkpoint) < (yield* entries.head);
 
-					const answer: Released = {
+					const changed: Released = {
 						released: "thread",
 						freed: holds,
 						unfollowed: unfollows,
 						following: yield* following(seq, name),
-						...(holds || heldBy === null ? {} : { heldBy }),
-						...(replied === undefined ? {} : { replied }),
-						...(unshown > 0 ? { unshown } : {}),
-						...(behind ? { behind: true } : {}),
-						...(ackUnknown ? { ackUnknown: true } : {}),
 					};
+
+					const holderSaid = holds || heldBy === null ? changed : { ...changed, heldBy };
+					const posted = replied === undefined ? holderSaid : { ...holderSaid, replied };
+					const counted = unshown > 0 ? { ...posted, unshown } : posted;
+					const told = behind ? { ...counted, behind: true } : counted;
+					const answer: Released = ackUnknown ? { ...told, ackUnknown: true } : told;
 
 					return answer;
 				}),

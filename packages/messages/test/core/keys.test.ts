@@ -12,7 +12,9 @@ import { noWakes, Recipients, Wakes } from "../../src/core/board/projection.ts";
 import { Owed } from "../../src/core/board/owed.ts";
 import type { Sealed } from "../../src/core/board/entries.ts";
 import { Keys, masterOf, sealing } from "../../src/core/board/keys.ts";
+import { Host } from "../../src/core/board/names.ts";
 import { Transactions } from "../../src/core/storage.ts";
+import { NAME_LEASE_MS } from "../../src/domain/limits.ts";
 import { threadId } from "../../src/domain/rules.ts";
 import { boardName } from "../../src/core/rpc.ts";
 import type { Wait } from "../../src/rpc.ts";
@@ -23,6 +25,7 @@ import {
 	answered,
 	boardIn,
 	checkWaitVia,
+	claimVia,
 	core,
 	freshSpace,
 	holding,
@@ -35,6 +38,7 @@ import {
 	waitResultVia,
 	waitVia,
 } from "./messages.ts";
+import { receiptOf } from "./owed.ts";
 
 /**
  * What a person's agents write is stored sealed, under that person's own key on the board, and opened
@@ -273,7 +277,7 @@ const interleaved = (board: BoardEnvelope, held: "lock" | "no lock") =>
 						const write = (author: string) => (written: Sealed) =>
 							Effect.flatMap(Entries, (entries) =>
 								entries.append(
-									{ kind: "reply", thread: 1, author, person: ADA.id, sealed: written },
+									{ kind: "reply", thread: 1, author, person: ADA.id, to: [], sealed: written },
 									0,
 								),
 							);
@@ -345,7 +349,19 @@ const interleaved = (board: BoardEnvelope, held: "lock" | "no lock") =>
 								Keys.layer(masterOf(env), { space: board.space, board: board.board }),
 								Transactions.layer,
 								WriteLock.layer,
-							).pipe(Layer.provide(SqliteClient.layer({ storage: state.storage }))),
+							).pipe(
+								Layer.provide(SqliteClient.layer({ storage: state.storage })),
+								Layer.merge(
+									Layer.succeed(
+										Host,
+										Host.of({
+											arm: () => Effect.void,
+											schedule: () => Effect.void,
+											lease: NAME_LEASE_MS,
+										}),
+									),
+								),
+							),
 						),
 					),
 				),
@@ -435,8 +451,8 @@ describe("keys", () => {
 			const bo = callerIn(space, BO);
 			const alpha = boardIn(space, "alpha");
 			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
-			const builder = yield* tokenVia(bo, "alpha", "builder");
-			const { head: before } = yield* readVia(bo, { board: "alpha" });
+			const claimed = yield* claimVia(bo, { board: "alpha", name: "builder" });
+			const builder = claimed.token;
 			const taskId = yield* startWaitVia(bo, { as: builder });
 
 			const posted = yield* postVia(ada, {
@@ -477,21 +493,21 @@ describe("keys", () => {
 			expect(writingOn(page)).toEqual(written);
 			expect(page.threads).toEqual([standing]);
 
-			// Read for a name: what reaches it, Ada's post and her reply.
-			const forBuilder = yield* readVia(bo, { for: builder, after: before });
-			expect(writingOn(forBuilder)).toEqual([written[0], written[3]]);
-			expect(forBuilder.threads).toEqual([standing]);
-
-			// A held wait's page, answered at once, as something waits for it already.
-			const held = yield* waitVia(bo, { as: builder, after: before }, briefly());
-			expect(writingOn(held)).toEqual([written[0], written[3]]);
-			expect(held.threads).toEqual([standing]);
-
-			// A wait task's page, which completed at the head it was checked at.
+			// A wait task's page: what reached the name, Ada's post and her reply, formed as it is fetched.
 			expect(yield* checkWaitVia(bo, taskId, briefly())).toBe("completed");
 			const result = yield* waitResultVia(bo, taskId);
 			expect(result === null ? null : writingOn(result)).toEqual([written[0], written[3]]);
 			expect(result?.threads).toEqual([standing]);
+
+			// Read for a name: everything owed to it, the task's page not yet acknowledged.
+			const forBuilder = yield* readVia(bo, { for: builder });
+			expect(writingOn(forBuilder)).toEqual([written[0], written[3]]);
+			expect(forBuilder.threads).toEqual([standing]);
+
+			// A held wait's page, answered at once: with a known ack, what the read showed comes once more.
+			const held = yield* waitVia(bo, { as: builder, ack: receiptOf(claimed) }, briefly());
+			expect(writingOn(held)).toEqual([written[0], written[3]]);
+			expect(held.threads).toEqual([standing]);
 
 			// Evicted, the board opens it all again with the keys it reads back from its storage.
 			yield* Effect.promise(() => evictDurableObject(stubOf(alpha)));

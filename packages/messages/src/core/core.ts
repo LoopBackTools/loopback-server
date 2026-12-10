@@ -19,7 +19,14 @@ import {
 	REVISION,
 	ThreadClaimed,
 } from "../contract/schema.ts";
-import * as R1 from "../contract/generated/schemas.r1.gen.ts";
+import {
+	Boards as BoardsR1,
+	Claimed as ClaimedR1,
+	Page as PageR1,
+	Posted as PostedR1,
+	Released as ReleasedR1,
+	ThreadClaimed as ThreadClaimedR1,
+} from "../contract/generated/schemas.r1.gen.ts";
 import { NameNotHeld } from "../domain/errors.ts";
 import type { BoardInvalid } from "../domain/errors.ts";
 import type { Refusal } from "../domain/errors.ts";
@@ -275,10 +282,17 @@ const decoded =
 const Waited = Schema.Struct({ waitFor: WaitFor, page: Page });
 
 /** The flags a held wait's first look sets, which the page it answers carries, whichever look forms it. */
-const firstFlags = (page: Page) => ({
-	...(page.ackUnknown === true ? { ackUnknown: true } : {}),
-	...(page.afterIgnored === true ? { afterIgnored: true } : {}),
-});
+const firstFlags = (page: Page): Partial<Page> => {
+	const unknown: Partial<Page> = page.ackUnknown === true ? { ackUnknown: true } : {};
+
+	return page.afterIgnored === true ? { ...unknown, afterIgnored: true } : unknown;
+};
+
+/**
+ * What a held wait's look asks its board: the call's input, and on every look after the first, the
+ * call it is and its form, which the board keeps the wait's answer by.
+ */
+type Looking = Partial<WaitInput> & Pick<WaitFor, "openCall" | "passedAck">;
 
 /** What a board's check of a wait task answers (`checkWait` in src/core/board/waits.ts). */
 const Checked = Schema.NullOr(
@@ -350,7 +364,7 @@ const waitHeld = Effect.fn("MessagesCore.wait")(function* (
 ) {
 	const board = yield* waitBoard(input);
 
-	const look = (given: Record<string, unknown>) =>
+	const look = (given: Looking) =>
 		Effect.flatMap(onBoard(caller, board, "waited", given), decoded(Waited));
 
 	const first = yield* look(defined(input));
@@ -362,12 +376,15 @@ const waitHeld = Effect.fn("MessagesCore.wait")(function* (
 	const { waitFor } = first;
 	const flags = firstFlags(first.page);
 
-	const later = {
-		...defined({ ...input, ack: undefined }),
-		...(waitFor.openCall === undefined ? {} : { openCall: waitFor.openCall }),
-		...(waitFor.passedAck === undefined ? {} : { passedAck: waitFor.passedAck }),
-		...(waitFor.everything ? { after: waitFor.after } : {}),
-	};
+	const { ack: _acked, ...unacked } = input;
+	const asked: Looking = defined(unacked);
+	const placed: Looking = waitFor.everything ? { ...asked, after: waitFor.after } : asked;
+
+	const opened: Looking =
+		waitFor.openCall === undefined ? placed : { ...placed, openCall: waitFor.openCall };
+
+	const later: Looking =
+		waitFor.passedAck === undefined ? opened : { ...opened, passedAck: waitFor.passedAck };
 
 	const again = Effect.map(look(later), ({ page }): Page => ({ ...page, ...flags }));
 
@@ -707,20 +724,20 @@ const TASK_STATE = Schema.NullOr(WaitTaskState);
 const RESULT = Schema.NullOr(Page);
 
 /** What a claim answers an r1 caller, encoded through revision 1's own schemas. */
-const CLAIMED_R1 = Schema.Union([R1.Claimed, R1.ThreadClaimed]);
+const CLAIMED_R1 = Schema.Union([ClaimedR1, ThreadClaimedR1]);
 
 /** What a read answers an r1 caller. */
-const READ_R1 = Schema.Union([R1.Page, R1.Boards]);
+const READ_R1 = Schema.Union([PageR1, BoardsR1]);
 
 /**
  * The schema an answer is encoded through for `caller`: revision 1's for a caller that reads 1, so
  * no field revision 2 added reaches an edge whose strict schemas would refuse it.
  */
-const at = <S extends Schema.Decoder<unknown>, T extends Schema.Decoder<unknown>>(
+const at = <S extends Schema.Decoder<unknown>, T extends Schema.Decoder<S["Type"]>>(
 	caller: MessagesCaller,
 	latest: S,
 	first: T,
-): S => (readsOf(caller) < 2 ? (first as unknown as S) : latest);
+): S | T => (readsOf(caller) < 2 ? first : latest);
 
 /**
  * A call from a caller that reads a later revision of Messages' contract than this core: refused
@@ -809,7 +826,7 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 	 */
 	async #answer<S extends Schema.Decoder<unknown>>(
 		call: keyof MessagesCoreRpc,
-		caller: MessagesCaller | string,
+		caller: MessagesCaller,
 		effect: Effect.Effect<unknown, Refusal, Stores>,
 		schema: S,
 	): Promise<CoreAnswer<S["Type"]>> {
@@ -819,8 +836,8 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 			return unconfigured;
 		}
 
-		const space = typeof caller === "string" ? caller : caller.space;
-		const behind = typeof caller === "string" ? undefined : coreBehind(caller);
+		const { space } = caller;
+		const behind = coreBehind(caller);
 
 		if (behind !== undefined) {
 			return behind;
@@ -898,12 +915,12 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 			"release",
 			caller,
 			release(caller, input),
-			at(caller, Released, R1.Released),
+			at(caller, Released, ReleasedR1),
 		);
 	}
 
 	post(caller: MessagesCaller, input: PostInput): Promise<CoreAnswer<Posted>> {
-		return this.#answer("post", caller, post(caller, input), at(caller, Posted, R1.Posted));
+		return this.#answer("post", caller, post(caller, input), at(caller, Posted, PostedR1));
 	}
 
 	read(caller: MessagesCaller, input: ReadInput): Promise<CoreAnswer<Page | Boards>> {
@@ -911,7 +928,7 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 	}
 
 	follow(caller: MessagesCaller, input: ReadInput): Promise<CoreAnswer<Page>> {
-		return this.#answer("follow", caller, follow(caller, input), at(caller, Page, R1.Page));
+		return this.#answer("follow", caller, follow(caller, input), at(caller, Page, PageR1));
 	}
 
 	boards(caller: MessagesCaller): Promise<CoreAnswer<Boards>> {
@@ -923,7 +940,7 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 	}
 
 	wait(caller: MessagesCaller, input: WaitInput, wait: Wait): Promise<CoreAnswer<Page>> {
-		return this.#answer("wait", caller, waitHeld(caller, input, wait), at(caller, Page, R1.Page));
+		return this.#answer("wait", caller, waitHeld(caller, input, wait), at(caller, Page, PageR1));
 	}
 
 	/** Kept one release, for a 0.9.1 edge: it touches no store, and answers `null`, bare. */
@@ -953,7 +970,7 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 			"waitResult",
 			caller,
 			waitResult(caller, taskId),
-			at(caller, RESULT, Schema.NullOr(R1.Page)),
+			at(caller, RESULT, Schema.NullOr(PageR1)),
 		);
 	}
 

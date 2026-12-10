@@ -143,10 +143,12 @@ describe("a label wait", () => {
 		expect(labelled.entries.map(({ seq }) => seq)).toEqual([inside.seq]);
 		expect(labelled.outside).toBe(1);
 
-		const text = await tool("wait_for_messages", {
-			as: implementer,
-			...(labelled.receipt === undefined ? {} : { ack: labelled.receipt }),
-		});
+		const text = await tool(
+			"wait_for_messages",
+			labelled.receipt === undefined
+				? { as: implementer }
+				: { as: implementer, ack: labelled.receipt },
+		);
 
 		expect(text).toContain(`Entry ${outside.seq}:`);
 	});
@@ -170,7 +172,9 @@ describe("a label wait", () => {
 				{ edge: long },
 			);
 
-			await new Promise((resolve) => setTimeout(resolve, 500));
+			await new Promise((resolve) => {
+				setTimeout(resolve, 500);
+			});
 			await posted(TOKENS.bo.agents, { as: alchemy, thread: row.thread, labels: { area: "auth" } });
 			expect(textOf((await waiting).result)).toContain(`Entry ${row.seq}:`);
 		},
@@ -250,13 +254,14 @@ describe("`everything` with `as`", () => {
 
 		const later = await posted(TOKENS.bo.agents, { as: alchemy, text: "later, for everyone" });
 
+		const listening = { as: implementer, everything: true, after: page.boardAfter ?? page.head };
+
 		const next = ok(
-			await post("/wait", TOKENS.ada.agents, {
-				as: implementer,
-				everything: true,
-				after: page.boardAfter ?? page.head,
-				...(page.receipt === undefined ? {} : { ack: page.receipt }),
-			}),
+			await post(
+				"/wait",
+				TOKENS.ada.agents,
+				page.receipt === undefined ? listening : { ...listening, ack: page.receipt },
+			),
 			Page,
 		);
 

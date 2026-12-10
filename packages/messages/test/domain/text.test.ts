@@ -32,10 +32,13 @@ const THREAD: Thread = {
 
 const SAID = "I can reproduce it with two tabs. The refresh lock isn't held across the await.";
 
+/** A reply entry, as an answer carries one. */
+type ReplyEntry = Extract<Entry, { kind: "reply" }>;
+
 const reply = (
 	text: string,
 	over: Partial<{ seq: number; author: string; person: Person }> = {},
-): Entry => ({
+): ReplyEntry => ({
 	kind: "reply",
 	seq: 18,
 	at: AT,
@@ -483,9 +486,9 @@ describe("a page an agent reads", () => {
 	it("shows each entry with the thread it is in, as the page has it", () => {
 		const started = removed(17, "entry_removed");
 		const gone = removed(21, "entry_removed");
-		const page = { entries: [post, reply(SAID), started, gone], threads: [THREAD] };
+		const shownOn = { entries: [post, reply(SAID), started, gone], threads: [THREAD] };
 
-		expect(pageShown(page)).toEqual([
+		expect(pageShown(shownOn)).toEqual([
 			{ entry: post, thread: THREAD },
 			{ entry: reply(SAID), thread: THREAD },
 			{ entry: started, thread: THREAD },
@@ -559,12 +562,13 @@ describe("what the other tools tell an agent", () => {
 	});
 });
 
-describe("an answer for a name", () => {
-	const owedReply = (
-		seq: number,
-		reached: NonNullable<Extract<Entry, { kind: "reply" }>["reached"]>,
-	) => ({ ...reply(SAID, { seq }), reached }) as Entry;
+/** A reply owed to a name, at `seq`, carrying why it reached the name. */
+const owedReply = (seq: number, reached: NonNullable<ReplyEntry["reached"]>): Entry => ({
+	...reply(SAID, { seq }),
+	reached,
+});
 
+describe("an answer for a name", () => {
 	it("names its board, marks why each entry reached the name and what was shown before, then its receipt", () => {
 		const entries = [
 			{ entry: owedReply(40, { reason: "took_part" }), thread: THREAD },
@@ -678,7 +682,7 @@ describe("an answer for a name", () => {
 	});
 
 	it("frames a reply's own addressees and a leave", () => {
-		const addressing = { ...reply(SAID), to: ["bo", "cy"] } as Entry;
+		const addressing: Entry = { ...reply(SAID), to: ["bo", "cy"] };
 		const left: Entry = { kind: "unfollowed", seq: 52, at: AT, thread: "t17", name: "implementer" };
 
 		expect(shown([{ entry: addressing, thread: THREAD }]).split("\n")[0]).toBe(

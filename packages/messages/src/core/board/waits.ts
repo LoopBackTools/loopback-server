@@ -11,7 +11,7 @@ import { stored, transaction } from "../storage.ts";
 import { Waiting } from "../waiting.ts";
 import type { Opening, WaitFor } from "../waiting.ts";
 import { Entries } from "./entries.ts";
-import type { StoredFound } from "./entries.ts";
+import type { Filter, StoredFound } from "./entries.ts";
 import { Following } from "./live.ts";
 import { indexedOf, keptFilterOf, Keys, openPage } from "./keys.ts";
 import type { Indexed, SealedPage } from "./keys.ts";
@@ -150,17 +150,18 @@ export class WaitTasks extends Context.Service<
 								const passed =
 									row.answersRepeats === 1 ? "known" : row.ackUnknown === 1 ? "unknown" : undefined;
 
+								const waits: WaitFor = {
+									name: row.name,
+									epoch: row.epoch,
+									person: row.person,
+									after: row.after,
+									everything: row.everything === 1,
+									label: row.label,
+									openCall: row.id,
+								};
+
 								return {
-									waitFor: {
-										name: row.name,
-										epoch: row.epoch,
-										person: row.person,
-										after: row.after,
-										everything: row.everything === 1,
-										label: row.label,
-										openCall: row.id,
-										...(passed === undefined ? {} : { passedAck: passed }),
-									},
+									waitFor: passed === undefined ? waits : { ...waits, passedAck: passed },
 									upTo: row.upTo,
 									createdAt: row.createdAt,
 									completedAt: row.completedAt,
@@ -373,23 +374,21 @@ const boardPart = (waitFor: WaitFor, reads: number, label: Indexed | undefined) 
 	Effect.gen(function* () {
 		const entries = yield* Entries;
 
+		const filter: Filter = {
+			after: waitFor.after,
+			thread: undefined,
+			label,
+			author: undefined,
+			reads,
+		};
+
 		return yield* entries.page(
-			{
-				after: waitFor.after,
-				thread: undefined,
-				label,
-				author: undefined,
-				reads,
-				...(waitFor.name === null || reads < 2
-					? {}
-					: {
-							recipients: {
-								name: waitFor.name,
-								reasons: reasonsAt(reads),
-								keep: "outside" as const,
-							},
-						}),
-			},
+			waitFor.name === null || reads < 2
+				? filter
+				: {
+						...filter,
+						recipients: { name: waitFor.name, reasons: reasonsAt(reads), keep: "outside" },
+					},
 			READ_PAGE,
 		);
 	});
@@ -468,7 +467,7 @@ export const openedAnswer = (
 		const opened = yield* openPage(sealed, yield* (yield* Keys).opener);
 
 		if (r1) {
-			return { ...opened, ...(fields.more === undefined ? {} : { more: fields.more }) };
+			return fields.more === undefined ? opened : { ...opened, more: fields.more };
 		}
 
 		const page: Page = { ...opened, ...fields, entries: annotated(opened.entries, rows) };
@@ -477,18 +476,11 @@ export const openedAnswer = (
 	});
 
 /** What a formed answer says beside its rows, as the page's fields. */
-export const fieldsOf = (formed: Formed): Partial<Page> => ({
-	more: formed.more,
-	...(formed.owed === undefined ? {} : { owed: formed.owed }),
-	...(formed.outside === undefined ? {} : { outside: formed.outside }),
-	...(formed.inResults === undefined ? {} : { inResults: formed.inResults }),
-	...(formed.unacknowledged === undefined ? {} : { unacknowledged: formed.unacknowledged }),
-	...(formed.stillUnacknowledged === undefined
-		? {}
-		: { stillUnacknowledged: formed.stillUnacknowledged }),
-	...(formed.reported === undefined ? {} : { reported: formed.reported }),
-	...(formed.receipt === undefined ? {} : { receipt: formed.receipt }),
-});
+export const fieldsOf = (formed: Formed): Partial<Page> => {
+	const { rows: _rows, ...fields } = formed;
+
+	return fields;
+};
 
 /**
  * One answer to a wait, formed now by its form and handed over `how`: the owed part, and for an
@@ -530,14 +522,19 @@ const answerWait = (
 
 		const lastBoard = board?.rows.at(-1)?.seq;
 
-		const fields: Partial<Page> = {
-			...(formed === undefined ? { more: board?.more ?? false } : fieldsOf(formed)),
-			...(handBack === undefined ? {} : { receipt: handBack }),
-			...(board !== undefined && formed !== undefined
-				? { boardAfter: board.more && lastBoard !== undefined ? lastBoard : head }
-				: {}),
-			...(holding !== undefined && !r1 && (yield* behind) ? { behind: true } : {}),
-		};
+		const formedFields: Partial<Page> =
+			formed === undefined ? { more: board?.more ?? false } : fieldsOf(formed);
+
+		const handed: Partial<Page> =
+			handBack === undefined ? formedFields : { ...formedFields, receipt: handBack };
+
+		const placed: Partial<Page> =
+			board !== undefined && formed !== undefined
+				? { ...handed, boardAfter: board.more && lastBoard !== undefined ? lastBoard : head }
+				: handed;
+
+		const fields: Partial<Page> =
+			holding !== undefined && !r1 && (yield* behind) ? { ...placed, behind: true } : placed;
 
 		const answering: Answering = { formed, board, head, fields };
 
@@ -706,14 +703,14 @@ export const waited = Effect.fn("Board.waited")(function* (input: typeof WaitedA
 				}
 			}
 
-			const formedFor: WaitFor = {
-				...waitFor,
-				reads,
-				...(reads >= 2 && holding !== undefined
-					? { openCall: first ? call : (input.openCall ?? call) }
-					: {}),
-				...(passed === undefined ? {} : { passedAck: passed }),
-			};
+			const reading: WaitFor = { ...waitFor, reads };
+
+			const opened: WaitFor =
+				reads >= 2 && holding !== undefined
+					? { ...reading, openCall: first ? call : (input.openCall ?? call) }
+					: reading;
+
+			const formedFor: WaitFor = passed === undefined ? opened : { ...opened, passedAck: passed };
 
 			const answering = yield* answerWait(formedFor, holding, "held", receipts, now);
 			const rows = answering.formed?.rows ?? [];
@@ -984,20 +981,20 @@ export const waitResult = Effect.fn("Board.waitResult")(function* ({
 				return null;
 			}
 
-			const stored = answer === null ? Option.none() : decodeStored(answer);
+			const kept = answer === null ? Option.none() : decodeStored(answer);
 			const owed = yield* Owed;
 
-			if (Option.isSome(stored)) {
+			if (Option.isSome(kept)) {
 				const rows = receipt === null ? [] : yield* owed.rowsOf(receipt, reads);
-				const board = yield* (yield* Entries).atSeqs(stored.value.board);
+				const board = yield* (yield* Entries).atSeqs(kept.value.board);
 
 				const sealed = yield* sealedOf(
 					rows.map(({ seq }) => seq),
 					board,
-					stored.value.head,
+					kept.value.head,
 				);
 
-				return { sealed, rows, fields: stored.value.fields };
+				return { sealed, rows, fields: kept.value.fields };
 			}
 
 			if (replacedAt !== null) {
@@ -1020,11 +1017,11 @@ export const waitResult = Effect.fn("Board.waitResult")(function* ({
 			const answering = yield* answerWait(waitFor, holding, "task", receipts, now);
 			const rows = answering.formed?.rows ?? [];
 
-			const fields: Partial<Page> = {
-				...answering.fields,
-				...(afterIgnored ? { afterIgnored: true } : {}),
-				...(ackUnknown ? { ackUnknown: true } : {}),
-			};
+			const ignored: Partial<Page> = afterIgnored
+				? { ...answering.fields, afterIgnored: true }
+				: answering.fields;
+
+			const fields: Partial<Page> = ackUnknown ? { ...ignored, ackUnknown: true } : ignored;
 
 			const kind =
 				rows.length > 0 ? "rows" : (answering.fields.reported ?? 0) > 0 ? "report" : "empty";

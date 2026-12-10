@@ -221,10 +221,10 @@ export interface Shown {
 }
 
 /** Why an entry reached the name an answer is for, in terms of the name, after its thread. */
-const reasonOf = (reached: Reached | undefined, listed: boolean): string => {
+const reasonOf = (reached: Reached | undefined, addressedListed: boolean): string => {
 	switch (reached?.reason) {
 		case "addressed":
-			return listed ? "" : ", addressed to your name";
+			return addressedListed ? "" : ", addressed to your name";
 		case "holds":
 			return ", which your name holds";
 		case "started":
