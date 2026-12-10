@@ -15,6 +15,7 @@ import { callerFor } from "./caller.ts";
 import { holdWorkspace, releaseWorkspace } from "./clock.ts";
 import {
 	drain,
+	emptyGroups,
 	groupsHolding,
 	inGroups,
 	personStub,
@@ -646,7 +647,7 @@ describe("a workspace's groups", () => {
 	it("refuses a group past the most a workspace may hold, until one goes", async () => {
 		const space = crypto.randomUUID();
 		const owner = callerFor("owner", space);
-		const [first] = await groupsHolding(space, "bo", MAX_GROUPS_PER_WORKSPACE);
+		const [first] = await emptyGroups(space, MAX_GROUPS_PER_WORKSPACE);
 
 		expect(await core().Groups_create(owner, { name: "One too many" })).toEqual({
 			status: 422,

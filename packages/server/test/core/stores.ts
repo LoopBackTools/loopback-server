@@ -312,12 +312,11 @@ const orderedGroupId = (index: number) => {
 };
 
 /**
- * `count` groups made in the workspace's store directly, each holding `person` alone, in one call
- * inside it rather than two calls through the core for each: what a test of a person in many
- * groups starts from. Their ids sort in the order they were made, so the last made is the last of
- * the person's groups. Answers the ids, in that order.
+ * `count` groups made in the workspace's store directly, in one call inside it rather than calls
+ * through the core for each, each holding `person` alone, or no one without one. Their ids sort in
+ * the order they were made. Answers the ids, in that order.
  */
-export const groupsHolding = (space: string, person: string, count: number) => {
+const groupsMade = (space: string, count: number, person: string | undefined) => {
 	let drawn = 0;
 
 	return inGroups(
@@ -327,10 +326,27 @@ export const groupsHolding = (space: string, person: string, count: number) => {
 				Array.from({ length: count }, (_, index) => index + 1),
 				(index) =>
 					groups.create(`Group ${index}`).pipe(
-						Effect.tap((group) => groups.setMembers(group.id, [person])),
+						Effect.tap((group) =>
+							person === undefined ? Effect.void : groups.setMembers(group.id, [person]),
+						),
 						Effect.map((group) => group.id),
 					),
 			),
 		() => orderedGroupId(drawn++),
 	);
 };
+
+/**
+ * `count` groups, each holding `person` alone (`groupsMade`): what a test of a person in many groups
+ * starts from. The last made is the last of the person's groups.
+ */
+export const groupsHolding = (space: string, person: string, count: number) =>
+	groupsMade(space, count, person);
+
+/**
+ * `count` groups holding no one (`groupsMade`): what a test of the workspace's own limit starts from,
+ * which counts groups, not who is in them. Setting each one's member is a storage transaction of its
+ * own: a thousand took 2.4 to 3.1 s alone on Linux, where a thousand empty took 80 ms, and their
+ * test took up to 7 s on CI.
+ */
+export const emptyGroups = (space: string, count: number) => groupsMade(space, count, undefined);
