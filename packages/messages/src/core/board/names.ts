@@ -755,7 +755,7 @@ const releaseThreadAtFirst = (token: string, thread: string, given: string | und
  * nothing; with `leave` the name stops following the thread, an `unfollowed` entry written unless the
  * board is caught up and the thread no longer reaches the name. A release that changes nothing writes
  * nothing. The answer says what changed: freed, unfollowed, whether the thread still reaches the
- * name, who holds it when the name doesn't, and the reply's seq.
+ * name, unless the board is behind, who holds it when the name doesn't, and the reply's seq.
  */
 const releaseThread = (
 	token: string,
@@ -822,12 +822,13 @@ const releaseThread = (
 					const unshown = yield* (yield* Owed).unshown(holding);
 					const behind = (yield* (yield* Recipients).checkpoint) < (yield* entries.head);
 
-					const changed: Released = {
-						released: "thread",
-						freed: holds,
-						unfollowed: unfollows,
-						following: yield* following(seq, name),
-					};
+					const freed: Released = { released: "thread", freed: holds, unfollowed: unfollows };
+
+					// Behind, the projection hasn't reached what this release, or an entry before it, did to
+					// whom the thread reaches, so whether it still reaches the name goes unsaid.
+					const changed: Released = behind
+						? freed
+						: { ...freed, following: yield* following(seq, name) };
 
 					const holderSaid = holds || heldBy === null ? changed : { ...changed, heldBy };
 					const posted = replied === undefined ? holderSaid : { ...holderSaid, replied };
@@ -846,6 +847,7 @@ const releaseThread = (
  * released name ends its holder and its owner, so any person's agent may take it next, and frees its
  * threads; what is owed to it waits for whoever takes it next. Text and `leave` name a thread, so a
  * call with either and no thread is no call the board takes, and dies: the edge refuses it first.
+ * `leave: false` asks nothing, and releases the name.
  */
 export const release = Effect.fn("Board.release")(function* (input: typeof ReleaseArguments.Type) {
 	const { reads } = yield* Caller;
@@ -862,7 +864,7 @@ export const release = Effect.fn("Board.release")(function* (input: typeof Relea
 				);
 	}
 
-	if (input.text !== undefined || input.leave !== undefined) {
+	if (input.text !== undefined || input.leave === true) {
 		return yield* Effect.die(new Error("Board.release takes text and leave only with a thread."));
 	}
 

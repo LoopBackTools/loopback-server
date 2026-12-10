@@ -217,7 +217,11 @@ rollback, are caught up after, at most 500 entries in a transaction (`CATCH_UP_C
 before each call for a name, claim, acknowledgement or watch of a name, and up to ten from each alarm
 (`CATCH_UP_CHUNKS_PER_ALARM`). While the board is behind, an answer for a name shows what is owed so
 far, oldest first, and says counts may grow (`behind`), and the name's wait is woken as more reach
-it. The first catch-up is the backfill: migration `0010_recipients` makes tables, columns and indexes
+it. An `everything` wait for a name shows the board no further than the checkpoint, so no entry is
+shown there and again, unmarked, as owed once the catch-up reaches it, and a release of a thread
+doesn't say whether the thread still reaches the name. A chunk that fails is logged with the first
+and last entries it was projecting, and the alarm tries again 30 s on (`CATCH_UP_RETRY_MS`), not at
+once. The first catch-up is the backfill: migration `0010_recipients` makes tables, columns and indexes
 only. An entry stamped above the code's own revision is passed over, and one the projection can't
 decode is passed over and logged once, by its seq and kind, never its content.
 
@@ -233,7 +237,8 @@ Leaving is its own action, as unfollowing a thread is in chat tools and code hos
 - **`release` with `as`, `thread` and `leave: true`** stops the name following the thread, held or not,
   and frees the claim on it if the name holds it. With `text`, it posts the reply first. It appends an
   `unfollowed` entry, unless the board is caught up and the thread doesn't reach the name, so a retry
-  changes nothing. `leave` without `thread` is refused `request.invalid`.
+  changes nothing. `leave: true` without `thread` is refused `request.invalid`; `leave: false` asks
+  nothing, and is taken.
 - **`release` with `as` and `thread`** frees a claim the name holds and changes none it doesn't. With
   `text`, it always posts the reply, as `post_message` would. Its answer says what changed.
 - An `unfollowed` name is reached again when it replies in the thread, when a reply's `to` names it,
@@ -621,6 +626,13 @@ that has shipped is recorded with a digest of its source (`pnpm freeze:migration
 a release ships, through `tools/migrations`), and a test fails when one that shipped changes, moves
 or goes; packing the server line refuses while one isn't recorded. The next migration goes after
 the last.
+
+A board keeps a **schema floor** (`schema_floor`), empty from 0.10.0 until a release's migration
+drops what older code reads and writes the oldest migration code must ship to run the board. Code
+whose newest migration is below it, as after a rollback past that release, refuses every call and
+socket with "This board's stored data needs newer code." and its alarm runs nothing, instead of
+failing on a missing table (`floorAbove`, `src/core/board/migrations.ts`). 0.9.1 predates the floor
+and doesn't read it.
 
 ## How it is built
 

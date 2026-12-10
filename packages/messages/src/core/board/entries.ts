@@ -560,8 +560,13 @@ export class Entries extends Context.Service<
 		readonly page: (filter: Filter, limit: number) => Effect.Effect<StoredFound>;
 		/** How many entries `filter` keeps. */
 		readonly count: (filter: Filter) => Effect.Effect<number>;
-		/** The entries at `seqs`, as stored, oldest first: an answer's rows, read by seq. */
-		readonly atSeqs: (seqs: ReadonlyArray<number>) => Effect.Effect<StoredFound>;
+		/**
+		 * The entries at `seqs` a caller reading revision `reads` reads, as stored, oldest first: an
+		 * answer's rows, read by seq, as a task's stored answer reads its board part again. One removed
+		 * since, or stamped above `reads`, as a rollback meets a later release's, is left out, as every
+		 * read leaves it out.
+		 */
+		readonly atSeqs: (seqs: ReadonlyArray<number>, reads: number) => Effect.Effect<StoredFound>;
 		/**
 		 * The person whose agent wrote the post or the reply at `seq`, removed since or not; none when
 		 * no post or reply is there.
@@ -700,7 +705,7 @@ export class Entries extends Context.Service<
 						Effect.map((rows) => rows[0]?.count ?? 0),
 						stored,
 					),
-				atSeqs: (seqs) =>
+				atSeqs: (seqs, reads) =>
 					seqs.length === 0
 						? Effect.succeed({ rows: [], threads: [], more: false })
 						: Effect.gen(function* () {
@@ -708,6 +713,7 @@ export class Entries extends Context.Service<
 									SELECT seq, at, kind, thread, author, person, person_name AS personName, body, data
 									FROM entries
 									WHERE seq IN (SELECT value FROM json_each(${JSON.stringify(seqs)}))
+										AND removed = 0 AND ${readableAt(reads)}
 									ORDER BY seq
 								`.pipe(stored);
 

@@ -426,8 +426,8 @@ export const operations = {
 	},
 	release: async (call, input) => {
 		// `leave` stops following a thread, so it needs the thread. Refused here, before the core, as
-		// the contract can't say it of the fields alone.
-		if (input.leave !== undefined && input.thread === undefined) {
+		// the contract can't say it of the fields alone. `leave: false` asks nothing, so it is taken.
+		if (input.leave === true && input.thread === undefined) {
 			return refused(call, {
 				status: 400,
 				body: {

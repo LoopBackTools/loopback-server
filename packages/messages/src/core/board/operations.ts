@@ -12,6 +12,7 @@ import {
 import type { Refusal } from "../../domain/errors.ts";
 import {
 	CATCH_UP_CHUNKS_PER_ALARM,
+	CATCH_UP_RETRY_MS,
 	MAX_READ_PAGE,
 	READ_PAGE,
 	RECEIPT_KEEP_MS,
@@ -719,14 +720,16 @@ export const removeEntry = Effect.fn("Board.removeEntry")(function* ({
 });
 
 /**
- * What the board's one alarm does when it fires, in one transaction, holding the board's write lock
- * (`WriteLock`), as a lapse it writes moves the board's head: settles the leases that have
+ * What the board's one alarm does when it fires: first up to `CATCH_UP_CHUNKS_PER_ALARM` chunks of
+ * the catch-up, then, in one transaction, holding the board's write lock (`WriteLock`), as a lapse it
+ * writes moves the board's head: settles the leases that have
  * run out by now (`leasesDue`), deletes the wait tasks a day old, lets go of the calls kept for a
  * cancel an hour on (`CallHandovers`), closes the live sockets whose credentials have run out
  * (`Following.expire`), lets go of the people removed `REMOVED_KEEP_MS` ago, and sets itself for the
  * earliest of the next lease to end, the next task to turn a day old, the next call to turn an hour
- * old, the next socket's credential to run out and the next removed person to be let go of, or,
- * with none, for nothing. Then it wakes the waits a lapse it wrote matches (`woken`).
+ * old, the next socket's credential to run out, the next removed person to be let go of, and, while
+ * the board is behind, the next chunk of the catch-up, now, or `CATCH_UP_RETRY_MS` on after one that
+ * failed; or, with none, for nothing. Then it wakes the waits a lapse it wrote matches (`woken`).
  */
 export const alarm = Effect.fn("Board.alarm")(function* () {
 	const host = yield* Host;
@@ -736,9 +739,15 @@ export const alarm = Effect.fn("Board.alarm")(function* () {
 	const owed = yield* Owed;
 	const woke = noWakes();
 
-	// The catch-up: at most ten chunks, each its own transaction, outside the write lock.
+	// The catch-up: at most ten chunks, each its own transaction, outside the write lock. One that
+	// fails ends the run.
+	let failed = false;
+
 	for (let run = 0; run < CATCH_UP_CHUNKS_PER_ALARM; run++) {
-		if (yield* catchUp) {
+		const ran = yield* catchUp;
+
+		if (ran !== "behind") {
+			failed = ran === "failed";
 			break;
 		}
 	}
@@ -759,8 +768,9 @@ export const alarm = Effect.fn("Board.alarm")(function* () {
 					receipts === null ? null : receipts + RECEIPT_KEEP_MS,
 					live,
 					removed === null ? null : removed + REMOVED_KEEP_MS,
-					// Still behind: the alarm runs the catch-up again at once.
-					(yield* behind) ? now : null,
+					// Still behind: the alarm runs the catch-up again at once, or, after a chunk that failed,
+					// `CATCH_UP_RETRY_MS` on, so one that fails every time isn't run as fast as the alarm fires.
+					(yield* behind) ? (failed ? now + CATCH_UP_RETRY_MS : now) : null,
 				].filter((at) => at !== null);
 
 				yield* host.schedule(due.length === 0 ? null : Math.min(...due));
@@ -857,7 +867,7 @@ export const operate = (
 				ClaimNameArguments,
 				(input) => Effect.flatMap(drawReceipts(), ([receipt]) => claimName(input, receipt)),
 				noToken,
-				(input) => Effect.andThen(toldOfClaim(input), catchUp),
+				(input) => Effect.andThen(toldOfClaim(input), Effect.asVoid(catchUp)),
 			);
 		}
 

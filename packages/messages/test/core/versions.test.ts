@@ -1,12 +1,18 @@
 import { describe, expect, it } from "@effect/vitest";
 import { buildOf, Outdated } from "@loopbacktools/server/restart";
 import type { Calling } from "@loopbacktools/server/restart";
-import { createExecutionContext } from "cloudflare:test";
+import {
+	createExecutionContext,
+	evictDurableObject,
+	runDurableObjectAlarm,
+	runInDurableObject,
+} from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { Effect, Exit, Schema } from "effect";
+import { Cause, Effect, Exit, Schema } from "effect";
 import { REVISION } from "../../src/contract/schema.ts";
 import { boardSocket, MessagesCore } from "../../src/core/core.ts";
 import type { DirectoryOperation } from "../../src/core/directory.ts";
+import { NEWEST_MIGRATION } from "../../src/core/board/migrations.ts";
 import type { Board } from "../../src/core/board/object.ts";
 import { callBoard } from "../../src/core/stores.ts";
 import { NameNotHeld } from "../../src/domain/errors.ts";
@@ -17,7 +23,7 @@ import {
 	StoreUnreachable,
 } from "../../src/rpc.ts";
 import { decodeExit, encodeExit, handedOn, RESTARTING_STATUS } from "../../src/core/rpc.ts";
-import type { ExitJson } from "../../src/core/rpc.ts";
+import type { BoardEnvelope, ExitJson } from "../../src/core/rpc.ts";
 import { ADA, agent, call, everyBoardRow, freshBoard, head, post, read, stubOf } from "./board.ts";
 import { holdWorkspace } from "./clock.ts";
 import {
@@ -262,6 +268,83 @@ describe("a board, asked for a socket by newer code", () => {
 			opened.webSocket?.accept();
 			opened.webSocket?.close(1000, "Done.");
 		}),
+	);
+});
+
+/** Runs `sql` inside the board's object, answering its rows. */
+const inside = (board: BoardEnvelope, sql: string, ...bindings: Array<string | number>) =>
+	Effect.promise(() =>
+		runInDurableObject(stubOf(board), (_board, state) =>
+			state.storage.sql.exec(sql, ...bindings).toArray(),
+		),
+	);
+
+/** Sets the board's schema floor to `migration`, as a later release's migration writes it, and restarts it. */
+const floorAt = (board: BoardEnvelope, migration: string) =>
+	Effect.gen(function* () {
+		yield* inside(
+			board,
+			"INSERT INTO schema_floor (one, migration) VALUES (1, ?) ON CONFLICT (one) DO UPDATE SET migration = excluded.migration",
+			migration,
+		);
+		yield* Effect.promise(() => evictDurableObject(stubOf(board)));
+	});
+
+/** The board's live socket, as this Worker's own code opens it. */
+const liveSocket = (board: BoardEnvelope) =>
+	handedOn(
+		liveUpgrade(
+			{
+				caller: { space: board.space, person: ADA },
+				input: { board: board.board },
+				until: Infinity,
+			},
+			{ Upgrade: "websocket" },
+		),
+		{ revision: REVISION, build: own },
+	);
+
+describe("a board whose stored data needs newer code", () => {
+	const NEEDS_NEWER = "This board's stored data needs newer code.";
+
+	it.live(
+		"refuses every call, socket and alarm while its floor is above this code's newest migration, and serves at it",
+		() =>
+			Effect.gen(function* () {
+				const board = freshBoard();
+				const builder = yield* agent(board, "builder");
+				const before = yield* head(board);
+				yield* floorAt(board, "9999_a_later_release");
+
+				const died = yield* Effect.exit(post(board, { as: builder, text: "On newer data" }));
+				expect(Exit.isFailure(died) ? Cause.pretty(died.cause) : "").toContain(NEEDS_NEWER);
+
+				const socket = yield* Effect.promise(async () => stubOf(board).fetch(liveSocket(board)));
+				expect(socket.status).not.toBe(101);
+				expect(socket.webSocket).toBeNull();
+				expect(JSON.stringify(yield* Effect.promise(async () => socket.json()))).toContain(
+					NEEDS_NEWER,
+				);
+
+				// Its alarm runs nothing: an entry left for the catch-up stays left. Set ahead, so it runs
+				// when the test runs it.
+				yield* inside(
+					board,
+					"INSERT INTO entries (seq, at, kind, thread, author, person, body, data, revision) SELECT MAX(seq) + 1, 0, 'opened', NULL, NULL, NULL, NULL, NULL, 1 FROM entries",
+				);
+				yield* Effect.promise(() =>
+					runInDurableObject(stubOf(board), (_board, state) =>
+						state.storage.setAlarm(Date.now() + 60_000),
+					),
+				);
+				expect(yield* Effect.promise(() => runDurableObjectAlarm(stubOf(board)))).toBe(true);
+				const through = yield* inside(board, "SELECT seq FROM recipients_through");
+				expect(through).toEqual([{ seq: before }]);
+
+				// A floor at this code's newest migration, as the next release writes it, is served.
+				yield* floorAt(board, NEWEST_MIGRATION);
+				expect((yield* post(board, { as: builder, text: "Served" })).seq).toBe(before + 2);
+			}),
 	);
 });
 

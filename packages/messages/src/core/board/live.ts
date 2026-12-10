@@ -310,11 +310,8 @@ export class Lives {
 			const opened = Effect.gen(function* () {
 				const follow = yield* transaction(
 					Effect.gen(function* () {
-						const names = yield* Names;
-
 						const head = yield* entries.head;
 						const reached = Math.min(head, yield* (yield* Recipients).checkpoint);
-						void names;
 
 						// A watch over a name with no cursor starts just before its oldest owed row, or at the
 						// lesser of the head and the checkpoint when nothing is owed.

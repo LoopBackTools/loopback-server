@@ -292,6 +292,27 @@ export const MIGRATIONS = {
 	}),
 };
 
+/** The newest migration this code ships: the highest schema floor it runs a board at. */
+export const NEWEST_MIGRATION = Object.keys(MIGRATIONS).at(-1) ?? "";
+
+/** A migration's number, its name's leading digits, as the migrator orders them. */
+const numberOf = (migration: string) => Number.parseInt(migration, 10);
+
+/**
+ * Whether the board's stored data needs newer code than this: its schema floor, which a later
+ * release's migration writes as it drops what older code needs, names a migration above the newest
+ * this code ships, compared by number. A floor that names no number is above it too, since this code
+ * can't tell what it needs. A board with no floor, as every board has until a release contracts the
+ * schema, never is. Read it once the migrations have run, from the board's own SQLite.
+ */
+export const floorAbove = (sql: SqlStorage): boolean => {
+	const [floor] = sql
+		.exec<{ migration: string }>("SELECT migration FROM schema_floor WHERE one = 1")
+		.toArray();
+
+	return floor !== undefined && !(numberOf(floor.migration) <= numberOf(NEWEST_MIGRATION));
+};
+
 /**
  * The migrations as Effect's migrator runs them, those newer than the newest a board recorded: every
  * one, or, for a test's board held at an older schema, those up to `newest`.

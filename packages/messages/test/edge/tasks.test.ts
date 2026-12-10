@@ -144,6 +144,36 @@ describe("wait_for_messages", () => {
 		expect(textOf((await check(taskId)).result?.["result"])).toBe(textOf(result));
 	});
 
+	it("counts what a labelled task's result leaves out as outside its label", async () => {
+		const board = freshBoard();
+		const reviewer = await holderToken(TOKENS.ada.agents, board, "reviewer");
+		const author = await holderToken(TOKENS.bo.agents, board, "author");
+		await posted(TOKENS.bo.agents, { as: author, text: "Not labelled", to: ["reviewer"] });
+
+		const taskId = taskIdOf(
+			(
+				await callTool(
+					"wait_for_messages",
+					{ as: reviewer, label: "area=auth" },
+					{ declare: [TASKS], edge },
+				)
+			).result,
+		);
+
+		await posted(TOKENS.bo.agents, {
+			as: author,
+			text: "Labelled",
+			to: ["reviewer"],
+			labels: { area: "auth" },
+		});
+
+		const done = await check(taskId, edgeWith(budgetsFor("free", { holdMs: 20_000 })));
+		expect(done.result).toMatchObject({ status: "completed" });
+		expect(textOf(done.result?.["result"]).split("\n\n")).toContain(
+			"1 more owed to your name are outside this label: an unlabelled wait, or read_messages with for, shows them.",
+		);
+	});
+
 	it("completes the task with the refusal an agent reads once the name's claim ends", async () => {
 		const board = freshBoard();
 		const reviewer = await holderToken(TOKENS.ada.agents, board, "reviewer");

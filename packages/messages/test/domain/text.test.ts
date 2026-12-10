@@ -609,7 +609,6 @@ describe("an answer for a name", () => {
 				receipt: "7KQ2M9XV",
 			}),
 			"loopback",
-			true,
 		);
 
 		expect(answer.split("\n\n").slice(-5)).toEqual([
@@ -652,6 +651,27 @@ describe("an answer for a name", () => {
 			"Nothing was acknowledged: that receipt isn't one this board made for your name in the last two days. Nothing shown to your name is waiting for acknowledgement.",
 			"This board is still bringing older messages up to date, so this count may grow: your wait is woken when more reach your name.",
 		]);
+	});
+
+	it("keeps an `everything` wait's board cursor in the move of an idle answer and of a report", () => {
+		expect(waitAnswer([], page({ owed: 0, receipt: "7KQ2M9XV", boardAfter: 60 }), "loopback")).toBe(
+			"Nothing new yet. Call wait_for_messages again with everything: true, after: 60 and ack: `7KQ2M9XV` to keep listening.",
+		);
+		expect(waitAnswer([], page({ owed: 0, boardAfter: 60 }), "loopback")).toBe(
+			"Nothing new yet. Call wait_for_messages again with everything: true and after: 60 to keep listening.",
+		);
+		expect(
+			waitAnswer(
+				[],
+				page({ owed: 1, reported: 1, receipt: "7KQ2M9XV", boardAfter: 60 }),
+				"loopback",
+			),
+		).toBe(
+			"1 message shown to you hasn't been acknowledged: read_messages with for shows them, marked. Act on what you haven't handled: the entry numbers tell you which. Then call wait_for_messages again with everything: true, after: 60 and ack set to the receipt of the last answer you finished handling.",
+		);
+		expect(waitAnswer([], page({ owed: 1, reported: 1, boardAfter: 60 }), "loopback")).toBe(
+			"1 message shown to you hasn't been acknowledged: read_messages with for shows them, marked. Act on what you haven't handled: the entry numbers tell you which. Then call wait_for_messages again with everything: true and after: 60.",
+		);
 	});
 
 	it("ends an `everything` wait naming its board cursor and its receipt", () => {
@@ -741,5 +761,12 @@ describe("what a claim, a release of a thread and a leave say", () => {
 		expect(
 			releasedText({ released: "thread", freed: false, unfollowed: false, following: false }, "t3"),
 		).toBe("Thread t3 doesn't reach your name. Nothing changed.");
+		// Behind, the board can't say yet whether the thread still reaches the name, and says nothing of it.
+		expect(
+			releasedText({ released: "thread", freed: true, behind: true }, "t3").split("\n\n"),
+		).toEqual([
+			"You released thread t3, so any name may claim it now.",
+			"This board is still bringing older messages up to date, so this count may grow: your wait is woken when more reach your name.",
+		]);
 	});
 });

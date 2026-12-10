@@ -139,7 +139,10 @@ export class Owed extends Context.Service<
 		) => Effect.Effect<Formed>;
 		/** Whether the wait `form` would answer anything now: rows to show, or rows to point out. */
 		readonly answerable: (holding: Holding, form: Form) => Effect.Effect<boolean>;
-		/** The receipt an answer that shows nothing hands back: the holder's last acknowledged, while kept. */
+		/**
+		 * The receipt an answer that shows nothing hands back: the last its holder acknowledged, while
+		 * kept, found among the holders still holding (`holders_holding`).
+		 */
 		readonly handBack: (holding: Holding, now: number) => Effect.Effect<string | undefined>;
 		/** How many rows owed to the name haven't been handed to this holder yet. */
 		readonly unshown: (holding: Holding) => Effect.Effect<number>;
@@ -477,7 +480,7 @@ export class Owed extends Context.Service<
 				sql<{ readonly receipt: string | null }>`
 					SELECT h.last_acked AS receipt FROM holders h
 					JOIN receipts r ON r.id = h.last_acked AND r.made_at > ${now - RECEIPT_KEEP_MS}
-					WHERE h.name = ${holding.name} AND h.epoch = ${holding.epoch}
+					WHERE h.name = ${holding.name} AND h.epoch = ${holding.epoch} AND h.ended_at IS NULL
 				`.pipe(
 					Effect.map((rows) => rows[0]?.receipt ?? undefined),
 					stored,

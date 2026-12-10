@@ -2,13 +2,24 @@ import { describe, expect, it } from "@effect/vitest";
 import { evictDurableObject } from "cloudflare:test";
 import { Effect, Schema } from "effect";
 import { vi } from "vitest";
+import type { BoardEnvelope } from "../../src/core/rpc.ts";
 import { TooManyAddressees } from "../../src/domain/errors.ts";
-import { NAME_LEASE_MS } from "../../src/domain/limits.ts";
+import { CATCH_UP_RETRY_MS, NAME_LEASE_MS } from "../../src/domain/limits.ts";
 import { refusalOf } from "../../src/domain/refusals.ts";
 import { EVENTS } from "../../src/log/index.ts";
 import { ADA, BO, stubOf } from "./board.ts";
 import { holdWorkspace } from "./clock.ts";
-import { answered, core, freshSpace, postVia, startWaitVia, tokenVia } from "./messages.ts";
+import {
+	answered,
+	checkWaitVia,
+	core,
+	freshSpace,
+	postVia,
+	recording,
+	startWaitVia,
+	tokenVia,
+	waitResultVia,
+} from "./messages.ts";
 import {
 	alarmOf,
 	boardOf,
@@ -19,11 +30,13 @@ import {
 	owedSeqs,
 	query,
 	receiptOf,
+	runAlarm,
 	r1In,
 	r2In,
 	readNow,
 	refusedWith,
 	releaseNow,
+	seqsOf,
 	shownOf,
 	waitNow,
 	watchStatements,
@@ -50,6 +63,17 @@ const heldSpace = () => {
 
 	return { space, start, ada: r2In(space, ADA), bo: r2In(space, BO) };
 };
+
+/** A wait that answers nothing for long: a short budget, for a wait that must hold. */
+const shortly = () => recording(300, 100).wait;
+
+/** `count` entries older code wrote after the head without projecting them: a backlog for the catch-up. */
+const backlog = (board: BoardEnvelope, count: number) =>
+	query(
+		board,
+		"WITH RECURSIVE base(m) AS (SELECT MAX(seq) FROM entries), n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) INSERT INTO entries (seq, at, kind, thread, author, person, body, data, revision) SELECT m + i, 0, 'opened', NULL, NULL, NULL, NULL, NULL, 1 FROM n, base",
+		count,
+	);
 
 describe("who a post reaches", () => {
 	it.live(
@@ -302,6 +326,32 @@ describe("releasing and leaving a thread", () => {
 	);
 
 	it.live(
+		"says nothing of whether the thread still reaches the name while the board is behind",
+		() =>
+			Effect.gen(function* () {
+				const { space, ada, bo } = heldSpace();
+				const b = boardOf(space, "b");
+				const implementer = yield* tokenVia(ada, "b", "implementer");
+				const alchemy = yield* tokenVia(bo, "b", "alchemy");
+				const x = yield* postVia(bo, { as: alchemy, text: "X" });
+				yield* postVia(ada, { as: implementer, thread: x.thread, text: "joining" });
+				// Longer than the one chunk the leave runs first.
+				yield* backlog(b, 600);
+
+				// The leave is left for the catch-up, so the projection still has the name following.
+				const left = yield* releaseNow(ada, { as: implementer, thread: x.thread, leave: true });
+				expect(left).toMatchObject({ unfollowed: true, behind: true });
+				expect(left).not.toHaveProperty("following");
+
+				yield* runAlarm(b);
+				const again = yield* releaseNow(ada, { as: implementer, thread: x.thread, leave: true });
+				expect(again).toMatchObject({ unfollowed: false, following: false });
+				expect(again).not.toHaveProperty("behind");
+			}),
+		30_000,
+	);
+
+	it.live(
 		"refuses `leave` without a thread, and keeps 0.9.1's meaning for an r1 caller",
 		() =>
 			Effect.gen(function* () {
@@ -409,6 +459,128 @@ describe("the projection", () => {
 			}),
 		30_000,
 	);
+
+	it.live(
+		"shows an `everything` wait's board part no further than the checkpoint, so the owed part shows each entry once",
+		() =>
+			Effect.gen(function* () {
+				const { space, ada, bo } = heldSpace();
+				const b = boardOf(space, "b");
+				const implementer = yield* tokenVia(ada, "b", "implementer");
+				const other = yield* tokenVia(bo, "b", "other");
+				const first = yield* postVia(ada, { as: implementer, text: "first" });
+
+				// A backlog longer than the one chunk the wait runs first, then a post for the name and
+				// one for everyone, both above the checkpoint.
+				yield* backlog(b, 560);
+				const p = yield* postVia(bo, { as: other, text: "for you", to: ["implementer"] });
+				const q = yield* postVia(bo, { as: other, text: "for everyone" });
+
+				const during = yield* waitNow(ada, {
+					as: implementer,
+					everything: true,
+					after: first.seq + 450,
+				});
+
+				const checkpoint = first.seq + 500;
+				expect(seqsOf(during)).toEqual(
+					Array.from({ length: 50 }, (_, index) => first.seq + 451 + index),
+				);
+				expect(during.boardAfter).toBe(checkpoint);
+				expect(during.behind).toBe(true);
+
+				yield* runAlarm(b);
+
+				const after = yield* waitNow(ada, {
+					as: implementer,
+					everything: true,
+					after: during.boardAfter ?? 0,
+				});
+
+				expect(shownOf(after)).toEqual([
+					[p.seq, "addressed", undefined],
+					[q.seq, undefined, undefined],
+				]);
+			}),
+		30_000,
+	);
+
+	it.live(
+		"completes an `everything` task for a name on nothing above the checkpoint",
+		() =>
+			Effect.gen(function* () {
+				const { space, ada, bo } = heldSpace();
+				const b = boardOf(space, "b");
+				const implementer = yield* tokenVia(ada, "b", "implementer");
+				const other = yield* tokenVia(bo, "b", "other");
+				const first = yield* postVia(ada, { as: implementer, text: "first" });
+				yield* backlog(b, 560);
+				const p = yield* postVia(bo, { as: other, text: "for you", to: ["implementer"] });
+				const q = yield* postVia(bo, { as: other, text: "for everyone" });
+
+				// Its start runs one chunk, to the checkpoint its cursor is at.
+				const task = yield* startWaitVia(ada, {
+					as: implementer,
+					everything: true,
+					after: first.seq + 500,
+				});
+
+				expect(yield* checkWaitVia(ada, task, shortly())).toBe("working");
+
+				yield* runAlarm(b);
+				expect(yield* checkWaitVia(ada, task, shortly())).toBe("completed");
+				const result = yield* waitResultVia(ada, task);
+				expect(result === null ? [] : shownOf(result)).toEqual([
+					[p.seq, "addressed", undefined],
+					[q.seq, undefined, undefined],
+				]);
+			}),
+		30_000,
+	);
+
+	it.live(
+		"backs the alarm off after a chunk that fails, logging the entries it failed on",
+		() =>
+			Effect.gen(function* () {
+				const { space, start, ada } = heldSpace();
+				const b = boardOf(space, "b");
+				const implementer = yield* tokenVia(ada, "b", "implementer");
+				const first = yield* postVia(ada, { as: implementer, text: "first" });
+				yield* backlog(b, 3);
+				yield* query(
+					b,
+					"CREATE TRIGGER fails BEFORE UPDATE ON recipients_through BEGIN SELECT RAISE(ABORT, 'a chunk fails'); END",
+				);
+
+				// The next post is left for the catch-up, and arms the alarm for now.
+				const posted = yield* postVia(ada, { as: implementer, text: "second" });
+				expect(yield* alarmOf(b)).toBe(start);
+
+				const spies = (["log", "info", "warn", "error"] as const).map((level) =>
+					vi.spyOn(console, level).mockImplementation(() => undefined),
+				);
+
+				yield* runAlarm(b);
+
+				const lines = spies.flatMap((spy) => spy.mock.calls.map((args) => JSON.stringify(args)));
+
+				spies.forEach((spy) => spy.mockRestore());
+
+				const failed = lines.filter((line) => line.includes(EVENTS.catchUpFailed));
+				expect(failed).toHaveLength(1);
+				expect(failed[0]).toContain(`"loopback.entry.first_seq":${first.seq + 1}`);
+				expect(failed[0]).toContain(`"loopback.entry.last_seq":${posted.seq}`);
+				expect(yield* alarmOf(b)).toBe(start + CATCH_UP_RETRY_MS);
+
+				yield* query(b, "DROP TRIGGER fails");
+				yield* runAlarm(b);
+				expect((yield* query(b, "SELECT seq FROM recipients_through"))[0]?.["seq"]).toBe(
+					posted.seq,
+				);
+				expect(yield* alarmOf(b)).not.toBe(start + CATCH_UP_RETRY_MS);
+			}),
+		30_000,
+	);
 });
 
 describe("no statement binds more than 100 values", () => {
@@ -445,6 +617,37 @@ describe("no statement binds more than 100 values", () => {
 				const task = yield* startWaitVia(ada, { as: implementer });
 				expect(task).toBeDefined();
 				expect(ran.filter(({ bound }) => bound > 100)).toEqual([]);
+			}),
+		30_000,
+	);
+});
+
+describe("the hand-back", () => {
+	it.live(
+		"finds the holder through the index of holders still holding",
+		() =>
+			Effect.gen(function* () {
+				const { space, ada } = heldSpace();
+				const b = boardOf(space, "b");
+				const claimed = yield* claimNow(ada, "b", "implementer");
+				const ran = yield* watchStatements(b);
+
+				// An idle read that passed `ack` hands back the last receipt acknowledged.
+				const idle = yield* readNow(ada, { for: claimed.token, ack: receiptOf(claimed) });
+				expect(idle.receipt).toBe(receiptOf(claimed));
+
+				const handBack = ran.find(({ sql }) => sql.includes("h.last_acked AS receipt"));
+				expect(handBack).toBeDefined();
+
+				const plan = yield* query(
+					b,
+					`EXPLAIN QUERY PLAN ${handBack?.sql ?? ""}`,
+					...Array.from({ length: handBack?.bound ?? 0 }, () => 0),
+				);
+
+				expect(plan.map((step) => step["detail"])).toContainEqual(
+					expect.stringContaining("USING INDEX holders_holding"),
+				);
 			}),
 		30_000,
 	);
@@ -666,6 +869,38 @@ describe("removal", () => {
 				yield* held.open;
 				const later = yield* postVia(bo, { as: alchemy, text: "later", to: ["implementer"] });
 				expect(shownOf(yield* held.answer)).toEqual([[later.seq, "addressed", undefined]]);
+			}),
+		30_000,
+	);
+
+	it.live(
+		"fetches an `everything` task's stored result again once its board part's entries are removed or restamped later, leaving them out",
+		() =>
+			Effect.gen(function* () {
+				const { space, ada, bo } = heldSpace();
+				const b = boardOf(space, "b");
+				const implementer = yield* tokenVia(ada, "b", "implementer");
+				const other = yield* tokenVia(bo, "b", "other");
+				const task = yield* startWaitVia(ada, { as: implementer, everything: true });
+				const gone = yield* postVia(bo, { as: other, text: "a secret" });
+				const later = yield* postVia(bo, { as: other, text: "for everyone" });
+				const kept = yield* postVia(bo, { as: other, text: "still here" });
+				expect(yield* checkWaitVia(ada, task, shortly())).toBe("completed");
+
+				const first = yield* waitResultVia(ada, task);
+				expect(first === null ? [] : seqsOf(first)).toEqual(
+					expect.arrayContaining([gone.seq, later.seq, kept.seq]),
+				);
+
+				yield* answered(core().removeEntry(bo, "b", gone.seq), Schema.Null);
+				// As a later release's code stamps an entry this code can't read, and a rollback meets it.
+				yield* query(b, "UPDATE entries SET revision = 3 WHERE seq = ?", later.seq);
+
+				const again = yield* waitResultVia(ada, task);
+				const seqs = again === null ? [] : seqsOf(again);
+				expect(seqs).toContain(kept.seq);
+				expect(seqs).not.toContain(gone.seq);
+				expect(seqs).not.toContain(later.seq);
 			}),
 		30_000,
 	);

@@ -5,7 +5,12 @@ import { WaitInput } from "../../contract/schema.ts";
 import { checkHolder } from "../../domain/claims.ts";
 import { reasonsAt } from "../../domain/recipients.ts";
 import { CursorAhead, NameNotHeld } from "../../domain/errors.ts";
-import { READ_PAGE, REMOVED_KEEP_MS, WAIT_TASK_KEEP_MS } from "../../domain/limits.ts";
+import {
+	CATCH_UP_CHUNK,
+	READ_PAGE,
+	REMOVED_KEEP_MS,
+	WAIT_TASK_KEEP_MS,
+} from "../../domain/limits.ts";
 import { EVENTS } from "../../log/index.ts";
 import { stored, transaction } from "../storage.ts";
 import { Waiting } from "../waiting.ts";
@@ -338,41 +343,72 @@ export const drain = (woke: Woke) =>
 		),
 	);
 
+/** What one chunk of the catch-up came to: the board caught up after it, still behind, or it failed. */
+export type CatchUpRun = "caught_up" | "behind" | "failed";
+
 /**
  * One chunk of the catch-up, before a call for a name, a claim, an acknowledgement or a watch of a
  * name: in a transaction of its own, outside the write lock, then its wakes drained. One that fails
- * is logged, and the call answers the prefix it has, saying the board is behind.
+ * is logged with the entries it was projecting, the first and the last, and the call answers the
+ * prefix it has, saying the board is behind; a run of them stops there.
  */
 export const catchUp = Effect.gen(function* () {
 	const woke = noWakes();
 	const recipients = yield* Recipients;
+	const entries = yield* Entries;
 
-	// Whether the board is caught up after it; a chunk that failed stops a run of them.
-	const caughtUp = yield* transaction(recipients.chunk).pipe(
+	const run = yield* transaction(recipients.chunk).pipe(
 		Effect.provideService(Wakes, woke),
-		Effect.map((chunk) => chunk.caughtUp),
+		Effect.map((chunk): CatchUpRun => (chunk.caughtUp ? "caught_up" : "behind")),
 		Effect.catchCause((cause) =>
-			Effect.as(
-				Effect.logError("A board's catch-up couldn't project a chunk", cause).pipe(
-					Effect.annotateLogs({ event: EVENTS.catchUpFailed }),
-				),
-				true,
-			),
+			Effect.gen(function* () {
+				// Read once the chunk rolled back, so from the checkpoint it started at; a failure to read
+				// them leaves them out of the line.
+				const range = yield* Effect.all([recipients.checkpoint, entries.head]).pipe(
+					Effect.map(([through, head]) => ({
+						"loopback.entry.first_seq": through + 1,
+						"loopback.entry.last_seq": Math.min(head, through + CATCH_UP_CHUNK),
+					})),
+					Effect.catchCause(() => Effect.succeed({})),
+				);
+
+				yield* Effect.logError("A board's catch-up couldn't project a chunk", cause).pipe(
+					Effect.annotateLogs({ event: EVENTS.catchUpFailed, ...range }),
+				);
+
+				const failed: CatchUpRun = "failed";
+
+				return failed;
+			}),
 		),
 	);
 
 	yield* drain(woke);
 
-	return caughtUp;
+	return run;
 });
 
 /** The ids an answer may take as its receipt: two, drawn outside any transaction. */
 export const drawReceipts = () => Effect.sync(() => [newReceipt(), newReceipt()] as const);
 
-/** The board part of an `everything` wait: entries after its cursor, leaving out what reached its name. */
+/** The board part of an `everything` wait: what it found, and the board cursor its next wait passes. */
+interface BoardPart {
+	readonly found: StoredFound;
+	readonly after: number;
+}
+
+/**
+ * The board part of an `everything` wait: entries after its cursor, leaving out what reached its name,
+ * and the cursor to wait after next, its last entry's when more follow. One that leaves out what
+ * reached a name reads no further than the lesser of the head and the checkpoint, as a watch over a
+ * name does (`follow`): an entry the catch-up hasn't reached has no recipients yet, so it would show
+ * here, then again, unmarked, as owed once the catch-up reached it. Its cursor is then that point,
+ * never before its own.
+ */
 const boardPart = (waitFor: WaitFor, reads: number, label: Indexed | undefined) =>
 	Effect.gen(function* () {
 		const entries = yield* Entries;
+		const head = yield* entries.head;
 
 		const filter: Filter = {
 			after: waitFor.after,
@@ -382,15 +418,30 @@ const boardPart = (waitFor: WaitFor, reads: number, label: Indexed | undefined) 
 			reads,
 		};
 
-		return yield* entries.page(
+		const reached =
+			waitFor.name === null || reads < 2
+				? head
+				: Math.min(head, yield* (yield* Recipients).checkpoint);
+
+		const found = yield* entries.page(
 			waitFor.name === null || reads < 2
 				? filter
 				: {
 						...filter,
+						upTo: reached,
 						recipients: { name: waitFor.name, reasons: reasonsAt(reads), keep: "outside" },
 					},
 			READ_PAGE,
 		);
+
+		const last = found.rows.at(-1)?.seq;
+
+		const part: BoardPart = {
+			found,
+			after: found.more && last !== undefined ? last : Math.max(waitFor.after, reached),
+		};
+
+		return part;
 	});
 
 /** The form of a wait for a name, by what it passed: a known `ack` shows held and read rows again. */
@@ -411,7 +462,7 @@ export interface Answering {
 
 /**
  * The sealed page of an answer: its owed rows' entries first, then the board part's, as stored, with
- * their threads as they stand.
+ * their threads as they stand. An owed row's entry is read as the caller reads it (`atSeqs`).
  */
 export const sealedOf = (
 	owedSeqs: ReadonlyArray<number>,
@@ -420,7 +471,7 @@ export const sealedOf = (
 ) =>
 	Effect.gen(function* () {
 		const entries = yield* Entries;
-		const owed = yield* entries.atSeqs(owedSeqs);
+		const owed = yield* entries.atSeqs(owedSeqs, (yield* Caller).reads);
 		const rows = [...owed.rows, ...(board?.rows ?? [])];
 		const threads = [...new Set([...owed.threads, ...(board?.threads ?? [])])];
 
@@ -508,7 +559,8 @@ const answerWait = (
 				? undefined
 				: yield* owed.form(holding, waitForm(waitFor, reads), how, receipts, now);
 
-		const board = waitFor.everything ? yield* boardPart(waitFor, reads, label) : undefined;
+		const part = waitFor.everything ? yield* boardPart(waitFor, reads, label) : undefined;
+		const board = part?.found;
 		const shows = (formed?.rows.length ?? 0) > 0;
 
 		if (formed !== undefined && shows) {
@@ -520,8 +572,6 @@ const answerWait = (
 				? yield* owed.handBack(holding, now)
 				: undefined;
 
-		const lastBoard = board?.rows.at(-1)?.seq;
-
 		const formedFields: Partial<Page> =
 			formed === undefined ? { more: board?.more ?? false } : fieldsOf(formed);
 
@@ -529,9 +579,7 @@ const answerWait = (
 			handBack === undefined ? formedFields : { ...formedFields, receipt: handBack };
 
 		const placed: Partial<Page> =
-			board !== undefined && formed !== undefined
-				? { ...handed, boardAfter: board.more && lastBoard !== undefined ? lastBoard : head }
-				: handed;
+			part !== undefined && formed !== undefined ? { ...handed, boardAfter: part.after } : handed;
 
 		const fields: Partial<Page> =
 			holding !== undefined && !r1 && (yield* behind) ? { ...placed, behind: true } : placed;
@@ -568,7 +616,7 @@ const answerable = (waitFor: WaitFor, reads: number) =>
 		if (waitFor.everything) {
 			const board = yield* boardPart(waitFor, reads, labelOf(waitFor));
 
-			return board.rows.length > 0;
+			return board.found.rows.length > 0;
 		}
 
 		return false;
@@ -984,9 +1032,11 @@ export const waitResult = Effect.fn("Board.waitResult")(function* ({
 			const kept = answer === null ? Option.none() : decodeStored(answer);
 			const owed = yield* Owed;
 
+			// The stored answer's board part, read again as the caller reads it: an entry removed since,
+			// or one this code can't read, is left out, as the owed rows leave theirs out (`rowsOf`).
 			if (Option.isSome(kept)) {
 				const rows = receipt === null ? [] : yield* owed.rowsOf(receipt, reads);
-				const board = yield* (yield* Entries).atSeqs(kept.value.board);
+				const board = yield* (yield* Entries).atSeqs(kept.value.board, reads);
 
 				const sealed = yield* sealedOf(
 					rows.map(({ seq }) => seq),

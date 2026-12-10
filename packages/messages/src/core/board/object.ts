@@ -28,7 +28,7 @@ import { WAIT_PATH, waitForOf, Waits } from "../waiting.ts";
 import { Entries, WriteLock } from "./entries.ts";
 import { Keys, masterOf } from "./keys.ts";
 import { Following, Lives } from "./live.ts";
-import { migrationsUpTo } from "./migrations.ts";
+import { floorAbove, migrationsUpTo } from "./migrations.ts";
 import { Host } from "./host.ts";
 import { Caller, Names, ThisBoard, WriteRate } from "./names.ts";
 import { Listing } from "./listing.ts";
@@ -61,6 +61,19 @@ class AnswerUnencodable extends Error {
 	override readonly name = "AnswerUnencodable";
 	constructor() {
 		super(AnswerUnencodable[SafeMessage]);
+	}
+}
+
+/**
+ * What every call to a board dies of while its stored data needs newer code than the board's
+ * (`floorAbove`), as a rollback below a release that dropped what this code reads meets it, instead
+ * of failing on a missing table: fixed text, which the core logs as a call that failed.
+ */
+class NeedsNewerCode extends Error {
+	static readonly [SafeMessage] = "This board's stored data needs newer code.";
+	override readonly name = "NeedsNewerCode";
+	constructor() {
+		super(NeedsNewerCode[SafeMessage]);
 	}
 }
 
@@ -269,6 +282,13 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 	/** Its live sockets: the sockets it accepts for whoever follows it (live.ts). */
 	readonly #lives: Lives;
 
+	/**
+	 * Whether the board's stored data needs newer code than its own (`floorAbove`), read as it starts,
+	 * once its migrations have run, and again once it is erased. While it does, the board refuses every
+	 * call and socket, dying of `NeedsNewerCode`, and its alarm runs nothing.
+	 */
+	#refusing = false;
+
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- published: a deployment's env is the deployment's to type, and its own subclass may pass it on as unknown, which a narrower type here would refuse
 	constructor(ctx: DurableObjectState, env: unknown) {
 		// SAFETY: the env is the one the platform hands this class, which DurableObject keeps as it
@@ -294,7 +314,7 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 
 		// Build the runtime, migrations included, then the board start's three bounded steps
 		// (`Recipients.start`), before the object takes any call: it projects nothing.
-		void ctx.blockConcurrencyWhile(() => this.#runtime.runPromise(this.#started()));
+		void ctx.blockConcurrencyWhile(() => this.#start());
 	}
 
 	/**
@@ -347,11 +367,22 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 	}
 
 	/**
-	 * What the board runs as it starts, after its migrations: the start's steps (`started`), unless a
-	 * test holds it at an older schema, which has none of the tables they read.
+	 * What the board runs as it starts: its migrations, as its runtime is built; then, unless its stored
+	 * data needs newer code (`floorAbove`), the start's steps (`started`). A test's board held at an
+	 * older schema, which has none of the tables either reads, runs neither.
 	 */
-	#started() {
-		return this[migrationsHook]() === undefined ? started : Effect.void;
+	async #start(): Promise<void> {
+		await this.#runtime.runPromise(Effect.void);
+
+		if (this[migrationsHook]() !== undefined) {
+			return;
+		}
+
+		this.#refusing = floorAbove(this.ctx.storage.sql);
+
+		if (!this.#refusing) {
+			await this.#runtime.runPromise(started);
+		}
 	}
 
 	/**
@@ -365,7 +396,8 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 	/**
 	 * Runs the operation `operation` on `args`, as the caller `envelope` names, and answers with its
 	 * Exit, encoded: what it answered, the refusal it failed with, or what it died of. A call from newer
-	 * code than the board's is refused as `Outdated`, running nothing (`#outdatedFor`). A call meant
+	 * code than the board's is refused as `Outdated`, running nothing (`#outdatedFor`), and every call
+	 * dies of `NeedsNewerCode`, running nothing, while its stored data needs newer code. A call meant
 	 * for another board, or for an operation the board doesn't serve, runs nothing, and dies. Its
 	 * parameters come in the order the server's stores take theirs (`call` in
 	 * packages/server/src/core/space/object.ts).
@@ -378,6 +410,10 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 	): Promise<ExitJson> {
 		if (this.#outdatedFor(envelope)) {
 			return answerOf(operation, Exit.fail(new Outdated()));
+		}
+
+		if (this.#refusing) {
+			return answerOf(operation, Exit.die(new NeedsNewerCode()));
 		}
 
 		const here = this.#board;
@@ -412,7 +448,9 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 	 * couldn't open is logged once, here, and is a 500, which the core tries again; one its erasure
 	 * interrupted is a 503, and isn't logged. An upgrade from newer code than the board's, as its
 	 * headers name it (`handedOn`), is a 503 too, `RESTARTING_STATUS`, before anything is opened, and
-	 * the board restarts onto the new code, as it does for a call (`#outdatedFor`).
+	 * the board restarts onto the new code, as it does for a call (`#outdatedFor`). While its stored
+	 * data needs newer code, it opens nothing: a live socket answers that it died of `NeedsNewerCode`,
+	 * and a wait's is a 500.
 	 */
 	override async fetch(request: Request): Promise<Response> {
 		if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
@@ -428,6 +466,13 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 		}
 
 		const url = new URL(request.url);
+
+		// A live socket answers its Exit, as one it doesn't open does; a wait, as one it couldn't open.
+		if (this.#refusing) {
+			return url.pathname === LIVE_PATH
+				? Response.json(answerOf("live", Exit.die(new NeedsNewerCode())))
+				: new Response(NeedsNewerCode[SafeMessage], { status: 500 });
+		}
 
 		if (url.pathname === LIVE_PATH && this.#board !== undefined) {
 			return this.#follow(request, this.#board);
@@ -520,11 +565,17 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 
 	/**
 	 * The board's alarm fired: it settles the leases of names that have run out by now, deletes the
-	 * wait tasks a day old, and is set for the next of either (`alarm`). One that fails is logged once,
-	 * here, with what failed, and set again ten seconds on, as the server's stores set theirs; one that
-	 * can't be set again either throws, with fixed text, for the runtime to try it again.
+	 * wait tasks a day old, and is set for the next of either (`alarm`); while its stored data needs
+	 * newer code, it runs nothing. One that fails is logged once, here, with what failed, and set again
+	 * ten seconds on, as the server's stores set theirs; one that can't be set again either throws,
+	 * with fixed text, for the runtime to try it again.
 	 */
 	override async alarm(): Promise<void> {
+		// Its stored data needs newer code: it runs nothing, and isn't set again until that code is back.
+		if (this.#refusing) {
+			return;
+		}
+
 		const exit = await this.#runtime.runPromiseExit(alarm());
 
 		if (Exit.isSuccess(exit)) {
@@ -566,7 +617,7 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 			await this.ctx.storage.deleteAlarm();
 			await this.ctx.storage.deleteAll();
 			this.#runtime = this.#build();
-			await this.#runtime.runPromise(this.#started());
+			await this.#start();
 			await erased.dispose();
 		});
 	}

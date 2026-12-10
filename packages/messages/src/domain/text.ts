@@ -411,13 +411,16 @@ const ackUnknown = (page: Pick<Page, "inResults" | "unacknowledged" | "stillUnac
 			: "Nothing shown to your name is waiting for acknowledgement."
 	}`;
 
-/** What a page for a name counts beside what it shows, each with its move, as it applies. */
-const counted = (page: Page, call: "wait" | "read", filtered: boolean): ReadonlyArray<string> => [
+/**
+ * What a page for a name counts beside what it shows, each with its move, as it applies. A wait's one
+ * filter is its label, so what a wait leaves out is outside its label.
+ */
+const counted = (page: Page, call: "wait" | "read"): ReadonlyArray<string> => [
 	...((page.outside ?? 0) > 0
 		? [
 				call === "read"
 					? `${page.outside} more owed to your name are outside this filter: read_messages with for and no filter shows them.`
-					: `${page.outside} more owed to your name are outside this ${filtered ? "label" : "filter"}: an unlabelled wait, or read_messages with for, shows them.`,
+					: `${page.outside} more owed to your name are outside this label: an unlabelled wait, or read_messages with for, shows them.`,
 			]
 		: []),
 	...((page.inResults ?? 0) > 0
@@ -456,6 +459,26 @@ const keepListeningAfter = (after: number, receipt: string | undefined): string 
 		? `Call wait_for_messages again with everything: true and after: ${after} to keep listening.`
 		: `Call wait_for_messages again with everything: true, after: ${after} and ack: \`${receipt}\` to keep listening.`;
 
+/**
+ * The move a report owes, after what to act on: a wait again, with the receipt of the last answer
+ * handled when the client acknowledges, and for a wait on everything, after its board cursor. A
+ * client that doesn't acknowledge, waiting on its name alone, is told no move.
+ */
+const reportMove = (page: Page): string => {
+	const acked =
+		page.receipt === undefined
+			? ""
+			: "ack set to the receipt of the last answer you finished handling";
+
+	if (page.boardAfter === undefined) {
+		return acked === "" ? "" : ` Then call wait_for_messages again with ${acked}.`;
+	}
+
+	return acked === ""
+		? ` Then call wait_for_messages again with everything: true and after: ${page.boardAfter}.`
+		: ` Then call wait_for_messages again with everything: true, after: ${page.boardAfter} and ${acked}.`;
+};
+
 /** What a replaced wait answers: nothing was handed over, and what to do, by which branch holds. */
 export const REPLACED =
 	"A newer wait for your name replaced this one before it showed you anything, so nothing was handed over. If you started another wait since, do nothing for this one. Otherwise another session is using your token: stop, and claim a name of your own.";
@@ -470,12 +493,7 @@ const forAName = (page: Page) => page.owed !== undefined;
  * report of what was shown and not acknowledged, or that it was replaced. A wait on everything ends
  * naming its board cursor. A wait as no name names the cursor to wait after, as before.
  */
-export const waitAnswer = (
-	entries: ReadonlyArray<Shown>,
-	page: Page,
-	board: string,
-	filtered = false,
-): string => {
+export const waitAnswer = (entries: ReadonlyArray<Shown>, page: Page, board: string): string => {
 	if (page.replaced === true) {
 		return REPLACED;
 	}
@@ -496,20 +514,20 @@ export const waitAnswer = (
 
 	if ((page.reported ?? 0) > 0 && entries.length === 0) {
 		return [
-			`${shownHaventBeen(page.reported ?? 0)}: read_messages with for shows them, marked. Act on what you haven't handled: the entry numbers tell you which.${
-				page.receipt === undefined
-					? ""
-					: " Then call wait_for_messages again with ack set to the receipt of the last answer you finished handling."
-			}`,
+			`${shownHaventBeen(page.reported ?? 0)}: read_messages with for shows them, marked. Act on what you haven't handled: the entry numbers tell you which.${reportMove(page)}`,
 			...notices(page, "wait"),
 		].join("\n\n");
 	}
 
 	if (entries.length === 0) {
 		return [
-			`Nothing new yet. ${keepListening(page.receipt)}`,
+			`Nothing new yet. ${
+				page.boardAfter === undefined
+					? keepListening(page.receipt)
+					: keepListeningAfter(page.boardAfter, page.receipt)
+			}`,
 			...(owedCount > 0 ? [`${messagesAre(owedCount)} owed to your name.`] : []),
-			...counted(page, "wait", filtered),
+			...counted(page, "wait"),
 			...notices(page, "wait"),
 		].join("\n\n");
 	}
@@ -528,7 +546,7 @@ export const waitAnswer = (
 					`${leftOf(page, entries.length)} more ${leftOf(page, entries.length) === 1 ? "is" : "are"} owed to your name: the next wait with this ack answers them at once.`,
 				]
 			: []),
-		...counted(page, "wait", filtered),
+		...counted(page, "wait"),
 		...notices(page, "wait"),
 	].join("\n\n");
 };
@@ -549,7 +567,7 @@ export const pageText = (entries: ReadonlyArray<Shown>, page: Page, board: strin
 		if (last === undefined) {
 			return [
 				"Nothing is owed to your name.",
-				...counted(page, "read", true),
+				...counted(page, "read"),
 				...notices(page, "read"),
 			].join("\n\n");
 		}
@@ -565,7 +583,7 @@ export const pageText = (entries: ReadonlyArray<Shown>, page: Page, board: strin
 						`${more} more ${more === 1 ? "is" : "are"} owed to your name: acknowledge these, then read again, or read again with a larger limit, up to 500, to see more at once.`,
 					]
 				: []),
-			...counted(page, "read", true),
+			...counted(page, "read"),
 			...notices(page, "read"),
 		].join("\n\n");
 	}
@@ -658,12 +676,15 @@ export const releasedText = (released: Released, thread: string | undefined): st
 	) {
 		lines.push(`Thread ${id} doesn't reach your name. Nothing changed.`);
 	} else if (released.freed === true) {
-		lines.push(
-			`You released thread ${id}, so any name may claim it now.`,
-			released.following === true
-				? "You still follow it: release it with leave: true to stop."
-				: "Its replies no longer reach your name: reply in it to follow it.",
-		);
+		// Whether the thread still reaches the name goes unsaid while the board is behind, which can't
+		// tell yet.
+		lines.push(`You released thread ${id}, so any name may claim it now.`);
+
+		if (released.following === true) {
+			lines.push("You still follow it: release it with leave: true to stop.");
+		} else if (released.following === false) {
+			lines.push("Its replies no longer reach your name: reply in it to follow it.");
+		}
 	} else if (released.freed === false) {
 		lines.push(
 			released.replied === undefined

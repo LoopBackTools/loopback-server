@@ -263,8 +263,8 @@ const STATED: ReadonlyArray<{ readonly states: ReadonlyArray<Limit>; readonly li
 /**
  * The exports of limits.ts that shape a board's own housekeeping, which an agent can do nothing
  * about, so the skill leaves them out: when a call rewrites a lease, how long an ended token and a
- * removed person's refusal are kept, and how much of an upgraded board's history its catch-up brings
- * up to date at a time.
+ * removed person's refusal are kept, how much of an upgraded board's history its catch-up brings up
+ * to date at a time, and how long it waits to try again after a part of it failed.
  */
 const HOUSEKEEPING: ReadonlyArray<Limit> = [
 	"RENEW_BELOW_MS",
@@ -272,6 +272,7 @@ const HOUSEKEEPING: ReadonlyArray<Limit> = [
 	"REMOVED_KEEP_MS",
 	"CATCH_UP_CHUNK",
 	"CATCH_UP_CHUNKS_PER_ALARM",
+	"CATCH_UP_RETRY_MS",
 ];
 
 describe("what the messages skill teaches", () => {

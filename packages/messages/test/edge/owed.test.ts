@@ -200,6 +200,15 @@ describe("calls for a name", () => {
 		expect(refusedIn(leave.result)).toMatchObject({ code: "request.invalid" });
 	});
 
+	it("take `leave: false` with no thread as a release of the name, which it leaves nothing of", async () => {
+		const board = freshBoard();
+		const implementer = await holderToken(TOKENS.ada.agents, board, "implementer");
+
+		expect(await tool("release", { as: implementer, leave: false })).toBe(
+			"You released your name, and its token no longer works. Claim a name again to go on.",
+		);
+	});
+
 	it("count what is owed on a post, a claim and a release of a thread", async () => {
 		const board = freshBoard();
 		const implementer = await holderToken(TOKENS.ada.agents, board, "implementer");
