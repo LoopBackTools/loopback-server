@@ -17,7 +17,7 @@ import type { MessagesBindings } from "../../src/core/index.ts";
 import type { DirectoryOperation } from "../../src/core/directory.ts";
 import { boardName, RESTART_REASON } from "../../src/core/rpc.ts";
 import type { BoardEnvelope, BoardOperation, ExitJson } from "../../src/core/rpc.ts";
-import { boardClock } from "./clock.ts";
+import { boardClock, holdingAlarms } from "./clock.ts";
 import { heldMigration } from "./migrations.ts";
 import { isSilenced, reach } from "./landing.ts";
 import type { Moment } from "./landing.ts";
@@ -140,9 +140,17 @@ export class UnansweredCore extends MessagesCore {
 
 /**
  * The Board as the core exports it, reading, for its workspace, the clock the test holds it at
- * (`holdWorkspace`), and the system's while it isn't held.
+ * (`holdWorkspace`), and the system's while it isn't held; and running its alarm only when the test
+ * does, while its workspace's alarms are held (`holdAlarms`).
  */
 export class Board extends CoreBoard {
+	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- passed on as the Core Board takes it: its subclasses here hand it settings of their own, which the Worker's Env doesn't declare
+	constructor(ctx: DurableObjectState, env: unknown) {
+		// Before the board starts, which may set its alarm.
+		holdingAlarms(ctx);
+		super(ctx, env);
+	}
+
 	protected override [clockHook](): Clock.Clock {
 		return boardClock(this.ctx);
 	}

@@ -33,6 +33,40 @@ const workspaceOf = (state: DurableObjectState): string | undefined => {
 	return Array.isArray(parsed) && Predicate.isString(parsed[0]) ? parsed[0] : undefined;
 };
 
+/** The workspaces whose boards' alarms only a test runs (`holdAlarms`). */
+const alarmsHeld = new Set<string>();
+
+/**
+ * Leaves every board of `space`'s alarm for the test to run (`runAlarm`), never the runtime: a board
+ * whose clock is held in the past sets its alarm for a moment already past, which the runtime would
+ * fire by itself at once, in the middle of the test. Holds the boards started from now on.
+ */
+export const holdAlarms = (space: string): void => {
+	alarmsHeld.add(space);
+};
+
+/** How far ahead a held board's alarm is set: past the end of any test. */
+const HELD_ALARM_MS = 86_400_000;
+
+/**
+ * Holds the alarm of a test Worker's board, as it starts, if its workspace's are held (`holdAlarms`):
+ * whatever moment the board sets it for, it is set a day on, so the runtime never fires it by itself
+ * and it runs only when the test runs it. Its storage is the board's own, whose alarm the board sets
+ * through it. Call it before the board starts, which may set it.
+ */
+export const holdingAlarms = (state: DurableObjectState): void => {
+	const space = workspaceOf(state);
+
+	if (space === undefined || !alarmsHeld.has(space)) {
+		return;
+	}
+
+	const { storage } = state;
+	const set = storage.setAlarm.bind(storage);
+
+	storage.setAlarm = async (_at, options) => set(Date.now() + HELD_ALARM_MS, options);
+};
+
 /**
  * The clock a test Worker's board reads (`clockHook`): its workspace's held moment, or the system's
  * while it isn't held. Only the time of day is held: sleeps and elapsed time are the system's.

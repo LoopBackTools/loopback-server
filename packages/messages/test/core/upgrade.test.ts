@@ -6,10 +6,10 @@ import { EVENTS } from "../../src/log/index.ts";
 import type { BoardEnvelope } from "../../src/core/rpc.ts";
 import fixture from "./fixtures/board-0.9.1.json" with { type: "json" };
 import { BO, stubOf } from "./board.ts";
-import { holdWorkspace } from "./clock.ts";
+import { holdAlarms, holdWorkspace } from "./clock.ts";
 import { boardIn, postVia, tokenVia } from "./messages.ts";
 import { holdMigrations } from "./migrations.ts";
-import { owedRows, query, r2In, runAlarm } from "./owed.ts";
+import { alarmOf, owedRows, query, r2In, runAlarm } from "./owed.ts";
 
 /**
  * A board 0.9.1 wrote, moved onto this code (docs/messages.md, "Who a post reaches"): migration 0010
@@ -35,7 +35,8 @@ const valueOf = (value: Value): SqlStorageValue =>
 
 /**
  * The fixture's board `board`, loaded into its object at migration 0009, with `before` run on its
- * rows first, then started on every migration: the board, ready for its first call.
+ * rows first, then started on every migration: the board, ready for its first call, its alarm left
+ * for the test to run.
  */
 const loaded = (board: "incident" | "nameless", before?: (sql: SqlStorage) => void) =>
 	Effect.gen(function* () {
@@ -45,6 +46,9 @@ const loaded = (board: "incident" | "nameless", before?: (sql: SqlStorage) => vo
 			fixture[board];
 
 		holdWorkspace(SPACE, WRITTEN_AT + 1000);
+		// Held in the past, the board's clock sets its alarm for a moment the runtime would fire at once:
+		// the test runs it (`caughtUp`).
+		holdAlarms(SPACE);
 		holdMigrations(SPACE, "0009_entry_revisions");
 		yield* Effect.promise(() => stubOf(envelope).erase());
 
@@ -94,6 +98,20 @@ const caughtUp = (board: BoardEnvelope) =>
 	});
 
 describe("a board 0.9.1 wrote", () => {
+	it.live("runs the catch-up only when the test runs the alarm its start armed", () =>
+		Effect.gen(function* () {
+			const board = yield* loaded("incident");
+
+			// Started, it arms its alarm for its clock's now, long past, which the runtime would fire at
+			// once by itself.
+			yield* query(board, "SELECT 1");
+			yield* Effect.sleep(300);
+			expect(yield* alarmOf(board)).not.toBeNull();
+			expect(yield* query(board, "SELECT COUNT(*) AS n FROM recipients")).toEqual([{ n: 0 }]);
+			expect(yield* caughtUp(board)).toBe(true);
+		}),
+	);
+
 	it.live("owes each name what reached it above its cursor, marked shown before", () =>
 		Effect.gen(function* () {
 			const board = yield* loaded("incident");
