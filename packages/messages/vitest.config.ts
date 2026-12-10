@@ -49,6 +49,27 @@ export default defineConfig({
 					sequence: { groupOrder: 0 },
 				},
 			},
+			// The core's heavy runs, on the core's own Worker, apart, as the server isolates its heavy
+			// files: the property test of what a name is owed (invariant.test.ts) and the catch-up of a
+			// board of 100,000 entries (large-board.test.ts). Measured locally on 2026-12-10, the property
+			// took 29 s and the large board 5 s; CI runs 10 to 15 times slower (ci-timeouts), so each test
+			// has 15 minutes, about twice the slowest CI should take.
+			{
+				plugins: [
+					cloudflareTest({
+						experimental: { newConfig: { configPath: "./test/core/cloudflare.config.ts" } },
+					}),
+					aSlotForEveryFile,
+				],
+				test: {
+					name: "core-heavy",
+					include: ["test/core-heavy/**/*.test.ts"],
+					setupFiles: ["./test/core/setup.ts"],
+					maxWorkers: 3,
+					testTimeout: 900_000,
+					sequence: { groupOrder: 1 },
+				},
+			},
 			// The edge runs in the Workers runtime too, as the development edge deploys it (dev/worker.ts):
 			// every request a test sends crosses the server's edge and its gate, Messages' mount, its
 			// binding to the core, and the stores.
@@ -69,7 +90,8 @@ export default defineConfig({
 			},
 			// The core beside the published 0.9.1 (test/core-091/worker.ts): a board's tables moved
 			// between the two codes, and 0.9.1's core calling this code's stores. A project of its own,
-			// so 0.9.1 isn't in the core's main module, which every core test would pay for.
+			// so 0.9.1 isn't in the core's main module, which every core test would pay for. Its slowest
+			// test, the invariant property's pinned seeds played on both codes, took 19 s locally.
 			{
 				plugins: [
 					cloudflareTest({
@@ -81,7 +103,8 @@ export default defineConfig({
 					name: "core-091",
 					include: ["test/core-091/**/*.test.ts"],
 					setupFiles: ["./test/core-091/setup.ts"],
-					maxWorkers: 3,
+					maxWorkers: 4,
+					testTimeout: 600_000,
 					sequence: { groupOrder: 2 },
 				},
 			},

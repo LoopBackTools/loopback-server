@@ -1,0 +1,12 @@
+{
+	"extends": "../../../../tsconfig.base.json",
+	"compilerOptions": {
+		"lib": ["ES2024", "ES2026.TypedArrays"],
+		"types": ["@cloudflare/vitest-plugin/types"],
+		"allowUnreachableCode": null
+	},
+	// The core's heavy runs, on the core's own Worker (vitest.config.ts), checked against its types,
+	// which `cf workers types` writes into the core's .cloudflare (`pnpm types`).
+	"include": [".", "../core/.cloudflare/types", "../core/*.ts", "../../src"],
+	"exclude": ["../core/*.test.ts", "../core/cloudflare.config.ts"]
+}
