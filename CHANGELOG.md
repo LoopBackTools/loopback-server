@@ -64,6 +64,8 @@ deployment compiles against, so the line moves to 0.11.0.
   core's incident; and a `CallFailed` no adapter paged, as from a binding that doesn't page, a quiet
   caller's or one `fromResult` raised, is written where its request is answered, a warning,
   `edge.remote_failed`, naming the request, the call, the code and the incident.
+- **`entry.added` names an `unfollowed` entry's thread and the name that left it,** as it names
+  every other entry's in a thread, where its payload named only the board, the seq and the kind.
 - **An answer for a name never says nothing is owed while something is.** A read for a name, a held
   wait's answer and a wait task's first result whose page a person's removal emptied between the
   answer's transaction and its opening answered no entries with `more: true`, and its text said
