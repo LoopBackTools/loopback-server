@@ -1068,6 +1068,53 @@ once: a batch handed over again after a failure or a crash carries the same chan
 the adapter can't deliver is its own to dead-letter, never to refuse for good, as a refused batch
 stops the person's outbox behind it; `AskEventsUnavailable` means only "not now".
 
+## The attention port
+
+The core's second outward port: these people's Your turn may have changed in this workspace. A host
+that tells a person of their Your turn while they aren't looking, as a push to their phone does,
+gives it (`Attention`, `src/core/domain/attention.ts`), through `withPorts` as it gives the
+ask-events port, and asks the truth when it wants it (`attention`, below). A hint carries no state,
+only people's ids, so one handed over twice, late or out of order is harmless. It is a port of its
+own rather than a second meaning on the ask-events port: an `AskChange` is the owner's record, with
+no reader's view. A host that gives none has nothing written.
+
+**Who is made due, and by which store.** Either kind of store writes hints, each for the moves only
+it sees, in the move's own transaction (`attentionDue`, `src/core/space/attention.ts`):
+
+| Store            | Move                                                           | People                                                                                                                          |
+| ---------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| A person's store | every move that records an `AskChange` ("The ask-events port") | its person                                                                                                                      |
+| A person's store | its person's snooze or wake of their own ask                   | its person                                                                                                                      |
+| The workspace's  | a relayed batch (`applyShares`)                                | everyone each ask reaches, and everyone it no longer does: `w` the registry, `g:<id>` the group's members, `u:<id>` that person |
+| The workspace's  | a sharee's snooze or wake (`markShared`)                       | that sharee                                                                                                                     |
+| The workspace's  | a group's members set (`setMembers`)                           | those it added and those it removed                                                                                             |
+| The workspace's  | a group removed (`removeGroup`)                                | every member it had                                                                                                             |
+| The workspace's  | a removal begun (`beginRemoval`)                               | everyone whose pointer to the removed person's asks it drops                                                                    |
+| The workspace's  | a removal ended (`endRemoval`)                                 | the person removed                                                                                                              |
+
+A rename, archive and unarchive, which touch no open ask, make no one due, and nor does a move that
+writes nothing. Every change to a shared ask reaches the workspace's store by its owner's relay,
+so a status change reaches everyone it is shared with.
+
+**Durable as the outbox is.** Each store's `attention` table (`0034_attention`) holds one row for
+each person due, written with the move, with the alarm set for the attention job in the same
+transaction. The job (`attentionJob`), which the alarm runs after every other so a run that closes
+an ask hands its hint over in the same run, hands the port up to 100 people at a time and forgets
+them once it takes them; a batch the port refuses (`AttentionUnavailable`) is kept and handed over
+again 10 s on, doubling to five minutes, and a move meanwhile waits for that retry. Someone already
+due is written nothing more, so a move made again leaves the store as it was; someone made due
+again while a batch naming them is out with the port has their row's count raised, so the batch's
+taking leaves their new hint.
+
+**The call: `attention(space, person)`.** A host's call (`CoreCalls`), in `REPEATABLE_CALLS`: a
+person's Your turn as their inbox has it, read as they read it, every page of their open asks,
+their own store's and those the workspace's shares with them, merged as their inbox merges them. It
+answers `{ yours, wakes? }`: each ask the contract's `needsMe` holds now, by its owner and id, and
+the soonest `wakesAt` of a snoozed ask that would need them once it wakes, as an ISO time, since
+nothing fires as a snooze ends. Ids and a time, never an ask's content. Their store is read without
+learning whose it is (`learns: false`), and one being erased, or never made, holds nothing; the
+workspace's store shares nothing with someone whose removal has begun. It writes nothing.
+
 ## How a deployment composes them
 
 The test Worker, `packages/server/test/edge/worker.ts`, is a whole deployment, one that takes the
