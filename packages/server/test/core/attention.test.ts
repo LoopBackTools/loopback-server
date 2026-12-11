@@ -669,9 +669,34 @@ describe("a workspace's erasure", () => {
 		await core().erase(space);
 	});
 
-	it("takes a port that doesn't answer as one that refuses, within its time, erasing nothing", async () => {
+	it("takes a port that doesn't answer in the time left as one that refuses, at error, erasing nothing", async () => {
 		const people = peopleOf(1);
 		const space = await workspaceOf(...people);
+		const written = vi.spyOn(console, "error");
+
+		tightenDrain(space, 50);
+		await portStalls(space, true);
+
+		try {
+			expect(await failed(core().erase(space))).toBe(true);
+			expect(await dueIn(space)).toEqual(people);
+		} finally {
+			await portStalls(space, false);
+			loosenDrain(space);
+		}
+
+		const lines = undrainedIn(written.mock.calls);
+		written.mockRestore();
+
+		expect(lines[0]?.message).toMatch(/couldn't hand its attention hints to the port/);
+		await core().erase(space);
+		expect(await dueIn(space)).toEqual([]);
+	});
+
+	it("takes a port slow past the budget's end as the budget spent, at warn, erasing nothing", async () => {
+		const people = peopleOf(1);
+		const space = await workspaceOf(...people);
+		const warned = vi.spyOn(console, "warn");
 
 		tightenDrain(space);
 		await portStalls(space, true);
@@ -684,6 +709,11 @@ describe("a workspace's erasure", () => {
 			loosenDrain(space);
 		}
 
+		const lines = undrainedIn(warned.mock.calls);
+		warned.mockRestore();
+
+		expect(lines).toHaveLength(1);
+		expect(lines[0]?.message).toMatch(/more attention hints than it could hand over at once/);
 		await core().erase(space);
 		expect(await dueIn(space)).toEqual([]);
 	});

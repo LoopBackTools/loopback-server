@@ -236,18 +236,22 @@ export const drainAttention = (
 
 			const left = budget - ((yield* Clock.currentTimeMillis) - started);
 
-			// Bounded by the time left: a port that doesn't answer is one that refuses.
-			yield* port.value.publish(rows.map((row) => row.person)).pipe(
-				Effect.timeoutOrElse({
-					duration: Math.max(left, PUBLISH_FLOOR_MS),
-					orElse: () =>
-						Effect.fail(
-							new AttentionUnavailable({
-								reason: "The port didn't take a batch in the time the erasure had left.",
-							}),
-						),
-				}),
-			);
+			// Bounded by the time left: a port that doesn't answer in it is one that refuses, unless the
+			// budget had run out before the batch began, when only the budget is spent.
+			const taken = yield* port.value
+				.publish(rows.map((row) => row.person))
+				.pipe(Effect.timeoutOption(Math.max(left, PUBLISH_FLOOR_MS)));
+
+			if (Option.isNone(taken)) {
+				if (left <= 0) {
+					return false;
+				}
+
+				return yield* new AttentionUnavailable({
+					reason: "The port didn't take a batch in the time the erasure had left.",
+				});
+			}
+
 			yield* due.done(rows);
 
 			if ((yield* Clock.currentTimeMillis) - started >= budget && (yield* due.waiting)) {

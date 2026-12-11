@@ -539,7 +539,7 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 				} else {
 					write.error(
 						EVENTS.attentionUndrained,
-						"A store's storage failed as it handed its attention hints to the port before it was erased, so it erased nothing, and the erasure will run again, handing any it handed over again",
+						"A store's hand-over of its attention hints to the port died as it was erased, so it erased nothing, and the erasure will run again, handing over again any it had handed over",
 						fields,
 						drained.cause,
 					);

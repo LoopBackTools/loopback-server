@@ -115,12 +115,15 @@ const recordingStores = withPorts(() => Layer.merge(recorder, hints));
  * The workspace's store, as a deployment giving the attention port exports it, reading the clock its
  * workspace is held at.
  */
-/** The workspaces whose stores hand over one batch of hints as they erase, and then stop. */
-const drainTight = new Set<string>();
+/** The budget, in ms, the stores of each workspace a test tightens hand their hints over in. */
+const drainTight = new Map<string, number>();
 
-/** Has the stores of `space` hand over one batch of hints as they erase, and then stop. */
-export const tightenDrain = (space: string): void => {
-	drainTight.add(space);
+/**
+ * Has the stores of `space` hand over their hints in `budget` ms as they erase: by default none, so
+ * they hand over one batch and stop.
+ */
+export const tightenDrain = (space: string, budget = 0): void => {
+	drainTight.set(space, budget);
 };
 
 /** Has the stores of `space` hand over hints as deployed. */
@@ -133,7 +136,7 @@ export class Space extends recordingStores.Space {
 	readonly recording = recording;
 
 	protected override [drainBudgetHook](): number {
-		return drainTight.has(this.ctx.id.name ?? "") ? 0 : super[drainBudgetHook]();
+		return drainTight.get(this.ctx.id.name ?? "") ?? super[drainBudgetHook]();
 	}
 
 	protected override [clockHook](): Clock.Clock {
