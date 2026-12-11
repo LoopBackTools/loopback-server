@@ -7,8 +7,8 @@
 // later fails here until it has one.
 import { createExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
-import { MessagesCore } from "../../src/core/core.ts";
+import { describe, expect, it, vi } from "vitest";
+import { diedUnanswered, MessagesCore } from "../../src/core/core.ts";
 import { KEY_UNSET } from "../../src/core/board/keys.ts";
 import { messagesCoreOf } from "../../src/edge/index.ts";
 import { MESSAGES_CORE_CALLS, MESSAGES_RAW_CALLS } from "../../src/rpc/index.ts";
@@ -129,6 +129,24 @@ describe("every call Messages' core serves", () => {
 			]);
 		}
 	}, 30_000);
+
+	it("answers a call whose run was interrupted before its boundary answered CallDied, naming an incident one error names", () => {
+		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+		const answer = diedUnanswered("read", "space-1");
+		const lines = errors.mock.calls.map(([line]: ReadonlyArray<unknown>) => line);
+		errors.mockRestore();
+
+		expect(answer).toMatchObject({ rpc: 2, ok: false, error: { code: "CallDied" } });
+		const incident = answer.ok ? undefined : answer.error.incident;
+		expect(incident).toEqual(expect.any(String));
+		expect(lines).toEqual([
+			expect.objectContaining({
+				"loopback.call": "read",
+				"loopback.space.id": "space-1",
+				"loopback.incident.id": incident,
+			}),
+		]);
+	});
 
 	it("answers a 0.9.1 edge's cancelCall bare to every caller, whatever it names, touching no store", async () => {
 		const space = freshSpace();

@@ -1,7 +1,9 @@
 import {
 	CODE_TEXT,
+	EVENTS as LOG_EVENTS,
 	legacyAnswer,
 	LegacyStoreUnreachable,
+	log,
 	loggerLayer,
 	MESSAGES_CODES,
 	newIncident,
@@ -774,6 +776,33 @@ const atBoundary = (call: MessagesCoreCall) =>
 		},
 	});
 
+/**
+ * What a call whose run was interrupted before its boundary answered is answered: `CallDied`, naming
+ * a fresh incident, which one error names, as the server's core writes `core.call_died`.
+ */
+export const diedUnanswered = (
+	call: MessagesCoreCall,
+	space: string,
+): ServiceResult<never, MessagesError> => {
+	const incident = newIncident();
+
+	log(MESSAGES_CORE).error(
+		LOG_EVENTS.callFailed,
+		"A call to Messages' core died before it was answered",
+		{
+			"loopback.call": call,
+			"loopback.space.id": space,
+			"loopback.incident.id": incident,
+		},
+	);
+
+	return {
+		rpc: RPC_REVISION,
+		ok: false,
+		error: { code: "CallDied", message: CODE_TEXT.CallDied, incident },
+	};
+};
+
 /** What a claim answers: a name taken, or with a holder token, a thread claimed for it. */
 const CLAIMED = Schema.Union([Claimed, ThreadClaimed]);
 
@@ -905,11 +934,7 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 		}
 
 		// Only an interrupt of the run itself reaches here, as `resultAt` answers every other end.
-		return {
-			rpc: RPC_REVISION,
-			ok: false,
-			error: { code: "CallDied", message: CODE_TEXT.CallDied, incident: newIncident() },
-		};
+		return diedUnanswered(call, space);
 	}
 
 	/**

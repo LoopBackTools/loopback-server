@@ -309,7 +309,7 @@ const failedWith = <Code extends string>(error: Coded<Code> | CallDied) => {
  *    here no more;
  * 3. a `CallFailed`, typed or a defect, is its error if its code is in `codes`, and `CallDied`
  *    otherwise, keeping its incident: the Worker it came from logged it, and the adapter that read it
- *    paged it if it came from a core;
+ *    paged it if it came from a core; one with no incident is given one, which one error names;
  * 4. a defect where `unreachable` holds, a store's check that never answered, is `StoreUnreachable`,
  *    one warning;
  * 5. a defect of the Worker's own fixed-text class, which a site logged (`logged`), is `CallDied` with
@@ -345,13 +345,33 @@ export const resultAt =
 					const { error } = failure;
 					const { code } = error;
 
-					return isOneOf(at.codes, code)
-						? failedWith<Code>({ ...error, code })
-						: failedWith<Code>({
-								code: "CallDied",
-								message: CODE_TEXT.CallDied,
-								incident: error.incident ?? newIncident(),
-							});
+					if (isOneOf(at.codes, code)) {
+						return failedWith<Code>({ ...error, code });
+					}
+
+					if (error.incident !== undefined) {
+						return failedWith<Code>({
+							code: "CallDied",
+							message: CODE_TEXT.CallDied,
+							incident: error.incident,
+						});
+					}
+
+					// A code this list hasn't, with no incident a line names: one error, naming the one it makes.
+					const made = newIncident();
+					const died = at.diedLine ?? DIED_LINE;
+
+					return Effect.logError(died.message, cause).pipe(
+						Effect.annotateLogs({
+							event: died.event,
+							"loopback.call": call,
+							"error.type": code,
+							"loopback.incident.id": made,
+						}),
+						Effect.andThen(
+							failedWith<Code>({ code: "CallDied", message: CODE_TEXT.CallDied, incident: made }),
+						),
+					);
 				}
 
 				const unreachableCode = "StoreUnreachable";
