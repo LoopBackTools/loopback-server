@@ -669,12 +669,13 @@ describe("a workspace's erasure", () => {
 		await core().erase(space);
 	});
 
-	it("takes a port that doesn't answer in the time left as one that refuses, at error, erasing nothing", async () => {
+	it("takes a port that doesn't answer a batch begun with time of its own as one that refuses, at error, erasing nothing", async () => {
 		const people = peopleOf(1);
 		const space = await workspaceOf(...people);
 		const written = vi.spyOn(console, "error");
 
-		tightenDrain(space, 50);
+		// More than the one-second floor left as the batch begins.
+		tightenDrain(space, 1500);
 		await portStalls(space, true);
 
 		try {
@@ -693,12 +694,13 @@ describe("a workspace's erasure", () => {
 		expect(await dueIn(space)).toEqual([]);
 	});
 
-	it("takes a port slow past the budget's end as the budget spent, at warn, erasing nothing", async () => {
+	it("takes a port slow on a batch begun as the budget ends as the budget spent, at warn, erasing nothing", async () => {
 		const people = peopleOf(1);
 		const space = await workspaceOf(...people);
 		const warned = vi.spyOn(console, "warn");
 
-		tightenDrain(space);
+		// Less than the one-second floor left as the batch begins.
+		tightenDrain(space, 50);
 		await portStalls(space, true);
 
 		try {

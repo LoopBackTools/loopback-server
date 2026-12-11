@@ -1113,7 +1113,7 @@ taking leaves their new hint.
 
 **An erasure waits on the port.** Its hints would go with the stores, so each store, as it erases
 itself, hands every hint it holds to the port first (`drainAttention`, inside the erase's
-`blockConcurrencyWhile`, about eleven seconds at most: ten, and a second for a batch begun as they end): one the port refuses, or more than that time allows,
+`blockConcurrencyWhile`, about eleven seconds at most: ten, and a second for a batch begun as they end): one the port refuses, or doesn't take in a batch that had a second of its own, or more than that time allows,
 fails the erase, erasing nothing, and the erase is made again, as it always may be, handing over the
 rest. Begun again, an erasure hints no one anew: its first hints stay until they are handed over.
 

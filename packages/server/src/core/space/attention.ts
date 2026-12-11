@@ -210,8 +210,9 @@ const PUBLISH_FLOOR_MS = 1000;
  * its hints would go with its storage, and the people it names would never learn that their Your
  * turn here ended. Each batch the port takes is forgotten as it takes it. Answers whether none is
  * left: once `budget` ms have passed with some left, it stops, and the next erasure hands over the
- * rest. Fails as the port refuses a batch, or doesn't take it in the time left (no less than
- * `PUBLISH_FLOOR_MS`), with it and the rest still due. A store whose host gives no port has nothing
+ * rest, as it does when a batch begun with less than `PUBLISH_FLOOR_MS` left isn't taken in that
+ * floor. Fails as the port refuses a batch, or doesn't take one begun with the floor of its own time
+ * left in that time, with it and the rest still due. A store whose host gives no port has nothing
  * to hand over.
  */
 export const drainAttention = (
@@ -236,14 +237,15 @@ export const drainAttention = (
 
 			const left = budget - ((yield* Clock.currentTimeMillis) - started);
 
-			// Bounded by the time left: a port that doesn't answer in it is one that refuses, unless the
-			// budget had run out before the batch began, when only the budget is spent.
+			// Bounded by the time left, no less than the floor: a port that doesn't answer in a batch that
+			// had the floor of its own time is one that refuses; in one begun with less, the budget ran
+			// out, not the port, and the next erasure's first batch, with the whole budget, tells which.
 			const taken = yield* port.value
 				.publish(rows.map((row) => row.person))
 				.pipe(Effect.timeoutOption(Math.max(left, PUBLISH_FLOOR_MS)));
 
 			if (Option.isNone(taken)) {
-				if (left <= 0) {
+				if (left < PUBLISH_FLOOR_MS) {
 					return false;
 				}
 
