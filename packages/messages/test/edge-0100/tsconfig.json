@@ -1,0 +1,11 @@
+{
+	"extends": "../../../../tsconfig.base.json",
+	"compilerOptions": {
+		"lib": ["ES2024", "ES2026.TypedArrays"],
+		"types": ["@cloudflare/vitest-plugin/types"],
+		"allowUnreachableCode": null
+	},
+	// Checked against the Worker they run in, whose types `cf workers types` writes into .cloudflare
+	// (`pnpm types`).
+	"include": [".", ".cloudflare/types", "../../src"]
+}

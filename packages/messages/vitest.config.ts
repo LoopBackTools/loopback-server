@@ -126,6 +126,24 @@ export default defineConfig({
 					sequence: { groupOrder: 4 },
 				},
 			},
+			// This code's edge, with this code's Messages mount, in front of the published 0.10.0 cores
+			// (test/edge-0100/worker.ts), as production runs from the edge's deploy until each workspace's
+			// cores are moved. A project of its own, so 0.10.0 isn't in the edge's main module.
+			{
+				plugins: [
+					cloudflareTest({
+						experimental: { newConfig: { configPath: "./test/edge-0100/cloudflare.config.ts" } },
+					}),
+					aSlotForEveryFile,
+				],
+				test: {
+					name: "edge-0100",
+					include: ["test/edge-0100/**/*.test.ts"],
+					setupFiles: ["./test/edge-0100/setup.ts"],
+					maxWorkers: 3,
+					sequence: { groupOrder: 4 },
+				},
+			},
 			// The domain is Effect and the contract's types, with no Workers API, so its tests run on
 			// Node.
 			{

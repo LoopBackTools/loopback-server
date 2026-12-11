@@ -36,6 +36,12 @@ minimumReleaseAgeExclude:
   - "@loopbacktools/messages@0.9.1" # published 2026-12-09, two weeks old on 2026-12-23
   - "@loopbacktools/server@0.9.1" # published 2026-12-09, two weeks old on 2026-12-23
   - "@loopbacktools/contract@0.9.1" # published 2026-12-09, two weeks old on 2026-12-23
+  # Messages 0.10.0 and the server 0.10.0, which production runs until each workspace moves, and which
+  # Messages' tests of this code's edge in front of them bind under aliases (packages/messages,
+  # @loopbacktools/messages-0100 and @loopbacktools/server-0100), with the contract they depend on.
+  - "@loopbacktools/messages@0.10.0" # published 2026-12-10, two weeks old on 2026-12-24
+  - "@loopbacktools/server@0.10.0" # published 2026-12-10, two weeks old on 2026-12-24
+  - "@loopbacktools/contract@0.10.0" # published 2026-12-10, two weeks old on 2026-12-24
 
 # tar's advisories fixed only in tar 8. tar comes in only through the TypeSpec compiler, which uses it to
 # unpack packages for `tsp install` and `tsp init`, never run here. It asks for tar ^7.5.22, in 1.18.0,
