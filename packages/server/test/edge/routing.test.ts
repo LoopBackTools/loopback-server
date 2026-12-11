@@ -38,6 +38,9 @@ const ACME: Access = {
 /** The workspaces the deployment's cores were asked for, in order, and the access each came with. */
 const routed: Array<[string, Access | null]> = [];
 
+/** The request each of the deployment's cores was asked for, in order, by its id. */
+const requests: Array<string> = [];
+
 /** Opens the owner's space in workspace `acme`, for a token that runs out at once. */
 const acme: Gate = {
 	authenticate: () =>
@@ -54,8 +57,9 @@ const acme: Gate = {
 const edge = deploy({
 	gate: () => acme,
 	cores: (bound) => ({
-		of: (workspace, access) => {
+		of: (workspace, access, requestId) => {
 			routed.push([workspace, access]);
+			requests.push(requestId);
 
 			return rpcOf(bound.CORE);
 		},
@@ -78,6 +82,19 @@ const put = (path: string) =>
 
 beforeEach(() => {
 	routed.length = 0;
+	requests.length = 0;
+});
+
+// A deployment's own adapter over the binding `of` answers writes its lines with no sight of the
+// edge's: so `of` is handed the request's id, the one the edge's lines and its incidents name, and
+// an adapter's line for this request can name it too.
+describe("the cores, asked for a request's core", () => {
+	it("are handed the request's id, the Ray it came with, for the lines an adapter writes of it", async () => {
+		const ray = "8f1c2d3e4a5b6c7d-LHR";
+
+		expect((await api("/snapshot", { edge, headers: { "CF-Ray": ray } })).status).toBe(200);
+		expect(requests).toEqual([ray]);
+	});
 });
 
 describe("a call reaches its workspace's core", () => {

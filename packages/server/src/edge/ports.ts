@@ -100,8 +100,14 @@ export interface Cores {
 	 * It answers the binding as it carries the core's calls (`CoreRpc`, `@loopbacktools/server/wire`):
 	 * the edge reads every call through its adapter (`coreCalls`), which names the revision of the
 	 * answer it reads and raises what the core answered it failed with.
+	 *
+	 * `requestId` is the id of the request the core is asked for, the one every edge line names it by
+	 * and its client is told in an incident: its Ray where it came with one. It is for the lines: an
+	 * adapter the deployment reads the core through itself, as a router that waits for a core to serve
+	 * and pages a defect it meets there, writes those lines with no sight of the edge's, so a line it
+	 * writes for this request names this id. Nothing else reads it.
 	 */
-	readonly of: (workspace: string, access: Access | null) => CoreRpc;
+	readonly of: (workspace: string, access: Access | null, requestId: string) => CoreRpc;
 }
 
 /**

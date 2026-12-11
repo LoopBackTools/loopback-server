@@ -24,9 +24,9 @@ const ADMITTED: Admitted = {
 	claims: {},
 };
 
-/** A deployment whose cores record the workspace and access each lookup is made with. */
+/** A deployment whose cores record the workspace, access and request each lookup is made with. */
 const recording = () => {
-	const asked: Array<[string, Access | null]> = [];
+	const asked: Array<[string, Access | null, string]> = [];
 	// SAFETY: the revision check calls the core's revision, and nothing else of it.
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in with only what the test calls: a whole one would answer, with what the test made up, a call the code under test makes by mistake, which throws today
 	const core = { revision: async () => REVISION } as CoreRpc;
@@ -36,8 +36,8 @@ const recording = () => {
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in with only what the test calls: a whole one would answer, with what the test made up, a call the code under test makes by mistake, which throws today
 	const deployment = {
 		cores: {
-			of: (workspace: string, access: Access | null) => {
-				asked.push([workspace, access]);
+			of: (workspace: string, access: Access | null, requestId: string) => {
+				asked.push([workspace, access, requestId]);
 
 				return core;
 			},
@@ -58,7 +58,7 @@ describe("a call's way to a workspace's core", () => {
 	it("hands the cores what the gate verified, for the workspace it verified", async () => {
 		const { deployment, asked } = recording();
 		await callFor(deployment, request, scope, ADMITTED).core("acme");
-		expect(asked).toEqual([["acme", ACCESS]]);
+		expect(asked).toEqual([["acme", ACCESS, "request-1"]]);
 	});
 
 	it("hands the cores no access for any other workspace, which no gate vouched for", async () => {
@@ -66,8 +66,8 @@ describe("a call's way to a workspace's core", () => {
 		await callFor(deployment, request, scope, ADMITTED).core("elsewhere");
 		await callFor(deployment, request, scope, null).core("acme");
 		expect(asked).toEqual([
-			["elsewhere", null],
-			["acme", null],
+			["elsewhere", null, "request-1"],
+			["acme", null, "request-1"],
 		]);
 	});
 });

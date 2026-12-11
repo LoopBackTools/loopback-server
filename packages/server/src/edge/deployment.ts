@@ -140,7 +140,7 @@ export const callFor = (
 		// Every call is read through the core's adapter, which pages for what the core answered it
 		// failed with, naming the request and the call, and the workspace only where a gate vouched
 		// for it: one read from an address anyone can type is a stranger's word, and no line holds it.
-		const core = coreCalls(deployment.cores.of(workspace, access), {
+		const core = coreCalls(deployment.cores.of(workspace, access, scope.requestId), {
 			service: EDGE,
 			event: EVENTS.coreFailed,
 			space: access === null ? undefined : workspace,
