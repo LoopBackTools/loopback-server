@@ -98,6 +98,7 @@ export const relayed = (
 	ask: Ask,
 	record: Pick<AskRecord, "kind" | "hook" | "hookRequest" | "audienceEpochs">,
 	dropped: ReadonlyArray<string>,
+	turns = true,
 ): RelayedAsk => {
 	const people = peopleOf(ask.audience);
 
@@ -114,11 +115,13 @@ export const relayed = (
 		people.map((person) => [person, epochOf(record.audienceEpochs, person)]),
 	);
 
-	return {
+	const sent: RelayedAsk = {
 		head: people.length === 0 ? head : { ...head, epochs },
 		ask: bytesOf(ask) > RELAY_ASK_BYTES ? null : ask,
 		dropped,
 	};
+
+	return turns ? sent : { ...sent, turns: false };
 };
 
 /**
@@ -223,7 +226,7 @@ export const relayJob: AlarmJob<
 
 			const standing = yield* Effect.exit(
 				Effect.flatMap(findAsk(row.askId), (found) =>
-					Effect.map(view(found), (ask) => relayed(ask, found, row.dropped)),
+					Effect.map(view(found), (ask) => relayed(ask, found, row.dropped, row.turns)),
 				),
 			);
 

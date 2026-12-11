@@ -458,9 +458,14 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 			}
 
 			// Everyone each ask reaches, and everyone it no longer does, may have a new Your turn: its
-			// owner's store made its owner due as the change was made.
+			// owner's store made its owner due as the change was made. A relay that only tells of an
+			// agent following hints no one it still reaches.
 			yield* attentionDue(
-				yield* peopleUnder(told.flatMap(({ reached, left }) => [...reached, ...left])),
+				yield* peopleUnder(
+					told.flatMap(({ relayed, reached, left }) =>
+						relayed.turns === false ? left : [...reached, ...left],
+					),
+				),
 			);
 
 			const unshared: ReadonlyArray<LetGo> = [...toLetGo].map(([sharee, ids]) => ({
@@ -830,104 +835,118 @@ interface Listed {
  * a workspace whose erasure has, is shared nothing: their page is empty, and no owner's store is
  * read for it (`readerAllowed`).
  */
-export const sharedPage = Effect.fn("Space.sharedPage")(function* (
-	list: List,
-	before: Position | null,
-	limit: number,
-	reader?: string,
-) {
-	const me = yield* Reader;
-	const person = yield* marksFor(reader);
+const pageOfShares = (whole: boolean) =>
+	Effect.fn(whole ? "Space.wholePage" : "Space.sharedPage")(function* (
+		list: List,
+		before: Position | null,
+		limit: number,
+		reader?: string,
+	) {
+		const me = yield* Reader;
+		const person = yield* marksFor(reader);
 
-	if (yield* Effect.isFailure(readerAllowed)) {
-		const none: Paged<Ask> = { items: [], more: false };
+		if (yield* Effect.isFailure(readerAllowed)) {
+			const none: Paged<Ask> = { items: [], more: false };
 
-		return none;
-	}
-
-	const pointers = yield* SharedStore;
-
-	const scans = yield* Effect.forEach(readerPrincipals(me), (principal) =>
-		pointers.scan(principal, list, before, limit, me.id),
-	);
-
-	const sources: Array<Paged<Listed>> = scans.map((scanned) => ({
-		...scanned,
-		items: scanned.items.map((pointer) => ({
-			position: { at: pointer.at, id: pointer.askId },
-			key: askKey({ id: pointer.askId, owner: pointer.owner }),
-			pointer,
-		})),
-	}));
-
-	const merged = mergeNewest(
-		sources,
-		(item) => item.position,
-		(item) => item.key,
-		limit,
-	);
-
-	const byOwner = new Map<string, Array<string>>();
-
-	for (const item of merged.items) {
-		const ids = byOwner.get(item.pointer.owner);
-
-		if (ids === undefined) {
-			byOwner.set(item.pointer.owner, [item.pointer.askId]);
-		} else {
-			ids.push(item.pointer.askId);
-		}
-	}
-
-	const owners = yield* Owners;
-	const registry = yield* PeopleStore;
-	const sharee = yield* asSharee;
-	// A pointer to the ask of someone no longer here, left by a batch that landed as they were
-	// removed, is left out unread.
-	const reachable: Array<[string, Array<string>]> = [];
-
-	for (const [owner, ids] of byOwner) {
-		if (yield* registry.has(owner)) {
-			reachable.push([owner, ids]);
-		}
-	}
-
-	// An owner's store that fails leaves their asks out of the page, as a stale pointer's are: the
-	// rest of it, the reader's inbox among them, is never held up by one store.
-	const fetched = yield* Effect.forEach(
-		reachable,
-		([owner, ids]) =>
-			owners
-				.of(owner, sharee)
-				.findMany(ids)
-				.pipe(Effect.catchDefect((defect) => Effect.as(leftOut(defect, owner, me.id), []))),
-		{ concurrency: "unbounded" },
-	);
-
-	const found = new Map(fetched.flat().map((ask) => [askKey(ask), ask]));
-
-	const marks =
-		person === undefined
-			? new Map<string, Marks>()
-			: yield* (yield* SharedMarkStore).of(
-					person,
-					merged.items.map((item) => ({ id: item.pointer.askId, owner: item.pointer.owner })),
-				);
-
-	const items = merged.items.flatMap((item) => {
-		const ask = found.get(item.key);
-
-		if (ask === undefined || (ask.status === "closed") !== (list === "recent")) {
-			return [];
+			return none;
 		}
 
-		return [marked(ask, marks.get(item.key))];
+		const pointers = yield* SharedStore;
+
+		const scans = yield* Effect.forEach(readerPrincipals(me), (principal) =>
+			pointers.scan(principal, list, before, limit, me.id),
+		);
+
+		const sources: Array<Paged<Listed>> = scans.map((scanned) => ({
+			...scanned,
+			items: scanned.items.map((pointer) => ({
+				position: { at: pointer.at, id: pointer.askId },
+				key: askKey({ id: pointer.askId, owner: pointer.owner }),
+				pointer,
+			})),
+		}));
+
+		const merged = mergeNewest(
+			sources,
+			(item) => item.position,
+			(item) => item.key,
+			limit,
+		);
+
+		const byOwner = new Map<string, Array<string>>();
+
+		for (const item of merged.items) {
+			const ids = byOwner.get(item.pointer.owner);
+
+			if (ids === undefined) {
+				byOwner.set(item.pointer.owner, [item.pointer.askId]);
+			} else {
+				ids.push(item.pointer.askId);
+			}
+		}
+
+		const owners = yield* Owners;
+		const registry = yield* PeopleStore;
+		const sharee = yield* asSharee;
+		// A pointer to the ask of someone no longer here, left by a batch that landed as they were
+		// removed, is left out unread.
+		const reachable: Array<[string, Array<string>]> = [];
+
+		for (const [owner, ids] of byOwner) {
+			if (yield* registry.has(owner)) {
+				reachable.push([owner, ids]);
+			}
+		}
+
+		// An owner's store that fails leaves their asks out of the page, as a stale pointer's are: the
+		// rest of it, the reader's inbox among them, is never held up by one store. A whole page fails
+		// instead, as a store that didn't answer fails a call.
+		const fetched = yield* Effect.forEach(
+			reachable,
+			([owner, ids]) => {
+				const read = owners.of(owner, sharee).findMany(ids);
+
+				return whole
+					? read
+					: read.pipe(Effect.catchDefect((defect) => Effect.as(leftOut(defect, owner, me.id), [])));
+			},
+			{ concurrency: "unbounded" },
+		);
+
+		const found = new Map(fetched.flat().map((ask) => [askKey(ask), ask]));
+
+		const marks =
+			person === undefined
+				? new Map<string, Marks>()
+				: yield* (yield* SharedMarkStore).of(
+						person,
+						merged.items.map((item) => ({ id: item.pointer.askId, owner: item.pointer.owner })),
+					);
+
+		const items = merged.items.flatMap((item) => {
+			const ask = found.get(item.key);
+
+			if (ask === undefined || (ask.status === "closed") !== (list === "recent")) {
+				return [];
+			}
+
+			return [marked(ask, marks.get(item.key))];
+		});
+
+		const more = merged.next !== null;
+
+		const shown: Paged<Ask> =
+			merged.next === null ? { items, more } : { items, more, stoppedAt: merged.next };
+
+		return shown;
 	});
 
-	const more = merged.next !== null;
+export const sharedPage = pageOfShares(false);
 
-	const shown: Paged<Ask> =
-		merged.next === null ? { items, more } : { items, more, stoppedAt: merged.next };
-
-	return shown;
-});
+/**
+ * The workspace's page of what its people share with the reader, as `sharedPage` reads it, but whole
+ * or not at all: an owner whose store fails as it is read fails the page, rather than having their
+ * asks left out, for a reader who takes what it answers as the truth (`attention`), to whom an ask
+ * left out would read as an ask gone.
+ */
+export const wholePage = pageOfShares(true);

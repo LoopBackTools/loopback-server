@@ -1081,16 +1081,17 @@ no reader's view. A host that gives none has nothing written.
 **Who is made due, and by which store.** Either kind of store writes hints, each for the moves only
 it sees, in the move's own transaction (`attentionDue`, `src/core/space/attention.ts`):
 
-| Store            | Move                                                           | People                                                                                                                          |
-| ---------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| A person's store | every move that records an `AskChange` ("The ask-events port") | its person                                                                                                                      |
-| A person's store | its person's snooze or wake of their own ask                   | its person                                                                                                                      |
-| The workspace's  | a relayed batch (`applyShares`)                                | everyone each ask reaches, and everyone it no longer does: `w` the registry, `g:<id>` the group's members, `u:<id>` that person |
-| The workspace's  | a sharee's snooze or wake (`markShared`)                       | that sharee                                                                                                                     |
-| The workspace's  | a group's members set (`setMembers`)                           | those it added and those it removed                                                                                             |
-| The workspace's  | a group removed (`removeGroup`)                                | every member it had                                                                                                             |
-| The workspace's  | a removal begun (`beginRemoval`)                               | everyone whose pointer to the removed person's asks it drops                                                                    |
-| The workspace's  | a removal ended (`endRemoval`)                                 | the person removed                                                                                                              |
+| Store            | Move                                                           | People                                                                                                                                                                                                                                        |
+| ---------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A person's store | every move that records an `AskChange` ("The ask-events port") | its person                                                                                                                                                                                                                                    |
+| A person's store | its person's snooze or wake of their own ask                   | its person                                                                                                                                                                                                                                    |
+| The workspace's  | a person's first call, as the registry takes them (`register`) | that person                                                                                                                                                                                                                                   |
+| The workspace's  | a relayed batch (`applyShares`)                                | everyone each ask reaches, and everyone it no longer does: `w` the registry, `g:<id>` the group's members, `u:<id>` that person; for a relay that only tells of an agent following, which no Your turn reads, only those it no longer reaches |
+| The workspace's  | a sharee's snooze or wake (`markShared`)                       | that sharee                                                                                                                                                                                                                                   |
+| The workspace's  | a group's members set (`setMembers`)                           | those it added and those it removed                                                                                                                                                                                                           |
+| The workspace's  | a group removed (`removeGroup`)                                | every member it had                                                                                                                                                                                                                           |
+| The workspace's  | a removal begun (`beginRemoval`)                               | the person removed, and everyone whose pointer to their asks it drops                                                                                                                                                                         |
+| The workspace's  | a removal ended (`endRemoval`)                                 | the person removed                                                                                                                                                                                                                            |
 
 A rename, archive and unarchive, which touch no open ask, make no one due, and nor does a move that
 writes nothing. Every change to a shared ask reaches the workspace's store by its owner's relay,
@@ -1111,9 +1112,15 @@ person's Your turn as their inbox has it, read as they read it, every page of th
 their own store's and those the workspace's shares with them, merged as their inbox merges them. It
 answers `{ yours, wakes? }`: each ask the contract's `needsMe` holds now, by its owner and id, and
 the soonest `wakesAt` of a snoozed ask that would need them once it wakes, as an ISO time, since
-nothing fires as a snooze ends. Ids and a time, never an ask's content. Their store is read without
-learning whose it is (`learns: false`), and one being erased, or never made, holds nothing; the
-workspace's store shares nothing with someone whose removal has begun. It writes nothing.
+nothing fires as a snooze ends. Ids and a time, never an ask's content. Someone the registry
+doesn't hold (`holds`), who has never opened Loopback in the workspace or whose removal has begun,
+or anyone in a workspace being erased, has none, and no store of theirs is made or reached: an ask
+shared with the whole workspace reaches whoever reads it, but no hint of the workspace's shares
+reaches someone the registry doesn't hold, so none answered them would ever be withdrawn. Their
+store is read without learning whose it is (`learns: false`). The workspace's shares are read whole
+or not at all (`wholePage`): an owner's store that fails fails the call, as a store that didn't
+answer, where an inbox's page leaves that owner's asks out, as an ask left out would read as an ask
+gone. It writes nothing.
 
 ## How a deployment composes them
 

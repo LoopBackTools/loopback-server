@@ -1,7 +1,5 @@
-import type { Layer } from "effect";
-import type { Attention } from "../domain/attention.ts";
-import type { AskEvents } from "../domain/events.ts";
 import { Space } from "./object.ts";
+import type { HostPorts } from "./object.ts";
 import { Person } from "./person.ts";
 
 /** Both kinds of store, as a deployment exports them in place of the core's. */
@@ -18,9 +16,7 @@ export interface PortedStores {
  * `class extends Person { constructor(ctx, env) { super(ctx, env, provide(env)) } }`, and so for
  * `Space`. The core hands `provide` the Worker's `env` as it came, typed as its deployment types it.
  */
-export const withPorts = <Ports extends AskEvents | Attention>(
-	provide: (env: never) => Layer.Layer<Ports>,
-): PortedStores => ({
+export const withPorts = (provide: (env: never) => HostPorts): PortedStores => ({
 	Person: class extends Person {
 		// oxlint-disable-next-line anti-slop/no-unknown-parameters -- published: a deployment's env is the deployment's to type, and its own subclass may pass it on as unknown, which a narrower type here would refuse
 		constructor(ctx: DurableObjectState, env: unknown) {

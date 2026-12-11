@@ -1,6 +1,7 @@
 /**
- * Records a package's stores' migrations as shipped, as a release ships: in each store's record, each
- * migration written past the last recorded is added, with its digest (`migrations.ts`). It refuses,
+ * Records a package's stores' migrations as shipped, in the commit that adds each, as the line's test
+ * holds (`scripts/server-line.test.ts`): in each store's record, each migration written past the last
+ * recorded is added, with its digest (`migrations.ts`). It refuses,
  * writing nothing for any store, if one already recorded is missing, out of place or changed in any
  * of them, since that one has shipped.
  *

@@ -58,11 +58,15 @@ const droppedOf = (column: string): ReadonlyArray<string> | undefined => {
 	}
 };
 
-/** One ask a person's store holds for its relay to send: at which version, and whom it dropped. */
+/**
+ * One ask a person's store holds for its relay to send: at which version, whom it dropped, and
+ * whether a change since the last send may move anyone's Your turn.
+ */
 export interface RelayRow {
 	readonly askId: string;
 	readonly version: number;
 	readonly dropped: ReadonlyArray<string>;
+	readonly turns: boolean;
 }
 
 /**
@@ -76,9 +80,14 @@ export class RelayStore extends Context.Service<
 		/**
 		 * Queues the ask: one row for it, whatever it held, its version raised so a send of an older
 		 * one leaves it, and `dropped`, the principals it no longer reaches, merged into those it held,
-		 * of which none, if what it held doesn't read.
+		 * of which none, if what it held doesn't read; and whether its changes may move anyone's Your
+		 * turn (`turns`), which one change that may makes so until it is sent.
 		 */
-		readonly enqueue: (askId: string, dropped: ReadonlyArray<string>) => Effect.Effect<void>;
+		readonly enqueue: (
+			askId: string,
+			dropped: ReadonlyArray<string>,
+			turns: boolean,
+		) => Effect.Effect<void>;
 		/**
 		 * Up to `limit` of the asks queued, in order of their ids. One whose dropped principals don't
 		 * read is logged and read as dropping none: its pointers for those it no longer reaches stay,
@@ -99,12 +108,13 @@ export class RelayStore extends Context.Service<
 
 			return RelayStore.of({
 				// The principals travel as one JSON parameter, and are merged as a set, in order.
-				enqueue: (askId, dropped) =>
+				enqueue: (askId, dropped, turns) =>
 					sql`
-						INSERT INTO relay (ask_id, version, dropped)
-						VALUES (${askId}, 1, ${JSON.stringify([...new Set(dropped)].toSorted())})
+						INSERT INTO relay (ask_id, version, dropped, turns)
+						VALUES (${askId}, 1, ${JSON.stringify([...new Set(dropped)].toSorted())}, ${turns ? 1 : 0})
 						ON CONFLICT (ask_id) DO UPDATE SET
 							version = relay.version + 1,
+							turns = max(relay.turns, excluded.turns),
 							dropped = (
 								SELECT json_group_array(value) FROM (
 									SELECT value FROM json_each(
@@ -116,14 +126,25 @@ export class RelayStore extends Context.Service<
 							)
 					`.pipe(Effect.asVoid, stored),
 				next: (limit) =>
-					sql<{ readonly askId: string; readonly version: number; readonly dropped: string }>`
-						SELECT ask_id AS askId, version, dropped FROM relay ORDER BY ask_id LIMIT ${limit}
+					sql<{
+						readonly askId: string;
+						readonly version: number;
+						readonly dropped: string;
+						readonly turns: number;
+					}>`
+						SELECT ask_id AS askId, version, dropped, turns FROM relay ORDER BY ask_id LIMIT ${limit}
 					`.pipe(
 						stored,
 						Effect.flatMap((rows) =>
 							Effect.forEach(rows, (row) => {
 								const dropped = droppedOf(row.dropped);
-								const read = { askId: row.askId, version: row.version, dropped: dropped ?? [] };
+
+								const read: RelayRow = {
+									askId: row.askId,
+									version: row.version,
+									dropped: dropped ?? [],
+									turns: row.turns !== 0,
+								};
 
 								return dropped === undefined
 									? Effect.as(

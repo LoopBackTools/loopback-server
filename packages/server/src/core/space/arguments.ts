@@ -66,6 +66,7 @@ const RelayedAsk = Schema.Struct({
 	}),
 	ask: Schema.NullOr(Ask),
 	dropped: Schema.Array(Schema.String),
+	turns: Schema.optionalKey(Schema.Literal(false)),
 });
 
 /** A sharee's mark on another person's ask (`Mark`). */
@@ -167,6 +168,12 @@ const taking = {
 		Count,
 		Schema.optional(Id),
 	]),
+	wholePage: Schema.Tuple([
+		Schema.Literals(["open", "recent"]),
+		Schema.NullOr(Schema.Struct({ at: Schema.Int, id: Schema.String })),
+		Count,
+		Schema.optional(Id),
+	]),
 	search: Schema.Tuple([SearchRequest, Schema.optional(Id)]),
 	snooze: Schema.Tuple([Id, Id, Schema.String]),
 	wake: Schema.Tuple([Id, Id]),
@@ -180,6 +187,7 @@ const taking = {
 	register: Schema.Tuple([Id]),
 	setPauses: Schema.Tuple([Schema.Array(PauseWord), Count]),
 	people: Schema.Tuple([]),
+	holds: Schema.Tuple([Id]),
 	ready: Schema.Tuple([]),
 	edgeBuild: Schema.Tuple([Schema.String]),
 	beginErase: Schema.Tuple([]),

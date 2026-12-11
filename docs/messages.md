@@ -643,9 +643,9 @@ and a test fails when the contract no longer emits it unchanged. Packing the ser
 while any contract it ships, Loopback's or Messages', has a revision open.
 
 Both stores' migrations, a board's and a directory's, are frozen as the server's store's are: each
-that has shipped is recorded with a digest of its source (`pnpm freeze:migrations` in the package, as
-a release ships, through `tools/migrations`), and a test fails when one that shipped changes, moves
-or goes; packing the server line refuses while one isn't recorded. The next migration goes after
+is recorded with a digest of its source (`pnpm freeze:migrations` in the package, through
+`tools/migrations`) in the commit that adds it, as the line's test holds, and from then on a test
+fails when it changes, moves or goes; packing the server line refuses while one isn't recorded. The next migration goes after
 the last.
 
 A board keeps a **schema floor** (`schema_floor`), empty from 0.10.0 until a release's migration

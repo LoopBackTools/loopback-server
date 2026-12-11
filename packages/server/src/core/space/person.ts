@@ -6,7 +6,15 @@ import { outboxJob } from "./events.ts";
 import { goneJob } from "./gone.ts";
 import { hooksJob } from "./hooks.ts";
 import type { StoreName } from "./names.ts";
-import { Store, admitHook, forgetHook, jobsHook, readyHook, runInStore } from "./object.ts";
+import {
+	Store,
+	admitHook,
+	forgetHook,
+	jobsHook,
+	portsLayer,
+	readyHook,
+	runInStore,
+} from "./object.ts";
 import type { HostPorts, Runs, Space } from "./object.ts";
 import { page } from "./operations.ts";
 import { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
@@ -159,7 +167,7 @@ export class Person extends Store<PersonServices> {
 
 		super(ctx, env, {
 			operations: personOperations,
-			layer: ports === undefined ? own : Layer.merge(own, ports),
+			layer: ports === undefined ? own : Layer.merge(own, portsLayer(ports)),
 			ref: personRef(ctx.id.toString()),
 			owner: () => known.name?.person,
 			page,

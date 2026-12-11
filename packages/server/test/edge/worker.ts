@@ -9,6 +9,8 @@ import type { Clock } from "effect";
 import {
 	AskEvents,
 	AskEventsUnavailable,
+	Attention,
+	AttentionUnavailable,
 	Core,
 	coreReadyHook,
 	Space as CoreSpace,
@@ -99,6 +101,8 @@ interface Recording {
 	unready: string | undefined;
 	unreadyMarks: Readonly<Record<string, boolean>> | undefined;
 	unreadyThrough: Unready;
+	/** Whether the attention port takes the next batch of people. */
+	hinting: boolean;
 }
 
 /**
@@ -114,6 +118,7 @@ const recording: Recording = {
 	unready: undefined,
 	unreadyMarks: undefined,
 	unreadyThrough: "defect",
+	hinting: true,
 };
 
 /** An ask-events port that keeps each batch it is handed, or refuses it while it isn't accepting. */
@@ -127,6 +132,19 @@ const recorder = Layer.succeed(
 							recording.published.push([...changes]);
 						})
 					: Effect.fail(new AskEventsUnavailable({ reason: "The recording port is refusing." })),
+			),
+	}),
+);
+
+/** An attention port that takes each batch, or refuses it while it isn't hinting. */
+const hints = Layer.succeed(
+	Attention,
+	Attention.of({
+		publish: () =>
+			Effect.suspend(() =>
+				recording.hinting
+					? Effect.void
+					: Effect.fail(new AttentionUnavailable({ reason: "The recording port is refusing." })),
 			),
 	}),
 );
@@ -160,7 +178,7 @@ const garbledIn = (args: ReadonlyArray<unknown>): string | undefined => {
  * something slow holds it, and `alarmHeld` resolves once it holds there. It keeps the headers of
  * every socket upgrade it is handed (`upgrades`), so a test can read what reached the store.
  */
-export class Person extends withPorts(() => recorder).Person {
+export class Person extends withPorts(() => Layer.merge(recorder, hints)).Person {
 	readonly recording = recording;
 	/** The arming of `DyingSocketsCore`'s people's binding, reached through any store, as it is one per runtime. */
 	readonly dyingIds = dyingIds;

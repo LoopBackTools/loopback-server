@@ -22,10 +22,13 @@ export class PeopleStore extends Context.Service<
 	{
 		/**
 		 * Adds a person unless the erasure has begun or they are being removed; one already registered
-		 * stays as they are. Then says whether it refused them: one refused for the erasure may have
-		 * been added just before it began, and is erased with everyone it lists.
+		 * stays as they are. Then says whether it refused them, and whether it added them now: one
+		 * refused for the erasure may have been added just before it began, and is erased with
+		 * everyone it lists.
 		 */
-		readonly register: (person: string) => Effect.Effect<{ readonly refused: boolean }>;
+		readonly register: (
+			person: string,
+		) => Effect.Effect<{ readonly refused: boolean; readonly added: boolean }>;
 		/** Every person registered, in order of their ids. */
 		readonly list: Effect.Effect<ReadonlyArray<string>>;
 		/**
@@ -133,13 +136,17 @@ export class PeopleStore extends Context.Service<
 			return PeopleStore.of({
 				register: (person) =>
 					Effect.gen(function* () {
-						yield* sql`
+						const added = yield* sql`
 							INSERT OR IGNORE INTO people (person)
 							SELECT ${person} WHERE NOT EXISTS (SELECT 1 FROM erasure)
 								AND NOT EXISTS (SELECT 1 FROM removals WHERE person = ${person})
+							RETURNING person
 						`;
 
-						return { refused: (yield* begun) || (yield* removing(person)) };
+						return {
+							refused: (yield* begun) || (yield* removing(person)),
+							added: added.length > 0,
+						};
 					}).pipe(stored),
 				list: list.pipe(stored),
 				has: (person) =>

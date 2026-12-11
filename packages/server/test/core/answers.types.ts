@@ -74,32 +74,57 @@ type Positions<
 type Passed<Call extends HostCall> =
 	Required<Parameters<CoreRpc[Call]>> extends [...infer Args, number] ? Args : never;
 
-/**
- * For each host call an older core has, whether its parameters sit under the new call's
- * (`Positions`): every host call but `Newer`, those newer than it, which a host never makes of it.
- * One the older core lacks that `Newer` doesn't name is `never`, which no record satisfies.
- */
-type HostPositions<Older, Newer extends HostCall> = {
-	readonly [Call in Exclude<HostCall, Newer>]: Call extends keyof Older
-		? Older[Call] extends (...args: infer Args) => object
-			? Positions<Passed<Call>, Args>
+/** True when `A` and `B` are the same union. */
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+
+/** The host calls a core serves: its methods whose first argument is the space, by name. */
+type HostCallsOf<Rpc> = {
+	[Method in keyof Rpc]: Rpc[Method] extends (...args: infer Args) => object
+		? Args extends readonly [string, ...ReadonlyArray<unknown>]
+			? Method
 			: never
 		: never;
-};
+}[keyof Rpc];
+
+// Read so of this core, they are exactly its host calls.
+const hostCallsRead: Same<HostCallsOf<CoreRpc>, HostCall> = true;
+
+// No host call an older core served is taken away: an older host, after a rollback of it, makes it.
+const keptFrom0100: IsNever<Exclude<HostCallsOf<CoreRpc0100>, HostCall>> = true;
+const keptFrom087: IsNever<Exclude<HostCallsOf<CoreRpc087>, HostCall>> = true;
+
+// The check can fail: a host call of an older core's that this one doesn't serve is found.
+// @ts-expect-error An older core's `gone`, which this one doesn't serve, is found.
+const takenAway: IsNever<Exclude<HostCallsOf<{ gone(space: string): Promise<void> }>, HostCall>> =
+	true;
 
 /**
- * `true` when `Newer` is exactly the host calls an older core lacks, and `never` otherwise: a host
+ * `true` when `Newer` is exactly the host calls an older core lacks, and `false` otherwise: a host
  * call taken from the core, or a new one renamed, shows as a gap no list names.
  */
-type NewerThan<Older, Newer extends HostCall> = [Exclude<HostCall, keyof Older>] extends [Newer]
-	? [Newer] extends [Exclude<HostCall, keyof Older>]
-		? true
-		: never
-	: never;
+type NewerThan<Older, Newer extends HostCall> = Same<Exclude<HostCall, keyof Older>, Newer>;
 
-// The host calls newer than each older core: a host never makes them of it.
-const newerThan0100: NewerThan<CoreRpc0100, "attention"> = true;
-const newerThan087: NewerThan<CoreRpc087, "attention"> = true;
+/**
+ * For each host call an older core has, whether its parameters sit under the new call's
+ * (`Positions`): every host call but `Newer`, those newer than it, which a host never makes of it,
+ * and `Newer` exactly those (`NewerThan`), or the record is `never`, which nothing satisfies.
+ */
+type HostPositions<Older, Newer extends HostCall> =
+	NewerThan<Older, Newer> extends true
+		? {
+				readonly [Call in Exclude<HostCall, Newer>]: Call extends keyof Older
+					? Older[Call] extends (...args: infer Args) => object
+						? Positions<Passed<Call>, Args>
+						: never
+					: never;
+			}
+		: never;
+
+/** The host calls newer than the 0.10.0 core: a host never makes them of it. */
+type Newer0100 = "attention";
+
+/** The host calls newer than the 0.8.7 core. */
+type Newer087 = "attention";
 
 // The check can fail: a gap the list leaves out is found, and so is a call it names that isn't one.
 // @ts-expect-error The 0.10.0 core lacks `attention`, which this list doesn't name.
@@ -108,7 +133,7 @@ const undeclared: NewerThan<CoreRpc0100, never> = true;
 // @ts-expect-error The 0.10.0 core has `pause`, which this list names as newer.
 const misnamed: NewerThan<CoreRpc0100, "attention" | "pause"> = true;
 
-const positions0100: HostPositions<CoreRpc0100, "attention"> = {
+const positions0100: HostPositions<CoreRpc0100, Newer0100> = {
 	erase: true,
 	removePerson: true,
 	pause: true,
@@ -120,7 +145,7 @@ const positions0100: HostPositions<CoreRpc0100, "attention"> = {
 	removePicture: true,
 };
 
-const positions087: HostPositions<CoreRpc087, "attention"> = {
+const positions087: HostPositions<CoreRpc087, Newer087> = {
 	erase: true,
 	removePerson: true,
 	pause: true,
@@ -222,8 +247,10 @@ void [
 	noRpcIn087,
 	rpcFound,
 	indexFound,
-	newerThan0100,
-	newerThan087,
+	hostCallsRead,
+	keptFrom0100,
+	keptFrom087,
+	takenAway,
 	undeclared,
 	misnamed,
 	positions0100,

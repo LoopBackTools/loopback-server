@@ -77,6 +77,7 @@ import {
 	view,
 } from "./asks.ts";
 import { outboxDue, recordChanges } from "./events.ts";
+import { attentionDue } from "./attention.ts";
 import { PeopleStore } from "./groups-store.ts";
 import { tellOwn, tellShared } from "./paused-feed.ts";
 import { movable, PauseStore, PauseWords } from "./pauses.ts";
@@ -211,7 +212,8 @@ const announceFollowing = (askId: string) =>
 		const record = yield* findAsk(askId);
 		yield* transaction(
 			Effect.gen(function* () {
-				if (yield* relayChange(record)) {
+				// Following is no one's Your turn: the relay hints no one for it (`turns`).
+				if (yield* relayChange(record, [], false)) {
 					yield* relayDue;
 				}
 			}),
@@ -1351,12 +1353,23 @@ export const redeemTicket = Effect.fn("Space.redeemTicket")(function* (ticketSec
 
 /**
  * Adds a person to the workspace's registry of its people's stores, and answers the last word on
- * them (`setPauses`), which their store then takes, or null for none; or, once the workspace's erasure has begun, or while the person's removal is under way, refuses
- * them as `SpaceErasing`, so their store learns nothing it would keep past the erasure or the
- * removal.
+ * them (`setPauses`), which their store then takes, or null for none; or, once the workspace's
+ * erasure has begun, or while the person's removal is under way, refuses them as `SpaceErasing`, so
+ * their store learns nothing it would keep past the erasure or the removal. Someone it adds now has a
+ * Your turn here from now on, and is made due for it in the same transaction (`attentionDue`).
  */
 export const register = Effect.fn("Space.register")(function* (person: string) {
-	const { refused } = yield* (yield* PeopleStore).register(person);
+	const { refused } = yield* transaction(
+		Effect.gen(function* () {
+			const registered = yield* (yield* PeopleStore).register(person);
+
+			if (registered.added) {
+				yield* attentionDue([person]);
+			}
+
+			return registered;
+		}),
+	);
 
 	if (refused) {
 		return yield* new SpaceErasing();
@@ -1368,6 +1381,18 @@ export const register = Effect.fn("Space.register")(function* (person: string) {
 /** Everyone the workspace's registry names: each person whose store has taken a call. */
 export const people = Effect.fn("Space.people")(function* () {
 	return yield* (yield* PeopleStore).list;
+});
+
+/**
+ * Whether the person has a Your turn here: the registry holds them, someone whose store has taken a
+ * call and whose removal hasn't begun, in a workspace whose erasure hasn't. Someone it doesn't hold
+ * has none, though an ask shared with the whole workspace reaches whoever reads it, as no hint for
+ * the workspace's shares reaches them.
+ */
+export const holds = Effect.fn("Space.holds")(function* (person: string) {
+	const registry = yield* PeopleStore;
+
+	return !(yield* registry.erasing) && (yield* registry.has(person));
 });
 
 /**

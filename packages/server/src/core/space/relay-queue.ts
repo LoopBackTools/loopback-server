@@ -26,6 +26,7 @@ const reachesBeyond = (audience: Audience) =>
 export const relayChange = (
 	record: AskRecord,
 	dropped: ReadonlyArray<string> = [],
+	turns = true,
 ): Effect.Effect<boolean, never, RelayStore | Host> =>
 	Effect.gen(function* () {
 		if ((yield* Host).owner() === undefined) {
@@ -36,7 +37,7 @@ export const relayChange = (
 			return false;
 		}
 
-		yield* (yield* RelayStore).enqueue(record.id, dropped);
+		yield* (yield* RelayStore).enqueue(record.id, dropped, turns);
 
 		return true;
 	});

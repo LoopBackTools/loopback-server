@@ -172,6 +172,12 @@ export interface RelayedAsk {
 	readonly ask: Ask | null;
 	/** The principals it was dropped from since the last relay. */
 	readonly dropped: ReadonlyArray<string>;
+	/**
+	 * `false` when no change since the last relay may move anyone's Your turn, as an agent starting or
+	 * stopping following it, so the workspace's store hints no one it reaches; left out otherwise,
+	 * and by a store on a build before it, which hints them.
+	 */
+	readonly turns?: false;
 }
 
 /**

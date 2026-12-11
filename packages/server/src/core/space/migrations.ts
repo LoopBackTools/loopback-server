@@ -677,6 +677,21 @@ export const MIGRATIONS = {
 			CREATE TABLE IF NOT EXISTS attention (person TEXT PRIMARY KEY, n INTEGER NOT NULL) WITHOUT ROWID
 		`;
 	}),
+	"0035_relay_turns": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+
+		// Whether a queued relay's changes may move anyone's Your turn (1), or only told that an agent
+		// started or stopped following the ask (0), which no one's Your turn reads, so the workspace's
+		// store hints no one for it. A row queued before this is taken as one that may. Rolled back,
+		// code before this reads none of it and writes none, and each row it queues is one that may.
+		const columns = yield* sql<{
+			readonly name: string;
+		}>`SELECT name FROM pragma_table_info('relay')`;
+
+		if (!columns.some((column) => column.name === "turns")) {
+			yield* sql`ALTER TABLE relay ADD COLUMN turns INTEGER NOT NULL DEFAULT 1`;
+		}
+	}),
 };
 
 /** The migrations as Effect's migrator runs them, those newer than the newest a store recorded. */

@@ -11,6 +11,7 @@ import {
 	roomTicketTheirs,
 	setAudience,
 	sharedPage,
+	wholePage,
 } from "./audience.ts";
 import {
 	createGroup,
@@ -57,6 +58,7 @@ import {
 	pausedNow,
 	pausedOn,
 	people,
+	holds,
 	ready,
 	register,
 	reply,
@@ -192,10 +194,12 @@ export const personOperations = {
  */
 export const spaceOperations = {
 	page: sharedPage,
+	wholePage,
 	issueTicket: issueWorkspaceTicket,
 	register,
 	setPauses,
 	people,
+	holds,
 	ready,
 	edgeBuild,
 	beginErase,

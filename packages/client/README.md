@@ -256,8 +256,10 @@ archived, can hold few asks or none and still carry on, so `more` asks on until 
 the list ends, and a list short of a screen with `more` set is one to load.
 `heard` holds, by `askKey`, the asks a feed heard of past where each list stops, each as it was
 heard last: the lists leave them out until a page holds them, so open one from here to keep it
-current. `needsYou(ask, now)` says whether an ask is the person's to answer now: their move, and
-not one they snoozed (`isSnoozed(ask, now)`) until it wakes.
+current. `needsMe(ask, now)` says whether an ask is the person's to answer now: their move, theirs
+to decide (`permissions.decide`), not an update that only tells them something (`isNotice(ask)`),
+and not one they snoozed (`isSnoozed(ask, now)`) until it wakes; `wakesAt(ask, now)` says when a
+snoozed one of theirs starts to need them. They are the contract's, as the server holds them.
 
 ### Updates
 

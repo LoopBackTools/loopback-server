@@ -977,8 +977,10 @@ export interface CoreCalls extends InboxOperations, AgentOperations {
 	 * their own and those shared with them, each by its owner and id, and when the soonest of those
 	 * they snoozed that would need them wakes (`wakesAt`), as nothing fires as a snooze ends. Ids and
 	 * a time, never an ask's content. It reads what the person reads, every page, as of the store's
-	 * clock, and writes nothing: their store is neither made nor made to learn whose it is. Someone
-	 * whose removal has begun, or whose workspace is being erased, has nothing. Safe to call again.
+	 * clock, and writes nothing. Someone the workspace's registry doesn't hold, who has never opened
+	 * Loopback there or whose removal has begun, or in a workspace being erased, has nothing, and no
+	 * store of theirs is made or reached. It fails, as a store that didn't answer, when any store it
+	 * reads fails, rather than answer without that store's asks. Safe to call again.
 	 */
 	attention(space: string, person: string): Promise<YourTurn>;
 	/** The revision of the contract this core speaks. An edge newer than its core is deployed first. */

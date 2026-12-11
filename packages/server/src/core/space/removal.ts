@@ -74,8 +74,12 @@ export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (person: s
 			yield* (yield* TicketStore).forget(person);
 			yield* (yield* PauseWords).forget(person);
 
-			// Everyone their asks were shared with loses them; a removal begun again drops none.
-			yield* attentionDue(yield* peopleUnder(pointers.map(({ principal }) => principal)));
+			// They have no Your turn here from now on, and everyone their asks were shared with loses
+			// those asks; a removal begun again drops no pointer, and finds them due already.
+			yield* attentionDue([
+				person,
+				...(yield* peopleUnder(pointers.map(({ principal }) => principal))),
+			]);
 
 			const held = yield* shared.held(personPrincipal(person));
 			const reachable = new Map<string, boolean>();

@@ -9,9 +9,10 @@ import { AttentionStore } from "../../src/core/space/attention.ts";
 import { personClient, personName } from "../../src/core/space/rpc.ts";
 import { heldAt, holdWorkspace } from "./clock.ts";
 import { ok } from "./answered.ts";
-import { core } from "./binding.ts";
+import { core, rawCore } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { drain, inStore, personClientFor, personStub, waitingIn, workspaceStub } from "./stores.ts";
+import { peopleMade, refuseReadingTheirs } from "./worker.ts";
 import type { RecordingPerson } from "./worker.ts";
 
 /**
@@ -320,6 +321,31 @@ describe("the workspace's store's hints to the attention port", () => {
 		expect(await dueIn(space)).toEqual(["ada", "ben", "cora"]);
 	});
 
+	it("makes no one an ask reaches due as an agent starts or stops following it, which is no one's Your turn", async () => {
+		const space = await workspaceOf("ada", "ben", "cora");
+		const id = await askedBy(space, "ben");
+		await benShares(space, id, { workspace: true });
+		await handOver(space);
+		const ben = personStub(space, "ben");
+
+		await run(personClientFor(space, "ben").followTask(id, 0));
+		expect(await waitingIn(ben, "relay")).toBe(1);
+		await drain(ben, "relay");
+		expect(await dueIn(space)).toEqual([]);
+
+		// A change that may move it, a follow queued after it, still hints them all.
+		ok(
+			await core().Asks_reply(callerFor("ben", space), {
+				id,
+				owner: "ben",
+				reply: { outcome: "follow_up", question: "Which shade?" },
+			}),
+		);
+		await run(personClientFor(space, "ben").followTask(id, 0));
+		await drain(ben, "relay");
+		expect(await dueIn(space)).toEqual(["ada", "ben", "cora"]);
+	});
+
 	it("makes a sharee due as they snooze an ask shared with them and wake it, and no one as they archive one", async () => {
 		const space = await workspaceOf("ada", "ben");
 		const id = await askedBy(space, "ben");
@@ -440,10 +466,14 @@ describe("a person's Your turn, as the core answers a host (attention)", () => {
 		expect(turn.wakes).toBeUndefined();
 	});
 
-	it("answers nothing for someone whose store was never made, and makes none", async () => {
-		const space = await workspaceOf("ada");
+	it("answers nothing for someone the registry doesn't hold, though an ask is shared with everyone, and reaches no store of theirs", async () => {
+		const space = await workspaceOf("ada", "ben");
+		const id = await askedBy(space, "ben");
+		await benShares(space, id, { workspace: true });
+		const made = peopleMade.length;
 
 		expect(await core().attention(space, "nobody")).toEqual({ yours: [] });
+		expect(peopleMade.slice(made)).not.toContain(personName(space, "nobody"));
 		expect(
 			await runInDurableObject(workspaceStub(space), (_object, state) =>
 				state.storage.sql
@@ -451,17 +481,42 @@ describe("a person's Your turn, as the core answers a host (attention)", () => {
 					.toArray()
 					.map((row) => row.person),
 			),
-		).toEqual(["ada"]);
+		).toEqual(["ada", "ben"]);
 	});
 
-	it("answers nothing for someone removed, though asks were shared with them", async () => {
+	it("answers nothing for someone removed, though an ask they may decide is shared with everyone", async () => {
 		const space = await workspaceOf("ada", "ben");
 		const id = await askedBy(space, "ben");
-		await benShares(space, id, { people: ["ada"] });
+		await benShares(space, id, { workspace: true });
 		expect(refsOf(await core().attention(space, "ada"))).toEqual([`ben/${id}`]);
 
 		await core().removePerson(space, "ada");
 
 		expect(await core().attention(space, "ada")).toEqual({ yours: [] });
+	});
+
+	it("fails as a store that didn't answer when an owner's store can't be read, rather than leave their asks out", async () => {
+		const space = await workspaceOf("ada", "ben");
+		const id = await askedBy(space, "ben");
+		await benShares(space, id, { people: ["ada"] });
+		refuseReadingTheirs(space);
+
+		const answered = await rawCore().attention(space, "ada", 2);
+
+		expect(answered).toMatchObject({ rpc: 2, ok: false, error: { code: "StoreUnreachable" } });
+	});
+});
+
+describe("a person's first call in a workspace", () => {
+	it("makes them due as the registry takes them, and no one as it takes them again", async () => {
+		const space = crypto.randomUUID();
+		holdWorkspace(space, Date.now() + DAY);
+		ok(await core().Snapshots_read(callerFor("ada", space), {}));
+
+		expect(await dueIn(space)).toEqual(["ada"]);
+		await handOver(space);
+
+		ok(await core().Snapshots_read(callerFor("ada", space), {}));
+		expect(await dueIn(space)).toEqual([]);
 	});
 });

@@ -1494,6 +1494,60 @@ describe("a failure at a boundary", () => {
 		expect(refused?.line).not.toHaveProperty(["loopback.request.id"]);
 	});
 
+	it("logs the attention port's refusal from an alarm with service.name and no request", async () => {
+		const person = `hinted-${crypto.randomUUID()}`;
+
+		const caller: Caller = {
+			space: "default",
+			actor: { id: person, name: person },
+			role: "member",
+			freshUntil: "unbounded",
+		};
+
+		const store = exports.Person.get(exports.Person.idFromName(personName("default", person)));
+
+		const hinting = (now: boolean) =>
+			runInDurableObject(store, (instance: Person) => {
+				instance.recording.hinting = now;
+			});
+
+		await hinting(false);
+
+		try {
+			// An ask opened in the person's store makes them due for the attention port, which only its
+			// alarm hands them to, here refusing them.
+			const opening = await core().askQuestion(
+				caller,
+				{
+					questions: [
+						{ question: "Which shade?", options: [{ label: "Light" }, { label: "Dark" }] },
+					],
+					project: "log-test",
+				},
+				undefined,
+				undefined,
+				undefined,
+			);
+
+			expect(opening.outcome).toBe("started");
+			await runDurableObjectAlarm(store);
+			await until(() => named("core.attention_refused").length > 0, "logged the refused batch");
+		} finally {
+			await hinting(true);
+		}
+
+		const [refused] = named("core.attention_refused");
+		expect(refused?.method).toBe("warn");
+		expect(refused?.line).toMatchObject({
+			message: "The attention port didn't take a batch, so it's tried again",
+			"service.name": "loopback-core",
+			"exception.type": "AttentionUnavailable",
+			"loopback.people": 1,
+			"loopback.attempt": 1,
+		});
+		expect(refused?.line).not.toHaveProperty(["loopback.request.id"]);
+	});
+
 	it("writes no line through console.log anywhere in the server", async () => {
 		// A whole ask: the agent asks over HTTP and waits, the person replies, and the agent hears it.
 		const text = `All the way round? ${crypto.randomUUID()}`;

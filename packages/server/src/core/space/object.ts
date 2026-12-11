@@ -9,6 +9,8 @@ import { EVENTS } from "../../log/events.ts";
 import type { Event } from "../../log/events.ts";
 import { log, loggerLayer, SafeMessage } from "../../log/index.ts";
 import { CORE } from "../../log/server.ts";
+import type { Attention } from "../domain/attention.ts";
+import type { AskEvents } from "../domain/events.ts";
 import type { Paged } from "../domain/pages.ts";
 import { Reader, StoreOwner } from "../domain/reader.ts";
 import type { Reading } from "../domain/reader.ts";
@@ -169,12 +171,20 @@ const NO_ONE: Me = { id: "", groups: [] };
 export type StoreServices = TicketStore | IdentityStore | AttentionStore | Transactions | Host;
 
 /**
- * The ports a host gives a store: a layer serving the ask-events port, the attention port, or both,
- * which `withPorts` holds to that. A store reads each as it may be there (`Effect.serviceOption`),
- * and one given none writes nothing down for either. As a store takes it, any layer that needs
- * nothing, as a layer serving more is one serving less.
+ * The ports a host gives a store (`withPorts`): a layer serving the ask-events port, the attention
+ * port, or both, and nothing that needs anything. A store reads each as it may be there
+ * (`Effect.serviceOption`), and one given none writes nothing down for either.
  */
-export type HostPorts = Layer.Layer<never>;
+export type HostPorts =
+	| Layer.Layer<AskEvents>
+	| Layer.Layer<Attention>
+	| Layer.Layer<AskEvents | Attention>;
+
+/**
+ * The ports as a store's layers merge them: a layer serving either port or both is one serving
+ * nothing more than its kind's own, as a layer serving more serves less.
+ */
+export const portsLayer = (ports: HostPorts): Layer.Layer<never> => ports;
 
 /**
  * What everything a store runs needs: every store's services, its kind's own `R`, and who reads its
@@ -959,7 +969,7 @@ export class Space extends Store<
 
 		super(ctx, env, {
 			operations: spaceOperations,
-			layer: ports === undefined ? own : Layer.merge(own, ports),
+			layer: ports === undefined ? own : Layer.merge(own, portsLayer(ports)),
 			ref: ctx.id.toString(),
 			owner: () => undefined,
 			page: sharedPage,

@@ -1000,15 +1000,24 @@ const NOTHING: Paged<Ask> = { items: [], more: false };
 /**
  * A person's Your turn in a space (`CoreCalls.attention`): every page of the open asks they read,
  * their own store's and those the workspace's shares with them, merged as their inbox merges them,
- * each held to the inbox's rule as of the stores' clock (`needsMe`, `wakesAt`). Their store is read
- * without learning whose it is, and one being erased, or never made, holds nothing for them; the
- * workspace's shares nothing with someone being removed, and nothing at all as it is erased.
+ * each held to the inbox's rule as of the stores' clock (`needsMe`, `wakesAt`). Someone the registry
+ * doesn't hold, never registered or with their removal begun, or in a workspace being erased, has
+ * none, and no store of theirs is reached: no hint of the workspace's shares reaches them, so an ask
+ * they were answered would never be withdrawn. Their store is read without learning whose it is, and
+ * one being erased holds nothing for them. The workspace's page is read whole or not at all
+ * (`wholePage`): an ask left out would read as an ask gone.
  */
 export const attention = Effect.fn("Inbox.attention")(function* (space: string, person: string) {
 	const spaces = yield* Spaces;
 	const reader: Me = { id: person, groups: [] };
-	const own = spaces.person(space, person, reader, false);
 	const workspace = spaces.workspace(space, reader);
+	const none: YourTurn = { yours: [] };
+
+	if (!(yield* workspace.holds(person))) {
+		return none;
+	}
+
+	const own = spaces.person(space, person, reader, false);
 	const now = yield* Clock.currentTimeMillis;
 	const yours: Array<AskRef> = [];
 	let wakes: number | undefined;
@@ -1021,7 +1030,7 @@ export const attention = Effect.fn("Inbox.attention")(function* (space: string, 
 			.pipe(Effect.catchTag("SpaceErasing", () => Effect.succeed(NOTHING)));
 
 	const pagesAt = (at: Position | null) =>
-		Effect.all([ownAt(at), workspace.page("open", at, PAGE_SIZE, person)], {
+		Effect.all([ownAt(at), workspace.wholePage("open", at, PAGE_SIZE, person)], {
 			concurrency: "unbounded",
 		});
 

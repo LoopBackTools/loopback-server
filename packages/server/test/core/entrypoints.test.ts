@@ -23,6 +23,7 @@ import {
 	Space,
 	withPorts,
 } from "../../src/core/index.ts";
+import type { HostPorts } from "../../src/core/index.ts";
 import { Store } from "../../src/core/space/object.ts";
 import type { StoreRpc } from "../../src/core/space/rpc.ts";
 import type { CoreRpc } from "../../src/rpc/wire.ts";
@@ -159,6 +160,10 @@ describe("the core's entrypoints", () => {
 		expect(served(Space)).toEqual(calls);
 		expect(served(Person)).toEqual(calls);
 		const given = withPorts(() => ports);
+
+		// @ts-expect-error A layer serving neither port, as one serving a store's own services, is none.
+		const none: HostPorts = Layer.empty;
+		expect(none).toBe(Layer.empty);
 
 		expect(served(given.Person)).toEqual(calls);
 		expect(served(given.Space)).toEqual(calls);

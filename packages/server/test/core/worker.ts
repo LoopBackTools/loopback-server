@@ -195,6 +195,20 @@ export const failRoomBookkeeping = (): (() => void) => {
  */
 export const facetsReached: Array<string> = [];
 
+/** The name of each person's store made in this runtime, as `[workspace, person]`, in order. */
+export const peopleMade: Array<string> = [];
+
+/**
+ * The workspaces whose people's stores answer no read of their asks by another (`findMany`), as a
+ * store that never answers, for a test of what an owner's store failing does to a read.
+ */
+const theirsRefused = new Set<string>();
+
+/** Has every person's store of `space` answer no read of their asks by another. */
+export const refuseReadingTheirs = (space: string): void => {
+	theirsRefused.add(space);
+};
+
 /** The thread of each read a person's store here was asked for what people are editing in its room. */
 export const workingAsked: Array<string> = [];
 
@@ -223,6 +237,7 @@ let workingReads = 0;
  */
 export class Person extends CorePerson {
 	constructor(ctx: DurableObjectState, env: Env) {
+		peopleMade.push(ctx.id.name ?? "");
 		const facets = ctx.facets;
 		const reach = facets.get.bind(facets);
 		const remove = facets.delete.bind(facets);
@@ -291,6 +306,13 @@ export class Person extends CorePerson {
 
 		if (method === "leaveRooms") {
 			await until(() => !leavingHeld.has(space));
+		}
+
+		// As its caller finds a store that never answered once its tries are spent.
+		if (method === "findMany" && theirsRefused.has(space)) {
+			return encodeExit(
+				Exit.die(new SpaceUnreachable({ cause: new Error("This store didn't answer.") })),
+			);
 		}
 
 		// As its caller finds a store that never answered once its tries are spent.
