@@ -1,11 +1,13 @@
 import { agentRefusal, CORE_BEHIND, RetryLater } from "@loopbacktools/server/edge";
 import { CallFailed, CODE_TEXT, isCallFailed, SafeMessage } from "@loopbacktools/server/log";
+
 import { Schema } from "effect";
 import { problem } from "../contract/index.ts";
 import { ProblemCode } from "../contract/schema.ts";
 import { WatchOnly } from "../domain/errors.ts";
 import { refusalOf } from "../domain/refusals.ts";
 import type { RefusalStatus } from "../domain/refusals.ts";
+import { upgradeFailureOf } from "../rpc/calls.ts";
 import type {
 	Answer,
 	CoreAnswer,
@@ -173,13 +175,19 @@ const isRefusalStatus = (status: number): status is RefusalStatus => REFUSED_AT.
 /**
  * The refusal the core answered a live socket's upgrade with, `answer`, other than a 101: its status,
  * and its problem. A socket it couldn't open is thrown as the `CallFailed` the core's answer says,
- * which its adapter paged as it read the answer: a 503, a store that didn't answer; a 500
- * `server.not_configured`, a deployment that can't run it, which the edge answers so; any other 500,
- * a defect the core logged. An answer at any other status is no answer the core gives, and is thrown
- * as one its operation doesn't declare (`UndeclaredRefusal`), a defect the edge logs.
+ * the one its adapter paged as it read the answer (`upgradeFailureOf`), so the edge writes no second
+ * line of it: a 503, a store that didn't answer; a 500 `server.not_configured`, a deployment that
+ * can't run it, which the edge answers so; any other 500, a defect the core logged, naming the
+ * core's incident. An answer at any other status is no answer the core gives, and is thrown as one
+ * its operation doesn't declare (`UndeclaredRefusal`), a defect the edge logs.
  */
 export const liveRefusal = async (answer: Response): Promise<Refusal<RefusalStatus>> => {
 	const { status } = answer;
+	const paged = upgradeFailureOf(answer);
+
+	if (paged !== undefined) {
+		throw paged;
+	}
 
 	if (status === 503) {
 		throw new CallFailed({

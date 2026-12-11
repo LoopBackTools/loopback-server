@@ -8,7 +8,7 @@ import type { MockInstance } from "vitest";
 import { Effect } from "effect";
 import { logUnhandled } from "../../src/edge/run.ts";
 import { fromResult } from "../../src/log/service.ts";
-import { coreCalls, failedCallOf } from "../../src/rpc/calls.ts";
+import { coreCalls, failedCallOf, upgradeFailureOf } from "../../src/rpc/calls.ts";
 import type { CallingAs } from "../../src/rpc/calls.ts";
 import type { CoreRpc } from "../../src/rpc/wire.ts";
 
@@ -162,6 +162,34 @@ describe("the core's adapter, over this code's core", () => {
 		expect([...linesOf(errors), ...linesOf(warnings)]).toEqual([]);
 	});
 
+	it("pages a socket's upgrade answered 500 with the core's own incident, and keeps the failure by the answer", async () => {
+		const answer = Response.json(
+			{
+				code: "server.defect",
+				message: "Something went wrong in Loopback. Incident core-incident-7.",
+			},
+			{ status: 500 },
+		);
+
+		const core = coreCalls(
+			standIn([], async () => answer),
+			EDGE_AS,
+		);
+
+		expect(await core.fetch(new Request("https://core/socket"))).toBe(answer);
+		expect(linesOf(errors)).toEqual([
+			expect.objectContaining({
+				"error.type": "CallDied",
+				"loopback.call": "fetch",
+				"loopback.incident.id": "core-incident-7",
+			}),
+		]);
+		expect(upgradeFailureOf(answer)).toMatchObject({
+			call: "fetch",
+			error: { code: "CallDied", incident: "core-incident-7" },
+		});
+	});
+
 	it("writes no line for the core's own Worker, which isn't alerted", async () => {
 		const core = coreCalls(
 			standIn([], async () => ({
@@ -211,6 +239,23 @@ describe("the core's adapter, over a 0.10.0 core", () => {
 		]);
 		expect(linesOf(warnings)).toEqual([
 			expect.objectContaining({ "error.type": "StoreUnreachable", "loopback.call": "ready" }),
+		]);
+	});
+
+	it("reads a socket's upgrade it threw CallDied for as that failure, and pages it", async () => {
+		const core = coreCalls(
+			standIn([], async () => {
+				throw remote("CallDied", "A call to the core died. The core logged why.");
+			}),
+			EDGE_AS,
+		);
+
+		await expect(core.fetch(new Request("https://core/socket"))).rejects.toMatchObject({
+			call: "fetch",
+			error: { code: "CallDied", incident: expect.any(String) },
+		});
+		expect(linesOf(errors)).toEqual([
+			expect.objectContaining({ "error.type": "CallDied", "loopback.call": "fetch" }),
 		]);
 	});
 

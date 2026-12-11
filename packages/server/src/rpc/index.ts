@@ -20,6 +20,7 @@ export {
 	HOST_ARITY,
 	page,
 	type Settled,
+	upgradeFailureOf,
 	wasPaged,
 	wiredBy,
 } from "./calls.ts";

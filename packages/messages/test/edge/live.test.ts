@@ -3,7 +3,7 @@ import { budgetsFor } from "@loopbacktools/server/edge";
 import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { Schema } from "effect";
-import { afterEach } from "vitest";
+import { afterEach, vi } from "vitest";
 import { Claimed } from "../../src/contract/schema.ts";
 import type { ReadInput } from "../../src/contract/index.ts";
 import type { Entry } from "../../src/contract/schema.ts";
@@ -11,6 +11,7 @@ import { messagesCoreOf } from "../../src/edge/index.ts";
 import { liveUpgrade, messagesCalls } from "../../src/rpc/index.ts";
 import { boardName } from "../../src/core/rpc.ts";
 import type { MessagesCaller } from "../../src/rpc/index.ts";
+import type { MessagesCoreRpc } from "../../src/rpc/wire.ts";
 import {
 	accepted,
 	BASE,
@@ -466,5 +467,65 @@ describe("the live socket", () => {
 
 		expect(held.frames.join("")).not.toContain(`"seq":${after.seq}`);
 		expect(ended?.code).toBe(ENDED);
+	});
+});
+
+/**
+ * A stand-in for a core that speaks this edge's revision of Messages' contract and answers a socket's
+ * upgrade 500 `server.defect`, naming its incident, as a core whose call died does.
+ */
+const coreFailingSockets = (): MessagesCoreRpc =>
+	// SAFETY: a stand-in answering every name, as a binding's stub does, which the adapter reads as one.
+	// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- a stub answers any name, which no typed object literal can name one by one
+	new Proxy(
+		{},
+		{
+			// No `then`, as a stub has none, so the mount's async `core` hands it back as itself.
+			get: (_target, method) =>
+				method === "then"
+					? undefined
+					: async () =>
+							method === "revision"
+								? 2
+								: Response.json(
+										{
+											code: "server.defect",
+											message: "Something went wrong in Loopback. Incident core-incident-9.",
+										},
+										{ status: 500 },
+									),
+		},
+	) as unknown as MessagesCoreRpc;
+
+describe("a live socket the core couldn't open", () => {
+	it("is answered as the core's defect, paged once with the core's incident, and written no more", async () => {
+		const failing = edgeWith(budgetsFor("free"), { core: () => coreFailingSockets() });
+
+		const lines: Array<string> = [];
+
+		const spies = (["debug", "info", "log", "warn", "error"] as const).map((method) =>
+			vi.spyOn(console, method).mockImplementation((...written: Array<unknown>) => {
+				lines.push(JSON.stringify(written));
+			}),
+		);
+
+		const response = await failing(
+			new Request(`${BASE}/boards/${freshBoard()}/live`, {
+				headers: { Upgrade: "websocket", Authorization: `Bearer ${TOKENS.ada.agents}` },
+			}),
+		);
+
+		for (const spy of spies) {
+			spy.mockRestore();
+		}
+
+		expect(response.status).toBe(500);
+		expect(await response.json()).toMatchObject({ code: "server.defect" });
+
+		const paged = lines.filter((line) => line.includes("messages.core_failed"));
+		expect(paged).toHaveLength(1);
+		expect(paged[0]).toContain('"loopback.incident.id":"core-incident-9"');
+		expect(lines.filter((line) => line.includes("edge.remote_failed"))).toEqual([]);
+		expect(lines.filter((line) => line.includes("edge.request_died"))).toEqual([]);
 	});
 });

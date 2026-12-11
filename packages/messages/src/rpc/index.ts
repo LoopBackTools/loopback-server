@@ -11,4 +11,5 @@ export {
 	type MessagesCoreAdapter,
 	type MessagesCoreEffects,
 	messagesCalls,
+	upgradeFailureOf,
 } from "./calls.ts";

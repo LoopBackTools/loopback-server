@@ -92,6 +92,12 @@ const bareOf = (_call: MessagesCoreCall, data: unknown): Settled => {
 	return { rpc: RPC_REVISION, ok: true, data };
 };
 
+/**
+ * The failure the adapter read, and paged, of a live socket's upgrade the core answered 5xx, by the
+ * answer, for the mount to raise as it is, so the edge writes no second line of it.
+ */
+export { upgradeFailureOf } from "@loopbacktools/server/rpc";
+
 /** Each of the core's calls but the raw ones, as an Effect: its data, or `CallFailed`; a platform fault dies. */
 export type MessagesCoreEffects = {
 	readonly [Call in Exclude<MessagesCoreCall, MessagesRawCall>]: (

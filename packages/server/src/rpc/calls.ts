@@ -187,7 +187,14 @@ export const wiredBy =
 		return Predicate.isObject(caller) ? [{ ...caller, rpc: RPC_REVISION }, ...rest] : args;
 	};
 
-/** The code a socket's upgrade answered 5xx says failed: a 503 is a store, a 500 a setting or a defect. */
+/** The incident a core's 500 `server.defect` names in its text, as the core's own line names it. */
+const incidentIn = (message: string): string | undefined => /Incident (\S+)\.$/.exec(message)?.[1];
+
+/**
+ * The code a socket's upgrade answered 5xx says failed: a 503 is a store, a 500 a setting or a
+ * defect, a defect's incident the one the core's answer names, as its line does, or a fresh one
+ * where it names none.
+ */
 const upgradeFailure = async (answer: Response): Promise<ServiceError | undefined> => {
 	if (answer.status === 503) {
 		return { code: "StoreUnreachable", message: CODE_TEXT.StoreUnreachable };
@@ -202,13 +209,37 @@ const upgradeFailure = async (answer: Response): Promise<ServiceError | undefine
 		.json()
 		.catch(() => undefined);
 
-	return Predicate.isObject(body) && "code" in body && body.code === "server.not_configured"
-		? {
-				code: "NotConfigured",
-				message: "message" in body && Predicate.isString(body.message) ? body.message : "",
-			}
-		: { code: "CallDied", message: CODE_TEXT.CallDied, incident: newIncident() };
+	const message =
+		Predicate.isObject(body) && "message" in body && Predicate.isString(body.message)
+			? body.message
+			: "";
+
+	if (Predicate.isObject(body) && "code" in body && body.code === "server.not_configured") {
+		return { code: "NotConfigured", message };
+	}
+
+	return {
+		code: "CallDied",
+		message: CODE_TEXT.CallDied,
+		incident: incidentIn(message) ?? newIncident(),
+	};
 };
+
+/**
+ * The failure each socket's upgrade answered 5xx came to, as its adapter paged it, by the answer, so
+ * a caller that raises it raises the one already paged (`upgradeFailureOf`).
+ */
+const upgradeFailures = new WeakMap<Response, CallFailed>();
+
+/** The failure an adapter read, and paged, of a socket's upgrade answered 5xx; none for any other answer. */
+export const upgradeFailureOf = (answer: Response): CallFailed | undefined =>
+	upgradeFailures.get(answer);
+
+/** The error an older callee's named rejection answers now; a defect's with a fresh incident. */
+const legacyError = (code: string): ServiceError =>
+	code === "CallDied"
+		? { code, message: CODE_TEXT.CallDied, incident: newIncident() }
+		: { code, message: CODE_TEXT.StoreUnreachable };
 
 /** An adapter's own members beside the view's: each call as an Effect, and its reader of a result read below it. */
 export interface Adapted<Effects, Call extends string, Code extends string> {
@@ -287,14 +318,7 @@ export const adapter =
 					throw error;
 				}
 
-				return {
-					rpc: RPC_REVISION,
-					ok: false,
-					error:
-						code === "CallDied"
-							? { code, message: CODE_TEXT.CallDied, incident: newIncident() }
-							: { code, message: CODE_TEXT.StoreUnreachable },
-				};
+				return { rpc: RPC_REVISION, ok: false, error: legacyError(code) };
 			}
 
 			const read = answerOf(answer, spec.codes);
@@ -315,17 +339,27 @@ export const adapter =
 			}
 		};
 
-		/** A raw call, passed through; a socket's upgrade answered 5xx is paged where the binding pages. */
+		/**
+		 * A raw call, passed through: a socket's upgrade answered 5xx is paged where the binding pages,
+		 * and kept by its answer (`upgradeFailureOf`); an older callee's named rejection is raised as
+		 * the failure it names, and paged, as a call's is.
+		 */
 		// oxlint-disable-next-line anti-slop/no-unknown-returns, quality/no-unknown-returns -- a raw call's answer is handed on as it came: a Response, or the version handshake's number
-		const raw = async (call: string, args: ReadonlyArray<unknown>): Promise<unknown> => {
+		const raw = async (call: Call, args: ReadonlyArray<unknown>): Promise<unknown> => {
 			let answer: unknown;
 
 			try {
 				answer = await callOn(call, args);
 			} catch (error) {
-				remember(error, call);
+				const code = legacyRejection(error, spec.legacyNames);
 
-				throw error;
+				if (code === undefined) {
+					remember(error, call);
+
+					throw error;
+				}
+
+				throw raised(call, legacyError(code));
 			}
 
 			// oxlint-disable-next-line @nkzw/no-instanceof -- a raw call answers a Response or a number, and only a Response is a socket's upgrade
@@ -333,7 +367,10 @@ export const adapter =
 				const failure = await upgradeFailure(answer);
 
 				if (failure !== undefined) {
-					page(as, new CallFailed({ error: failure, call, space: as.space }));
+					const failed = new CallFailed({ error: failure, call, space: as.space });
+
+					page(as, failed);
+					upgradeFailures.set(answer, failed);
 				}
 			}
 
