@@ -29,7 +29,6 @@ minimumReleaseAgeExclude:
   - "ws@8.23.1" # published 2026-11-27, two weeks old on 2026-12-11
   - "cross-spawn@7.1.2" # published 2026-11-29, two weeks old on 2026-12-13
   - "minimatch@11.0.10" # published 2026-11-30, two weeks old on 2026-12-14
-  - "tar@7.5.24" # published 2026-11-26, two weeks old on 2026-12-10
   - "typespec-http-mcp@0.11.0" # published 2026-12-06, two weeks old on 2026-12-20
   # Messages 0.9.1 and the server 0.9.1, the releases before 0.10.0, which Messages' tests of a
   # rollback and of version skew bind under aliases (packages/messages, @loopbacktools/messages-091
