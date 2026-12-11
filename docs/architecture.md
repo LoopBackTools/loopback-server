@@ -723,13 +723,16 @@ every time.
     the request's path at that origin, for a deployment behind a hop that hands the gate another
     URL than the one its clients call. A `publicOrigin` that is no origin as `URL` writes one, with
     no path, query or trailing slash, refuses the gate as it is made.
-- `cores`: `of(workspace, access)` gives the binding to the core that holds a workspace, as it
-  carries the core's calls (`CoreRpc`, `@loopbacktools/server/wire`), which the edge reads through
-  its adapter (`coreCalls`). `access` is what the
-  gate verified, for a call it let into that workspace, or `null` for a workspace read from an
-  upload address or an event ticket, which anyone can type. An adapter makes no core, through `of`
-  or any call on what it returns, `revision()` included (see "How a deployment composes them"), and
-  with `null` answers a workspace it doesn't hold as the call's own "not found".
+- `cores`: `of(workspace, access, requestId)` gives the binding to the core that holds a workspace,
+  as it carries the core's calls (`CoreRpc`, `@loopbacktools/server/wire`), which the edge reads
+  through its adapter (`coreCalls`). `access` is what the gate verified, for a call it let into that
+  workspace, or `null` for a workspace read from an upload address or an event ticket, which anyone
+  can type. `requestId` is the id every edge line names the request by and its client is told in an
+  incident, so an adapter the deployment reads a core through itself, as a router that waits for a
+  core to serve, names the request on the line it pages; a port that doesn't need it ignores it. An
+  adapter makes no core, through `of` or any call on what it returns, `revision()` included (see
+  "How a deployment composes them"), and with `null` answers a workspace it doesn't hold as the
+  call's own "not found".
 - `admit` (optional): the deployment's last word on a caller the gate let in. It sees the `Admitted`,
   the live request, whose body it must not read, and the request's scope, its id and `waitUntil`, as
   a meter's does, for what it does after the answer, such as recording a refusal. It answers a

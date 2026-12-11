@@ -42,9 +42,13 @@ its budgets: `/messages/*`; and on its one `/mcp`, the five tools (`MESSAGES_TOO
 after the inbox's, and its skill, `messages` (`skills/messages/SKILL.md`), listed beside the
 inbox's in name order. The mount takes one port, read from the deployment's environment:
 
-| Port    | What it gives                                                                                      |
-| ------- | -------------------------------------------------------------------------------------------------- |
-| `cores` | The core of each workspace, as `{ of: (workspace, access) => messagesCoreOf(env.MESSAGES_CORE) }`. |
+| Port    | What it gives                                                                                                 |
+| ------- | ------------------------------------------------------------------------------------------------------------- |
+| `cores` | The core of each workspace, as `{ of: (workspace, access, requestId) => messagesCoreOf(env.MESSAGES_CORE) }`. |
+
+`requestId` is the id every edge line names the request by and its client is told in an incident, as
+the edge hands it the mount, so an adapter a deployment reads Messages' core through itself names
+the request on the line it pages. A port that doesn't need it ignores it, as the one below does.
 
 ```ts
 import { createEdge } from "@loopbacktools/server/edge";
