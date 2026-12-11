@@ -1,4 +1,4 @@
-import { Clock, Context, Effect, Layer, Option, Schema } from "effect";
+import { Clock, Context, Effect, Layer, Option, Schema, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 import type { Entry, Page } from "../../contract/schema.ts";
 import { WaitInput } from "../../contract/schema.ts";
@@ -119,6 +119,14 @@ export class WaitTasks extends Context.Service<
 		) => Effect.Effect<void>;
 		/** Lets go of the task's answer `answer`, while it is the one kept, as a fetch withdrawing it does. */
 		readonly withdraw: (id: string, answer: string) => Effect.Effect<void>;
+		/**
+		 * Runs `effect`, a fetch of the task `id`'s result, after every other fetch of it before it has
+		 * ended, so none reads the answer another is still forming or withdrawing: one at a time per
+		 * task, in the board's memory.
+		 */
+		readonly fetching: (
+			id: string,
+		) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
 		readonly expire: (before: number) => Effect.Effect<number | null>;
 		readonly forget: (person: string) => Effect.Effect<void>;
 	}
@@ -128,7 +136,34 @@ export class WaitTasks extends Context.Service<
 		Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
 
+			/** Each task a fetch is under way for: its one permit, and how many fetches hold or wait on it. */
+			const fetches = new Map<string, { readonly one: Semaphore.Semaphore; holders: number }>();
+
+			const fetching =
+				(id: string) =>
+				<A, E, R>(effect: Effect.Effect<A, E, R>) =>
+					Effect.acquireUseRelease(
+						Effect.sync(() => {
+							const fetch = fetches.get(id) ?? { one: Semaphore.makeUnsafe(1), holders: 0 };
+
+							fetch.holders += 1;
+							fetches.set(id, fetch);
+
+							return fetch;
+						}),
+						({ one }) => one.withPermit(effect),
+						(fetch) =>
+							Effect.sync(() => {
+								fetch.holders -= 1;
+
+								if (fetch.holders === 0) {
+									fetches.delete(id);
+								}
+							}),
+					);
+
 			return WaitTasks.of({
+				fetching,
 				start: (id, { name, epoch, person, after, everything, label }, form, at) =>
 					sql`
 						INSERT INTO wait_tasks ${sql.insert({
@@ -1283,42 +1318,49 @@ const fetchOnce = (taskId: string, past: Past | undefined) =>
  * is owed then, by the task's form, hands it over and stores it; every later fetch returns that stored
  * answer with its receipt's rows, so a result fetched twice gives the same. A first fetch whose answer
  * opens to nothing withdraws it, the stored answer with it, and forms it again past it (`pastOf`),
- * until it answers what is owed or truly nothing. A task whose claim has ended is refused as the
- * claim is. None for no such task, or one still working.
+ * until it answers what is owed or truly nothing. Fetches of one task run one at a time
+ * (`WaitTasks.fetching`), so a second never replays an answer the first is withdrawing. A task whose
+ * claim has ended is refused as the claim is. None for no such task, or one still working.
  */
 export const waitResult = Effect.fn("Board.waitResult")(function* ({
 	taskId,
 }: typeof TaskArguments.Type) {
-	const { reads } = yield* Caller;
-	const keys = yield* Keys;
-	let past: Past | undefined;
-
-	for (;;) {
-		const open = yield* keys.opener;
-		const fetched = yield* fetchOnce(taskId, past);
-
-		if (fetched === null) {
-			return null;
-		}
-
-		const page = yield* openedAnswer(fetched.unopened, open, reads < 2);
-		const formed = fetched.stored;
-		const on = formed === undefined ? undefined : pastOf(fetched.unopened, page, past);
-
-		if (on === undefined || formed === undefined) {
-			return page;
-		}
-
-		yield* transaction(
-			Effect.andThen(
-				withdrawing(on),
-				Effect.flatMap(WaitTasks, (tasks) => tasks.withdraw(taskId, formed)),
-			),
-		);
-
-		past = on;
-	}
+	return yield* (yield* WaitTasks).fetching(taskId)(resultOf(taskId));
 });
+
+/** One fetch of the task `taskId`'s result, reading on as `waitResult` says. */
+const resultOf = (taskId: string) =>
+	Effect.gen(function* () {
+		const { reads } = yield* Caller;
+		const keys = yield* Keys;
+		let past: Past | undefined;
+
+		for (;;) {
+			const open = yield* keys.opener;
+			const fetched = yield* fetchOnce(taskId, past);
+
+			if (fetched === null) {
+				return null;
+			}
+
+			const page = yield* openedAnswer(fetched.unopened, open, reads < 2);
+			const formed = fetched.stored;
+			const on = formed === undefined ? undefined : pastOf(fetched.unopened, page, past);
+
+			if (on === undefined || formed === undefined) {
+				return page;
+			}
+
+			yield* transaction(
+				Effect.andThen(
+					withdrawing(on),
+					Effect.flatMap(WaitTasks, (tasks) => tasks.withdraw(taskId, formed)),
+				),
+			);
+
+			past = on;
+		}
+	});
 
 /**
  * What a wait's socket finds as the board opens it: its claim ended, so it waits for nothing; its

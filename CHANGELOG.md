@@ -71,7 +71,8 @@ deployment compiles against, so the line moves to 0.11.0.
   answer's transaction and its opening answered no entries with `more: true`, and its text said
   "Nothing is owed to your name." while the rest stayed owed. Such an answer is now withdrawn, its
   receipt and the marks it made with it, and formed again past what it held, as a board read reads on
-  past an emptied page, so it shows what is still owed or truly nothing.
+  past an emptied page, so it shows what is still owed or truly nothing. Fetches of one wait task's
+  result run one at a time, so a second fetch never replays an answer the first is withdrawing.
 
 ## [0.10.0] - 2026-12-10
 

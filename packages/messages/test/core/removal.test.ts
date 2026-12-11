@@ -2,7 +2,7 @@ import { SqliteClient } from "@effect/sql-sqlite-do";
 import { describe, expect, it } from "@effect/vitest";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { Cause, Effect, Exit, Layer, Option, Predicate, Schema } from "effect";
+import { Cause, Effect, Exit, Fiber, Layer, Option, Predicate, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { vi } from "vitest";
 import { Claimed, Page, ThreadClaimed } from "../../src/contract/schema.ts";
@@ -257,13 +257,16 @@ const midRead = <A, E>(board: BoardEnvelope, effect: Effect.Effect<A, E, Stores>
  * `reads`, every opener the board's own, but that the first time anything a read found is opened, the
  * person `person` is removed from the board first, on the same stores (`removePerson`): what the
  * read's transaction found of theirs is erased, and their key with it, before it opens, as a removal
- * landing between a read's transaction and its opening does.
+ * landing between a read's transaction and its opening does. With `beside`, that effect then starts
+ * alongside, on the same stores, as a call landing in the same moment does, and has 100 ms to run
+ * before the read goes on; what it came to is answered beside the read's.
  */
-const removedMidRead = <A, E>(
+const midReadOf = <A, E, B, F>(
 	board: BoardEnvelope,
 	person: string,
 	effect: Effect.Effect<A, E, Stores>,
-	reads = 2,
+	beside: Effect.Effect<B, F, Stores> | undefined,
+	reads: number,
 ) =>
 	Effect.promise(() =>
 		runInDurableObject(stubOf(board), (_board, state) => {
@@ -288,18 +291,54 @@ const removedMidRead = <A, E>(
 				Effect.scoped(
 					Effect.gen(function* () {
 						const stores = yield* Layer.build(storesIn(board, state, keys, reads));
+						const besides: Array<Fiber.Fiber<B, F>> = [];
+
 						// Run holding the board's write lock, as the board runs every removal.
-						removal = Effect.provideContext(
+						const removed = Effect.provideContext(
 							Effect.flatMap(WriteLock, (lock) => lock.run(removePerson({ person }))),
 							stores,
 						);
 
-						return yield* Effect.provideContext(effect, stores);
+						const started =
+							beside === undefined
+								? Effect.void
+								: Effect.andThen(
+										Effect.tap(Effect.forkDetach(Effect.provideContext(beside, stores)), (fiber) =>
+											Effect.sync(() => besides.push(fiber)),
+										),
+										Effect.sleep("100 millis"),
+									);
+
+						removal = Effect.andThen(removed, started);
+
+						const result = yield* Effect.provideContext(effect, stores);
+						const [fiber] = besides;
+
+						return { result, beside: fiber === undefined ? undefined : yield* Fiber.join(fiber) };
 					}),
 				),
 			);
 		}),
 	);
+
+/** `effect` run with a removal of `person` landing as it opens what it read (`midReadOf`). */
+const removedMidRead = <A, E>(
+	board: BoardEnvelope,
+	person: string,
+	effect: Effect.Effect<A, E, Stores>,
+	reads = 2,
+) => Effect.map(midReadOf(board, person, effect, undefined, reads), ({ result }) => result);
+
+/**
+ * `effect` run with a removal of `person` landing as it opens what it read, and `beside` started in
+ * that moment (`midReadOf`): what each came to.
+ */
+const removedMidReadBeside = <A, E, B, F>(
+	board: BoardEnvelope,
+	person: string,
+	effect: Effect.Effect<A, E, Stores>,
+	beside: Effect.Effect<B, F, Stores>,
+) => midReadOf(board, person, effect, beside, 2);
 
 /** The seqs of a page's entries; none for no page. */
 const seqsOf = (page: Page | null) => (page === null ? [] : page.entries.map(({ seq }) => seq));
@@ -967,6 +1006,37 @@ describe("removal", () => {
 				]);
 			}),
 		60_000,
+	);
+
+	it.live(
+		"answers a second fetch of a task's result made as the first reads on what the first answers",
+		() =>
+			Effect.gen(function* () {
+				// The first fetch's page of 100 is Bo's, and Bo is removed as it opens; a second fetch of
+				// the same result lands in that moment, while the first reads on.
+				const tasked = yield* owedByBo("fetched-twice", CY);
+				const { taskId } = tasked;
+				yield* call(tasked.board, "checkWait", { taskId }, CheckedTask);
+
+				const { result: first, beside: second } = yield* removedMidReadBeside(
+					tasked.board,
+					BO.id,
+					resultOn({ taskId }),
+					resultOn({ taskId }),
+				);
+
+				// Both answer the one post still owed, under the receipt the board keeps for it: the second
+				// never replays the answer the first withdrew.
+				expect([seqsOf(first), first?.more]).toEqual([[tasked.last], false]);
+				expect([seqsOf(second ?? null), second?.more, second?.receipt]).toEqual([
+					[tasked.last],
+					false,
+					first?.receipt,
+				]);
+				expect((yield* rowsOf(tasked.board, "receipts")).map(({ id }) => id)).toContain(
+					first?.receipt,
+				);
+			}),
 	);
 
 	it.live("answers truly nothing once a removal mid-read empties all a name is owed", () =>
