@@ -13,7 +13,12 @@ import { Host } from "../../src/core/board/host.ts";
 import { Caller, Names } from "../../src/core/board/names.ts";
 import { Threads } from "../../src/core/board/threads.ts";
 import { Transactions, transaction } from "../../src/core/storage.ts";
-import { ADA, freshBoard, head, post, stubOf, writers } from "./board.ts";
+import { liveUpgrade } from "../../src/rpc/index.ts";
+import type { LiveInput, MessagesCaller } from "../../src/rpc/index.ts";
+import type { BoardEnvelope } from "../../src/core/rpc.ts";
+import { ADA, BO, freshBoard, head, post, stubOf, writers } from "./board.ts";
+import { holdWorkspace } from "./clock.ts";
+import { boardIn, callerIn, core, freshSpace, postVia, readVia, tokenVia } from "./messages.ts";
 
 /**
  * A live socket is answered its 101 as soon as the board knows what it follows, and is sent its
@@ -187,5 +192,128 @@ describe("a board's live socket", () => {
 				expect(run.sizes).toEqual([500, 500, backlog + 1 - 1000]);
 			}),
 		60_000,
+	);
+});
+
+/** A day, in ms. */
+const DAY = 86_400_000;
+
+/**
+ * Moves the board `board`'s catch-up back to just before `seq`, as a board older code wrote is left:
+ * every entry from `seq` on has no recipients and owes no one, until a chunk of the catch-up runs.
+ */
+const behindFrom = (board: BoardEnvelope, seq: number) =>
+	Effect.promise(() =>
+		runInDurableObject(stubOf(board), (_board, state) => {
+			state.storage.sql.exec("DELETE FROM recipients WHERE seq >= ?", seq);
+			state.storage.sql.exec("DELETE FROM owed WHERE seq >= ?", seq);
+			state.storage.sql.exec("UPDATE recipients_through SET seq = ? WHERE one = 1", seq - 1);
+		}),
+	);
+
+/** A live socket opened through the core for `caller`, following `input`, and the frames it hears. */
+const liveThroughCore = (caller: MessagesCaller, input: LiveInput) =>
+	Effect.gen(function* () {
+		const opened = yield* Effect.promise(() =>
+			core().fetch(liveUpgrade({ caller, input, until: Infinity }, { Upgrade: "websocket" })),
+		);
+
+		const socket = opened.webSocket;
+
+		if (opened.status !== 101 || socket === null) {
+			return yield* Effect.die(new Error(`The live socket wasn't opened: ${opened.status}`));
+		}
+
+		const heard: Array<number> = [];
+		socket.accept();
+
+		socket.addEventListener("message", ({ data }) => {
+			const frame = decodeFrame(data);
+
+			if (frame.type === "entries") {
+				heard.push(...frame.entries.map(({ seq }) => seq));
+			}
+		});
+
+		yield* Effect.addFinalizer(() => Effect.sync(() => socket.close(1000, "Done.")));
+
+		return heard;
+	});
+
+/** Waits, 3 s at most, until `heard` holds `seq`. */
+const hears = (heard: ReadonlyArray<number>, seq: number) =>
+	Effect.gen(function* () {
+		for (let tries = 0; tries < 60 && !heard.includes(seq); tries++) {
+			yield* Effect.sleep("50 millis");
+		}
+
+		return heard.includes(seq);
+	});
+
+describe("a live socket following a name on a board still catching up", () => {
+	it.live(
+		"hears what is owed to the name, and a post written after it opened, with no other call",
+		() =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					// The workspace's clock is held a day ahead, so an alarm the board sets runs only when a
+					// test runs it: nothing but the socket and the post below reaches the board.
+					const space = freshSpace();
+					holdWorkspace(space, Date.now() + DAY);
+					const ada = callerIn(space, ADA);
+					const bo = callerIn(space, BO);
+					const board = boardIn(space, "alpha");
+					const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
+					const writer = yield* tokenVia(bo, "alpha", "writer");
+					const first = yield* postVia(bo, { as: writer, text: "First", to: ["reviewer"] });
+
+					// The board is behind from the first post on, as older code left it.
+					yield* behindFrom(board, first.seq);
+
+					const heard = yield* liveThroughCore(ada, { board: "alpha", for: reviewer });
+					expect(yield* hears(heard, first.seq)).toBe(true);
+
+					const second = yield* postVia(bo, { as: writer, text: "Second", to: ["reviewer"] });
+					expect(yield* hears(heard, second.seq)).toBe(true);
+				}),
+			),
+	);
+
+	it.live("hears what a chunk another call runs projects, pushed as the checkpoint moves", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const space = freshSpace();
+				holdWorkspace(space, Date.now() + DAY);
+				const ada = callerIn(space, ADA);
+				const bo = callerIn(space, BO);
+				const board = boardIn(space, "alpha");
+				const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
+				const writer = yield* tokenVia(bo, "alpha", "writer");
+				const first = yield* postVia(bo, { as: writer, text: "First", to: ["reviewer"] });
+				yield* behindFrom(board, first.seq);
+
+				// Every chunk fails while the trigger stands, the socket's own at its opening included, so
+				// the board is still behind once the socket is open, and the socket has heard nothing.
+				const trigger = (sql: string) =>
+					Effect.promise(() =>
+						runInDurableObject(stubOf(board), (_board, state) => {
+							state.storage.sql.exec(sql);
+						}),
+					);
+
+				yield* trigger(
+					"CREATE TRIGGER fails BEFORE INSERT ON owed BEGIN SELECT RAISE(ABORT, 'a chunk fails'); END",
+				);
+
+				const heard = yield* liveThroughCore(ada, { board: "alpha", for: reviewer });
+				yield* Effect.sleep("300 millis");
+				expect(heard).toEqual([]);
+
+				// Another call's chunk projects the first post, and the socket is sent it as it does.
+				yield* trigger("DROP TRIGGER fails");
+				yield* readVia(ada, { for: reviewer });
+				expect(yield* hears(heard, first.seq)).toBe(true);
+			}),
+		),
 	);
 });

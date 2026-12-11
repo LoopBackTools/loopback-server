@@ -38,7 +38,7 @@ import type { Wakes } from "./projection.ts";
 import { alarm, operate } from "./operations.ts";
 import type { BoardServices } from "./operations.ts";
 import { Threads } from "./threads.ts";
-import { opening, WaitTasks } from "./waits.ts";
+import { catchUp, opening, WaitTasks } from "./waits.ts";
 
 /**
  * The board start's three bounded steps, once the migrations have run (`Recipients.start`), in a
@@ -507,7 +507,8 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 
 	/**
 	 * Opens a live socket on the board `here`, as the core opens one (`liveUpgrade`): for the caller
-	 * its opening names, following what it names (`Following.open`). A socket it doesn't open answers
+	 * its opening names, following what it names (`Following.open`), after a chunk of the catch-up when
+	 * it watches a name (`catchUp`). A socket it doesn't open answers
 	 * its Exit, encoded, as JSON, as `call` answers: the refusal, or what it died of, which the core
 	 * logs. One meant for another board opens nothing, and dies.
 	 */
@@ -532,8 +533,15 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 			);
 		}
 
+		// A watch over a name runs a chunk of the catch-up first, as every call for a name does, so on
+		// a board still catching up it reads past the checkpoint it would otherwise stop at.
+		const caughtUp = input.for === undefined ? Effect.void : catchUp;
+
 		const exit = await this.#runtime.runPromiseExit(
-			Effect.flatMap(Following, (following) => following.open(input, until)).pipe(
+			Effect.andThen(
+				caughtUp,
+				Effect.flatMap(Following, (following) => following.open(input, until)),
+			).pipe(
 				Effect.provideService(
 					Caller,
 					Caller.of({ person: caller.person, reads: caller.revision ?? 1 }),

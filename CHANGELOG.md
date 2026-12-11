@@ -64,6 +64,11 @@ deployment compiles against, so the line moves to 0.11.0.
   core's incident; and a `CallFailed` no adapter paged, as from a binding that doesn't page, a quiet
   caller's or one `fromResult` raised, is written where its request is answered, a warning,
   `edge.remote_failed`, naming the request, the call, the code and the incident.
+- **A name's live socket or MCP Events stream hears what reaches the name on a board still catching
+  up.** A watch over a name reads no further than the catch-up has reached, and opening one ran no
+  chunk of it, so on a board behind, as one older code left, it heard nothing, new posts included,
+  until another call ran a chunk. Opening one now runs a chunk first, as every call for a name does,
+  and each chunk pushes the live sockets what it projected.
 - **`entry.added` names an `unfollowed` entry's thread and the name that left it,** as it names
   every other entry's in a thread, where its payload named only the board, the seq and the kind.
 - **An answer for a name never says nothing is owed while something is.** A read for a name, a held
