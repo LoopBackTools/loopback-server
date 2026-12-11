@@ -103,6 +103,11 @@ export const EVENTS = {
 	 * nothing, to be run again (`loopback.erasure.retries`).
 	 */
 	roomsUnfinished: "core.rooms_unfinished",
+	/**
+	 * A store couldn't hand its attention hints to the port as it was erased, so it erased nothing,
+	 * and the erasure runs again.
+	 */
+	attentionUndrained: "core.attention_undrained",
 
 	// The edge, as every deployment serves it.
 	/** A request died, rather than failing with a declared error, and was answered with an incident. */

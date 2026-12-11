@@ -1415,8 +1415,24 @@ export const edgeBuild = Effect.fn("Space.edgeBuild")(function* (build: string) 
 
 /**
  * Begins the workspace's erasure: records it, so the registry takes no one new, and answers
- * everyone it holds, whose stores the erasure must erase. Beginning again answers the same.
+ * everyone it holds, whose stores the erasure must erase. Beginning again answers the same. Everyone
+ * it holds has no Your turn here from now on, so each is made due in the same transaction
+ * (`attentionDue`), which the store hands over before it erases itself (`drainAttention`).
  */
 export const beginErase = Effect.fn("Space.beginErase")(function* () {
-	return yield* (yield* PeopleStore).beginErase(yield* now);
+	const at = yield* now;
+
+	return yield* transaction(
+		Effect.gen(function* () {
+			const erasure = yield* (yield* PeopleStore).beginErase(at);
+
+			// Only as it begins: an erasure begun again, after a run that stopped, hints no one twice,
+			// as the hints the first wrote stay until the store hands them over (`drainAttention`).
+			if (erasure.began) {
+				yield* attentionDue(erasure.people);
+			}
+
+			return erasure.people;
+		}),
+	);
 });

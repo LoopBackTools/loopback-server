@@ -21,7 +21,7 @@ import { Alarm } from "./alarm.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { GroupStore, PeopleStore, RoomLeaves } from "./groups-store.ts";
 import { snapshot } from "./operations.ts";
-import { AttentionStore, attentionJob } from "./attention.ts";
+import { AttentionStore, attentionJob, DRAIN_BUDGET_MS, drainAttention } from "./attention.ts";
 import { IdentityStore } from "./outbox-store.ts";
 import { pausedShared } from "./paused-feed.ts";
 import { PauseWords } from "./pauses.ts";
@@ -289,6 +289,9 @@ export const readingHook: unique symbol = Symbol("Store.reading");
 export const runInStore: unique symbol = Symbol("Store.run");
 export const clockHook: unique symbol = Symbol("Store.clock");
 
+/** How long the store hands its hints over as it erases itself, in ms (`drainAttention`). */
+export const drainBudgetHook: unique symbol = Symbol("Store.drainBudget");
+
 /**
  * A store: what its kind keeps, the passes onto its event socket, and the inboxes watching it.
  * Everything it does is an operation of its kind, served through `call`; `fetch` only accepts
@@ -342,6 +345,11 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 	 */
 	protected [jobsHook](): ReadonlyArray<AlarmJob<Runs<R>>> {
 		return [];
+	}
+
+	/** How long the store hands its hints over as it erases itself, at most (`DRAIN_BUDGET_MS`). */
+	protected [drainBudgetHook](): number {
+		return DRAIN_BUDGET_MS;
 	}
 
 	/**
@@ -497,6 +505,33 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 	 */
 	async erase(): Promise<void> {
 		const unended = await this.ctx.blockConcurrencyWhile(async () => {
+			// Its hints go to the port first: they would go with its storage, and the people they name
+			// would never learn that their Your turn here ended.
+			const drained = await this.#runtime.runPromiseExit(drainAttention(this[drainBudgetHook]()));
+
+			if (Exit.isFailure(drained) || !drained.value) {
+				const space = await this.#runtime.runPromise(
+					Effect.gen(function* () {
+						return Option.getOrUndefined(yield* (yield* IdentityStore).read)?.space ?? "";
+					}),
+				);
+
+				write.error(
+					EVENTS.attentionUndrained,
+					Exit.isFailure(drained)
+						? "A store couldn't hand its attention hints to the port as it was erased, so it erased nothing, and the erasure will run again"
+						: "A store had more attention hints than it could hand over at once as it was erased, so it erased nothing, and the erasure will run again",
+					{
+						"loopback.store.ref": this.#kind.ref,
+						"loopback.space.id": space,
+						"loopback.erasure.retries": true,
+					},
+					Exit.isFailure(drained) ? drained.cause : undefined,
+				);
+
+				return true;
+			}
+
 			// Its rooms' sockets and storage are theirs, which its own deletion is not sure to end.
 			const rooms = this.#kind.rooms;
 
@@ -537,7 +572,7 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 
 		// Thrown once the store takes calls again, so the failure leaves it as it was, and running.
 		if (unended) {
-			throw new Error("This store couldn't end its rooms, so it erased nothing. Try again.");
+			throw new Error("This store couldn't be erased whole, so it erased nothing. Try again.");
 		}
 	}
 

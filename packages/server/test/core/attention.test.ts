@@ -5,15 +5,15 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { AttentionStore } from "../../src/core/space/attention.ts";
+import { ATTENTION_BATCH, AttentionStore } from "../../src/core/space/attention.ts";
 import { personClient, personName } from "../../src/core/space/rpc.ts";
 import { heldAt, holdWorkspace } from "./clock.ts";
 import { ok } from "./answered.ts";
 import { core, rawCore } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { drain, inStore, personClientFor, personStub, waitingIn, workspaceStub } from "./stores.ts";
-import { peopleMade, refuseReadingTheirs } from "./worker.ts";
-import type { RecordingPerson } from "./worker.ts";
+import { loosenDrain, peopleMade, refuseReadingTheirs, tightenDrain } from "./worker.ts";
+import type { RecordingPerson, Space } from "./worker.ts";
 
 /**
  * Whose Your turn a move may have changed goes out through the attention port its host gives a
@@ -546,5 +546,89 @@ describe("a person's first call in a workspace", () => {
 
 		ok(await core().Snapshots_read(callerFor("ada", space), {}));
 		expect(await dueIn(space)).toEqual([]);
+	});
+});
+
+/** Whether the attention port takes what it's handed, as every store here shares it. */
+const portTakes = (space: string, takes: boolean) =>
+	runInDurableObject(workspaceStub(space), (object: Space) => {
+		object.recording.hinting = takes;
+	});
+
+/** How many hints the attention port has taken, of any store's: a mark to read on from. */
+const hintsTaken = (space: string) =>
+	runInDurableObject(workspaceStub(space), (object: Space) => object.recording.hinted.length);
+
+/** Each of `people` the port took in a batch since `mark`, once for each time it took them. */
+const hintedSince = (space: string, mark: number, people: ReadonlyArray<string>) =>
+	runInDurableObject(workspaceStub(space), (object: Space) =>
+		object.recording.hinted
+			.slice(mark)
+			.flat()
+			.filter((person) => people.includes(person))
+			.toSorted(),
+	);
+
+/** `count` people of a test's own. */
+const peopleOf = (count: number) =>
+	Array.from({ length: count }, () => `erased-${crypto.randomUUID()}`).toSorted();
+
+/** Whether a call to the core failed, taken here rather than by `rejects`. */
+const failed = async (call: Promise<unknown>) =>
+	call.then(
+		() => false,
+		() => true,
+	);
+
+describe("a workspace's erasure", () => {
+	it("hands everyone its registry holds to the attention port, once, before its store goes", async () => {
+		const people = peopleOf(2);
+		const space = await workspaceOf(...people);
+		const mark = await hintsTaken(space);
+
+		await core().erase(space);
+
+		expect(await hintedSince(space, mark, people)).toEqual(people);
+	});
+
+	it("erases nothing while the port refuses, and once begun again hints no one twice: the next erasure hands them over and erases all", async () => {
+		const people = peopleOf(2);
+		const space = await workspaceOf(...people);
+		const mark = await hintsTaken(space);
+
+		await portTakes(space, false);
+
+		try {
+			expect(await failed(core().erase(space))).toBe(true);
+			expect(await dueIn(space)).toEqual(people);
+		} finally {
+			await portTakes(space, true);
+		}
+
+		await core().erase(space);
+
+		expect(await hintedSince(space, mark, people)).toEqual(people);
+		expect(await dueIn(space)).toEqual([]);
+	});
+
+	it("hands over what its time allows, erasing nothing, and the next erasure hands over the rest, each person once", async () => {
+		const people = peopleOf(ATTENTION_BATCH + 1);
+		const space = await workspaceOf(...people);
+		const mark = await hintsTaken(space);
+
+		tightenDrain(space);
+
+		try {
+			// One batch, then the budget is spent with one person left.
+			expect(await failed(core().erase(space))).toBe(true);
+			expect(await dueIn(space)).toHaveLength(1);
+			expect(await hintedSince(space, mark, people)).toHaveLength(ATTENTION_BATCH);
+
+			await core().erase(space);
+		} finally {
+			loosenDrain(space);
+		}
+
+		expect(await hintedSince(space, mark, people)).toEqual(people);
 	});
 });

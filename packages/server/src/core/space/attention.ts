@@ -4,6 +4,7 @@ import { SqlClient } from "effect/sql";
 import { EVENTS } from "../../log/events.ts";
 import { retryAfter } from "../domain/batches.ts";
 import { Attention } from "../domain/attention.ts";
+import type { AttentionUnavailable } from "../domain/attention.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { GroupStore, PeopleStore } from "./groups-store.ts";
 import { Host } from "./services.ts";
@@ -194,6 +195,47 @@ export const attentionJob: AlarmJob<AttentionStore | Host> = {
 		return (yield* (yield* AttentionStore).waiting) ? yield* Clock.currentTimeMillis : null;
 	}),
 };
+
+/** How long a store hands its hints over as it erases itself, at most, in ms, well inside the
+ * runtime's limit on a store blocked to everything else. */
+export const DRAIN_BUDGET_MS = 10_000;
+
+/**
+ * Hands every person due to the port, a batch at a time, as a store does before it erases itself:
+ * its hints would go with its storage, and the people it names would never learn that their Your
+ * turn here ended. Each batch the port takes is forgotten as it takes it. Answers whether none is
+ * left: once `budget` ms have passed with some left, it stops, and the next erasure hands over the
+ * rest. Fails as the port refuses a batch, with it and the rest still due. A store whose host gives
+ * no port has nothing to hand over.
+ */
+export const drainAttention = (
+	budget: number,
+): Effect.Effect<boolean, AttentionUnavailable, AttentionStore> =>
+	Effect.gen(function* () {
+		const port = yield* Effect.serviceOption(Attention);
+
+		if (Option.isNone(port)) {
+			return true;
+		}
+
+		const due = yield* AttentionStore;
+		const started = yield* Clock.currentTimeMillis;
+
+		for (;;) {
+			const rows = yield* due.next(ATTENTION_BATCH);
+
+			if (rows.length === 0) {
+				return true;
+			}
+
+			yield* port.value.publish(rows.map((row) => row.person));
+			yield* due.done(rows);
+
+			if ((yield* Clock.currentTimeMillis) - started >= budget && (yield* due.waiting)) {
+				return false;
+			}
+		}
+	});
 
 /** A group's principal's prefix, and a person's. */
 const GROUP = groupPrincipal("");

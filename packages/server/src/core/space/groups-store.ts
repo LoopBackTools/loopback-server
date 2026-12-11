@@ -40,7 +40,9 @@ export class PeopleStore extends Context.Service<
 		 * Records that the erasure has begun, once, and lists everyone registered: from then on no one
 		 * joins, so the list is everyone whose store the erasure must erase.
 		 */
-		readonly beginErase: (at: string) => Effect.Effect<ReadonlyArray<string>>;
+		readonly beginErase: (
+			at: string,
+		) => Effect.Effect<{ readonly people: ReadonlyArray<string>; readonly began: boolean }>;
 		/** Whether the workspace's erasure has begun: from then on nothing more is written into it. */
 		readonly erasing: Effect.Effect<boolean>;
 		/**
@@ -161,12 +163,13 @@ export class PeopleStore extends Context.Service<
 					sql
 						.withTransaction(
 							Effect.gen(function* () {
-								yield* sql`
+								const began = yield* sql`
 									INSERT INTO erasure (began_at)
 									SELECT ${at} WHERE NOT EXISTS (SELECT 1 FROM erasure)
+									RETURNING began_at
 								`;
 
-								return yield* list;
+								return { people: yield* list, began: began.length > 0 };
 							}),
 						)
 						.pipe(stored),

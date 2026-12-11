@@ -941,7 +941,11 @@ export interface CoreCalls extends InboxOperations, AgentOperations {
 	 * files, its picture among them, and those of each person its registry holds, whose stores it
 	 * erases. A picture the host stored for someone the registry doesn't hold, who has never made a
 	 * call, isn't reached: their removal (`removePerson`) or `removePicture` takes it, so a host that
-	 * keeps such pictures calls one for each such person first, or deletes the bucket.
+	 * keeps such pictures calls one for each such person first, or deletes the bucket. With the
+	 * attention port given (`withPorts`), everyone the registry holds is hinted as the erase begins,
+	 * as their Your turn there ends, and each store hands its hints to the port before it goes: while
+	 * the port refuses, or more are due than one erase hands over, it fails, erasing nothing, and is
+	 * called again, which hints no one twice.
 	 */
 	erase(space: string): Promise<void>;
 	/**

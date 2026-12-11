@@ -1095,6 +1095,7 @@ it sees, in the move's own transaction (`attentionDue`, `src/core/space/attentio
 | The workspace's  | a group removed (`removeGroup`)                                | every member it had                                                                                                                                                                                                                           |
 | The workspace's  | a removal begun (`beginRemoval`)                               | the person removed, and everyone whose pointer to their asks it drops                                                                                                                                                                         |
 | The workspace's  | a removal ended (`endRemoval`)                                 | the person removed                                                                                                                                                                                                                            |
+| The workspace's  | an erasure begun (`beginErase`), only as it begins             | everyone the registry holds                                                                                                                                                                                                                   |
 
 A rename, archive and unarchive, which touch no open ask, make no one due, and nor does a move that
 writes nothing. Every change to a shared ask reaches the workspace's store by its owner's relay,
@@ -1109,6 +1110,12 @@ again 10 s on, doubling to five minutes, and a move meanwhile waits for that ret
 due is written nothing more, so a move made again leaves the store as it was; someone made due
 again while a batch naming them is out with the port has their row's count raised, so the batch's
 taking leaves their new hint.
+
+**An erasure waits on the port.** Its hints would go with the stores, so each store, as it erases
+itself, hands every hint it holds to the port first (`drainAttention`, inside the erase's
+`blockConcurrencyWhile`, ten seconds at most): one the port refuses, or more than that time allows,
+fails the erase, erasing nothing, and the erase is made again, as it always may be, handing over the
+rest. Begun again, an erasure hints no one anew: its first hints stay until they are handed over.
 
 **The call: `attention(space, person)`.** A host's call (`CoreCalls`), in `REPEATABLE_CALLS`: a
 person's Your turn as their inbox has it, read as they read it, every page of their open asks,
