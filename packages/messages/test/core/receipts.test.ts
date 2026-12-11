@@ -13,6 +13,7 @@ import { ADA, BO } from "./board.ts";
 import { holdWorkspace } from "./clock.ts";
 import {
 	checkWaitVia,
+	core,
 	freshSpace,
 	postVia,
 	recording,
@@ -788,5 +789,396 @@ describe("showing again and pointing out once", () => {
 				expect(report.receipt).toBe(me.receipt);
 			}),
 		30_000,
+	);
+});
+
+describe("the bounds on what isn't acknowledged, over the reviews' sequences", () => {
+	it.live(
+		"keep a crashed session's answer from a retried take-over, whether it passed `ack` or not",
+		() =>
+			Effect.gen(function* () {
+				const { ada, bo } = heldSpace();
+				const a = yield* session(ada, "implementer");
+				const alchemy = yield* tokenVia(bo, "b", "alchemy");
+				const forty = yield* postVia(bo, { as: alchemy, text: "40", to: ["implementer"] });
+				yield* waitNow(ada, { as: a.token, ack: a.receipt });
+
+				// B takes over, its claim's answer is lost, and it takes over again.
+				yield* session(ada, "implementer", true);
+				const c = yield* session(ada, "implementer", true);
+				const answer = yield* waitNow(ada, { as: c.token, ack: c.receipt });
+				expect(shownOf(answer)).toEqual([[forty.seq, "addressed", "earlier_holder"]]);
+			}),
+		30_000,
+	);
+
+	it.live(
+		"bring a fresh session what a filtered read showed again, and what the wait before it showed (FR3-1 a)",
+		() =>
+			Effect.gen(function* () {
+				const { ada, bo } = heldSpace();
+				const me = yield* session(ada, "implementer");
+				const alchemy = yield* tokenVia(bo, "b", "alchemy");
+				const a = yield* postVia(bo, { as: alchemy, text: "a", to: ["implementer"] });
+				const b = yield* postVia(bo, { as: alchemy, text: "b", to: ["implementer"] });
+				const both = yield* waitNow(ada, { as: me.token, ack: me.receipt });
+				expect(shownOf(both).map(([seq]) => seq)).toEqual([a.seq, b.seq]);
+
+				// Still on it, the agent reads a's thread, passing the claim's receipt, the last it finished.
+				yield* readNow(ada, { for: me.token, thread: a.thread, ack: me.receipt });
+
+				const fresh = yield* session(ada, "implementer", true);
+				const answer = yield* waitNow(ada, { as: fresh.token, ack: fresh.receipt });
+				expect(shownOf(answer)).toEqual([
+					[a.seq, "addressed", "earlier_holder"],
+					[b.seq, "addressed", "earlier_holder"],
+				]);
+			}),
+		30_000,
+	);
+
+	it.live(
+		"bring the next holder a task's result and the wait's answer after it, when the session crashes (FR3-1 b)",
+		() =>
+			Effect.gen(function* () {
+				const { ada, bo } = heldSpace();
+				const me = yield* session(ada, "implementer");
+				const alchemy = yield* tokenVia(bo, "b", "alchemy");
+				const task = yield* startWaitVia(ada, { as: me.token, ack: me.receipt });
+				const a = yield* postVia(bo, { as: alchemy, text: "a", to: ["implementer"] });
+				expect(yield* checkWaitVia(ada, task, shortly())).toBe("completed");
+				const result = yield* waitResultVia(ada, task);
+				expect(result === null ? [] : shownOf(result)).toEqual([[a.seq, "addressed", undefined]]);
+
+				const b = yield* postVia(bo, { as: alchemy, text: "b", to: ["implementer"] });
+				const next = yield* waitNow(ada, { as: me.token, ack: me.receipt });
+				expect(shownOf(next)).toEqual([[b.seq, "addressed", undefined]]);
+				expect(next.inResults).toBe(1);
+
+				const after = yield* session(ada, "implementer", true);
+				const answer = yield* waitNow(ada, { as: after.token, ack: after.receipt });
+				expect(shownOf(answer)).toEqual([
+					[a.seq, "addressed", "earlier_holder"],
+					[b.seq, "addressed", "earlier_holder"],
+				]);
+			}),
+		30_000,
+	);
+
+	it.live(
+		"bring a take-over what a first wait showed while its session read on mid-task, from the claim's receipt (F1 a)",
+		() =>
+			Effect.gen(function* () {
+				const { ada, bo } = heldSpace();
+				const me = yield* session(ada, "implementer");
+				const alchemy = yield* tokenVia(bo, "b", "alchemy");
+				const t22 = yield* postVia(bo, { as: alchemy, text: "22", to: ["implementer"] });
+				const t25 = yield* postVia(bo, { as: alchemy, text: "25", to: ["implementer"] });
+				yield* waitNow(ada, { as: me.token, ack: me.receipt });
+				const read = yield* readNow(ada, { for: me.token, thread: t25.thread, ack: me.receipt });
+				expect(shownOf(read)).toEqual([[t25.seq, "addressed", "this_holder"]]);
+
+				// Its context is cleared before its next wait.
+				const next = yield* session(ada, "implementer", true);
+				const answer = yield* waitNow(ada, { as: next.token, ack: next.receipt });
+				expect(shownOf(answer)).toEqual([
+					[t22.seq, "addressed", "earlier_holder"],
+					[t25.seq, "addressed", "earlier_holder"],
+				]);
+			}),
+		30_000,
+	);
+
+	it.live(
+		"bring a take-over a lost first answer's row and what came with its retry (F1 b)",
+		() =>
+			Effect.gen(function* () {
+				const { ada, bo } = heldSpace();
+				const me = yield* session(ada, "implementer");
+				const alchemy = yield* tokenVia(bo, "b", "alchemy");
+				const t22 = yield* postVia(bo, { as: alchemy, text: "22", to: ["implementer"] });
+
+				// Formed and lost.
+				yield* waitNow(ada, { as: me.token, ack: me.receipt });
+				const t23 = yield* postVia(bo, { as: alchemy, text: "23", to: ["implementer"] });
+				const retry = yield* waitNow(ada, { as: me.token, ack: me.receipt });
+				expect(shownOf(retry)).toEqual([
+					[t22.seq, "addressed", "this_holder"],
+					[t23.seq, "addressed", undefined],
+				]);
+
+				// It crashes while it handles 23.
+				const next = yield* session(ada, "implementer", true);
+				const answer = yield* waitNow(ada, { as: next.token, ack: next.receipt });
+				expect(shownOf(answer)).toEqual([
+					[t22.seq, "addressed", "earlier_holder"],
+					[t23.seq, "addressed", "earlier_holder"],
+				]);
+			}),
+		30_000,
+	);
+
+	it.live(
+		"bring the next session a request and its reply, after a question posted mid-task (FE4-2)",
+		() =>
+			Effect.gen(function* () {
+				const { ada, bo } = heldSpace();
+				const me = yield* session(ada, "implementer");
+				const alchemy = yield* tokenVia(bo, "b", "alchemy");
+
+				const forty = yield* postVia(bo, {
+					as: alchemy,
+					text: "40, a request",
+					to: ["implementer"],
+				});
+
+				expect(shownOf(yield* waitNow(ada, { as: me.token, ack: me.receipt }))).toEqual([
+					[forty.seq, "addressed", undefined],
+				]);
+
+				yield* postVia(ada, { as: me.token, thread: forty.thread, text: "a question" });
+				const again = yield* waitNow(ada, { as: me.token, ack: me.receipt });
+				expect(shownOf(again)).toEqual([[forty.seq, "addressed", "this_holder"]]);
+
+				const held = heldOpen(ada, { as: me.token, ack: me.receipt });
+				yield* held.open;
+				const fortyOne = yield* postVia(bo, { as: alchemy, thread: forty.thread, text: "41" });
+				expect(shownOf(yield* held.answer)).toEqual([[fortyOne.seq, "addressed", undefined]]);
+
+				// Its context is cleared, and the next session takes over.
+				const next = yield* session(ada, "implementer", true);
+				const answer = yield* waitNow(ada, { as: next.token, ack: next.receipt });
+				expect(shownOf(answer)).toEqual([
+					[forty.seq, "addressed", "earlier_holder"],
+					[fortyOne.seq, "addressed", "earlier_holder"],
+				]);
+			}),
+		30_000,
+	);
+
+	it.live(
+		"leave the holder after one that never sent `ack` its whole last answer, larger than a page, page by page (F2)",
+		() =>
+			Effect.gen(function* () {
+				const { b, ada, bo } = heldSpace();
+				const never = yield* session(ada, "implementer");
+
+				// Writers enough that none writes more than a name may in a minute.
+				const writers = yield* Effect.forEach(
+					Array.from({ length: 6 }, (_, index) => `writer-${index}`),
+					(name) => tokenVia(bo, "b", name),
+				);
+
+				const posted = yield* Effect.forEach(
+					Array.from({ length: 250 }, (_, index) => index),
+					(index) =>
+						postVia(bo, {
+							as: writers[index % writers.length] ?? "",
+							text: `post ${index}`,
+							to: ["implementer"],
+						}),
+				);
+
+				// A never sends `ack`; its last answer is a read of all 250.
+				const last = yield* readNow(ada, { for: never.token, limit: 500 });
+				expect(last.entries.length).toBe(250);
+
+				// B passes `ack`, is handed two pages, acknowledges the first, and crashes.
+				const bee = yield* session(ada, "implementer", true);
+				const first = yield* waitNow(ada, { as: bee.token, ack: bee.receipt });
+				expect(first.entries.length).toBe(100);
+				expect(first.more).toBe(true);
+				const second = yield* waitNow(ada, { as: bee.token, ack: receiptOf(first) });
+				expect(second.entries.length).toBe(100);
+
+				const seqs = posted.map(({ seq }) => seq);
+				const cee = yield* session(ada, "implementer", true);
+				expect(cee.waiting).toBe(150);
+				expect(yield* owedSeqs(b, "implementer")).toEqual(seqs.slice(100));
+				const owed = yield* waitNow(ada, { as: cee.token, ack: cee.receipt });
+
+				expect(shownOf(owed).slice(0, 2)).toEqual([
+					[seqs[100], "addressed", "earlier_holder"],
+					[seqs[101], "addressed", "earlier_holder"],
+				]);
+			}),
+		120_000,
+	);
+
+	it.live(
+		"judge a holder whose person is removed in the removal's own transaction",
+		() =>
+			Effect.gen(function* () {
+				const { space, b, ada, bo } = heldSpace();
+				const never = yield* session(ada, "implementer");
+				const alchemy = yield* tokenVia(bo, "b", "alchemy");
+				yield* postVia(bo, { as: alchemy, text: "a", to: ["implementer"] });
+				yield* waitNow(ada, { as: never.token });
+				const last = yield* postVia(bo, { as: alchemy, text: "b", to: ["implementer"] });
+				yield* waitNow(ada, { as: never.token });
+
+				yield* Effect.promise(() => core().removePerson(space, ADA.id));
+				expect(yield* owedSeqs(b, "implementer")).toEqual([last.seq]);
+			}),
+		30_000,
+	);
+});
+
+describe("showing again and pointing out once, over the reviews' sequences", () => {
+	it.live(
+		"counts what was pointed out with no move in an answer of nothing new, and the wait after it holds (F3)",
+		() =>
+			Effect.gen(function* () {
+				const { ada, bo } = heldSpace();
+				const me = yield* session(ada, "implementer");
+				const alchemy = yield* tokenVia(bo, "b", "alchemy");
+				yield* postVia(bo, { as: alchemy, text: "a", to: ["implementer"] });
+				yield* waitNow(ada, { as: me.token });
+				const report = yield* waitNow(ada, { as: me.token });
+				expect(report.reported).toBe(1);
+
+				const idle = yield* waitVia(ada, { as: me.token }, shortly());
+				expect(idle.entries).toEqual([]);
+				expect(idle.stillUnacknowledged).toBe(1);
+				expect(idle.reported).toBeUndefined();
+				expect(idle.unacknowledged).toBeUndefined();
+
+				const held = heldOpen(ada, { as: me.token });
+				yield* held.open;
+				const next = yield* postVia(bo, { as: alchemy, text: "b", to: ["implementer"] });
+				expect(shownOf(yield* held.answer)).toEqual([[next.seq, "addressed", undefined]]);
+			}),
+		30_000,
+	);
+
+	it.live(
+		"points out once, on an answer that shows other entries, what it doesn't show, and the next idle answer only counts it",
+		() =>
+			Effect.gen(function* () {
+				const { ada, bo } = heldSpace();
+				const me = yield* session(ada, "implementer");
+				const alchemy = yield* tokenVia(bo, "b", "alchemy");
+				yield* postVia(bo, { as: alchemy, text: "a", to: ["implementer"] });
+				yield* waitNow(ada, { as: me.token });
+				const b2 = yield* postVia(bo, { as: alchemy, text: "b", to: ["implementer"] });
+
+				const shown = yield* waitNow(ada, { as: me.token });
+				expect(shownOf(shown)).toEqual([[b2.seq, "addressed", undefined]]);
+				expect(shown.unacknowledged).toBe(1);
+
+				// What that answer showed is pointed out once in turn; what it counted with the move isn't again.
+				const report = yield* waitNow(ada, { as: me.token });
+				expect(report.entries).toEqual([]);
+				expect(report.reported).toBe(1);
+				expect(report.stillUnacknowledged).toBe(1);
+
+				const idle = yield* waitVia(ada, { as: me.token }, shortly());
+				expect(idle.entries).toEqual([]);
+				expect(idle.unacknowledged).toBeUndefined();
+				expect(idle.reported).toBeUndefined();
+				expect(idle.stillUnacknowledged).toBe(2);
+			}),
+		30_000,
+	);
+
+	it.live(
+		"past the receipts' keep, points out what wasn't pointed out yet, and not again what was",
+		() =>
+			Effect.gen(function* () {
+				const { b, ada, bo, pass } = heldSpace();
+				const me = yield* session(ada, "implementer");
+				const alchemy = yield* tokenVia(bo, "b", "alchemy");
+				const a = yield* postVia(bo, { as: alchemy, text: "a", to: ["implementer"] });
+				yield* waitNow(ada, { as: me.token });
+				const report = yield* waitNow(ada, { as: me.token });
+				expect(report.reported).toBe(1);
+
+				// A wait held open across the keep keeps the name live while the alarm deletes the receipts.
+				const held = heldOpen(ada, { as: me.token });
+				yield* held.open;
+				yield* pass(RECEIPT_KEEP_MS + 60_000);
+				yield* runAlarm(b);
+				expect(yield* query(b, "SELECT id FROM receipts")).toEqual([]);
+				// The writer, whose name lapsed meanwhile, claims it again.
+				const writer = yield* tokenVia(bo, "b", "alchemy");
+				const later = yield* postVia(bo, { as: writer, text: "b", to: ["implementer"] });
+				expect(shownOf(yield* held.answer)).toEqual([[later.seq, "addressed", undefined]]);
+
+				// The row handed past the keep is pointed out once; the one pointed out before isn't again.
+				const next = yield* waitNow(ada, { as: me.token });
+				expect(next.reported).toBe(1);
+				const read = yield* readNow(ada, { for: me.token });
+				expect(shownOf(read)).toEqual([
+					[a.seq, "addressed", "this_holder"],
+					[later.seq, "addressed", "this_holder"],
+				]);
+				const idle = yield* waitVia(ada, { as: me.token }, shortly());
+				expect(idle.reported).toBeUndefined();
+				expect(idle.stillUnacknowledged).toBe(2);
+			}),
+		30_000,
+	);
+
+	it.live(
+		"shows a row once more to a task made mid-task after a read for the name, then only counts it, on a Tasks client",
+		() =>
+			Effect.gen(function* () {
+				const { ada, bo } = heldSpace();
+				const me = yield* session(ada, "implementer");
+				const alchemy = yield* tokenVia(bo, "b", "alchemy");
+				const first = yield* startWaitVia(ada, { as: me.token, ack: me.receipt });
+				const forty = yield* postVia(bo, { as: alchemy, text: "40", to: ["implementer"] });
+				expect(yield* checkWaitVia(ada, first, shortly())).toBe("completed");
+				const shown = yield* waitResultVia(ada, first);
+				expect(shown === null ? [] : shownOf(shown)).toEqual([[forty.seq, "addressed", undefined]]);
+
+				// Mid-task, the agent posts in 40's thread, and reads for its name.
+				yield* postVia(ada, { as: me.token, thread: forty.thread, text: "a question" });
+				const read = yield* readNow(ada, { for: me.token, ack: me.receipt });
+				expect(shownOf(read)).toEqual([[forty.seq, "addressed", "this_holder"]]);
+
+				const again = yield* startWaitVia(ada, { as: me.token, ack: me.receipt });
+				expect(yield* checkWaitVia(ada, again, shortly())).toBe("completed");
+				const once = yield* waitResultVia(ada, again);
+				expect(once === null ? [] : shownOf(once)).toEqual([
+					[forty.seq, "addressed", "this_holder"],
+				]);
+
+				const counting = yield* startWaitVia(ada, { as: me.token, ack: me.receipt });
+				expect(yield* checkWaitVia(ada, counting, shortly())).toBe("working");
+				const reply = yield* postVia(bo, { as: alchemy, thread: forty.thread, text: "41" });
+				expect(yield* checkWaitVia(ada, counting, shortly())).toBe("completed");
+				const answer = yield* waitResultVia(ada, counting);
+				expect(answer === null ? [] : shownOf(answer)).toEqual([
+					[reply.seq, "addressed", undefined],
+				]);
+				expect(answer?.stillUnacknowledged).toBe(1);
+			}),
+		30_000,
+	);
+});
+
+describe("a held wait's hold", () => {
+	it.live(
+		"holds a budget of 120 s handed to it to 50 s from its start",
+		() =>
+			Effect.gen(function* () {
+				const { ada } = heldSpace();
+				const me = yield* session(ada, "implementer");
+				const began = Date.now();
+
+				const answer = yield* waitVia(
+					ada,
+					{ as: me.token, ack: me.receipt },
+					recording(120_000, 20_000).wait,
+				);
+
+				const took = Date.now() - began;
+
+				expect(answer.entries).toEqual([]);
+				expect(took).toBeLessThan(55_000);
+				expect(took).toBeGreaterThan(40_000);
+			}),
+		90_000,
 	);
 });
