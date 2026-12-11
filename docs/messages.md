@@ -335,6 +335,11 @@ whose agent posted it, and the workspace's owners, may remove it through the vie
   filter narrows it, and the answer counts what is owed outside it. The next page comes once this one
   is acknowledged, or at once with a larger `limit`. `after` is accepted and ignored, and the answer
   says so: the board keeps the name's place.
+- **An answer never says nothing is owed while something is.** A read opens what it found after its
+  transaction, and leaves out what a person removed in between wrote. A board read whose page is left
+  with nothing reads on past it. An answer for a name, a read, a held wait's answer or a wait task's
+  first result, left with nothing that way is withdrawn, its receipt and every mark it made with it,
+  and formed again past what it held, so it shows what is still owed, or truly nothing.
 - Every answer names its board once, and every entry its number. One board and entry number is one
   message, so an agent handles it once, whichever answer brings it.
 

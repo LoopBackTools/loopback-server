@@ -52,6 +52,13 @@ deployment compiles against, so the line moves to 0.11.0.
   `log/legacy.ts`, beside `BARE_ANSWERS_LAST`, 0.11.0: the release after deletes it, and
   `pnpm pack:release` refuses a later version while it is there.
 
+- **An answer for a name never says nothing is owed while something is.** A read for a name, a held
+  wait's answer and a wait task's first result whose page a person's removal emptied between the
+  answer's transaction and its opening answered no entries with `more: true`, and its text said
+  "Nothing is owed to your name." while the rest stayed owed. Such an answer is now withdrawn, its
+  receipt and the marks it made with it, and formed again past what it held, as a board read reads on
+  past an emptied page, so it shows what is still owed or truly nothing.
+
 ## [0.10.0] - 2026-12-10
 
 The contract is unchanged, at revision 6. Messages' is at revision 2, frozen. A breaking change to

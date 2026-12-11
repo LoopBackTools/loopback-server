@@ -6,7 +6,7 @@ import { Cause, Effect, Exit, Layer, Option, Predicate, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { vi } from "vitest";
 import { Claimed, Page, ThreadClaimed } from "../../src/contract/schema.ts";
-import type { Entry } from "../../src/contract/schema.ts";
+import type { Entry, Person } from "../../src/contract/schema.ts";
 import { Entries, WriteLock } from "../../src/core/board/entries.ts";
 import { noWakes, Recipients, Wakes } from "../../src/core/board/projection.ts";
 import { Owed } from "../../src/core/board/owed.ts";
@@ -15,7 +15,7 @@ import { Lives } from "../../src/core/board/live.ts";
 import type { Following } from "../../src/core/board/live.ts";
 import { Host } from "../../src/core/board/host.ts";
 import { Caller, Names, ThisBoard } from "../../src/core/board/names.ts";
-import { read as readOn } from "../../src/core/board/operations.ts";
+import { read as readOn, removePerson } from "../../src/core/board/operations.ts";
 import { Threads } from "../../src/core/board/threads.ts";
 import { waited as lookOn, waitResult as resultOn, WaitTasks } from "../../src/core/board/waits.ts";
 import { Transactions } from "../../src/core/storage.ts";
@@ -65,7 +65,7 @@ import {
 	until,
 	waited,
 } from "./messages.ts";
-import { owedSeqs, receiptOf } from "./owed.ts";
+import { owedSeqs, query, receiptOf } from "./owed.ts";
 
 /**
  * A person removed from a workspace leaves nothing of theirs readable on its boards: every post,
@@ -187,64 +187,117 @@ type Stores =
 	| Following;
 
 /**
+ * The board's stores, as its operations run on them inside its object, as one of Ada's agents
+ * reading `reads`, its keys the board's own as `keys` wraps them.
+ */
+const storesIn = (
+	board: BoardEnvelope,
+	state: DurableObjectState,
+	keys: (real: Keys["Service"]) => Keys["Service"],
+	reads: number,
+) =>
+	Layer.mergeAll(
+		Entries.layer.pipe(Layer.provideMerge(Recipients.layer)),
+		Owed.layer,
+		Layer.succeed(Wakes, noWakes()),
+		Threads.layer,
+		Names.layer,
+		WaitTasks.layer,
+		Transactions.layer,
+		WriteLock.layer,
+		Layer.effect(Keys, Effect.map(Keys, keys)).pipe(
+			Layer.provide(Keys.layer(masterOf(env), { space: board.space, board: board.board })),
+		),
+	).pipe(
+		Layer.provide(SqliteClient.layer({ storage: state.storage })),
+		Layer.merge(
+			Layer.succeed(
+				Host,
+				Host.of({ arm: () => Effect.void, schedule: () => Effect.void, lease: NAME_LEASE_MS }),
+			),
+		),
+		Layer.merge(Layer.succeed(Caller, Caller.of({ person: ADA, reads }))),
+		Layer.merge(Layer.succeed(ThisBoard, ThisBoard.of({ space: board.space, board: board.board }))),
+		Layer.merge(new Waits(state).layer),
+		Layer.merge(new Lives(state).layer),
+	);
+
+/**
  * Runs `effect` inside the board `board`'s object, on its own stores, as one of Ada's agents, as its
  * operations run, but for its keys: the first opener a read takes answers nothing for every value it
- * is asked to open, as it answers for a person removed between the read's transaction and its
- * opening, so every entry an agent wrote in that read's page is left out. Every opener after it is
- * the board's own.
+ * is asked to open, as one answers for a person removed between the read's transaction and its
+ * opening, so every entry an agent wrote in that read's page is left out, though no removal took
+ * any row away. Every opener after it is the board's own.
  */
 const midRead = <A, E>(board: BoardEnvelope, effect: Effect.Effect<A, E, Stores>) =>
 	Effect.promise(() =>
 		runInDurableObject(stubOf(board), (_board, state) => {
 			let openers = 0;
 
-			const keys = Layer.effect(
-				Keys,
-				Effect.gen(function* () {
-					const real = yield* Keys;
+			const keys = (real: Keys["Service"]) =>
+				Keys.of({
+					...real,
+					opener: Effect.suspend(() => {
+						openers += 1;
 
-					return Keys.of({
-						...real,
-						opener: Effect.suspend(() => {
-							openers += 1;
+						return openers === 1
+							? Effect.succeed((values: ReadonlyArray<unknown>) =>
+									Effect.succeed(values.map(() => Option.none<string>())),
+								)
+							: real.opener;
+					}),
+				});
 
-							return openers === 1
-								? Effect.succeed((values: ReadonlyArray<unknown>) =>
-										Effect.succeed(values.map(() => Option.none<string>())),
-									)
-								: real.opener;
-						}),
-					});
-				}),
-			).pipe(Layer.provide(Keys.layer(masterOf(env), { space: board.space, board: board.board })));
+			return Effect.runPromise(effect.pipe(Effect.provide(storesIn(board, state, keys, 2))));
+		}),
+	);
 
-			const stores = Layer.mergeAll(
-				Entries.layer.pipe(Layer.provideMerge(Recipients.layer)),
-				Owed.layer,
-				Layer.succeed(Wakes, noWakes()),
-				Threads.layer,
-				Names.layer,
-				WaitTasks.layer,
-				Transactions.layer,
-				WriteLock.layer,
-				keys,
-			).pipe(
-				Layer.provide(SqliteClient.layer({ storage: state.storage })),
-				Layer.merge(
-					Layer.succeed(
-						Host,
-						Host.of({ arm: () => Effect.void, schedule: () => Effect.void, lease: NAME_LEASE_MS }),
+/**
+ * Runs `effect` inside the board `board`'s object, on its own stores, as one of Ada's agents reading
+ * `reads`, every opener the board's own, but that the first time anything a read found is opened, the
+ * person `person` is removed from the board first, on the same stores (`removePerson`): what the
+ * read's transaction found of theirs is erased, and their key with it, before it opens, as a removal
+ * landing between a read's transaction and its opening does.
+ */
+const removedMidRead = <A, E>(
+	board: BoardEnvelope,
+	person: string,
+	effect: Effect.Effect<A, E, Stores>,
+	reads = 2,
+) =>
+	Effect.promise(() =>
+		runInDurableObject(stubOf(board), (_board, state) => {
+			let opened = 0;
+			let removal: Effect.Effect<unknown> = Effect.die(new Error("The stores aren't built yet."));
+
+			const keys = (real: Keys["Service"]) =>
+				Keys.of({
+					...real,
+					opener: Effect.map(
+						real.opener,
+						(open) => (values) =>
+							Effect.suspend(() => {
+								opened += 1;
+
+								return opened === 1 ? Effect.andThen(removal, open(values)) : open(values);
+							}),
 					),
-				),
-				Layer.merge(Layer.succeed(Caller, Caller.of({ person: ADA, reads: 2 }))),
-				Layer.merge(
-					Layer.succeed(ThisBoard, ThisBoard.of({ space: board.space, board: board.board })),
-				),
-				Layer.merge(new Waits(state).layer),
-				Layer.merge(new Lives(state).layer),
-			);
+				});
 
-			return Effect.runPromise(effect.pipe(Effect.provide(stores)));
+			return Effect.runPromise(
+				Effect.scoped(
+					Effect.gen(function* () {
+						const stores = yield* Layer.build(storesIn(board, state, keys, reads));
+						// Run holding the board's write lock, as the board runs every removal.
+						removal = Effect.provideContext(
+							Effect.flatMap(WriteLock, (lock) => lock.run(removePerson({ person }))),
+							stores,
+						);
+
+						return yield* Effect.provideContext(effect, stores);
+					}),
+				),
+			);
 		}),
 	);
 
@@ -273,6 +326,44 @@ const owing = (name: string) =>
 
 		return { board, reviewer, taskId };
 	});
+
+/** Cy, a third person, whose agent writes to Ada's reviewer beside Bo's. */
+const CY: Person = { id: "cy", name: "Cy" };
+
+/**
+ * A board where Ada's `reviewer` has started a wait task and is owed 101 posts, 100 by Bo's agents
+ * and then one by `last`'s: a page of 100 owed with one after it. Answers the seq of the last.
+ */
+const owedByBo = (name: string, last: Person) =>
+	Effect.gen(function* () {
+		const board = freshBoard(name);
+		const asBo = { ...board, person: BO };
+		const asLast = { ...board, person: last };
+		const reviewer = yield* agent(board, "reviewer");
+		const writer = yield* writers(asBo, 3);
+		const closer = yield* agent(asLast, "closer");
+		const { taskId } = yield* call(board, "startWait", { as: reviewer }, StartedTask);
+
+		yield* Effect.forEach(
+			Array.from({ length: 100 }, (_, index) => index),
+			(index) => post(asBo, { as: writer(index), text: `Post ${index}`, to: ["reviewer"] }),
+			{ discard: true },
+		);
+
+		const closing = yield* post(asLast, { as: closer, text: "The last post", to: ["reviewer"] });
+
+		return { board, reviewer, taskId, last: closing.seq };
+	});
+
+/** The seqs of the rows owed to the reviewer that were handed over, oldest first. */
+const handedSeqs = (board: BoardEnvelope) =>
+	Effect.map(
+		query(
+			board,
+			"SELECT seq FROM owed WHERE name = 'reviewer' AND handed_epoch IS NOT NULL ORDER BY seq",
+		),
+		(rows) => rows.map((row) => row["seq"]),
+	);
 
 describe("removal", () => {
 	it.effect("is refused secure_delete, so removal relies on emptying the row", () =>
@@ -830,23 +921,142 @@ describe("removal", () => {
 	);
 
 	it.live(
-		"answers a name's page that a removal mid-read leaves with nothing as more owed, dropping nothing",
+		"reads a name's answer on past the page a removal empties as it opens, to what is still owed",
+		() =>
+			Effect.gen(function* () {
+				// Each answer's page of 100 is Bo's, and Bo is removed as it opens: the answer reads on
+				// past them to the one post still owed, Cy's, and says nothing more is.
+				const reading = yield* owedByBo("removed-mid-read", CY);
+				const read = yield* removedMidRead(reading.board, BO.id, readOn({ for: reading.reviewer }));
+				expect([seqsOf(read), read.more, read.owed]).toEqual([[reading.last], false, 1]);
+
+				const atR1 = yield* owedByBo("removed-mid-read-r1", CY);
+				const readR1 = yield* removedMidRead(atR1.board, BO.id, readOn({ for: atR1.reviewer }), 1);
+				expect([seqsOf(readR1), readR1.more]).toEqual([[atR1.last], false]);
+
+				const waiting = yield* owedByBo("removed-mid-look", CY);
+
+				const looked = yield* removedMidRead(
+					waiting.board,
+					BO.id,
+					lookOn({ as: waiting.reviewer }),
+				);
+
+				expect([seqsOf(looked.page), looked.page.more, looked.page.owed]).toEqual([
+					[waiting.last],
+					false,
+					1,
+				]);
+
+				const tasked = yield* owedByBo("removed-mid-result", CY);
+				const { taskId } = tasked;
+
+				expect(yield* call(tasked.board, "checkWait", { taskId }, CheckedTask)).toEqual({
+					status: "completed",
+				});
+
+				const result = yield* removedMidRead(tasked.board, BO.id, resultOn({ taskId }));
+				expect([seqsOf(result), result?.more, result?.owed]).toEqual([[tasked.last], false, 1]);
+
+				// What it stored is what it answered, so a second fetch gives the same.
+				const again = yield* call(tasked.board, "waitResult", { taskId }, Schema.NullOr(Page));
+				expect([seqsOf(again), again?.more, again?.receipt]).toEqual([
+					[tasked.last],
+					false,
+					result?.receipt,
+				]);
+			}),
+		60_000,
+	);
+
+	it.live("answers truly nothing once a removal mid-read empties all a name is owed", () =>
+		Effect.gen(function* () {
+			// Every post the reviewer is owed is Bo's: each answer reads on past its emptied page to
+			// nothing, and says nothing is owed, with no receipt, as an answer that shows nothing does.
+			const reading = yield* owedByBo("emptied-read", BO);
+			const read = yield* removedMidRead(reading.board, BO.id, readOn({ for: reading.reviewer }));
+			expect([seqsOf(read), read.more, read.owed, read.receipt]).toEqual([[], false, 0, undefined]);
+
+			const waiting = yield* owedByBo("emptied-look", BO);
+			const looked = yield* removedMidRead(waiting.board, BO.id, lookOn({ as: waiting.reviewer }));
+			expect([seqsOf(looked.page), looked.page.more, looked.page.owed]).toEqual([[], false, 0]);
+
+			const tasked = yield* owedByBo("emptied-result", BO);
+			const { taskId } = tasked;
+			yield* call(tasked.board, "checkWait", { taskId }, CheckedTask);
+			const result = yield* removedMidRead(tasked.board, BO.id, resultOn({ taskId }));
+			expect([seqsOf(result), result?.more, result?.owed, result?.receipt]).toEqual([
+				[],
+				false,
+				0,
+				undefined,
+			]);
+
+			// No receipt the withdrawn answers made is kept: only the claims' own.
+			for (const board of [reading.board, waiting.board, tasked.board]) {
+				expect(new Set((yield* rowsOf(board, "receipts")).map(({ how }) => how))).toEqual(
+					new Set(["claim"]),
+				);
+			}
+		}),
+	);
+
+	it.live("withdraws an answer that opens to nothing, its receipt and its marks with it", () =>
+		Effect.gen(function* () {
+			// The reviewer was shown Cy's post in a wait task's result, and holds it unacknowledged;
+			// then Bo's agents write 100 posts to it.
+			const board = freshBoard("withdrawn");
+			const reviewer = yield* agent(board, "reviewer");
+			const asCy = { ...board, person: CY };
+			const closer = yield* agent(asCy, "closer");
+			const asBo = { ...board, person: BO };
+			const writer = yield* writers(asBo, 3);
+			const { taskId } = yield* call(board, "startWait", { as: reviewer }, StartedTask);
+			const cys = yield* post(asCy, { as: closer, text: "Cy's post", to: ["reviewer"] });
+			yield* call(board, "checkWait", { taskId }, CheckedTask);
+			const shown = yield* call(board, "waitResult", { taskId }, Page);
+			expect(seqsOf(shown)).toEqual([cys.seq]);
+
+			yield* Effect.forEach(
+				Array.from({ length: 100 }, (_, index) => index),
+				(index) => post(asBo, { as: writer(index), text: `Post ${index}`, to: ["reviewer"] }),
+				{ discard: true },
+			);
+
+			// A held wait's look shows Bo's 100 and points out Cy's post; Bo is removed as it opens.
+			// The answer it withdraws leaves nothing behind: the look after it points Cy's post out,
+			// once, as the first would have, and the name's last receipt is the result's again.
+			const looked = yield* removedMidRead(board, BO.id, lookOn({ as: reviewer }));
+			expect([seqsOf(looked.page), looked.page.reported]).toEqual([[], 1]);
+
+			const [named] = yield* query(board, "SELECT last_receipt FROM names WHERE name = 'reviewer'");
+			expect(named?.["last_receipt"]).toBe(shown.receipt);
+			expect(new Set((yield* rowsOf(board, "receipts")).map(({ how }) => how))).toEqual(
+				new Set(["claim", "task"]),
+			);
+		}),
+	);
+
+	it.live(
+		"reads on past a page that opens to nothing with no removal, leaving each of its rows as it stood",
 		() =>
 			Effect.gen(function* () {
 				const all = Array.from({ length: 101 }, (_, index) => index + 6);
 
-				// Each answer for the name opens its page of 100 with nothing in it: it says more is owed,
-				// and drops nothing, so what the removal left comes in the name's next answer. No cursor
-				// is named that could skip it.
+				// Each answer's first page of 100 opens to nothing, with no row taken away: it is
+				// withdrawn, every row of it left as it stood, never handed, and the answer reads on past
+				// it, once, to the 101st, saying more is owed. Nothing is dropped.
 				const reading = yield* owing("mid-read");
 				const read = yield* midRead(reading.board, readOn({ for: reading.reviewer }));
-				expect([seqsOf(read), read.more]).toEqual([[], true]);
+				expect([seqsOf(read), read.more]).toEqual([[106], true]);
 				expect(yield* owedSeqs(reading.board, "reviewer")).toEqual(all);
+				expect(yield* handedSeqs(reading.board)).toEqual([106]);
 
 				const waiting = yield* owing("mid-look");
 				const looked = yield* midRead(waiting.board, lookOn({ as: waiting.reviewer }));
-				expect([seqsOf(looked.page), looked.page.more]).toEqual([[], true]);
+				expect([seqsOf(looked.page), looked.page.more]).toEqual([[106], true]);
 				expect(yield* owedSeqs(waiting.board, "reviewer")).toEqual(all);
+				expect(yield* handedSeqs(waiting.board)).toEqual([106]);
 
 				const tasked = yield* owing("mid-result");
 
@@ -855,8 +1065,9 @@ describe("removal", () => {
 				).toEqual({ status: "completed" });
 
 				const result = yield* midRead(tasked.board, resultOn({ taskId: tasked.taskId }));
-				expect([seqsOf(result), result?.more]).toEqual([[], true]);
+				expect([seqsOf(result), result?.more]).toEqual([[106], true]);
 				expect(yield* owedSeqs(tasked.board, "reviewer")).toEqual(all);
+				expect(yield* handedSeqs(tasked.board)).toEqual([106]);
 			}),
 		30_000,
 	);

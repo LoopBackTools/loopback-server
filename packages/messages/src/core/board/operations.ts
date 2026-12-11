@@ -69,6 +69,7 @@ import { Host } from "./host.ts";
 import { Caller } from "./names.ts";
 import type { ThisBoard, TokenHash } from "./names.ts";
 import { Owed } from "./owed.ts";
+import type { Acked } from "./owed.ts";
 import { noWakes, Recipients, Wakes } from "./projection.ts";
 import { Threads } from "./threads.ts";
 import {
@@ -81,6 +82,7 @@ import {
 	fieldsOf,
 	holdingOf,
 	openedAnswer,
+	pastOf,
 	sealedOf,
 	startWait,
 	TaskArguments,
@@ -88,7 +90,9 @@ import {
 	WaitedArguments,
 	waitResult,
 	WaitTasks,
+	withdrawing,
 } from "./waits.ts";
+import type { Past, Unopened } from "./waits.ts";
 
 /**
  * What a board does for a call: each operation checks what it was given by the domain's rules, then
@@ -402,7 +406,9 @@ const boardPage = (input: ReadInput, from: (head: number) => number) =>
  * read with its own receipt, and counted; its `ack` acknowledged first. `after` is accepted and
  * ignored, and the answer says so. It acts as the name, so it is an agent's, which the edge holds it
  * to. An r1 caller is answered, after the r1 rule, what was never handed to this holder, in r1's
- * shape.
+ * shape. An answer that opens to nothing, as a removal landing between its transaction and its
+ * opening leaves one, is withdrawn, and the read forms its answer again past it (`pastOf`), until it
+ * answers what is owed or truly nothing.
  */
 const readFor = (input: ReadInput, held: TokenHash) =>
 	Effect.gen(function* () {
@@ -410,66 +416,95 @@ const readFor = (input: ReadInput, held: TokenHash) =>
 		const label = yield* lookedFilterOf(input.label);
 		const thread = input.thread === undefined ? undefined : yield* threadSeq(input.thread);
 		const limit = Math.min(input.limit ?? READ_PAGE, MAX_READ_PAGE);
-		const receipts = yield* drawReceipts();
+		const keys = yield* Keys;
 		const r1 = reads < 2;
+		let past: Past | undefined;
+		let acked: Acked | undefined;
 
 		yield* catchUp;
 
-		const looked = yield* transaction(
-			Effect.gen(function* () {
-				const now = yield* Clock.currentTimeMillis;
-				const { holding } = yield* holdingOf(held);
+		for (;;) {
+			const receipts = yield* drawReceipts();
+			const open = yield* keys.opener;
+			const first = past === undefined;
+			const passed = acked;
 
-				if (thread !== undefined && Option.isNone(yield* (yield* Threads).find(thread))) {
-					return yield* new ThreadNotFound({ thread: threadId(thread) });
-				}
+			const looked = yield* transaction(
+				Effect.gen(function* () {
+					const now = yield* Clock.currentTimeMillis;
+					const { holding } = yield* holdingOf(held);
 
-				const owed = yield* Owed;
-				const acked = yield* owed.begin(holding, r1 ? undefined : input.ack, now);
+					if (thread !== undefined && Option.isNone(yield* (yield* Threads).find(thread))) {
+						return yield* new ThreadNotFound({ thread: threadId(thread) });
+					}
 
-				const formed = yield* owed.form(
-					holding,
-					{ kind: "read", filter: { thread, label, author: input.author }, limit, r1 },
-					"read",
-					receipts,
-					now,
-				);
+					const owed = yield* Owed;
+					const ack = first ? yield* owed.begin(holding, r1 ? undefined : input.ack, now) : passed;
 
-				if (formed.rows.length > 0) {
-					yield* owed.handedThrough(holding.name, yield* (yield* Recipients).checkpoint);
-				}
+					const formed = yield* owed.form(
+						holding,
+						{ kind: "read", filter: { thread, label, author: input.author }, limit, r1 },
+						"read",
+						receipts,
+						now,
+						past?.owed,
+					);
 
-				const handBack =
-					!r1 && formed.rows.length === 0 && input.ack !== undefined
-						? yield* owed.handBack(holding, now)
-						: undefined;
+					if (formed.rows.length > 0) {
+						yield* owed.handedThrough(holding.name, yield* (yield* Recipients).checkpoint);
+					}
 
-				const head = yield* (yield* Entries).head;
+					const handBack =
+						!r1 && formed.rows.length === 0 && input.ack !== undefined
+							? yield* owed.handBack(holding, now)
+							: undefined;
 
-				const sealed = yield* sealedOf(
-					formed.rows.map(({ seq }) => seq),
-					undefined,
-					head,
-				);
+					const head = yield* (yield* Entries).head;
 
-				const formedFields = fieldsOf(formed);
+					const sealed = yield* sealedOf(
+						formed.rows.map(({ seq }) => seq),
+						undefined,
+						head,
+					);
 
-				const handed: Partial<Page> =
-					handBack === undefined ? formedFields : { ...formedFields, receipt: handBack };
+					const formedFields = fieldsOf(formed);
 
-				const told: Partial<Page> = !r1 && (yield* behind) ? { ...handed, behind: true } : handed;
+					const handed: Partial<Page> =
+						handBack === undefined ? formedFields : { ...formedFields, receipt: handBack };
 
-				const acknowledged: Partial<Page> =
-					acked !== undefined && !acked.known ? { ...told, ackUnknown: true } : told;
+					const told: Partial<Page> = !r1 && (yield* behind) ? { ...handed, behind: true } : handed;
 
-				const fields: Partial<Page> =
-					!r1 && input.after !== undefined ? { ...acknowledged, afterIgnored: true } : acknowledged;
+					const acknowledged: Partial<Page> =
+						ack !== undefined && !ack.known ? { ...told, ackUnknown: true } : told;
 
-				return { sealed, rows: formed.rows, fields };
-			}),
-		);
+					const fields: Partial<Page> =
+						!r1 && input.after !== undefined
+							? { ...acknowledged, afterIgnored: true }
+							: acknowledged;
 
-		return yield* openedAnswer(looked.sealed, looked.rows, looked.fields, r1);
+					const unopened: Unopened = {
+						sealed,
+						rows: formed.rows,
+						fields,
+						boardLast: undefined,
+						marked: formed.marked,
+					};
+
+					return { unopened, ack };
+				}),
+			);
+
+			const page = yield* openedAnswer(looked.unopened, open, r1);
+			const on = pastOf(looked.unopened, page, past);
+
+			if (on === undefined) {
+				return page;
+			}
+
+			yield* transaction(withdrawing(on));
+			acked = looked.ack;
+			past = on;
+		}
 	});
 
 /**

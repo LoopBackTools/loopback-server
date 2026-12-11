@@ -18,6 +18,10 @@ import type { Looked } from "./sealed.ts";
  * Every query that counts, wakes on, answers or shows owed rows uses one predicate (`owedTo`): an owed
  * row of a reason the caller's revision knows, whose entry isn't removed, is readable at that
  * revision, and can still be opened, its person's key not shredded.
+ *
+ * An answer is opened after its transaction, so a removal can land between: one left with nothing to
+ * show is withdrawn before anyone sees it (`withdraw`), every change its forming made undone where
+ * nothing has changed it since, and the call forms its answer again past it (waits.ts, `pastOf`).
  */
 
 /** Who a call for a name is: the name, its holder's epoch and person, and the revision it reads. */
@@ -75,6 +79,31 @@ export interface Shown {
 	readonly shownBefore?: ShownBefore;
 }
 
+/** A row's last hand-over, as an answer found it before handing the row over itself. */
+export interface Handover {
+	readonly seq: number;
+	readonly epoch: number | null;
+	readonly receipt: string | null;
+	readonly how: string | null;
+	readonly reads: number | null;
+	readonly repeated: number | null;
+}
+
+/**
+ * What forming an answer for a name changed, so that one withdrawn before anyone saw it leaves
+ * nothing behind (`withdraw`): the receipt it made, if it showed rows, and the name's last receipt
+ * before it; each row it handed over, as the row stood before; and each row it pointed out, with the
+ * mark it had before.
+ */
+export interface Marked {
+	readonly name: string;
+	readonly epoch: number;
+	readonly receipt: string | undefined;
+	readonly lastReceipt: string | null;
+	readonly handed: ReadonlyArray<Handover>;
+	readonly pointed: ReadonlyArray<{ readonly seq: number; readonly repeated: number | null }>;
+}
+
 /** What an answer for a name came to, before its entries are opened. */
 export interface Formed {
 	readonly rows: ReadonlyArray<Shown>;
@@ -87,6 +116,8 @@ export interface Formed {
 	readonly reported?: number;
 	/** Its own receipt, when it shows rows. */
 	readonly receipt?: string;
+	/** What forming it changed, to withdraw it by; never part of the page. */
+	readonly marked: Marked;
 }
 
 /** What an `ack` came to: whether the receipt was one this board takes. */
@@ -127,8 +158,8 @@ export class Owed extends Context.Service<
 		/**
 		 * The answer `form` gives `holding` now, handed over `how` when it shows rows, with its own
 		 * receipt, one of `receipts` the board doesn't keep yet: its rows, oldest first, its counts, and
-		 * the rows it points out marked so. `dry` forms nothing and hands nothing: it only answers whether
-		 * the answer would be non-empty, as a wait's predicate asks.
+		 * the rows it points out marked so. With `past`, it shows only rows after that seq, as an answer
+		 * reading on past a page that opened to nothing does; its counts stay the name's.
 		 */
 		readonly form: (
 			holding: Holding,
@@ -136,7 +167,14 @@ export class Owed extends Context.Service<
 			how: How,
 			receipts: readonly [string, string],
 			now: number,
+			past?: number,
 		) => Effect.Effect<Formed>;
+		/**
+		 * Takes back the answer whose forming changed `marked`, as one that opened to nothing and was
+		 * never seen is: its receipt goes, the name's last receipt is what it was again, and each row it
+		 * handed over or pointed out stands as it did before, where nothing else has changed it since.
+		 */
+		readonly withdraw: (marked: Marked) => Effect.Effect<void>;
 		/** Whether the wait `form` would answer anything now: rows to show, or rows to point out. */
 		readonly answerable: (holding: Holding, form: Form) => Effect.Effect<boolean>;
 		/**
@@ -318,11 +356,13 @@ export class Owed extends Context.Service<
 				how: How,
 				receipts: readonly [string, string],
 				now: number,
+				past?: number,
 			) =>
 				Effect.gen(function* () {
 					const scope = owedTo(holding.name, holding.reads);
 					const answerable = answerableBy(holding, given);
 					const limit = given.kind === "read" ? given.limit : 100;
+					const after = past === undefined ? sql`` : sql` AND o.seq > ${past}`;
 
 					const [counts] = yield* sql<{
 						readonly owed: number;
@@ -346,10 +386,15 @@ export class Owed extends Context.Service<
 						readonly seq: number;
 						readonly reason: Reason;
 						readonly handedEpoch: number | null;
+						readonly handedReceipt: string | null;
+						readonly handedHow: string | null;
+						readonly handedReads: number | null;
+						readonly repeated: number | null;
 					}>`
-						SELECT o.seq, o.reason, o.handed_epoch AS handedEpoch
+						SELECT o.seq, o.reason, o.handed_epoch AS handedEpoch, o.handed_receipt AS handedReceipt,
+							o.handed_how AS handedHow, o.handed_reads AS handedReads, o.repeated_epoch AS repeated
 						FROM owed o JOIN entries e ON e.seq = o.seq
-						WHERE ${scope} AND ${answerable}
+						WHERE ${scope} AND ${answerable}${after}
 						ORDER BY o.seq
 						LIMIT ${limit}
 					`.pipe(stored);
@@ -371,8 +416,14 @@ export class Owed extends Context.Service<
 					const pointing =
 						isWait && !r1 ? (counts?.inResults ?? 0) + (counts?.unacknowledged ?? 0) : 0;
 
+					let pointed: Marked["pointed"] = [];
+
 					// Pointed out now, once per row per holder.
 					if (pointing > 0) {
+						pointed = yield* sql<{ readonly seq: number; readonly repeated: number | null }>`
+							SELECT o.seq, o.repeated_epoch AS repeated FROM owed o JOIN entries e ON e.seq = o.seq
+							WHERE ${scope} AND ${pointable(holding, given)}
+						`.pipe(stored);
 						yield* sql`
 							UPDATE owed SET repeated_epoch = ${holding.epoch}
 							WHERE name = ${holding.name} AND seq IN (
@@ -383,6 +434,7 @@ export class Owed extends Context.Service<
 					}
 
 					let receipt: string | undefined;
+					let lastReceipt: string | null = null;
 
 					if (rows.length > 0) {
 						const taken = yield* sql<{ readonly id: string }>`
@@ -425,13 +477,40 @@ export class Owed extends Context.Service<
 								END
 							WHERE name = ${holding.name} AND seq IN (SELECT seq FROM receipt_rows WHERE receipt = ${receipt})
 						`.pipe(stored);
+
+						const [named] = yield* sql<{ readonly last: string | null }>`
+							SELECT last_receipt AS last FROM names WHERE name = ${holding.name}
+						`.pipe(stored);
+
+						lastReceipt = named?.last ?? null;
 						yield* sql`UPDATE names SET last_receipt = ${receipt} WHERE name = ${holding.name}`.pipe(
 							stored,
 						);
 					}
 
+					const marked: Marked = {
+						name: holding.name,
+						epoch: holding.epoch,
+						receipt,
+						lastReceipt,
+						handed:
+							receipt === undefined
+								? []
+								: page.map(
+										({ seq, handedEpoch, handedReceipt, handedHow, handedReads, repeated }) => ({
+											seq,
+											epoch: handedEpoch,
+											receipt: handedReceipt,
+											how: handedHow,
+											reads: handedReads,
+											repeated,
+										}),
+									),
+						pointed,
+					};
+
 					if (r1) {
-						return { rows, more };
+						return { rows, more, marked };
 					}
 
 					const reported = isWait && rows.length === 0 && pointing > 0 ? pointing : 0;
@@ -442,7 +521,7 @@ export class Owed extends Context.Service<
 					const still = isWait ? (counts?.still ?? 0) : 0;
 
 					// Each part is said only when it counts something.
-					const total: Formed = { rows, more, owed: counts?.owed ?? 0 };
+					const total: Formed = { rows, more, owed: counts?.owed ?? 0, marked };
 					const withOutside: Formed = outside > 0 ? { ...total, outside } : total;
 					const withInResults: Formed = inResults > 0 ? { ...withOutside, inResults } : withOutside;
 
@@ -458,6 +537,61 @@ export class Owed extends Context.Service<
 						receipt === undefined ? withReported : { ...withReported, receipt };
 
 					return formed;
+				});
+
+			const withdraw = (marked: Marked) =>
+				Effect.gen(function* () {
+					if (marked.receipt !== undefined && marked.handed.length > 0) {
+						const handed = JSON.stringify(
+							marked.handed.map(({ seq, epoch, receipt, how, reads, repeated }) => [
+								seq,
+								epoch,
+								receipt,
+								how,
+								reads,
+								repeated,
+							]),
+						);
+
+						yield* sql`
+							UPDATE owed SET
+								handed_epoch = j.epoch, handed_receipt = j.receipt, handed_how = j.how,
+								handed_reads = j.reads, repeated_epoch = j.repeated
+							FROM (
+								SELECT json_extract(value, '$[0]') AS seq, json_extract(value, '$[1]') AS epoch,
+									json_extract(value, '$[2]') AS receipt, json_extract(value, '$[3]') AS how,
+									json_extract(value, '$[4]') AS reads, json_extract(value, '$[5]') AS repeated
+								FROM json_each(${handed})
+							) j
+							WHERE owed.name = ${marked.name} AND owed.seq = j.seq
+								AND owed.handed_receipt = ${marked.receipt}
+						`.pipe(stored);
+					}
+
+					if (marked.pointed.length > 0) {
+						const pointed = JSON.stringify(
+							marked.pointed.map(({ seq, repeated }) => [seq, repeated]),
+						);
+
+						yield* sql`
+							UPDATE owed SET repeated_epoch = j.repeated
+							FROM (
+								SELECT json_extract(value, '$[0]') AS seq, json_extract(value, '$[1]') AS repeated
+								FROM json_each(${pointed})
+							) j
+							WHERE owed.name = ${marked.name} AND owed.seq = j.seq
+								AND owed.repeated_epoch = ${marked.epoch}
+						`.pipe(stored);
+					}
+
+					if (marked.receipt !== undefined) {
+						yield* sql`DELETE FROM receipt_rows WHERE receipt = ${marked.receipt}`.pipe(stored);
+						yield* sql`DELETE FROM receipts WHERE id = ${marked.receipt}`.pipe(stored);
+						yield* sql`
+							UPDATE names SET last_receipt = ${marked.lastReceipt}
+							WHERE name = ${marked.name} AND last_receipt = ${marked.receipt}
+						`.pipe(stored);
+					}
 				});
 
 			const answerable = (holding: Holding, given: Form) =>
@@ -626,6 +760,7 @@ export class Owed extends Context.Service<
 				keepOpenCall,
 				begin,
 				form,
+				withdraw,
 				answerable,
 				handBack,
 				unshown,
