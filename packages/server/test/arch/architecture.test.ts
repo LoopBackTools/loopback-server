@@ -15,8 +15,9 @@ import { SafeMessage } from "../../src/log/safe.ts";
  * from the contract. Inside it, the domain knows nothing else but the RPC's types, and the space (the
  * Durable Object and its operations) knows only the domain, the RPC's types, the line it writes and
  * how a store meets newer code (`src/restart.ts`), which Messages' stores share.
- * `src/rpc.ts` is what edges import, so it brings nothing with it. `src/log` is the line the core
- * writes, so it knows only Effect. Where the core may reach in the workspace is held at the root, in
+ * `src/rpc` is what edges import, so it brings nothing of the core with it: its own files, the line's
+ * leaf it carries its answers in, and Effect. `src/log` is the line the core writes, so it knows only
+ * Effect. Where the core may reach in the workspace is held at the root, in
  * scripts/architecture.test.ts.
  *
  * Imports are read through the reader every repository shares (tools/architecture), so a type that
@@ -38,8 +39,8 @@ const PACKAGES =
  */
 const RUNTIME = new Set(["src/core/space/object.ts", "src/core/space/room.ts", "src/core/core.ts"]);
 
-/** The RPC's module, which the core answers, and of which the domain and the space name types alone. */
-const RPC = "src/rpc.ts";
+/** The RPC's folder, which the core answers, and of which the domain and the space name types alone. */
+const RPC = "src/rpc";
 
 // The package's own files, from where its tests run, read with TypeScript's own parser, which runs
 // in a process of its own: the reader's for imports, and this one for the rest of the source.
@@ -91,8 +92,9 @@ const loaded = async (file: string) =>
 		each.loading === "type" ? [] : [each.target ?? named(each)],
 	);
 
-/** Whether a module is the RPC, named for its types alone, which the runtime never loads. */
-const rpcTypes = ({ target, loading }: Import) => target === RPC && loading === "type";
+/** Whether a module is the RPC's, named for its types alone, which the runtime never loads. */
+const rpcTypes = ({ target, loading }: Import) =>
+	target !== undefined && within(target, RPC) && loading === "type";
 
 describe("the core's dependencies", () => {
 	// A rule over a folder that does not exist passes by matching nothing: a renamed folder would
@@ -170,10 +172,25 @@ describe("the core's dependencies", () => {
 		).toEqual([]);
 	});
 
-	it("give edges an RPC module that brings nothing of the core with it", async () => {
-		// `rpc.ts` sits beside `core/`, not in it, and names nothing of it. All it loads is the mark
-		// its errors declare their text with, which loads nothing.
-		expect(await loaded(RPC)).toEqual(["src/log/safe.ts"]);
+	it("give edges an RPC that brings nothing of the core with it", async () => {
+		// `rpc/` sits beside `core/`, not in it, and names nothing of it. All it loads is its own
+		// files, the line's leaf its answers are carried in, which loads only Effect, and Effect.
+		const files = await reader.modulesIn(RPC);
+		const strays: Array<string> = [];
+
+		for (const file of files) {
+			// oxlint-disable-next-line no-await-in-loop -- the files are read and checked one after another, so what the check finds is in the files' order: read together, it would be in the order the reads finished
+			for (const module of await loaded(file)) {
+				if (!within(module, RPC) && !within(module, "src/log") && !/^effect(\/|$)/.test(module)) {
+					strays.push(`${file} loads ${module}`);
+				}
+			}
+		}
+
+		expect(files).toEqual(
+			expect.arrayContaining(["src/rpc/calls.ts", "src/rpc/index.ts", "src/rpc/types.ts"]),
+		);
+		expect(strays).toEqual([]);
 		expect(await loaded("src/log/safe.ts")).toEqual([]);
 	});
 
@@ -245,12 +262,13 @@ describe("the safe messages", () => {
 		// A rule that finds no declaration passes by matching nothing: the server's own are there.
 		expect(declared.map((each) => each.replace(/:\d+ /, " "))).toEqual(
 			expect.arrayContaining([
-				"src/core/core.ts declares CallDied's",
+				"src/core/core.ts declares LegacyCallDied's",
 				"src/core/space/object.ts declares AlarmFailed's",
 				"src/core/space/services.ts declares SpaceUnreachable's",
 				"src/core/space/store.ts declares ThreadUnreadable's",
 				"src/edge/run.ts declares Unhandled's",
-				"src/rpc.ts declares StoreUnreachable's",
+				"src/log/legacy.ts declares LegacyStoreUnreachable's",
+				"src/log/service.ts declares CallFailed's",
 			]),
 		);
 	});

@@ -11,12 +11,12 @@ import type {
 	AgentPaused,
 	AskOutcome,
 	Caller,
-	CoreRpc,
+	CoreCalls,
 	IssuedUpload,
 	OpenMode,
 	Pause,
 	Wait,
-} from "../rpc.ts";
+} from "../rpc/types.ts";
 import { uploadPath } from "./addresses.ts";
 import { profileOf, unknownClient } from "./clients/profiles.ts";
 import type { ClientProfile } from "./clients/profiles.ts";
@@ -68,7 +68,7 @@ export interface AgentCaller {
 	 * edge's revision, and metered, then kept for the rest of the call. A call that needs no core
 	 * never reaches one, and a core that can't be reached fails only the calls that need it.
 	 */
-	readonly core: () => Promise<CoreRpc>;
+	readonly core: () => Promise<CoreCalls>;
 	/** The edge's own origin, which the inbox and upload addresses are on. */
 	readonly origin: string;
 	readonly inbox: Inbox;
@@ -343,7 +343,7 @@ const hooked = async <A extends object>(
 	agent: AgentCaller,
 	v: number | undefined,
 	quiet: string,
-	work: (core: CoreRpc) => Promise<A>,
+	work: (core: CoreCalls) => Promise<A>,
 	promptId?: string,
 ) => {
 	const unserved = versionRefused(v);
@@ -435,7 +435,7 @@ const told = (agent: AgentCaller, outcome: AskOutcome) => {
 const deciding = (
 	agent: AgentCaller,
 	v: number | undefined,
-	decide: (core: CoreRpc, mode: OpenMode | undefined) => Promise<AskOutcome>,
+	decide: (core: CoreCalls, mode: OpenMode | undefined) => Promise<AskOutcome>,
 	promptId: string | undefined,
 ) =>
 	hooked(
@@ -628,8 +628,8 @@ const ticketText = (ticket: UploadTicket): string =>
  * A core reached through `reach` the first time it is asked for, and the same one, or the same
  * failure, every time after: an `AgentCaller`'s `core`.
  */
-export const coreOnFirstUse = (reach: () => Promise<CoreRpc>): (() => Promise<CoreRpc>) => {
-	let core: Promise<CoreRpc> | undefined;
+export const coreOnFirstUse = (reach: () => Promise<CoreCalls>): (() => Promise<CoreCalls>) => {
+	let core: Promise<CoreCalls> | undefined;
 
 	return () => (core ??= reach());
 };
@@ -638,7 +638,10 @@ export const coreOnFirstUse = (reach: () => Promise<CoreRpc>): (() => Promise<Co
  * Runs a call's work on its core, handing a failure to the surface it came through: reaching the
  * core's included, so a core being updated is the call's to answer for.
  */
-const attempt = async <A>(agent: AgentCaller, work: (core: CoreRpc) => Promise<A>): Promise<A> => {
+const attempt = async <A>(
+	agent: AgentCaller,
+	work: (core: CoreCalls) => Promise<A>,
+): Promise<A> => {
 	try {
 		return await work(await agent.core());
 	} catch (error) {
@@ -697,7 +700,7 @@ const pausedOf = async (agent: AgentCaller): Promise<Pause | null> => {
  */
 const opening = async <A extends object>(
 	agent: AgentCaller,
-	open: (core: CoreRpc, mode: OpenMode | undefined) => Promise<AskOutcome>,
+	open: (core: CoreCalls, mode: OpenMode | undefined) => Promise<AskOutcome>,
 	answered: (agent: AgentCaller, outcome: AskOutcome) => A,
 ): Promise<A> => {
 	const refuse = agent.refuseNewAsk;
@@ -1071,7 +1074,7 @@ export const AGENT_OPERATIONS = {
 		// What the core says to the person in the harness's terminal names it as its profile does.
 		const wait = { ...agent.wait, harness: profile.title };
 
-		const asking = (core: CoreRpc, mode: OpenMode | undefined) =>
+		const asking = (core: CoreCalls, mode: OpenMode | undefined) =>
 			core.askPermission(agent.caller, input, agent.client, wait, mode);
 
 		if (input.event !== "PreToolUse") {
@@ -1143,7 +1146,7 @@ export const AGENT_OPERATIONS = {
 			return answered(agent.refused);
 		}
 
-		const close = async (core: CoreRpc) => {
+		const close = async (core: CoreCalls) => {
 			const outcome = await core.terminalAnswered(agent.caller, input);
 
 			return outcome.outcome === "refused"
@@ -1175,7 +1178,7 @@ export const AGENT_OPERATIONS = {
 			return hookText(NOTHING);
 		}
 
-		const name = async (core: CoreRpc) => {
+		const name = async (core: CoreCalls) => {
 			const outcome = await core.sessionProject(agent.caller, input);
 
 			if (outcome.outcome === "named") {

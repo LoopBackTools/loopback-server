@@ -15,8 +15,8 @@ import { LiveFrame } from "../contract/schema.ts";
 import type { Entry } from "../contract/schema.ts";
 import type { RefusalStatus } from "../domain/refusals.ts";
 import { EVENTS, MESSAGES_EDGE } from "../log/index.ts";
-import { ENDED_CODE, liveUpgrade } from "../rpc.ts";
-import type { CoreAnswer, LiveInput, MessagesCoreRpc, Refusal } from "../rpc.ts";
+import { ENDED_CODE, liveUpgrade } from "../rpc/types.ts";
+import type { CoreAnswer, LiveInput, MessagesCoreCalls, Refusal } from "../rpc/types.ts";
 import { readInputSchema } from "./generated/schemas.gen.ts";
 import { asName, liveRefusal, settle } from "./handlers.ts";
 import type { Served } from "./handlers.ts";
@@ -30,7 +30,7 @@ import type { Served } from "./handlers.ts";
  * its name with `for` without taking anything addressed to it; following for a name is an agent's,
  * refused a person's own credential before the core, as every call for a name is (`asName`).
  *
- * - `events/poll` answers at once, from the board as a follower reads it (`MessagesCoreRpc.follow`).
+ * - `events/poll` answers at once, from the board as a follower reads it (`MessagesCoreCalls.follow`).
  * - `events/stream` is confirmed (`notifications/events/active`), then relays the board's live socket
  *   as `notifications/events/event`, with a heartbeat carrying the cursor whenever the plan's
  *   keep-alive passes with nothing else sent. It is held at most the plan's hold, cut short before
@@ -239,7 +239,7 @@ const decodeFrame = Schema.decodeUnknownResult(Schema.fromJsonString(LiveFrame))
 const following = <Body>(
 	call: Served,
 	args: EventArguments,
-	answer: (core: MessagesCoreRpc) => Promise<CoreAnswer<Body>>,
+	answer: (core: MessagesCoreCalls) => Promise<CoreAnswer<Body>>,
 ) => (args.for === undefined ? settle(call, answer) : asName(call, answer));
 
 /** The edge's writer, for a stream that ends on a frame it couldn't read. */

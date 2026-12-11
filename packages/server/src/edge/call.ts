@@ -1,4 +1,4 @@
-import type { Caller, CoreRpc } from "../rpc.ts";
+import type { Caller, CoreCalls } from "../rpc/types.ts";
 import type { Budgets } from "./budgets.ts";
 import type { Access, FeedbackSink, Inbox, People, Refusal } from "./ports.ts";
 
@@ -16,7 +16,7 @@ export interface EdgeCall {
 	 * port is told the access only for the access's own workspace: any other, as an upload address or
 	 * an event ticket names, is one no gate vouched for.
 	 */
-	readonly core: (workspace: string) => Promise<CoreRpc>;
+	readonly core: (workspace: string) => Promise<CoreCalls>;
 	/** The edge's own origin, which the inbox and upload addresses are on. */
 	readonly origin: string;
 	/**

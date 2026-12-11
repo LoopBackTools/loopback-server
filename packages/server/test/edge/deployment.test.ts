@@ -6,7 +6,7 @@ import type { Deployment } from "../../src/edge/deployment.ts";
 import { APP_INBOX } from "../../src/edge/ports.ts";
 import type { Access, Admitted } from "../../src/edge/ports.ts";
 import { revisionCheck } from "../../src/edge/revision.ts";
-import type { CoreRpc } from "../../src/rpc.ts";
+import type { CoreRpc } from "../../src/rpc/wire.ts";
 
 const ACCESS: Access = {
 	workspace: "acme",

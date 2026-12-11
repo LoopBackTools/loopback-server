@@ -3,13 +3,14 @@
 import type { Me } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import type { AskChange } from "@loopbacktools/contract/schema";
-import { exports, RpcTarget, WorkerEntrypoint } from "cloudflare:workers";
+import { DurableObject, exports, RpcTarget, WorkerEntrypoint } from "cloudflare:workers";
 import { Cause, Effect, Layer } from "effect";
 import type { Clock } from "effect";
 import {
 	AskEvents,
 	AskEventsUnavailable,
 	Core,
+	coreReadyHook,
 	Space as CoreSpace,
 	withAskEvents,
 } from "../../src/core/index.ts";
@@ -27,7 +28,11 @@ import type { StoreNamespaces } from "../../src/core/spaces.ts";
 import { createEdge, rpcOf } from "../../src/edge/index.ts";
 import { Room as SharedRoom, roomNowHook } from "../../src/core/space/room.ts";
 import { roomSocketNow } from "../core/room-clock.ts";
-import type { Caller, CoreRpc } from "../../src/rpc.ts";
+import { CallFailed, CODE_TEXT, isCallFailed } from "../../src/log/service.ts";
+import { coreCalls } from "../../src/rpc/calls.ts";
+import { eventsUpgrade } from "../../src/rpc/index.ts";
+import type { Caller, PauseWord } from "../../src/rpc/index.ts";
+import type { CoreRpc } from "../../src/rpc/wire.ts";
 import { storeClock } from "../core/clock.ts";
 import { flaky } from "../core/r2.ts";
 import { PORTS } from "./deployment.ts";
@@ -52,7 +57,7 @@ const unreached = (words: string) => new Error(`internal error; reference = ${wo
 
 /**
  * The workspace's store, as the core exports it, reading the clock its workspace is held at. While
- * `unreachable` holds words, this store rejects every call (`unreached`).
+ * `unreachable` holds words, this store rejects every call, and every socket's upgrade (`unreached`).
  */
 export class Space extends CoreSpace {
 	unreachable: string | undefined = undefined;
@@ -63,6 +68,14 @@ export class Space extends CoreSpace {
 		}
 
 		return super.call(method, args, envelope);
+	}
+
+	override async fetch(request: Request) {
+		if (this.unreachable !== undefined) {
+			throw unreached(this.unreachable);
+		}
+
+		return super.fetch(request);
 	}
 
 	protected override [clockHook](): Clock.Clock {
@@ -299,6 +312,29 @@ export class Person extends withAskEvents(() => recorder) {
 	}
 }
 
+/**
+ * A core whose deployment runs a readiness of its own after the core's (`coreReadyHook`), as a host
+ * whose cores serve Messages waits on Messages' readiness: one that isn't ready yet, as Messages'
+ * directory isn't while a new core's stores don't answer, so the hook dies with what Messages'
+ * adapter raises for it, `CallFailed` of `StoreUnreachable`, which Messages logged as a warning.
+ */
+export class HookedCore extends Core {
+	protected override [coreReadyHook](space: string) {
+		return Effect.logWarning("A store didn't answer a call to Messages' core").pipe(
+			Effect.annotateLogs({ event: "messages.store_unreachable", "loopback.call": "ready" }),
+			Effect.andThen(
+				Effect.die(
+					new CallFailed({
+						error: { code: "StoreUnreachable", message: CODE_TEXT.StoreUnreachable },
+						call: "ready",
+						space,
+					}),
+				),
+			),
+		);
+	}
+}
+
 /** A core one revision behind the edge, as one is until its own deploy lands. */
 export class OldCore extends Core {
 	override async revision() {
@@ -413,5 +449,96 @@ class CoreHandle extends RpcTarget {
 export class CoreRouter extends WorkerEntrypoint<Env> {
 	core() {
 		return new CoreHandle(rpcOf(this.env.CORE));
+	}
+}
+
+/**
+ * A host that takes the core's answer a moment after the core gave it, as hosted's control plane and
+ * edge do: they reach each workspace's core through a Workers for Platforms dispatch namespace, from
+ * Workers of their own, so a core's answer reaches them only after it has left the core. In this one
+ * runtime a caller takes an answer as soon as it is given, so this caller is a Durable Object that
+ * closes its input gate for `takesMs` once it has made the call: the core's answer waits that long
+ * to be taken, as it does on its way to another Worker. It calls the core as the edge does, over a
+ * binding to the core's entrypoint, read through the core's adapter (`coreCalls`), and answers what
+ * it was told: `answered`, the code of the failure the core answered, the name of the error the call
+ * rejected with, or an upgrade's status.
+ */
+export class LateCaller extends DurableObject<Env> {
+	/** The core behind `binding`, read as every caller reads it. */
+	#core(binding: Fetcher) {
+		return coreCalls(rpcOf(binding), {
+			service: { name: "late-caller" },
+			event: "test.core_failed",
+		});
+	}
+
+	/** The core's `ready(space)`, its answer taken `takesMs` after the core gave it. */
+	ready(space: string, takesMs: number): Promise<string> {
+		return this.#late(this.#core(this.env.CORE).ready(space), takesMs);
+	}
+
+	/** The core's `pause(space, said, revision)`, its answer taken `takesMs` after the core gave it. */
+	pause(
+		space: string,
+		said: ReadonlyArray<PauseWord>,
+		revision: number,
+		takesMs: number,
+	): Promise<string> {
+		return this.#late(this.#core(this.env.CORE).pause(space, said, revision), takesMs);
+	}
+
+	/**
+	 * The core's `ready(space)` as a 0.10.0 caller makes it, naming no `rpc`, over the raw binding:
+	 * the core answers it as it did, throwing what it refuses, for one release.
+	 */
+	readyNamingNone(space: string, takesMs: number): Promise<string> {
+		return this.#late(rpcOf(this.env.CORE).ready(space), takesMs);
+	}
+
+	/** The hooked core's `ready(space)` (`HookedCore`), its answer taken `takesMs` late. */
+	hookedReady(space: string, takesMs: number): Promise<string> {
+		return this.#late(this.#core(this.env.HOOKED_CORE).ready(space), takesMs);
+	}
+
+	/**
+	 * An inbox's socket upgrade with `ticket`, to the core or the misplaced one, its answer taken
+	 * `takesMs` late: answered with the upgrade's status.
+	 */
+	upgrade(ticket: string, core: "core" | "misplaced", takesMs: number): Promise<string> {
+		const binding = core === "core" ? this.env.CORE : this.env.MISPLACED_CORE;
+
+		return this.#late(
+			this.#core(binding).fetch(
+				eventsUpgrade(ticket, { Upgrade: "websocket", "Sec-WebSocket-Protocol": "loopback.v1" }),
+			),
+			takesMs,
+		);
+	}
+
+	async #late(call: Promise<unknown>, takesMs: number): Promise<string> {
+		// An upgrade's answer is read to its end, as an edge hands it on to its client: one left
+		// unread holds its call open, and its call never ends.
+		const taken = call.then(
+			async (answer) => {
+				// oxlint-disable-next-line @nkzw/no-instanceof -- a raw call answers a Response, and every other call its value
+				if (!(answer instanceof Response)) {
+					return "answered";
+				}
+
+				await answer.text();
+
+				return `status ${answer.status}`;
+			},
+			// oxlint-disable-next-line anti-slop/no-unknown-parameters -- conflict: use-unknown-in-catch-callback-variable has a rejection's callback take unknown
+			(error: unknown) =>
+				isCallFailed(error) ? error.code : error instanceof Error ? error.name : String(error),
+		);
+
+		if (takesMs > 0) {
+			// The gate is closed until the wait ends, and nothing the core answered is taken before then.
+			void this.ctx.blockConcurrencyWhile(() => scheduler.wait(takesMs));
+		}
+
+		return taken;
 	}
 }

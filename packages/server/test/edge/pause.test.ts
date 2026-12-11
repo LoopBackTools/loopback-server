@@ -1,6 +1,6 @@
 import { Predicate } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Pause } from "../../src/rpc.ts";
+import type { Pause } from "../../src/rpc/index.ts";
 import {
 	api,
 	callTool,

@@ -71,6 +71,13 @@ export const EVENTS = {
 	 * fails as `StoreUnreachable`.
 	 */
 	storeUnreachable: "messages.store_unreachable",
+	/**
+	 * A call to Messages' core failed, as the core answered, read by the mount's adapter
+	 * (`messagesCalls`), the first alerted Worker to read it: an error for a defect or a setting the
+	 * deployment lacks, naming the core's incident, which pages, and a warning for a store that didn't
+	 * answer, as the server's edge writes `edge.core_failed` for its own core.
+	 */
+	coreFailed: "messages.core_failed",
 } as const;
 
 /** One of Messages' events. */

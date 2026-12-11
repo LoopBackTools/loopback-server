@@ -9,8 +9,8 @@ import { Context, Data, Effect, Exit, Layer, Option, Queue, Schema, Scope } from
 import type { Page } from "../contract/schema.ts";
 import type { Refusal } from "../domain/errors.ts";
 import { EVENTS } from "../log/index.ts";
-import { DEPARTURES, ENDED_CODE } from "../rpc.ts";
-import type { Departed, Wait } from "../rpc.ts";
+import { DEPARTURES, ENDED_CODE } from "../rpc/types.ts";
+import type { Departed, Wait } from "../rpc/types.ts";
 
 /**
  * How an agent waits on a board (docs/messages.md, "Waking"). The board's side: each wait is a

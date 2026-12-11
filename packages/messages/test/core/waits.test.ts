@@ -8,8 +8,8 @@ import { refusalOf as refusalAnswer } from "../../src/domain/refusals.ts";
 import { NAME_LEASE_MS, RECEIPT_KEEP_MS, WAIT_TASK_KEEP_MS } from "../../src/domain/limits.ts";
 import { WaitFor } from "../../src/core/waiting.ts";
 import { EVENTS } from "../../src/log/index.ts";
-import { WaitTaskState } from "../../src/rpc.ts";
-import type { Wait } from "../../src/rpc.ts";
+import { WaitTaskState } from "../../src/rpc/index.ts";
+import type { Wait } from "../../src/rpc/index.ts";
 import type { BoardEnvelope } from "../../src/core/rpc.ts";
 import {
 	ADA,

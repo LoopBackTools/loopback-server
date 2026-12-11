@@ -1,5 +1,5 @@
-import { agentRefusal, CORE_BEHIND, NotConfigured, RetryLater } from "@loopbacktools/server/edge";
-import { SafeMessage } from "@loopbacktools/server/log";
+import { agentRefusal, CORE_BEHIND, RetryLater } from "@loopbacktools/server/edge";
+import { CallFailed, CODE_TEXT, isCallFailed, SafeMessage } from "@loopbacktools/server/log";
 import { Schema } from "effect";
 import { problem } from "../contract/index.ts";
 import { ProblemCode } from "../contract/schema.ts";
@@ -9,13 +9,11 @@ import type { RefusalStatus } from "../domain/refusals.ts";
 import type {
 	Answer,
 	CoreAnswer,
-	CoreBehind,
 	MessagesCaller,
-	MessagesCoreRpc,
-	NotConfigured as CoreNotConfigured,
+	MessagesCoreCalls,
 	Refusal,
 	Wait,
-} from "../rpc.ts";
+} from "../rpc/types.ts";
 import type { ZodType } from "zod";
 import type { Operations } from "./generated/app.gen.ts";
 import {
@@ -33,8 +31,8 @@ import { NEXT } from "./next.ts";
  * The contract's operations, each a call to the core of the caller's workspace: what the core
  * answered, at 200, or the refusal it answered with, at the status its operation declares, as the
  * surface the call came on writes a refusal (`refused`). Over HTTP each is a
- * route of the mount's paths, and over MCP a tool of its part (./tools.ts). A call the core died of
- * is thrown, as `CoreDied`, for the edge to answer.
+ * route of the mount's paths, and over MCP a tool of its part (./tools.ts). A call that came to no
+ * answer of its own is thrown, as the core's adapter raised it (`CallFailed`), for the edge to answer.
  */
 
 /**
@@ -66,7 +64,7 @@ export interface MessagesCall {
 	 * thrown as the server's edge throws it (`RetryLater`), as the server's edge checks its own core
 	 * (`revisionCheck`).
 	 */
-	readonly core: () => Promise<MessagesCoreRpc>;
+	readonly core: () => Promise<MessagesCoreCalls>;
 	/** When the caller's credential runs out, in epoch milliseconds: `Infinity` for one that never does. */
 	readonly expiresAt: number;
 	/** The wait one blocking call hands the core, made as the call is. */
@@ -78,22 +76,6 @@ export interface MessagesCall {
  * blocking call makes.
  */
 export type Served = Omit<MessagesCall, "surface" | "wait">;
-
-/**
- * A live socket the core answered with neither its socket nor a refusal the contract declares: a
- * defect of the core's, which logged what it died of where it happened, at its boundary
- * (`answeredAt`). It came back from the core, so it is marked as a failure that came back over RPC
- * is (`remote`), for the edge to log as one, a warning naming the request, and answer with an
- * incident. It says nothing of what failed.
- */
-export class CoreDied extends Error {
-	static readonly [SafeMessage] = "A call to Messages' core died, which the core logged.";
-	override readonly name = "CoreDied";
-	readonly remote = true;
-	constructor() {
-		super(CoreDied[SafeMessage]);
-	}
-}
 
 /**
  * A refusal at a status its operation doesn't declare: the core refused a call with a refusal the
@@ -115,29 +97,33 @@ export class UndeclaredRefusal extends Error {
 export type Answered<Body> = Answer<200, Body> | Refusal<RefusalStatus>;
 
 /**
+ * What a call to the core failed with, for the edge to answer: a core behind the revision this edge
+ * reads, as after a rollback, ran nothing, so its caller tries again (`RetryLater`, `CORE_BEHIND`);
+ * anything else as it came. A core that isn't configured stays the `CallFailed` its adapter raised,
+ * which the edge answers 500 `server.not_configured`, saying what the setting must be, with the
+ * server's own move, never as a call that died; the adapter paged it, so the edge logs nothing more.
+ */
+// oxlint-disable-next-line anti-slop/no-unknown-returns, quality/no-unknown-returns -- what a call rejects with is anything thrown, read by its class alone and handed on
+const failureFor = (cause: unknown): unknown =>
+	isCallFailed(cause) && cause.code === "CoreBehind" ? new RetryLater(CORE_BEHIND) : cause;
+
+/**
  * What the core answered a call, `answer` made of the caller's core, with: its body, at 200, or its
  * refusal. A core the deployment can't give, as one being made, or one behind the edge's revision, is
- * thrown as the deployment or the check threw it (`MessagesCall.core`); one that rejected, over RPC,
- * as it rejected, having logged why; and a core that isn't configured as the edge's own
- * `NotConfigured`, saying what the setting must be, which the edge answers `server.not_configured`
- * with the server's own move, never as a call that died. Each for the edge to answer.
+ * thrown as the deployment or the check threw it (`MessagesCall.core`); a call that came to no answer
+ * of its own as `failureFor` says. Each for the edge to answer.
  */
 export const settle = async <Body>(
 	call: Pick<MessagesCall, "core">,
-	answer: (core: MessagesCoreRpc) => Promise<CoreAnswer<Body>>,
+	answer: (core: MessagesCoreCalls) => Promise<CoreAnswer<Body>>,
 ): Promise<Answered<Body>> => {
-	const answered = await answer(await call.core());
+	const core = await call.core();
 
-	if (answered.status === 500) {
-		throw new NotConfigured(answered.body.message);
+	try {
+		return await answer(core);
+	} catch (error) {
+		throw failureFor(error);
 	}
-
-	// A core behind the revision this edge reads, as after a rollback: nothing ran, so try again.
-	if (answered.status === 503) {
-		throw new RetryLater(CORE_BEHIND);
-	}
-
-	return answered;
 };
 
 /**
@@ -146,19 +132,15 @@ export const settle = async <Body>(
  */
 export const unrefused = async <Body>(
 	call: Pick<MessagesCall, "core">,
-	answer: (core: MessagesCoreRpc) => Promise<Answer<200, Body> | CoreNotConfigured | CoreBehind>,
+	answer: (core: MessagesCoreCalls) => Promise<Answer<200, Body>>,
 ): Promise<Body> => {
-	const answered = await answer(await call.core());
+	const core = await call.core();
 
-	if (answered.status === 500) {
-		throw new NotConfigured(answered.body.message);
+	try {
+		return (await answer(core)).body;
+	} catch (error) {
+		throw failureFor(error);
 	}
-
-	if (answered.status === 503) {
-		throw new RetryLater(CORE_BEHIND);
-	}
-
-	return answered.body;
 };
 
 /**
@@ -169,7 +151,7 @@ export const unrefused = async <Body>(
  */
 export const asName = async <Body>(
 	call: Pick<MessagesCall, "core" | "as">,
-	answer: (core: MessagesCoreRpc) => Promise<CoreAnswer<Body>>,
+	answer: (core: MessagesCoreCalls) => Promise<CoreAnswer<Body>>,
 ): Promise<Answered<Body>> =>
 	call.as === "agent" ? settle(call, answer) : refusalOf(new WatchOnly());
 
@@ -190,22 +172,36 @@ const isRefusalStatus = (status: number): status is RefusalStatus => REFUSED_AT.
 
 /**
  * The refusal the core answered a live socket's upgrade with, `answer`, other than a 101: its status,
- * and its problem. One answered that the deployment isn't configured is thrown as `settle` throws it,
- * and anything else as `CoreDied`.
+ * and its problem. A socket it couldn't open is thrown as the `CallFailed` the core's answer says,
+ * which its adapter paged as it read the answer: a 503, a store that didn't answer; a 500
+ * `server.not_configured`, a deployment that can't run it, which the edge answers so; any other 500,
+ * a defect the core logged. An answer at any other status is no answer the core gives, and is thrown
+ * as one its operation doesn't declare (`UndeclaredRefusal`), a defect the edge logs.
  */
 export const liveRefusal = async (answer: Response): Promise<Refusal<RefusalStatus>> => {
 	const { status } = answer;
 
+	if (status === 503) {
+		throw new CallFailed({
+			error: { code: "StoreUnreachable", message: CODE_TEXT.StoreUnreachable },
+			call: "fetch",
+		});
+	}
+
 	if (status === 500) {
 		const body = await decodeProblem(await answer.json()).catch(() => undefined);
 
-		if (body?.code === "server.not_configured") {
-			throw new NotConfigured(body.message);
-		}
+		throw new CallFailed({
+			error:
+				body?.code === "server.not_configured"
+					? { code: "NotConfigured", message: body.message }
+					: { code: "CallDied", message: CODE_TEXT.CallDied },
+			call: "fetch",
+		});
 	}
 
 	if (!isRefusalStatus(status)) {
-		throw new CoreDied();
+		throw new UndeclaredRefusal("Board_live", String(status));
 	}
 
 	return { status, body: await decodeProblem(await answer.json()) };

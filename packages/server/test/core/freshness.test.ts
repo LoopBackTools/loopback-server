@@ -1,7 +1,7 @@
 import { Clock, Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { signedInRecently } from "../../src/core/inbox.ts";
-import type { Caller } from "../../src/rpc.ts";
+import type { Caller } from "../../src/rpc/index.ts";
 import { callerFor } from "./caller.ts";
 
 /**

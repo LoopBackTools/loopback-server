@@ -4,7 +4,7 @@ import { Predicate } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
 import { newId } from "../../src/core/domain/ids.ts";
-import type { Caller } from "../../src/rpc.ts";
+import type { Caller } from "../../src/rpc/index.ts";
 import {
 	agentRefusal,
 	CallerGone,

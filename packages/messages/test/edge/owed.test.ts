@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { PostInput, WaitInput } from "../../src/contract/index.ts";
 import { Claimed, Page, Posted, Released } from "../../src/contract/schema.ts";
 import { boardName } from "../../src/core/rpc.ts";
-import type { MessagesCoreRpc } from "../../src/rpc.ts";
+import type { MessagesCoreRpc } from "../../src/rpc/wire.ts";
 import { callTool, closeMcp, edgeWith, refusedIn, rpc, SHORT, TASKS, textOf } from "./mcp-calls.ts";
 import type { JsonObject } from "./mcp-calls.ts";
 import {
@@ -554,10 +554,12 @@ describe("the edge, meeting a core behind its caller", () => {
 		const behind = edgeWith(SHORT, {
 			core: (real): MessagesCoreRpc => ({
 				claim: async () => ({
-					status: 503,
-					body: {
+					rpc: 2,
+					ok: false,
+					error: {
 						code: "CoreBehind",
-						message: "The core reads revision 2 of Messages' contract, and the call revision 3.",
+						message:
+							"Messages' core reads an older revision of its contract than the call. Try again once it is updated.",
 					},
 				}),
 				release: async (...args) => real.release(...args),
@@ -567,7 +569,6 @@ describe("the edge, meeting a core behind its caller", () => {
 				boards: async (...args) => real.boards(...args),
 				removeEntry: async (...args) => real.removeEntry(...args),
 				wait: async (...args) => real.wait(...args),
-				cancelCall: async (...args) => real.cancelCall(...args),
 				startWait: async (...args) => real.startWait(...args),
 				checkWait: async (...args) => real.checkWait(...args),
 				waitResult: async (...args) => real.waitResult(...args),

@@ -18,7 +18,7 @@ import {
 import { REVISION } from "../../contract/schema.ts";
 import { NAME_LEASE_MS } from "../../domain/limits.ts";
 import { EVENTS, MESSAGES_CORE } from "../../log/index.ts";
-import { LIVE_PATH, liveOpeningOf } from "../../rpc.ts";
+import { LIVE_PATH, liveOpeningOf } from "../../rpc/types.ts";
 import type { Directory } from "../directory.ts";
 import { encodeExit, handedBy, RESTART_REASON, RESTARTING_STATUS } from "../rpc.ts";
 import type { BoardEnvelope, BoardFailure, BoardOperation, ExitJson, StoreStub } from "../rpc.ts";

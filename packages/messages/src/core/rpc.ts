@@ -32,7 +32,7 @@ import type { Refusal as DomainRefusal } from "../domain/errors.ts";
  * Worker that serves the core: what a call to a store carries, what it answers with, and how a store
  * on older code refuses it. The server's stores' own (packages/server/src/core/space/rpc.ts) is the
  * model, and how a store meets newer code is the server's, imported (`@loopbacktools/server/restart`).
- * The edge never sees any of it: it reaches the core alone (src/rpc.ts).
+ * The edge never sees any of it: it reaches the core alone (src/rpc/).
  */
 
 /**

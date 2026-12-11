@@ -1,6 +1,5 @@
 import { listDurableObjectIds, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { StoreUnreachable } from "../../src/rpc.ts";
 import { core, unboundCore } from "./binding.ts";
 import { personStores, workspaceStub } from "./stores.ts";
 
@@ -50,10 +49,10 @@ describe("a core's readiness", () => {
 		const space = crypto.randomUUID();
 		const before = await stores();
 
+		// Answered, never thrown, and raised by the adapter in the caller.
 		expect(await failureOf(unboundCore().ready(space))).toMatchObject({
-			name: new StoreUnreachable().name,
-			message: "A store didn't answer. The core logged why.",
-			remote: true,
+			call: "ready",
+			error: { code: "StoreUnreachable", message: "A store didn't answer. The callee logged why." },
 		});
 		expect(await stores()).toBe(before);
 	});

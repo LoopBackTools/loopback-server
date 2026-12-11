@@ -492,15 +492,16 @@ mount with the writer the server's own skills use (`tools/generate/skills.ts`).
 `@loopbacktools/messages`, in `packages/messages`. It has its own TypeSpec definition, and it depends
 on `@loopbacktools/server` for the log and the edge's mount (`/log`, `/edge`). Its entry points:
 
-| Entry point                                 | What it is                                                                                |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `@loopbacktools/messages/core`              | The `Board` and `Directory` Durable Objects, and `MessagesCore`, the entrypoint in front. |
-| `@loopbacktools/messages/edge`              | The mount: `messagesMount`, its routes, MCP tools, MCP Events and socket upgrade.         |
-| `@loopbacktools/messages/client`            | The SDK: REST and the live socket, as a promise client and an Effect service.             |
-| `@loopbacktools/messages/contract`          | The generated types, the refusal codes, and how a refusal is written.                     |
-| `@loopbacktools/messages/contract/schema`   | The generated Effect schemas a reader decodes with, `unknown` members included.           |
-| `@loopbacktools/messages/contract/document` | The OpenAPI document of each revision, as a value.                                        |
-| `@loopbacktools/messages/rpc`               | The core's RPC (`MessagesCoreRpc`), which calls are safe to make again, and their types.  |
+| Entry point                                 | What it is                                                                                                                                     |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@loopbacktools/messages/core`              | The `Board` and `Directory` Durable Objects, and `MessagesCore`, the entrypoint in front.                                                      |
+| `@loopbacktools/messages/edge`              | The mount: `messagesMount`, its routes, MCP tools, MCP Events and socket upgrade.                                                              |
+| `@loopbacktools/messages/client`            | The SDK: REST and the live socket, as a promise client and an Effect service.                                                                  |
+| `@loopbacktools/messages/contract`          | The generated types, the refusal codes, and how a refusal is written.                                                                          |
+| `@loopbacktools/messages/contract/schema`   | The generated Effect schemas a reader decodes with, `unknown` members included.                                                                |
+| `@loopbacktools/messages/contract/document` | The OpenAPI document of each revision, as a value.                                                                                             |
+| `@loopbacktools/messages/rpc`               | The core's RPC (`MessagesCoreCalls`), the adapter it is called through (`messagesCalls`), which calls are safe to make again, and their types. |
+| `@loopbacktools/messages/wire`              | The core's calls as they cross the binding (`MessagesCoreRpc`), each naming `rpc` and answering a `ServiceResult`.                             |
 
 **The mount.** A deployment hands `messagesMount` to `createEdge`, after its own ports, and the edge
 serves it as it serves every mount (architecture, "The ports"):
@@ -554,17 +555,27 @@ this section says which is Messages'.
   to run twice (a board's `follow`, `head`, `waitResult` and `removePerson`, and all of a
   directory's), at most five times more, from 100 ms, doubling, with jitter, and never where the
   object is overloaded. A call still unanswered once its tries are spent, whatever the platform
-  rejected it with, rejects with `StoreUnreachable`, the server's own (`@loopbacktools/server/rpc`),
-  logged as a warning, from the core's own call to a store or from a board's call to its directory,
+  rejected it with, is answered `StoreUnreachable`, a code of the server's treaty
+  (`@loopbacktools/server/log`), logged as a warning, from the core's own call to a store or from a board's call to its directory,
   which crosses the board's answer as itself (`StoreUnanswered`). All of it is the server's stores'
   own rule, imported, not copied (`@loopbacktools/server/restart`:
   `buildOf`, `restarter`, `Outdated`, `OUTDATED_RETRY`, `isRestart`, `storeCalls`). A call writing a
   later revision than the store reads is refused the same way, so a mismatch is caught where no
   version metadata is bound.
 - **Edge → core.** Each call of the core's RPC answers the contract's `Answer` or `Refusal`, a status
-  and a body, rather than an encoded Effect exit (`MessagesCoreRpc`, `@loopbacktools/messages/rpc`,
-  which a host that calls the core imports, as an edge imports `@loopbacktools/server/rpc`); the edge answers
-  each refusal at its status, as JSON with its code, and over MCP as the agent refusal it is.
+  and a body, rather than an encoded Effect exit, carried in the server's treaty as every core's
+  RPC answer is, a value, never a throw: `{ rpc: 2, ok: true, data }`, or `{ rpc: 2, ok: false,
+  error }` for a call that came to no answer of its own, its code `StoreUnreachable`, `CallDied`,
+  `NotConfigured` or `CoreBehind` ([versioned messages](versioned-messages.md), "The RPC answer's
+  revision"). A caller reads the core through its adapter, `messagesCalls`
+  (`@loopbacktools/messages/rpc`, which a host that calls the core imports, as an edge imports
+  `@loopbacktools/server/rpc`), as `MessagesCoreCalls`: the adapter names `rpc`, raises a failure as
+  `CallFailed` in its caller, reads a 0.10.0 core's bare `NotConfigured` and `CoreBehind` and its
+  thrown `StoreUnreachable` and `CallDied` as the same failures, and pages for a failure,
+  `messages.core_failed`, an error for a defect or a setting and a warning for a store, naming the
+  core's incident. What crosses the binding is `MessagesCoreRpc` (`@loopbacktools/messages/wire`).
+  The edge answers each refusal at its status, as JSON with its code, and over MCP as the agent
+  refusal it is.
   `MESSAGES_CORE_CALLS` names every call, and a test holds it to what the core serves;
   `MESSAGES_REPEATABLE_CALLS` names those a caller may make again when it never heard the answer. The
   core answers `revision()`, the revision of Messages' contract it speaks, and `ready(space)`, which
@@ -584,7 +595,11 @@ this section says which is Messages'.
   contract, sealed.
 - **A core older than its caller,** from 0.10.0, answers a call naming a later revision of Messages'
   contract `CoreBehind`, before anything runs, as a value, never a throw, and the edge serves it as
-  `core.retry_later`.
+  `core.retry_later`. A core that can't run any call, for want of a `MESSAGES_KEY` it can use, answers
+  `NotConfigured`, saying what the key must be, which the edge serves as 500
+  `server.not_configured`. A live socket's upgrade answers its failures as responses: 503
+  `core.retry_later` for a store that didn't answer, 500 `server.not_configured` and 500
+  `server.defect`.
 - **HTTP.** Every answer on the mount's paths names the revision of Messages' contract its code
   writes, in `Loopback-Messages-Revision`, a refusal's included, but a socket's 101: the mount
   declares the header with its value (`Mount.headers`), and the edge names it on every answer to the
@@ -613,7 +628,8 @@ this section says which is Messages'.
   a table keeps a column for one release after its last reader. So 0.10.0 keeps a board's `takeBack`
   and a directory's `waitingOn`, `cancelCall` and `cancelled` for a 0.9.1 core still running beside
   them, answering what is true and touching no table, and the core keeps `MessagesCore.cancelCall` for
-  a 0.9.1 edge, touching no store and answering `{ status: 200, body: null }`. 0.10.1 deletes them.
+  a 0.9.1 edge, touching no store and answering `{ status: 200, body: null }`, bare, to every caller.
+  It is no call of the RPC's type or of `MESSAGES_CORE_CALLS`. The release after 0.11.0 deletes them.
 - **MCP.** MCP versions its own protocol on every request, and the tools' inputs only grow, as
   Loopback's do.
 
@@ -672,9 +688,10 @@ this section and the server's code differ, the server's code is the reference
   in [architecture](architecture.md) hold unchanged: each failure is logged once, where it's handled,
   and no line or error that leaves a boundary holds what an agent wrote.
 - **The server's own exports** of `@loopbacktools/server` are imported: `/log`; `/restart`, how a
-  store meets newer code, in the core; from `/rpc`, in the RPC, the answers' shape (`Answer`), a
-  wait's departures (`DEPARTURES`, `Departed`) and `StoreUnreachable`, which a call whose store
-  never answered fails with; and from `/edge` the mount's interface (`Mount`,
+  store meets newer code, in the core, and from `/log` the treaty its core answers in (`resultAt`);
+  from `/rpc`, in the RPC, the answers' shape (`Answer`), a wait's departures (`DEPARTURES`,
+  `Departed`), and the adapter its own is built on (`adapter`, `CallFailed`); and from `/edge` the
+  mount's interface (`Mount`,
   `McpPart`, `MountRequest`) and what every mount waits and refuses with (`waitOn`, `holdFor`,
   `NotConfigured`). Nothing of the inbox's core or edge code is. The
   development edge is the one exception, as a composition root: like a deployment's Worker, it

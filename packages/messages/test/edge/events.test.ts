@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import manifest from "../../package.json" with { type: "json" };
 import snapshot from "../tools.r2.json" with { type: "json" };
 import { boardName } from "../../src/core/rpc.ts";
-import type { MessagesCoreRpc } from "../../src/rpc.ts";
+import type { MessagesCoreRpc } from "../../src/rpc/wire.ts";
 import {
 	closeMcp,
 	connect,
@@ -97,7 +97,6 @@ const boardEndOf =
 		boards: (...args) => real.boards(...args),
 		removeEntry: (...args) => real.removeEntry(...args),
 		wait: (...args) => real.wait(...args),
-		cancelCall: (...args) => real.cancelCall(...args),
 		cancelWait: (...args) => real.cancelWait(...args),
 		startWait: (...args) => real.startWait(...args),
 		checkWait: (...args) => real.checkWait(...args),

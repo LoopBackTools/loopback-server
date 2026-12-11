@@ -10,21 +10,44 @@ import type {
 	WaitInput,
 } from "../../src/contract/index.ts";
 import { Boards, Claimed, Page, Posted, REVISION } from "../../src/contract/schema.ts";
-import { StartedWait, WaitTaskState } from "../../src/rpc.ts";
-import type { MessagesCaller, Wait } from "../../src/rpc.ts";
+import type { CallingAs } from "@loopbacktools/server/rpc";
+import { messagesCoreOf } from "../../src/edge/index.ts";
+import { messagesCalls, StartedWait, WaitTaskState } from "../../src/rpc/index.ts";
+import type { MessagesCoreAdapter } from "../../src/rpc/index.ts";
+import type { MessagesCoreRpc } from "../../src/rpc/wire.ts";
+import type { MessagesCaller, Wait } from "../../src/rpc/index.ts";
 import type { BoardEnvelope } from "../../src/core/rpc.ts";
 import { ADA, everyRowIn } from "./board.ts";
 import type { MessagesCore } from "./worker.ts";
 
 /**
+ * The tests as a caller of Messages' core, for the lines its adapter writes as it reads a failure: a
+ * caller of their own, so no line of theirs is taken for the mount's.
+ */
+export const TEST_CALLER: CallingAs = {
+	service: { name: "loopback-messages-test" },
+	event: "test.core_failed",
+};
+
+/**
+ * Messages' core's binding as it carries the calls, `rpc` and the answer's envelope included: what
+ * the core answers a caller that reads the wire itself, or names no `rpc`.
+ */
+export const rawCore = (): MessagesCoreRpc => messagesCoreOf(env.MESSAGES_CORE);
+
+/**
  * Messages' core as an edge reaches it: `MESSAGES_CORE`, a service binding to this Worker's own
  * `MessagesCore` entrypoint, so every call crosses a real binding into the core, and another into
- * each store it reaches. A binding that names its Worker by string is typed as a plain `Fetcher`, so
- * it is named here as the entrypoint it binds.
+ * each store it reaches, read through the adapter every caller reads the core through
+ * (`messagesCalls`), which names `rpc`, reads the answer, and raises what the core answered it failed
+ * with as `CallFailed`.
  */
+export const core = (): MessagesCoreAdapter => messagesCalls(rawCore(), TEST_CALLER);
+
+/** The core's binding typed as the entrypoint it binds, for a test of what the runtime makes of it. */
 // SAFETY: the test project binds MESSAGES_CORE to this Worker's own MessagesCore entrypoint.
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a binding the config names by its Worker's name is typed as the plain Fetcher; typing it by the Worker's config would have the test project's config refer to itself
-export const core = () => env.MESSAGES_CORE as Service<MessagesCore>;
+export const coreService = () => env.MESSAGES_CORE as Service<MessagesCore>;
 
 /** A workspace no test has touched. */
 export const freshSpace = () => `space-${crypto.randomUUID()}`;

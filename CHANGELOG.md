@@ -1,5 +1,57 @@
 # Changelog
 
+## [Unreleased]
+
+The contract is unchanged, at revision 6, and Messages' at revision 2. A breaking change to what a
+deployment compiles against, so the line moves to 0.11.0.
+
+- **A core answers a call it refuses, never throws it.** The runtime ends a JS RPC session only once
+  its caller lets go of it: a returned value keeps the core's call open until then, and a thrown
+  error leaves nothing, so a caller that took a thrown refusal after the core had gone idle, as a
+  host reaching each core from a Worker of its own does, had the core's call cancelled as hung, a
+  Workers Issue on the core for every refusal, a new core's `ready` and `pause` among them. Every
+  call of `Core` and `MessagesCore` now answers what it came to as a value, the `ServiceResult`
+  treaty (`@loopbacktools/server/log`): `{ rpc: 2, ok: true, data }`, `data` exactly what it
+  answered before, or `{ rpc: 2, ok: false, error }`, its code one of a closed list:
+  `StoreUnreachable`, `CallDied`, `CallInvalid` and `NotConfigured` for the server's core, and
+  `StoreUnreachable`, `CallDied`, `NotConfigured` and `CoreBehind` for Messages'. A defect's error
+  names `incident`, which the core's own line names too. `revision()` and `fetch` answer bare, and
+  `fetch` answers a socket's failures as responses: 503 `core.retry_later`, 500
+  `server.not_configured` and 500 `server.defect`.
+- **Breaking, for a deployment:** the server's RPC is the folder `rpc/`. `@loopbacktools/server/rpc`
+  publishes the core's calls as a caller reads them, `CoreCalls` (once `CoreRpc`), `RAW_CALLS` and
+  `HOST_CALLS` beside `CORE_CALLS` and `REPEATABLE_CALLS`, the treaty's values and types, and
+  `coreCalls(binding, as)`, the adapter every caller reads a core through: it names `rpc`, reads each
+  answer, raises a failure in the caller as `CallFailed`, and pages for a core's failure as the first
+  Worker to read it. What crosses the binding is `CoreRpc`, now at `@loopbacktools/server/wire`,
+  which a `cores` port's `of` answers (`rpcOf`); a `Meter` wraps `CoreCalls`. Messages' RPC is the
+  same: `MessagesCoreCalls`, `messagesCalls` and `@loopbacktools/messages/wire`'s `MessagesCoreRpc`;
+  its `CoreAnswer` has no 500 or 503 arm, and `NotConfigured` and `CoreBehind` are codes.
+  `StoreUnreachable` is no longer exported from `/rpc`, nor the server core's `CallDied`, nor
+  Messages' edge's `CoreDied`. `MessagesCore.cancelCall` comes off `MessagesCoreRpc` and
+  `MESSAGES_CORE_CALLS`, and still answers `{ status: 200, body: null }` bare to every caller.
+- **A core's defect pages at once.** The edge's `edge.core_failed` is an error for a core's defect,
+  a setting it lacks or a call no caller should send, naming the core's incident beside the
+  request's, and a warning for a store that didn't answer, where it was a warning for all of them.
+  Messages' mount pages so too, `messages.core_failed`.
+- **A core that can't run any call,** as with a `LOOPBACK_STORE_LOCATION` that is no location, is
+  answered 500 `server.not_configured`, saying what the setting must be, where it was answered
+  `server.defect` with an incident.
+- **A picture's call no host should send** (a holder of neither kind, an id not shaped like one, a
+  length that isn't a whole number of bytes, a keep's `held` or `own` that isn't one) is answered
+  `CallInvalid` with the check's text, where it threw a `TypeError`.
+- **`Core` takes a deployment's readiness:** a subclass overrides `[coreReadyHook](space)`
+  (`@loopbacktools/server/core`), a symbol no binding can name, and `ready` runs it after its own,
+  inside the same call.
+- **`resultAt`** is the boundary a Worker answers an RPC call at (`@loopbacktools/server/log`), and
+  `adapter` builds a binding's adapter (`@loopbacktools/server/rpc`), for a deployment's own Workers.
+  `answeredAt` is for an HTTP request's boundary.
+- **A caller of 0.10.0 is answered as it was, for one release.** A call naming no `rpc` is answered at
+  revision 1: the value bare, or the failure thrown, as 0.10.0's core threw it; and the adapter reads
+  a 0.10.0 core's bare answers and thrown refusals as the same failures. Every legacy half is in
+  `log/legacy.ts`, beside `BARE_ANSWERS_LAST`, 0.11.0: the release after deletes it, and
+  `pnpm pack:release` refuses a later version while it is there.
+
 ## [0.10.0] - 2026-12-10
 
 The contract is unchanged, at revision 6. Messages' is at revision 2, frozen. A breaking change to

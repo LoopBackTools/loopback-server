@@ -8,9 +8,9 @@ import { Claimed } from "../../src/contract/schema.ts";
 import type { ReadInput } from "../../src/contract/index.ts";
 import type { Entry } from "../../src/contract/schema.ts";
 import { messagesCoreOf } from "../../src/edge/index.ts";
-import { liveUpgrade } from "../../src/rpc.ts";
+import { liveUpgrade, messagesCalls } from "../../src/rpc/index.ts";
 import { boardName } from "../../src/core/rpc.ts";
-import type { MessagesCaller } from "../../src/rpc.ts";
+import type { MessagesCaller } from "../../src/rpc/index.ts";
 import {
 	accepted,
 	BASE,
@@ -30,7 +30,11 @@ import { edgeWith } from "./mcp-calls.ts";
 afterEach(closeAll);
 
 /** The core the development edge reaches, for what no route does yet: a removal. */
-const core = () => messagesCoreOf(env.MESSAGES_CORE);
+const core = () =>
+	messagesCalls(messagesCoreOf(env.MESSAGES_CORE), {
+		service: { name: "loopback-messages-test" },
+		event: "test.core_failed",
+	});
 
 /** The code a board closes a socket with whose claim, or person, has gone. */
 const ENDED = 4001;

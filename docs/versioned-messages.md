@@ -47,6 +47,7 @@ So old code met a new message and guessed.
 | **3. Inbox → server** (replies, uploads)              | An old tab sends what the old contract knew. After a rollback, a newer tab sends to older code.                                                                    | A request naming any other revision is refused with `409` `reload` before anything runs. Strict validation stays.                                              |
 | **4. Stored asks**                                    | New code reads rows old code wrote, always. Old code reads rows new code wrote: after a rollback, and inside the window above (the incident).                      | Every row names its revision. One newer than the code, or one that doesn't decode, is passed over, and the second is logged. Migrations only run forward.      |
 | **5. Agents over MCP**                                | An agent holds the tool list it fetched when its session started.                                                                                                  | MCP versions its own protocol per request. Tool inputs are validated strictly.                                                                                 |
+| **6. A Worker → a core** (RPC over a binding)         | An edge, a host's own Worker, or a core's own hook calls a core on another release: during a rollout, a rollback, or a split deploy of core and edge.              | Every call and answer names `rpc`, the revision of how an answer is carried; the callee answers the highest it has at or below the caller's (below).           |
 
 Frontends built on the SDK, including a host's own, meet crossings 2 and 3 through the SDK.
 
@@ -77,6 +78,33 @@ pack while one is, as a published revision can't be taken back. `pnpm pack:unrel
 server line while one is, for vendoring it during development, never for publishing: every package
 at a prerelease naming the revision and the commit, as `0.8.0-dev.0.r4.g34fd463`, and marked
 `private`, so publishing refuses it. It refuses when none is open.
+
+## The RPC answer's revision
+
+A core's RPC (crossing 6) carries every answer in an envelope, the `ServiceResult` treaty, so a call
+the core refuses is a value its caller takes, never a throw: a thrown error leaves nothing open in
+the callee, and a caller that takes it after the callee has gone idle has the callee's call cancelled
+as hung (`@loopbacktools/server/log`). The envelope is versioned apart from the contract, by `rpc`:
+
+- **Every call names it.** The adapter every caller reads a core through (`coreCalls`,
+  `messagesCalls`) names `rpc` in the caller, or as a host's call's last argument, after every other
+  at its full arity, so it never lands where an older core reads something else. An older core
+  ignores it.
+- **Every answer names it.** `{ rpc: 2, ok: true, data }` or `{ rpc: 2, ok: false, error }`, the
+  error's code one of a closed list fixed for each revision. A later revision that adds a code maps
+  it down to one of revision 2's before answering a caller at 2, so a reader never meets a code it
+  doesn't know (rule 4). A code passed on from another Worker is held to the passer's list too.
+- **The highest at or below the caller's.** The callee answers `min(the caller's rpc, its own)`,
+  naming it, and refuses no newer caller by envelope.
+- **Revision 1 is the bare answer**, as every caller before the envelope reads it: the value bare, or
+  the failure thrown. A callee answers a caller that names no `rpc` so, and a caller reads an
+  answer with no own `rpc` key so, for one release (`log/legacy.ts`). No older answer has a top-level
+  `rpc`, which the type-level tests hold of the published 0.10.0 and 0.8.7 cores, so a reader tells
+  the envelope by that key alone, never by sniffing. The release after `BARE_ANSWERS_LAST` deletes
+  the file, and `pnpm pack:release` refuses a later version while it is there. A deployment that
+  deploys its core and its edge apart passes through the release that reads both first.
+- **Two calls answer bare by construction:** `revision()`, the version handshake, and `fetch`, which
+  answers a `Response`. They are named (`RAW_CALLS`), never sniffed.
 
 ## Two markers
 

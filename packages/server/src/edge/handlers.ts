@@ -1,7 +1,7 @@
 import { peopleOf, problem, UPLOAD_NOT_FOUND } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import type { Context } from "hono";
-import type { CoreRpc } from "../rpc.ts";
+import type { CoreCalls } from "../rpc/types.ts";
 import { wrapTicket } from "./addresses.ts";
 import { AGENT_OPERATIONS, coreOnFirstUse } from "./agent.ts";
 import type { AgentCaller } from "./agent.ts";
@@ -25,7 +25,7 @@ const accessOf = (call: EdgeCall): Access => {
 };
 
 /** The core of the workspace the call's access opens. */
-const coreOf = (call: EdgeCall): Promise<CoreRpc> => call.core(accessOf(call).workspace);
+const coreOf = (call: EdgeCall): Promise<CoreCalls> => call.core(accessOf(call).workspace);
 
 /** What a credential that isn't the person's is told when it tries to answer, snooze or archive. */
 const ANSWERING = "Only the person can answer an ask: this credential is an agent's.";
@@ -63,7 +63,11 @@ const wrapped = <Issued extends { readonly body: { readonly ticket: string } }>(
  * its own ask, approving its own plan or permission, edit in its room as the person, nor change who
  * sees what.
  */
-const asPerson = async <R>(call: EdgeCall, refused: string, serve: (core: CoreRpc) => Promise<R>) =>
+const asPerson = async <R>(
+	call: EdgeCall,
+	refused: string,
+	serve: (core: CoreCalls) => Promise<R>,
+) =>
 	accessOf(call).as === "person"
 		? serve(await coreOf(call))
 		: { status: 403 as const, body: problem("reply.not_a_person", refused) };

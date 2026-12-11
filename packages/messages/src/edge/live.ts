@@ -3,8 +3,8 @@ import { FOR_HEADER, LABEL_HEADER, problem } from "../contract/index.ts";
 import { WatchOnly } from "../domain/errors.ts";
 import { refusalOf } from "../domain/refusals.ts";
 import type { RefusalStatus } from "../domain/refusals.ts";
-import { liveUpgrade, percentDecoded } from "../rpc.ts";
-import type { LiveInput, Refusal } from "../rpc.ts";
+import { liveUpgrade, percentDecoded } from "../rpc/types.ts";
+import type { LiveInput, Refusal } from "../rpc/types.ts";
 import { Board_livePath, Board_liveQuery } from "./generated/schemas.gen.ts";
 import { liveRefusal, UndeclaredRefusal } from "./handlers.ts";
 import type { MessagesCall } from "./handlers.ts";
@@ -73,7 +73,7 @@ const refused = ({ status, body }: Refusal<RefusalStatus>): Response => {
 
 /**
  * Opens the live socket `request` asks for on `board`, for the call's caller: the board's 101, with
- * the socket, or its refusal. A call the core died of is thrown, as `CoreDied`.
+ * the socket, or its refusal. A socket it couldn't open is thrown as its adapter raised it (`CallFailed`).
  */
 export const openLive = async (
 	request: Request,

@@ -5,10 +5,11 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
-import type { Core } from "../../src/core/index.ts";
 import { personName, personRef } from "../../src/core/space/rpc.ts";
-import type { Caller } from "../../src/rpc.ts";
+import type { Caller } from "../../src/rpc/index.ts";
 import { createEdge, jwtGate, rpcOf } from "../../src/edge/index.ts";
+import { coreCalls } from "../../src/rpc/calls.ts";
+import type { CoreAdapter } from "../../src/rpc/calls.ts";
 import type { EdgePorts, JwtGateOptions, Mount } from "../../src/edge/index.ts";
 import { PORTS } from "./deployment.ts";
 import { ok } from "../core/answered.ts";
@@ -38,12 +39,15 @@ export const TOKENS = JSON.parse(env.LOOPBACK_TOKENS) as {
 };
 
 /**
- * The core as the edge reaches it, for setting up and looking at what the edge did.
- *
- * SAFETY: the test project binds CORE to the core Worker's Core entrypoint.
+ * The core as the edge reaches it, for setting up and looking at what the edge did: through the
+ * adapter every caller reads a core through (`coreCalls`), as a caller of the tests' own, so no line
+ * it writes is taken for the edge's.
  */
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a binding the config names by its Worker's name is typed as the plain Fetcher; typing it by the Worker's config would have the test project's config refer to itself
-export const core = () => env.CORE as Service<Core>;
+export const core = (): CoreAdapter =>
+	coreCalls(rpcOf(env.CORE), {
+		service: { name: "loopback-edge-test" },
+		event: "test.core_failed",
+	});
 
 /**
  * Who either of the owner's tokens calls as, as the core is told: a token says nothing of a sign-in,

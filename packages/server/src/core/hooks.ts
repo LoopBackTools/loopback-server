@@ -18,7 +18,7 @@ import type {
 	ReviewAsk,
 	TurnAnchor,
 } from "@loopbacktools/contract";
-import type { Wait } from "../rpc.ts";
+import type { Wait } from "../rpc/types.ts";
 import type { Hook } from "./domain/ask.ts";
 import { askedBack, describeReply, named, oneLine, quoted } from "./replies.ts";
 import type { Delivery } from "./space/operations.ts";

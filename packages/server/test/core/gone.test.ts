@@ -6,7 +6,7 @@ import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { ReplyInvalid } from "../../src/core/domain/errors.ts";
 import { POLL_INTERVALS } from "../../src/core/domain/polling.ts";
-import type { Wait } from "../../src/rpc.ts";
+import type { Wait } from "../../src/rpc/index.ts";
 import type { AlarmJob } from "../../src/core/space/alarm.ts";
 import { jobsHook } from "../../src/core/space/object.ts";
 import { personClient, personName } from "../../src/core/space/rpc.ts";

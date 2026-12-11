@@ -609,10 +609,17 @@ describe("Messages' edge over HTTP", () => {
 			code: "server.defect",
 			message: expect.stringMatching(/^Something went wrong in Loopback\. Incident /),
 		});
-		// Where it failed is logged: the core's boundary line says its call failed, naming the call, and
-		// the edge's line puts the incident beside it,
-		expect(lines.some((line) => line.includes("boundary.call_failed"))).toBe(true);
-		expect(lines.some((line) => line.includes("edge.remote_failed"))).toBe(true);
+		// Where it failed is logged: the core's boundary line says its call failed, naming the call and
+		// its incident, and the mount's adapter pages it as it reads the answer, an error naming the
+		// same incident, the first alerted Worker to read it,
+		const core = lines.filter((line) => line.includes("boundary.call_failed"));
+		const paged = lines.filter((line) => line.includes("messages.core_failed"));
+		expect(core).toHaveLength(1);
+		expect(paged).toHaveLength(1);
+		expect(paged[0]).toContain('"error.type":"CallDied"');
+		const incident = /"loopback\.incident\.id":"([^"]+)"/.exec(core[0] ?? "")?.[1];
+		expect(incident).toEqual(expect.any(String));
+		expect(paged[0]).toContain(`"loopback.incident.id":"${incident}"`);
 		// but no line holds what the agent wrote.
 		expect(lines.filter((line) => line.includes(secret))).toEqual([]);
 	});

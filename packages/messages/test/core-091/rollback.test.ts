@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { Page as Page091 } from "@loopbacktools/messages-091/contract/schema";
 import type { ClaimInput, PostInput, ReleaseInput } from "../../src/contract/index.ts";
-import type { MessagesCaller } from "../../src/rpc.ts";
+import type { MessagesCaller } from "../../src/rpc/index.ts";
 import { ADA, BO } from "../core/board.ts";
 import { holdAlarms } from "../core/clock.ts";
 import { answered, core, freshSpace, postVia, tokenVia } from "../core/messages.ts";

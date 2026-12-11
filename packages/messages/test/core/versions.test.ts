@@ -20,8 +20,7 @@ import {
 	liveUpgrade,
 	MESSAGES_CORE_CALLS,
 	MESSAGES_REPEATABLE_CALLS,
-	StoreUnreachable,
-} from "../../src/rpc.ts";
+} from "../../src/rpc/index.ts";
 import { decodeExit, encodeExit, handedOn, RESTARTING_STATUS } from "../../src/core/rpc.ts";
 import type { BoardEnvelope, ExitJson } from "../../src/core/rpc.ts";
 import { ADA, agent, call, everyBoardRow, freshBoard, head, post, read, stubOf } from "./board.ts";
@@ -477,8 +476,8 @@ const served = Object.getOwnPropertyNames(MessagesCore.prototype).filter(
 );
 
 describe("the core's calls", () => {
-	it("are each listed, and none listed that it doesn't serve", () => {
-		expect([...MESSAGES_CORE_CALLS].toSorted()).toEqual(served.toSorted());
+	it("are each listed, and none listed that it doesn't serve, but a 0.9.1 edge's cancel, served one release beside them", () => {
+		expect([...MESSAGES_CORE_CALLS, "cancelCall"].toSorted()).toEqual(served.toSorted());
 	});
 
 	it("answer the revision of Messages' contract the core speaks", async () => {
@@ -494,10 +493,14 @@ describe("the core's calls", () => {
 		expect(await Effect.runPromise(directoryRows(space, "removals"))).toEqual([]);
 	});
 
-	it("fail ready as StoreUnreachable while the Worker's store classes aren't bound yet", async () => {
+	it("answer ready StoreUnreachable while the Worker's store classes aren't bound yet", async () => {
 		const unbound = new MessagesCore(unanswering(createExecutionContext()), env);
 
-		await expect(unbound.ready(freshSpace())).rejects.toEqual(new StoreUnreachable());
+		await expect(unbound.ready(freshSpace(), 2)).resolves.toEqual({
+			rpc: 2,
+			ok: false,
+			error: { code: "StoreUnreachable", message: "A store didn't answer. The callee logged why." },
+		});
 	});
 
 	it.effect(

@@ -21,7 +21,7 @@ import {
 	searchTerms,
 } from "../../src/core/domain/search.ts";
 import { renderAsk, renderSearch } from "../../src/core/replies.ts";
-import type { Caller, Wait } from "../../src/rpc.ts";
+import type { Caller, Wait } from "../../src/rpc/index.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { personStub } from "./stores.ts";

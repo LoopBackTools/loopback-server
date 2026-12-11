@@ -17,7 +17,7 @@ import { Transactions } from "../../src/core/storage.ts";
 import { NAME_LEASE_MS } from "../../src/domain/limits.ts";
 import { threadId } from "../../src/domain/rules.ts";
 import { boardName } from "../../src/core/rpc.ts";
-import type { Wait } from "../../src/rpc.ts";
+import type { Wait } from "../../src/rpc/index.ts";
 import type { BoardEnvelope } from "../../src/core/rpc.ts";
 import { BO, bytesOf, head, openWith, read, readable, rowsOf, stubOf } from "./board.ts";
 import {

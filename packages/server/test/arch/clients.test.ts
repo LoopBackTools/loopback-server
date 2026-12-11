@@ -29,7 +29,7 @@ const CLIENTS = "src/edge/clients";
 const GENERATED = "src/edge/generated";
 
 /** The core, and the RPC it answers: the folders whose words, comments too, name no client. */
-const CORE = ["src/core", "src/rpc.ts"] as const;
+const CORE = ["src/core", "src/rpc"] as const;
 
 /** A client's name. */
 const CLIENT_WORD = /codex|claude[\s_-]?code/i;

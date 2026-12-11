@@ -37,7 +37,7 @@ import {
 	tryOf,
 } from "./hooks.ts";
 import { POLL_INTERVALS, pollEvery } from "./domain/polling.ts";
-import { DEPARTURES } from "../rpc.ts";
+import { DEPARTURES } from "../rpc/types.ts";
 import type {
 	AgentPaused,
 	AgentUnauthorized,
@@ -57,7 +57,7 @@ import type {
 	TaskView,
 	TerminalOutcome,
 	Wait,
-} from "../rpc.ts";
+} from "../rpc/types.ts";
 import type { Delivery, TaskState } from "./space/operations.ts";
 import type { PersonClient } from "./space/rpc.ts";
 import {
@@ -1246,7 +1246,7 @@ const HOLD_AT_MOST_MS = 50_000;
 
 /**
  * One check of a task, held on a wait socket to the caller's store while the task works, for as long
- * as `wait` allows (see `CoreRpc.followTask`). It looks first, as an older edge's check does but
+ * as `wait` allows (see `CoreCalls.followTask`). It looks first, as an older edge's check does but
  * taking no lease, as its socket shows its agent waiting: one that completes, is cancelled, or works
  * on while the store is paused, answers at once. Then it waits on the socket, asking `wait.progress`
  * each lap whether its caller is still there. News ends it at once, answered `working` with a short

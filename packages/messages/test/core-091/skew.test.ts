@@ -12,12 +12,13 @@ import {
 import { buildOf } from "@loopbacktools/server/restart";
 import { decodeExit } from "../../src/core/rpc.ts";
 import type { ExitJson } from "../../src/core/rpc.ts";
-import type { MessagesCaller, Wait } from "../../src/rpc.ts";
+import type { MessagesCaller, Wait } from "../../src/rpc/index.ts";
 import { ADA, BO, everyBoardRow, stubOf } from "../core/board.ts";
 import {
 	answered,
 	boardIn,
 	core,
+	coreService,
 	everyDirectoryRow,
 	freshSpace,
 	postVia,
@@ -410,9 +411,10 @@ describe("what this code keeps one release for 0.9.1", () => {
 					),
 				).toEqual([null, null, false, []]);
 
-				// A 0.9.1 edge's cancel of a 2025-era client's call, through this code's core.
+				// A 0.9.1 edge's cancel of a 2025-era client's call, through this code's core, which serves
+				// it one more release beside its RPC, naming no rpc.
 				const cancel = yield* Effect.promise(async (): Promise<Answered> => {
-					const { status, body } = await core().cancelCall(r1In(space, ADA), "c");
+					const { status, body } = await coreService().cancelCall(r1In(space, ADA), "c");
 
 					return { status, body };
 				});
@@ -433,13 +435,15 @@ describe("what this code keeps one release for 0.9.1", () => {
 				const later: MessagesCaller = { space, person: ADA, revision: 3 };
 				const directoryBefore = yield* everyDirectoryRow(space);
 
-				const answer = yield* Effect.promise(async (): Promise<Answered> => {
-					const { status, body } = await core().claim(later, { board: "b", name: "implementer" });
+				// Answered as a value, which the core's adapter raises in its caller as `CallFailed`.
+				const [answer] = yield* Effect.promise(async () =>
+					Promise.allSettled([core().claim(later, { board: "b", name: "implementer" })]),
+				);
 
-					return { status, body };
+				expect(answer).toMatchObject({
+					status: "rejected",
+					reason: { error: { code: "CoreBehind" } },
 				});
-
-				expect(answer).toMatchObject({ status: 503, body: { code: "CoreBehind" } });
 				expect(yield* everyDirectoryRow(space)).toEqual(directoryBefore);
 				expect(yield* queryIn("Board", space, "b", "SELECT COUNT(*) AS n FROM names")).toEqual([
 					{ n: 0 },

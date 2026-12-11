@@ -5,7 +5,7 @@ import { TOOL_NAMES } from "../../src/edge/generated/mcp.gen.ts";
 import { budgetsFor, rpcOf, uploadPath } from "../../src/edge/index.ts";
 import type { Admit, Meter, Refusal } from "../../src/edge/index.ts";
 import { OPENING_OPERATIONS } from "../../src/edge/mcp/tasks.ts";
-import type { CoreRpc } from "../../src/rpc.ts";
+import type { CoreCalls } from "../../src/rpc/index.ts";
 import { TEST_BUDGETS } from "./deployment.ts";
 import {
 	api,
@@ -929,7 +929,7 @@ describe('a refusal of "new asks"', () => {
  * on, the mode included, and each outcome seen.
  */
 const forwardingAsk =
-	(metered: CoreRpc, seen: Array<string>): CoreRpc["askQuestion"] =>
+	(metered: CoreCalls, seen: Array<string>): CoreCalls["askQuestion"] =>
 	async (caller, input, client, wait, mode) => {
 		const outcome = await metered.askQuestion(caller, input, client, wait, mode);
 		seen.push(outcome.outcome);

@@ -13,9 +13,9 @@ import { RETRY_AFTER_MS } from "../../src/core/space/alarm.ts";
 import { personName, STORE_HEADER } from "../../src/core/space/rpc.ts";
 import { RetryLater, rpcOf } from "../../src/edge/index.ts";
 import { servingSessions } from "../../src/edge/mcp/cancel.ts";
-import { calling } from "../../src/edge/run.ts";
-import { StoreUnreachable } from "../../src/rpc.ts";
-import type { Caller, CoreRpc } from "../../src/rpc.ts";
+import { coreCalls } from "../../src/rpc/calls.ts";
+import type { Caller } from "../../src/rpc/index.ts";
+import type { CoreRpc } from "../../src/rpc/wire.ts";
 import { holdWorkspace, releaseWorkspace } from "../core/clock.ts";
 import { drain, personStub, workspaceStub } from "../core/stores.ts";
 import {
@@ -138,6 +138,15 @@ const cancelling = () =>
 	});
 
 const serve = async () => new Response(null, { status: 202 });
+
+/** The tests as a caller of a core, through its adapter: a caller of their own, never the edge. */
+const TESTS = { service: { name: "loopback-boundaries-test" }, event: "test.core_failed" };
+
+/** What a core answers a call whose store never answered, as its adapter raises it in the caller. */
+const UNREACHABLE = {
+	remote: true,
+	error: { code: "StoreUnreachable", message: "A store didn't answer. The callee logged why." },
+};
 
 /**
  * Steers every person's store to fail as it gets ready, as `through` says, with an error quoting
@@ -309,7 +318,7 @@ const sharedBy = async (space: string, owner: string) => {
 };
 
 describe("a failure at a boundary", () => {
-	it("logs a core defect once, as the core's error, and the edge's warning puts the incident beside it", async () => {
+	it("logs a core defect once, as the core's error, and the edge pages it at once, both naming the core's incident", async () => {
 		const askId = await question(`Garbled once? ${crypto.randomUUID()}`);
 
 		const response = await reply(askId, garbled(secret()));
@@ -321,8 +330,12 @@ describe("a failure at a boundary", () => {
 			message: expect.stringMatching(/^Something went wrong in Loopback\. Incident \S+\.$/),
 		});
 		const incident = /Incident (\S+)\.$/.exec(body.message)?.[1];
-		// One error line, the core's, where the call died, naming the call and the space it was for.
-		expect(written().filter(({ method }) => method === "error")).toEqual([
+		const errors = written().filter(({ method }) => method === "error");
+		// Two error lines. The core's, where the call died, naming the call, the space it was for and
+		// the incident its answer carried; then the edge's, the first alerted Worker to read the answer,
+		// which pages at once: the incident the caller quotes, the same call and space, the code, and
+		// the core's incident, which leads to the core's line.
+		expect(errors).toEqual([
 			{
 				method: "error",
 				args: [expect.anything()],
@@ -334,25 +347,27 @@ describe("a failure at a boundary", () => {
 					"exception.stacktrace": expect.stringMatching(/^SyntaxError\n {4}at /),
 					"loopback.call": "Asks_reply",
 					"loopback.space.id": "default",
+					"loopback.incident.id": expect.any(String),
 				}),
 			},
-		]);
-		// And the edge's, told of it over RPC: a warning, the incident the caller quotes, the same call
-		// and space, and nothing of what failed, which the core's line holds.
-		expect(named("edge.core_failed").map(({ method, line }) => [method, line])).toEqual([
-			[
-				"warn",
-				{
-					message: "A call to the core failed, which the core logged",
+			{
+				method: "error",
+				args: [expect.anything()],
+				line: expect.objectContaining({
+					message: "A call to the core failed, as the core answered",
 					event: "edge.core_failed",
+					"error.type": "CallDied",
+					"exception.type": "CallFailed",
 					"service.name": "loopback-edge",
-					"service.version": expect.any(String),
 					"loopback.request.id": incident,
 					"loopback.call": "Asks_reply",
 					"loopback.space.id": "default",
-				},
-			],
+				}),
+			},
 		]);
+		expect(errors[1]?.line["loopback.incident.id"]).toBe(errors[0]?.line["loopback.incident.id"]);
+		// Nothing of what failed: the core's line holds it.
+		expect(JSON.stringify(errors[1]?.line)).not.toContain("SyntaxError");
 		expect(named("edge.request_died")).toEqual([]);
 	});
 
@@ -483,7 +498,7 @@ describe("a failure at a boundary", () => {
 		};
 
 		// A core a router hands back over RPC: a stub its holder lets go of once done with it.
-		const stub = calling(await router.core(), "default", true);
+		const stub = coreCalls(await router.core(), TESTS);
 		expect((await stub.Session_whoami(OWNER, {})).status).toBe(200);
 
 		const disposing = () => {
@@ -513,7 +528,8 @@ describe("a failure at a boundary", () => {
 		const response = await reply(askId, garbled(words));
 		const body = await response.text();
 
-		// And straight over the binding the edge reaches the core by: what the core throws.
+		// And straight over the binding the edge reaches the core by, read by its adapter: what the
+		// core answered, raised in the caller.
 		const thrown: unknown = await rejected(
 			core().Asks_reply(OWNER, { id: askId, owner: "owner", reply: garbled(words) }),
 		);
@@ -521,10 +537,10 @@ describe("a failure at a boundary", () => {
 		expect(response.status).toBe(500);
 		expect(body).not.toContain(words);
 		assert.instanceOf(thrown, Error);
-		// Marked as having crossed RPC, which is how the edge knows the core logged it.
-		expect(thrown).toMatchObject({ remote: true });
+		// Marked as a failure another Worker logged, which is how the edge knows the core logged it.
+		expect(thrown).toMatchObject({ remote: true, error: { code: "CallDied" } });
 		const { name, message, stack } = thrown;
-		expect(JSON.stringify({ name, message, stack })).not.toContain(words);
+		expect(JSON.stringify({ name, message, stack, thrown })).not.toContain(words);
 		expect(named("core.call_died")).toHaveLength(2);
 		expect(allText()).not.toContain(words);
 	});
@@ -555,13 +571,18 @@ describe("a failure at a boundary", () => {
 			message: expect.stringMatching(/^Something went wrong in Loopback\. Incident \S+\.$/),
 		});
 
-		// Straight over the binding the edge reaches the core by: what the core throws.
-		const thrown: unknown = await rejected(unencodable.EventTickets_issue(OWNER, { feed: "own" }));
-		assert.instanceOf(thrown, Error);
-		expect(thrown).toMatchObject({
-			name: "CallDied",
-			message: "A call to the core died. The core logged why.",
-			remote: true,
+		// Straight over the binding the edge reaches the core by, naming revision 2: what the core
+		// answers, a value, never a throw, its incident the one its line names.
+		const thrown = await unencodable.EventTickets_issue({ ...OWNER, rpc: 2 }, { feed: "own" });
+
+		expect(thrown).toEqual({
+			rpc: 2,
+			ok: false,
+			error: {
+				code: "CallDied",
+				message: "The call died. The callee logged why.",
+				incident: expect.any(String),
+			},
 		});
 
 		// And the store's own answer to the core: a call that died, in fixed text.
@@ -600,19 +621,28 @@ describe("a failure at a boundary", () => {
 			}),
 		};
 
+		const edgeLine = {
+			method: "error",
+			args: [expect.anything()],
+			line: expect.objectContaining({ event: "edge.core_failed", "error.type": "CallDied" }),
+		};
+
 		expect(written().filter(({ method }) => method === "error")).toEqual([
 			storeLine,
 			coreLine,
+			edgeLine,
 			storeLine,
 			coreLine,
 			storeLine,
 		]);
-		expect(named("edge.core_failed").map(({ method }) => method)).toEqual(["warn"]);
+		// The answer names the incident of the core's own line for the call.
+		expect(named("core.call_died")[1]?.line["loopback.incident.id"]).toBe(
+			thrown.ok ? undefined : thrown.error.incident,
+		);
 		expect(named("core.store_unreachable")).toEqual([]);
-		// Nothing the store answered with reaches a line, the core's error, the store's answer or the
+		// Nothing the store answered with reaches a line, the core's answer, the store's answer or the
 		// 500's body.
-		const { name, message, stack } = thrown;
-		expect(JSON.stringify([thrown, name, message, stack])).not.toContain(marker);
+		expect(JSON.stringify(thrown)).not.toContain(marker);
 		expect(JSON.stringify(answered)).not.toContain(marker);
 		expect(JSON.stringify(body)).not.toContain(marker);
 		expect(allText()).not.toContain(marker);
@@ -647,7 +677,7 @@ describe("a failure at a boundary", () => {
 		expect(allText()).not.toContain("exception.stacktrace");
 	});
 
-	it("fails a call whose store didn't answer with StoreUnreachable, by name and fixed text, logged once as a warning", async () => {
+	it("answers a call whose store didn't answer StoreUnreachable, with fixed text, logged once as a warning", async () => {
 		const words = secret();
 		const person = `unreachable-${crypto.randomUUID()}`;
 
@@ -677,16 +707,14 @@ describe("a failure at a boundary", () => {
 		}
 
 		assert.instanceOf(thrown, Error);
-		// The name a caller across RPC tells it by, as hosted's router does, and the text it declares.
+		// The code a caller tells it by, as hosted's router does, and the code's fixed text: raised by
+		// the adapter, in the caller, from the value the core answered.
 		expect(thrown).toMatchObject({
-			name: "StoreUnreachable",
-			message: "A store didn't answer. The core logged why.",
-			remote: true,
+			call: "Asks_read",
+			error: { code: "StoreUnreachable", message: "A store didn't answer. The callee logged why." },
 		});
-		// As a caller tells it: by an instance's name, of the class it imports from `/rpc`, never a copy.
-		expect(thrown.name).toBe(new StoreUnreachable().name);
 		const { name, message, stack } = thrown;
-		expect(JSON.stringify({ name, message, stack })).not.toContain(words);
+		expect(JSON.stringify({ name, message, stack, thrown })).not.toContain(words);
 		// Transient, as a new core's first seconds are, and not the operator's to fix: a warning.
 		expect(named("core.store_unreachable").map(({ method, line }) => [method, line])).toEqual([
 			[
@@ -705,22 +733,37 @@ describe("a failure at a boundary", () => {
 		expect(allText()).not.toContain(words);
 	});
 
-	it("fails every call of a core that isn't configured with CallDied, logged once as an error", async () => {
+	it("answers every call of a core that isn't configured NotConfigured, saying what the setting must be, logged once by the core and paged once by the edge", async () => {
 		// A deployment that set its stores' location to no location, which the core's error quotes.
-		// SAFETY: the test project binds MISPLACED_CORE to that core Worker's Core entrypoint.
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a binding the config names by its Worker's name is typed as the plain Fetcher; typing it by the Worker's config would have the test project's config refer to itself
-		const misplaced = env.MISPLACED_CORE as Service<Core>;
+		const misplaced = coreCalls(rpcOf(env.MISPLACED_CORE), TESTS);
 
 		const thrown: unknown = await rejected(misplaced.Session_whoami(OWNER, {}));
 
 		assert.instanceOf(thrown, Error);
 		expect(thrown).toMatchObject({
-			name: "CallDied",
-			message: "A call to the core died. The core logged why.",
-			remote: true,
+			error: {
+				code: "NotConfigured",
+				message: expect.stringMatching(/^LOOPBACK_STORE_LOCATION must be unset, empty, or one of /),
+			},
 		});
 		const { name, message, stack } = thrown;
-		expect(JSON.stringify({ name, message, stack })).not.toContain(MISPLACED);
+		expect(JSON.stringify({ name, message, stack, thrown })).not.toContain(MISPLACED);
+
+		// Through the edge, it is answered as a setting the deployment lacks, never as a defect.
+		const response = await api("/asks", {
+			edge: deploy({ cores: () => ({ of: () => rpcOf(env.MISPLACED_CORE) }) }),
+		});
+
+		expect(response.status).toBe(500);
+		expect(await response.json()).toEqual({
+			code: "server.not_configured",
+			message: expect.stringMatching(/^LOOPBACK_STORE_LOCATION must be unset, empty, or one of /),
+		});
+		// One error of the edge's, the adapter's, and no line of its own for the setting after it.
+		expect(
+			named("edge.core_failed").map(({ method, line }) => [method, line["error.type"]]),
+		).toEqual([["error", "NotConfigured"]]);
+		expect(named("edge.not_configured")).toEqual([]);
 		expect(named("core.not_configured").map(({ method, line }) => [method, line])).toEqual([
 			[
 				"error",
@@ -735,11 +778,19 @@ describe("a failure at a boundary", () => {
 					"loopback.space.id": "default",
 				},
 			],
+			[
+				"error",
+				expect.objectContaining({
+					event: "core.not_configured",
+					"loopback.call": "Asks_list",
+					"loopback.space.id": "default",
+				}),
+			],
 		]);
 		expect(allText()).not.toContain(MISPLACED);
 	});
 
-	it("fails a call as StoreUnreachable while its core's store class isn't bound yet, logged once as a warning", async () => {
+	it("answers a call StoreUnreachable while its core's store class isn't bound yet, logged once as a warning", async () => {
 		const person = `unbound-${crypto.randomUUID()}`;
 
 		const caller: Caller = {
@@ -750,18 +801,12 @@ describe("a failure at a boundary", () => {
 		};
 
 		// As a new core's readiness is polled: its first call, before its stores' classes are bound.
-		// SAFETY: the test project binds UNBOUND_CORE to that core Worker's Core entrypoint.
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a binding the config names by its Worker's name is typed as the plain Fetcher; typing it by the Worker's config would have the test project's config refer to itself
-		const unbound = env.UNBOUND_CORE as Service<Core>;
+		const unbound = coreCalls(rpcOf(env.UNBOUND_CORE), TESTS);
 
 		const thrown: unknown = await rejected(unbound.Asks_read(caller, { id: "ask", owner: person }));
 
 		expect(thrown).toBeInstanceOf(Error);
-		expect(thrown).toMatchObject({
-			name: new StoreUnreachable().name,
-			message: "A store didn't answer. The core logged why.",
-			remote: true,
-		});
+		expect(thrown).toMatchObject(UNREACHABLE);
 		expect(named("core.store_unreachable").map(({ method, line }) => [method, line])).toEqual([
 			[
 				"warn",
@@ -793,13 +838,9 @@ describe("a failure at a boundary", () => {
 		);
 
 		assert.instanceOf(thrown, Error);
-		expect(thrown).toMatchObject({
-			name: new StoreUnreachable().name,
-			message: "A store didn't answer. The core logged why.",
-			remote: true,
-		});
+		expect(thrown).toMatchObject(UNREACHABLE);
 		const { name, message, stack } = thrown;
-		expect(JSON.stringify({ name, message, stack })).not.toContain(words);
+		expect(JSON.stringify({ name, message, stack, thrown })).not.toContain(words);
 		expect(named("core.store_unreachable").map(({ method, line }) => [method, line])).toEqual([
 			[
 				"warn",
@@ -833,11 +874,7 @@ describe("a failure at a boundary", () => {
 		);
 
 		assert.instanceOf(thrown, Error);
-		expect(thrown).toMatchObject({
-			name: new StoreUnreachable().name,
-			message: "A store didn't answer. The core logged why.",
-			remote: true,
-		});
+		expect(thrown).toMatchObject(UNREACHABLE);
 		expect(named("core.store_unreachable").map(({ method, line }) => [method, line])).toEqual([
 			[
 				"warn",
@@ -880,11 +917,7 @@ describe("a failure at a boundary", () => {
 		}
 
 		assert.instanceOf(thrown, Error);
-		expect(thrown).toMatchObject({
-			name: "CallDied",
-			message: "A call to the core died. The core logged why.",
-			remote: true,
-		});
+		expect(thrown).toMatchObject({ error: { code: "CallDied" } });
 		expect(named("core.call_died").map(({ method, line }) => [method, line])).toEqual([
 			[
 				"error",

@@ -1,6 +1,6 @@
 import type { Role } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
-import type { Caller as EdgeCaller } from "../../src/rpc.ts";
+import type { Caller as EdgeCaller } from "../../src/rpc/index.ts";
 import type { Caller } from "../../src/core/space/rpc.ts";
 
 /** The tests' own code, naming no build, so no space ever finds it newer than itself. */

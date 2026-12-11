@@ -31,7 +31,7 @@ import { Cause, Clock, Effect, Option, Predicate, Result } from "effect";
 import { AskNotFound, ERASING_MESSAGE } from "./domain/errors.ts";
 import type { AskClosed, AskDenied, AskOpen, SnoozeInvalid, SpacePaused } from "./domain/errors.ts";
 import { fileKey, Files } from "./files.ts";
-import { CORE_EVENTS_PATH } from "../rpc.ts";
+import { CORE_EVENTS_PATH } from "../rpc/types.ts";
 import type {
 	Answer,
 	AskSearch,
@@ -40,7 +40,7 @@ import type {
 	PausesTaken,
 	PauseWord,
 	Refusal,
-} from "../rpc.ts";
+} from "../rpc/types.ts";
 import { mergeNewest } from "./domain/pages.ts";
 import { peerName } from "./domain/room.ts";
 import { routeOf } from "./domain/route.ts";
@@ -954,7 +954,7 @@ export const ready = Effect.fn("Inbox.ready")(function* (space: string) {
 });
 
 /**
- * The edge in front of a workspace is at `build` (`CoreRpc.edgeBuild`): its own store meets it, and
+ * The edge in front of a workspace is at `build` (`CoreCalls.edgeBuild`): its own store meets it, and
  * tells each of its inbox sockets that heard an earlier build. Every inbox follows the workspace's
  * feed, so no person's store is reached.
  */
@@ -993,7 +993,7 @@ export const removePerson = Effect.fn("Inbox.removePerson")(function* (
 const TELLING = 16;
 
 /**
- * The host's words on a space's people, at one `revision` (`CoreRpc.pause`): the workspace's store
+ * The host's words on a space's people, at one `revision` (`CoreCalls.pause`): the workspace's store
  * keeps them, and then each person's store that there is takes its own. Every one is tried, so one that
  * can't be reached holds back no other, and then the call fails as it did. None is made, nor made to
  * learn whose it is: one being erased, with its person or its workspace, has no asks to pause, and one

@@ -8,7 +8,7 @@ import {
 	RECEIPT_KEEP_MS,
 	WAIT_TASK_KEEP_MS,
 } from "../../src/domain/limits.ts";
-import type { MessagesCaller } from "../../src/rpc.ts";
+import type { MessagesCaller } from "../../src/rpc/index.ts";
 import { ADA, BO } from "./board.ts";
 import { holdWorkspace } from "./clock.ts";
 import {

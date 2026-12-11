@@ -1,7 +1,7 @@
 import type { QuestionInput, Reply } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "vitest";
-import { eventsUpgrade, operationsOf } from "../../src/rpc.ts";
+import { eventsUpgrade, operationsOf } from "../../src/rpc/index.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { issuedUpload, ok } from "./answered.ts";

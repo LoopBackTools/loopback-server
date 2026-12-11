@@ -1,5 +1,6 @@
 // What a binding reaches on each entrypoint the core exports, as the runtime serves it (`served`,
-// SC-RPC-1): an edge's binding reaches `Core`, which serves `CoreRpc` and nothing more; and the core's
+// SC-RPC-1): an edge's binding reaches `Core`, which serves `CoreRpc` and nothing more, its readiness
+// hook a symbol no binding can name; and the core's
 // own code reaches its two stores, `Space` and each `Person`, each by `call`, its single entry point,
 // and `erase`. A helper added as a method, TypeScript-private or protected or not, fails here; the
 // hooks a store's kind overrides are named by symbols, which no binding can name (SC-RPC-4).
@@ -9,6 +10,7 @@ import {
 	AskEvents,
 	clockHook,
 	Core,
+	coreReadyHook,
 	forgetHook,
 	groupsOfHook,
 	jobsHook,
@@ -22,7 +24,7 @@ import {
 } from "../../src/core/index.ts";
 import { Store } from "../../src/core/space/object.ts";
 import type { StoreRpc } from "../../src/core/space/rpc.ts";
-import type { CoreRpc } from "../../src/rpc.ts";
+import type { CoreRpc } from "../../src/rpc/wire.ts";
 import { Effect, Layer } from "effect";
 import { callsOf, served } from "./served.ts";
 
@@ -52,6 +54,7 @@ describe("the core's entrypoints", () => {
 			"AskEventsUnavailable",
 			"clockHook",
 			"Core",
+			"coreReadyHook",
 			"forgetHook",
 			"groupsOfHook",
 			"isPictureId",
@@ -77,6 +80,12 @@ describe("the core's entrypoints", () => {
 			expect(hook in Space.prototype, String(hook)).toBe(true);
 			expect(hook in Person.prototype, String(hook)).toBe(true);
 		}
+	});
+
+	it("name the core's readiness hook by a symbol a deployment can override it by, which no binding can name", () => {
+		expect(coreReadyHook).toBeTypeOf("symbol");
+		expect(Object.getOwnPropertySymbols(Core.prototype)).toContain(coreReadyHook);
+		expect(Object.getOwnPropertyNames(Core.prototype)).not.toContain(String(coreReadyHook));
 	});
 
 	it("serve an edge the core's calls, and nothing more", () => {

@@ -1,7 +1,7 @@
 import { BUILD_HEADER, REVISION_HEADER } from "@loopbacktools/contract";
 import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import { SKILLS_EXTENSION_ID } from "@modelcontextprotocol/server/ext/skills";
-import type { Wait } from "../rpc.ts";
+import type { Wait } from "../rpc/types.ts";
 import type { Budgets } from "./budgets.ts";
 import { TOOL_NAMES } from "./generated/mcp.gen.ts";
 import { TASKS_EXTENSION_ID } from "./generated/mcp-runtime.gen.ts";

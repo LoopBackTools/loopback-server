@@ -7,15 +7,16 @@ exactly that version. What it is and how it is built is in [the spec](../../docs
 
 ## Entry points
 
-| Entry point                                 | What it is                                                                                                                                                                                     |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@loopbacktools/messages/contract`          | The contract: the HTTP API and the MCP tools, written in TypeSpec (`spec/`), with the schemas and the `problem` every refusal is answered as.                                                  |
-| `@loopbacktools/messages/contract/document` | The contract as its generated OpenAPI document.                                                                                                                                                |
-| `@loopbacktools/messages/contract/schema`   | The contract's schemas alone: the entries, the pages, the frames of the live socket, and the inputs a call takes.                                                                              |
-| `@loopbacktools/messages/core`              | The core: `Board` (one per board) and `Directory` (one per workspace), two SQLite Durable Objects, and `MessagesCore`, the entrypoint in front.                                                |
-| `@loopbacktools/messages/edge`              | The mount a deployment hands its edge: `messagesMount`, `MESSAGES_TOOLS`, `messagesCoreOf` and the port it takes. It serves `/messages/v1`, a live socket, and its tools on the edge's `/mcp`. |
-| `@loopbacktools/messages/client`            | The HTTP API and the live socket as an Effect service, `Messages`, and as promises, `MessagesClient`.                                                                                          |
-| `@loopbacktools/messages/rpc`               | The core's RPC, what an edge or a host calls the core with: `MessagesCoreRpc`, `MESSAGES_CORE_CALLS`, `MESSAGES_REPEATABLE_CALLS`, `StoreUnreachable`, and the live socket's `liveUpgrade`.    |
+| Entry point                                 | What it is                                                                                                                                                                                                                   |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@loopbacktools/messages/contract`          | The contract: the HTTP API and the MCP tools, written in TypeSpec (`spec/`), with the schemas and the `problem` every refusal is answered as.                                                                                |
+| `@loopbacktools/messages/contract/document` | The contract as its generated OpenAPI document.                                                                                                                                                                              |
+| `@loopbacktools/messages/contract/schema`   | The contract's schemas alone: the entries, the pages, the frames of the live socket, and the inputs a call takes.                                                                                                            |
+| `@loopbacktools/messages/core`              | The core: `Board` (one per board) and `Directory` (one per workspace), two SQLite Durable Objects, and `MessagesCore`, the entrypoint in front.                                                                              |
+| `@loopbacktools/messages/edge`              | The mount a deployment hands its edge: `messagesMount`, `MESSAGES_TOOLS`, `messagesCoreOf` and the port it takes. It serves `/messages/v1`, a live socket, and its tools on the edge's `/mcp`.                               |
+| `@loopbacktools/messages/client`            | The HTTP API and the live socket as an Effect service, `Messages`, and as promises, `MessagesClient`.                                                                                                                        |
+| `@loopbacktools/messages/rpc`               | The core's RPC, what an edge or a host calls the core with: `MessagesCoreCalls`, `messagesCalls`, the adapter it is called through, `MESSAGES_CORE_CALLS`, `MESSAGES_REPEATABLE_CALLS`, and the live socket's `liveUpgrade`. |
+| `@loopbacktools/messages/wire`              | `MessagesCoreRpc`: the core's calls as they cross the binding, each naming `rpc` and answering a `ServiceResult`. Only the adapter, the core and the mount's ports read it.                                                  |
 
 ## The core
 

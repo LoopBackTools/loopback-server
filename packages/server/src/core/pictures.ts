@@ -9,7 +9,7 @@ import { SafeMessage } from "../log/index.ts";
 import { withoutMetadata } from "./domain/webp.ts";
 import { Files, filesOf } from "./files.ts";
 import { refusal } from "./inbox.ts";
-import type { Answer, FileAnswer, PictureChanged, PictureHolder } from "../rpc.ts";
+import type { Answer, FileAnswer, PictureChanged, PictureHolder } from "../rpc/types.ts";
 import { Spaces } from "./spaces.ts";
 import type { StoreAccess } from "./spaces.ts";
 
@@ -42,10 +42,11 @@ export const pictureKey = (ref: string, id: string) => `${picturesOf(ref)}${id}.
 
 /**
  * What is wrong with a holder a host sent that isn't one, the workspace or a person named by an id of
- * some text: the host's bug. It is read, not trusted, as RPC hands over whatever the host sent: a
- * holder of another shape would otherwise name pictures it never meant, the workspace's among them.
+ * some text: the host's bug, in fixed text, answered `CallInvalid` before anything of anyone's is read
+ * or removed for it. It is read, not trusted, as RPC hands over whatever the host sent: a holder of
+ * another shape would otherwise name pictures it never meant, the workspace's among them.
  */
-const holderBug = (holder: PictureHolder) => {
+export const holderBug = (holder: PictureHolder): string | undefined => {
 	const sent: unknown = holder;
 
 	const isOne =
@@ -53,28 +54,12 @@ const holderBug = (holder: PictureHolder) => {
 		(sent["kind"] === "workspace" ||
 			(sent["kind"] === "person" && Predicate.isString(sent["person"]) && sent["person"] !== ""));
 
-	return isOne
-		? undefined
-		: new TypeError("A picture's holder is the workspace or a person named by their id.");
-};
-
-/**
- * Throws a holder that isn't one (`holderBug`) as the host's bug, a `TypeError`, before anything of
- * anyone's is read or removed for it.
- */
-export const checkHolder = (holder: PictureHolder): void => {
-	const bug = holderBug(holder);
-
-	if (bug !== undefined) {
-		throw bug;
-	}
+	return isOne ? undefined : "A picture's holder is the workspace or a person named by their id.";
 };
 
 /** What is wrong with an id a host sent that isn't shaped like one (`isPictureId`): the host's bug. */
 const idBug = (id: string) =>
-	isPictureId(id)
-		? undefined
-		: new TypeError("A picture's id is 22 base64url characters, which the host picks.");
+	isPictureId(id) ? undefined : "A picture's id is 22 base64url characters, which the host picks.";
 
 /**
  * What is wrong with the picture a host names as held, when it isn't none (`null`) or an id shaped
@@ -85,9 +70,7 @@ const heldBug = (held: string | null | undefined) => {
 
 	return sent === undefined || sent === null || (Predicate.isString(sent) && isPictureId(sent))
 		? undefined
-		: new TypeError(
-				"The picture a keep names as held is null or an id of 22 base64url characters.",
-			);
+		: "The picture a keep names as held is null or an id of 22 base64url characters.";
 };
 
 /**
@@ -111,38 +94,31 @@ const ownBug = (
 		!Array.isArray(sent) ||
 		!sent.every((each) => Predicate.isString(each) && isPictureId(each))
 	) {
-		return new TypeError(
-			"The pictures a keep names as its own are ids of 22 base64url characters, in an array.",
-		);
+		return "The pictures a keep names as its own are ids of 22 base64url characters, in an array.";
 	}
 
 	if (held === undefined) {
-		return new TypeError("A keep names pictures as its own only beside the one it holds.");
+		return "A keep names pictures as its own only beside the one it holds.";
 	}
 
 	return sent.includes(id) || (held !== null && sent.includes(held))
-		? new TypeError("A keep names as its own neither the picture it keeps nor the one it holds.")
+		? "A keep names as its own neither the picture it keeps nor the one it holds."
 		: undefined;
 };
 
 /**
- * Throws, as the host's bug, a `TypeError`, a keep no host should send: one for a holder that isn't
- * one (`holderBug`), of an id not shaped like one, naming as held what is neither none nor an id
- * (`heldBug`), or naming its own strays other than as ids, beside nothing held, or with the picture
- * kept or the one held among them (`ownBug`), before anything of anyone's is removed for it.
+ * What is wrong with a keep no host should send, as the host's bug, in fixed text: one for a holder
+ * that isn't one (`holderBug`), of an id not shaped like one, naming as held what is neither none nor
+ * an id (`heldBug`), or naming its own strays other than as ids, beside nothing held, or with the
+ * picture kept or the one held among them (`ownBug`). Answered `CallInvalid`, before anything of
+ * anyone's is removed for it.
  */
-export const checkKeep = (
+export const keepBug = (
 	holder: PictureHolder,
 	id: string,
 	held?: string | null,
 	own?: ReadonlyArray<string>,
-): void => {
-	const bug = holderBug(holder) ?? idBug(id) ?? heldBug(held) ?? ownBug(id, held, own);
-
-	if (bug !== undefined) {
-		throw bug;
-	}
-};
+): string | undefined => holderBug(holder) ?? idBug(id) ?? heldBug(held) ?? ownBug(id, held, own);
 
 /**
  * Lets go of a body the core won't read, so the stream the host is sending it from ends instead of
@@ -151,27 +127,29 @@ export const checkKeep = (
 const letGo = (body: ReadableStream<Uint8Array>) => body.cancel().catch(() => {});
 
 /**
- * Throws, as the host's bug, a `TypeError`, a picture to store that no host should send: one for a
- * holder that isn't one (`holderBug`), at an id not shaped like one, or with a length that isn't a
- * whole number of bytes. The body is let go first, and nothing is read or stored.
+ * What is wrong with a picture to store that no host should send, as the host's bug, in fixed text:
+ * one for a holder that isn't one (`holderBug`), at an id not shaped like one, or with a length that
+ * isn't a whole number of bytes. The body is let go first, and nothing is read or stored: answered
+ * `CallInvalid`.
  */
-export const checkPicture = async (
+export const pictureBug = async (
 	holder: PictureHolder,
 	id: string,
 	body: ReadableStream<Uint8Array>,
 	length: number,
-): Promise<void> => {
+): Promise<string | undefined> => {
 	const bug =
 		holderBug(holder) ??
 		idBug(id) ??
 		(Number.isSafeInteger(length) && length >= 0
 			? undefined
-			: new TypeError("A picture's length is a whole number of bytes."));
+			: "A picture's length is a whole number of bytes.");
 
 	if (bug !== undefined) {
 		await letGo(body);
-		throw bug;
 	}
+
+	return bug;
 };
 
 /** The ref of the store a holder's pictures are kept with: the workspace's, or the person's in it. */
@@ -254,7 +232,7 @@ export const removeAll = Effect.fn("Pictures.removeAll")(function* (ref: string)
 const noPicture = () => refusal(404, "not_found", "No such picture.");
 
 /**
- * A holder's picture, by its id (`CoreRpc.readPicture`). The address is one anyone can type, so an
+ * A holder's picture, by its id (`CoreCalls.readPicture`). The address is one anyone can type, so an
  * id not shaped like one is no picture, as is one under no file of the holder's own.
  */
 export const readPicture = Effect.fn("Pictures.readPicture")(function* (
@@ -292,7 +270,7 @@ const changed = (newest: string): PictureChanged => {
 };
 
 /**
- * Keeps one of a holder's pictures, by its id (`CoreRpc.keepPicture`): deletes every picture they
+ * Keeps one of a holder's pictures, by its id (`CoreCalls.keepPicture`): deletes every picture they
  * have that was stored before it, which a host does once it has recorded the id, so until then the
  * picture it named before is still there to serve. Naming the picture it read as `held`, the host
  * has it refused as 409 `picture.changed`, deleting nothing, once the holder has a newer one but the
@@ -312,7 +290,7 @@ export const keepPicture = Effect.fn("Pictures.keepPicture")(function* (
 	return Option.match(newest, { onNone: () => undefined, onSome: changed });
 });
 
-/** Deletes every picture a holder has (`CoreRpc.removePicture`). */
+/** Deletes every picture a holder has (`CoreCalls.removePicture`). */
 export const removePicture = Effect.fn("Pictures.removePicture")(function* (
 	space: string,
 	holder: PictureHolder,
@@ -413,7 +391,7 @@ const bytesOf = (body: ReadableStream<Uint8Array>, length: number) =>
 	);
 
 /**
- * Stores a holder's picture (`CoreRpc.setPicture`, once `checkPicture` passed it): what the core
+ * Stores a holder's picture (`CoreCalls.setPicture`, once `pictureBug` passed it): what the core
  * makes of an image, with `images`, the core's Images binding where it has one, in these steps, each
  * refusal leaving the holder's pictures as they were:
  * - a length over 10 MB, and a core with no binding, are refused before a byte is read, and the

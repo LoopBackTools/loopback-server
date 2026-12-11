@@ -18,7 +18,6 @@ import { Caller, Names, ThisBoard } from "../../src/core/board/names.ts";
 import { read as readOn } from "../../src/core/board/operations.ts";
 import { Threads } from "../../src/core/board/threads.ts";
 import { waited as lookOn, waitResult as resultOn, WaitTasks } from "../../src/core/board/waits.ts";
-import { CallDied } from "../../src/core/core.ts";
 import { Transactions } from "../../src/core/storage.ts";
 import { Waits } from "../../src/core/waiting.ts";
 import type { Waiting } from "../../src/core/waiting.ts";
@@ -30,7 +29,7 @@ import {
 } from "../../src/domain/errors.ts";
 import { refusalOf as refusalAnswer } from "../../src/domain/refusals.ts";
 import { NAME_LEASE_MS, REMOVED_KEEP_MS } from "../../src/domain/limits.ts";
-import type { MessagesCaller, Wait } from "../../src/rpc.ts";
+import type { MessagesCaller, Wait } from "../../src/rpc/index.ts";
 import type { BoardEnvelope } from "../../src/core/rpc.ts";
 import {
 	ADA,
@@ -499,9 +498,9 @@ describe("removal", () => {
 			expect(Exit.isFailure(died) ? Cause.pretty(died.cause) : "").toMatch(/can't be opened/);
 
 			const unread = yield* Effect.exit(readVia(bo, { board: "alpha" }));
-			expect(Exit.isFailure(unread) ? Cause.pretty(unread.cause) : "").toContain(
-				new CallDied().message,
-			);
+			expect(Exit.isFailure(unread) ? Cause.squash(unread.cause) : undefined).toMatchObject({
+				error: { code: "CallDied" },
+			});
 		}),
 	);
 
@@ -745,7 +744,7 @@ describe("removal", () => {
 			logged.mockRestore();
 			yield* away("thread_labels_away", "thread_labels");
 
-			expect(failed.cause).toMatchObject({ message: new CallDied().message });
+			expect(failed.cause).toMatchObject({ error: { code: "CallDied" } });
 			expect(lines).toHaveLength(1);
 
 			// Alpha is done; beta holds all it held.

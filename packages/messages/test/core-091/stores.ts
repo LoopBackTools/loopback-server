@@ -9,7 +9,7 @@ import {
 } from "@loopbacktools/messages-091/contract/schema";
 import type { ClaimInput, PostInput, ReadInput, WaitInput } from "../../src/contract/index.ts";
 import { boardName } from "../../src/core/rpc.ts";
-import type { MessagesCaller } from "../../src/rpc.ts";
+import type { MessagesCaller } from "../../src/rpc/index.ts";
 import { answered, recording } from "../core/messages.ts";
 import type { MessagesCore091, MessagesCore091Over010 } from "./worker.ts";
 

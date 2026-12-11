@@ -7,7 +7,8 @@ import { OPEN_REVISION } from "../packages/contract/scripts/open-revision.ts";
 import { REVISION as MESSAGES_REVISION } from "../packages/messages/src/contract/schema.ts";
 import { OPEN_REVISION as MESSAGES_OPEN_REVISION } from "../packages/messages/scripts/open-revision.ts";
 import { PackRefusal } from "../packages/server/src/release/index.ts";
-import { packLine, serverLine } from "./server-line.ts";
+import { BARE_ANSWERS_LAST } from "../packages/server/src/log/legacy.ts";
+import { LEGACY_FILE, laterThan, legacyRefusal, packLine, serverLine } from "./server-line.ts";
 
 describe("the server line, as pnpm pack:release packs it", () => {
 	const line = serverLine("/workspace");
@@ -89,8 +90,10 @@ describe("the server line, as pnpm pack:release packs it", () => {
 				"dist/src/release/index.js",
 				"dist/src/restart.d.ts",
 				"dist/src/restart.js",
-				"dist/src/rpc.d.ts",
-				"dist/src/rpc.js",
+				"dist/src/rpc/index.d.ts",
+				"dist/src/rpc/index.js",
+				"dist/src/rpc/wire.d.ts",
+				"dist/src/rpc/wire.js",
 			],
 			"@loopbacktools/messages": [
 				"dist/openapi/",
@@ -109,8 +112,10 @@ describe("the server line, as pnpm pack:release packs it", () => {
 				"dist/src/core/index.js",
 				"dist/src/edge/index.d.ts",
 				"dist/src/edge/index.js",
-				"dist/src/rpc.d.ts",
-				"dist/src/rpc.js",
+				"dist/src/rpc/index.d.ts",
+				"dist/src/rpc/index.js",
+				"dist/src/rpc/wire.d.ts",
+				"dist/src/rpc/wire.js",
 			],
 			"@loopbacktools/client": ["dist/src/"],
 		});
@@ -268,3 +273,80 @@ const MIGRATIONS = [
 	"};",
 	"",
 ].join("\n");
+
+/**
+ * A workspace of the server line's carrier alone in `scratch`, at `version`, with the server's legacy
+ * halves there when `legacy` names the last release that answers bare, as `log/legacy.ts` declares it.
+ */
+const carrierIn = (scratch: string, version: string, legacy: string | undefined) => {
+	const folder = join(scratch, "packages/server");
+	mkdirSync(join(folder, "src/log"), { recursive: true });
+	writeFileSync(
+		join(folder, "package.json"),
+		JSON.stringify({ name: "@loopbacktools/server", version }),
+	);
+
+	if (legacy !== undefined) {
+		writeFileSync(join(folder, LEGACY_FILE), `export const BARE_ANSWERS_LAST = "${legacy}";\n`);
+	}
+
+	return { ...serverLine(scratch), folders: { "@loopbacktools/server": "packages/server" } };
+};
+
+describe("the server's legacy halves, which packing a release holds to the last release that answers bare", () => {
+	it("end with 0.11.0, the release that answers a caller naming no rpc as it was, for one release", () => {
+		expect(BARE_ANSWERS_LAST).toBe("0.11.0");
+		expect(existsSync(join(ROOT, "packages/server", LEGACY_FILE))).toBe(true);
+	});
+
+	it("let 0.11.0 pack with them, and every release before it", () => {
+		const scratch = mkdtempSync(join(tmpdir(), "legacy-"));
+
+		try {
+			for (const version of ["0.11.0", "0.10.0", "0.11.0-r2.gabc1234"]) {
+				expect(legacyRefusal(carrierIn(scratch, version, "0.11.0")), version).toBeUndefined();
+			}
+		} finally {
+			rmSync(scratch, { recursive: true, force: true });
+		}
+	});
+
+	it("refuse the release after it while they are there, and let it pack once they are gone", () => {
+		const scratch = mkdtempSync(join(tmpdir(), "legacy-"));
+
+		try {
+			for (const version of ["0.11.1", "0.12.0", "1.0.0", "0.11.1-r1.gabc1234"]) {
+				expect(legacyRefusal(carrierIn(scratch, version, "0.11.0")), version).toBe(
+					`${version} is later than 0.11.0, the last release whose callees answer a caller naming no rpc bare, and packages/server/src/log/legacy.ts is still there: delete it, and every legacy half with it, before releasing`,
+				);
+			}
+
+			rmSync(join(scratch, "packages/server", LEGACY_FILE));
+			expect(legacyRefusal(carrierIn(scratch, "0.11.1", undefined))).toBeUndefined();
+		} finally {
+			rmSync(scratch, { recursive: true, force: true });
+		}
+	});
+
+	it("refuse pnpm pack:release's packing of the release after it, before anything is built or packed", async () => {
+		const scratch = mkdtempSync(join(tmpdir(), "legacy-"));
+
+		try {
+			const line = carrierIn(scratch, "0.11.1", "0.11.0");
+
+			await expect(packLine(line)).rejects.toThrow(PackRefusal);
+			await expect(packLine(line)).rejects.toThrow(/0\.11\.1 is later than 0\.11\.0/);
+			expect(existsSync(line.out)).toBe(false);
+		} finally {
+			rmSync(scratch, { recursive: true, force: true });
+		}
+	});
+
+	it("rank a release by its numbers, and a prerelease of a later one as later", () => {
+		expect(laterThan("0.11.1", "0.11.0")).toBe(true);
+		expect(laterThan("0.11.0", "0.11.0")).toBe(false);
+		expect(laterThan("0.10.9", "0.11.0")).toBe(false);
+		expect(laterThan("0.11.10", "0.11.9")).toBe(true);
+		expect(laterThan("0.12.0-r1.gabc1234", "0.11.0")).toBe(true);
+	});
+});

@@ -7,20 +7,21 @@ import type {
 	ReadInput,
 	ReleaseInput,
 	WaitInput,
-} from "./contract/index.ts";
-import { Person as PersonSchema } from "./contract/schema.ts";
-import type { Boards, Claimed, Page, Posted, Released, ThreadClaimed } from "./contract/schema.ts";
-import type { RefusalProblem, RefusalStatus } from "./domain/refusals.ts";
+} from "../contract/index.ts";
+import { Person as PersonSchema } from "../contract/schema.ts";
+import type { Boards, Claimed, Page, Posted, Released, ThreadClaimed } from "../contract/schema.ts";
+import type { RefusalProblem, RefusalStatus } from "../domain/refusals.ts";
 
 /**
- * What Messages' core and whatever calls it share: the core's calls, what each answers with, which
- * are safe to make again, and how long a waiting agent may be held. Messages' own edge reaches the
- * core only through this, as an edge Worker reaches a core Worker, and so does a host that mounts
- * Messages beside its own edge, which imports it as `@loopbacktools/messages/rpc`. It knows the
- * contract, the domain's refusals, Effect and the server's RPC, whose answers' shape, wait
- * departures and `StoreUnreachable` it publishes as its own, and nothing of the core or the edge.
- * How the core calls its own stores is the core's (src/core/rpc.ts). The server's own RPC
- * (packages/server/src/rpc.ts) is the model.
+ * What Messages' core and whatever calls it share: the core's calls as a caller reads them, what each
+ * answers with, which are safe to make again, and how long a waiting agent may be held. Messages' own
+ * edge reaches the core only through its adapter (`messagesCalls`, ./calls.ts), as an edge Worker
+ * reaches a core Worker, and so does a host that mounts Messages beside its own edge, which imports
+ * it as `@loopbacktools/messages/rpc`. It knows the contract, the domain's refusals, Effect and the
+ * server's RPC, whose answers' shape and wait departures it publishes as its own, and nothing of the
+ * core or the edge. What crosses the binding, each answer carried as a `ServiceResult` naming its
+ * revision, is `MessagesCoreRpc` (./wire.ts). How the core calls its own stores is the core's
+ * (src/core/rpc.ts). The server's own RPC (packages/server/src/rpc/) is the model.
  */
 
 /**
@@ -49,44 +50,27 @@ export type { Answer };
 export type Refusal<Status extends number> = Answer<Status, RefusalProblem>;
 
 /**
- * What every person's or agent's call answers while the deployment can't run it: 500
- * `server.not_configured`, its message saying what the setting must be, never what it is
- * (`KEY_UNSET`). The edge answers it as it answers a deployment that isn't configured.
+ * What a person's or an agent's call answers: `Body`, at 200, or a refusal at its status. A call the
+ * core can't run, because the deployment isn't configured (`NotConfigured`) or the core reads an older
+ * revision of Messages' contract than the caller (`CoreBehind`), came to no answer of its own: it
+ * fails with `CallFailed` of that code, as a store that didn't answer and a defect do.
  */
-export type NotConfigured = Answer<
-	500,
-	RefusalProblem & { readonly code: "server.not_configured" }
->;
+export type CoreAnswer<Body> = Answer<200, Body> | Refusal<RefusalStatus>;
 
 /**
- * What a call answers when its caller names a later revision of Messages' contract than the core
- * reads: nothing ran, and the edge tells its caller to try again once the core is updated
- * (`CORE_BEHIND`), as a value, never a throw.
+ * Messages' core as its callers read it, through its adapter (`messagesCalls`) over a service binding
+ * to its `MessagesCore` entrypoint, typed as the server's core is (`CoreCalls` in
+ * packages/server/src/rpc/types.ts). Each call a person or an agent makes answers what it came to
+ * (`CoreAnswer`): its body at 200, or the refusal the contract declares for it, at its status. A
+ * task's check and cancel refuse nothing: a task's state, or `null` for no such task. A host's calls
+ * answer nothing, and are safe to make again: each finishes what a run before it left. A call that
+ * came to no answer of its own fails with `CallFailed` (`@loopbacktools/server/rpc`), raised in the
+ * caller from the value the core answered: `StoreUnreachable` for a store that never answered,
+ * `CallDied` for a defect the core logged, `NotConfigured` for a deployment that can't run it, and
+ * `CoreBehind` for a core older than its caller. A platform fault rejects as it came. What crosses
+ * the binding is `MessagesCoreRpc` (./wire.ts).
  */
-export type CoreBehind = Answer<503, { readonly code: "CoreBehind"; readonly message: string }>;
-
-/**
- * What a person's or an agent's call answers: `Body`, at 200, a refusal at its status, that the
- * deployment isn't configured, or that the core is behind its caller.
- */
-export type CoreAnswer<Body> =
-	| Answer<200, Body>
-	| Refusal<RefusalStatus>
-	| NotConfigured
-	| CoreBehind;
-
-/**
- * Messages' core as its callers reach it, over a service binding to its `MessagesCore` entrypoint:
- * what the mount's `cores` port answers with, typed as the server's core is (`CoreRpc` in
- * packages/server/src/rpc.ts). Each call a person or an agent makes answers what it came to
- * (`CoreAnswer`): its body at 200, the refusal the contract declares for it, at its status, or that
- * the deployment isn't configured (`NotConfigured`). A task's check and cancel, and a call's cancel,
- * refuse nothing: a task's state, or `null` for no such task. A call that died rejects with fixed
- * text, which the core logged. A host's calls answer nothing, reject with fixed text when they fail,
- * and are safe to make again: each finishes what a run before it left. Any call whose store never
- * answered rejects with `StoreUnreachable`, as the server's core does.
- */
-export interface MessagesCoreRpc {
+export interface MessagesCoreCalls {
 	/**
 	 * Takes `name` on `board` (`Claimed`), with `take` from another of the caller's person's agents;
 	 * or with `as`, a holder token, claims `thread` for the name it holds (`ThreadClaimed`).
@@ -124,13 +108,6 @@ export interface MessagesCoreRpc {
 	 * A wait as no name, on `board`, waits on everything.
 	 */
 	wait(caller: MessagesCaller, input: WaitInput, wait: Wait): Promise<CoreAnswer<Page>>;
-	/**
-	 * Kept one release for a 0.9.1 edge, which still cancels a 2025-era client's call on another
-	 * request: it touches no store and answers `null`. Nothing on 0.10.0 calls it, and 0.10.1 deletes
-	 * it (docs/versioned-messages.md, "a store serves an operation for one release after its last
-	 * caller is gone").
-	 */
-	cancelCall(caller: MessagesCaller, call: string): Promise<Answer<200, null> | NotConfigured>;
 	/** Starts the same wait as a task, and answers it at once (`StartedWait`). */
 	startWait(caller: MessagesCaller, input: WaitInput): Promise<CoreAnswer<StartedWait>>;
 	/**
@@ -143,7 +120,7 @@ export interface MessagesCoreRpc {
 		caller: MessagesCaller,
 		taskId: string,
 		wait: Wait,
-	): Promise<Answer<200, WaitTaskState | null> | NotConfigured | CoreBehind>;
+	): Promise<Answer<200, WaitTaskState | null>>;
 	/**
 	 * What the caller's completed wait task `taskId` came to (`Page`), the same page each time it is
 	 * read, handed over as a read for the name is; refused as its claim is once that has ended, and
@@ -157,18 +134,17 @@ export interface MessagesCoreRpc {
 	 * `null` for no such task of the caller's person's. Nothing is handed over: what it waited for
 	 * stays for the name's next wait or read.
 	 */
-	cancelWait(
-		caller: MessagesCaller,
-		taskId: string,
-	): Promise<Answer<200, WaitTaskState | null> | NotConfigured | CoreBehind>;
+	cancelWait(caller: MessagesCaller, taskId: string): Promise<Answer<200, WaitTaskState | null>>;
 	/**
 	 * WebSocket upgrades only, as `liveUpgrade` makes one: a board's live socket, for the caller it
 	 * names, following what it names (`LiveInput`). The board answers 101 with the socket, which sends
 	 * the backlog after the cursor and then what each write adds (`LiveFrame`); or, for a socket it
 	 * doesn't open, its refusal, as a read of the same is refused, at its status, with its problem as
-	 * JSON, or that the deployment isn't configured, as every call answers it (`NotConfigured`). One
-	 * that died rejects with fixed text, which the core logged. A request that isn't an upgrade is
-	 * answered 426, one that names no caller and nothing to follow 400, and any other path 404. Only
+	 * JSON. A socket it can't open for want of a store's answer is 503 `core.retry_later`, a deployment
+	 * that can't run it 500 `server.not_configured`, and one that died 500 `server.defect`, which the
+	 * core logged: a raw call, answered as a `Response` to every caller. A request that isn't an
+	 * upgrade is answered 426, one that names no caller and nothing to follow 400, and any other path
+	 * 404. Only
 	 * an edge reaches it, over a binding to the `MessagesCore` entrypoint, as every call does: the
 	 * caller it names is the edge's word, as an RPC call's is. It is a fetch, not a method, as no RPC
 	 * result carries a socket ("Could not serialize object of type WebSocket", measured locally).
@@ -207,7 +183,7 @@ export interface MessagesCoreRpc {
 }
 
 /**
- * Every call the `MessagesCore` entrypoint serves, in `MessagesCoreRpc`'s order. A binding's stub
+ * Every call the `MessagesCore` entrypoint serves, in `MessagesCoreCalls`'s order. A binding's stub
  * answers to every name, so a deployment that wraps its core call by call, as a router or a meter
  * does, builds the wrapper from this list, and a new call reaches it here, as the server's
  * `CORE_CALLS` lists its core's.
@@ -221,7 +197,6 @@ export const MESSAGES_CORE_CALLS = [
 	"boards",
 	"removeEntry",
 	"wait",
-	"cancelCall",
 	"startWait",
 	"checkWait",
 	"waitResult",
@@ -231,15 +206,15 @@ export const MESSAGES_CORE_CALLS = [
 	"removePerson",
 	"revision",
 	"ready",
-] as const satisfies ReadonlyArray<keyof MessagesCoreRpc>;
+] as const satisfies ReadonlyArray<keyof MessagesCoreCalls>;
 
 /** One of the calls `MESSAGES_CORE_CALLS` lists. */
-type MessagesCoreCall = (typeof MESSAGES_CORE_CALLS)[number];
+export type MessagesCoreCall = (typeof MESSAGES_CORE_CALLS)[number];
 
 /** The compiler's check that `MESSAGES_CORE_CALLS` lists every call. */
-const everyCallListed: [Exclude<keyof MessagesCoreRpc, MessagesCoreCall>] extends [never]
+const everyCallListed: [Exclude<keyof MessagesCoreCalls, MessagesCoreCall>] extends [never]
 	? true
-	: Exclude<keyof MessagesCoreRpc, MessagesCoreCall> = true;
+	: Exclude<keyof MessagesCoreCalls, MessagesCoreCall> = true;
 
 void everyCallListed;
 
@@ -255,10 +230,10 @@ void everyCallListed;
  * Every other call may change something the second time, or answer otherwise: a read or a wait for
  * a name, which hands over what reached it and moves its cursor; a claim, a release, a post and an
  * entry's removal, which the second finds made; a wait task started, which the second starts again;
- * a task's check and cancel, and a call's cancel, which write as they run; and a socket's upgrade.
+ * a task's check and cancel, which write as they run; and a socket's upgrade.
  */
-export const MESSAGES_REPEATABLE_CALLS: ReadonlySet<keyof MessagesCoreRpc> = new Set<
-	keyof MessagesCoreRpc
+export const MESSAGES_REPEATABLE_CALLS: ReadonlySet<keyof MessagesCoreCalls> = new Set<
+	keyof MessagesCoreCalls
 >(["follow", "boards", "waitResult", "erase", "removePerson", "revision", "ready"]);
 
 /**
@@ -279,7 +254,7 @@ export const LiveInput = Schema.Struct({
 export type LiveInput = typeof LiveInput.Type;
 
 /**
- * A wait task as it was started (`MessagesCoreRpc.startWait`): its id, the board's name, a dot and
+ * A wait task as it was started (`MessagesCoreCalls.startWait`): its id, the board's name, a dot and
  * 43 base64url characters, unguessable, as a holder token's; when it was started, as ISO 8601; and
  * how long its board keeps it from then, in ms.
  */
@@ -292,8 +267,8 @@ export const StartedWait = Schema.Struct({
 export type StartedWait = typeof StartedWait.Type;
 
 /**
- * A wait task as it stands (`MessagesCoreRpc.checkWait`): working on, completed, or cancelled by its
- * caller (`MessagesCoreRpc.cancelWait`); when it was started, and when it last changed, as ISO 8601:
+ * A wait task as it stands (`MessagesCoreCalls.checkWait`): working on, completed, or cancelled by its
+ * caller (`MessagesCoreCalls.cancelWait`); when it was started, and when it last changed, as ISO 8601:
  * as it was started while it works on, and once it has completed or been cancelled, when it was; and
  * how long its board keeps it from when it was started, in ms.
  */
@@ -323,7 +298,7 @@ const LiveOpening = Schema.Struct({
 
 export type LiveOpening = typeof LiveOpening.Type;
 
-/** Where the core, and a board after it, take a live socket: `MessagesCoreRpc.fetch` at this path. */
+/** Where the core, and a board after it, take a live socket: `MessagesCoreCalls.fetch` at this path. */
 export const LIVE_PATH = "/live";
 
 /**
@@ -343,7 +318,7 @@ export const LIVE_HEADER = "Loopback-Messages-Live";
 export const ENDED_CODE = 4001;
 
 /**
- * The request that opens a board's live socket through `MessagesCoreRpc.fetch`: an upgrade carrying
+ * The request that opens a board's live socket through `MessagesCoreCalls.fetch`: an upgrade carrying
  * who opens it, `caller`, what it follows, `input`, and when the caller's credential runs out,
  * `until`, in epoch milliseconds, or `Infinity` for one that doesn't; and `headers`, which should be
  * the upgrade's own, `Upgrade`, `Connection` and `Sec-WebSocket-*`, never a credential.
@@ -426,13 +401,28 @@ export interface Wait {
 export { DEPARTURES, type Departed } from "@loopbacktools/server/rpc";
 
 /**
- * What a call to the core rejects with when a store it reached never answered, whatever the
- * platform rejected the call with: the server's own (`StoreUnreachable` in
- * packages/server/src/rpc.ts), fixed text, which the core logged, as a warning
- * (`messages.store_unreachable`). Any other call that dies is answered as one that died, which the
- * core logged as an error. Across RPC it arrives as an `Error` of this name, marked `remote`, and a
- * caller of either product tells it by its name alone, read from an instance:
- * `error.name === new StoreUnreachable().name`. The store may have run the call before it failed to
- * answer, so only a call that is safe to make twice is made again.
+ * The calls that answer bare by construction, never as a `ServiceResult`, as the server's `RAW_CALLS`
+ * are: `revision`, the version handshake, and `fetch`, a live socket's upgrade, which answers a
+ * `Response`, the failures it meets among them.
  */
-export { StoreUnreachable } from "@loopbacktools/server/rpc";
+export const MESSAGES_RAW_CALLS = [
+	"fetch",
+	"revision",
+] as const satisfies ReadonlyArray<MessagesCoreCall>;
+
+/** One of the calls `MESSAGES_RAW_CALLS` lists. */
+export type MessagesRawCall = (typeof MESSAGES_RAW_CALLS)[number];
+
+/**
+ * The host's calls, each naming the revision of the answer it reads as its last argument, after every
+ * other at the method's full arity (`MessagesCoreRpc` in ./wire.ts): they take no caller, which
+ * carries it on every other call.
+ */
+export const MESSAGES_HOST_CALLS = [
+	"erase",
+	"removePerson",
+	"ready",
+] as const satisfies ReadonlyArray<MessagesCoreCall>;
+
+/** One of the calls `MESSAGES_HOST_CALLS` lists. */
+export type MessagesHostCall = (typeof MESSAGES_HOST_CALLS)[number];

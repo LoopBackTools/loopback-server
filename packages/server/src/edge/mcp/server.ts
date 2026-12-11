@@ -11,7 +11,7 @@ import { agentRefusal, narrowListing } from "@loopbacktools/contract";
 import type { Refused } from "@loopbacktools/contract";
 import { z } from "zod";
 import { Predicate } from "effect";
-import type { CoreRpc, Wait } from "../../rpc.ts";
+import type { CoreCalls, Wait } from "../../rpc/types.ts";
 import { AGENT_OPERATIONS, coreOnFirstUse, hookText, NO_DECISION } from "../agent.ts";
 import type { AgentCaller, Terminal } from "../agent.ts";
 import type { Budgets } from "../budgets.ts";
@@ -264,7 +264,7 @@ export interface ServedPart {
  */
 interface McpRequest {
 	readonly call: McpCall;
-	readonly core: () => Promise<CoreRpc>;
+	readonly core: () => Promise<CoreCalls>;
 	readonly refused: Refusal | undefined;
 	readonly session: string | undefined;
 	readonly skills: Skills;

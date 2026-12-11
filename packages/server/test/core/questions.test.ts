@@ -3,7 +3,7 @@ import type { Question, QuestionAnswer, QuestionInput, Reply } from "@loopbackto
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit } from "effect";
 import { describeReply } from "../../src/core/replies.ts";
-import type { Caller } from "../../src/rpc.ts";
+import type { Caller } from "../../src/rpc/index.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { listedIn, personClientFor } from "./stores.ts";

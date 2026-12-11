@@ -2,7 +2,7 @@ import { askKey, permissionsOf, UNSHARED } from "@loopbacktools/contract";
 import type { Audience, Me } from "@loopbacktools/contract";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import type { Caller } from "../../src/rpc.ts";
+import type { Caller } from "../../src/rpc/index.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { drain, personStub, renameAsk } from "./stores.ts";

@@ -7,7 +7,7 @@ import { Predicate } from "effect";
 import { budgetsFor } from "../../src/edge/index.ts";
 import type { Meter } from "../../src/edge/index.ts";
 import { CallerGone } from "../../src/edge/wait.ts";
-import type { CoreRpc, Wait } from "../../src/rpc.ts";
+import type { CoreCalls, Wait } from "../../src/rpc/index.ts";
 import { TEST_BUDGETS } from "./deployment.ts";
 import {
 	BASE,
@@ -99,7 +99,7 @@ const watching = (budgets = TEST_BUDGETS) => {
 						};
 
 						return target.askQuestion(caller, input, client, told, mode);
-					}) satisfies CoreRpc["askQuestion"];
+					}) satisfies CoreCalls["askQuestion"];
 				}
 
 				// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
@@ -637,7 +637,7 @@ const holdingChecks = (holdMs: number) => {
 						}
 
 						return target.followTask(caller, taskId, pollMs, wait);
-					}) satisfies CoreRpc["followTask"];
+					}) satisfies CoreCalls["followTask"];
 				}
 
 				// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
@@ -1105,7 +1105,7 @@ describe("the shared package's source", () => {
 	it("is read, every file of it", () => {
 		expect(Object.keys(SOURCES)).toEqual(
 			expect.arrayContaining([
-				"../../src/rpc.ts",
+				"../../src/rpc/index.ts",
 				"../../src/core/agent.ts",
 				"../../src/edge/wait.ts",
 			]),

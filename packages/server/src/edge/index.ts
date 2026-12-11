@@ -13,7 +13,7 @@ export type { McpPart, Mount, MountRequest, MountServed, MountTasks } from "./mo
 // tools are built: a wait bound to the request (`MountRequest`), and the refusal an agent reads.
 export { CallerGone, checkOn, type Departure, waitOn } from "./wait.ts";
 
-export type { Departed, Wait } from "../rpc.ts";
+export type { Departed, Wait } from "../rpc/types.ts";
 
 export { type AgentRefusal, agentRefusal } from "@loopbacktools/contract";
 

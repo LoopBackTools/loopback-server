@@ -1,7 +1,8 @@
 import { inboxPath } from "@loopbacktools/contract";
 import type { Actor, FeedbackImpact, FeedbackType, Person, Role } from "@loopbacktools/contract";
 import { Data, Effect } from "effect";
-import type { CoreRpc, Freshness } from "../rpc.ts";
+import type { CoreCalls, Freshness } from "../rpc/types.ts";
+import type { CoreRpc } from "../rpc/wire.ts";
 import type { Budgets } from "./budgets.ts";
 
 /**
@@ -95,6 +96,10 @@ export interface Cores {
 	 * a secret it doesn't know: 404 for an upload, and a refused upgrade for a socket. On a call a gate
 	 * vouched for, a core still being made is `RetryLater`, for the caller to try again, and `NoCore`
 	 * is a defect.
+	 *
+	 * It answers the binding as it carries the core's calls (`CoreRpc`, `@loopbacktools/server/wire`):
+	 * the edge reads every call through its adapter (`coreCalls`), which names the revision of the
+	 * answer it reads and raises what the core answered it failed with.
 	 */
 	readonly of: (workspace: string, access: Access | null) => CoreRpc;
 }
@@ -205,12 +210,14 @@ export interface MeterScope extends RequestScope {
 }
 
 /**
- * Wraps a core in whatever a deployment records of the calls made through it.
+ * Wraps a core in whatever a deployment records of the calls made through it: the core as the edge
+ * reads it (`CoreCalls`), each call answering its value and failing with `CallFailed` for what the
+ * core answered it failed with, which a meter passes on as it came.
  *
  * The core it returns passes every argument of every call on. For `askQuestion`, `requestReview`,
  * `requestAction`, `sendUpdate`, `reviewPlan` and `askPermission` that is all five, `mode` included,
  * and for `permissionDenied`, which waits for nothing, four: a wrapper that dropped the mode would
- * open every ask a refusal of new asks stops. `CoreRpc` requires them in position, so one that
+ * open every ask a refusal of new asks stops. `CoreCalls` requires them in position, so one that
  * drops an argument doesn't compile. An outcome of `not_opened` means nothing was opened, so there is
  * nothing to record.
  *
@@ -232,7 +239,7 @@ export interface MeterScope extends RequestScope {
  * passes on as `cancelCall`: a meter passes it on too, or the call goes on waiting and is handed a
  * reply its client drops.
  */
-export type Meter = (core: CoreRpc, scope: MeterScope) => CoreRpc;
+export type Meter = (core: CoreCalls, scope: MeterScope) => CoreCalls;
 
 /** An inbox a link opens: the space, or one of its asks, named by its owner and its id. */
 export type InboxLink = {

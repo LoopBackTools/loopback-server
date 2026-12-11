@@ -27,6 +27,8 @@ export default defineConfig({
 			UNBOUND_CORE: bindings.worker({ worker: name, exportName: "UnboundCore" }),
 			// A core whose deployment set its stores' location to no location.
 			MISPLACED_CORE: bindings.worker({ worker: name, exportName: "MisplacedCore" }),
+			// A core whose deployment's own readiness, after the core's, isn't ready yet.
+			HOOKED_CORE: bindings.worker({ worker: name, exportName: "HookedCore" }),
 			// A router that hands back a handle on the core over RPC: a stub its caller disposes of.
 			CORE_ROUTER: bindings.worker({ worker: name, exportName: "CoreRouter" }),
 			// A core whose people's stores answer what JSON can't carry.
@@ -54,6 +56,8 @@ export default defineConfig({
 			UnencodablePerson: exports.durableObject({ storage: "sqlite" }),
 			// Each live thread's room, a facet of its owner's store.
 			Room: exports.durableObject({ storage: "sqlite" }),
+			// A host that takes the core's answers a moment after the core gives them.
+			LateCaller: exports.durableObject({ storage: "sqlite" }),
 		},
 	},
 });

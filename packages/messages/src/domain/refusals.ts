@@ -6,7 +6,7 @@ import { RATE_LIMITED } from "./text.ts";
 /**
  * How each refusal the domain declares is answered: at its HTTP status, with its contract code
  * (`ProblemCode`) and a message that says what happened, as the server words its own. The core
- * answers a call it refuses so (`Refusal` in src/rpc.ts), and the edge one it refuses itself, before
+ * answers a call it refuses so (`Refusal` in src/rpc/types.ts), and the edge one it refuses itself, before
  * the core, as a person's own credential's call for a name (`WatchOnly`). What to do is
  * the code's alone (`NEXT`), never the message's. Content the board refuses, a name, a label or a post
  * that breaks its rules, is a 422, as the server's `content.invalid` is; a token it doesn't know for

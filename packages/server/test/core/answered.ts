@@ -1,6 +1,6 @@
 // What a core call answers, narrowed to its success for a test that needs it: a refusal throws,
 // naming it, so a test meets it as a failure with its reason rather than as a missing property.
-import type { AgentPaused, AgentUnauthorized, Found, IssuedUpload } from "../../src/rpc.ts";
+import type { AgentPaused, AgentUnauthorized, Found, IssuedUpload } from "../../src/rpc/index.ts";
 
 /** An answer that succeeded (2xx), from one that may be a refusal. */
 export const ok = <A extends { readonly status: number; readonly body?: unknown }>(

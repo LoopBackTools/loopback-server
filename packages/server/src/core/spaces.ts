@@ -7,7 +7,7 @@ import {
 import type { Me } from "@loopbacktools/contract";
 import { Context, Data, Effect, Layer, Option, Queue } from "effect";
 import type { Scope } from "effect";
-import { EDGE_BUILD_HEADER } from "../rpc.ts";
+import { EDGE_BUILD_HEADER } from "../rpc/types.ts";
 import { AskNotFound, SpaceErasing } from "./domain/errors.ts";
 import type { Space } from "./space/object.ts";
 import { eachOwner } from "./space/owners.ts";

@@ -2,7 +2,7 @@
 // a directive below that nothing needs fails it as unused (TS2578). A caller says how recent its
 // sign-in is, `"unbounded"` included, so a caller built without it, as a meter rebuilding one might,
 // does not compile, and the core never reads a missing freshness as one that needs no sign-in.
-import type { Caller } from "../../src/rpc.ts";
+import type { Caller } from "../../src/rpc/index.ts";
 
 // @ts-expect-error A caller says how recent its sign-in is.
 const unsaid: Caller = { space: "acme", actor: { id: "ada" }, role: "owner" };

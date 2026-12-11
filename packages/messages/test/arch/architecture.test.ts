@@ -107,8 +107,9 @@ interface Layers {
 
 /**
  * Each layer. Every path a module of it names leads inside its folder, or to one of its `reaches`.
- * The RPC and the line, which the core and the edge share, reach neither: the RPC is a file, and the
- * line a folder, with the version generated into it, as the server's is.
+ * The RPC and the line, which the core and the edge share, reach neither: the RPC is a folder of its
+ * calls, the wire they cross and the adapter that reads it, and the line a folder, with the version
+ * generated into it, as the server's are.
  */
 const LAYERS: Layers = {
 	"src/contract": {
@@ -123,7 +124,7 @@ const LAYERS: Layers = {
 	},
 	"src/core": {
 		what: "the domain, the contract, the RPC, the line, how a store meets newer code, Effect, SQLite on Durable Objects and the Workers runtime",
-		reaches: ["src/domain", "src/contract", "src/rpc.ts", "src/log"],
+		reaches: ["src/domain", "src/contract", "src/rpc", "src/log"],
 		packages: [
 			"effect",
 			"@effect/sql-sqlite-do",
@@ -141,7 +142,7 @@ const LAYERS: Layers = {
 			"src/domain/text.ts",
 			"src/domain/errors.ts",
 			"src/domain/refusals.ts",
-			"src/rpc.ts",
+			"src/rpc",
 			"src/log",
 		],
 		packages: [
@@ -160,7 +161,7 @@ const LAYERS: Layers = {
 		reaches: ["src/contract"],
 		packages: ["effect"],
 	},
-	"src/rpc.ts": {
+	"src/rpc": {
 		what: "the contract, how the domain's refusals are answered, what it shares of the server's RPC, and Effect",
 		reaches: ["src/contract", "src/domain/refusals.ts"],
 		packages: ["effect", "@loopbacktools/server/rpc"],
@@ -566,9 +567,8 @@ const DECLARED: ReadonlyArray<string> = [
 	"src/core/storage.ts declares StorageFailed's",
 	"src/core/board/object.ts declares AlarmFailed's",
 	"src/core/board/object.ts declares AnswerUnencodable's",
-	"src/core/core.ts declares CallDied's",
+	"src/core/core.ts declares LegacyCallDied's",
 	"src/core/rpc.ts declares StoreUnanswered's",
-	"src/edge/handlers.ts declares CoreDied's",
 	"src/edge/handlers.ts declares UndeclaredRefusal's",
 ];
 

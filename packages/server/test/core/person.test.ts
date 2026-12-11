@@ -7,7 +7,7 @@ import { Effect, Exit } from "effect";
 import { setAudience } from "../../src/core/space/audience.ts";
 import { open, reply } from "../../src/core/space/operations.ts";
 import { personClient } from "../../src/core/space/rpc.ts";
-import type { Caller } from "../../src/rpc.ts";
+import type { Caller } from "../../src/rpc/index.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import {

@@ -1,5 +1,5 @@
 import type { Access, EdgeEnv } from "@loopbacktools/server/edge";
-import type { MessagesCoreRpc } from "../rpc.ts";
+import type { MessagesCoreRpc } from "../rpc/wire.ts";
 
 /**
  * What a deployment hands Messages' mount (docs/architecture.md, "The ports"), beside what its edge
@@ -15,7 +15,9 @@ export interface MessagesCores {
 	 * shaped as the edge's own `Cores.of`. It makes no core and calls none: the mount reaches it only
 	 * for a call that needs it, so a caller connects to the MCP server, and lists its tools, whatever
 	 * becomes of it. A deployment that can't reach it throws, as `RetryLater` while it is made or
-	 * updated, or `NotConfigured`, which the edge answers as it answers its own.
+	 * updated, or `NotConfigured`, which the edge answers as it answers its own. It answers the
+	 * binding as it carries the core's calls (`MessagesCoreRpc`, `@loopbacktools/messages/wire`): the
+	 * mount reads every call through its adapter (`messagesCalls`).
 	 */
 	readonly of: (workspace: string, access: Access) => MessagesCoreRpc;
 }

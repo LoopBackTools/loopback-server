@@ -7,6 +7,14 @@
  */
 export { Core } from "./core.ts";
 
+/**
+ * The hook a deployment's subclass of `Core` overrides to run its own readiness after the core's,
+ * inside the same `ready` call, named by a symbol, which no binding can name, so it is no call: as
+ * `protected override [coreReadyHook](space)`, an Effect that needs no service and fails only by
+ * dying, a `CallFailed` an adapter raised among them (`Effect.orDie`).
+ */
+export { coreReadyHook } from "./core.ts";
+
 export { AskEvents, AskEventsUnavailable, type ChangeDraft } from "./domain/events.ts";
 
 export type { CoreBindings } from "./env.ts";
@@ -17,7 +25,7 @@ export type { CoreBindings } from "./env.ts";
  */
 export { isPictureId, pictureKey, picturesOf } from "./pictures.ts";
 
-export type { PictureHolder } from "../rpc.ts";
+export type { PictureHolder } from "../rpc/types.ts";
 
 export { Space } from "./space/object.ts";
 

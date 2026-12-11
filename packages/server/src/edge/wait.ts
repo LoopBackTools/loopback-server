@@ -1,5 +1,5 @@
-import { DEPARTURES } from "../rpc.ts";
-import type { Departed, Wait } from "../rpc.ts";
+import { DEPARTURES } from "../rpc/types.ts";
+import type { Departed, Wait } from "../rpc/types.ts";
 import { holdFor, waitFor } from "./budgets.ts";
 import type { EdgeCall } from "./call.ts";
 
@@ -42,7 +42,7 @@ export class CallerGone extends Error {
  *
  * A client that cancels the call without leaving, as a 2025-era MCP client does on a request of its
  * own, aborts neither signal: a surface that can hear that cancel names the call (`named`), and tells
- * the core when it is cancelled (`CoreRpc.cancelCall`).
+ * the core when it is cancelled (`CoreCalls.cancelCall`).
  */
 export const waitOn = (
 	call: Pick<EdgeCall, "signal" | "budgets" | "expiresAt">,

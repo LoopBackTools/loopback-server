@@ -1,4 +1,4 @@
-import type { PollIntervals } from "../../rpc.ts";
+import type { PollIntervals } from "../../rpc/types.ts";
 
 /** How often a client should poll a background task, by its age, unless the call says otherwise. */
 export const POLL_INTERVALS: PollIntervals = [2000, 10_000, 30_000];

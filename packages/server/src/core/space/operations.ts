@@ -48,7 +48,7 @@ import {
 	UploadRejected,
 } from "../domain/errors.ts";
 import { FOLLOW_SLACK_MS, POLL_INTERVALS, pollEvery } from "../domain/polling.ts";
-import type { OpenMode, PollIntervals } from "../../rpc.ts";
+import type { OpenMode, PollIntervals } from "../../rpc/types.ts";
 import { boundedSnapshot } from "../domain/pages.ts";
 import type { Pause, PauseWord } from "../domain/pause.ts";
 import type { Paged } from "../domain/pages.ts";

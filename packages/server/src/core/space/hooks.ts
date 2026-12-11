@@ -11,7 +11,7 @@ import type {
 import { Effect, Match, Option } from "effect";
 import { checkSize, equivalent, fingerprint, untaken } from "../domain/ask.ts";
 import type { AskRecord } from "../domain/ask.ts";
-import type { OpenMode } from "../../rpc.ts";
+import type { OpenMode } from "../../rpc/types.ts";
 import { NotOpened } from "../domain/errors.ts";
 import {
 	ANSWERED_IN_TERMINAL,

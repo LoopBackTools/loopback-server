@@ -21,7 +21,8 @@
 		"./names": "./src/names.ts",
 		"./release": "./src/release/index.ts",
 		"./restart": "./src/restart.ts",
-		"./rpc": "./src/rpc.ts"
+		"./rpc": "./src/rpc/index.ts",
+		"./wire": "./src/rpc/wire.ts"
 	},
 	"publishConfig": {
 		"exports": {
@@ -50,8 +51,12 @@
 				"default": "./dist/src/restart.js"
 			},
 			"./rpc": {
-				"types": "./dist/src/rpc.d.ts",
-				"default": "./dist/src/rpc.js"
+				"types": "./dist/src/rpc/index.d.ts",
+				"default": "./dist/src/rpc/index.js"
+			},
+			"./wire": {
+				"types": "./dist/src/rpc/wire.d.ts",
+				"default": "./dist/src/rpc/wire.js"
 			}
 		},
 		"access": "public"

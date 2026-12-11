@@ -64,18 +64,23 @@ const coreProject = (
 
 /**
  * The Worker that takes the tail of the edge's test Worker in the `upload-workers` project: it keeps
- * how each of the core's calls ended, by its method, its outcome and the exceptions the runtime
- * logged for it, and answers them, oldest first, to `GET /` (`?clear` empties them first, after
- * reading). Every other invocation's tail, the pool's own included, it lets go.
+ * how each call to a core's entrypoint ended, the core's own and a test's subclasses of it, by its
+ * method, `fetch` for a socket's upgrade, its outcome and the exceptions the runtime logged for it,
+ * and answers them, oldest first, to `GET /` (`?clear` empties them first, after reading). Every
+ * other invocation's tail, the pool's own and the stores' included, it lets go.
  */
 const CORE_TAIL = `
 const ended = [];
+const CORES = new Set(["Core", "HookedCore", "MisplacedCore"]);
 export default {
 	tail(events) {
 		for (const event of events) {
-			if (event.entrypoint === "Core" && event.event?.rpcMethod !== undefined) {
+			const method =
+				event.event?.rpcMethod ?? (event.event?.request === undefined ? undefined : "fetch");
+
+			if (CORES.has(event.entrypoint) && method !== undefined) {
 				ended.push({
-					method: event.event.rpcMethod,
+					method,
 					outcome: event.outcome,
 					exceptions: (event.exceptions ?? []).map((exception) => exception.message),
 				});
@@ -202,6 +207,7 @@ export default defineConfig({
 						"test/edge/sockets.test.ts",
 						"test/edge/tasks.test.ts",
 						"test/edge/upload-hang.test.ts",
+						"test/edge/ready-hang.test.ts",
 						"test/edge/website.test.ts",
 					],
 					environment: "node",
@@ -253,10 +259,10 @@ export default defineConfig({
 				],
 				test: {
 					name: "upload-workers",
-					include: ["test/edge/upload-hang.test.ts"],
+					include: ["test/edge/upload-hang.test.ts", "test/edge/ready-hang.test.ts"],
 					setupFiles: ["./test/edge/setup.ts"],
 					// A slot for every file, in a group of its own, as the other Workers projects have.
-					maxWorkers: 2,
+					maxWorkers: 3,
 					sequence: { groupOrder: 4 },
 				},
 			},

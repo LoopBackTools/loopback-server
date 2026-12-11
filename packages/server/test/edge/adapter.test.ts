@@ -1,0 +1,229 @@
+// The core's adapter (`coreCalls`), the one code that calls a core, over a core of each release it
+// meets: this code's, answering the treaty at revision 2, and a 0.10.0 core's, answering bare and
+// throwing its refusals, as a stand-in of the shape a 0.10.0 core's binding hands back (its values
+// structured-cloned, its errors marked `remote`). What the adapter sends, what it raises, and the
+// line it writes, read from the console.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MockInstance } from "vitest";
+import { coreCalls, failedCallOf } from "../../src/rpc/calls.ts";
+import type { CallingAs } from "../../src/rpc/calls.ts";
+import type { CoreRpc } from "../../src/rpc/wire.ts";
+
+/** Who calls, as the edge does: its paging lines' service and event, the workspace and the request. */
+const EDGE_AS: CallingAs = {
+	service: { name: "loopback-edge" },
+	event: "edge.core_failed",
+	space: "acme",
+	requestId: "request-1",
+};
+
+const ADA = {
+	space: "acme",
+	actor: { id: "ada" },
+	role: "owner",
+	freshUntil: "unbounded",
+} as const;
+
+/** An error as it comes back over RPC: of a name, with its message, marked `remote`. */
+const remote = (name: string, message: string) =>
+	Object.assign(new Error(message), { name, remote: true });
+
+/** Every call a stand-in core was made with, by its method: its arguments as they came. */
+type Made = Array<readonly [string, ReadonlyArray<unknown>]>;
+
+/** A stand-in core whose every call answers what `answer` says for it, noting what it was made with. */
+const standIn = (made: Made, answer: (method: string) => Promise<object | undefined>): CoreRpc =>
+	// SAFETY: a stand-in answering every name, as a binding's stub does, which the adapter reads as one.
+	// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- a stub answers any name, which no typed object literal can name one by one
+	new Proxy(
+		{},
+		{
+			get:
+				(_target, method) =>
+				async (...args: ReadonlyArray<unknown>) => {
+					made.push([String(method), args]);
+
+					return answer(String(method));
+				},
+		},
+	) as unknown as CoreRpc;
+
+let errors: MockInstance;
+let warnings: MockInstance;
+
+beforeEach(() => {
+	errors = vi.spyOn(console, "error").mockImplementation(() => {});
+	warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+});
+
+afterEach(() => {
+	vi.restoreAllMocks();
+});
+
+/** The first argument of each call a console spy caught: the lines written. */
+const linesOf = (spy: MockInstance) => spy.mock.calls.map(([line]: ReadonlyArray<unknown>) => line);
+
+/** What this code's core answers each call of a test below: data, a defect, or a store that didn't answer. */
+const answerTo = async (method: string): Promise<object> => {
+	switch (method) {
+		case "Session_whoami":
+			return { rpc: 2, ok: true, data: { status: 200, body: { space: "acme" } } };
+		case "Asks_read":
+			return {
+				rpc: 2,
+				ok: false,
+				error: { code: "CallDied", message: "The call died.", incident: "incident-1" },
+			};
+		default:
+			return { rpc: 2, ok: false, error: { code: "StoreUnreachable", message: "A store didn't." } };
+	}
+};
+
+describe("the core's adapter, over this code's core", () => {
+	it("names rpc in the caller, and as a host's call's last argument at its full arity", async () => {
+		const made: Made = [];
+
+		const core = coreCalls(
+			standIn(made, async () => ({ rpc: 2, ok: true, data: undefined })),
+			EDGE_AS,
+		);
+
+		await core.Session_whoami(ADA, {});
+		await core.ready("acme");
+		await core.keepPicture("acme", { kind: "workspace" }, "AAAAAAAAAAAAAAAAAAAAAA");
+		await core.pause("acme", [], 7);
+
+		expect(made).toEqual([
+			["Session_whoami", [{ ...ADA, rpc: 2 }, {}]],
+			["ready", ["acme", 2]],
+			[
+				"keepPicture",
+				["acme", { kind: "workspace" }, "AAAAAAAAAAAAAAAAAAAAAA", undefined, undefined, 2],
+			],
+			["pause", ["acme", [], 7, 2]],
+		]);
+	});
+
+	it("answers its data, and raises a failure in the caller, paging an error for a defect and a warning for a store", async () => {
+		const core = coreCalls(standIn([], answerTo), EDGE_AS);
+
+		expect(await core.Session_whoami(ADA, {})).toEqual({ status: 200, body: { space: "acme" } });
+		await expect(core.Asks_read(ADA, { id: "x", owner: "ada" })).rejects.toMatchObject({
+			call: "Asks_read",
+			error: { code: "CallDied", incident: "incident-1" },
+		});
+		await expect(core.ready("acme")).rejects.toMatchObject({ error: { code: "StoreUnreachable" } });
+
+		expect(linesOf(errors)).toEqual([
+			expect.objectContaining({
+				event: "edge.core_failed",
+				"error.type": "CallDied",
+				"loopback.call": "Asks_read",
+				"loopback.space.id": "acme",
+				"loopback.request.id": "request-1",
+				"loopback.incident.id": "incident-1",
+				"exception.type": "CallFailed",
+			}),
+		]);
+		expect(linesOf(warnings)).toEqual([
+			expect.objectContaining({
+				event: "edge.core_failed",
+				"error.type": "StoreUnreachable",
+				"loopback.call": "ready",
+			}),
+		]);
+	});
+
+	it("reads a tagged answer that doesn't decode as a defect, and pages it", async () => {
+		const core = coreCalls(
+			standIn([], async () => ({ rpc: 2, ok: false, error: { code: "NoSuchCode" } })),
+			EDGE_AS,
+		);
+
+		await expect(core.ready("acme")).rejects.toMatchObject({ error: { code: "CallDied" } });
+		expect(linesOf(errors)).toHaveLength(1);
+	});
+
+	it("rethrows a platform fault as it came, remembering its call for the caller's line", async () => {
+		const fault = remote("Error", "Network connection lost.");
+
+		const core = coreCalls(
+			standIn([], async () => {
+				throw fault;
+			}),
+			EDGE_AS,
+		);
+
+		await expect(core.ready("acme")).rejects.toBe(fault);
+		expect(failedCallOf(fault)).toEqual({ "loopback.call": "ready", "loopback.space.id": "acme" });
+		expect([...linesOf(errors), ...linesOf(warnings)]).toEqual([]);
+	});
+
+	it("writes no line for the core's own Worker, which isn't alerted", async () => {
+		const core = coreCalls(
+			standIn([], async () => ({
+				rpc: 2,
+				ok: false,
+				error: { code: "CallDied", message: "", incident: "i" },
+			})),
+			{ ...EDGE_AS, quiet: true },
+		);
+
+		await expect(core.ready("acme")).rejects.toMatchObject({ error: { code: "CallDied" } });
+		expect(linesOf(errors)).toEqual([]);
+	});
+});
+
+describe("the core's adapter, over a 0.10.0 core", () => {
+	it("serves an answered call's bare value as its data", async () => {
+		const core = coreCalls(
+			standIn([], async (method) =>
+				method === "ready" ? undefined : { status: 200, body: { space: "acme" } },
+			),
+			EDGE_AS,
+		);
+
+		expect(await core.Session_whoami(ADA, {})).toEqual({ status: 200, body: { space: "acme" } });
+		expect(await core.ready("acme")).toBeUndefined();
+		expect([...linesOf(errors), ...linesOf(warnings)]).toEqual([]);
+	});
+
+	it("reads its thrown StoreUnreachable and CallDied as the same failures, and pages a CallDied", async () => {
+		const core = coreCalls(
+			standIn([], async (method) => {
+				throw method === "ready"
+					? remote("StoreUnreachable", "A store didn't answer. The core logged why.")
+					: remote("CallDied", "A call to the core died. The core logged why.");
+			}),
+			EDGE_AS,
+		);
+
+		await expect(core.ready("acme")).rejects.toMatchObject({ error: { code: "StoreUnreachable" } });
+		await expect(core.Asks_read(ADA, { id: "x", owner: "ada" })).rejects.toMatchObject({
+			error: { code: "CallDied", incident: expect.any(String) },
+		});
+
+		expect(linesOf(errors)).toEqual([
+			expect.objectContaining({ "error.type": "CallDied", "loopback.call": "Asks_read" }),
+		]);
+		expect(linesOf(warnings)).toEqual([
+			expect.objectContaining({ "error.type": "StoreUnreachable", "loopback.call": "ready" }),
+		]);
+	});
+
+	it("rethrows a refusal it doesn't name, as a picture check's TypeError, as the platform fault it is", async () => {
+		const bug = remote(
+			"TypeError",
+			"A picture's holder is the workspace or a person named by their id.",
+		);
+
+		const core = coreCalls(
+			standIn([], async () => {
+				throw bug;
+			}),
+			EDGE_AS,
+		);
+
+		await expect(core.readPicture("acme", { kind: "workspace" }, "x")).rejects.toBe(bug);
+	});
+});

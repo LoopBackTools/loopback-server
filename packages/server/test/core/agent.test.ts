@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
 import { Predicate } from "effect";
 import { ERASING_MESSAGE } from "../../src/core/domain/errors.ts";
-import type { AskNamed, AskOutcome, Caller, Wait } from "../../src/rpc.ts";
+import type { AskNamed, AskOutcome, Caller, Wait } from "../../src/rpc/index.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { holdWorkspace, releaseWorkspace } from "./clock.ts";
@@ -740,15 +740,16 @@ describe("the agent's operations, through the binding", () => {
 		const failure = await failureOf(core().requestReview(caller, fromTheFuture));
 		const died = linesIn(logged).filter((line) => line["event"] === "core.call_died");
 		logged.mockRestore();
-		// The call dies, logged once, here, and its caller is told only that: why the store couldn't
-		// read what it was sent is the core's to log, and could quote it.
+		// The call dies, logged once, here, and its caller is told only that, and the incident the
+		// core's line names: why the store couldn't read what it was sent is the core's to log, and
+		// could quote it.
 		expect(failure).toBeInstanceOf(Error);
 		expect(failure).toMatchObject({
-			name: "CallDied",
-			message: "A call to the core died. The core logged why.",
 			remote: true,
+			error: { code: "CallDied", message: "The call died. The callee logged why." },
 		});
 		expect(died).toEqual([expect.objectContaining({ "service.name": "loopback-core" })]);
+		expect(failure).toHaveProperty(["error", "incident"], died[0]?.["loopback.incident.id"]);
 		expect(JSON.stringify(died)).not.toContain("hologram");
 		expect(await core().Snapshots_read(caller, {})).toEqual({
 			status: 200,

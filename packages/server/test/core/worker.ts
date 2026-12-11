@@ -2,7 +2,7 @@
 // clock a test holds for its workspace (`clock.ts`).
 import type { AskChange } from "@loopbacktools/contract/schema";
 import { exports } from "cloudflare:workers";
-import { Effect, Exit, Layer } from "effect";
+import { Effect, Exit, Layer, Predicate } from "effect";
 import type { Clock } from "effect";
 import {
 	AskEvents,
@@ -390,6 +390,95 @@ export class UnboundCore extends Core {
 		space: () => exports.Space,
 		person: () => undefined,
 	};
+}
+
+/** What a store, or R2, that answers nothing rejects a call with, as the platform rejects one it can't deliver. */
+const unanswered = () => new Error("internal error; reference = unanswering");
+
+/**
+ * A store's stub that answers nothing: every call to it, and every request, rejects (`unanswered`).
+ * Its id and name are the stub's own, as the core reads them to name the store.
+ */
+const unansweringStub = <Stub extends object>(stub: Stub): Stub =>
+	new Proxy(stub, {
+		get: (target, key) => {
+			if (key === "id" || key === "name") {
+				// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a stub's own id and name, read as the stub answers them
+				const own: unknown = Reflect.get(target, key);
+
+				return own;
+			}
+
+			return key === "then"
+				? undefined
+				: async () => {
+						throw unanswered();
+					};
+		},
+	});
+
+/** A store class's namespace whose every stub answers nothing (`unansweringStub`); its ids are its own. */
+const unansweringNamespace = <Store extends Rpc.DurableObjectBranded | undefined>(
+	namespace: DurableObjectNamespace<Store> | undefined,
+): DurableObjectNamespace<Store> | undefined =>
+	namespace === undefined
+		? undefined
+		: new Proxy(namespace, {
+				get: (target, key) => {
+					// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a namespace's members, forwarded as it answers them
+					const value: unknown = Reflect.get(target, key);
+
+					if (!Predicate.isFunction(value)) {
+						return value;
+					}
+
+					if (key === "get" || key === "getByName") {
+						return (...args: Array<unknown>) => {
+							// oxlint-disable-next-line anti-slop/no-reflect-apply, quality/no-reflect-apply, typescript/no-unsafe-assignment -- the namespace's own method, on the namespace, answering a stub
+							const stub: object = Reflect.apply(value, target, args);
+
+							return unansweringStub(stub);
+						};
+					}
+
+					const own: unknown = value.bind(target);
+
+					return own;
+				},
+			});
+
+/** Rejects, as a call to R2 under load does (`unanswered`). */
+const rejecting = async (): Promise<never> => {
+	throw unanswered();
+};
+
+/** R2 that answers nothing: every call to it rejects (`unanswered`). */
+const unansweringBucket: R2Bucket = {
+	head: rejecting,
+	get: rejecting,
+	put: rejecting,
+	createMultipartUpload: rejecting,
+	resumeMultipartUpload: () => {
+		throw unanswered();
+	},
+	delete: rejecting,
+	list: rejecting,
+};
+
+/**
+ * A core none of whose stores answers, nor R2: every call it makes to one rejects, as the platform
+ * rejects a call to an object it can't reach, or to a bucket under load. It takes pictures, so a
+ * picture's calls reach R2.
+ */
+export class UnansweringCore extends Core {
+	protected static override readonly stores: StoreNamespaces = {
+		space: () => unansweringNamespace(exports.Space),
+		person: () => unansweringNamespace(exports.Person),
+	};
+
+	constructor(ctx: ExecutionContext, env: Env) {
+		super(ctx, { ...env, FILES: unansweringBucket, IMAGES: images.binding });
+	}
 }
 
 /**

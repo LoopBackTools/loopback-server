@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { roomName } from "../../src/core/space/rooms.ts";
 import { EVENTS } from "../../src/log/events.ts";
-import { eventsUpgrade } from "../../src/rpc.ts";
+import { eventsUpgrade } from "../../src/rpc/index.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { holdWorkspace, releaseWorkspace } from "./clock.ts";

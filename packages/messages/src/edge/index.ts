@@ -13,7 +13,9 @@ import {
 	writeRevision,
 } from "../contract/index.ts";
 import { REVISION } from "../contract/schema.ts";
-import type { MessagesCoreRpc } from "../rpc.ts";
+import { messagesCalls } from "../rpc/calls.ts";
+import type { MessagesCoreCalls } from "../rpc/types.ts";
+import { EVENTS, MESSAGES_EDGE } from "../log/index.ts";
 import { EVENTS_EXTENSION } from "./events.ts";
 import { registerRoutes } from "./generated/app.gen.ts";
 import { SKILL_FILES } from "./generated/skills.gen.ts";
@@ -165,7 +167,7 @@ const servedTo = (
 	check: RevisionCheck,
 ): Served => {
 	const { id, name } = access.actor;
-	let core: MessagesCoreRpc | undefined;
+	let core: MessagesCoreCalls | undefined;
 
 	return {
 		// The revision of Messages' contract this edge reads, which its core answers at.
@@ -178,8 +180,14 @@ const servedTo = (
 		workspace: access.workspace,
 		// The check remembers a workspace once its core has caught up, and only then, so a call after a
 		// refusal asks the core again.
+		// Every call is read through the core's adapter, which pages for what the core answered it
+		// failed with, naming the call and the workspace the gate vouched for.
 		core: async () => {
-			core ??= cores().of(access.workspace, access);
+			core ??= messagesCalls(cores().of(access.workspace, access), {
+				service: MESSAGES_EDGE,
+				event: EVENTS.coreFailed,
+				space: access.workspace,
+			});
 			await check(access.workspace, core, access);
 
 			return core;

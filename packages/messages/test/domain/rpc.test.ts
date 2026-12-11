@@ -1,6 +1,6 @@
 import { Option } from "effect";
 import { describe, expect, it } from "vitest";
-import { LIVE_HEADER, liveOpeningOf, liveUpgrade, percentDecoded } from "../../src/rpc.ts";
+import { LIVE_HEADER, liveOpeningOf, liveUpgrade, percentDecoded } from "../../src/rpc/index.ts";
 
 /**
  * A live socket's opening crosses from the edge to the core, and on to the board, in a header of its

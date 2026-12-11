@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Core } from "../../src/core/index.ts";
-import type { CoreRpc } from "../../src/rpc.ts";
+import type { CoreCalls } from "../../src/rpc/index.ts";
+import type { CoreRpc } from "../../src/rpc/wire.ts";
 
 /**
  * The shared package knows no deployment: its core exports nothing one platform's dispatch needs,
@@ -21,7 +22,7 @@ type Opening =
  * For each opening call, whether it takes all five arguments, each required in position: a tuple
  * with an optional element has a length of every count it allows, so only five in position is `5`.
  */
-type FiveInPosition<Calls extends Pick<CoreRpc, Opening>> = {
+type FiveInPosition<Calls extends Pick<CoreCalls, Opening> | Pick<CoreRpc, Opening>> = {
 	readonly [Call in Opening]: Parameters<Calls[Call]>["length"] extends 5 ? true : false;
 };
 
@@ -38,7 +39,7 @@ const coreTakesFive: FiveInPosition<Core> = {
 void coreTakesFive;
 
 /** The RPC requires them so, which is what makes a wrapper that drops one fail to compile. */
-const rpcTakesFive: FiveInPosition<CoreRpc> = {
+const rpcTakesFive: FiveInPosition<CoreCalls> = {
 	askQuestion: true,
 	requestReview: true,
 	requestAction: true,
@@ -49,14 +50,27 @@ const rpcTakesFive: FiveInPosition<CoreRpc> = {
 
 void rpcTakesFive;
 
+/** And so does the binding, which carries the revision of the answer in the caller, adding none. */
+const wireTakesFive: FiveInPosition<CoreRpc> = {
+	askQuestion: true,
+	requestReview: true,
+	requestAction: true,
+	sendUpdate: true,
+	reviewPlan: true,
+	askPermission: true,
+};
+
+void wireTakesFive;
+
 /**
  * `permissionDenied` opens an update and waits for nothing, so it takes no wait: the caller, the
  * input, the client and the mode, each required in position, on the entrypoint and the RPC alike.
  */
 const deniedTakesFour: [
 	Parameters<Core["permissionDenied"]>["length"],
+	Parameters<CoreCalls["permissionDenied"]>["length"],
 	Parameters<CoreRpc["permissionDenied"]>["length"],
-] extends [4, 4]
+] extends [4, 4, 4]
 	? true
 	: false = true;
 

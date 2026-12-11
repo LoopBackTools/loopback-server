@@ -7,7 +7,7 @@ import { nameProblem } from "../../names.ts";
 import { Unauthorized } from "../ports.ts";
 import { NotConfigured, RetryLater } from "../problems.ts";
 import type { Admitted, Gate } from "../ports.ts";
-import type { Freshness } from "../../rpc.ts";
+import type { Freshness } from "../../rpc/types.ts";
 import { dpopChallenge, presentedOf, verifyDpopRequest } from "./dpop.ts";
 
 /**

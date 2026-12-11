@@ -252,8 +252,14 @@ describe("Messages, mounted on the edge", () => {
 			message: expect.stringContaining("MESSAGES_KEY must be set"),
 		});
 
-		// The edge logs each as a deployment that isn't configured, never as a request that died.
-		expect(lines.filter((line) => line.includes("edge.not_configured"))).toHaveLength(3);
+		// The mount's adapter pages each as it reads the core's answer, a deployment that can't run the
+		// call, and the edge logs none of them again, nor as a request that died.
+		expect(
+			lines.filter(
+				(line) => line.includes("messages.core_failed") && line.includes("NotConfigured"),
+			),
+		).toHaveLength(3);
+		expect(lines.filter((line) => line.includes("edge.not_configured"))).toEqual([]);
 		expect(lines.filter((line) => line.includes("edge.request_died"))).toEqual([]);
 		expect(lines.filter((line) => line.includes("boundary.call_failed"))).toEqual([]);
 	});

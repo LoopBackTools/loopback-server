@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 import { make } from "../../../client/src/index.ts";
 import type { InboxState } from "../../../client/src/index.ts";
 import { rpcOf, unwrapTicket } from "../../src/edge/index.ts";
-import { eventsUpgrade } from "../../src/rpc.ts";
+import { eventsUpgrade } from "../../src/rpc/index.ts";
 import { drain, personStub } from "../core/stores.ts";
 import {
 	api,

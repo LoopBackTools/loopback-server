@@ -1,5 +1,5 @@
 import { Predicate } from "effect";
-import type { AskOutcome, AskRead, CoreRpc, TaskView, Wait } from "../../rpc.ts";
+import type { AskOutcome, AskRead, CoreCalls, TaskView, Wait } from "../../rpc/types.ts";
 import type { AgentCaller } from "../agent.ts";
 import type { ToolCall } from "../generated/mcp.gen.ts";
 import { completed, TasksExtension, toolResult } from "../generated/mcp-runtime.gen.ts";
@@ -170,7 +170,7 @@ const detailed = async (
 export const taskStoreFor = (
 	agent: Pick<AgentCaller, "caller" | "core" | "failed"> & { readonly check: () => Wait },
 ): TaskStore => {
-	const onCore = async <A>(work: (core: CoreRpc) => Promise<A>): Promise<A> => {
+	const onCore = async <A>(work: (core: CoreCalls) => Promise<A>): Promise<A> => {
 		try {
 			return await work(await agent.core());
 		} catch (error) {
@@ -181,7 +181,7 @@ export const taskStoreFor = (
 	/** One call on a task the id names, `null` for one the caller's space does not hold. */
 	const onTask = async <A>(
 		taskId: string,
-		work: (core: CoreRpc, task: NonNullable<ReturnType<typeof taskOf>>) => Promise<A | null>,
+		work: (core: CoreCalls, task: NonNullable<ReturnType<typeof taskOf>>) => Promise<A | null>,
 	): Promise<A | null> => {
 		const task = taskOf(taskId);
 
@@ -246,7 +246,11 @@ const STARTED = new WeakMap<ToolCall, Started>();
  * Opens the call's ask, or makes its move, without a wait, which the core answers with the task that
  * follows it. For a caller refused new asks, the core is asked only to continue one already open.
  */
-const open = (core: CoreRpc, agent: AgentCaller, call: ToolCall): Promise<AskOutcome | AskRead> => {
+const open = (
+	core: CoreCalls,
+	agent: AgentCaller,
+	call: ToolCall,
+): Promise<AskOutcome | AskRead> => {
 	const mode = agent.refuseNewAsk === undefined ? undefined : "continue";
 
 	switch (call.operationId) {

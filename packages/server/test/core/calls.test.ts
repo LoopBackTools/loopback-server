@@ -5,8 +5,8 @@ import { Predicate } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { pictureKey } from "../../src/core/pictures.ts";
 import { personName, personRef } from "../../src/core/space/rpc.ts";
-import { CORE_CALLS, REPEATABLE_CALLS } from "../../src/rpc.ts";
-import type { Caller, CoreRpc, FileAnswer, PictureHolder } from "../../src/rpc.ts";
+import { CORE_CALLS, REPEATABLE_CALLS } from "../../src/rpc/index.ts";
+import type { Caller, CoreCalls, FileAnswer, PictureHolder } from "../../src/rpc/index.ts";
 import { issuedUpload, ok } from "./answered.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
@@ -82,7 +82,7 @@ const settle = async (space: string) => {
 
 /** What a call answers, with a file's body read as its bytes, which an equality can compare. */
 type Answered =
-	| Exclude<Awaited<ReturnType<CoreRpc[keyof CoreRpc]>>, FileAnswer>
+	| Exclude<Awaited<ReturnType<CoreCalls[keyof CoreCalls]>>, FileAnswer>
 	| (Omit<FileAnswer, "body"> & { readonly body: ReadonlyArray<number> });
 
 /** One way of making a call twice: what it is, and the call, on a fresh workspace it sets up first. */
@@ -251,7 +251,7 @@ const grouped = async (caller: Caller) =>
 const adaIn = (space: string) => callerFor("ada", space);
 
 /** Each call's ways of being made twice, by the call. */
-type Cases = { readonly [Call in keyof CoreRpc]?: ReadonlyArray<Twice> };
+type Cases = { readonly [Call in keyof CoreCalls]?: ReadonlyArray<Twice> };
 
 /** Each call's ways of being made twice. */
 const CASES: Cases = {
@@ -717,7 +717,7 @@ const CASES: Cases = {
 };
 
 /** A call's cases, each named by the call; one that has none fails, saying so. */
-const casesOf = (calls: ReadonlyArray<keyof CoreRpc>) =>
+const casesOf = (calls: ReadonlyArray<keyof CoreCalls>) =>
 	calls.flatMap((call) =>
 		(
 			CASES[call] ?? [

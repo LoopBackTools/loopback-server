@@ -9,7 +9,7 @@ import type {
 	UpdateAskInput,
 } from "@loopbacktools/contract";
 import { describe, expect, it } from "vitest";
-import type { AskOutcome, Caller, Wait } from "../../src/rpc.ts";
+import type { AskOutcome, Caller, Wait } from "../../src/rpc/index.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { issuedUpload } from "./answered.ts";

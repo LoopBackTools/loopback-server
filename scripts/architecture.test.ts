@@ -7,9 +7,9 @@ import type { Import } from "../tools/architecture/imports.ts";
 /**
  * Every dependency in the workspace points inward, towards the contract:
  *
- *     server/core        →  contract, server/rpc.ts, server/log, server/restart.ts
- *     server/rpc.ts      →  contract, server/log
- *     server/edge        →  contract, server/rpc.ts, server/log, server/names.ts, server/restart.ts
+ *     server/core        →  contract, server/rpc, server/log, server/restart.ts
+ *     server/rpc         →  contract, server/log
+ *     server/edge        →  contract, server/rpc, server/log, server/names.ts, server/restart.ts
  *     server/log         →  nothing of the workspace
  *     server/names.ts    →  nothing at all
  *     server/restart.ts  →  nothing of the workspace
@@ -17,7 +17,7 @@ import type { Import } from "../tools/architecture/imports.ts";
  *     client             →  contract
  *     messages/domain    →  nothing of the workspace outside Messages
  *     messages/contract  →  contract, for its rule for writing and reading a revision
- *     messages/rpc.ts    →  server/rpc.ts
+ *     messages/rpc       →  server/rpc
  *     messages/log       →  server/log
  *     messages/core      →  server/log, server/restart
  *     messages/edge      →  server/log, server/edge
@@ -26,8 +26,8 @@ import type { Import } from "../tools/architecture/imports.ts";
  *
  * Messages is a product of its own, released in the server line, so it builds on the server only
  * through what the server publishes: the log line its core and its edge write, the server's RPC's
- * answers' shape, a wait's departures and the error a call whose store never answered fails with,
- * which its own RPC publishes, how its stores meet newer code, as the server's stores do
+ * answers' shape, a wait's departures, the treaty its answers are carried in and the adapter that
+ * reads them, which its own RPC builds on, how its stores meet newer code, as the server's stores do
  * (`restart.ts`), and the gate and budgets its edge unit is mounted behind; and on Loopback's
  * contract only for how a revision is written and read. It holds a copy
  * of none of them (packages/messages/test/arch). The server's parts may import only the contract,
@@ -38,12 +38,18 @@ import type { Import } from "../tools/architecture/imports.ts";
  * source may.
  *
  * The core and the edge in front of it are the build every deployment shares, and a deployment
- * differs only in the ports it hands the edge. The edge reaches the core only through `rpc.ts`, as
+ * differs only in the ports it hands the edge. The edge reaches the core only through `rpc/`, as
  * an edge Worker reaches a core Worker. The core answers that RPC, so it imports it, and knows
  * nothing of the edge or a release. Both write their lines through `log/`, and read the build they
- * run through `restart.ts`, which is how a store meets newer code, and `rpc.ts` brings only the mark
- * its errors declare their text with. `names.ts` is the rule a display name is held to, which the
+ * run through `restart.ts`, which is how a store meets newer code, and `rpc/` brings only the line's
+ * leaf its answers are carried in. `names.ts` is the rule a display name is held to, which the
  * edge's gate and a login import, so it imports nothing.
+ *
+ * What crosses each core's binding, its answers' envelope and the `rpc` every call names, is its
+ * RPC's `wire.ts`, which only the modules that read it or answer it import (`WIRE_READERS`): the
+ * adapter every caller reads the core through, the core that answers it, and the edge's or the
+ * mount's ports that hand a binding over. Every other module reads the core through the adapter, so
+ * none meets a `ServiceResult`, and none can drop a failure.
  * `release/` checks a deployment's install, so it depends on as little of that install as it can:
  * Node, and semver to read the ranges one release line declares for another. `log/` is the line the
  * core, the edge and every deployment write, so it depends on none of them.
@@ -75,7 +81,7 @@ interface Reach {
 
 const SERVER_SRC = "packages/server/src";
 const CORE = `${SERVER_SRC}/core`;
-const RPC = `${SERVER_SRC}/rpc.ts`;
+const RPC = `${SERVER_SRC}/rpc`;
 const EDGE = `${SERVER_SRC}/edge`;
 const LOG = `${SERVER_SRC}/log`;
 const RELEASE = `${SERVER_SRC}/release`;
@@ -91,7 +97,7 @@ const MESSAGES_SRC = "packages/messages/src";
  * Messages' parts, by the folder or file each one's source is in, as its own rules hold them
  * (packages/messages/test/arch). Every module is in one.
  */
-const MESSAGES_PARTS = ["contract", "domain", "core", "edge", "client", "rpc.ts", "log"].map(
+const MESSAGES_PARTS = ["contract", "domain", "core", "edge", "client", "rpc", "log"].map(
 	(part) => `${MESSAGES_SRC}/${part}`,
 );
 
@@ -100,20 +106,20 @@ const ALLOWED: Reach = {
 	"packages/contract/src": [],
 	[CORE]: ["@loopbacktools/contract"],
 	[RPC]: ["@loopbacktools/contract"],
-	// The edge reaches the core only through `rpc.ts`, and carries no other workspace module.
+	// The edge reaches the core only through `rpc/`, and carries no other workspace module.
 	[EDGE]: ["@loopbacktools/contract"],
 	[LOG]: [],
 	[NAMES]: [],
 	[RESTART]: [],
 	"packages/client/src": ["@loopbacktools/contract"],
 	// Messages reaches the server only by what the server publishes: its core and its log write the
-	// server's line, its RPC publishes the server's RPC's answers' shape, a wait's departures and the
-	// error a call whose store never answered fails with, its stores meet newer code as the server's
-	// do, and its edge unit is mounted behind the server's gate and budgets. Its contract writes and
-	// reads a revision by Loopback's contract's rule.
+	// server's line, and answer as its treaty says; its RPC publishes the server's RPC's answers'
+	// shape and a wait's departures, and builds its adapter on the server's; its stores meet newer
+	// code as the server's do, and its edge unit is mounted behind the server's gate and budgets. Its
+	// contract writes and reads a revision by Loopback's contract's rule.
 	"packages/messages/src/domain": [],
 	"packages/messages/src/contract": ["@loopbacktools/contract"],
-	"packages/messages/src/rpc.ts": ["@loopbacktools/server/rpc"],
+	"packages/messages/src/rpc": ["@loopbacktools/server/rpc"],
 	"packages/messages/src/log": ["@loopbacktools/server/log"],
 	"packages/messages/src/core": ["@loopbacktools/server/log", "@loopbacktools/server/restart"],
 	"packages/messages/src/edge": ["@loopbacktools/server/log", "@loopbacktools/server/edge"],
@@ -162,14 +168,14 @@ const packageOf = (part: string) => part.split("/").slice(0, 2).join("/");
 /**
  * Where each of the server's parts may reach: every path a module of it names must lead inside the
  * part, or to one of the entries here (a file, or a folder and what is in it). The edge reaches the
- * core through `rpc.ts` alone, and the core reaches the edge and a release through nothing, so no
+ * core through `rpc/` alone, and the core reaches the edge and a release through nothing, so no
  * other part of the package, tests included, and no part added later, is open to either. A part
  * that needs one more adds that entry here.
  */
 const ALLOWED_REACH: Reach = {
 	// The RPC it answers, the line's helper, and how its stores meet newer code.
 	[CORE]: [RPC, LOG, RESTART],
-	// The mark its errors declare their text with.
+	// The line's leaf its answers are carried in, and the writer its adapter pages with.
 	[RPC]: [LOG],
 	// Not the package's manifest: the version is generated into `log/`, so no package.json ships. The
 	// line's helper, which the edge writes through, and which names that version; the rule its gate
@@ -415,6 +421,72 @@ const beyondNode = async (part: string, verified: ReadonlyArray<string>) => {
 	return found;
 };
 
+/**
+ * Each core's wire, as it crosses its binding, by its file, and the specifier its package publishes
+ * it as, with the only modules that may import it: the adapter every caller reads the core through,
+ * the core that answers it, and the ports, or the mount, that hand a binding over. Tests may import
+ * what they test.
+ */
+/** A wire's rule: the specifier its package publishes it as, and the modules that may import it. */
+interface WireRule {
+	readonly specifier: string;
+	readonly readers: ReadonlyArray<string>;
+}
+
+const WIRE_READERS = {
+	"packages/server/src/rpc/wire.ts": {
+		specifier: "@loopbacktools/server/wire",
+		readers: [
+			"packages/server/src/rpc/calls.ts",
+			"packages/server/src/core/core.ts",
+			"packages/server/src/edge/ports.ts",
+			"packages/server/src/edge/deployment.ts",
+		],
+	},
+	"packages/messages/src/rpc/wire.ts": {
+		specifier: "@loopbacktools/messages/wire",
+		readers: [
+			"packages/messages/src/rpc/calls.ts",
+			"packages/messages/src/core/core.ts",
+			"packages/messages/src/edge/ports.ts",
+			"packages/messages/src/edge/index.ts",
+		],
+	},
+} as const satisfies Readonly<Record<string, WireRule>>;
+
+/** The source a wire's rule reads: every package's own, and Messages' development edge. */
+const WIRE_SOURCES = [
+	"packages/contract/src",
+	"packages/client/src",
+	"packages/server/src",
+	"packages/messages/src",
+	"packages/messages/dev",
+];
+
+/** Every import of a wire by a module its rule doesn't name, as `"<file>:<line> imports <wire>"`. */
+const wireStrays = async () => {
+	const found: Array<string> = [];
+
+	for (const folder of WIRE_SOURCES) {
+		// oxlint-disable-next-line no-await-in-loop -- the folders and files are read one after another, so what the check finds is in their order
+		for (const file of await reader.modulesIn(folder)) {
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			for (const each of await reader.importsOf(file)) {
+				for (const [wire, rule] of Object.entries<WireRule>(WIRE_READERS)) {
+					const { specifier, readers } = rule;
+					const names = each.target === wire || each.specifier === specifier;
+
+					if (names && file !== wire && !readers.includes(file)) {
+						found.push(`${file}:${each.line} imports ${named(each)}`);
+					}
+				}
+			}
+		}
+	}
+
+	return found;
+};
+
 describe("the workspace's dependencies", () => {
 	// A rule over a folder that does not exist passes by matching nothing: a renamed folder would
 	// disarm it without a word. So each must exist, and hold code.
@@ -489,6 +561,19 @@ describe("the workspace's dependencies", () => {
 			expect(await beyondNode(part, allowed)).toEqual([]);
 		},
 	);
+
+	it("let only the readers each wire names import it", async () => {
+		const files = await Promise.all(WIRE_SOURCES.map(async (folder) => reader.modulesIn(folder)));
+		const every = files.flat();
+
+		// A rule over a wire or a reader that isn't there passes by matching nothing.
+		for (const [wire, { readers }] of Object.entries<WireRule>(WIRE_READERS)) {
+			expect(every, wire).toContain(wire);
+			expect(every, wire).toEqual(expect.arrayContaining([...readers]));
+		}
+
+		expect(await wireStrays()).toEqual([]);
+	});
 
 	it.each(Object.entries(ACYCLIC))(
 		"have no import cycles in %s, reading the files of each part in it",

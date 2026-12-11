@@ -8,14 +8,13 @@ import {
 } from "@loopbacktools/contract";
 import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
-import { CallDied } from "../../src/core/core.ts";
 import { fileKey } from "../../src/core/files.ts";
 import { isPictureId, pictureKey, picturesOf } from "../../src/core/index.ts";
 import { personName, personRef } from "../../src/core/space/rpc.ts";
 import { rpcOf } from "../../src/edge/index.ts";
-import { StoreUnreachable } from "../../src/rpc.ts";
-import type { CoreRpc, FileAnswer, PictureHolder, Refusal } from "../../src/rpc.ts";
-import { core, unboundCore } from "./binding.ts";
+import { coreCalls } from "../../src/rpc/calls.ts";
+import type { CoreCalls, FileAnswer, PictureHolder, Refusal } from "../../src/rpc/index.ts";
+import { core, TEST_CALLER, unboundCore } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { ascii, AVIF, fixtureOf, images, JPEG, png, STAND_IN_WEBP } from "./images.ts";
 import { staging, unstaged } from "./r2.ts";
@@ -133,10 +132,10 @@ const failureOf = (call: Promise<unknown>): Promise<unknown> =>
 	);
 
 /** The core over R2 that fails each call's first read and first delete (`worker.ts`). */
-const flakyCore = () => rpcOf(env.FLAKY_FILES_CORE);
+const flakyCore = () => coreCalls(rpcOf(env.FLAKY_FILES_CORE), TEST_CALLER);
 
 /** That core over R2 that answers as a test stages it (`worker.ts`, `staging`), so keeps race. */
-const heldKeepsCore = () => rpcOf(env.HELD_KEEPS_CORE);
+const heldKeepsCore = () => coreCalls(rpcOf(env.HELD_KEEPS_CORE), TEST_CALLER);
 
 describe("where a picture lives", () => {
 	it("is under its holder's store's files, by its id, as WebP", () => {
@@ -299,8 +298,7 @@ describe("a holder's picture, read by the host", () => {
 
 		expect((await unboundCore().readPicture(space, WORKSPACE, workspaces)).status).toBe(200);
 		expect(await failureOf(unboundCore().readPicture(space, ADA, adas))).toMatchObject({
-			name: new StoreUnreachable().name,
-			remote: true,
+			error: { code: "StoreUnreachable" },
 		});
 		expect(await stores()).toBe(before);
 	});
@@ -359,10 +357,12 @@ describe("removing a holder's picture", () => {
 	});
 });
 
-/** What the core throws for an id not shaped like one, as it arrives across RPC. */
+/** What the core answers an id not shaped like one with, as its adapter raises it. */
 const NOT_AN_ID = {
-	name: "TypeError",
-	message: "A picture's id is 22 base64url characters, which the host picks.",
+	error: {
+		code: "CallInvalid",
+		message: "A picture's id is 22 base64url characters, which the host picks.",
+	},
 };
 
 /** Ids no host should send. */
@@ -417,7 +417,7 @@ describe("keeping a holder's picture", () => {
 		expect(await picturesIn(space, ADA)).toEqual([kept]);
 	});
 
-	it("throws as the host's bug an id not shaped like one, deleting nothing", async () => {
+	it("answers as the host's bug, CallInvalid, an id not shaped like one, deleting nothing", async () => {
 		const space = crypto.randomUUID();
 		const adas = await placed(space, ADA, newId());
 
@@ -451,14 +451,16 @@ const NOT_HOLDERS = [
 	{ kind: "person", person: 7 },
 ];
 
-/** What the core throws for a holder that isn't one, as it arrives across RPC. */
+/** What the core answers a holder that isn't one with, as its adapter raises it. */
 const NOT_A_HOLDER = {
-	name: "TypeError",
-	message: "A picture's holder is the workspace or a person named by their id.",
+	error: {
+		code: "CallInvalid",
+		message: "A picture's holder is the workspace or a person named by their id.",
+	},
 };
 
 describe("a holder that isn't one", () => {
-	it("is thrown as the host's bug by a keep, a read and a removal, which read and remove nothing", async () => {
+	it("is answered as the host's bug, CallInvalid, by a keep, a read and a removal, which read and remove nothing", async () => {
 		const space = crypto.randomUUID();
 		const id = newId();
 		const workspaces = await placed(space, WORKSPACE, id);
@@ -532,14 +534,14 @@ interface Copier {
 }
 
 /**
- * Ada's copy kept as `CoreRpc.keepPicture`'s doc has a copier keep it, through `keeper`: holding
+ * Ada's copy kept as `CoreCalls.keepPicture`'s doc has a copier keep it, through `keeper`: holding
  * what it read, and on each refusal naming one of `strays`, copies the host stored for her itself
  * and doesn't name as her picture, vouching for that one too (`own`) and keeping again, the same
  * `held` throughout. It stops once it keeps, or once a refusal names any other picture, hers among
  * them, or one it vouched for already, as a core that doesn't take `own` would name again.
  */
 const copierKeeps = async (
-	keeper: () => CoreRpc,
+	keeper: () => CoreCalls,
 	space: string,
 	copy: string,
 	held: string | null,
@@ -957,7 +959,7 @@ describe("keeping a holder's picture, naming the one the host read as held", () 
 		expect(await picturesIn(space, ADA)).toEqual([copyKey]);
 	});
 
-	it("throws as the host's bug a held picture that is neither null nor shaped like an id, deleting nothing", async () => {
+	it("answers as the host's bug, CallInvalid, a held picture that is neither null nor shaped like an id, deleting nothing", async () => {
 		const space = crypto.randomUUID();
 		const adas = await placed(space, ADA, newId());
 		const copy = newId();
@@ -970,14 +972,16 @@ describe("keeping a holder's picture, naming the one the host read as held", () 
 
 		expect(failures).toMatchObject(
 			notHeld.map(() => ({
-				name: "TypeError",
-				message: "The picture a keep names as held is null or an id of 22 base64url characters.",
+				error: {
+					code: "CallInvalid",
+					message: "The picture a keep names as held is null or an id of 22 base64url characters.",
+				},
 			})),
 		);
 		expect(await picturesIn(space, ADA)).toEqual([adas, copyKey].toSorted());
 	});
 
-	it("throws as the host's bug its own strays named other than as ids in an array, or beside no held picture, deleting nothing", async () => {
+	it("answers as the host's bug, CallInvalid, its own strays named other than as ids in an array, or beside no held picture, deleting nothing", async () => {
 		const space = crypto.randomUUID();
 		const held = newId();
 		const heldKey = await placed(space, ADA, held);
@@ -994,13 +998,17 @@ describe("keeping a holder's picture, naming the one the host read as held", () 
 
 		expect(failures).toMatchObject([
 			...notOwn.map(() => ({
-				name: "TypeError",
-				message:
-					"The pictures a keep names as its own are ids of 22 base64url characters, in an array.",
+				error: {
+					code: "CallInvalid",
+					message:
+						"The pictures a keep names as its own are ids of 22 base64url characters, in an array.",
+				},
 			})),
 			{
-				name: "TypeError",
-				message: "A keep names pictures as its own only beside the one it holds.",
+				error: {
+					code: "CallInvalid",
+					message: "A keep names pictures as its own only beside the one it holds.",
+				},
 			},
 		]);
 		expect(await picturesIn(space, ADA)).toEqual([heldKey, copyKey].toSorted());
@@ -1009,22 +1017,27 @@ describe("keeping a holder's picture, naming the one the host read as held", () 
 	it.each([
 		{ of: "the picture it keeps", own: (copy: string) => [copy] },
 		{ of: "the one it holds", own: (_copy: string, held: string) => [held] },
-	])("throws as the host's bug its own strays naming $of, deleting nothing", async ({ own }) => {
-		const space = crypto.randomUUID();
-		const older = await placed(space, ADA, newId());
-		const held = newId();
-		const heldKey = await placedAfter(older, space, ADA, held);
-		const copy = newId();
-		const copyKey = await placedAfter(heldKey, space, ADA, copy);
+	])(
+		"answers as the host's bug, CallInvalid, its own strays naming $of, deleting nothing",
+		async ({ own }) => {
+			const space = crypto.randomUUID();
+			const older = await placed(space, ADA, newId());
+			const held = newId();
+			const heldKey = await placedAfter(older, space, ADA, held);
+			const copy = newId();
+			const copyKey = await placedAfter(heldKey, space, ADA, copy);
 
-		expect(
-			await failureOf(core().keepPicture(space, ADA, copy, held, own(copy, held))),
-		).toMatchObject({
-			name: "TypeError",
-			message: "A keep names as its own neither the picture it keeps nor the one it holds.",
-		});
-		expect(await picturesIn(space, ADA)).toEqual([older, heldKey, copyKey].toSorted());
-	});
+			expect(
+				await failureOf(core().keepPicture(space, ADA, copy, held, own(copy, held))),
+			).toMatchObject({
+				error: {
+					code: "CallInvalid",
+					message: "A keep names as its own neither the picture it keeps nor the one it holds.",
+				},
+			});
+			expect(await picturesIn(space, ADA)).toEqual([older, heldKey, copyKey].toSorted());
+		},
+	);
 });
 
 describe("a picture, when its holder goes", () => {
@@ -1079,7 +1092,7 @@ describe("a picture, when its holder goes", () => {
 });
 
 /** The core with Cloudflare Images stood in, the one here that takes pictures (`worker.ts`). */
-const imagesCore = () => rpcOf(env.IMAGES_CORE);
+const imagesCore = () => coreCalls(rpcOf(env.IMAGES_CORE), TEST_CALLER);
 
 /** The most a picture may be, by its length: 10 MB. */
 
@@ -1486,7 +1499,7 @@ describe("storing a holder's picture, through Images", () => {
 		expect(await picturesIn(space, WORKSPACE)).toEqual([]);
 		expect(images.made).toEqual([]);
 		// The call takes no type, so no type a sender declared, image/png or any, can say otherwise.
-		expectTypeOf<Parameters<CoreRpc["setPicture"]>>().toEqualTypeOf<
+		expectTypeOf<Parameters<CoreCalls["setPicture"]>>().toEqualTypeOf<
 			[string, PictureHolder, string, ReadableStream<Uint8Array>, number]
 		>();
 	});
@@ -1641,11 +1654,11 @@ describe("storing a holder's picture, through Images", () => {
 
 		expect(
 			await failureOf(imagesCore().setPicture(space, ADA, newId(), bodyOf(JPEG), JPEG.byteLength)),
-		).toMatchObject({ name: new CallDied().name, remote: true });
+		).toMatchObject({ error: { code: "CallDied" } });
 		expect(await picturesIn(space, ADA)).toEqual([pictureKey(refOf(space, "ada"), before)]);
 	});
 
-	it("throws as the host's bug an id not shaped like one, a holder that isn't one and a length that isn't a whole number of bytes, letting the body go and reading nothing", async () => {
+	it("answers as the host's bug, CallInvalid, an id not shaped like one, a holder that isn't one and a length that isn't a whole number of bytes, letting the body go and reading nothing", async () => {
 		const space = crypto.randomUUID();
 
 		const bugs: ReadonlyArray<readonly [PictureHolder, string, number, object]> = [
@@ -1657,7 +1670,12 @@ describe("storing a holder's picture, through Images", () => {
 						WORKSPACE,
 						newId(),
 						length,
-						{ name: "TypeError", message: "A picture's length is a whole number of bytes." },
+						{
+							error: {
+								code: "CallInvalid",
+								message: "A picture's length is a whole number of bytes.",
+							},
+						},
 					] as const,
 			),
 		];

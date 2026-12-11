@@ -8,7 +8,7 @@ import type {
 } from "../../src/contract/index.ts";
 import { Claimed, Page, Posted, Released } from "../../src/contract/schema.ts";
 import { NAME_LEASE_MS, RECEIPT_KEEP_MS } from "../../src/domain/limits.ts";
-import type { MessagesCaller, Wait } from "../../src/rpc.ts";
+import type { MessagesCaller, Wait } from "../../src/rpc/index.ts";
 import { ADA, BO } from "../core/board.ts";
 import { holdWorkspace } from "../core/clock.ts";
 import { answered, core, recording, until } from "../core/messages.ts";

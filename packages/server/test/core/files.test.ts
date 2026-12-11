@@ -5,8 +5,9 @@ import type { MockInstance } from "vitest";
 import { filesOf } from "../../src/core/files.ts";
 import { personName, personRef } from "../../src/core/space/rpc.ts";
 import { rpcOf } from "../../src/edge/index.ts";
-import type { Caller } from "../../src/rpc.ts";
-import { core } from "./binding.ts";
+import { coreCalls } from "../../src/rpc/calls.ts";
+import type { Caller } from "../../src/rpc/index.ts";
+import { core, TEST_CALLER } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { issuedUpload } from "./answered.ts";
 import { R2_UNDER_LOAD } from "./r2.ts";
@@ -19,10 +20,10 @@ import type { JsonObject } from "../json.ts";
  */
 
 /** The core over R2 that fails each call's first read and first delete (`worker.ts`). */
-const flakyCore = () => rpcOf(env.FLAKY_FILES_CORE);
+const flakyCore = () => coreCalls(rpcOf(env.FLAKY_FILES_CORE), TEST_CALLER);
 
 /** The core over R2 that fails each call's first three reads and deletes (`worker.ts`). */
-const failingCore = () => rpcOf(env.FAILING_FILES_CORE);
+const failingCore = () => coreCalls(rpcOf(env.FAILING_FILES_CORE), TEST_CALLER);
 
 const bytes = (...values: Array<number>): ReadableStream<Uint8Array> =>
 	new ReadableStream({
@@ -159,7 +160,7 @@ describe("files on R2 that fails now and then", () => {
 		expect(diedIn(logged)).toEqual([]);
 	});
 
-	it("still dies when R2 keeps failing, logged once as core.call_died", async () => {
+	it("still dies when R2 keeps failing, logged once as core.call_died, answered with its incident", async () => {
 		const caller = callerFor("ada");
 		const uploadId = await uploaded(caller);
 		const logged = vi.spyOn(console, "error");
@@ -167,18 +168,21 @@ describe("files on R2 that fails now and then", () => {
 		const failure = await failureOf(failingCore().Files_read(caller, { uploadId, owner: "ada" }));
 		const died = diedIn(logged);
 
+		// Answered, never thrown: the adapter raises it here, in the caller, as `CallFailed`.
 		expect(failure).toMatchObject({
-			name: "CallDied",
-			message: "A call to the core died. The core logged why.",
-			remote: true,
+			call: "Files_read",
+			error: { code: "CallDied", message: "The call died. The callee logged why." },
 		});
 		expect(died).toEqual([
 			expect.objectContaining({
 				"loopback.call": "Files_read",
+				"loopback.incident.id": expect.any(String),
 				"exception.type": "FilesUnavailable",
 				"exception.message": "R2 failed to read or delete files.",
 			}),
 		]);
+		// The core's line and its answer name one incident, so the caller's line leads to it.
+		expect(failure).toHaveProperty(["error", "incident"], died[0]?.["loopback.incident.id"]);
 		expect(JSON.stringify(died)).not.toContain(R2_UNDER_LOAD);
 	});
 });

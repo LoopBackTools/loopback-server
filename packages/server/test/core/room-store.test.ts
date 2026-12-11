@@ -16,7 +16,7 @@ import { ADMIT_HEADER } from "../../src/core/domain/room.ts";
 import { personRef } from "../../src/core/space/rpc.ts";
 import { buildOf } from "../../src/restart.ts";
 import { EVENTS } from "../../src/log/events.ts";
-import { eventsUpgrade } from "../../src/rpc.ts";
+import { eventsUpgrade } from "../../src/rpc/index.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { holdWorkspace, releaseWorkspace } from "./clock.ts";

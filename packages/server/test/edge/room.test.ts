@@ -3,7 +3,7 @@ import type { Peer, ServerFrame } from "@loopbacktools/contract/room";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { budgetsFor, unwrapTicket } from "../../src/edge/index.ts";
-import type { Caller } from "../../src/rpc.ts";
+import type { Caller } from "../../src/rpc/index.ts";
 import { drain, personStub, spaceClientFor } from "../core/stores.ts";
 import { api, BASE, core, deploy, fetchEdge, json, question, reply, TOKENS } from "./helpers.ts";
 import type { Edge } from "./helpers.ts";

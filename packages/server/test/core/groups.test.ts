@@ -8,8 +8,8 @@ import { newGroupId } from "../../src/core/domain/ids.ts";
 import { MAX_GROUPS_PER_WORKSPACE } from "../../src/core/space/groups.ts";
 import { spaceClient } from "../../src/core/space/rpc.ts";
 import type { CallEnvelope } from "../../src/core/space/rpc.ts";
-import { eventsUpgrade } from "../../src/rpc.ts";
-import type { Caller } from "../../src/rpc.ts";
+import { eventsUpgrade } from "../../src/rpc/index.ts";
+import type { Caller } from "../../src/rpc/index.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { holdWorkspace, releaseWorkspace } from "./clock.ts";
@@ -365,7 +365,9 @@ describe("a workspace's groups", () => {
 		for (const members of [[""], ["x".repeat(257)]]) {
 			const setting = async () => core().Groups_setMembers(owner, { id: group.id, members });
 			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
-			await expect(setting()).rejects.toThrow("A call to the core died. The core logged why.");
+			await expect(setting()).rejects.toMatchObject({
+				error: { code: "CallDied", message: "The call died. The callee logged why." },
+			});
 		}
 
 		expect((await core().Groups_list(owner, {})).body.groups[0]?.members).toEqual(["a", longest]);

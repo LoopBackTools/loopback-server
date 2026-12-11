@@ -11,7 +11,7 @@ import { refusalOf as refusalAnswer } from "../../src/domain/refusals.ts";
 import { NAME_LEASE_MS, RECEIPT_KEEP_MS } from "../../src/domain/limits.ts";
 import { claimedText } from "../../src/domain/text.ts";
 import { MessagesCore } from "../../src/core/core.ts";
-import { liveUpgrade, StoreUnreachable } from "../../src/rpc.ts";
+import { liveUpgrade } from "../../src/rpc/index.ts";
 import { boardName, decodeExit, RESTART_REASON } from "../../src/core/rpc.ts";
 import type { ExitJson } from "../../src/core/rpc.ts";
 import { BO, rowsOf, stubOf } from "./board.ts";
@@ -414,12 +414,12 @@ const linesOf = (calls: ReadonlyArray<ReadonlyArray<unknown>>, event: string) =>
  * Runs `call`, catching the lines the core writes meanwhile as warnings and as errors, which are the
  * test's to read: what `call` settled with, and the lines.
  */
-const logging = async <A>(call: () => Promise<A>) => {
+const logging = async <A>(call: () => Promise<A> | A) => {
 	const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 	const errored = vi.spyOn(console, "error").mockImplementation(() => undefined);
 
 	try {
-		const [settled] = await Promise.allSettled([call()]);
+		const [settled] = await Promise.allSettled([(async () => call())()]);
 
 		return { settled, warnings: [...warned.mock.calls], errors: [...errored.mock.calls] };
 	} finally {
@@ -435,28 +435,33 @@ const logging = async <A>(call: () => Promise<A>) => {
 const coreOver = (rejecting?: () => Error) =>
 	new MessagesCore(unanswering(createExecutionContext(), rejecting), env);
 
+/** A caller of the core naming revision 2 of the answer, as its adapter names it. */
+const atTwo = <Caller extends object>(caller: Caller) => ({ ...caller, rpc: 2 });
+
+/** What the core answers a call whose store never answered: a value, never a throw. */
+const UNANSWERED = {
+	rpc: 2,
+	ok: false,
+	error: { code: "StoreUnreachable", message: "A store didn't answer. The callee logged why." },
+};
+
 /** The platform's rejection of a call to a store, with its marks. */
 const marked = (marks: Readonly<Record<string, boolean>>) => () =>
 	Object.assign(new Error("The store couldn't be reached."), marks);
 
 describe("a store that didn't answer", () => {
-	it("fails the call as StoreUnreachable across the binding, logged once as a warning and never as an error", async () => {
+	it("answers the call StoreUnreachable across the binding, a value, logged once as a warning and never as an error", async () => {
 		const space = freshSpace();
 		// SAFETY: the test project binds UNANSWERED_CORE to this Worker's own UnansweredCore entrypoint.
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a binding the config names by its Worker's name is typed as the plain Fetcher
 		const unanswered = env.UNANSWERED_CORE as Service<UnansweredCore>;
 
 		const { settled, warnings, errors } = await logging(async () =>
-			unanswered.post(callerIn(space), { as: "alpha.token", text: "Hello." }),
+			unanswered.post(atTwo(callerIn(space)), { as: "alpha.token", text: "Hello." }),
 		);
 
-		// Told by its name, across RPC, as the server's is, with its fixed text alone.
-		expect(settled).toMatchObject({ status: "rejected" });
-		expect(settled.status === "rejected" ? settled.reason : undefined).toMatchObject({
-			name: "StoreUnreachable",
-			message: "A store didn't answer. The core logged why.",
-			remote: true,
-		});
+		// Told by its code, across RPC, as the server's is, with its fixed text alone.
+		expect(settled).toEqual({ status: "fulfilled", value: UNANSWERED });
 
 		// Written by the core's service, naming the release it ships in, as the server's lines do.
 		expect(linesOf(warnings, "messages.store_unreachable")).toEqual([
@@ -469,10 +474,10 @@ describe("a store that didn't answer", () => {
 		]);
 
 		expect(linesOf(errors, "boundary.call_failed")).toEqual([]);
-		expect(reset().message).not.toBe(new StoreUnreachable().message);
+		expect(JSON.stringify(settled)).not.toContain(reset().message);
 	});
 
-	it("fails a call as StoreUnreachable whatever the platform marked its store's rejection with, as the store restarts, or while its class isn't bound yet", async () => {
+	it("answers a call StoreUnreachable whatever the platform marked its store's rejection with, as the store restarts, or while its class isn't bound yet", async () => {
 		const space = freshSpace();
 
 		for (const [what, unanswered] of [
@@ -486,46 +491,57 @@ describe("a store that didn't answer", () => {
 			// A post, which is never made twice, so each core is called once.
 			// oxlint-disable-next-line no-await-in-loop -- one core after another, so each one's lines are its own
 			const { settled, warnings, errors } = await logging(async () =>
-				unanswered.post(callerIn(space), { as: "alpha.token", text: "Hello." }),
+				unanswered.post(atTwo(callerIn(space)), { as: "alpha.token", text: "Hello." }),
 			);
 
-			expect(settled, what).toEqual({ status: "rejected", reason: new StoreUnreachable() });
+			expect(settled, what).toEqual({ status: "fulfilled", value: UNANSWERED });
 			expect(linesOf(warnings, "messages.store_unreachable"), what).toHaveLength(1);
 			expect(linesOf(errors, "boundary.call_failed"), what).toEqual([]);
 		}
 
-		// A host's call, and a live socket's opening, fail the same, once their tries are spent, as each
-		// is safe to make twice.
+		// A host's call answers the same, and a live socket's opening is 503 `core.retry_later`, once
+		// their tries are spent, as each is safe to make twice.
 		const reached = coreOver(marked({ durableObjectReset: true }));
 
-		for (const [what, call] of [
-			[
-				"erase",
-				async () => {
-					await reached.erase(space);
-				},
-			],
+		/** A call, and what it answers: a host's call's result, or a live socket's refusal, read. */
+		type Answered = object;
+
+		const calls: ReadonlyArray<readonly [string, () => Promise<Answered>, Answered]> = [
+			["erase", async () => reached.erase(space, 2), UNANSWERED],
 			[
 				"fetch",
 				async () => {
-					await reached.fetch(
+					const opened = await reached.fetch(
 						liveUpgrade(
 							{ caller: callerIn(space), input: { board: "alpha" }, until: Infinity },
 							{ Upgrade: "websocket" },
 						),
 					);
+
+					return {
+						status: opened.status,
+						retryAfter: opened.headers.get("Retry-After"),
+						body: await opened.json(),
+					};
+				},
+				{
+					status: 503,
+					retryAfter: "5",
+					body: { code: "core.retry_later", message: "A store didn't answer. Try again." },
 				},
 			],
-		] as const) {
+		];
+
+		for (const [what, call, answer] of calls) {
 			// oxlint-disable-next-line no-await-in-loop -- one call after another, so each one's lines are its own
 			const { settled, warnings } = await logging(call);
 
-			expect(settled, what).toEqual({ status: "rejected", reason: new StoreUnreachable() });
+			expect(settled, what).toEqual({ status: "fulfilled", value: answer });
 			expect(linesOf(warnings, "messages.store_unreachable"), what).toHaveLength(1);
 		}
 	}, 30_000);
 
-	it("fails a call as StoreUnreachable when its board's call to the directory was never answered, logged once as a warning", async () => {
+	it("answers a call StoreUnreachable when its board's call to the directory was never answered, logged once as a warning", async () => {
 		const space = freshSpace();
 		silence(space);
 
@@ -538,8 +554,7 @@ describe("a store that didn't answer", () => {
 		// never answered, one hop away.
 		expect(settled).toMatchObject({ status: "rejected" });
 		expect(settled.status === "rejected" ? settled.reason : undefined).toMatchObject({
-			name: "StoreUnreachable",
-			message: "A store didn't answer. The core logged why.",
+			error: { code: "StoreUnreachable", message: "A store didn't answer. The callee logged why." },
 		});
 
 		expect(linesOf(warnings, "messages.store_unreachable")).toEqual([
@@ -549,17 +564,19 @@ describe("a store that didn't answer", () => {
 		expect(linesOf(errors, "boundary.call_failed")).toEqual([]);
 	}, 30_000);
 
-	it("fails a call whose store rejected with no mark of the platform's as StoreUnreachable, logged once as a warning, as the server's core does", async () => {
+	it("answers a call whose store rejected with no mark of the platform's StoreUnreachable, logged once as a warning, as the server's core does", async () => {
 		const space = freshSpace();
 		const words = `unmarked-${crypto.randomUUID()}`;
 
 		// As the platform rejects a call to an object it can't reach: an error quoting what it likes,
 		// marked as nothing it may try again (`unreached` in packages/server/test/edge/worker.ts).
 		const { settled, warnings, errors } = await logging(async () =>
-			coreOver(() => new Error(`internal error; reference = ${words}`)).boards(callerIn(space)),
+			coreOver(() => new Error(`internal error; reference = ${words}`)).boards(
+				atTwo(callerIn(space)),
+			),
 		);
 
-		expect(settled).toEqual({ status: "rejected", reason: new StoreUnreachable() });
+		expect(settled).toEqual({ status: "fulfilled", value: UNANSWERED });
 
 		expect(linesOf(warnings, "messages.store_unreachable")).toEqual([
 			expect.objectContaining({
@@ -608,18 +625,22 @@ describe("a store reset as a call reached it", () => {
 		// could post it twice. It is the caller's to make again.
 		refusals.push(reset());
 
-		const posted = await logging(async () => refused.post(ada, { as: writer, text: "Twice?" }));
+		const posted = await logging(async () =>
+			refused.post(atTwo(ada), { as: writer, text: "Twice?" }),
+		);
 
-		expect(posted.settled).toEqual({ status: "rejected", reason: new StoreUnreachable() });
+		expect(posted.settled).toEqual({ status: "fulfilled", value: UNANSWERED });
 		expect(linesOf(posted.warnings, "messages.store_unreachable")).toHaveLength(1);
 		expect(stubs()).toBe(7);
 
 		// Nor is any call to an object overloaded.
 		refusals.push(Object.assign(reset(), { overloaded: true }));
 
-		const overloaded = await logging(async () => refused.follow(ada, { board: "alpha", after: 0 }));
+		const overloaded = await logging(async () =>
+			refused.follow(atTwo(ada), { board: "alpha", after: 0 }),
+		);
 
-		expect(overloaded.settled).toEqual({ status: "rejected", reason: new StoreUnreachable() });
+		expect(overloaded.settled).toEqual({ status: "fulfilled", value: UNANSWERED });
 		expect(stubs()).toBe(8);
 		expect(refusals).toEqual([]);
 	}, 30_000);

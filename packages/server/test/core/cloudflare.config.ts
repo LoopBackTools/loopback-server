@@ -20,6 +20,8 @@ export default defineConfig({
 			CORE: bindings.worker({ worker: name, exportName: "Core" }),
 			// A core made moments ago, whose Worker's Person class isn't bound yet.
 			UNBOUND_CORE: bindings.worker({ worker: name, exportName: "UnboundCore" }),
+			// A core none of whose stores answers, nor R2.
+			UNANSWERING_CORE: bindings.worker({ worker: name, exportName: "UnansweringCore" }),
 			// The core over R2 that fails a call's first read and first delete, and over R2 that fails
 			// its first three of each.
 			FLAKY_FILES_CORE: bindings.worker({ worker: name, exportName: "FlakyFilesCore" }),

@@ -1,5 +1,8 @@
+import { EVENTS } from "../log/events.ts";
+import { EDGE } from "../log/server.ts";
 import { buildOf } from "../restart.ts";
-import type { Caller } from "../rpc.ts";
+import { coreCalls } from "../rpc/calls.ts";
+import type { Caller } from "../rpc/types.ts";
 import type { Budgets } from "./budgets.ts";
 import type { EdgeCall } from "./call.ts";
 import { mcpOf } from "./mcp/server.ts";
@@ -20,7 +23,6 @@ import type {
 } from "./ports.ts";
 import { revisionCheck } from "./revision.ts";
 import type { RevisionCheck } from "./revision.ts";
-import { calling } from "./run.ts";
 
 /** A deployment's ports, read from one environment: what every request served from it shares. */
 export interface Deployment {
@@ -135,8 +137,16 @@ export const callFor = (
 		const access =
 			admitted !== null && admitted.access.workspace === workspace ? admitted.access : null;
 
-		// Each call that fails over RPC is named, for the line the edge writes of it.
-		const core = calling(deployment.cores.of(workspace, access), workspace, access !== null);
+		// Every call is read through the core's adapter, which pages for what the core answered it
+		// failed with, naming the request and the call, and the workspace only where a gate vouched
+		// for it: one read from an address anyone can type is a stranger's word, and no line holds it.
+		const core = coreCalls(deployment.cores.of(workspace, access), {
+			service: EDGE,
+			event: EVENTS.coreFailed,
+			space: access === null ? undefined : workspace,
+			requestId: scope.requestId,
+		});
+
 		await deployment.checkRevision(workspace, core, access);
 
 		return deployment.meter === undefined

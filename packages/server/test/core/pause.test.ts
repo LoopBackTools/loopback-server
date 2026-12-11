@@ -9,7 +9,7 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { AskNotFound } from "../../src/core/domain/errors.ts";
 import { unpausedAfter, unpausedBefore } from "../../src/core/domain/pause.ts";
-import type { AskOutcome, Caller, Pause, Wait } from "../../src/rpc.ts";
+import type { AskOutcome, Caller, Pause, Wait } from "../../src/rpc/index.ts";
 import { ok } from "./answered.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";

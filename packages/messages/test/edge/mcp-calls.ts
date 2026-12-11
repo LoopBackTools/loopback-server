@@ -8,7 +8,7 @@ import { expect } from "vitest";
 import { DEV_MESSAGES, DEV_PORTS } from "../../dev/edge.ts";
 import type { DevEnv } from "../../dev/edge.ts";
 import { messagesMount } from "../../src/edge/index.ts";
-import type { MessagesCoreRpc } from "../../src/rpc.ts";
+import type { MessagesCoreRpc } from "../../src/rpc/wire.ts";
 import { TOKENS } from "./requests.ts";
 
 /**

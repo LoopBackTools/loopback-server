@@ -1,10 +1,10 @@
 import { problem } from "@loopbacktools/contract";
-import { Cause, Effect, Exit, ManagedRuntime, Predicate } from "effect";
+import { Cause, Effect, Exit, ManagedRuntime } from "effect";
 import { EVENTS } from "../log/events.ts";
 import { isRemote, log, loggerLayer, SafeMessage } from "../log/index.ts";
-import type { Fields } from "../log/index.ts";
+import { isCallFailed, notConfiguredOf } from "../log/service.ts";
 import { EDGE } from "../log/server.ts";
-import type { CoreRpc } from "../rpc.ts";
+import { failedCallOf } from "../rpc/calls.ts";
 import { NoCore, NotConfigured, RETRY_AFTER_SECONDS, RetryLater } from "./problems.ts";
 
 export type EdgeRuntime = ManagedRuntime.ManagedRuntime<never, never>;
@@ -69,9 +69,18 @@ const defectOf = <E>(cause: unknown, kind: abstract new (...args: never) => E): 
 	return defect instanceof kind ? defect : undefined;
 };
 
-/** The setting that is missing or wrong, when a failure is one. */
-export const notConfigured = (cause: unknown): NotConfigured | undefined =>
-	defectOf(cause, NotConfigured);
+/**
+ * The setting that is missing or wrong, when a failure is one: the deployment's own (`NotConfigured`),
+ * or a core's that can't run any call, as its adapter raised it (`CallFailed` of `NotConfigured`,
+ * `notConfiguredOf`), each with what the setting must be. Both are answered 500
+ * `server.not_configured`.
+ */
+export const notConfigured = (cause: unknown): { readonly message: string } | undefined => {
+	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
+	const defect = cause instanceof Unhandled ? cause.defect : cause;
+
+	return defectOf(cause, NotConfigured) ?? notConfiguredOf(defect)?.error;
+};
 
 /** The failure that says a workspace's core is being made or updated, when a failure is one. */
 export const retryLater = (cause: unknown): RetryLater | undefined => defectOf(cause, RetryLater);
@@ -84,71 +93,18 @@ export const retryLater = (cause: unknown): RetryLater | undefined => defectOf(c
 export const noCore = (cause: unknown): NoCore | undefined => defectOf(cause, NoCore);
 
 /**
- * The call to the core each failure the core sent back came from, as `calling` saw it fail: its
- * `loopback.call` and `loopback.space.id`. Kept beside the failure, never on it, so what the edge
- * hands on is the core's own error.
- */
-const failedCalls = new WeakMap<object, Fields>();
-
-/**
- * A workspace's core whose calls are each remembered, when one fails over RPC, as the call that
- * failed: the method's name, `loopback.call`, as the core's own line for it names it, and the
- * workspace, `loopback.space.id`, when a gate vouched for it (`vouched`). One read from an address
- * anyone can type is a stranger's word, and no line holds it. `logUnhandled` names them. A method
- * named by a symbol, as `Symbol.dispose`, which `using` calls on a stub its holder lets go of, is
- * no call to the core, and runs on the stub itself, as a stub's own methods must. It is the core as
- * it was typed, so a stub's own methods are there to call.
- */
-export const calling = <Stub extends CoreRpc>(
-	core: Stub,
-	workspace: string,
-	vouched: boolean,
-): Stub => {
-	const ids = (call: string): Fields =>
-		vouched ? { "loopback.call": call, "loopback.space.id": workspace } : { "loopback.call": call };
-
-	return new Proxy(core, {
-		get(target, name) {
-			// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
-			const value: unknown = Reflect.get(target, name);
-
-			if (!Predicate.isFunction(value)) {
-				return value;
-			}
-
-			if (!Predicate.isString(name)) {
-				const own: unknown = value.bind(target);
-
-				return own;
-			}
-
-			return async (...args: Array<unknown>) => {
-				try {
-					// oxlint-disable-next-line anti-slop/no-reflect-apply, quality/no-reflect-apply -- calls the method on its own target; a typed value.call would be read off an RPC stub as a remote method
-					const result: unknown = await Reflect.apply(value, target, args);
-
-					return result;
-				} catch (error) {
-					if (isRemote(error)) {
-						failedCalls.set(error, ids(name));
-					}
-
-					throw error;
-				}
-			};
-		},
-	});
-};
-
-/**
  * Logs a request that died, once, where it is answered, at its real level, under the request's id,
  * which the caller is told as the incident:
  * - one its client abandoned, only interrupted, not at all;
+ * - a failure a core answered, which the core's adapter read (`CallFailed`), not at all: the adapter
+ *   wrote its line as it read it, `edge.core_failed`, an error for a defect, a setting or a bad call
+ *   and a warning for a store that didn't answer, naming the request, the call and the core's
+ *   incident (`coreCalls`);
  * - a workspace's core being made or updated (`RetryLater`) as a warning: expected, and it passes;
  * - a deployment that isn't configured as an error, which a person must fix;
- * - a failure the core sent back over RPC as a warning, `edge.core_failed`, naming the call and its
- *   workspace (`calling`) and nothing of the failure: the core logged that where it happened, and
- *   this puts the incident on a line beside it;
+ * - a platform fault of a call to the core, which came back over RPC, as a warning,
+ *   `edge.core_failed`, naming the call and its workspace (`failedCallOf`) and nothing of the
+ *   failure;
  * - any other failure that came back over RPC, as from a Worker a deployment's port reaches, as a
  *   warning, `edge.remote_failed`, naming only the request: the Worker it reached logged it, and
  *   the core has no line for it;
@@ -167,6 +123,10 @@ export const logUnhandled = (cause: unknown, requestId: string): void => {
 	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
 	const defect = cause instanceof Unhandled ? cause.defect : cause;
 
+	if (isCallFailed(defect)) {
+		return;
+	}
+
 	if (retryLater(cause) !== undefined) {
 		write.warn(
 			EVENTS.retryLater,
@@ -177,7 +137,7 @@ export const logUnhandled = (cause: unknown, requestId: string): void => {
 	} else if (notConfigured(cause) !== undefined) {
 		write.error(EVENTS.notConfigured, "The deployment isn't configured", ids, failure);
 	} else if (isRemote(defect)) {
-		const call = failedCalls.get(defect);
+		const call = failedCallOf(defect);
 
 		if (call === undefined) {
 			write.warn(

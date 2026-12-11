@@ -2,7 +2,7 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { Effect, Schema } from "effect";
 import type { Person, ReadInput, WaitInput } from "../../src/contract/index.ts";
 import { Claimed, Page, Released, ThreadClaimed } from "../../src/contract/schema.ts";
-import type { MessagesCaller } from "../../src/rpc.ts";
+import type { MessagesCaller } from "../../src/rpc/index.ts";
 import type { BoardEnvelope } from "../../src/core/rpc.ts";
 import { ADA, stubOf } from "./board.ts";
 import { answered, boardIn, core, holding, recording, waited } from "./messages.ts";

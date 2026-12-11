@@ -40,8 +40,8 @@ import {
 	uploadPath,
 } from "../../src/edge/index.ts";
 import type { Admitted, Gate } from "../../src/edge/index.ts";
-import { OPERATIONS } from "../../src/rpc.ts";
-import type { Caller, Operation } from "../../src/rpc.ts";
+import { OPERATIONS } from "../../src/rpc/index.ts";
+import type { Caller, Operation } from "../../src/rpc/index.ts";
 import { drain, personStores, personStub, workspaceStub } from "../core/stores.ts";
 import { PORTS, TEST_BUDGETS } from "./deployment.ts";
 import { createDpopKey, dpopProof, keysOffP256, withoutCurve } from "./dpop.ts";

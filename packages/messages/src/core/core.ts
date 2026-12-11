@@ -1,7 +1,29 @@
-import { answeredAt, loggerLayer, SafeMessage } from "@loopbacktools/server/log";
+import {
+	CODE_TEXT,
+	legacyAnswer,
+	LegacyStoreUnreachable,
+	loggerLayer,
+	MESSAGES_CODES,
+	newIncident,
+	resultAt,
+	RPC_REVISION,
+	SafeMessage,
+} from "@loopbacktools/server/log";
+import type { Legacy, MessagesError, ServiceResult } from "@loopbacktools/server/log";
 import { buildOf, Outdated, OUTDATED_RETRY } from "@loopbacktools/server/restart";
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { Cause, Context, Effect, Exit, ManagedRuntime, Option, Result, Schema } from "effect";
+import {
+	Cause,
+	Context,
+	Data,
+	Effect,
+	Exit,
+	ManagedRuntime,
+	Option,
+	Predicate,
+	Result,
+	Schema,
+} from "effect";
 import type {
 	ClaimInput,
 	Person,
@@ -34,17 +56,16 @@ import { refusalOf } from "../domain/refusals.ts";
 import { WAIT_TASK_KEEP_MS } from "../domain/limits.ts";
 import { checkBoard } from "../domain/rules.ts";
 import { EVENTS, MESSAGES_CORE } from "../log/index.ts";
-import { LIVE_PATH, liveOpeningOf, StartedWait, StoreUnreachable, WaitTaskState } from "../rpc.ts";
+import { LIVE_PATH, liveOpeningOf, StartedWait, WaitTaskState } from "../rpc/types.ts";
 import type {
 	Answer,
 	CoreAnswer,
-	CoreBehind,
 	LiveOpening,
 	MessagesCaller,
-	MessagesCoreRpc,
-	NotConfigured,
+	MessagesCoreCall,
 	Wait,
-} from "../rpc.ts";
+} from "../rpc/types.ts";
+import type { MessagesCoreRpc, MessagesWireCaller } from "../rpc/wire.ts";
 import type { Board } from "./board/object.ts";
 import { KEY_UNSET, masterOf } from "./board/keys.ts";
 import type { Directory, DirectoryArguments, DirectoryOperation } from "./directory.ts";
@@ -77,18 +98,67 @@ export interface MessagesBindings {
 }
 
 /**
- * What a call to the core dies of across RPC: fixed text, whatever died, so nothing a store's error
- * quoted leaves the core, in the call's answer or in what the runtime records of it. The core logged
- * what died, once, where it happened (`answeredAt`). A call that died of a store that never answered
- * fails with `StoreUnreachable` instead.
+ * What a call that died threw, before the core answered its failures, and what the core throws a
+ * caller that names no `rpc` still, for one release (`PERSON_LEGACY`, `HOST_LEGACY`): fixed text,
+ * whatever died. The release after `BARE_ANSWERS_LAST` deletes it with the server's
+ * `log/legacy.ts`.
  */
-export class CallDied extends Error {
+class LegacyCallDied extends Error {
 	static readonly [SafeMessage] = "A call to Messages' core died. The core logged why.";
 	override readonly name = "CallDied";
 	constructor() {
-		super(CallDied[SafeMessage]);
+		super(LegacyCallDied[SafeMessage]);
 	}
 }
+
+/**
+ * A call from a caller that reads a later revision of Messages' contract than this core: refused
+ * before anything runs, answered `CoreBehind` (`resultAt`), which the edge serves as
+ * `core.retry_later`.
+ */
+class CoreBehind extends Data.TaggedError("CoreBehind") {}
+
+/**
+ * How the core answered a person's or an agent's call from a caller that names no `rpc` before it
+ * answered its failures, by code: it threw `StoreUnreachable` for a store that never answered and
+ * `CallDied` for a defect, and answered a deployment that can't run it 500 `server.not_configured`,
+ * and a core behind its caller 503 `CoreBehind`, as values.
+ */
+const PERSON_LEGACY: Legacy<MessagesError> = {
+	StoreUnreachable: () => new LegacyStoreUnreachable(),
+	CallDied: () => new LegacyCallDied(),
+	NotConfigured: (error) => ({
+		bare: { status: 500, body: { code: "server.not_configured", message: error.message } },
+	}),
+	CoreBehind: (error) => ({
+		bare: { status: 503, body: { code: "CoreBehind", message: error.message } },
+	}),
+};
+
+/**
+ * How the core answered a host's call from a caller that names no `rpc`, by code: it threw
+ * `StoreUnreachable` for a store that never answered, as for a board that refuses to start without
+ * its key, and `CallDied` for a defect. A host's call names no revision of the contract, so it is
+ * never behind.
+ */
+const HOST_LEGACY: Legacy<MessagesError> = {
+	StoreUnreachable: () => new LegacyStoreUnreachable(),
+	CallDied: () => new LegacyCallDied(),
+	NotConfigured: () => new LegacyStoreUnreachable(),
+	CoreBehind: () => new LegacyStoreUnreachable(),
+};
+
+/** How long a live socket refused for a store that didn't answer asks its caller to wait, in seconds. */
+const RETRY_AFTER_SECONDS = 5;
+
+/** The revision a caller names, read as the core reads anything a caller says of itself: a number, or none. */
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- a caller's revision is whatever crossed the binding, read for a number alone
+const revisionOf = (rpc: unknown): number | undefined =>
+	Predicate.isNumber(rpc) ? rpc : undefined;
+
+/** The revision of the answer a caller names in itself (`MessagesWireCaller.rpc`). */
+const namedBy = (caller: MessagesWireCaller): number | undefined =>
+	Predicate.isObject(caller) ? revisionOf(caller.rpc) : undefined;
 
 /**
  * The stores a call reaches: a board, by its workspace's name and its own, and a workspace's
@@ -685,31 +755,24 @@ const unreachable = (cause: Cause.Cause<unknown>) => {
 };
 
 /**
- * The boundary every call runs at, named `call`: a call that died only of stores that never answered
- * (`unreachable`) is logged here, once, as a warning, `messages.store_unreachable`, and dies with
- * `StoreUnreachable`, which its caller tells by name; anything else is answered as `answeredAt`
- * answers it, logged as an error, `boundary.call_failed`, and dying with `CallDied`.
+ * The boundary every call runs at, named `call` (`resultAt`): what it came to, answered as a value at
+ * revision 2, never a throw. A refusal is an answer already, in its data; a call from a caller newer
+ * than the core is `CoreBehind`, logged by no one; a call that died only of stores that never answered
+ * (`unreachable`) is logged here, once, as a warning, `messages.store_unreachable`, and answered
+ * `StoreUnreachable`; anything else is logged as an error, `boundary.call_failed`, naming a fresh
+ * incident, which the answer, `CallDied`, carries.
  */
-const answered =
-	(call: keyof MessagesCoreRpc) =>
-	<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, never, R> =>
-		Effect.catchCause(effect, (cause) =>
-			unreachable(cause)
-				? Effect.logWarning("A store didn't answer a call to Messages' core", cause).pipe(
-						Effect.annotateLogs({ event: EVENTS.storeUnreachable, "loopback.call": call }),
-						Effect.andThen(Effect.die(new StoreUnreachable())),
-					)
-				: answeredAt(call, CallDied)(Effect.failCause(cause)),
-		);
-
-/** Whether a call died of a store that never answered, as its boundary answered it (`answered`). */
-const diedUnreached = (exit: Exit.Exit<unknown, unknown>) =>
-	Exit.isFailure(exit) &&
-	exit.cause.reasons.some(
-		(reason) =>
-			// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances, which the boundary died with
-			Cause.isDieReason(reason) && reason.defect instanceof StoreUnreachable,
-	);
+const atBoundary = (call: MessagesCoreCall) =>
+	resultAt(call, {
+		codes: MESSAGES_CODES,
+		failures: { CoreBehind: "CoreBehind" },
+		texts: { CoreBehind: CODE_TEXT.CoreBehind },
+		unreachable,
+		unreachableLine: {
+			event: EVENTS.storeUnreachable,
+			message: "A store didn't answer a call to Messages' core",
+		},
+	});
 
 /** What a claim answers: a name taken, or with a holder token, a thread claimed for it. */
 const CLAIMED = Schema.Union([Claimed, ThreadClaimed]);
@@ -741,18 +804,10 @@ const at = <S extends Schema.Decoder<unknown>, T extends Schema.Decoder<S["Type"
 
 /**
  * A call from a caller that reads a later revision of Messages' contract than this core: refused
- * before anything runs, as a value (`CoreBehind`), which the edge serves as `core.retry_later`.
+ * before anything runs, as `CoreBehind`, which the edge serves as `core.retry_later`.
  */
-const coreBehind = (caller: MessagesCaller): CoreBehind | undefined =>
-	readsOf(caller) > REVISION
-		? {
-				status: 503,
-				body: {
-					code: "CoreBehind",
-					message: `The core reads revision ${REVISION} of Messages' contract, and the call revision ${readsOf(caller)}.`,
-				},
-			}
-		: undefined;
+const behind = (caller: MessagesCaller): Effect.Effect<void, CoreBehind> =>
+	readsOf(caller) > REVISION ? Effect.fail(new CoreBehind()) : Effect.void;
 
 /**
  * Whether the workspace `space`'s directory answers, and the Worker has bound its boards' class, so
@@ -772,21 +827,23 @@ const readied = (space: string) =>
  * with a wait task's id to the board the id names, and a list to the workspace's directory. A wait it
  * holds on a socket to its board (src/core/waiting.ts).
  *
- * Every call runs at its boundary (`answered`): a refusal is an answer, and what died is logged
- * there, once, with the call's name and workspace, and rejects with fixed text (`CallDied`). A
- * person's or an agent's call answers what it came to, typed as the contract declares it
- * (`CoreAnswer`); a host's call answers nothing. A live socket is opened through `fetch`, which
- * answers with the board's socket, or with its refusal at its status. A call of any kind whose store
- * never answered rejects with `StoreUnreachable`, logged as a warning, as the server's core rejects
- * one. Every call to a board or a directory names the revision and the build of the code making it,
+ * Every call runs at its boundary (`atBoundary`), and answers what it came to as a value, the
+ * `ServiceResult` treaty at revision 2, never a throw, as the server's core answers: a refusal is an
+ * answer, typed as the contract declares it (`CoreAnswer`), and a host's call answers nothing; what
+ * died is logged there, once, with the call's name and workspace, and answered `CallDied`, naming the
+ * incident its line names; a call whose store never answered is answered `StoreUnreachable`, logged
+ * as a warning. A caller naming no `rpc`, as every 0.10.0 caller does, is answered as before, for one
+ * release (`legacyAnswer`). A live socket is opened through `fetch`, which answers with the board's
+ * socket, or with its refusal, or failure, at its status. Every call to a board or a directory names
+ * the revision and the build of the code making it,
  * and is made as the server's core makes a call to a store (`callBoard`, `callDirectory`): one a
  * store on older code refuses as `Outdated` is made again until it is on the new code, and one it
  * never answered is made again where its operation is safe to run twice.
  *
  * A Worker with no `MESSAGES_KEY` it can use, which every board needs to start (`masterOf`), answers
- * every person's or agent's call, and every live socket, that it isn't configured (`NotConfigured`),
- * reaching no board: the edge answers it as a deployment that isn't configured, which it logs, so
- * nothing is logged here.
+ * every call, and every live socket, that it isn't configured (`NotConfigured`), reaching no board:
+ * the edge answers it as a deployment that isn't configured, and pages for it, so nothing is logged
+ * here.
  */
 export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements MessagesCoreRpc {
 	/** The stores, from the Worker's own exports, called by code of the Worker's build. */
@@ -806,111 +863,133 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 	}
 
 	/**
-	 * What every person's or agent's call answers while the Worker has no `MESSAGES_KEY` it can use
-	 * (`NotConfigured`), saying what it must be; none once it has.
+	 * What every call answers while the Worker has no `MESSAGES_KEY` it can use (`NotConfigured`),
+	 * saying what it must be, never what it is; none once it has.
 	 */
-	#unconfigured(): NotConfigured | undefined {
+	#unconfigured(): ServiceResult<never, MessagesError> | undefined {
 		try {
 			masterOf(this.env);
 
 			return undefined;
 		} catch {
-			return { status: 500, body: { code: "server.not_configured", message: KEY_UNSET } };
+			return { rpc: RPC_REVISION, ok: false, error: { code: "NotConfigured", message: KEY_UNSET } };
 		}
 	}
 
 	/**
-	 * Runs a person's or an agent's call, and answers what it came to: what it answered, decoded by
-	 * `schema`, at 200, or the refusal it failed with, at its status (`refusalOf`). One that died
-	 * rejects with fixed text, logged at its boundary (`answered`).
+	 * Runs a call at its boundary (`atBoundary`), in the workspace `space`, with the Worker's stores,
+	 * and answers what it came to; a Worker that can't run any call answers `NotConfigured` first,
+	 * reaching no store.
 	 */
-	async #answer<S extends Schema.Decoder<unknown>>(
-		call: keyof MessagesCoreRpc,
-		caller: MessagesCaller,
-		effect: Effect.Effect<unknown, Refusal, Stores>,
-		schema: S,
-	): Promise<CoreAnswer<S["Type"]>> {
+	async #result<A>(
+		call: MessagesCoreCall,
+		space: string,
+		effect: Effect.Effect<A, CoreBehind, Stores>,
+	): Promise<ServiceResult<A, MessagesError>> {
 		const unconfigured = this.#unconfigured();
 
 		if (unconfigured !== undefined) {
 			return unconfigured;
 		}
 
-		const { space } = caller;
-		const behind = coreBehind(caller);
-
-		if (behind !== undefined) {
-			return behind;
-		}
-
 		const exit = await runtime.runPromiseExit(
 			effect.pipe(
-				Effect.flatMap((value) => Effect.orDie(Schema.decodeUnknownEffect(schema)(value))),
-				Effect.result,
-				answered(call),
+				atBoundary(call),
 				Effect.annotateLogs({ "loopback.space.id": space }),
 				Effect.provideService(Stores, this.#stores()),
 			),
 		);
 
-		if (Exit.isFailure(exit)) {
-			throw diedUnreached(exit) ? new StoreUnreachable() : new CallDied();
+		if (Exit.isSuccess(exit)) {
+			return exit.value;
 		}
 
-		return Result.match(exit.value, {
-			onSuccess: (body): Answer<200, S["Type"]> => ({ status: 200, body }),
-			onFailure: refusalOf,
-		});
+		// Only an interrupt of the run itself reaches here, as `resultAt` answers every other end.
+		return {
+			rpc: RPC_REVISION,
+			ok: false,
+			error: { code: "CallDied", message: CODE_TEXT.CallDied, incident: newIncident() },
+		};
+	}
+
+	/**
+	 * Runs a person's or an agent's call, and answers what it came to, at the highest revision the core
+	 * has at or below the caller's (`legacyAnswer`): what it answered, decoded by `schema`, at 200, or
+	 * the refusal it failed with, at its status (`refusalOf`), as data; a call that came to no answer
+	 * of its own as its failure. A caller naming no `rpc` is answered as before (`PERSON_LEGACY`).
+	 */
+	async #answer<S extends Schema.Decoder<unknown>>(
+		call: MessagesCoreCall,
+		caller: MessagesWireCaller,
+		effect: Effect.Effect<unknown, Refusal, Stores>,
+		schema: S,
+	): Promise<ServiceResult<CoreAnswer<S["Type"]>, MessagesError>> {
+		const answered = Effect.andThen(
+			behind(caller),
+			effect.pipe(
+				Effect.flatMap((value) => Effect.orDie(Schema.decodeUnknownEffect(schema)(value))),
+				Effect.result,
+				Effect.map((result) =>
+					Result.match(result, {
+						onSuccess: (body): CoreAnswer<S["Type"]> => ({ status: 200, body }),
+						onFailure: refusalOf,
+					}),
+				),
+			),
+		);
+
+		return legacyAnswer<MessagesError>(
+			namedBy(caller),
+			PERSON_LEGACY,
+		)(await this.#result(call, caller.space, answered));
 	}
 
 	/**
 	 * Runs a call of a person's or an agent's that the board refuses nothing, as a task's check: a
-	 * refusal is a defect of the call's, logged as one. It answers what it came to, or that the
-	 * deployment isn't configured.
+	 * refusal is a defect of the call's, logged as one. It answers what it came to, at 200.
 	 */
 	async #unrefused<S extends Schema.Decoder<unknown>>(
-		call: keyof MessagesCoreRpc,
-		caller: MessagesCaller,
+		call: MessagesCoreCall,
+		caller: MessagesWireCaller,
 		effect: Effect.Effect<unknown, Refusal, Stores>,
 		schema: S,
-	): Promise<Answer<200, S["Type"]> | NotConfigured | CoreBehind> {
-		const answer = await this.#answer(call, caller, Effect.orDie(effect), schema);
-
-		if (answer.status === 200 || answer.status === 500 || answer.status === 503) {
-			return answer;
-		}
-
-		// A refusal died at the boundary, as the effect fails with none: this is never reached.
-		throw new CallDied();
-	}
-
-	/**
-	 * Runs a host's call, which rejects with fixed text when it fails. A board refuses a host's call
-	 * nothing, so a refusal here is a defect of the call's, logged as one.
-	 */
-	async #host(
-		call: keyof MessagesCoreRpc,
-		space: string,
-		effect: Effect.Effect<void, Refusal, Stores>,
-	): Promise<void> {
-		const exit = await runtime.runPromiseExit(
-			effect.pipe(
-				answered(call),
-				Effect.annotateLogs({ "loopback.space.id": space }),
-				Effect.provideService(Stores, this.#stores()),
+	): Promise<ServiceResult<Answer<200, S["Type"]>, MessagesError>> {
+		const answered = Effect.andThen(
+			behind(caller),
+			Effect.orDie(effect).pipe(
+				Effect.flatMap((value) => Effect.orDie(Schema.decodeUnknownEffect(schema)(value))),
+				Effect.map((body): Answer<200, S["Type"]> => ({ status: 200, body })),
 			),
 		);
 
-		if (Exit.isFailure(exit)) {
-			throw diedUnreached(exit) ? new StoreUnreachable() : new CallDied();
-		}
+		return legacyAnswer<MessagesError>(
+			namedBy(caller),
+			PERSON_LEGACY,
+		)(await this.#result(call, caller.space, answered));
 	}
 
-	claim(caller: MessagesCaller, input: ClaimInput): Promise<CoreAnswer<Claimed | ThreadClaimed>> {
+	/**
+	 * Runs a host's call, which answers nothing but what it came to. A board refuses a host's call
+	 * nothing, so a refusal here is a defect of the call's, logged as one. A caller naming no `rpc` is
+	 * answered as before (`HOST_LEGACY`).
+	 */
+	async #host(
+		call: MessagesCoreCall,
+		space: string,
+		rpc: number | undefined,
+		effect: Effect.Effect<void, Refusal, Stores>,
+	): Promise<ServiceResult<void, MessagesError>> {
+		return legacyAnswer<MessagesError>(
+			rpc,
+			HOST_LEGACY,
+		)(await this.#result(call, space, Effect.asVoid(Effect.orDie(effect))));
+	}
+
+	claim(caller: MessagesWireCaller, input: ClaimInput) {
 		return this.#answer("claim", caller, claim(caller, input), at(caller, CLAIMED, CLAIMED_R1));
 	}
 
-	release(caller: MessagesCaller, input: ReleaseInput): Promise<CoreAnswer<Released>> {
+	release(caller: MessagesWireCaller, input: ReleaseInput) {
 		return this.#answer(
 			"release",
 			caller,
@@ -919,53 +998,50 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 		);
 	}
 
-	post(caller: MessagesCaller, input: PostInput): Promise<CoreAnswer<Posted>> {
+	post(caller: MessagesWireCaller, input: PostInput) {
 		return this.#answer("post", caller, post(caller, input), at(caller, Posted, PostedR1));
 	}
 
-	read(caller: MessagesCaller, input: ReadInput): Promise<CoreAnswer<Page | Boards>> {
+	read(caller: MessagesWireCaller, input: ReadInput) {
 		return this.#answer("read", caller, read(caller, input), at(caller, READ, READ_R1));
 	}
 
-	follow(caller: MessagesCaller, input: ReadInput): Promise<CoreAnswer<Page>> {
+	follow(caller: MessagesWireCaller, input: ReadInput) {
 		return this.#answer("follow", caller, follow(caller, input), at(caller, Page, PageR1));
 	}
 
-	boards(caller: MessagesCaller): Promise<CoreAnswer<Boards>> {
+	boards(caller: MessagesWireCaller) {
 		return this.#answer("boards", caller, boards(caller), Boards);
 	}
 
-	removeEntry(caller: MessagesCaller, board: string, seq: number): Promise<CoreAnswer<null>> {
+	removeEntry(caller: MessagesWireCaller, board: string, seq: number) {
 		return this.#answer("removeEntry", caller, removeEntry(caller, board, seq), Schema.Null);
 	}
 
-	wait(caller: MessagesCaller, input: WaitInput, wait: Wait): Promise<CoreAnswer<Page>> {
+	wait(caller: MessagesWireCaller, input: WaitInput, wait: Wait) {
 		return this.#answer("wait", caller, waitHeld(caller, input, wait), at(caller, Page, PageR1));
 	}
 
-	/** Kept one release, for a 0.9.1 edge: it touches no store, and answers `null`, bare. */
-	async cancelCall(
-		_caller: MessagesCaller,
-		_call: string,
-	): Promise<Answer<200, null> | NotConfigured> {
+	/**
+	 * Kept one release, for a 0.9.1 edge that still cancels a 2025-era client's call: it touches no
+	 * store and answers `null`, bare, to every caller, whatever it names. It is no call of the core's
+	 * RPC (`MessagesCoreRpc`), and the release after `BARE_ANSWERS_LAST` deletes it.
+	 */
+	async cancelCall(_caller: MessagesCaller, _call: string): Promise<Answer<200, null>> {
 		await runtime.runPromise(cancelCall());
 
 		return { status: 200, body: null };
 	}
 
-	startWait(caller: MessagesCaller, input: WaitInput): Promise<CoreAnswer<StartedWait>> {
+	startWait(caller: MessagesWireCaller, input: WaitInput) {
 		return this.#answer("startWait", caller, startWait(caller, input), StartedWait);
 	}
 
-	checkWait(
-		caller: MessagesCaller,
-		taskId: string,
-		wait: Wait,
-	): Promise<Answer<200, WaitTaskState | null> | NotConfigured | CoreBehind> {
+	checkWait(caller: MessagesWireCaller, taskId: string, wait: Wait) {
 		return this.#unrefused("checkWait", caller, checkWait(caller, taskId, wait), TASK_STATE);
 	}
 
-	waitResult(caller: MessagesCaller, taskId: string): Promise<CoreAnswer<Page | null>> {
+	waitResult(caller: MessagesWireCaller, taskId: string) {
 		return this.#answer(
 			"waitResult",
 			caller,
@@ -974,18 +1050,17 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 		);
 	}
 
-	cancelWait(
-		caller: MessagesCaller,
-		taskId: string,
-	): Promise<Answer<200, WaitTaskState | null> | NotConfigured | CoreBehind> {
+	cancelWait(caller: MessagesWireCaller, taskId: string) {
 		return this.#unrefused("cancelWait", caller, cancelWait(caller, taskId), TASK_STATE);
 	}
 
 	/**
-	 * Opens a board's live socket, as `liveUpgrade` asks for one: the board's 101, or the Exit of a
-	 * socket it doesn't open, encoded, as JSON, at its boundary as every call is. A request that isn't
-	 * an upgrade is answered 426, another path 404, and an upgrade that names no opening 400, each read
-	 * by no one but the edge.
+	 * Opens a board's live socket, as `liveUpgrade` asks for one, answered as a `Response` to every
+	 * caller, at its boundary as every call is: the board's 101, or the refusal of a socket it doesn't
+	 * open, at its status, as JSON. A board that never answered is 503 `core.retry_later`, a Worker that
+	 * can't run any call 500 `server.not_configured`, saying what its setting must be, and a defect 500
+	 * `server.defect`, naming the incident its line names. A request that isn't an upgrade is answered
+	 * 426, another path 404, and an upgrade that names no opening 400, each read by no one but the edge.
 	 */
 	override async fetch(request: Request): Promise<Response> {
 		if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
@@ -1002,47 +1077,60 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 			return new Response("The live socket's opening can't be read.", { status: 400 });
 		}
 
-		const unconfigured = this.#unconfigured();
-
-		if (unconfigured !== undefined) {
-			return Response.json(unconfigured.body, { status: unconfigured.status });
-		}
-
-		const exit = await runtime.runPromiseExit(
-			live(opening.value, request).pipe(
-				Effect.result,
-				answered("fetch"),
-				Effect.annotateLogs({ "loopback.space.id": opening.value.caller.space }),
-				Effect.provideService(Stores, this.#stores()),
-			),
+		const result = await this.#result(
+			"fetch",
+			opening.value.caller.space,
+			Effect.result(live(opening.value, request)),
 		);
 
-		if (Exit.isFailure(exit)) {
-			throw diedUnreached(exit) ? new StoreUnreachable() : new CallDied();
+		if (result.ok) {
+			if (Result.isSuccess(result.data)) {
+				return result.data.success;
+			}
+
+			const { status, body } = refusalOf(result.data.failure);
+
+			return Response.json(body, { status });
 		}
 
-		if (Result.isSuccess(exit.value)) {
-			return exit.value.success;
+		const { error } = result;
+
+		switch (error.code) {
+			case "StoreUnreachable":
+			case "CoreBehind":
+				return Response.json(
+					{ code: "core.retry_later", message: "A store didn't answer. Try again." },
+					{ status: 503, headers: { "Retry-After": String(RETRY_AFTER_SECONDS) } },
+				);
+			case "NotConfigured":
+				return Response.json(
+					{ code: "server.not_configured", message: error.message },
+					{ status: 500 },
+				);
+			case "CallDied":
+				return Response.json(
+					{
+						code: "server.defect",
+						message: `Something went wrong in Loopback. Incident ${error.incident ?? newIncident()}.`,
+					},
+					{ status: 500 },
+				);
 		}
-
-		const { status, body } = refusalOf(exit.value.failure);
-
-		return Response.json(body, { status });
 	}
 
-	erase(space: string): Promise<void> {
-		return this.#host("erase", space, erase(space));
+	erase(space: string, rpc?: number) {
+		return this.#host("erase", space, revisionOf(rpc), erase(space));
 	}
 
-	removePerson(space: string, person: string): Promise<void> {
-		return this.#host("removePerson", space, removePerson(space, person));
+	removePerson(space: string, person: string, rpc?: number) {
+		return this.#host("removePerson", space, revisionOf(rpc), removePerson(space, person));
 	}
 
 	async revision(): Promise<number> {
 		return REVISION;
 	}
 
-	ready(space: string): Promise<void> {
-		return this.#host("ready", space, readied(space));
+	ready(space: string, rpc?: number) {
+		return this.#host("ready", space, revisionOf(rpc), readied(space));
 	}
 }

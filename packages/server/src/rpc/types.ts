@@ -29,14 +29,16 @@ import type {
 	Whoami,
 	WorkingDiagram,
 } from "@loopbacktools/contract";
-import { SafeMessage } from "./log/safe.ts";
 
 /**
- * The core's RPC: what every deployment's edge calls on the `Core` entrypoint over a service
- * binding. The core owns it and versions it with its own semver. It is typed with the contract's
- * messages and its own types only, so the core takes those types from here, and it knows nothing of
- * the core's insides or of any edge: not an edge's routes, its MCP server, its gate or the code it
- * generates from the contract.
+ * The core's RPC, as its callers read it: what every deployment's edge calls on the `Core`
+ * entrypoint over a service binding, each call answering its value and raising what it failed with
+ * (`CoreCalls`). The core owns it and versions it with its own semver. It is typed with the
+ * contract's messages and its own types only, so the core takes those types from here, and it knows
+ * nothing of the core's insides or of any edge: not an edge's routes, its MCP server, its gate or the
+ * code it generates from the contract. What crosses the binding, each answer carried as a
+ * `ServiceResult` naming its revision, is `CoreRpc` (./wire.ts), which only the adapter that reads it
+ * (`coreCalls`, ./calls.ts), the core that answers it, and the edge's ports that hand it over import.
  */
 
 /**
@@ -163,25 +165,6 @@ export const DEPARTURES = {
 export type Departed = keyof typeof DEPARTURES;
 
 /**
- * What a call to the core fails with when a store it reached never answered: as a new core's stores
- * don't for its first seconds, or a store moving onto new code for a moment. Its text is fixed,
- * whatever the platform rejected the call with, and the core logged it, as a warning. Any other call
- * that dies fails with `CallDied`.
- *
- * Across RPC it arrives as an `Error` of this name, marked `remote`, and a caller tells it by its
- * name alone, read from an instance: `error.name === new StoreUnreachable().name`, which a bundler
- * that renames the class can't change, as it can the class's own `name`. The store may have run the
- * call before it failed to answer, so only a call that is safe to make twice is made again.
- */
-export class StoreUnreachable extends Error {
-	static readonly [SafeMessage] = "A store didn't answer. The core logged why.";
-	override readonly name = "StoreUnreachable";
-	constructor() {
-		super(StoreUnreachable[SafeMessage]);
-	}
-}
-
-/**
  * Whether a call that opens an ask may open a new one. `"open"`, as a call without a mode is: it
  * opens one, or rejoins the ask a retried call opened. `"continue"`: it only carries on what is
  * already started, and rejoins the ask a retried call opened, as any call does. Any other call opens
@@ -207,7 +190,7 @@ export interface Answer<Status extends number, Body> {
 export type Refusal<Status extends number> = Answer<Status, Problem>;
 
 /**
- * A keep refused as 409 `picture.changed` (`CoreRpc.keepPicture`), naming `newest`: the id of the
+ * A keep refused as 409 `picture.changed` (`CoreCalls.keepPicture`), naming `newest`: the id of the
  * newest picture stored since the one the host held, apart from the one kept and those it vouched
  * for as its own.
  */
@@ -224,7 +207,7 @@ export interface FileAnswer {
  * Whose picture: the workspace's own, or a person's in it, by their id. Each is kept with the files
  * of the store that holds it, so it goes when the workspace or the person does. The kind says which,
  * so a person's id, whatever its text, never names the workspace's. Over RPC a holder is whatever
- * the host sent, so the core reads it: one of neither kind is the host's bug, a `TypeError`.
+ * the host sent, so the core reads it: one of neither kind is the host's bug, `CallInvalid`.
  */
 export type PictureHolder =
 	| { readonly kind: "workspace" }
@@ -501,7 +484,7 @@ export interface AgentUnauthorized {
 /**
  * A person's asks paused by their host, as one past its plan's limit is: neither they nor their
  * agents move on an ask, nothing is closed, voided or deleted, and the clocks that would close one
- * stand still, until `until`, or the host says they carry on (`CoreRpc.pause`).
+ * stand still, until `until`, or the host says they carry on (`CoreCalls.pause`).
  */
 export interface Pause {
 	/** When the pause ends by itself, in ms since the epoch. */
@@ -519,7 +502,7 @@ export interface PauseWord {
 	readonly pause: Pause | null;
 }
 
-/** What a host's words came to (`CoreRpc.pause`): the people whose last word is later than them. */
+/** What a host's words came to (`CoreCalls.pause`): the people whose last word is later than them. */
 export interface PausesTaken {
 	readonly older: ReadonlyArray<string>;
 }
@@ -889,7 +872,7 @@ export interface AgentOperations {
 }
 
 /**
- * Where the core serves an inbox's event socket, `CoreRpc.fetch`: this path, with the ticket in
+ * Where the core serves an inbox's event socket, `CoreCalls.fetch`: this path, with the ticket in
  * `?ticket=`. A caller builds its request with `eventsUpgrade`.
  */
 export const CORE_EVENTS_PATH = "/events";
@@ -902,7 +885,7 @@ export const CORE_EVENTS_PATH = "/events";
 export const EDGE_BUILD_HEADER = "Loopback-Edge-Build";
 
 /**
- * The request that opens an inbox's event socket through `CoreRpc.fetch`: an upgrade carrying the
+ * The request that opens an inbox's event socket through `CoreCalls.fetch`: an upgrade carrying the
  * ticket as `EventTickets_issue` issued it, which no one but the core reads, and `headers`, which
  * should be the upgrade's own, `Upgrade`, `Connection` and `Sec-WebSocket-*`, offering `loopback.v1`
  * alone, and never a cookie, a credential or the ticket a browser offered beside it; and, from an
@@ -928,8 +911,13 @@ export const eventsUpgrade = (
 	return request;
 };
 
-/** Everything the core's `Core` entrypoint serves. */
-export interface CoreRpc extends InboxOperations, AgentOperations {
+/**
+ * Everything the core's `Core` entrypoint serves, as its callers read it: each call answers its value,
+ * and fails with `CallFailed` (`@loopbacktools/server/log`) for what the core answered it failed
+ * with, or rejects as the platform rejected it. What crosses the binding is `CoreRpc` (./wire.ts),
+ * which `coreCalls` reads into this.
+ */
+export interface CoreCalls extends InboxOperations, AgentOperations {
 	/**
 	 * WebSocket upgrades only, as `eventsUpgrade` makes one: an inbox's events on the feed its ticket
 	 * was issued for. The core reads the ticket and hands it to the store it names, which spends it,
@@ -961,7 +949,7 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 * `null`, carry on where they left off, all read together at `revision`, a whole number its host
 	 * raises with each reading. The space keeps each as the last on its person, unless it has kept one
 	 * of a later revision, so a host may send its words late, twice or out of order; it answers whose
-	 * were older. Someone whose store hasn't been made is told as it is. It throws when a store can't be
+	 * were older. Someone whose store hasn't been made is told as it is. It fails when a store can't be
 	 * told, once every other has been: send the same words again.
 	 *
 	 * A pause ends by itself at its `until`. While it holds, the person's replies, snoozes, archives and
@@ -982,7 +970,8 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 * stores can't be reached for its first seconds. It makes no person's store and registers no one,
 	 * so it may be called for a space no one has opened, as often as a host likes, and leaves its
 	 * erasure nothing to erase for whoever called it. Until then it fails with `StoreUnreachable`, and
-	 * the host calls it again.
+	 * the host calls it again. A host that makes a core per workspace runs its own readiness after the
+	 * core's, inside the same call (`coreReadyHook` in `@loopbacktools/server/core`).
 	 */
 	ready(space: string): Promise<void>;
 	/**
@@ -1019,7 +1008,7 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 * at once, before a byte is read or Images asked, and that picture, and when it was stored, stay
 	 * as they were. A body it refuses or answers unread is let go, so the stream it comes from ends.
 	 * A holder of neither kind, an id not shaped like one and a length that isn't a whole number of
-	 * bytes are the host's bug, thrown as a `TypeError`. It makes no store and registers no one. The
+	 * bytes are the host's bug, answered `CallInvalid`. It makes no store and registers no one. The
 	 * body is spent by the first run, so it is never made again with the same arguments.
 	 */
 	setPicture(
@@ -1036,8 +1025,8 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 * names until a later keep deletes both. Of two keeps for one holder that race, the picture stored
 	 * later stays, and the next keep deletes the earlier if it is left. An id the holder has no
 	 * picture at deletes nothing. A second run finds the first's deletes done, so it is safe to call
-	 * again. A holder of neither kind and an id not shaped like one are the host's bug, thrown as a
-	 * `TypeError`. It makes no store and registers no one, and needs no Images binding.
+	 * again. A holder of neither kind and an id not shaped like one are the host's bug, answered
+	 * `CallInvalid`. It makes no store and registers no one, and needs no Images binding.
 	 *
 	 * `held` makes it a compare-and-keep, for a host that copies a picture into a workspace from
 	 * another: it passes the id of the picture it read as the holder's when it began, or `null` for
@@ -1082,7 +1071,7 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 * reads any other. Without `held` the keep always happens, as for a person's own upload, the
 	 * newest by definition. A `held` that is neither `null` nor shaped like an id, an `own` that isn't
 	 * an array of ids, an `own` beside no `held`, and an `own` naming `id` or `held` are the host's
-	 * bug, thrown as a `TypeError`.
+	 * bug, answered `CallInvalid`.
 	 */
 	keepPicture(
 		space: string,
@@ -1096,14 +1085,14 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 * which anyone can type, so it is read from under the holder's own store's files alone. An id not
 	 * shaped like one the host picks (22 base64url characters), one the holder has no picture at,
 	 * and one of another holder's, of this workspace or another, are alike answered 404. A holder of
-	 * neither kind is the host's bug, thrown as a `TypeError`. It makes no store and registers no one,
+	 * neither kind is the host's bug, answered `CallInvalid`. It makes no store and registers no one,
 	 * and needs no Images binding.
 	 */
 	readPicture(space: string, holder: PictureHolder, id: string): Promise<FileAnswer | Refusal<404>>;
 	/**
 	 * Deletes every picture the holder has, for a host whose workspace or person took theirs away:
 	 * their other files stay. A holder with none is left as it is, so it is safe to call again. A
-	 * holder of neither kind is the host's bug, thrown as a `TypeError`. It makes no store and
+	 * holder of neither kind is the host's bug, answered `CallInvalid`. It makes no store and
 	 * registers no one, and needs no Images binding. No call of it is needed when a person goes, as
 	 * their removal (`removePerson`) takes their pictures with the rest of their files, whether or not
 	 * the workspace's registry holds them. The workspace's erasure (`erase`) takes its own and those of
@@ -1113,7 +1102,7 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 }
 
 /**
- * Every call the `Core` entrypoint serves, in `CoreRpc`'s order: the contract's operations, an
+ * Every call the `Core` entrypoint serves, in `CoreCalls`'s order: the contract's operations, an
  * agent's, and the host's. A binding's stub answers to every name, so a deployment that wraps its
  * core call by call, as a router or a meter does, builds the wrapper from this list, and a new call
  * reaches it here.
@@ -1150,15 +1139,15 @@ export const CORE_CALLS = [
 	"keepPicture",
 	"readPicture",
 	"removePicture",
-] as const satisfies ReadonlyArray<keyof CoreRpc>;
+] as const satisfies ReadonlyArray<keyof CoreCalls>;
 
 /** One of the calls `CORE_CALLS` lists. */
-type CoreCall = (typeof CORE_CALLS)[number];
+export type CoreCall = (typeof CORE_CALLS)[number];
 
 /** The compiler's check that `CORE_CALLS` lists every call. */
-const everyCallListed: [Exclude<keyof CoreRpc, CoreCall>] extends [never]
+const everyCallListed: [Exclude<keyof CoreCalls, CoreCall>] extends [never]
 	? true
-	: Exclude<keyof CoreRpc, CoreCall> = true;
+	: Exclude<keyof CoreCalls, CoreCall> = true;
 
 void everyCallListed;
 
@@ -1184,7 +1173,7 @@ void everyCallListed;
  * the first run spent; an agent's openings and moves, and the polls and cancels of its tasks and
  * calls, which write as they run; and a socket's upgrade.
  */
-export const REPEATABLE_CALLS: ReadonlySet<keyof CoreRpc> = new Set<keyof CoreRpc>([
+export const REPEATABLE_CALLS: ReadonlySet<keyof CoreCalls> = new Set<keyof CoreCalls>([
 	"Session_whoami",
 	"Snapshots_read",
 	"Asks_list",
@@ -1211,3 +1200,48 @@ export const REPEATABLE_CALLS: ReadonlySet<keyof CoreRpc> = new Set<keyof CoreRp
 	"readPicture",
 	"removePicture",
 ]);
+
+/**
+ * The calls that answer bare by construction, never as a `ServiceResult`: `revision`, which reads a
+ * constant and is the version handshake every edge of every revision compares with a number, and
+ * `fetch`, which answers a `Response`, the failures it meets among them (503 `core.retry_later`, 500
+ * `server.defect` or `server.not_configured`). Named, never sniffed: a `Response`'s `ok` is a boolean.
+ */
+export const RAW_CALLS = ["fetch", "revision"] as const satisfies ReadonlyArray<CoreCall>;
+
+/** One of the calls `RAW_CALLS` lists. */
+export type RawCall = (typeof RAW_CALLS)[number];
+
+/**
+ * The host's calls, each naming the revision of the answer it reads as its last argument, after every
+ * other at the method's full arity (`CoreRpc` in ./wire.ts): they take no caller, which carries it on
+ * every other call (`Caller`).
+ */
+export const HOST_CALLS = [
+	"erase",
+	"removePerson",
+	"pause",
+	"ready",
+	"edgeBuild",
+	"setPicture",
+	"keepPicture",
+	"readPicture",
+	"removePicture",
+] as const satisfies ReadonlyArray<CoreCall>;
+
+/** One of the calls `HOST_CALLS` lists. */
+export type HostCall = (typeof HOST_CALLS)[number];
+
+/** The compiler's check that every call is a raw call, a host's call, or takes a caller first. */
+const everyCallPlaced: [
+	Exclude<
+		CoreCall,
+		| RawCall
+		| HostCall
+		| { [K in CoreCall]: Parameters<CoreCalls[K]>[0] extends Caller ? K : never }[CoreCall]
+	>,
+] extends [never]
+	? true
+	: never = true;
+
+void everyCallPlaced;

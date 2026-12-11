@@ -1,7 +1,7 @@
 import { EVENTS_PROTOCOL, TICKET_PROTOCOL_PREFIX, TICKET_REFUSED } from "@loopbacktools/contract";
 import type { Problem } from "@loopbacktools/contract";
-import { eventsUpgrade } from "../rpc.ts";
-import type { CoreRpc } from "../rpc.ts";
+import { eventsUpgrade } from "../rpc/types.ts";
+import type { CoreCalls } from "../rpc/types.ts";
 
 /** The subprotocols a socket upgrade offers, in its order. */
 const offeredProtocols = (request: Request): Array<string> =>
@@ -48,7 +48,7 @@ const UPGRADE_HEADERS: ReadonlySet<string> = new Set(["upgrade", "connection"]);
  * edge names its own build beside them, `build`, when it has one, and never one a client named.
  */
 export const forwardUpgrade = (
-	core: CoreRpc,
+	core: CoreCalls,
 	request: Request,
 	ticket: string,
 	build: string | undefined,

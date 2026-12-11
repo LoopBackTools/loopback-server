@@ -4,13 +4,13 @@ import { describe, expect, it } from "vitest";
 import { AGENT_OPERATIONS, coreOnFirstUse } from "../../src/edge/agent.ts";
 import type { AgentCaller } from "../../src/edge/agent.ts";
 import { APP_INBOX } from "../../src/edge/ports.ts";
-import type { CoreRpc, IssuedUpload } from "../../src/rpc.ts";
+import type { CoreCalls, IssuedUpload } from "../../src/rpc/index.ts";
 
 describe("a core reached on first use", () => {
 	it("is reached once, however many times the call asks for it", async () => {
 		// SAFETY: the core is only handed back by the lazy reach, and never called.
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in with only what the test calls: a whole one would answer, with what the test made up, a call the code under test makes by mistake, which throws today
-		const core = { revision: async () => 3 } as CoreRpc;
+		const core = { revision: async () => 3 } as CoreCalls;
 		let reached = 0;
 
 		const lazy = coreOnFirstUse(async () => {
@@ -44,10 +44,10 @@ describe("a core reached on first use", () => {
 });
 
 describe("an agent's link to its inbox", () => {
-	const answering: Pick<CoreRpc, "pausedNow"> = { pausedNow: async () => null };
+	const answering: Pick<CoreCalls, "pausedNow"> = { pausedNow: async () => null };
 	// SAFETY: open_inbox calls the core's pausedNow, and nothing else of it.
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in with only what the test calls: a whole one would answer, with what the test made up, a call the code under test makes by mistake, which throws today
-	const unpaused = answering as CoreRpc;
+	const unpaused = answering as CoreCalls;
 
 	/** An agent call from the owner's agent, whose person's asks aren't paused. */
 	const agent: AgentCaller = {
@@ -83,14 +83,14 @@ describe("an agent's link to its inbox", () => {
 		async (_, pausedNow) => {
 			const unsaid: Array<unknown> = [];
 			const from = performance.now();
-			const silent: Pick<CoreRpc, "pausedNow"> = { pausedNow };
+			const silent: Pick<CoreCalls, "pausedNow"> = { pausedNow };
 
 			const linked = await AGENT_OPERATIONS.open_inbox(
 				{
 					...agent,
 					// SAFETY: open_inbox calls the core's pausedNow, and nothing else of it.
 					// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in with only what the test calls: a whole one would answer, with what the test made up, a call the code under test makes by mistake, which throws today
-					core: async () => silent as CoreRpc,
+					core: async () => silent as CoreCalls,
 					unsaid: (cause) => unsaid.push(cause),
 				},
 				{},
@@ -128,10 +128,10 @@ const agentIn = (workspace: string, origin = "https://loopback.test"): AgentCall
 		maxBytes: 1,
 	};
 
-	const uploads: Pick<CoreRpc, "createUpload"> = { createUpload: async () => issued };
+	const uploads: Pick<CoreCalls, "createUpload"> = { createUpload: async () => issued };
 	// SAFETY: create_upload calls the core's createUpload, and nothing else of it.
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in with only what the test calls: a whole one would answer, with what the test made up, a call the code under test makes by mistake, which throws today
-	const core = uploads as CoreRpc;
+	const core = uploads as CoreCalls;
 
 	return {
 		surface: "http",

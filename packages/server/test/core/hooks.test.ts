@@ -29,7 +29,7 @@ import { Host, noLeases, Waiting } from "../../src/core/space/services.ts";
 import { SessionProjects } from "../../src/core/space/sessions.ts";
 import { Transactions } from "../../src/core/space/storage.ts";
 import { AskStore, MarkStore, UploadStore } from "../../src/core/space/store.ts";
-import type { AskOutcome, Caller, Wait } from "../../src/rpc.ts";
+import type { AskOutcome, Caller, Wait } from "../../src/rpc/index.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { holdWorkspace } from "./clock.ts";
