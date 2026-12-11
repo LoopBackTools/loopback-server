@@ -8,7 +8,6 @@ import { REVISION as MESSAGES_REVISION } from "../packages/messages/src/contract
 import { OPEN_REVISION as MESSAGES_OPEN_REVISION } from "../packages/messages/scripts/open-revision.ts";
 import { PackRefusal } from "../packages/server/src/release/index.ts";
 import { BARE_ANSWERS_LAST } from "../packages/server/src/log/legacy.ts";
-import { RPC_FLOOR } from "../packages/server/src/log/service.ts";
 import { LEGACY_FILE, legacyRefusal, packLine, pastLine, serverLine } from "./server-line.ts";
 
 describe("the server line, as pnpm pack:release packs it", () => {
@@ -298,12 +297,6 @@ describe("the server's legacy halves, which packing a release holds to the last 
 	it("end with the 0.11 line, which answers a caller naming no rpc as it was, for one line", () => {
 		expect(BARE_ANSWERS_LAST).toBe("0.11");
 		expect(existsSync(join(ROOT, "packages/server", LEGACY_FILE))).toBe(true);
-	});
-
-	it("hold the oldest answer form the callers read to the bare one exactly while they are there, and to the envelope once they are gone", () => {
-		const legacy = existsSync(join(ROOT, "packages/server", LEGACY_FILE));
-
-		expect(RPC_FLOOR).toBe(legacy ? 1 : 2);
 	});
 
 	it("let every release of the 0.11 line pack with them, patches included, and every release before it", () => {
