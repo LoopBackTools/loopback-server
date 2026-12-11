@@ -3,6 +3,8 @@ import {
 	askKey,
 	askPosition,
 	cursorOf,
+	needsMe,
+	wakesAt,
 	IMAGE_MAX_BYTES,
 	LIMITS,
 	mayManageGroups,
@@ -17,6 +19,7 @@ import {
 } from "@loopbacktools/contract";
 import type {
 	Ask,
+	AskRef,
 	Audience,
 	Feed,
 	List,
@@ -40,8 +43,10 @@ import type {
 	PausesTaken,
 	PauseWord,
 	Refusal,
+	YourTurn,
 } from "../rpc/types.ts";
 import { mergeNewest } from "./domain/pages.ts";
+import type { Merged, Paged } from "./domain/pages.ts";
 import { peerName } from "./domain/room.ts";
 import { routeOf } from "./domain/route.ts";
 import { searchTerms } from "./domain/search.ts";
@@ -987,6 +992,69 @@ export const removePerson = Effect.fn("Inbox.removePerson")(function* (
 	const spaces = yield* Spaces;
 	const files = yield* Files;
 	yield* spaces.removePerson(space, person, (ref) => files.erase(ref));
+});
+
+/** A page that holds nothing, as a store being erased, or not yet made, answers a person's Your turn. */
+const NOTHING: Paged<Ask> = { items: [], more: false };
+
+/**
+ * A person's Your turn in a space (`CoreCalls.attention`): every page of the open asks they read,
+ * their own store's and those the workspace's shares with them, merged as their inbox merges them,
+ * each held to the inbox's rule as of the stores' clock (`needsMe`, `wakesAt`). Their store is read
+ * without learning whose it is, and one being erased, or never made, holds nothing for them; the
+ * workspace's shares nothing with someone being removed, and nothing at all as it is erased.
+ */
+export const attention = Effect.fn("Inbox.attention")(function* (space: string, person: string) {
+	const spaces = yield* Spaces;
+	const reader: Me = { id: person, groups: [] };
+	const own = spaces.person(space, person, reader, false);
+	const workspace = spaces.workspace(space, reader);
+	const now = yield* Clock.currentTimeMillis;
+	const yours: Array<AskRef> = [];
+	let wakes: number | undefined;
+	let before: Position | null = null;
+
+	// A page of their own store's open asks that begin before `at`, and of the workspace's shares.
+	const ownAt = (at: Position | null) =>
+		own
+			.page("open", at, PAGE_SIZE, person)
+			.pipe(Effect.catchTag("SpaceErasing", () => Effect.succeed(NOTHING)));
+
+	const pagesAt = (at: Position | null) =>
+		Effect.all([ownAt(at), workspace.page("open", at, PAGE_SIZE, person)], {
+			concurrency: "unbounded",
+		});
+
+	do {
+		// Each page starts where the one before it ended.
+		const pages: ReadonlyArray<Paged<Ask>> = yield* pagesAt(before);
+
+		const merged: Merged<Ask> = mergeNewest(
+			pages,
+			(ask) => askPosition(ask, "open"),
+			askKey,
+			PAGE_SIZE,
+		);
+
+		for (const ask of merged.items) {
+			if (needsMe(ask, now)) {
+				yours.push({ owner: ask.owner, id: ask.id });
+			}
+
+			const at = wakesAt(ask, now);
+
+			if (at !== undefined && (wakes === undefined || at < wakes)) {
+				wakes = at;
+			}
+		}
+
+		before = merged.next;
+	} while (before !== null);
+
+	const turn: YourTurn =
+		wakes === undefined ? { yours } : { yours, wakes: new Date(wakes).toISOString() };
+
+	return turn;
 });
 
 /** How many of a workspace's people's stores a host's words are said to at once. */

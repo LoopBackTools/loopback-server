@@ -4,6 +4,7 @@ import type {
 	Actor,
 	Ask,
 	AskKind,
+	AskRef,
 	AskPage,
 	Audience,
 	CloseAskInput,
@@ -507,6 +508,14 @@ export interface PausesTaken {
 	readonly older: ReadonlyArray<string>;
 }
 
+/** A person's Your turn in a space (`CoreCalls.attention`): ids and a time, never an ask's content. */
+export interface YourTurn {
+	/** The open asks the person's inbox lists as theirs to answer now, their own and shared ones. */
+	readonly yours: ReadonlyArray<AskRef>;
+	/** When the soonest ask they snoozed that would need them wakes, as an ISO time; none for none. */
+	readonly wakes?: string;
+}
+
 /**
  * An agent's call while its person's asks are paused: it did nothing, and opened nothing. The edge
  * answers it with the pause's own status, code and words.
@@ -962,6 +971,16 @@ export interface CoreCalls extends InboxOperations, AgentOperations {
 	 * permission prompt that no call of the turn took.
 	 */
 	pause(space: string, said: ReadonlyArray<PauseWord>, revision: number): Promise<PausesTaken>;
+	/**
+	 * A person's Your turn in a space, for a host that tells them of it while they aren't looking, as
+	 * a push to their phone does: the open asks their inbox lists as theirs to answer now (`needsMe`),
+	 * their own and those shared with them, each by its owner and id, and when the soonest of those
+	 * they snoozed that would need them wakes (`wakesAt`), as nothing fires as a snooze ends. Ids and
+	 * a time, never an ask's content. It reads what the person reads, every page, as of the store's
+	 * clock, and writes nothing: their store is neither made nor made to learn whose it is. Someone
+	 * whose removal has begun, or whose workspace is being erased, has nothing. Safe to call again.
+	 */
+	attention(space: string, person: string): Promise<YourTurn>;
 	/** The revision of the contract this core speaks. An edge newer than its core is deployed first. */
 	revision(): Promise<number>;
 	/**
@@ -1132,6 +1151,7 @@ export const CORE_CALLS = [
 	"erase",
 	"removePerson",
 	"pause",
+	"attention",
 	"revision",
 	"ready",
 	"edgeBuild",
@@ -1193,6 +1213,7 @@ export const REPEATABLE_CALLS: ReadonlySet<keyof CoreCalls> = new Set<keyof Core
 	"erase",
 	"removePerson",
 	"pause",
+	"attention",
 	"revision",
 	"ready",
 	"edgeBuild",
@@ -1221,6 +1242,7 @@ export const HOST_CALLS = [
 	"erase",
 	"removePerson",
 	"pause",
+	"attention",
 	"ready",
 	"edgeBuild",
 	"setPicture",

@@ -300,6 +300,10 @@ const ROWS: Rows = {
 		call: (core, space, rpc) => core.removePerson(space, "ada", rpc),
 	},
 	pause: { code: "StoreUnreachable", call: (core, space, rpc) => core.pause(space, [], 1, rpc) },
+	attention: {
+		code: "StoreUnreachable",
+		call: (core, space, rpc) => core.attention(space, "ada", rpc),
+	},
 	ready: { code: "StoreUnreachable", call: (core, space, rpc) => core.ready(space, rpc) },
 	edgeBuild: {
 		code: "StoreUnreachable",

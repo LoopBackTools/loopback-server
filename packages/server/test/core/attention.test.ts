@@ -1,3 +1,4 @@
+import { PAGE_SIZE } from "@loopbacktools/contract";
 import type { Actor, QuestionInput } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
@@ -239,11 +240,12 @@ const workspaceOf = async (...people: ReadonlyArray<string>) => {
 	return space;
 };
 
-/** A question `person`'s agent opens in `space`, not waited on, and its id. */
+/** A new question `person`'s agent opens in `space`, not waited on, and its id. */
 const askedBy = async (space: string, person: string) => {
 	const opened = await core().askQuestion(
 		callerFor(person, space),
-		question({ id: person }, "Which colour?").input,
+		// Words of its own: the same words again rejoin the ask they opened.
+		question({ id: person }, `Which colour? ${crypto.randomUUID()}`).input,
 		undefined,
 		undefined,
 		undefined,
@@ -381,5 +383,85 @@ describe("the workspace's store's hints to the attention port", () => {
 
 		await core().removePerson(space, "ada");
 		expect(await dueIn(space)).toEqual(["ada", "ben", "cora"]);
+	});
+});
+
+/** The asks a Your turn names, by owner and id, in order, for a test that doesn't read their order. */
+const refsOf = (turn: { readonly yours: ReadonlyArray<{ owner: string; id: string }> }) =>
+	turn.yours.map(({ owner, id }) => `${owner}/${id}`).toSorted();
+
+describe("a person's Your turn, as the core answers a host (attention)", () => {
+	it("names the open asks their inbox lists as theirs, their own and those shared with them to decide, and when a snoozed one wakes", async () => {
+		const space = await workspaceOf("ada", "ben");
+		const ada = callerFor("ada", space);
+		const mine = await askedBy(space, "ada");
+		const snoozed = await askedBy(space, "ada");
+		const until = new Date(heldAt(space) + DAY).toISOString();
+		ok(await core().Asks_snooze(ada, { id: snoozed, owner: "ada", until }));
+		const closed = await askedBy(space, "ada");
+		ok(await core().Asks_reply(ada, { id: closed, owner: "ada", reply: { outcome: "dismissed" } }));
+		const toDecide = await askedBy(space, "ben");
+		await benShares(space, toDecide, { people: ["ada"] });
+		const toSee = await askedBy(space, "ben");
+
+		ok(
+			await core().Asks_setAudience(callerFor("ben", space), {
+				id: toSee,
+				owner: "ben",
+				workspace: false,
+				groups: [],
+				canDecide: false,
+				people: ["ada"],
+			}),
+		);
+		await drain(personStub(space, "ben"), "relay");
+
+		const turn = await core().attention(space, "ada");
+
+		expect(refsOf(turn)).toEqual([`ada/${mine}`, `ben/${toDecide}`].toSorted());
+		expect(turn.wakes).toBe(until);
+	});
+
+	it("reads every page of their open asks", async () => {
+		const space = await workspaceOf("ada", "ben");
+		const opened: Array<string> = [];
+
+		for (let ask = 0; ask < PAGE_SIZE + 1; ask += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- each ask opens in turn, as an agent's do
+			opened.push(`ada/${await askedBy(space, "ada")}`);
+		}
+
+		const shared = await askedBy(space, "ben");
+		await benShares(space, shared, { people: ["ada"] });
+
+		const turn = await core().attention(space, "ada");
+
+		expect(refsOf(turn)).toEqual([...opened, `ben/${shared}`].toSorted());
+		expect(turn.wakes).toBeUndefined();
+	});
+
+	it("answers nothing for someone whose store was never made, and makes none", async () => {
+		const space = await workspaceOf("ada");
+
+		expect(await core().attention(space, "nobody")).toEqual({ yours: [] });
+		expect(
+			await runInDurableObject(workspaceStub(space), (_object, state) =>
+				state.storage.sql
+					.exec<{ person: string }>("SELECT person FROM people ORDER BY person")
+					.toArray()
+					.map((row) => row.person),
+			),
+		).toEqual(["ada"]);
+	});
+
+	it("answers nothing for someone removed, though asks were shared with them", async () => {
+		const space = await workspaceOf("ada", "ben");
+		const id = await askedBy(space, "ben");
+		await benShares(space, id, { people: ["ada"] });
+		expect(refsOf(await core().attention(space, "ada"))).toEqual([`ben/${id}`]);
+
+		await core().removePerson(space, "ada");
+
+		expect(await core().attention(space, "ada")).toEqual({ yours: [] });
 	});
 });

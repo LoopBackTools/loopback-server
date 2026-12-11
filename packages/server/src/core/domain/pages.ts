@@ -30,7 +30,7 @@ export interface Paged<A> {
 }
 
 /** A merged page: its items, and the position the next page starts before, or null at the end. */
-interface Merged<A> {
+export interface Merged<A> {
 	readonly items: Array<A>;
 	readonly next: Position | null;
 }

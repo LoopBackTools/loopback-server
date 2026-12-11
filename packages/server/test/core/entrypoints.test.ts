@@ -136,6 +136,7 @@ describe("the core's entrypoints", () => {
 				readPicture: true,
 				ready: true,
 				removePerson: true,
+				attention: true,
 				removePicture: true,
 				requestAction: true,
 				requestReview: true,

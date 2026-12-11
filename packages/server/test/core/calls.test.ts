@@ -534,6 +534,17 @@ const CASES: Cases = {
 			},
 		},
 	],
+	attention: [
+		{
+			of: "of someone with an ask of their own and one shared with them",
+			given: async (space) => {
+				await asked(adaIn(space));
+				await sharedByBen(space);
+
+				return () => core().attention(space, "ada");
+			},
+		},
+	],
 	pausedNow: [
 		{
 			of: "of someone paused",

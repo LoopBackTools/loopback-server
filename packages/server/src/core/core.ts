@@ -52,6 +52,7 @@ import type { CoreBindings } from "./env.ts";
 import { Files } from "./files.ts";
 import {
 	archive,
+	attention,
 	connect,
 	createGroup,
 	edgeBuild,
@@ -781,6 +782,10 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 
 	pause(space: string, said: ReadonlyArray<PauseWord>, revision: number, rpc?: number) {
 		return this.#run("pause", space, revisionOf(rpc), pause(space, said, revision));
+	}
+
+	attention(space: string, person: string, rpc?: number) {
+		return this.#run("attention", space, revisionOf(rpc), attention(space, person));
 	}
 
 	async revision() {

@@ -1,0 +1,14 @@
+{
+	"calls": [
+		"edgeBuild",
+		"erase",
+		"keepPicture",
+		"pause",
+		"readPicture",
+		"ready",
+		"removePerson",
+		"removePicture",
+		"setPicture",
+		"attention"
+	]
+}
