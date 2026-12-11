@@ -516,18 +516,34 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 					}),
 				);
 
-				write.error(
-					EVENTS.attentionUndrained,
-					Exit.isFailure(drained)
-						? "A store couldn't hand its attention hints to the port as it was erased, so it erased nothing, and the erasure will run again"
-						: "A store had more attention hints than it could hand over at once as it was erased, so it erased nothing, and the erasure will run again",
-					{
-						"loopback.store.ref": this.#kind.ref,
-						"loopback.space.id": space,
-						"loopback.erasure.retries": true,
-					},
-					Exit.isFailure(drained) ? drained.cause : undefined,
-				);
+				const fields = {
+					"loopback.store.ref": this.#kind.ref,
+					"loopback.space.id": space,
+					"loopback.erasure.retries": true,
+				};
+
+				if (Exit.isSuccess(drained)) {
+					// More than one erasure hands over: the next hands over the rest, as it is made to.
+					write.warn(
+						EVENTS.attentionUndrained,
+						"A store had more attention hints than it could hand over at once as it was erased, so it erased nothing, and the erasure will run again",
+						fields,
+					);
+				} else if (drained.cause.reasons.some(Cause.isFailReason)) {
+					write.error(
+						EVENTS.attentionUndrained,
+						"A store couldn't hand its attention hints to the port as it was erased, so it erased nothing, and the erasure will run again",
+						fields,
+						drained.cause,
+					);
+				} else {
+					write.error(
+						EVENTS.attentionUndrained,
+						"A store's storage failed as it handed its attention hints to the port before it was erased, so it erased nothing, and the erasure will run again, handing any it handed over again",
+						fields,
+						drained.cause,
+					);
+				}
 
 				return true;
 			}

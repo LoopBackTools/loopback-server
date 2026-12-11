@@ -3,8 +3,7 @@ import { Clock, Context, Effect, Exit, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { EVENTS } from "../../log/events.ts";
 import { retryAfter } from "../domain/batches.ts";
-import { Attention } from "../domain/attention.ts";
-import type { AttentionUnavailable } from "../domain/attention.ts";
+import { Attention, AttentionUnavailable } from "../domain/attention.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { GroupStore, PeopleStore } from "./groups-store.ts";
 import { Host } from "./services.ts";
@@ -201,12 +200,19 @@ export const attentionJob: AlarmJob<AttentionStore | Host> = {
 export const DRAIN_BUDGET_MS = 10_000;
 
 /**
+ * The least time a hand-over is given, in ms, so a batch begun as the budget runs out can still be
+ * taken: the drain ends within the budget and this, whatever the port does.
+ */
+const PUBLISH_FLOOR_MS = 1000;
+
+/**
  * Hands every person due to the port, a batch at a time, as a store does before it erases itself:
  * its hints would go with its storage, and the people it names would never learn that their Your
  * turn here ended. Each batch the port takes is forgotten as it takes it. Answers whether none is
  * left: once `budget` ms have passed with some left, it stops, and the next erasure hands over the
- * rest. Fails as the port refuses a batch, with it and the rest still due. A store whose host gives
- * no port has nothing to hand over.
+ * rest. Fails as the port refuses a batch, or doesn't take it in the time left (no less than
+ * `PUBLISH_FLOOR_MS`), with it and the rest still due. A store whose host gives no port has nothing
+ * to hand over.
  */
 export const drainAttention = (
 	budget: number,
@@ -228,7 +234,20 @@ export const drainAttention = (
 				return true;
 			}
 
-			yield* port.value.publish(rows.map((row) => row.person));
+			const left = budget - ((yield* Clock.currentTimeMillis) - started);
+
+			// Bounded by the time left: a port that doesn't answer is one that refuses.
+			yield* port.value.publish(rows.map((row) => row.person)).pipe(
+				Effect.timeoutOrElse({
+					duration: Math.max(left, PUBLISH_FLOOR_MS),
+					orElse: () =>
+						Effect.fail(
+							new AttentionUnavailable({
+								reason: "The port didn't take a batch in the time the erasure had left.",
+							}),
+						),
+				}),
+			);
 			yield* due.done(rows);
 
 			if ((yield* Clock.currentTimeMillis) - started >= budget && (yield* due.waiting)) {

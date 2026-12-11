@@ -57,6 +57,8 @@ export interface Recording {
 	hinting: boolean;
 	/** What the attention port awaits as it takes its next batch, once: a move landing meanwhile. */
 	whileHinting: (() => Promise<void>) | undefined;
+	/** Whether the attention port never answers, as one that hangs. */
+	stalling: boolean;
 }
 
 const recording: Recording = {
@@ -65,6 +67,7 @@ const recording: Recording = {
 	hinted: [],
 	hinting: true,
 	whileHinting: undefined,
+	stalling: false,
 };
 
 /** An ask-events port that keeps each batch it is handed, or refuses it while it isn't accepting. */
@@ -90,6 +93,10 @@ const hints = Layer.succeed(
 			Effect.suspend(() => {
 				const meanwhile = recording.whileHinting;
 				recording.whileHinting = undefined;
+
+				if (recording.stalling) {
+					return Effect.never;
+				}
 
 				return recording.hinting
 					? Effect.promise(async () => {

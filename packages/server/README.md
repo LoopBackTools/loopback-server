@@ -50,8 +50,9 @@ To be handed every change to an ask, or told whose Your turn may have changed, e
 `withPorts(provide)` makes as `Person` and `Space` instead, where `provide(env)` is a layer serving
 `AskEvents`, `Attention` or both: see the architecture's "The ask-events port" and "The attention
 port". Without them, nothing is written down for either. With the attention port, erasing a workspace
-hints everyone its registry holds and waits on the port to take those hints before the stores go: an
-erase that fails while the port refuses is made again, as an erase always may be.
+hints everyone its registry holds, and every store, a person's as their removal erases it among them,
+waits on the port to take its hints before it goes: an erase or a removal that fails while the port
+refuses is made again, as either always may be, and finishes what the last left.
 
 ## The edge
 

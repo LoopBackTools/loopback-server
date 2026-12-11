@@ -3,9 +3,10 @@ import type { Actor, QuestionInput } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
-import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
+import { Effect, Predicate } from "effect";
+import { describe, expect, it, vi } from "vitest";
 import { ATTENTION_BATCH, AttentionStore } from "../../src/core/space/attention.ts";
+import { EVENTS } from "../../src/log/events.ts";
 import { personClient, personName } from "../../src/core/space/rpc.ts";
 import { heldAt, holdWorkspace } from "./clock.ts";
 import { ok } from "./answered.ts";
@@ -93,6 +94,18 @@ const alarmOf = ({ stub }: Recorded) =>
 	runInDurableObject(stub, (_object, state) => state.storage.getAlarm());
 
 describe("a person's store's hints to the attention port", () => {
+	it("are handed over as the store is erased, as by its person's removal or its workspace's erasure", async () => {
+		const recorded = await recording();
+		const { store, stub, person, actor } = recorded;
+		await run(store.open(question(actor, "Ship it?")));
+
+		expect(await waitingIn(stub, "attention")).toBe(1);
+
+		await stub.erase();
+
+		expect(await hinted(recorded)).toEqual([[person]]);
+	});
+
 	it("makes its person due once for many changes, and hands them to the port once the alarm runs", async () => {
 		const recorded = await recording();
 		const { store, stub, person, actor } = recorded;
@@ -569,6 +582,28 @@ const hintedSince = (space: string, mark: number, people: ReadonlyArray<string>)
 			.toSorted(),
 	);
 
+/** Whether the attention port never answers, as every store here shares it. */
+const portStalls = (space: string, stalls: boolean) =>
+	runInDurableObject(workspaceStub(space), (object: Space) => {
+		object.recording.stalling = stalls;
+	});
+
+/** A line the core wrote that it couldn't hand its hints over as a store was erased. */
+interface UndrainedLine {
+	readonly event?: string;
+	readonly message?: string;
+	readonly "loopback.space.id"?: string;
+	readonly "loopback.erasure.retries"?: boolean;
+}
+
+/** The `core.attention_undrained` lines among what a console spy took. */
+const undrainedIn = (calls: ReadonlyArray<ReadonlyArray<unknown>>) =>
+	calls.flatMap(([line]): Array<UndrainedLine> => {
+		const written: UndrainedLine | undefined = Predicate.isObject(line) ? line : undefined;
+
+		return written?.event === EVENTS.attentionUndrained ? [written] : [];
+	});
+
 /** `count` people of a test's own. */
 const peopleOf = (count: number) =>
 	Array.from({ length: count }, () => `erased-${crypto.randomUUID()}`).toSorted();
@@ -611,6 +646,48 @@ describe("a workspace's erasure", () => {
 		expect(await dueIn(space)).toEqual([]);
 	});
 
+	it("logs the store and workspace whose hints the port refused, at error, saying the erasure runs again", async () => {
+		const people = peopleOf(1);
+		const space = await workspaceOf(...people);
+		const written = vi.spyOn(console, "error");
+
+		await portTakes(space, false);
+
+		try {
+			await failed(core().erase(space));
+		} finally {
+			await portTakes(space, true);
+		}
+
+		const lines = undrainedIn(written.mock.calls);
+		written.mockRestore();
+
+		expect(lines).toHaveLength(1);
+		expect(lines[0]?.["loopback.space.id"]).toBe(space);
+		expect(lines[0]?.["loopback.erasure.retries"]).toBe(true);
+		expect(lines[0]?.message).toMatch(/couldn't hand its attention hints to the port/);
+		await core().erase(space);
+	});
+
+	it("takes a port that doesn't answer as one that refuses, within its time, erasing nothing", async () => {
+		const people = peopleOf(1);
+		const space = await workspaceOf(...people);
+
+		tightenDrain(space);
+		await portStalls(space, true);
+
+		try {
+			expect(await failed(core().erase(space))).toBe(true);
+			expect(await dueIn(space)).toEqual(people);
+		} finally {
+			await portStalls(space, false);
+			loosenDrain(space);
+		}
+
+		await core().erase(space);
+		expect(await dueIn(space)).toEqual([]);
+	});
+
 	it("hands over what its time allows, erasing nothing, and the next erasure hands over the rest, each person once", async () => {
 		const people = peopleOf(ATTENTION_BATCH + 1);
 		const space = await workspaceOf(...people);
@@ -619,8 +696,16 @@ describe("a workspace's erasure", () => {
 		tightenDrain(space);
 
 		try {
-			// One batch, then the budget is spent with one person left.
+			// One batch, then the budget is spent with one person left: logged at warn, not as an error.
+			const warned = vi.spyOn(console, "warn");
 			expect(await failed(core().erase(space))).toBe(true);
+			const spent = undrainedIn(warned.mock.calls);
+			warned.mockRestore();
+
+			expect(spent).toHaveLength(1);
+			expect(spent[0]?.["loopback.space.id"]).toBe(space);
+			expect(spent[0]?.["loopback.erasure.retries"]).toBe(true);
+			expect(spent[0]?.message).toMatch(/more attention hints than it could hand over at once/);
 			expect(await dueIn(space)).toHaveLength(1);
 			expect(await hintedSince(space, mark, people)).toHaveLength(ATTENTION_BATCH);
 
