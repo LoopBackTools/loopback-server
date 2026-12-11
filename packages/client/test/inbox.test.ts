@@ -6,9 +6,7 @@ import {
 	askKey,
 	createLoopbackClient,
 	initialInbox,
-	isSnoozed,
 	mergeInboxes,
-	needsYou,
 	PAGE_SIZE,
 	pausedUntil,
 } from "../src/index.ts";
@@ -165,26 +163,6 @@ describe("the inbox", () => {
 		const live = applyEvent(initialInbox, { type: "snapshot", snapshot: { open: [], recent: [] } });
 		expect(applyEvent(live, { type: "disconnected" }).status).toBe("reconnecting");
 		expect(applyEvent(initialInbox, { type: "disconnected" }).status).toBe("connecting");
-	});
-
-	it("needs the person for an ask that is their move, an update among them, but not a snoozed ask or one with the agent", () => {
-		const now = Date.parse("2026-01-03T00:00:00.000Z");
-		const update: Ask = { ...ask("u", "2026-01-02"), kind: "update", prompt: { title: "Read me" } };
-		const snoozed = { ...ask("s", "2026-01-02"), snoozedUntil: "2026-01-03T09:00:00.000Z" };
-
-		expect(needsYou(ask("mine", "2026-01-02"), now)).toBe(true);
-		expect(needsYou(ask("theirs", "2026-01-01", "awaiting_agent"), now)).toBe(false);
-		expect(needsYou(ask("done", "2026-01-01", "closed"), now)).toBe(false);
-		expect(needsYou(update, now)).toBe(true);
-		expect(needsYou({ ...update, status: "awaiting_agent" }, now)).toBe(false);
-		expect(needsYou({ ...update, snoozedUntil: "2026-01-03T09:00:00.000Z" }, now)).toBe(false);
-		expect(isSnoozed(snoozed, now)).toBe(true);
-		expect(needsYou(snoozed, now)).toBe(false);
-		// Once it wakes, it is theirs again.
-		expect(isSnoozed(snoozed, Date.parse("2026-01-03T09:00:00.001Z"))).toBe(false);
-		expect(needsYou(snoozed, Date.parse("2026-01-03T09:00:00.001Z"))).toBe(true);
-		// A closed ask is never snoozed, whatever it still says.
-		expect(isSnoozed({ ...snoozed, status: "closed" }, now)).toBe(false);
 	});
 });
 

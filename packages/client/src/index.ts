@@ -97,12 +97,15 @@ export {
 	isDiagramSidesLine,
 	isHeadField,
 	isNewer,
+	isNotice,
+	isSnoozed,
 	LIMITS,
 	lineDiff,
 	listNotes,
 	MAX_ASK_BYTES,
 	mayManageGroups,
 	mermaidFences,
+	needsMe,
 	notedBy,
 	PAGE_SIZE,
 	permissionsOf,
@@ -132,6 +135,7 @@ export {
 	turnProblem,
 	UNSHARED,
 	verdictProblem,
+	wakesAt,
 	withoutPositions,
 } from "@loopbacktools/contract";
 
@@ -153,9 +157,7 @@ export {
 	type InboxEvent,
 	type InboxState,
 	initialInbox,
-	isSnoozed,
 	mergeInboxes,
-	needsYou,
 	pausedUntil,
 	type PagedAsks,
 } from "./inbox.ts";
