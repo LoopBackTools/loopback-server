@@ -56,6 +56,9 @@ deployment compiles against, so the line moves to 0.11.0.
   is there, and packs a 0.11 patch with it.
 - **An inbox's socket a 0.10.0 core's store didn't answer is answered 503 `core.retry_later`,** as
   this code's core answers it, where the edge answered the thrown failure 500 `server.defect`.
+- **A Messages live socket whose store didn't answer is answered 503 `core.retry_later`,** as the
+  inbox's event socket is, whether its core answered it so or threw it, where it was answered 500
+  `server.defect`.
 - **Every incident a client is told is named by a line.** A mount is handed the request's id
   (`Mount.serve`'s `requestId`), so Messages' adapter names it on the line it pages, beside the
   core's incident; and a `CallFailed` no adapter paged, as from a binding that doesn't page, a quiet

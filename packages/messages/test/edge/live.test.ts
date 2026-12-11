@@ -472,9 +472,9 @@ describe("the live socket", () => {
 
 /**
  * A stand-in for a core that speaks this edge's revision of Messages' contract and answers a socket's
- * upgrade 500 `server.defect`, naming its incident, as a core whose call died does.
+ * upgrade as `upgrade` does.
  */
-const coreFailingSockets = (): MessagesCoreRpc =>
+const coreAnsweringSockets = (upgrade: () => Promise<Response>): MessagesCoreRpc =>
 	// SAFETY: a stand-in answering every name, as a binding's stub does, which the adapter reads as one.
 	// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- a stub answers any name, which no typed object literal can name one by one
 	new Proxy(
@@ -482,20 +482,87 @@ const coreFailingSockets = (): MessagesCoreRpc =>
 		{
 			// No `then`, as a stub has none, so the mount's async `core` hands it back as itself.
 			get: (_target, method) =>
-				method === "then"
-					? undefined
-					: async () =>
-							method === "revision"
-								? 2
-								: Response.json(
-										{
-											code: "server.defect",
-											message: "Something went wrong in Loopback. Incident core-incident-9.",
-										},
-										{ status: 500 },
-									),
+				method === "then" ? undefined : async () => (method === "revision" ? 2 : upgrade()),
 		},
 	) as unknown as MessagesCoreRpc;
+
+/** A core whose call died opening a socket: 500 `server.defect`, naming its incident. */
+const coreFailingSockets = () =>
+	coreAnsweringSockets(async () =>
+		Response.json(
+			{
+				code: "server.defect",
+				message: "Something went wrong in Loopback. Incident core-incident-9.",
+			},
+			{ status: 500 },
+		),
+	);
+
+/** A live socket opened through `edge` for Ada's agents, and every line written meanwhile. */
+const openedThrough = async (edge: (request: Request) => Promise<Response>) => {
+	const lines: Array<{ readonly method: string; readonly line: string }> = [];
+
+	const spies = (["debug", "info", "log", "warn", "error"] as const).map((method) =>
+		vi.spyOn(console, method).mockImplementation((...written: Array<unknown>) => {
+			lines.push({ method, line: JSON.stringify(written) });
+		}),
+	);
+
+	const response = await edge(
+		new Request(`${BASE}/boards/${freshBoard()}/live`, {
+			headers: { Upgrade: "websocket", Authorization: `Bearer ${TOKENS.ada.agents}` },
+		}),
+	);
+
+	for (const spy of spies) {
+		spy.mockRestore();
+	}
+
+	return { response, lines };
+};
+
+describe("a live socket whose store didn't answer", () => {
+	it.each([
+		[
+			"answered it 503, as this code's core does",
+			async () =>
+				Response.json(
+					{ code: "core.retry_later", message: "A store didn't answer. Try again." },
+					{ status: 503, headers: { "Retry-After": "5" } },
+				),
+		],
+		[
+			"threw it, as a 0.10.0 core does",
+			async () => {
+				throw Object.assign(new Error("A store didn't answer. The core logged why."), {
+					name: "StoreUnreachable",
+					remote: true,
+				});
+			},
+		],
+	])(
+		"is answered 503 core.retry_later, as the inbox's event socket is, when its core %s",
+		async (_how, upgrade: () => Promise<Response>) => {
+			const { response, lines } = await openedThrough(
+				edgeWith(budgetsFor("free"), { core: () => coreAnsweringSockets(upgrade) }),
+			);
+
+			expect(response.status).toBe(503);
+			expect(response.headers.get("Retry-After")).toBe("5");
+			expect(await response.json()).toEqual({
+				code: "core.retry_later",
+				message: "A store didn't answer. Try again.",
+			});
+			// Paged once, a warning, by the adapter that read it; nothing more, and no error.
+			expect(
+				lines
+					.filter(({ line }) => line.includes("messages.core_failed"))
+					.map(({ method }) => method),
+			).toEqual(["warn"]);
+			expect(lines.filter(({ method }) => method === "error")).toEqual([]);
+		},
+	);
+});
 
 describe("a live socket the core couldn't open", () => {
 	it("is answered as the core's defect, paged once with the core's incident, and written no more", async () => {

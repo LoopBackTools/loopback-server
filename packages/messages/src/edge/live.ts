@@ -1,3 +1,5 @@
+import { RETRY_AFTER_SECONDS } from "@loopbacktools/server/edge";
+import { isCallFailed } from "@loopbacktools/server/log";
 import { Option, Result } from "effect";
 import { FOR_HEADER, LABEL_HEADER, problem } from "../contract/index.ts";
 import { WatchOnly } from "../domain/errors.ts";
@@ -72,8 +74,24 @@ const refused = ({ status, body }: Refusal<RefusalStatus>): Response => {
 };
 
 /**
+ * A live socket whose store didn't answer, as the inbox's event socket answers one: 503
+ * `core.retry_later`, with `Retry-After`, so a client tries again whichever core it reached. Its
+ * adapter paged it as it read it.
+ */
+const storeUnreached = () =>
+	Response.json(problem("core.retry_later", "A store didn't answer. Try again."), {
+		status: 503,
+		headers: { "Retry-After": String(RETRY_AFTER_SECONDS) },
+	});
+
+/** Whether a failure is the core's adapter's word that a store didn't answer. */
+const unreached = (cause: unknown) => isCallFailed(cause) && cause.code === "StoreUnreachable";
+
+/**
  * Opens the live socket `request` asks for on `board`, for the call's caller: the board's 101, with
- * the socket, or its refusal. A socket it couldn't open is thrown as its adapter raised it (`CallFailed`).
+ * the socket, or its refusal. A store that didn't answer is answered 503 `core.retry_later`, whether
+ * the core answered it so or, as a 0.10.0 core does, threw it (`storeUnreached`); any other socket it
+ * couldn't open is thrown as its adapter raised it (`CallFailed`).
  */
 export const openLive = async (
 	request: Request,
@@ -108,14 +126,31 @@ export const openLive = async (
 	}
 
 	const core = await call.core();
+	let answer: Response;
 
-	const answer = await core.fetch(
-		liveUpgrade({ caller: call.caller, input, until: call.expiresAt }, upgradeHeaders(request)),
-	);
+	try {
+		answer = await core.fetch(
+			liveUpgrade({ caller: call.caller, input, until: call.expiresAt }, upgradeHeaders(request)),
+		);
+	} catch (error) {
+		if (unreached(error)) {
+			return storeUnreached();
+		}
+
+		throw error;
+	}
 
 	if (answer.status === 101) {
 		return answer;
 	}
 
-	return refused(await liveRefusal(answer));
+	try {
+		return refused(await liveRefusal(answer));
+	} catch (error) {
+		if (unreached(error)) {
+			return storeUnreached();
+		}
+
+		throw error;
+	}
 };
