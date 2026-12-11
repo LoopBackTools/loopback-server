@@ -150,8 +150,8 @@ export const newIncident = (): string => crypto.randomUUID();
 export const notConfiguredOf = (cause: unknown): CallFailed | undefined =>
 	isCallFailed(cause) && cause.code === "NotConfigured" ? cause : undefined;
 
-/** A tagged answer, decoded against the codes a callee's revision 2 answers. */
-const tagged = (codes: ReadonlyArray<string>) =>
+/** A tagged answer, against the codes a callee's revision 2 answers. */
+const taggedOf = (codes: ReadonlyArray<string>) =>
 	Schema.Union([
 		Schema.Struct({
 			rpc: Schema.Literal(RPC_REVISION),
@@ -168,6 +168,26 @@ const tagged = (codes: ReadonlyArray<string>) =>
 			}),
 		}),
 	]);
+
+/** A decoder of a tagged answer against one code list. */
+const decoderOf = (codes: ReadonlyArray<string>) => Schema.decodeUnknownOption(taggedOf(codes));
+
+/** The decoder of each code list's tagged answer, built once per list, as a caller passes its own constant. */
+const decoders = new WeakMap<ReadonlyArray<string>, ReturnType<typeof decoderOf>>();
+
+/** The decoder of a tagged answer against `codes`, built the first time the list is read. */
+export const taggedDecoder = (codes: ReadonlyArray<string>) => {
+	const known = decoders.get(codes);
+
+	if (known !== undefined) {
+		return known;
+	}
+
+	const decoder = decoderOf(codes);
+	decoders.set(codes, decoder);
+
+	return decoder;
+};
 
 /** What a callee answered, read: tagged, or an older callee's bare value, or tagged and undecodable. */
 export type Read<E extends ServiceError> =
@@ -191,7 +211,7 @@ export const answerOf = <E extends ServiceError>(
 		return untagged(value);
 	}
 
-	const decoded = Schema.decodeUnknownOption(tagged(codes))(value);
+	const decoded = taggedDecoder(codes)(value);
 
 	if (Option.isNone(decoded)) {
 		return { form: "undecodable" };
