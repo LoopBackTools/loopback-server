@@ -52,6 +52,11 @@ deployment compiles against, so the line moves to 0.11.0.
   `log/legacy.ts`, beside `BARE_ANSWERS_LAST`, 0.11.0: the release after deletes it, and
   `pnpm pack:release` refuses a later version while it is there.
 
+- **Every incident a client is told is named by a line.** A mount is handed the request's id
+  (`Mount.serve`'s `requestId`), so Messages' adapter names it on the line it pages, beside the
+  core's incident; and a `CallFailed` no adapter paged, as from a binding that doesn't page, a quiet
+  caller's or one `fromResult` raised, is written where its request is answered, a warning,
+  `edge.remote_failed`, naming the request, the call, the code and the incident.
 - **An answer for a name never says nothing is owed while something is.** A read for a name, a held
   wait's answer and a wait task's first result whose page a person's removal emptied between the
   answer's transaction and its opening answered no entries with `more: true`, and its text said

@@ -159,12 +159,14 @@ registerRoutes(app, () => operations, deps);
  * The caller the gate let in, as the mount serves them: their workspace, the person, whether through
  * the person's own credential or one of their agents', and when their credential runs out, with the
  * core of their workspace, reached from `cores` as a call first needs it, once `check` finds it speaks
- * this edge's revision of Messages' contract or a later one.
+ * this edge's revision of Messages' contract or a later one. Its adapter's lines name the request,
+ * `requestId`, whose id an incident its caller is told names.
  */
 const servedTo = (
 	{ access, expiresAt }: Admitted,
 	cores: () => MessagesCores,
 	check: RevisionCheck,
+	requestId: string,
 ): Served => {
 	const { id, name } = access.actor;
 	let core: MessagesCoreCalls | undefined;
@@ -187,6 +189,7 @@ const servedTo = (
 				service: MESSAGES_EDGE,
 				event: EVENTS.coreFailed,
 				space: access.workspace,
+				requestId,
 			});
 			await check(access.workspace, core, access);
 
@@ -233,8 +236,8 @@ export const messagesMount = <E extends EdgeEnv>(ports: MessagesMountPorts<E>): 
 		skills: SKILL_FILES,
 		tools: MESSAGES_TOOLS,
 		extensions: [EVENTS_EXTENSION],
-		serve: (admitted, env, ctx, budgets) => {
-			const served = servedTo(admitted, () => coresOf(env), check);
+		serve: (admitted, env, ctx, budgets, requestId) => {
+			const served = servedTo(admitted, () => coresOf(env), check, requestId);
 
 			return {
 				fetch: async (request) => app.fetch(request, { served, budgets }, ctx),

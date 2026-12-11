@@ -7,7 +7,7 @@ import {
 	CallFailed,
 	CODE_TEXT,
 	CORE_CODES,
-	fromResult,
+	isCallFailed,
 	newIncident,
 	RPC_REVISION,
 } from "../log/service.ts";
@@ -83,6 +83,17 @@ const failedCalls = new WeakMap<object, Fields>();
 export const failedCallOf = (cause: unknown): Fields | undefined =>
 	Predicate.isObject(cause) ? failedCalls.get(cause) : undefined;
 
+/**
+ * Each failure an adapter paged (`page`), so the line written where its request is answered writes no
+ * second one of it: a failure no adapter paged, as one from a binding that doesn't page, a quiet
+ * caller's, or one `fromResult` raised, is written there (`wasPaged`).
+ */
+const pagedFailures = new WeakSet<CallFailed>();
+
+/** Whether `cause` is a failure an adapter paged as it read it. */
+export const wasPaged = (cause: unknown): boolean =>
+	isCallFailed(cause) && pagedFailures.has(cause);
+
 /** The ids a line or a failure names of a call. */
 const idsOf = (as: CallingAs, call: string): Fields => {
 	const named: Fields =
@@ -102,6 +113,8 @@ export const page = (as: CallingAs, failed: CallFailed): void => {
 	if (as.quiet === true) {
 		return;
 	}
+
+	pagedFailures.add(failed);
 
 	const write = log(as.service);
 	const { error } = failed;
@@ -369,11 +382,13 @@ export const adapter =
 			result.ok
 				? Effect.succeed(result.data)
 				: Effect.suspend(() => {
+						const failed = new CallFailed({ error: result.error, call, space: as.space });
+
 						if (spec.pages) {
-							page(as, new CallFailed({ error: result.error, call, space: as.space }));
+							page(as, failed);
 						}
 
-						return fromResult(result, call, as.space);
+						return Effect.fail(failed);
 					});
 
 		// The proxy answers each of the view's names with the call `promised` makes, which answers what

@@ -543,7 +543,7 @@ export const appOf = (
 		const ctx = executionContextOf(c);
 
 		const parts = [...deployment.mounts].flatMap(([mount, serve]) => {
-			const served = serve(admitted.success, ctx);
+			const served = serve(admitted.success, ctx, c.get("requestId"));
 
 			return served === undefined ? [] : [{ mount, mcp: served.mcp }];
 		});
@@ -579,7 +579,11 @@ export const appOf = (
 			return admitted.failure;
 		}
 
-		const served = c.get("deployment").mounts.get(mount)?.(admitted.success, executionContextOf(c));
+		const served = c.get("deployment").mounts.get(mount)?.(
+			admitted.success,
+			executionContextOf(c),
+			c.get("requestId"),
+		);
 
 		return served === undefined ? c.json(NO_ROUTE, 404) : served.fetch(c.req.raw);
 	});

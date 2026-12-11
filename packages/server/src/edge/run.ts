@@ -2,9 +2,11 @@ import { problem } from "@loopbacktools/contract";
 import { Cause, Effect, Exit, ManagedRuntime } from "effect";
 import { EVENTS } from "../log/events.ts";
 import { isRemote, log, loggerLayer, SafeMessage } from "../log/index.ts";
+import type { Fields } from "../log/line.ts";
 import { isCallFailed, notConfiguredOf } from "../log/service.ts";
+import type { CallFailed } from "../log/service.ts";
 import { EDGE } from "../log/server.ts";
-import { failedCallOf } from "../rpc/calls.ts";
+import { failedCallOf, wasPaged } from "../rpc/calls.ts";
 import { NoCore, NotConfigured, RETRY_AFTER_SECONDS, RetryLater } from "./problems.ts";
 
 export type EdgeRuntime = ManagedRuntime.ManagedRuntime<never, never>;
@@ -92,14 +94,32 @@ export const retryLater = (cause: unknown): RetryLater | undefined => defectOf(c
  */
 export const noCore = (cause: unknown): NoCore | undefined => defectOf(cause, NoCore);
 
+/** What the line of a failure no adapter paged names of it: its call and workspace, code and incident. */
+const unpaged = (failed: CallFailed): Fields => {
+	const called: Fields =
+		failed.space === undefined
+			? { "loopback.call": failed.call, "error.type": failed.code }
+			: {
+					"loopback.call": failed.call,
+					"loopback.space.id": failed.space,
+					"error.type": failed.code,
+				};
+
+	return failed.incident === undefined
+		? called
+		: { ...called, "loopback.incident.id": failed.incident };
+};
+
 /**
  * Logs a request that died, once, where it is answered, at its real level, under the request's id,
  * which the caller is told as the incident:
  * - one its client abandoned, only interrupted, not at all;
- * - a failure a core answered, which the core's adapter read (`CallFailed`), not at all: the adapter
- *   wrote its line as it read it, `edge.core_failed`, an error for a defect, a setting or a bad call
- *   and a warning for a store that didn't answer, naming the request, the call and the core's
- *   incident (`coreCalls`);
+ * - a failure a core answered, which the core's adapter read and paged (`CallFailed`), not at all:
+ *   the adapter wrote its line as it read it, `edge.core_failed`, an error for a defect, a setting or
+ *   a bad call and a warning for a store that didn't answer, naming the request, the call and the
+ *   core's incident (`coreCalls`); one no adapter paged, as from a binding that doesn't page or a
+ *   result `fromResult` raised, as a warning, `edge.remote_failed`, naming the request, the call, its
+ *   workspace where it names one, the code and the incident (`wasPaged`);
  * - a workspace's core being made or updated (`RetryLater`) as a warning: expected, and it passes;
  * - a deployment that isn't configured as an error, which a person must fix;
  * - a platform fault of a call to the core, which came back over RPC, as a warning,
@@ -124,6 +144,13 @@ export const logUnhandled = (cause: unknown, requestId: string): void => {
 	const defect = cause instanceof Unhandled ? cause.defect : cause;
 
 	if (isCallFailed(defect)) {
+		if (!wasPaged(defect)) {
+			write.warn(EVENTS.remoteFailed, "A call over RPC failed, as the Worker it reached answered", {
+				...ids,
+				...unpaged(defect),
+			});
+		}
+
 		return;
 	}
 

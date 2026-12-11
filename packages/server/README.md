@@ -143,9 +143,9 @@ no route of the edge's or other mount's takes, the `headers` its paths speak, ea
 every answer to them names, which the edge's CORS lets the inbox's origin send and read, its
 `skills`, each in a folder of its own, the
 `tools` its part registers, none the inbox's and each declared by one mount, the MCP `extensions`
-its part serves, each declared by one mount, and `serve(admitted, env, ctx, budgets)`, what it
-serves a caller the gate let in, handed the deployment's budgets, or `undefined` for one it serves
-nothing, whose requests to its
+its part serves, each declared by one mount, and `serve(admitted, env, ctx, budgets, requestId)`,
+what it serves a caller the gate let in, handed the deployment's budgets and the request's id, which
+its lines name, or `undefined` for one it serves nothing, whose requests to its
 paths then answer 404. A caller the gate refuses gets the edge's 401, the deployment's admission
 isn't asked, and the answers name neither the inbox's revision nor its build: see the architecture's
 "The ports".

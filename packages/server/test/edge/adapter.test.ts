@@ -5,6 +5,9 @@
 // line it writes, read from the console.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
+import { Effect } from "effect";
+import { logUnhandled } from "../../src/edge/run.ts";
+import { fromResult } from "../../src/log/service.ts";
 import { coreCalls, failedCallOf } from "../../src/rpc/calls.ts";
 import type { CallingAs } from "../../src/rpc/calls.ts";
 import type { CoreRpc } from "../../src/rpc/wire.ts";
@@ -225,5 +228,55 @@ describe("the core's adapter, over a 0.10.0 core", () => {
 		);
 
 		await expect(core.readPicture("acme", { kind: "workspace" }, "x")).rejects.toBe(bug);
+	});
+});
+
+/** What a call failing in an Effect raised: the failure itself. */
+const raisedBy = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(Effect.flip(effect));
+
+describe("the line written where a request a call failed in is answered", () => {
+	it("is none for a failure an adapter paged as it read it", async () => {
+		const core = coreCalls(standIn([], answerTo), EDGE_AS);
+		const failed = await raisedBy(core.effect.Asks_read(ADA, { id: "x", owner: "ada" }));
+		vi.clearAllMocks();
+
+		logUnhandled(failed, "request-1");
+
+		expect([...linesOf(errors), ...linesOf(warnings)]).toEqual([]);
+	});
+
+	it("is a warning naming the request, the call, the code and the incident for a failure no adapter paged", async () => {
+		const quiet = coreCalls(standIn([], answerTo), { ...EDGE_AS, quiet: true });
+		const unpaged = await raisedBy(quiet.effect.Asks_read(ADA, { id: "x", owner: "ada" }));
+
+		const raised = await raisedBy(
+			fromResult(
+				{ rpc: 2, ok: false, error: { code: "CallDied", message: "", incident: "incident-2" } },
+				"control.provision",
+				"acme",
+			),
+		);
+
+		logUnhandled(unpaged, "request-1");
+		logUnhandled(raised, "request-2");
+
+		expect(linesOf(errors)).toEqual([]);
+		expect(linesOf(warnings)).toEqual([
+			expect.objectContaining({
+				event: "edge.remote_failed",
+				"loopback.request.id": "request-1",
+				"loopback.call": "Asks_read",
+				"loopback.space.id": "acme",
+				"error.type": "CallDied",
+				"loopback.incident.id": "incident-1",
+			}),
+			expect.objectContaining({
+				event: "edge.remote_failed",
+				"loopback.request.id": "request-2",
+				"loopback.call": "control.provision",
+				"error.type": "CallDied",
+				"loopback.incident.id": "incident-2",
+			}),
+		]);
 	});
 });

@@ -620,6 +620,16 @@ describe("Messages' edge over HTTP", () => {
 		const incident = /"loopback\.incident\.id":"([^"]+)"/.exec(core[0] ?? "")?.[1];
 		expect(incident).toEqual(expect.any(String));
 		expect(paged[0]).toContain(`"loopback.incident.id":"${incident}"`);
+
+		// The page names the request too, whose id is the incident the client was told.
+		const { message } = Schema.decodeUnknownSync(Schema.Struct({ message: Schema.String }))(
+			failed.body,
+		);
+
+		const told = /Incident (\S+)\.$/.exec(message)?.[1];
+
+		expect(told).toEqual(expect.any(String));
+		expect(paged[0]).toContain(`"loopback.request.id":"${told}"`);
 		// but no line holds what the agent wrote.
 		expect(lines.filter((line) => line.includes(secret))).toEqual([]);
 	});

@@ -55,12 +55,15 @@ export interface Mount<E extends EdgeEnv> {
 	 * `undefined` for a caller it serves nothing. `budgets` are the deployment's, read from that
 	 * environment once (`EdgePorts.budgets`): how long a call to its paths may wait, as its part's
 	 * calls are told by their request (`MountRequest.budgets`), so a mount reads no setting of its own.
+	 * `requestId` is the request's id, which every line logged of it, and every incident its caller is
+	 * told, names: a line the mount writes of the request names it too.
 	 */
 	serve(
 		admitted: Admitted,
 		env: E,
 		ctx: ExecutionContext,
 		budgets: Budgets,
+		requestId: string,
 	): MountServed | undefined;
 }
 

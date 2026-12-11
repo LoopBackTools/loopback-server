@@ -51,7 +51,7 @@ export interface Deployment {
 	 */
 	readonly mounts: ReadonlyMap<
 		string,
-		(admitted: Admitted, ctx: ExecutionContext) => MountServed | undefined
+		(admitted: Admitted, ctx: ExecutionContext, requestId: string) => MountServed | undefined
 	>;
 	/**
 	 * When the deploy of this edge was made, its version metadata's timestamp (`buildOf`), if its
@@ -90,7 +90,7 @@ export const deploymentFrom = <E extends EdgeEnv>(
 		mounts: new Map(
 			mounts.map((mount) => [
 				mount.name,
-				(admitted, ctx) => mount.serve(admitted, env, ctx, budgets),
+				(admitted, ctx, requestId) => mount.serve(admitted, env, ctx, budgets, requestId),
 			]),
 		),
 		build: buildOf(env),
