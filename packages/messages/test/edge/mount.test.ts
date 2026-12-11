@@ -1,4 +1,5 @@
-import { budgetsFor } from "@loopbacktools/server/edge";
+import { budgetsFor, rpcOf } from "@loopbacktools/server/edge";
+import { coreCalls } from "@loopbacktools/server/rpc";
 import { createExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { Predicate } from "effect";
@@ -357,5 +358,33 @@ describe("Messages, mounted on the edge", () => {
 		expect(paged[1]).toContain('"error.type":"StoreUnreachable"');
 		expect(paged[2]).toContain('"error.type":"CallDied"');
 		expect(lines.filter((line) => line.includes("CoreBehind"))).toEqual([]);
+	});
+});
+
+describe("a workspace's readiness as a host builds it, with Messages", () => {
+	/** Who reads the hooked cores: a host's control plane, quiet here, as no test pages. */
+	const control = {
+		service: { name: "hosted-control" },
+		event: "control.core_failed",
+		quiet: true,
+	} as const;
+
+	it("readies the workspace's Messages inside the inbox core's ready, and answers Messages' failure as its own", async () => {
+		// Over the real Messages core, the workspace's readiness answers once both are ready.
+		await expect(
+			coreCalls(rpcOf(env.HOOKED_CORE), control).ready(`space-${crypto.randomUUID()}`),
+		).resolves.toBeUndefined();
+
+		// Over one whose deployment set no key, the inbox core's ready answers Messages' NotConfigured,
+		// saying what the key must be, as a value its caller reads.
+		await expect(
+			coreCalls(rpcOf(env.KEYLESS_HOOKED_CORE), control).ready(`space-${crypto.randomUUID()}`),
+		).rejects.toMatchObject({
+			call: "ready",
+			error: {
+				code: "NotConfigured",
+				message: expect.stringContaining("MESSAGES_KEY must be set"),
+			},
+		});
 	});
 });
