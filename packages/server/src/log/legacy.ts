@@ -1,20 +1,25 @@
+import { Predicate } from "effect";
 import { SafeMessage } from "./safe.ts";
 
 /**
- * The legacy halves of the RPC answer (`service.ts`), kept for one release: how a callee answers a
- * caller that names no `rpc`, as every 0.10.0 caller does, and how a caller reads an older callee's
- * bare answer, or the rejection it threw. Every one of them is here, so the release after
- * `BARE_ANSWERS_LAST` deletes this file and nothing legacy is left: `packLine` refuses to pack a
- * later version while it exists (scripts/server-line.ts). It imports nothing of `service.ts`, which
- * reads an untagged answer through it, so the two make no cycle: the shapes it reads and writes are
- * written out here.
+ * The legacy halves of the RPC answer (`service.ts`), kept for one release line: how a callee answers
+ * a caller that names no `rpc`, as every 0.10.0 caller does, and how a caller reads an older callee's
+ * bare answer, or the rejection it threw, and the bare answer Messages' `cancelCall` keeps for a
+ * 0.9.1 edge. Every reader and writer of them is here, and every legacy piece elsewhere, as a core's
+ * table of how it answered before (`Legacy`) or an adapter's `bare`, is typed by or calls into this
+ * file, so deleting it fails the build at each, and nothing legacy is left. Removing them breaks a
+ * 0.10.0 caller, so the next minor line deletes this file: `packLine` refuses to pack any version past
+ * the `BARE_ANSWERS_LAST` line while it exists (scripts/server-line.ts), and a patch of that line
+ * packs with it. It imports nothing of `service.ts`, which reads an untagged answer through it, so the
+ * two make no cycle: the shapes it reads and writes are written out here.
  */
 
 /**
- * The last release whose callees answer a caller that names no `rpc` bare, and whose callers read a
- * bare answer: the release after it deletes this file.
+ * The last release line, `major.minor`, whose callees answer a caller that names no `rpc` bare, and
+ * whose callers read a bare answer: every patch of it packs with this file, and the next line deletes
+ * it.
  */
-export const BARE_ANSWERS_LAST = "0.11.0";
+export const BARE_ANSWERS_LAST = "0.11";
 
 /**
  * What a call to a core threw, before its failures were answered, when a store it reached never
@@ -113,3 +118,78 @@ export const legacyRejection = <Code extends string>(
 
 	return Object.hasOwn(names, cause.name) ? names[cause.name] : undefined;
 };
+
+/**
+ * What an adapter reads an older callee's bare answer as, written out as `Result` is so this file
+ * imports nothing of `service.ts`: the treaty at its revision 2, which a bare answer is read up to.
+ */
+export type LegacySettled =
+	| { readonly rpc: 2; readonly ok: true; readonly data: unknown }
+	| {
+			readonly rpc: 2;
+			readonly ok: false;
+			readonly error: {
+				readonly code: string;
+				readonly message: string;
+				readonly incident?: string;
+			};
+	  };
+
+/** An older callee's bare answer to a call in the current form (`AdapterSpec.bare`): its data, or the failure it answers now. */
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- an older callee's answer is whatever it answered bare, read by the call's own old shape
+export type LegacyBare = (call: string, data: unknown) => LegacySettled;
+
+/**
+ * A problem an older callee answered as data, `{ status, body: { code, message } }`, by its status and
+ * code, as the code it is answered with now, and that code's fixed text; the problem's own message
+ * where it has none, as a setting's rule.
+ */
+export interface LegacyProblem {
+	readonly status: number;
+	readonly code: string;
+	readonly as: string;
+	readonly text?: string;
+}
+
+/** The message of an older callee's bare problem of `code` at `status`; none for any other answer. */
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- an older callee's answer is whatever it answered bare, read for its old shape alone
+const problemAt = (data: unknown, status: number, code: string): string | undefined => {
+	if (!Predicate.isObject(data) || !("status" in data) || data.status !== status) {
+		return undefined;
+	}
+
+	const body: unknown = "body" in data ? data.body : undefined;
+
+	return Predicate.isObject(body) &&
+		"code" in body &&
+		body.code === code &&
+		"message" in body &&
+		Predicate.isString(body.message)
+		? body.message
+		: undefined;
+};
+
+/**
+ * An older callee's bare answer in the current form, where it answered a failure as data: one of
+ * `problems` as the failure it answers now (`LegacyProblem`), any other answer as its data. As
+ * Messages' adapter reads a 0.10.0 core's 500 `server.not_configured` and 503 `CoreBehind`.
+ */
+export const bareProblems =
+	(problems: ReadonlyArray<LegacyProblem>): LegacyBare =>
+	(_call, data) => {
+		for (const { status, code, as, text } of problems) {
+			const message = problemAt(data, status, code);
+
+			if (message !== undefined) {
+				return { rpc: 2, ok: false, error: { code: as, message: text ?? message } };
+			}
+		}
+
+		return { rpc: 2, ok: true, data };
+	};
+
+/**
+ * What Messages' `cancelCall` answers a 0.9.1 edge, which still cancels a 2025-era client's call,
+ * bare, whatever the caller names: `null`, at 200, as 0.9.1's own did once it was done.
+ */
+export const legacyCancelled = () => ({ status: 200, body: null }) as const;

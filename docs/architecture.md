@@ -1157,7 +1157,7 @@ module reads the core as `CoreCalls`, the call's value or a rejection, and none 
 It reads an older core's thrown `StoreUnreachable` and `CallDied` as the same failures, and pages
 for a core's failure as the first alerted Worker to read it (see "Logging"). A caller naming no
 `rpc`, as every 0.10.0 caller does, is answered at revision 1, as before: the value bare, or the
-failure thrown, for one release (`log/legacy.ts`, deleted in the release after `BARE_ANSWERS_LAST`,
+failure thrown, for the 0.11 line (`log/legacy.ts`, `BARE_ANSWERS_LAST`; the next line deletes it,
 which `pnpm pack:release` holds). A caller naming a later revision than the core writes is answered
 at the highest revision it has at or below the caller's.
 

@@ -1,5 +1,6 @@
 import { Effect, Predicate } from "effect";
 import { legacyRejection } from "../log/legacy.ts";
+import type { LegacyBare } from "../log/legacy.ts";
 import type { Fields, Service } from "../log/line.ts";
 import { log } from "../log/logger.ts";
 import {
@@ -158,11 +159,10 @@ export interface AdapterSpec<Call extends string, Raw extends Call, Code extends
 	/** The classes an older callee threw, by name, as the codes they answer now. */
 	readonly legacyNames: Readonly<Partial<Record<string, Code>>>;
 	/**
-	 * An older callee's bare answer to `call` in the current form, for a call whose data changed:
-	 * its data, or the failure it now answers. Its data as it came when not given.
+	 * An older callee's bare answer to a call in the current form, for a call whose data changed: its
+	 * data, or the failure it now answers (`log/legacy.ts`). Its data as it came when not given.
 	 */
-	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- an older callee's answer is whatever it answered bare, read by the call's own old shape
-	readonly bare?: (call: Call, data: unknown) => Settled;
+	readonly bare?: LegacyBare;
 	/** Whether a failure the callee answered is paged (`page`): a core's binding. */
 	readonly pages: boolean;
 }

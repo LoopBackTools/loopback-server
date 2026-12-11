@@ -55,4 +55,9 @@ export {
 	type StoreUnreachable,
 } from "../log/service.ts";
 
-export { legacyRejection } from "../log/legacy.ts";
+export {
+	bareProblems,
+	type LegacyBare,
+	type LegacyProblem,
+	legacyRejection,
+} from "../log/legacy.ts";

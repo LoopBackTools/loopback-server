@@ -1,8 +1,8 @@
 import {
 	adapter,
+	bareProblems,
 	CODE_TEXT,
 	MESSAGES_CODES,
-	RPC_REVISION,
 	wiredBy,
 } from "@loopbacktools/server/rpc";
 import type {
@@ -11,9 +11,7 @@ import type {
 	CallingAs,
 	FullArity,
 	MessagesError,
-	Settled,
 } from "@loopbacktools/server/rpc";
-import { Predicate } from "effect";
 import type { Effect } from "effect";
 import { MESSAGES_CORE_CALLS, MESSAGES_RAW_CALLS } from "./types.ts";
 import type {
@@ -47,51 +45,6 @@ export const MESSAGES_HOST_ARITY = {
 	readonly [Call in MessagesHostCall]: FullArity<Parameters<MessagesCoreCalls[Call]>>;
 };
 
-/** Whether a 0.10.0 core's bare answer is a problem of `code` at `status`: its 500 or its 503 arm. */
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- an older core's answer is whatever it answered bare, read for its old shape alone
-const problemAt = (data: unknown, status: number, code: string): string | undefined => {
-	if (!Predicate.isObject(data) || !("status" in data) || data.status !== status) {
-		return undefined;
-	}
-
-	const body: unknown = "body" in data ? data.body : undefined;
-
-	return Predicate.isObject(body) &&
-		"code" in body &&
-		body.code === code &&
-		"message" in body &&
-		Predicate.isString(body.message)
-		? body.message
-		: undefined;
-};
-
-/**
- * A 0.10.0 core's bare answer in the current form: a person's or an agent's call answered 500
- * `server.not_configured` as data then, and 503 `CoreBehind`, each now a failure of its own.
- */
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- as for problemAt
-const bareOf = (_call: MessagesCoreCall, data: unknown): Settled => {
-	const unconfigured = problemAt(data, 500, "server.not_configured");
-
-	if (unconfigured !== undefined) {
-		return {
-			rpc: RPC_REVISION,
-			ok: false,
-			error: { code: "NotConfigured", message: unconfigured },
-		};
-	}
-
-	if (problemAt(data, 503, "CoreBehind") !== undefined) {
-		return {
-			rpc: RPC_REVISION,
-			ok: false,
-			error: { code: "CoreBehind", message: CODE_TEXT.CoreBehind },
-		};
-	}
-
-	return { rpc: RPC_REVISION, ok: true, data };
-};
-
 /**
  * The failure the adapter read, and paged, of a live socket's upgrade the core answered 5xx, by the
  * answer, for the mount to raise as it is, so the edge writes no second line of it.
@@ -117,7 +70,12 @@ const messagesAdapter = adapter({
 	codes: MESSAGES_CODES,
 	wire: wiredBy(MESSAGES_HOST_ARITY),
 	legacyNames: { StoreUnreachable: "StoreUnreachable", CallDied: "CallDied" },
-	bare: bareOf,
+	// A 0.10.0 core answered a person's or an agent's call 500 `server.not_configured` as data, and
+	// 503 `CoreBehind`: each a failure of its own now.
+	bare: bareProblems([
+		{ status: 500, code: "server.not_configured", as: "NotConfigured" },
+		{ status: 503, code: "CoreBehind", as: "CoreBehind", text: CODE_TEXT.CoreBehind },
+	]),
 	pages: true,
 });
 

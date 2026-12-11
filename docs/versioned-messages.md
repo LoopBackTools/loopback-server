@@ -98,11 +98,14 @@ as hung (`@loopbacktools/server/log`). The envelope is versioned apart from the 
   naming it, and refuses no newer caller by envelope.
 - **Revision 1 is the bare answer**, as every caller before the envelope reads it: the value bare, or
   the failure thrown. A callee answers a caller that names no `rpc` so, and a caller reads an
-  answer with no own `rpc` key so, for one release (`log/legacy.ts`). No older answer has a top-level
-  `rpc`, which the type-level tests hold of the published 0.10.0 and 0.8.7 cores, so a reader tells
-  the envelope by that key alone, never by sniffing. The release after `BARE_ANSWERS_LAST` deletes
-  the file, and `pnpm pack:release` refuses a later version while it is there. A deployment that
-  deploys its core and its edge apart passes through the release that reads both first.
+  answer with no own `rpc` key so, for one release line (`log/legacy.ts`). No older answer has a
+  top-level `rpc`, which the type-level tests hold of the published 0.10.0 and 0.8.7 cores, so a
+  reader tells the envelope by that key alone, never by sniffing. Every reader and writer of the bare
+  form is in that file, and every legacy piece elsewhere is typed by it or calls into it, so deleting
+  it fails the build at each. Removing them breaks a 0.10.0 caller, so they last the 0.11 line,
+  `BARE_ANSWERS_LAST`, and the next line deletes the file: `pnpm pack:release` refuses any version
+  past the 0.11 line while it is there, and packs a 0.11 patch with it. A deployment that deploys its core and its
+  edge apart passes through the line that reads both first.
 - **Two calls answer bare by construction:** `revision()`, the version handshake, and `fetch`, which
   answers a `Response`. They are named (`RAW_CALLS`), never sniffed.
 

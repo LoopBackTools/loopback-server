@@ -9,7 +9,7 @@ import { OPEN_REVISION as MESSAGES_OPEN_REVISION } from "../packages/messages/sc
 import { PackRefusal } from "../packages/server/src/release/index.ts";
 import { BARE_ANSWERS_LAST } from "../packages/server/src/log/legacy.ts";
 import { RPC_FLOOR } from "../packages/server/src/log/service.ts";
-import { LEGACY_FILE, laterThan, legacyRefusal, packLine, serverLine } from "./server-line.ts";
+import { LEGACY_FILE, legacyRefusal, packLine, pastLine, serverLine } from "./server-line.ts";
 
 describe("the server line, as pnpm pack:release packs it", () => {
 	const line = serverLine("/workspace");
@@ -294,9 +294,9 @@ const carrierIn = (scratch: string, version: string, legacy: string | undefined)
 	return { ...serverLine(scratch), folders: { "@loopbacktools/server": "packages/server" } };
 };
 
-describe("the server's legacy halves, which packing a release holds to the last release that answers bare", () => {
-	it("end with 0.11.0, the release that answers a caller naming no rpc as it was, for one release", () => {
-		expect(BARE_ANSWERS_LAST).toBe("0.11.0");
+describe("the server's legacy halves, which packing a release holds to the last release line that answers bare", () => {
+	it("end with the 0.11 line, which answers a caller naming no rpc as it was, for one line", () => {
+		expect(BARE_ANSWERS_LAST).toBe("0.11");
 		expect(existsSync(join(ROOT, "packages/server", LEGACY_FILE))).toBe(true);
 	});
 
@@ -306,54 +306,55 @@ describe("the server's legacy halves, which packing a release holds to the last 
 		expect(RPC_FLOOR).toBe(legacy ? 1 : 2);
 	});
 
-	it("let 0.11.0 pack with them, and every release before it", () => {
+	it("let every release of the 0.11 line pack with them, patches included, and every release before it", () => {
 		const scratch = mkdtempSync(join(tmpdir(), "legacy-"));
 
 		try {
-			for (const version of ["0.11.0", "0.10.0", "0.11.0-r2.gabc1234"]) {
-				expect(legacyRefusal(carrierIn(scratch, version, "0.11.0")), version).toBeUndefined();
+			for (const version of ["0.11.0", "0.11.1", "0.11.12", "0.10.0", "0.11.0-r2.gabc1234"]) {
+				expect(legacyRefusal(carrierIn(scratch, version, "0.11")), version).toBeUndefined();
 			}
 		} finally {
 			rmSync(scratch, { recursive: true, force: true });
 		}
 	});
 
-	it("refuse the release after it while they are there, and let it pack once they are gone", () => {
+	it("refuse any release past the line while they are there, and let it pack once they are gone", () => {
 		const scratch = mkdtempSync(join(tmpdir(), "legacy-"));
 
 		try {
-			for (const version of ["0.11.1", "0.12.0", "1.0.0", "0.11.1-r1.gabc1234"]) {
-				expect(legacyRefusal(carrierIn(scratch, version, "0.11.0")), version).toBe(
-					`${version} is later than 0.11.0, the last release whose callees answer a caller naming no rpc bare, and packages/server/src/log/legacy.ts is still there: delete it, and every legacy half with it, before releasing`,
+			for (const version of ["0.12.0", "0.12.3", "1.0.0", "0.12.0-r1.gabc1234"]) {
+				expect(legacyRefusal(carrierIn(scratch, version, "0.11")), version).toBe(
+					`${version} is past the 0.11 line, the last whose callees answer a caller naming no rpc bare, and packages/server/src/log/legacy.ts is still there: delete it, and every legacy piece with it, before releasing`,
 				);
 			}
 
 			rmSync(join(scratch, "packages/server", LEGACY_FILE));
-			expect(legacyRefusal(carrierIn(scratch, "0.11.1", undefined))).toBeUndefined();
+			expect(legacyRefusal(carrierIn(scratch, "0.12.0", undefined))).toBeUndefined();
 		} finally {
 			rmSync(scratch, { recursive: true, force: true });
 		}
 	});
 
-	it("refuse pnpm pack:release's packing of the release after it, before anything is built or packed", async () => {
+	it("refuse pnpm pack:release's packing of the next line, before anything is built or packed", async () => {
 		const scratch = mkdtempSync(join(tmpdir(), "legacy-"));
 
 		try {
-			const line = carrierIn(scratch, "0.11.1", "0.11.0");
+			const line = carrierIn(scratch, "0.12.0", "0.11");
 
 			await expect(packLine(line)).rejects.toThrow(PackRefusal);
-			await expect(packLine(line)).rejects.toThrow(/0\.11\.1 is later than 0\.11\.0/);
+			await expect(packLine(line)).rejects.toThrow(/0\.12\.0 is past the 0\.11 line/);
 			expect(existsSync(line.out)).toBe(false);
 		} finally {
 			rmSync(scratch, { recursive: true, force: true });
 		}
 	});
 
-	it("rank a release by its numbers, and a prerelease of a later one as later", () => {
-		expect(laterThan("0.11.1", "0.11.0")).toBe(true);
-		expect(laterThan("0.11.0", "0.11.0")).toBe(false);
-		expect(laterThan("0.10.9", "0.11.0")).toBe(false);
-		expect(laterThan("0.11.10", "0.11.9")).toBe(true);
-		expect(laterThan("0.12.0-r1.gabc1234", "0.11.0")).toBe(true);
+	it("tell a release line by its major and minor alone, and a prerelease of a later line as past it", () => {
+		expect(pastLine("0.11.1", "0.11")).toBe(false);
+		expect(pastLine("0.11.0", "0.11")).toBe(false);
+		expect(pastLine("0.10.9", "0.11")).toBe(false);
+		expect(pastLine("0.12.0", "0.11")).toBe(true);
+		expect(pastLine("1.0.0", "0.11")).toBe(true);
+		expect(pastLine("0.12.0-r1.gabc1234", "0.11")).toBe(true);
 	});
 });

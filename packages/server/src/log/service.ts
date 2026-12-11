@@ -31,7 +31,7 @@ export type RpcRevision = typeof RPC_REVISION;
 
 /**
  * The oldest answer form this code's callers read: 1, the bare answer of a callee that names no
- * revision, in this release, and 2 in the release after `BARE_ANSWERS_LAST` (`legacy.ts`).
+ * revision, in the `BARE_ANSWERS_LAST` line, and 2 in the line after it, which deletes `legacy.ts`.
  */
 export const RPC_FLOOR: number = 1;
 

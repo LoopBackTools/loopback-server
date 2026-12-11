@@ -162,7 +162,7 @@ const write = log(CORE);
 /**
  * What a call that died threw, before the core answered its failures, and what the core throws a
  * caller that names no `rpc` still, for one release (`CORE_LEGACY`): fixed text, whatever died, so
- * nothing a store's error quoted leaves the core. The release after `BARE_ANSWERS_LAST` deletes it
+ * nothing a store's error quoted leaves the core. The line after `BARE_ANSWERS_LAST` deletes it
  * with `log/legacy.ts`.
  */
 class LegacyCallDied extends Error {

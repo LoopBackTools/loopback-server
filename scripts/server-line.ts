@@ -84,7 +84,8 @@ export const serverLine = (root: string): PackOptions => ({
 
 /**
  * Where the server keeps the legacy halves of its RPC answer (`log/legacy.ts`): how a callee answers
- * a caller that names no `rpc`, and how a caller reads an older callee's bare answer, for one release.
+ * a caller that names no `rpc`, and how a caller reads an older callee's bare answer, for one release
+ * line; every legacy piece elsewhere is typed by it or calls into it.
  */
 export const LEGACY_FILE = "src/log/legacy.ts";
 
@@ -92,12 +93,15 @@ export const LEGACY_FILE = "src/log/legacy.ts";
 const releaseOf = (version: string): ReadonlyArray<number> =>
 	(version.split("-", 1)[0] ?? "").split(".").map(Number);
 
-/** Whether `version` is later than `than`: a prerelease of a later release counts as later. */
-export const laterThan = (version: string, than: string): boolean => {
+/**
+ * Whether `version` is in a release line, `major.minor`, past `line`: a patch of `line` is not, and a
+ * prerelease of a later line is.
+ */
+export const pastLine = (version: string, line: string): boolean => {
 	const a = releaseOf(version);
-	const b = releaseOf(than);
+	const b = releaseOf(line);
 
-	for (let at = 0; at < 3; at++) {
+	for (let at = 0; at < 2; at++) {
 		const [x = 0, y = 0] = [a[at], b[at]];
 
 		if (x !== y) {
@@ -110,9 +114,10 @@ export const laterThan = (version: string, than: string): boolean => {
 
 /**
  * Why `line` can't be packed while the server's legacy halves are still there (`LEGACY_FILE`): its
- * carrier's version is later than the last release that answers bare (`BARE_ANSWERS_LAST`, which the
- * file declares), so the file should be gone, and with it every legacy half. `undefined` once the
- * file is gone, or while the version is that release or earlier.
+ * carrier's version is in a release line past the last that answers bare (`BARE_ANSWERS_LAST`, which
+ * the file declares), so the file should be gone, and with it every legacy piece, as removing them
+ * breaks a caller of the line before. `undefined` once the file is gone, or while the version is in
+ * that line, a patch of it included, or an earlier one.
  */
 export const legacyRefusal = (line: PackOptions): string | undefined => {
 	const server = line.folders["@loopbacktools/server"];
@@ -140,8 +145,8 @@ export const legacyRefusal = (line: PackOptions): string | undefined => {
 		return `${server}/${LEGACY_FILE} names no BARE_ANSWERS_LAST, so the release it ends with can't be told`;
 	}
 
-	return laterThan(version, last)
-		? `${version} is later than ${last}, the last release whose callees answer a caller naming no rpc bare, and ${server}/${LEGACY_FILE} is still there: delete it, and every legacy half with it, before releasing`
+	return pastLine(version, last)
+		? `${version} is past the ${last} line, the last whose callees answer a caller naming no rpc bare, and ${server}/${LEGACY_FILE} is still there: delete it, and every legacy piece with it, before releasing`
 		: undefined;
 };
 

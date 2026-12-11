@@ -74,10 +74,15 @@ export {
 export {
 	BARE_ANSWERS_LAST,
 	type Bare,
+	bareProblems,
 	type Legacy,
 	legacyAnswer,
+	type LegacyBare,
+	legacyCancelled,
 	type LegacyForm,
+	type LegacyProblem,
 	legacyRejection,
+	type LegacySettled,
 	LegacyStoreUnreachable,
 	untagged,
 } from "./legacy.ts";

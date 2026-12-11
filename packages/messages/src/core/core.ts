@@ -2,6 +2,7 @@ import {
 	CODE_TEXT,
 	EVENTS as LOG_EVENTS,
 	legacyAnswer,
+	legacyCancelled,
 	LegacyStoreUnreachable,
 	log,
 	loggerLayer,
@@ -102,8 +103,7 @@ export interface MessagesBindings {
 /**
  * What a call that died threw, before the core answered its failures, and what the core throws a
  * caller that names no `rpc` still, for one release (`PERSON_LEGACY`, `HOST_LEGACY`): fixed text,
- * whatever died. The release after `BARE_ANSWERS_LAST` deletes it with the server's
- * `log/legacy.ts`.
+ * whatever died. The line after `BARE_ANSWERS_LAST` deletes it with the server's `log/legacy.ts`.
  */
 class LegacyCallDied extends Error {
 	static readonly [SafeMessage] = "A call to Messages' core died. The core logged why.";
@@ -413,7 +413,8 @@ const boardFetch = (caller: MessagesCaller, board: string) =>
 
 /**
  * Kept one release for a 0.9.1 edge, which still cancels a 2025-era client's call: it touches no
- * store and answers `null`, as 0.9.1's own did once it was done. 0.10.1 deletes it.
+ * store and answers `null`, as 0.9.1's own did once it was done (`legacyCancelled`). The line after
+ * `BARE_ANSWERS_LAST` deletes it with the server's `log/legacy.ts`.
  */
 const cancelCall = Effect.fn("MessagesCore.cancelCall")(function* () {
 	return yield* Effect.succeed(null);
@@ -1048,14 +1049,15 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 	}
 
 	/**
-	 * Kept one release, for a 0.9.1 edge that still cancels a 2025-era client's call: it touches no
-	 * store and answers `null`, bare, to every caller, whatever it names. It is no call of the core's
-	 * RPC (`MessagesCoreRpc`), and the release after `BARE_ANSWERS_LAST` deletes it.
+	 * Kept for a 0.9.1 edge that still cancels a 2025-era client's call: it touches no store and
+	 * answers `null`, bare, to every caller, whatever it names (`legacyCancelled`). It is no call of the
+	 * core's RPC (`MessagesCoreRpc`), and the line after `BARE_ANSWERS_LAST` deletes it with the
+	 * server's `log/legacy.ts`.
 	 */
 	async cancelCall(_caller: MessagesCaller, _call: string): Promise<Answer<200, null>> {
 		await runtime.runPromise(cancelCall());
 
-		return { status: 200, body: null };
+		return legacyCancelled();
 	}
 
 	startWait(caller: MessagesWireCaller, input: WaitInput) {

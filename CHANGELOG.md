@@ -46,12 +46,14 @@ deployment compiles against, so the line moves to 0.11.0.
 - **`resultAt`** is the boundary a Worker answers an RPC call at (`@loopbacktools/server/log`), and
   `adapter` builds a binding's adapter (`@loopbacktools/server/rpc`), for a deployment's own Workers.
   `answeredAt` is for an HTTP request's boundary.
-- **A caller of 0.10.0 is answered as it was, for one release.** A call naming no `rpc` is answered at
+- **A caller of 0.10.0 is answered as it was, through the 0.11 line.** A call naming no `rpc` is answered at
   revision 1: the value bare, or the failure thrown, as 0.10.0's core threw it; and the adapter reads
-  a 0.10.0 core's bare answers and thrown refusals as the same failures. Every legacy half is in
-  `log/legacy.ts`, beside `BARE_ANSWERS_LAST`, 0.11.0: the release after deletes it, and
-  `pnpm pack:release` refuses a later version while it is there.
-
+  a 0.10.0 core's bare answers and thrown refusals as the same failures. Every reader and writer of
+  the bare form is in `log/legacy.ts`, Messages' `cancelCall` answer and its adapter's reading of a
+  0.10.0 core's bare 500 and 503 among them, and every legacy piece elsewhere is typed by it or calls
+  into it, so deleting it fails the build at each. Removing them breaks a 0.10.0 caller, so they last
+  the 0.11 line, `BARE_ANSWERS_LAST`: `pnpm pack:release` refuses any version past it while the file
+  is there, and packs a 0.11 patch with it.
 - **Every incident a client is told is named by a line.** A mount is handed the request's id
   (`Mount.serve`'s `requestId`), so Messages' adapter names it on the line it pages, beside the
   core's incident; and a `CallFailed` no adapter paged, as from a binding that doesn't page, a quiet
