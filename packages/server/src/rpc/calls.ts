@@ -235,11 +235,24 @@ const upgradeFailures = new WeakMap<Response, CallFailed>();
 export const upgradeFailureOf = (answer: Response): CallFailed | undefined =>
 	upgradeFailures.get(answer);
 
-/** The error an older callee's named rejection answers now; a defect's with a fresh incident. */
-const legacyError = (code: string): ServiceError =>
-	code === "CallDied"
-		? { code, message: CODE_TEXT.CallDied, incident: newIncident() }
-		: { code, message: CODE_TEXT.StoreUnreachable };
+/**
+ * The error an older callee's named rejection, `cause`, answers now: its code's own fixed text, a
+ * defect's with a fresh incident; a code with no fixed text, whose own check or setting says it, as
+ * `NotConfigured`, the rejection's own message.
+ */
+const legacyError = (code: string, cause: unknown): ServiceError => {
+	if (code === "CallDied") {
+		return { code, message: CODE_TEXT.CallDied, incident: newIncident() };
+	}
+
+	if (Object.hasOwn(CODE_TEXT, code)) {
+		// SAFETY: CODE_TEXT holds the code, as it was just asked.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Object.hasOwn can't narrow the code to a key of the record
+		return { code, message: CODE_TEXT[code as keyof typeof CODE_TEXT] };
+	}
+
+	return { code, message: cause instanceof Error ? cause.message : "" };
+};
 
 /** An adapter's own members beside the view's: each call as an Effect, and its reader of a result read below it. */
 export interface Adapted<Effects, Call extends string, Code extends string> {
@@ -318,7 +331,7 @@ export const adapter =
 					throw error;
 				}
 
-				return { rpc: RPC_REVISION, ok: false, error: legacyError(code) };
+				return { rpc: RPC_REVISION, ok: false, error: legacyError(code, error) };
 			}
 
 			const read = answerOf(answer, spec.codes);
@@ -359,7 +372,7 @@ export const adapter =
 					throw error;
 				}
 
-				throw raised(call, legacyError(code));
+				throw raised(call, legacyError(code, error));
 			}
 
 			// oxlint-disable-next-line @nkzw/no-instanceof -- a raw call answers a Response or a number, and only a Response is a socket's upgrade

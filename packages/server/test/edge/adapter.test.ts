@@ -7,8 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
 import { Effect } from "effect";
 import { logUnhandled } from "../../src/edge/run.ts";
-import { fromResult } from "../../src/log/service.ts";
-import { coreCalls, failedCallOf, upgradeFailureOf } from "../../src/rpc/calls.ts";
+import { CODE_TEXT, fromResult } from "../../src/log/service.ts";
+import { adapter, coreCalls, failedCallOf, upgradeFailureOf } from "../../src/rpc/calls.ts";
 import type { CallingAs } from "../../src/rpc/calls.ts";
 import type { CoreRpc } from "../../src/rpc/wire.ts";
 
@@ -257,6 +257,44 @@ describe("the core's adapter, over a 0.10.0 core", () => {
 		expect(linesOf(errors)).toEqual([
 			expect.objectContaining({ "error.type": "CallDied", "loopback.call": "fetch" }),
 		]);
+	});
+
+	it("gives each name it reads its own code's text: fixed where the code has it, the rejection's own where its setting says it", async () => {
+		const read = adapter({
+			calls: ["ready"],
+			raw: [],
+			codes: ["StoreUnreachable", "CallDied", "CoreBehind", "NotConfigured"],
+			wire: (_call, args) => args,
+			legacyNames: {
+				StoreUnreachable: "StoreUnreachable",
+				Behind: "CoreBehind",
+				Unset: "NotConfigured",
+			},
+			pages: false,
+		});
+
+		/** What the adapter raises for a call the stand-in rejects with an error of `name`. */
+		const thrown = async (name: string, message: string) => {
+			const stub = standIn([], async () => {
+				throw remote(name, message);
+			});
+
+			// SAFETY: the adapter answers each of the spec's calls with the call it makes, as `coreCalls` reads it.
+			// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- a proxy's type is its target's, which it reads as the view, as coreCalls does
+			const view = read(stub, EDGE_AS) as unknown as { readonly ready: () => Promise<void> };
+
+			return view.ready();
+		};
+
+		await expect(thrown("StoreUnreachable", "x")).rejects.toMatchObject({
+			error: { code: "StoreUnreachable", message: CODE_TEXT.StoreUnreachable },
+		});
+		await expect(thrown("Behind", "x")).rejects.toMatchObject({
+			error: { code: "CoreBehind", message: CODE_TEXT.CoreBehind },
+		});
+		await expect(thrown("Unset", "MESSAGES_KEY must be set.")).rejects.toMatchObject({
+			error: { code: "NotConfigured", message: "MESSAGES_KEY must be set." },
+		});
 	});
 
 	it("rethrows a refusal it doesn't name, as a picture check's TypeError, as the platform fault it is", async () => {
