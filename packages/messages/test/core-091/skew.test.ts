@@ -148,8 +148,9 @@ const Task = Schema.Struct({ taskId: Schema.String });
 const Status = Schema.Struct({ status: Schema.String });
 
 /** A wait held through a core, as `holding` holds one through this code's (test/core/messages.ts). */
-const heldThrough = (wait: (told: Wait) => PromiseLike<Answered>) => {
-	const recorded = recording(30_000, 20_000);
+const heldThrough = (wait: (told: Wait) => PromiseLike<Answered>, budgetMs = 30_000) => {
+	// Its keep-alive as long as its budget, so only a wake, never a lap, has it look again.
+	const recorded = recording(budgetMs, budgetMs);
 
 	return {
 		call: wait(recorded.wait),
@@ -265,7 +266,7 @@ describe("0.9.1's core on this code's boards", () => {
 				)).token;
 
 				const alchemy = yield* tokenVia(r2In(space, BO), "b", "alchemy");
-				const held = heldThrough((told) => old.wait(ada, { as: implementer }, told));
+				const held = heldThrough((told) => old.wait(ada, { as: implementer }, told), 60_000);
 				yield* held.open;
 
 				// The socket's attachment is spoilt, as one no board accepted would be.
@@ -288,10 +289,14 @@ describe("0.9.1's core on this code's boards", () => {
 					to: ["implementer"],
 				});
 
+				const began = Date.now();
 				const woke = yield* answered(held.call, Page091);
 				expect(woke.entries.map(({ seq }) => seq)).toEqual([p.seq]);
+
+				// Woken as the core opens it again, at once; a wait never woken would hold its minute.
+				expect(Date.now() - began).toBeLessThan(30_000);
 			}),
-		60_000,
+		120_000,
 	);
 });
 
