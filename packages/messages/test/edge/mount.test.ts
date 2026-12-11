@@ -19,6 +19,7 @@ import {
 	textOf,
 } from "./mcp-calls.ts";
 import type { Edge, JsonObject } from "./mcp-calls.ts";
+import type { MessagesCoreRpc } from "../../src/rpc/wire.ts";
 import { BASE, closeAll, freshBoard, holderToken, posted, TOKENS } from "./requests.ts";
 
 /**
@@ -59,6 +60,39 @@ const taskIdOf = (result: JsonObject | undefined): string => {
 	}
 
 	return taskId;
+};
+
+/**
+ * A stand-in shaped like a 0.10.0 Messages core's binding: it speaks revision 2 of Messages' contract,
+ * and answers every other call bare, or throws, as `answer` says.
+ */
+const olderCore = (answer: () => Promise<object>): MessagesCoreRpc =>
+	// SAFETY: a stand-in answering every name, as a binding's stub does, which the adapter reads as one.
+	// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- a stub answers any name, which no typed object literal can name one by one
+	new Proxy(
+		{},
+		{
+			// No `then`, as a stub has none, so the mount's async `core` hands it back as itself.
+			get: (_target, method) =>
+				method === "then" ? undefined : async () => (method === "revision" ? 2 : answer()),
+		},
+	) as unknown as MessagesCoreRpc;
+
+/** An edge whose mount reaches `olderCore(answer)`. */
+const olderEdge = (answer: () => Promise<object>) =>
+	edgeWith(budgetsFor("free"), { core: () => olderCore(answer) });
+
+/** An error as it comes back over RPC: of a name, with its message, marked `remote`. */
+const remote = (name: string, message: string) =>
+	Object.assign(new Error(message), { name, remote: true });
+
+/** Ada's agents' list of the workspace's boards, through `edge`: its status and its body. */
+const boardsThrough = async (edge: Edge) => {
+	const answer = await edge(
+		new Request(`${BASE}/boards`, { headers: { Authorization: `Bearer ${TOKENS.ada.agents}` } }),
+	);
+
+	return { status: answer.status, body: await answer.json() };
 };
 
 describe("Messages, mounted on the edge", () => {
@@ -262,5 +296,66 @@ describe("Messages, mounted on the edge", () => {
 		expect(lines.filter((line) => line.includes("edge.not_configured"))).toEqual([]);
 		expect(lines.filter((line) => line.includes("edge.request_died"))).toEqual([]);
 		expect(lines.filter((line) => line.includes("boundary.call_failed"))).toEqual([]);
+	});
+
+	it("reads a 0.10.0 core's bare failures and thrown refusals as this code's own, over HTTP", async () => {
+		const lines: Array<string> = [];
+
+		const spies = (["debug", "info", "log", "warn", "error"] as const).map((method) =>
+			vi.spyOn(console, method).mockImplementation((...written: Array<unknown>) => {
+				lines.push(JSON.stringify(written));
+			}),
+		);
+
+		const unset = await boardsThrough(
+			olderEdge(async () => ({
+				status: 500,
+				body: { code: "server.not_configured", message: "MESSAGES_KEY must be set." },
+			})),
+		);
+
+		const behind = await boardsThrough(
+			olderEdge(async () => ({
+				status: 503,
+				body: { code: "CoreBehind", message: "Messages' core is behind." },
+			})),
+		);
+
+		const unreached = await boardsThrough(
+			olderEdge(async () => {
+				throw remote("StoreUnreachable", "A store didn't answer. The core logged why.");
+			}),
+		);
+
+		const died = await boardsThrough(
+			olderEdge(async () => {
+				throw remote("CallDied", "A call to the core died. The core logged why.");
+			}),
+		);
+
+		for (const spy of spies) {
+			spy.mockRestore();
+		}
+
+		// A setting it lacks, answered as the edge answers its own, and paged once, an error.
+		expect(unset).toEqual({
+			status: 500,
+			body: { code: "server.not_configured", message: "MESSAGES_KEY must be set." },
+		});
+		// A core behind the edge, which ran nothing: tried again, as `RetryLater`, and paged by nobody.
+		expect(behind).toMatchObject({ status: 503, body: { code: "core.retry_later" } });
+		// A store that didn't answer, and a defect: an incident to quote, each paged once.
+		expect([unreached.status, died.status]).toEqual([500, 500]);
+		expect([unreached.body, died.body]).toEqual([
+			expect.objectContaining({ code: "server.defect" }),
+			expect.objectContaining({ code: "server.defect" }),
+		]);
+
+		const paged = lines.filter((line) => line.includes("messages.core_failed"));
+		expect(paged).toHaveLength(3);
+		expect(paged[0]).toContain('"error.type":"NotConfigured"');
+		expect(paged[1]).toContain('"error.type":"StoreUnreachable"');
+		expect(paged[2]).toContain('"error.type":"CallDied"');
+		expect(lines.filter((line) => line.includes("CoreBehind"))).toEqual([]);
 	});
 });
