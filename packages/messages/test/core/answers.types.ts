@@ -6,8 +6,10 @@
 // - No answer of the 0.10.0 core has a top-level `rpc`, so its adapter's reader (`answerOf`) tells
 //   the envelope from an older core's bare answer by that key alone.
 // - `rpc`, a host's call's last argument, lands after every argument the older core reads.
-// - Every call but the raw ones answers a `ServiceResult` of the core's own error over the wire.
+// - Every call but the raw ones of the class a binding reaches, `MessagesCore`, answers a
+//   `ServiceResult` of the core's own error.
 import type { MessagesError, ServiceResult } from "@loopbacktools/server/rpc";
+import type { MessagesCore } from "../../src/core/core.ts";
 import { MESSAGES_HOST_ARITY } from "../../src/rpc/calls.ts";
 import type { MessagesHostCall, MessagesRawCall } from "../../src/rpc/types.ts";
 import type { MessagesCoreRpc } from "../../src/rpc/wire.ts";
@@ -76,16 +78,24 @@ const lands: Positions<[string], [string, string]> = true;
 const arities: { readonly [Call in MessagesHostCall]: Passed<Call>["length"] } =
 	MESSAGES_HOST_ARITY;
 
-/** Every call but the raw ones answers a `ServiceResult` of the core's own error over the wire. */
-type AnswersResults = {
-	readonly [Call in Exclude<keyof MessagesCoreRpc, MessagesRawCall>]: Awaited<
-		ReturnType<MessagesCoreRpc[Call]>
-	> extends ServiceResult<unknown, MessagesError>
-		? true
+/**
+ * Every call but the raw ones of `Impl`, the class a binding reaches, answers a `ServiceResult` of the
+ * core's own error: what the adapter reads with `answerOf`. A call `Impl` hasn't is `false`.
+ */
+type AnswersResults<Impl> = {
+	readonly [Call in Exclude<keyof MessagesCoreRpc, MessagesRawCall>]: Call extends keyof Impl
+		? Impl[Call] extends (...args: never) => infer Answer
+			? Awaited<Answer> extends ServiceResult<unknown, MessagesError>
+				? true
+				: false
+			: false
 		: false;
 };
 
-const results: AnswersResults = {
+// The class a binding reaches is what crosses the wire.
+const wired: MessagesCore extends MessagesCoreRpc ? true : false = true;
+
+const results: AnswersResults<MessagesCore> = {
 	claim: true,
 	release: true,
 	post: true,
@@ -103,8 +113,13 @@ const results: AnswersResults = {
 	ready: true,
 };
 
+// The check can fail: the same record, held to a core whose `ready` answers bare, is wrong at `ready`.
+// @ts-expect-error A class answering one call bare fails the record.
+const bare: AnswersResults<Omit<MessagesCore, "ready"> & { readonly ready: () => Promise<void> }> =
+	results;
+
 // `cancelCall` is no call of the RPC any more: the class keeps it one release, answering bare.
 // @ts-expect-error The wire has no cancelCall.
 const cancelled: MessagesCoreRpc["cancelCall"] = undefined;
 
-void [noRpcIn0100, rpcFound, positions0100, lands, arities, results, cancelled];
+void [noRpcIn0100, rpcFound, positions0100, lands, arities, wired, results, bare, cancelled];

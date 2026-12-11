@@ -6,7 +6,9 @@
 //   envelope from an older core's bare answer by that key alone, never by sniffing.
 // - `rpc`, a host's call's last argument, lands after every argument an older core reads: each older
 //   host call's parameters, position by position, take what the new one passes there.
-// - Every call but the raw ones answers a `ServiceResult` of the core's own error over the wire.
+// - Every call but the raw ones of the class a binding reaches, `Core`, answers a `ServiceResult` of
+//   the core's own error.
+import type { Core } from "../../src/core/core.ts";
 import type { CoreError, ServiceResult } from "../../src/log/service.ts";
 import { HOST_ARITY } from "../../src/rpc/calls.ts";
 import type { HostCall, RawCall } from "../../src/rpc/types.ts";
@@ -112,16 +114,24 @@ const lands: Positions<[string], [string, string]> = true;
 /** The adapter places `rpc` after as many arguments as the wire's host call passes before it. */
 const arities: { readonly [Call in HostCall]: Passed<Call>["length"] } = HOST_ARITY;
 
-/** Every call but the raw ones answers a `ServiceResult` of the core's own error over the wire. */
-type AnswersResults = {
-	readonly [Call in Exclude<keyof CoreRpc, RawCall>]: Awaited<
-		ReturnType<CoreRpc[Call]>
-	> extends ServiceResult<unknown, CoreError>
-		? true
+/**
+ * Every call but the raw ones of `Impl`, the class a binding reaches, answers a `ServiceResult` of the
+ * core's own error: what the adapter reads with `answerOf`. A call `Impl` hasn't is `false`.
+ */
+type AnswersResults<Impl> = {
+	readonly [Call in Exclude<keyof CoreRpc, RawCall>]: Call extends keyof Impl
+		? Impl[Call] extends (...args: never) => infer Answer
+			? Awaited<Answer> extends ServiceResult<unknown, CoreError>
+				? true
+				: false
+			: false
 		: false;
 };
 
-const results: AnswersResults = {
+// The class a binding reaches is what crosses the wire.
+const wired: Core extends CoreRpc ? true : false = true;
+
+const results: AnswersResults<Core> = {
 	Session_whoami: true,
 	EventTickets_issue: true,
 	RoomTickets_issue: true,
@@ -173,14 +183,9 @@ const results: AnswersResults = {
 	removePicture: true,
 };
 
-// The check can fail: a call answering its value bare is no `ServiceResult`.
-// @ts-expect-error A bare answer is not the treaty's.
-const bare: Awaited<ReturnType<() => Promise<{ status: 200 }>>> extends ServiceResult<
-	unknown,
-	CoreError
->
-	? true
-	: false = true;
+// The check can fail: the same record, held to a core whose `ready` answers bare, is wrong at `ready`.
+// @ts-expect-error A class answering one call bare fails the record.
+const bare: AnswersResults<Omit<Core, "ready"> & { readonly ready: () => Promise<void> }> = results;
 
 void [
 	noRpcIn0100,
@@ -192,6 +197,7 @@ void [
 	collides,
 	lands,
 	arities,
+	wired,
 	results,
 	bare,
 ];
