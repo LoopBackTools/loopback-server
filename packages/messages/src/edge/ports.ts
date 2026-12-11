@@ -18,8 +18,15 @@ export interface MessagesCores {
 	 * updated, or `NotConfigured`, which the edge answers as it answers its own. It answers the
 	 * binding as it carries the core's calls (`MessagesCoreRpc`, `@loopbacktools/messages/wire`): the
 	 * mount reads every call through its adapter (`messagesCalls`).
+	 *
+	 * `requestId` is the id of the request the core is asked for, as the edge hands it the mount
+	 * (`Mount.serve`'s `requestId`): the one every edge line names it by and its client is told in an
+	 * incident, its Ray where it came with one. It is for the lines: an adapter the deployment reads
+	 * the core through itself, as a router that waits for a core to serve and pages a defect it meets
+	 * there, writes those lines with no sight of the mount's or the edge's, so a line it writes for
+	 * this request names this id. Nothing else reads it.
 	 */
-	readonly of: (workspace: string, access: Access) => MessagesCoreRpc;
+	readonly of: (workspace: string, access: Access, requestId: string) => MessagesCoreRpc;
 }
 
 /** What a deployment gives Messages' mount, read from its environment. */

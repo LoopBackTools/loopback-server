@@ -160,7 +160,8 @@ registerRoutes(app, () => operations, deps);
  * the person's own credential or one of their agents', and when their credential runs out, with the
  * core of their workspace, reached from `cores` as a call first needs it, once `check` finds it speaks
  * this edge's revision of Messages' contract or a later one. Its adapter's lines name the request,
- * `requestId`, whose id an incident its caller is told names.
+ * `requestId`, whose id an incident its caller is told names, and `cores` is handed it with the
+ * workspace, for the lines of an adapter the deployment reads the core through itself.
  */
 const servedTo = (
 	{ access, expiresAt }: Admitted,
@@ -185,7 +186,7 @@ const servedTo = (
 		// Every call is read through the core's adapter, which pages for what the core answered it
 		// failed with, naming the call and the workspace the gate vouched for.
 		core: async () => {
-			core ??= messagesCalls(cores().of(access.workspace, access), {
+			core ??= messagesCalls(cores().of(access.workspace, access, requestId), {
 				service: MESSAGES_EDGE,
 				event: EVENTS.coreFailed,
 				space: access.workspace,

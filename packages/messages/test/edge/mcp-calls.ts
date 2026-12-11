@@ -88,7 +88,8 @@ export const edgeWith = (
 			? [
 					messagesMount<DevEnv>({
 						cores: (bound) => ({
-							of: (workspace, access) => core(DEV_MESSAGES.cores(bound).of(workspace, access)),
+							of: (workspace, access, requestId) =>
+								core(DEV_MESSAGES.cores(bound).of(workspace, access, requestId)),
 						}),
 					}),
 				]

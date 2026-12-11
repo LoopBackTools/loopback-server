@@ -5,6 +5,7 @@ import { env, exports } from "cloudflare:workers";
 import { Effect, Schema } from "effect";
 import { afterEach, vi } from "vitest";
 import { DEV_MESSAGES, DEV_PORTS } from "../../dev/edge.ts";
+import type { DevEnv } from "../../dev/edge.ts";
 import { CODES, REVISION_HEADER } from "../../src/contract/index.ts";
 import { Boards, Page, Released, REVISION } from "../../src/contract/schema.ts";
 import { MessagesCore } from "../../src/core/index.ts";
@@ -632,5 +633,38 @@ describe("Messages' edge over HTTP", () => {
 		expect(paged[0]).toContain(`"loopback.request.id":"${told}"`);
 		// but no line holds what the agent wrote.
 		expect(lines.filter((line) => line.includes(secret))).toEqual([]);
+	});
+});
+
+// A deployment's own adapter over the binding `of` answers writes its lines with no sight of the
+// mount's: so `of` is handed the request's id, the one the edge's lines and its incidents name, and
+// an adapter's line for this request can name it too.
+describe("Messages' cores, asked for a request's core", () => {
+	it("are handed the request's id, the Ray it came with, for the lines an adapter writes of it", async () => {
+		const ray = "8f1c2d3e4a5b6c7d-LHR";
+		const requests: Array<string> = [];
+
+		const edge = createEdge(DEV_PORTS, [
+			messagesMount<DevEnv>({
+				cores: (bound) => ({
+					of: (workspace, access, requestId) => {
+						requests.push(requestId);
+
+						return DEV_MESSAGES.cores(bound).of(workspace, access, requestId);
+					},
+				}),
+			}),
+		]);
+
+		const answer = await edge.fetch(
+			new Request(`${BASE}/boards`, {
+				headers: { Authorization: `Bearer ${TOKENS.ada.agents}`, "CF-Ray": ray },
+			}),
+			env,
+			createExecutionContext(),
+		);
+
+		expect((await statusAndBody(answer)).status).toBe(200);
+		expect(requests).toEqual([ray]);
 	});
 });
