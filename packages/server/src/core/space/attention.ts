@@ -1,9 +1,11 @@
+import { EVERYONE, groupPrincipal, personPrincipal } from "@loopbacktools/contract";
 import { Clock, Context, Effect, Exit, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { EVENTS } from "../../log/events.ts";
 import { retryAfter } from "../domain/batches.ts";
 import { Attention } from "../domain/attention.ts";
 import type { AlarmJob } from "./alarm.ts";
+import { GroupStore, PeopleStore } from "./groups-store.ts";
 import { Host } from "./services.ts";
 import { stored } from "./storage.ts";
 
@@ -26,7 +28,10 @@ const ATTENTION_JOB = "attention";
 /** One person due, as the store read them: their id, and which of their hints this is. */
 export interface AttentionRow {
 	readonly person: string;
-	/** Rises with each hint for the person, so a hint made while a batch was out outlives it. */
+	/**
+	 * Rises with each hint for the person made while a batch naming them is out with the port, so
+	 * that hint outlives the batch.
+	 */
 	readonly n: number;
 }
 
@@ -38,8 +43,12 @@ export interface AttentionRow {
 export class AttentionStore extends Context.Service<
 	AttentionStore,
 	{
-		/** Makes each person due, once however often: a row of their own, or the next hint on it. */
-		readonly add: (people: ReadonlyArray<string>) => Effect.Effect<void>;
+		/**
+		 * Makes each person due, once however often: a row of their own, kept as it is for one already
+		 * due, so a move made again writes nothing; for one in a batch out with the port (`out`), the
+		 * next hint on their row, which the batch's taking leaves.
+		 */
+		readonly add: (people: ReadonlyArray<string>, out: ReadonlySet<string>) => Effect.Effect<void>;
 		/** Up to `limit` of the people due, in no order the port relies on. */
 		readonly next: (limit: number) => Effect.Effect<ReadonlyArray<AttentionRow>>;
 		/** The port took these: each is forgotten, unless a hint since made them due again. */
@@ -54,13 +63,16 @@ export class AttentionStore extends Context.Service<
 			const sql = yield* SqlClient.SqlClient;
 
 			return AttentionStore.of({
-				add: (people) =>
+				add: (people, out) =>
 					Effect.forEach(
 						new Set(people),
-						(person) => sql`
-							INSERT INTO attention (person, n) VALUES (${person}, 0)
-							ON CONFLICT (person) DO UPDATE SET n = n + 1
-						`,
+						(person) =>
+							out.has(person)
+								? sql`
+										INSERT INTO attention (person, n) VALUES (${person}, 0)
+										ON CONFLICT (person) DO UPDATE SET n = n + 1
+									`
+								: sql`INSERT OR IGNORE INTO attention (person, n) VALUES (${person}, 0)`,
 						{ discard: true },
 					).pipe(stored),
 				next: (limit) =>
@@ -88,6 +100,12 @@ export class AttentionStore extends Context.Service<
  */
 const failures = new WeakMap<Host["Service"], number>();
 
+/** The people in the batch out with each store's port now, by the store's host. */
+const outWith = new WeakMap<Host["Service"], ReadonlySet<string>>();
+
+/** No one: no batch is out. */
+const NO_ONE: ReadonlySet<string> = new Set();
+
 /**
  * Inside a move's transaction, after the write it describes: `people` may have a new Your turn, so
  * each is due for the port, and the store's alarm is set for the job in the same transaction
@@ -102,9 +120,8 @@ export const attentionDue = (
 			return;
 		}
 
-		yield* (yield* AttentionStore).add(people);
-
 		const host = yield* Host;
+		yield* (yield* AttentionStore).add(people, outWith.get(host) ?? NO_ONE);
 
 		if (!failures.has(host)) {
 			yield* host.arm(ATTENTION_JOB, yield* Clock.currentTimeMillis);
@@ -135,7 +152,9 @@ export const attentionJob: AlarmJob<AttentionStore | Host> = {
 			return null;
 		}
 
-		const sent = yield* Effect.exit(port.value.publish(rows.map((row) => row.person)));
+		outWith.set(host, new Set(rows.map((row) => row.person)));
+		const people = rows.map((row) => row.person);
+		const sent = yield* Effect.exit(port.value.publish(people));
 
 		if (Exit.isFailure(sent)) {
 			const failed = (failures.get(host) ?? 0) + 1;
@@ -158,7 +177,15 @@ export const attentionJob: AlarmJob<AttentionStore | Host> = {
 		yield* due.done(rows);
 
 		return (yield* due.waiting) ? now : null;
-	}),
+	}).pipe(
+		// The batch is out from its read until it is taken or refused: a hint for one of its people
+		// meanwhile is kept apart from the row the batch read (`AttentionStore.add`).
+		Effect.ensuring(
+			Effect.gen(function* () {
+				outWith.delete(yield* Host);
+			}),
+		),
+	),
 	next: Effect.gen(function* () {
 		if (Option.isNone(yield* Effect.serviceOption(Attention))) {
 			return null;
@@ -167,3 +194,35 @@ export const attentionJob: AlarmJob<AttentionStore | Host> = {
 		return (yield* (yield* AttentionStore).waiting) ? yield* Clock.currentTimeMillis : null;
 	}),
 };
+
+/** A group's principal's prefix, and a person's. */
+const GROUP = groupPrincipal("");
+const PERSON = personPrincipal("");
+
+/**
+ * The people `principals` reach in the workspace, each once: everyone the registry holds for the
+ * workspace's (`w`), a group's members for its (`g:<id>`), and the person for theirs (`u:<id>`). In
+ * the workspace's store, which keeps them.
+ */
+export const peopleUnder = (
+	principals: Iterable<string>,
+): Effect.Effect<ReadonlyArray<string>, never, PeopleStore | GroupStore> =>
+	Effect.gen(function* () {
+		const people = new Set<string>();
+
+		for (const principal of new Set(principals)) {
+			if (principal === EVERYONE) {
+				for (const person of yield* (yield* PeopleStore).list) {
+					people.add(person);
+				}
+			} else if (principal.startsWith(GROUP)) {
+				for (const person of yield* (yield* GroupStore).members(principal.slice(GROUP.length))) {
+					people.add(person);
+				}
+			} else if (principal.startsWith(PERSON)) {
+				people.add(principal.slice(PERSON.length));
+			}
+		}
+
+		return [...people];
+	});

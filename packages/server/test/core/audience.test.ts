@@ -1891,6 +1891,7 @@ describe("an ask's audience", () => {
 				Transactions.layer,
 				PeopleStore.layer,
 				SharedMarkStore.layer,
+				AttentionStore.layer,
 			).pipe(
 				Layer.provide(SqliteClient.layer({ storage: state.storage })),
 				Layer.merge(Layer.succeed(Host, host)),

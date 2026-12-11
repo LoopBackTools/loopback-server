@@ -267,6 +267,8 @@ export class GroupStore extends Context.Service<
 			id: string,
 			members: ReadonlyArray<string>,
 		) => Effect.Effect<Option.Option<MembersSet>>;
+		/** The people in a group, in order; none for no such group. */
+		readonly members: (id: string) => Effect.Effect<ReadonlyArray<string>>;
 		/** The ids of the groups a person is in, in order. */
 		readonly groupsOf: (person: string) => Effect.Effect<ReadonlyArray<string>>;
 		/** Those of `ids` that name no group, each once, in the order given. */
@@ -407,6 +409,7 @@ export class GroupStore extends Context.Service<
 							}),
 						)
 						.pipe(stored),
+				members: (id) => membersOf(id).pipe(stored),
 				groupsOf: (person) =>
 					sql<{ readonly groupId: string }>`
 						SELECT group_id AS groupId FROM group_members WHERE user_id = ${person}

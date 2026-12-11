@@ -7,7 +7,10 @@ import { describe, expect, it } from "vitest";
 import { AttentionStore } from "../../src/core/space/attention.ts";
 import { personClient, personName } from "../../src/core/space/rpc.ts";
 import { heldAt, holdWorkspace } from "./clock.ts";
-import { inStore, personClientFor, personStub, waitingIn } from "./stores.ts";
+import { ok } from "./answered.ts";
+import { core } from "./binding.ts";
+import { callerFor } from "./caller.ts";
+import { drain, inStore, personClientFor, personStub, waitingIn, workspaceStub } from "./stores.ts";
 import type { RecordingPerson } from "./worker.ts";
 
 /**
@@ -146,6 +149,32 @@ describe("a person's store's hints to the attention port", () => {
 		expect(await waitingIn(stub, "attention")).toBe(0);
 	});
 
+	it("keeps its person due when a change lands while a batch naming them is out with the port", async () => {
+		const recorded = await recording();
+		const { store, stub, person, actor } = recorded;
+		await run(store.open(question(actor, "Ship it?")));
+
+		await runInDurableObject(stub, (object: RecordingPerson) => {
+			// The store's own client, made as the port runs: a stub is the request's that made it.
+			object.recording.whileHinting = async () => {
+				const meanwhile = personClient(
+					() => exports.RecordingPerson.getByName(personName(recorded.space, person)),
+					{
+						revision: REVISION,
+						reader: { id: person, groups: [] },
+						store: { space: recorded.space, person },
+					},
+				);
+
+				await run(meanwhile.open(question(actor, "Merge it?")));
+			};
+		});
+
+		expect(await runDurableObjectAlarm(stub)).toBe(true);
+		expect(await hinted(recorded)).toEqual([[person]]);
+		expect(await waitingIn(stub, "attention")).toBe(1);
+	});
+
 	it("keeps a person made due again while a batch naming them was out", async () => {
 		const { stub, person } = await recording();
 
@@ -154,9 +183,9 @@ describe("a person's store's hints to the attention port", () => {
 			person,
 			Effect.gen(function* () {
 				const due = yield* AttentionStore;
-				yield* due.add([person, "someone-else"]);
+				yield* due.add([person, "someone-else"], new Set());
 				const out = yield* due.next(100);
-				yield* due.add([person]);
+				yield* due.add([person], new Set(out.map((row) => row.person)));
 				yield* due.done(out);
 
 				return yield* due.next(100);
@@ -177,5 +206,180 @@ describe("a person's store's hints to the attention port", () => {
 
 		expect(await waitingIn(stub, "attention")).toBe(0);
 		expect(await runInDurableObject(stub, (_object, state) => state.storage.getAlarm())).toBeNull();
+	});
+});
+
+/** The people the workspace's store holds due for the attention port, in order. */
+const dueIn = (space: string) =>
+	runInDurableObject(workspaceStub(space), (_object, state) =>
+		state.storage.sql
+			.exec<{ person: string }>("SELECT person FROM attention ORDER BY person")
+			.toArray()
+			.map((row) => row.person),
+	);
+
+/** Hands what the workspace's store holds due to its port, so a test reads only what comes next. */
+const handOver = async (space: string) => {
+	await drain(workspaceStub(space), "attention");
+	expect(await dueIn(space)).toEqual([]);
+};
+
+/** A workspace of its own whose stores' clock is held a day ahead, with these people registered. */
+const workspaceOf = async (...people: ReadonlyArray<string>) => {
+	const space = crypto.randomUUID();
+	holdWorkspace(space, Date.now() + DAY);
+
+	for (const person of people) {
+		// oxlint-disable-next-line no-await-in-loop -- each person's store registers itself with the workspace's in turn
+		ok(await core().Snapshots_read(callerFor(person, space), {}));
+	}
+
+	await handOver(space);
+
+	return space;
+};
+
+/** A question `person`'s agent opens in `space`, not waited on, and its id. */
+const askedBy = async (space: string, person: string) => {
+	const opened = await core().askQuestion(
+		callerFor(person, space),
+		question({ id: person }, "Which colour?").input,
+		undefined,
+		undefined,
+		undefined,
+	);
+
+	if (opened.outcome !== "started") {
+		throw new Error(opened.outcome);
+	}
+
+	return opened.askId;
+};
+
+/** Ben shares his ask with `audience`, and his store relays it to the workspace's. */
+const benShares = async (
+	space: string,
+	id: string,
+	audience: { workspace?: boolean; groups?: Array<string>; people?: Array<string> },
+) => {
+	ok(
+		await core().Asks_setAudience(callerFor("ben", space), {
+			id,
+			owner: "ben",
+			workspace: audience.workspace ?? false,
+			groups: audience.groups ?? [],
+			canDecide: true,
+			people: audience.people ?? [],
+		}),
+	);
+	await drain(personStub(space, "ben"), "relay");
+};
+
+/** A group in `space`, with `members`, made by Ada, its workspace's owner. */
+const groupOf = async (space: string, members: Array<string>) => {
+	const ada = callerFor("ada", space);
+	const id = ok(await core().Groups_create(ada, { name: "Design" })).body.id;
+	ok(await core().Groups_setMembers(ada, { id, members }));
+
+	return id;
+};
+
+describe("the workspace's store's hints to the attention port", () => {
+	it("makes everyone a share reaches due, by group or name, and everyone it stops reaching, but not its owner", async () => {
+		const space = await workspaceOf("ada", "ben", "cora", "dan");
+		const design = await groupOf(space, ["cora"]);
+		await handOver(space);
+		const id = await askedBy(space, "ben");
+
+		await benShares(space, id, { groups: [design], people: ["dan"] });
+		expect(await dueIn(space)).toEqual(["cora", "dan"]);
+		await handOver(space);
+
+		await benShares(space, id, {});
+		expect(await dueIn(space)).toEqual(["cora", "dan"]);
+	});
+
+	it("makes everyone the registry holds due for an ask shared with the workspace, each time it changes", async () => {
+		const space = await workspaceOf("ada", "ben", "cora");
+		const id = await askedBy(space, "ben");
+
+		await benShares(space, id, { workspace: true });
+		expect(await dueIn(space)).toEqual(["ada", "ben", "cora"]);
+		await handOver(space);
+
+		ok(
+			await core().Asks_reply(callerFor("ben", space), {
+				id,
+				owner: "ben",
+				reply: { outcome: "dismissed" },
+			}),
+		);
+		await drain(personStub(space, "ben"), "relay");
+		expect(await dueIn(space)).toEqual(["ada", "ben", "cora"]);
+	});
+
+	it("makes a sharee due as they snooze an ask shared with them and wake it, and no one as they archive one", async () => {
+		const space = await workspaceOf("ada", "ben");
+		const id = await askedBy(space, "ben");
+		await benShares(space, id, { people: ["ada"] });
+		await handOver(space);
+		const ada = callerFor("ada", space);
+
+		ok(
+			await core().Asks_snooze(ada, {
+				id,
+				owner: "ben",
+				until: new Date(heldAt(space) + DAY).toISOString(),
+			}),
+		);
+		expect(await dueIn(space)).toEqual(["ada"]);
+		await handOver(space);
+
+		ok(await core().Asks_wake(ada, { id, owner: "ben" }));
+		expect(await dueIn(space)).toEqual(["ada"]);
+		await handOver(space);
+
+		// A wake of an ask they hadn't snoozed changes nothing.
+		ok(await core().Asks_wake(ada, { id, owner: "ben" }));
+		expect(await dueIn(space)).toEqual([]);
+	});
+
+	it("makes those a group's members change adds and removes due, every member as it goes, and no one as it is renamed", async () => {
+		const space = await workspaceOf("ada", "ben", "cora", "dan");
+		const ada = callerFor("ada", space);
+		const id = await groupOf(space, ["ada", "cora"]);
+		expect(await dueIn(space)).toEqual(["ada", "cora"]);
+		await handOver(space);
+
+		ok(await core().Groups_setMembers(ada, { id, members: ["cora", "dan"] }));
+		expect(await dueIn(space)).toEqual(["ada", "dan"]);
+		await handOver(space);
+
+		ok(await core().Groups_rename(ada, { id, name: "Product" }));
+		expect(await dueIn(space)).toEqual([]);
+
+		ok(await core().Groups_remove(ada, { id }));
+		expect(await dueIn(space)).toEqual(["cora", "dan"]);
+	});
+
+	it("makes a removed person due, and everyone their shared asks reached", async () => {
+		const space = await workspaceOf("ada", "ben", "cora");
+		const design = await groupOf(space, ["cora"]);
+		const id = await askedBy(space, "ada");
+		ok(
+			await core().Asks_setAudience(callerFor("ada", space), {
+				id,
+				owner: "ada",
+				workspace: false,
+				groups: [design],
+				canDecide: true,
+				people: ["ben"],
+			}),
+		);
+		await drain(personStub(space, "ada"), "relay");
+		await handOver(space);
+
+		await core().removePerson(space, "ada");
+		expect(await dueIn(space)).toEqual(["ada", "ben", "cora"]);
 	});
 });

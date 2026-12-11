@@ -1,6 +1,7 @@
 import { EVERYONE, groupPrincipal, personPrincipal } from "@loopbacktools/contract";
 import type { AskRef, ServerEvent } from "@loopbacktools/contract";
 import { Effect } from "effect";
+import { attentionDue, peopleUnder } from "./attention.ts";
 import { now } from "./asks.ts";
 import { GroupStore, PeopleStore } from "./groups-store.ts";
 import { pauseInForce, tellShared } from "./paused-feed.ts";
@@ -72,6 +73,9 @@ export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (person: s
 			yield* (yield* GroupStore).leaveAll(person);
 			yield* (yield* TicketStore).forget(person);
 			yield* (yield* PauseWords).forget(person);
+
+			// Everyone their asks were shared with loses them; a removal begun again drops none.
+			yield* attentionDue(yield* peopleUnder(pointers.map(({ principal }) => principal)));
 
 			const held = yield* shared.held(personPrincipal(person));
 			const reachable = new Map<string, boolean>();
@@ -160,9 +164,16 @@ export const sharingWith = Effect.fn("Space.sharingWith")(function* (
 export const endRemoval = Effect.fn("Space.endRemoval")(function* (person: string) {
 	yield* transaction(
 		Effect.gen(function* () {
+			const registry = yield* PeopleStore;
+			// They have nothing here from now on; a removal ended again finds them gone, and says nothing.
+			const ending = yield* registry.removing(person);
 			yield* (yield* GroupStore).leaveAll(person);
 			yield* (yield* SharedStore).dropPrincipal(personPrincipal(person));
-			yield* (yield* PeopleStore).endRemoval(person);
+			yield* registry.endRemoval(person);
+
+			if (ending) {
+				yield* attentionDue([person]);
+			}
 		}),
 	);
 

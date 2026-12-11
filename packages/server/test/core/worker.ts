@@ -49,9 +49,17 @@ export interface Recording {
 	readonly hinted: Array<Array<string>>;
 	/** Whether the attention port takes the next batch. */
 	hinting: boolean;
+	/** What the attention port awaits as it takes its next batch, once: a move landing meanwhile. */
+	whileHinting: (() => Promise<void>) | undefined;
 }
 
-const recording: Recording = { published: [], accepting: true, hinted: [], hinting: true };
+const recording: Recording = {
+	published: [],
+	accepting: true,
+	hinted: [],
+	hinting: true,
+	whileHinting: undefined,
+};
 
 /** An ask-events port that keeps each batch it is handed, or refuses it while it isn't accepting. */
 const recorder = Layer.succeed(
@@ -73,13 +81,17 @@ const hints = Layer.succeed(
 	Attention,
 	Attention.of({
 		publish: (people) =>
-			Effect.suspend(() =>
-				recording.hinting
-					? Effect.sync(() => {
+			Effect.suspend(() => {
+				const meanwhile = recording.whileHinting;
+				recording.whileHinting = undefined;
+
+				return recording.hinting
+					? Effect.promise(async () => {
+							await meanwhile?.();
 							recording.hinted.push([...people]);
 						})
-					: Effect.fail(new AttentionUnavailable({ reason: "The recording port is refusing." })),
-			),
+					: Effect.fail(new AttentionUnavailable({ reason: "The recording port is refusing." }));
+			}),
 	}),
 );
 

@@ -38,6 +38,7 @@ import { marksFor, Reader } from "../domain/reader.ts";
 import type { Sharee } from "../domain/reader.ts";
 import { announce, askOwner, findAsk, markedFor, now, view } from "./asks.ts";
 import { outboxDue, recordChanges } from "./events.ts";
+import { attentionDue, peopleUnder } from "./attention.ts";
 import { GroupStore, PeopleStore } from "./groups-store.ts";
 import { relayChange, relayDue } from "./relay-queue.ts";
 import { pauseInForce, tellShared } from "./paused-feed.ts";
@@ -456,6 +457,12 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 				told.push({ relayed, reached, lost, left });
 			}
 
+			// Everyone each ask reaches, and everyone it no longer does, may have a new Your turn: its
+			// owner's store made its owner due as the change was made.
+			yield* attentionDue(
+				yield* peopleUnder(told.flatMap(({ reached, left }) => [...reached, ...left])),
+			);
+
 			const unshared: ReadonlyArray<LetGo> = [...toLetGo].map(([sharee, ids]) => ({
 				person: sharee,
 				asks: ids,
@@ -746,10 +753,6 @@ export const markShared = Effect.fn("Space.markShared")(function* (
 		Effect.gen(function* () {
 			yield* allowed;
 
-			if (mark === "wake") {
-				return yield* marks.wake(reader.id, ref);
-			}
-
 			if (mark === "unarchive") {
 				return yield* marks.unarchive(reader.id, ref);
 			}
@@ -758,7 +761,18 @@ export const markShared = Effect.fn("Space.markShared")(function* (
 				return yield* marks.archive(reader.id, ref, at);
 			}
 
-			return yield* marks.snooze(reader.id, ref, snoozed);
+			const moved =
+				mark === "wake"
+					? yield* marks.wake(reader.id, ref)
+					: yield* marks.snooze(reader.id, ref, snoozed);
+
+			// Their Your turn loses it until it wakes, or has it again. Archive and unarchive touch
+			// only closed asks, which need no one.
+			if (moved) {
+				yield* attentionDue([reader.id]);
+			}
+
+			return moved;
 		}),
 	);
 

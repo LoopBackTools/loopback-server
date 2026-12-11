@@ -2,6 +2,7 @@ import { groupPrincipal } from "@loopbacktools/contract";
 import type { AskRef } from "@loopbacktools/contract";
 import { Clock, Effect, Option } from "effect";
 import { TooManyGroups, WorkspaceGroupsFull } from "../domain/errors.ts";
+import { attentionDue } from "./attention.ts";
 import { GroupStore, RoomLeaves } from "./groups-store.ts";
 import { LEAVES_JOB, leavesOwed } from "./rooms.ts";
 import { Host } from "./services.ts";
@@ -107,6 +108,8 @@ export const removeGroup = Effect.fn("Space.removeGroup")(function* (id: string)
 
 			if (Option.isSome(gone)) {
 				yield* leavingRooms(gone.value.members, shared);
+				// Everyone who was in it loses what was shared with them by it.
+				yield* attentionDue(gone.value.members);
 			}
 
 			return gone;
@@ -154,6 +157,10 @@ export const setMembers = Effect.fn("Space.setMembers")(function* (
 			if (changed.value.removed.length > 0) {
 				yield* leavingRooms(changed.value.removed, yield* sharedWithGroup(id));
 			}
+
+			// Those it added gain what is shared with it, and those it removed lose it; those in it
+			// before and after see no change.
+			yield* attentionDue([...changed.value.added, ...changed.value.removed]);
 
 			return changed.value;
 		}),
