@@ -8,7 +8,8 @@ import type { Store } from "../../../../tools/migrations/migrations.ts";
  * A migration changed after it shipped runs as changed only in stores made since, so old and new
  * stores would hold different schemas without a word; one renamed would run again under its new name
  * wherever its number was not yet passed. So each that has shipped is recorded with a digest of its
- * source (`migrations.shipped.json`, written by `pnpm freeze:migrations` as a release ships), and
+ * source (`migrations.shipped.json`, written by `pnpm freeze:migrations` in the commit that adds
+ * it), and
  * stays as it was, in its place, by its name, as tools/migrations reads them.
  */
 

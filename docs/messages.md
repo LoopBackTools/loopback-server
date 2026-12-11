@@ -645,8 +645,8 @@ while any contract it ships, Loopback's or Messages', has a revision open.
 Both stores' migrations, a board's and a directory's, are frozen as the server's store's are: each
 is recorded with a digest of its source (`pnpm freeze:migrations` in the package, through
 `tools/migrations`) in the commit that adds it, as the line's test holds, and from then on a test
-fails when it changes, moves or goes; packing the server line refuses while one isn't recorded. The next migration goes after
-the last.
+fails when it changes, moves or goes; packing the server line refuses while one isn't recorded.
+The next migration goes after the last.
 
 A board keeps a **schema floor** (`schema_floor`), empty from 0.10.0 until a release's migration
 drops what older code reads and writes the oldest migration code must ship to run the board. Code

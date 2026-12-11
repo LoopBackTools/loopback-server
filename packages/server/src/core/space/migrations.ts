@@ -683,7 +683,11 @@ export const MIGRATIONS = {
 		// Whether a queued relay's changes may move anyone's Your turn (1), or only told that an agent
 		// started or stopped following the ask (0), which no one's Your turn reads, so the workspace's
 		// store hints no one for it. A row queued before this is taken as one that may. Rolled back,
-		// code before this reads none of it and writes none, and each row it queues is one that may.
+		// code before this reads none of it: a row it queues takes the default, one that may, but one
+		// this code queued as 0 stays 0 as that code merges a change into it, as its upsert leaves the
+		// column be. So a status change merged during a rollback, into a row still unsent when it
+		// ends, goes out as following only, and those it still reaches hear of it at the ask's next
+		// change; those it newly reaches are hinted all the same (`applyShares`).
 		const columns = yield* sql<{
 			readonly name: string;
 		}>`SELECT name FROM pragma_table_info('relay')`;

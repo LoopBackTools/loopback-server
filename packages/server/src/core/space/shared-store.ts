@@ -37,7 +37,8 @@ export class SharedStore extends Context.Service<
 		/**
 		 * Points the principal at the ask where it now stands, as relayed: the pointer it had while the
 		 * ask was open moves to where it closed, and otherwise one is kept unless it is there already.
-		 * Whether the principal may decide is written only when it changed.
+		 * Whether the principal may decide is written only when it changed. Answers whether the pointer
+		 * changed: made, moved to where the ask closed, or its `canDecide` written.
 		 */
 		readonly set: (pointer: {
 			readonly principal: string;
@@ -46,7 +47,7 @@ export class SharedStore extends Context.Service<
 			readonly createdAt: number;
 			readonly closedAt: number | null;
 			readonly canDecide: boolean;
-		}) => Effect.Effect<void>;
+		}) => Effect.Effect<boolean>;
 		/**
 		 * Drops the principal's pointer to the ask, wherever it is: where it was while the ask was
 		 * open, and where it closed, if it has. Whether there was one.
@@ -131,18 +132,24 @@ export class SharedStore extends Context.Service<
 							`;
 
 							if (moved.length > 0) {
-								return;
+								return true;
 							}
 						}
 
 						const { state, at } = placeOf(createdAt, closedAt);
-						yield* sql`
+
+						// A row comes back for a pointer made, or one whose `canDecide` was written; none for
+						// one already as relayed.
+						const written = yield* sql`
 							INSERT INTO shared (principal, state, at, ask_id, owner, can_decide)
 							VALUES (${principal}, ${state}, ${at}, ${askId}, ${owner}, ${decides})
 							ON CONFLICT (principal, state, at, ask_id, owner)
 							DO UPDATE SET can_decide = excluded.can_decide
 							WHERE can_decide != excluded.can_decide
+							RETURNING 1
 						`;
+
+						return written.length > 0;
 					}).pipe(stored),
 				drop: (principal, askId, owner, createdAt, closedAt) =>
 					Effect.gen(function* () {

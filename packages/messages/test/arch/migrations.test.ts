@@ -7,7 +7,8 @@ import type { Store } from "../../../../tools/migrations/migrations.ts";
  * Messages' stores' migrations, frozen as the server's store's are (tools/migrations): a board's and
  * a workspace's directory's. Each runs once, the first time a store starts on code that has it, so
  * each that has shipped is recorded with a digest of its source (`migrations.board.shipped.json` and
- * `migrations.directory.shipped.json`, written by `pnpm freeze:migrations` as a release ships), and
+ * `migrations.directory.shipped.json`, written by `pnpm freeze:migrations` in the commit that adds
+ * each), and
  * stays as it was, in its place, by its name.
  */
 

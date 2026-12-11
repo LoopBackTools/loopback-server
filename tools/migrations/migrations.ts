@@ -8,8 +8,8 @@ import { join, relative } from "node:path";
  * only in stores made since, so old and new stores would hold different schemas without a word; one
  * renamed would run again under its new name wherever its number was not yet passed. So each that has
  * shipped is recorded with a digest of its source, in a JSON file beside the package's architecture
- * tests (`freeze.ts` writes it as a release ships), and a test holds it as it was, in its place, by
- * its name.
+ * tests (`freeze.ts` writes it in the commit that adds each), and a test holds it as it was, in its
+ * place, by its name.
  *
  * Every package of the line whose stores migrate shares this, the server's and Messages': each one's
  * architecture tests import it, its `pnpm freeze:migrations` runs `freeze.ts`, and packing a release
@@ -144,7 +144,7 @@ export const storesNamed = (folder: string, named: ReadonlyArray<string>): Reado
 };
 
 /**
- * The stores a package records as a release ships: those its `freeze:migrations` script names to
+ * The stores a package records as shipped: those its `freeze:migrations` script names to
  * `freeze.ts`, from its folder, `folder`, read from its manifest; none for a package with no such
  * script, whose stores have no migrations. A script that runs anything else is refused, naming the
  * package, as its stores could not be read from it.

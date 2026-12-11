@@ -385,6 +385,8 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 			const told: Array<{
 				relayed: RelayedAsk;
 				reached: Array<string>;
+				/** Those reached whose pointer this batch made, moved or let decide anew. */
+				repointed: Array<string>;
 				lost: Array<string>;
 				/** Those lost that held a pointer: a share undone before it was relayed reached no one. */
 				left: Array<string>;
@@ -431,8 +433,12 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 					(principal) => principal !== own && !gone.has(principal) && !skipped.has(principal),
 				);
 
+				// Those whose pointer it made, moved or let decide anew: their Your turn moved, whatever the
+				// relay says its changes were.
+				const repointed: Array<string> = [];
+
 				for (const principal of reached) {
-					yield* shared.set({
+					const changed = yield* shared.set({
 						principal,
 						askId: head.id,
 						owner: head.owner,
@@ -440,6 +446,10 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 						closedAt,
 						canDecide: head.audience.canDecide,
 					});
+
+					if (changed) {
+						repointed.push(principal);
+					}
 				}
 
 				const lost = [...new Set(dropped)].filter(
@@ -454,16 +464,17 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 					}
 				}
 
-				told.push({ relayed, reached, lost, left });
+				told.push({ relayed, reached, repointed, lost, left });
 			}
 
 			// Everyone each ask reaches, and everyone it no longer does, may have a new Your turn: its
 			// owner's store made its owner due as the change was made. A relay that only tells of an
-			// agent following hints no one it still reaches.
+			// agent following hints no one it still reached as it did, but those whose pointer it made,
+			// moved or let decide anew, as after a relay row dropped for good, are hinted all the same.
 			yield* attentionDue(
 				yield* peopleUnder(
-					told.flatMap(({ relayed, reached, left }) =>
-						relayed.turns === false ? left : [...reached, ...left],
+					told.flatMap(({ relayed, reached, repointed, left }) =>
+						relayed.turns === false ? [...repointed, ...left] : [...reached, ...left],
 					),
 				),
 			);

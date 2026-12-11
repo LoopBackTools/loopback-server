@@ -346,6 +346,34 @@ describe("the workspace's store's hints to the attention port", () => {
 		expect(await dueIn(space)).toEqual(["ada", "ben", "cora"]);
 	});
 
+	it("makes those a follow-only relay newly reaches due, as after an audience change's relay row was dropped", async () => {
+		const space = await workspaceOf("ada", "ben");
+		const id = await askedBy(space, "ben");
+		const ben = personStub(space, "ben");
+
+		ok(
+			await core().Asks_setAudience(callerFor("ben", space), {
+				id,
+				owner: "ben",
+				workspace: false,
+				groups: [],
+				canDecide: true,
+				people: ["ada"],
+			}),
+		);
+
+		// The audience change's row, dropped unsent, as the relay drops one refused for good.
+		await runInDurableObject(ben, (_object, state) => {
+			state.storage.sql.exec("DELETE FROM relay");
+		});
+		await handOver(space);
+
+		await run(personClientFor(space, "ben").followTask(id, 0));
+		await drain(ben, "relay");
+
+		expect(await dueIn(space)).toEqual(["ada"]);
+	});
+
 	it("makes a sharee due as they snooze an ask shared with them and wake it, and no one as they archive one", async () => {
 		const space = await workspaceOf("ada", "ben");
 		const id = await askedBy(space, "ben");

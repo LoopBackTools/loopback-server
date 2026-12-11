@@ -27,7 +27,7 @@ import type { HostPorts } from "../../src/core/index.ts";
 import { Store } from "../../src/core/space/object.ts";
 import type { StoreRpc } from "../../src/core/space/rpc.ts";
 import type { CoreRpc } from "../../src/rpc/wire.ts";
-import { Effect, Layer } from "effect";
+import { Context, Effect, Layer } from "effect";
 import { callsOf, served } from "./served.ts";
 
 /** The store hooks the core exports, each a symbol. */
@@ -42,6 +42,9 @@ const HOOKS = [
 	refusesInboxHook,
 	runInStore,
 ];
+
+/** A service that is no port, beside one that is. */
+class Beside extends Context.Service<Beside, { readonly beside: boolean }>()("test/Beside") {}
 
 /** An ask-events port and an attention port that take every batch, for a deployment's stores. */
 const ports = Layer.merge(
@@ -164,6 +167,15 @@ describe("the core's entrypoints", () => {
 		// @ts-expect-error A layer serving neither port, as one serving a store's own services, is none.
 		const none: HostPorts = Layer.empty;
 		expect(none).toBe(Layer.empty);
+
+		// And so is a layer serving a port and anything else beside it.
+		const beside = Layer.merge(
+			Layer.succeed(AskEvents, AskEvents.of({ publish: () => Effect.void })),
+			Layer.succeed(Beside, Beside.of({ beside: true })),
+		);
+
+		// @ts-expect-error A layer serving more than the ports is none of a store's ports.
+		expect(withPorts(() => beside).Person).toBeDefined();
 
 		expect(served(given.Person)).toEqual(calls);
 		expect(served(given.Space)).toEqual(calls);
