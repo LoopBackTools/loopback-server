@@ -19,6 +19,7 @@ import type { RelayedAsk, Waiting } from "./services.ts";
 import type { Transactions } from "./storage.ts";
 import { ThreadUnreadable } from "./store.ts";
 import type { AskStore, MarkStore } from "./store.ts";
+import type { AttentionStore } from "./attention.ts";
 
 /**
  * A person's store's relay of its shared asks to its workspace's store, which keeps the pointers
@@ -154,6 +155,7 @@ export const relayJob: AlarmJob<
 	| MarkStore
 	| OutboxStore
 	| IdentityStore
+	| AttentionStore
 	| Transactions
 	| Workspace
 	| Host

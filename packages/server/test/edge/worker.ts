@@ -12,7 +12,7 @@ import {
 	Core,
 	coreReadyHook,
 	Space as CoreSpace,
-	withAskEvents,
+	withPorts,
 } from "../../src/core/index.ts";
 import {
 	jobsHook,
@@ -145,8 +145,8 @@ const garbledIn = (args: ReadonlyArray<unknown>): string | undefined => {
 };
 
 /**
- * A person's store as a host that takes the changes to its asks exports it: `withAskEvents`, given
- * a port that records what it takes, for a test to read and steer through the store. A reply whose
+ * A person's store as a host that takes the changes to its asks exports it: `withPorts`, given an
+ * ask-events port that records what it takes, for a test to read and steer through the store. A reply whose
  * words begin with `GARBLED` dies as the store reads it, with the `SyntaxError` that `JSON.parse` of
  * the words throws, which quotes them: a foreign error holding what someone wrote, deep in a store.
  *
@@ -160,7 +160,7 @@ const garbledIn = (args: ReadonlyArray<unknown>): string | undefined => {
  * something slow holds it, and `alarmHeld` resolves once it holds there. It keeps the headers of
  * every socket upgrade it is handed (`upgrades`), so a test can read what reached the store.
  */
-export class Person extends withAskEvents(() => recorder) {
+export class Person extends withPorts(() => recorder).Person {
 	readonly recording = recording;
 	/** The arming of `DyingSocketsCore`'s people's binding, reached through any store, as it is one per runtime. */
 	readonly dyingIds = dyingIds;

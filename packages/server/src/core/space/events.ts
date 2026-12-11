@@ -5,6 +5,8 @@ import { firstBatch, retryAfter } from "../domain/batches.ts";
 import { AskEvents } from "../domain/events.ts";
 import type { ChangeDraft } from "../domain/events.ts";
 import type { AlarmJob } from "./alarm.ts";
+import { attentionDue } from "./attention.ts";
+import type { AttentionStore } from "./attention.ts";
 import { IdentityStore, OutboxStore } from "./outbox-store.ts";
 import { Host } from "./services.ts";
 
@@ -41,14 +43,25 @@ const handsOver = Effect.gen(function* () {
 
 /**
  * Inside a change's transaction, after the write it describes: one outbox row for each draft, in
- * order, when the store hands its changes to a port, and nothing otherwise (RV-20). Each is stamped
+ * order, when the store hands its changes to a port, and nothing otherwise (RV-20); and the store's
+ * person due for the attention port (`attentionDue`), which writes nothing where it isn't given. Each is stamped
  * with an id of its own and the store's workspace and person, from the name it recorded.
  */
 export const recordChanges = (
 	drafts: ReadonlyArray<ChangeDraft>,
-): Effect.Effect<void, never, OutboxStore | IdentityStore | Host> =>
+): Effect.Effect<void, never, OutboxStore | IdentityStore | AttentionStore | Host> =>
 	Effect.gen(function* () {
-		if (drafts.length === 0 || !(yield* handsOver)) {
+		const owner = (yield* Host).owner();
+
+		if (drafts.length === 0 || owner === undefined) {
+			return;
+		}
+
+		// A change to an ask may change its owner's Your turn; those it is shared with hear of it
+		// from the workspace's store, as the change reaches it (`applyShares`).
+		yield* attentionDue([owner]);
+
+		if (!(yield* handsOver)) {
 			return;
 		}
 

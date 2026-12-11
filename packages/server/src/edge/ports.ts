@@ -231,7 +231,7 @@ export interface MeterScope extends RequestScope {
  * person replies or its wait runs out, and a client that leaves before then can end the request,
  * and the meter's await with it, so a meter may never hear of an ask that opened. Counting is the
  * ask-events port's: every ask an agent or a hook opens is an `opened` change, which the person's
- * store hands the port whatever came of the call that opened it (`withAskEvents`, in
+ * store hands the port whatever came of the call that opened it (`withPorts`, in
  * `@loopbacktools/server/core`; docs/architecture.md, "The ask-events port").
  *
  * The edge's own `progress` throws once it has heard its caller go, from its request's `signal`

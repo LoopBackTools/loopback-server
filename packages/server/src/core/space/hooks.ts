@@ -56,6 +56,7 @@ import type { Transactions } from "./storage.ts";
 import { AskStore } from "./store.ts";
 import { approves } from "./settings.ts";
 import type { MarkStore } from "./store.ts";
+import type { AttentionStore } from "./attention.ts";
 
 /**
  * The asks the Loopback plugin's hooks open, and how long they stay open: plan mode's plan as a
@@ -931,6 +932,7 @@ export const hooksJob: AlarmJob<
 	| RelayStore
 	| OutboxStore
 	| IdentityStore
+	| AttentionStore
 	| PauseStore
 	| Host
 	| Waiting

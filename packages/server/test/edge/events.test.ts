@@ -7,10 +7,10 @@ import { api, callTool, json, OWNER, TOKENS } from "./helpers.ts";
 
 /**
  * The ask-events port, as a host wires it: the test deployment exports `Person` as
- * `withAskEvents(recorder)`, so the core reaches every person's store through its own exports with
- * the port given, as hosted's will. Each change goes in through the edge, as an agent's MCP call or
- * a person's HTTP call, and comes out of the port with the workspace, the person whose store holds
- * the ask, and whoever made it.
+ * `withPorts(() => recorder).Person`, so the core reaches every person's store through its own
+ * exports with the port given, as hosted's will. Each change goes in through the edge, as an agent's
+ * MCP call or a person's HTTP call, and comes out of the port with the workspace, the person whose
+ * store holds the ask, and whoever made it.
  */
 
 /** A store of the test deployment's, which holds what its port was handed if it has one. */

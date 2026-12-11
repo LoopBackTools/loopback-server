@@ -3,10 +3,10 @@ import { Context, Schema } from "effect";
 import type { Effect } from "effect";
 
 /**
- * The core's one outward port: every change to an ask, handed to whatever its host does with them,
- * which the core knows nothing of (counting, a permanent record). A host gives it to a person's
- * store (`withAskEvents`); one that gives none has no change written down at all.
- * See docs/architecture.md, "The ask-events port".
+ * The core's first outward port: every change to an ask, handed to whatever its host does with them,
+ * which the core knows nothing of (counting, a permanent record). A host gives it to the stores
+ * (`withPorts`), and the people's stores write their changes to it; one that gives none has no
+ * change written down at all. See docs/architecture.md, "The ask-events port".
  */
 
 /** The port can't take a batch now: it is kept, and handed over again later. */

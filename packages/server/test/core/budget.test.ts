@@ -253,7 +253,7 @@ interface Counted {
 }
 
 /**
- * The owner's store in `namespace`, with the port or without, its SQL metered and its alarm calls
+ * The owner's store in `namespace`, with the ports or without, its SQL metered and its alarm calls
  * counted, once it has taken a call. Its alarm is kept in the test, never set on the runtime, so it
  * runs only when the test runs it (`runDurableObjectAlarm`, which reads it), whatever any clock says.
  * Its workspace's clock is held at `at` (ms), a day ahead unless given, or is the system's for `null`:
@@ -425,8 +425,8 @@ const waitedLife = async (namespace: "MeteredPerson" | "RecordingPerson", second
 	};
 
 	/**
-	 * Hosted, the outbox handed over, as the store's alarm does once a change is kept: its rows
-	 * count, and its alarm calls are the test's own running of it, as the design's measurement had.
+	 * Hosted, the outbox and the attention hints handed over, as the store's alarm does once a change
+	 * is kept: their rows count, and its alarm calls are the test's own running of it, as the design's measurement had.
 	 */
 	const handOver = async () => {
 		if (namespace === "RecordingPerson") {
@@ -495,9 +495,9 @@ describe("what waiting writes", () => {
 		["MeteredPerson", 300, { rows: 12, calls: 0, checks: 10 }],
 		["MeteredPerson", 1800, { rows: 14, calls: 0, checks: 59 }],
 		["MeteredPerson", 28_800, { rows: 58, calls: 0, checks: 930 }],
-		["RecordingPerson", 300, { rows: 18, calls: 2, checks: 10 }],
-		["RecordingPerson", 1800, { rows: 20, calls: 2, checks: 59 }],
-		["RecordingPerson", 28_800, { rows: 64, calls: 2, checks: 930 }],
+		["RecordingPerson", 300, { rows: 22, calls: 2, checks: 10 }],
+		["RecordingPerson", 1800, { rows: 24, calls: 2, checks: 59 }],
+		["RecordingPerson", 28_800, { rows: 68, calls: 2, checks: 930 }],
 	] as const)(
 		"writes what %s's thread waited on for %i s writes, and no more",
 		async (namespace, seconds, measured) => {
@@ -821,7 +821,7 @@ describe("what sharing and the port cost a change", () => {
 
 		/**
 		 * Runs a part of the life, counting it in, and answers the rows it wrote, but for the outbox
-		 * job's deletes of what it handed over.
+		 * job's and the attention job's deletes of what they handed over.
 		 */
 		const part = async <A>(act: () => Promise<A>) => {
 			let lines: ReadonlyArray<MeterLine> = [];
@@ -831,7 +831,7 @@ describe("what sharing and the port cost a change", () => {
 			rows += lines.reduce((sum, line) => sum + line.rowsWritten, 0);
 
 			return lines
-				.filter((line) => !/DELETE FROM outbox/.test(line.sql))
+				.filter((line) => !/DELETE FROM (?:outbox|attention)/.test(line.sql))
 				.reduce((sum, line) => sum + line.rowsWritten, 0);
 		};
 
@@ -889,7 +889,7 @@ describe("what sharing and the port cost a change", () => {
 	 */
 	it.each([
 		["MeteredPerson", { rows: 11, close: 5, calls: 2 }, { rows: 11, close: 5, calls: 2 }],
-		["RecordingPerson", { rows: 15, close: 6, calls: 6 }, { rows: 15, close: 6, calls: 5 }],
+		["RecordingPerson", { rows: 19, close: 7, calls: 6 }, { rows: 19, close: 7, calls: 5 }],
 	] as const)(
 		"costs a hook's ask's life no more rows or alarm calls when the terminal closes it than when it expires (%s)",
 		async (namespace, whenExpired, whenAnswered) => {

@@ -60,6 +60,7 @@ import {
 	workspaceStub,
 } from "./stores.ts";
 import { issuedUpload, ok } from "./answered.ts";
+import { AttentionStore } from "../../src/core/space/attention.ts";
 
 /**
  * The asker sets who an ask is shared with, its audience: groups, or the whole workspace. The
@@ -246,6 +247,7 @@ const relayServices = (
 		RelayStore.layer,
 		OutboxStore.layer,
 		IdentityStore.layer,
+		AttentionStore.layer,
 		Transactions.layer,
 		roomless,
 	).pipe(

@@ -1000,13 +1000,13 @@ is answered with the refusal as a tool error, whose text is JSON (`AgentRefusal`
 
 ## The ask-events port
 
-The core has one outward port of its own: every change to an ask, handed to whatever its host does
-with them. Its host gives it to the people's stores by exporting `withAskEvents(provide)` as
-`Person` in place of the core's: `provide(env)` is a layer serving `AskEvents`
-(`src/core/domain/events.ts`), built from the core Worker's `env`. A host that gives none has
-nothing written: the whole product, without a record of its asks. The core holds no Queue, stream or
-Pipelines binding, and knows nothing of what the changes are for (counting, the permanent record).
-The workspace's store holds no asks, so it takes no port.
+The core's first outward port: every change to an ask, handed to whatever its host does with them.
+Its host gives it by exporting the stores `withPorts(provide)` makes as `Person` and `Space` in
+place of the core's: `provide(env)` is a layer serving `AskEvents` (`src/core/domain/events.ts`),
+`Attention` ("The attention port"), or both, built from the core Worker's `env`. A host that gives
+none has nothing written: the whole product, without a record of its asks. The core holds no Queue,
+stream or Pipelines binding, and knows nothing of what the changes are for (counting, the permanent
+record). Only the people's stores write changes: the workspace's store holds no asks.
 
 **What it carries.** Each change is an `AskChange` (contract revision 4): its own `id`, unique, its
 `seq`, `at`, the `workspace`, the `person` whose store holds the ask, the `askId`, and the `actor`
@@ -1074,17 +1074,18 @@ The test Worker, `packages/server/test/edge/worker.ts`, is a whole deployment, o
 changes to its asks:
 
 ```ts
-import { withAskEvents } from "@loopbacktools/server/core";
+import { withPorts } from "@loopbacktools/server/core";
 import { createEdge } from "@loopbacktools/server/edge";
 
 export default createEdge(PORTS);
 export { Core, Space } from "@loopbacktools/server/core";
-export class Person extends withAskEvents(() => recorder) {}
+export class Person extends withPorts(() => recorder).Person {}
 ```
 
 `recorder` is a layer serving `AskEvents` that keeps each batch it takes, so the edge's tests see
 each change come out of the port after going in through the edge (`test/edge/events.test.ts`). A
-deployment that takes no changes exports the core's `Person` instead.
+deployment that gives both ports exports both stores, `export const { Person, Space } =
+withPorts((env) => …)`; one that takes no changes exports the core's `Person` instead.
 
 Its ports are in `test/edge/deployment.ts`:
 
@@ -1174,8 +1175,8 @@ The core Worker declares `Space` and `Person` as SQLite Durable Objects, binds `
 bucket, declares `CF_VERSION_METADATA`, and sets `LOOPBACK_STORE_LOCATION` where its stores
 should be made, if anywhere: one of `STORE_LOCATIONS` (`@loopbacktools/server/core`), which
 `isStoreLocation` tells, as the core refuses any other, which stops every store. A deployment that
-takes the changes to its asks exports `withAskEvents(provide)` as `Person` instead ("The ask-events
-port"). It has no default export, so a route or a `workers.dev` address reaches nothing in it: an
+gives the ports exports the stores `withPorts(provide)` makes as `Person` and `Space` instead ("The
+ask-events port", "The attention port"). It has no default export, so a route or a `workers.dev` address reaches nothing in it: an
 edge calls it through a service binding that names its `Core` entrypoint. A deployment that reaches
 its core through a binding that can't name one exports `Core` as its own Worker's default, and gives
 that Worker no route. `test/edge/cloudflare.config.ts` shows the bindings of both, in one Worker:

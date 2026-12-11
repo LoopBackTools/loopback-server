@@ -665,6 +665,18 @@ export const MIGRATIONS = {
 			CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value INTEGER NOT NULL) WITHOUT ROWID
 		`;
 	}),
+	"0034_attention": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+
+		// The people whose Your turn the store's moves may have changed, owed to its host's attention
+		// port (`attentionJob`): one row each, `n` rising with each hint, until the port takes them.
+		// Both kinds of store hold them. Safe to run again. Rolled back, code before this neither reads
+		// nor writes it, and the hints still owed are never handed over, which the port's reader
+		// outlives: it reads the truth when it wants it.
+		yield* sql`
+			CREATE TABLE IF NOT EXISTS attention (person TEXT PRIMARY KEY, n INTEGER NOT NULL) WITHOUT ROWID
+		`;
+	}),
 };
 
 /** The migrations as Effect's migrator runs them, those newer than the newest a store recorded. */

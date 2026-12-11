@@ -7,11 +7,12 @@ import type { Clock } from "effect";
 import {
 	AskEvents,
 	AskEventsUnavailable,
+	Attention,
+	AttentionUnavailable,
 	Core as CoreBase,
 	Person as CorePerson,
 	Room as CoreRoom,
-	Space as CoreSpace,
-	withAskEvents,
+	withPorts,
 } from "../../src/core/index.ts";
 import { readyHook, groupsOfHook, clockHook, runInStore } from "../../src/core/space/object.ts";
 import { roomNowHook } from "../../src/core/space/room.ts";
@@ -36,8 +37,63 @@ export class Core extends CoreBase {
 	}
 }
 
-/** The workspace's store, as the core exports it, reading the clock its workspace is held at. */
-export class Space extends CoreSpace {
+/**
+ * What the recording ports have been handed, one array for each batch they took, and whether each
+ * takes the next. One for every recording store in this runtime, read each time a port is called,
+ * never when it is built, so a test turns it off and on between calls.
+ */
+export interface Recording {
+	readonly published: Array<Array<AskChange>>;
+	accepting: boolean;
+	/** Each batch of people the attention port took. */
+	readonly hinted: Array<Array<string>>;
+	/** Whether the attention port takes the next batch. */
+	hinting: boolean;
+}
+
+const recording: Recording = { published: [], accepting: true, hinted: [], hinting: true };
+
+/** An ask-events port that keeps each batch it is handed, or refuses it while it isn't accepting. */
+const recorder = Layer.succeed(
+	AskEvents,
+	AskEvents.of({
+		publish: (changes) =>
+			Effect.suspend(() =>
+				recording.accepting
+					? Effect.sync(() => {
+							recording.published.push([...changes]);
+						})
+					: Effect.fail(new AskEventsUnavailable({ reason: "The recording port is refusing." })),
+			),
+	}),
+);
+
+/** An attention port that keeps each batch it is handed, or refuses it while it isn't hinting. */
+const hints = Layer.succeed(
+	Attention,
+	Attention.of({
+		publish: (people) =>
+			Effect.suspend(() =>
+				recording.hinting
+					? Effect.sync(() => {
+							recording.hinted.push([...people]);
+						})
+					: Effect.fail(new AttentionUnavailable({ reason: "The recording port is refusing." })),
+			),
+	}),
+);
+
+/** The stores as a deployment that gives both ports exports them, each port recording. */
+const recordingStores = withPorts(() => Layer.merge(recorder, hints));
+
+/**
+ * The workspace's store, as a deployment giving the attention port exports it, reading the clock its
+ * workspace is held at.
+ */
+export class Space extends recordingStores.Space {
+	/** What the recording ports have been handed, for a test to read and steer. */
+	readonly recording = recording;
+
 	protected override [clockHook](): Clock.Clock {
 		return storeClock(this.ctx);
 	}
@@ -297,37 +353,10 @@ export class MeteredPerson extends Person {
 }
 
 /**
- * What the recording port has been handed, one array for each batch it took, and whether it takes
- * the next. One for every recording store in this runtime, read each time the port is called, never
- * when it is built, so a test turns it off and on between calls.
+ * A person's store whose host gives it both ports, each recording what it takes. It reads the clock
+ * its workspace is held at, as every store here does.
  */
-export interface Recording {
-	readonly published: Array<Array<AskChange>>;
-	accepting: boolean;
-}
-
-const recording: Recording = { published: [], accepting: true };
-
-/** An ask-events port that keeps each batch it is handed, or refuses it while it isn't accepting. */
-const recorder = Layer.succeed(
-	AskEvents,
-	AskEvents.of({
-		publish: (changes) =>
-			Effect.suspend(() =>
-				recording.accepting
-					? Effect.sync(() => {
-							recording.published.push([...changes]);
-						})
-					: Effect.fail(new AskEventsUnavailable({ reason: "The recording port is refusing." })),
-			),
-	}),
-);
-
-/**
- * A person's store whose host gives it the ask-events port: one that records what it takes. It reads
- * the clock its workspace is held at, as every store here does.
- */
-export class RecordingPerson extends withAskEvents(() => recorder) {
+export class RecordingPerson extends recordingStores.Person {
 	/** What the recording port has been handed, for a test to read and steer. */
 	readonly recording = recording;
 

@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
 	admitHook,
 	AskEvents,
+	Attention,
 	clockHook,
 	Core,
 	coreReadyHook,
@@ -20,7 +21,7 @@ import {
 	refusesInboxHook,
 	runInStore,
 	Space,
-	withAskEvents,
+	withPorts,
 } from "../../src/core/index.ts";
 import { Store } from "../../src/core/space/object.ts";
 import type { StoreRpc } from "../../src/core/space/rpc.ts";
@@ -41,8 +42,11 @@ const HOOKS = [
 	runInStore,
 ];
 
-/** An ask-events port that takes every batch, for a deployment's person's store. */
-const events = Layer.succeed(AskEvents, AskEvents.of({ publish: () => Effect.void }));
+/** An ask-events port and an attention port that take every batch, for a deployment's stores. */
+const ports = Layer.merge(
+	Layer.succeed(AskEvents, AskEvents.of({ publish: () => Effect.void })),
+	Layer.succeed(Attention, Attention.of({ publish: () => Effect.void })),
+);
 
 describe("the core's entrypoints", () => {
 	it("are these alone, each pinned below, beside the core's other exports: a new export fails here until it is", async () => {
@@ -52,6 +56,8 @@ describe("the core's entrypoints", () => {
 			"admitHook",
 			"AskEvents",
 			"AskEventsUnavailable",
+			"Attention",
+			"AttentionUnavailable",
 			"clockHook",
 			"Core",
 			"coreReadyHook",
@@ -70,7 +76,7 @@ describe("the core's entrypoints", () => {
 			"runInStore",
 			"Space",
 			"STORE_LOCATIONS",
-			"withAskEvents",
+			"withPorts",
 		]);
 	});
 
@@ -151,6 +157,9 @@ describe("the core's entrypoints", () => {
 
 		expect(served(Space)).toEqual(calls);
 		expect(served(Person)).toEqual(calls);
-		expect(served(withAskEvents(() => events))).toEqual(calls);
+		const given = withPorts(() => ports);
+
+		expect(served(given.Person)).toEqual(calls);
+		expect(served(given.Space)).toEqual(calls);
 	});
 });

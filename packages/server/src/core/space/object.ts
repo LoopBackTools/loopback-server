@@ -19,6 +19,7 @@ import { Alarm } from "./alarm.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { GroupStore, PeopleStore, RoomLeaves } from "./groups-store.ts";
 import { snapshot } from "./operations.ts";
+import { AttentionStore, attentionJob } from "./attention.ts";
 import { IdentityStore } from "./outbox-store.ts";
 import { pausedShared } from "./paused-feed.ts";
 import { PauseWords } from "./pauses.ts";
@@ -160,12 +161,20 @@ const retryable = (cause: Cause.Cause<unknown>) =>
 const NO_ONE: Me = { id: "", groups: [] };
 
 /**
- * What both kinds of store run with: the passes onto their event sockets, whose store they are,
- * their storage transactions, and the object hosting them. What only a person's store holds, its
- * asks and all that goes with them, is its kind's own (`StoreKind.layer`), which the workspace's
- * store never has.
+ * What both kinds of store run with: the passes onto their event sockets, whose store they are, the
+ * people their moves owe the attention port, their storage transactions, and the object hosting
+ * them. What only a person's store holds, its asks and all that goes with them, is its kind's own
+ * (`StoreKind.layer`), which the workspace's store never has.
  */
-export type StoreServices = TicketStore | IdentityStore | Transactions | Host;
+export type StoreServices = TicketStore | IdentityStore | AttentionStore | Transactions | Host;
+
+/**
+ * The ports a host gives a store: a layer serving the ask-events port, the attention port, or both,
+ * which `withPorts` holds to that. A store reads each as it may be there (`Effect.serviceOption`),
+ * and one given none writes nothing down for either. As a store takes it, any layer that needs
+ * nothing, as a layer serving more is one serving less.
+ */
+export type HostPorts = Layer.Layer<never>;
 
 /**
  * What everything a store runs needs: every store's services, its kind's own `R`, and who reads its
@@ -317,9 +326,9 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 	}
 
 	/**
-	 * The jobs this store's alarm runs, as the store's own person (`#asItsOwn`). A store has none of
-	 * its own: a person's store names its asks' jobs, and the workspace's, which holds no asks, needs
-	 * none.
+	 * The jobs this store's alarm runs, as the store's own person (`#asItsOwn`), before the hints its
+	 * moves owe the attention port, which the alarm runs last (`#newAlarm`). A store has none of its
+	 * own: a person's store names its asks' jobs, and the workspace's its groups'.
 	 */
 	protected [jobsHook](): ReadonlyArray<AlarmJob<Runs<R>>> {
 		return [];
@@ -391,7 +400,9 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 
 		return new Alarm(
 			this.ctx.storage,
-			() => this[jobsHook](),
+			// The hints last, which either kind of store writes (`attentionJob`): a job that closes an ask
+			// makes its people due, and the same run hands them over.
+			() => [...this[jobsHook](), attentionJob],
 			// In the fiber running it, as a change's transaction, whose reads go through the
 			// transaction: as the store's own person, with the services the store's runtime built,
 			// which that fiber holds already.
@@ -449,6 +460,7 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 		const services = Layer.mergeAll(
 			TicketStore.layer,
 			IdentityStore.layer,
+			AttentionStore.layer,
 			Transactions.layer,
 			this.#kind.layer,
 			migrations,
@@ -917,6 +929,10 @@ const ownersOf = (ctx: DurableObjectState, env: unknown, known: KnownSpace) =>
  * runs one job, which delivers the leaves its group changes owe the owners' stores (`leavesJob`).
  * Its ref is its object id.
  *
+ * Its host may give it the attention port (`ports`, which `withPorts` passes): then each of its moves
+ * that may change people's Your turn, a share, a group's members, a sharee's snooze, a removal,
+ * writes those people down with the move and hands them to the port.
+ *
  * It learns its name from its first call by name, as a person's store does, and records it, which
  * every later wake reads: its sockets, opened by ref, need it to reach its people's stores. It
  * takes calls that name no store, by ref, as well. A call naming another store is a defect, and
@@ -928,19 +944,22 @@ export class Space extends Store<
 	readonly #known: KnownSpace;
 
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- published: a deployment's env is the deployment's to type, and its own subclass may pass it on as unknown, which a narrower type here would refuse
-	constructor(ctx: DurableObjectState, env: unknown) {
+	constructor(ctx: DurableObjectState, env: unknown, ports?: HostPorts) {
 		const known: KnownSpace = { space: undefined };
+
+		const own = Layer.mergeAll(
+			PeopleStore.layer,
+			PauseWords.layer,
+			GroupStore.layer,
+			SharedStore.layer,
+			SharedMarkStore.layer,
+			RoomLeaves.layer,
+			ownersOf(ctx, env, known),
+		);
+
 		super(ctx, env, {
 			operations: spaceOperations,
-			layer: Layer.mergeAll(
-				PeopleStore.layer,
-				PauseWords.layer,
-				GroupStore.layer,
-				SharedStore.layer,
-				SharedMarkStore.layer,
-				RoomLeaves.layer,
-				ownersOf(ctx, env, known),
-			),
+			layer: ports === undefined ? own : Layer.merge(own, ports),
 			ref: ctx.id.toString(),
 			owner: () => undefined,
 			page: sharedPage,

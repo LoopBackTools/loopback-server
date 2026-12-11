@@ -17,6 +17,8 @@ export { coreReadyHook } from "./core.ts";
 
 export { AskEvents, AskEventsUnavailable, type ChangeDraft } from "./domain/events.ts";
 
+export { Attention, AttentionUnavailable } from "./domain/attention.ts";
+
 export type { CoreBindings } from "./env.ts";
 
 /**
@@ -27,7 +29,7 @@ export { isPictureId, pictureKey, picturesOf } from "./pictures.ts";
 
 export type { PictureHolder } from "../rpc/types.ts";
 
-export { Space } from "./space/object.ts";
+export { Space, type HostPorts } from "./space/object.ts";
 
 /** A live thread's room, which a person's store holds as a facet of its own (`Person`). */
 export { Room } from "./space/room.ts";
@@ -55,4 +57,6 @@ export {
  */
 export { isStoreLocation, STORE_LOCATIONS, type StoreLocation } from "./space/rpc.ts";
 
-export { Person, withAskEvents } from "./space/person.ts";
+export { Person } from "./space/person.ts";
+
+export { withPorts } from "./space/ports.ts";

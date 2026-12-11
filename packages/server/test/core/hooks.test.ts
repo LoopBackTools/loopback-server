@@ -36,6 +36,7 @@ import { holdWorkspace } from "./clock.ts";
 import { personClientFor, personStores, personStub, roomless } from "./stores.ts";
 import { ok } from "./answered.ts";
 import type { Json, JsonObject } from "../json.ts";
+import { AttentionStore } from "../../src/core/space/attention.ts";
 
 /**
  * The tools the Loopback plugin's hooks call, through the binding as an edge reaches the core: plan
@@ -141,6 +142,7 @@ type InSpace =
 	| RelayStore
 	| OutboxStore
 	| IdentityStore
+	| AttentionStore
 	| PauseStore
 	| SessionProjects
 	| Transactions
@@ -198,6 +200,7 @@ const inSpace = <A, E>(
 			RelayStore.layer,
 			OutboxStore.layer,
 			IdentityStore.layer,
+			AttentionStore.layer,
 			PauseStore.layer,
 			SessionProjects.layer,
 			host,

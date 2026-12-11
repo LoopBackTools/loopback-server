@@ -46,9 +46,10 @@ allowance, so one workspace's uploads can spend it for all of them. Without the 
 501 `picture.unavailable`, and reads and removals of the pictures it keeps carry on. See the
 architecture's "Pictures".
 
-To be handed every change to an ask, export `withAskEvents(provide)` as `Person` instead, where
-`provide(env)` is a layer serving `AskEvents`: see the architecture's "The ask-events port". Without
-it, nothing is written down for one.
+To be handed every change to an ask, or told whose Your turn may have changed, export the stores
+`withPorts(provide)` makes as `Person` and `Space` instead, where `provide(env)` is a layer serving
+`AskEvents`, `Attention` or both: see the architecture's "The ask-events port" and "The attention
+port". Without them, nothing is written down for either.
 
 ## The edge
 

@@ -4,6 +4,7 @@ import type { AskRecord } from "../domain/ask.ts";
 import { AskOpen, SnoozeInvalid } from "../domain/errors.ts";
 import { marksFor } from "../domain/reader.ts";
 import { findAsk, now, view } from "./asks.ts";
+import { attentionDue } from "./attention.ts";
 import { Host } from "./services.ts";
 import { transaction } from "./storage.ts";
 import { AskStore, MarkStore } from "./store.ts";
@@ -62,10 +63,14 @@ export const snooze = Effect.fn("Space.snooze")(function* (
 				return yield* new SnoozeInvalid({ reason: "Snooze it until a time in the future." });
 			}
 
-			return {
-				record: found,
-				changed: yield* marks.snooze(reader, found.id, new Date(wakes).toISOString()),
-			};
+			const snoozed = yield* marks.snooze(reader, found.id, new Date(wakes).toISOString());
+
+			// Their Your turn loses it until it wakes.
+			if (snoozed) {
+				yield* attentionDue([reader]);
+			}
+
+			return { record: found, changed: snoozed };
 		}),
 	);
 
@@ -76,9 +81,22 @@ export const snooze = Effect.fn("Space.snooze")(function* (
 export const wake = Effect.fn("Space.wake")(function* (askId: string, reader: string) {
 	yield* marksFor(reader);
 	const marks = yield* MarkStore;
-	const record = yield* findAsk(askId);
 
-	return yield* marked(record, reader, yield* marks.wake(reader, record.id));
+	const { record, changed } = yield* transaction(
+		Effect.gen(function* () {
+			const found = yield* findAsk(askId);
+			const woke = yield* marks.wake(reader, found.id);
+
+			// Their Your turn has it again, if it is their move.
+			if (woke) {
+				yield* attentionDue([reader]);
+			}
+
+			return { record: found, changed: woke };
+		}),
+	);
+
+	return yield* marked(record, reader, changed);
 });
 
 /**

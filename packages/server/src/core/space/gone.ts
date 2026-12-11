@@ -13,6 +13,7 @@ import { Waiting } from "./services.ts";
 import type { Transactions } from "./storage.ts";
 import { AskStore } from "./store.ts";
 import type { MarkStore } from "./store.ts";
+import type { AttentionStore } from "./attention.ts";
 
 /**
  * The gone job: closes every ask on its agent's move (`awaitsItsAgent`), one the person asked back
@@ -43,6 +44,7 @@ export const goneJob: AlarmJob<
 	| RelayStore
 	| OutboxStore
 	| IdentityStore
+	| AttentionStore
 	| PauseStore
 	| Host
 	| Waiting

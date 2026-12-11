@@ -47,6 +47,8 @@ export const EVENTS = {
 	alarmJobDied: "core.alarm_job_died",
 	/** The deployment's ask-events port didn't take a batch of changes, which is handed over again. */
 	askEventsRefused: "core.ask_events_refused",
+	/** The deployment's attention port didn't take a batch of people, which is handed over again. */
+	attentionRefused: "core.attention_refused",
 	/** An ask couldn't be read for now to relay it to the people it's shared with: the relay waits. */
 	relayAskUnavailable: "core.relay_ask_unavailable",
 	/** The workspace's store didn't answer the relay: it waits. */

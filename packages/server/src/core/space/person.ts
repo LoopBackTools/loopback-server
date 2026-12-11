@@ -1,6 +1,5 @@
 import { REVISION } from "@loopbacktools/contract/schema";
 import { Effect, Layer, Option } from "effect";
-import type { AskEvents } from "../domain/events.ts";
 import { SpaceErasing } from "../domain/errors.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { outboxJob } from "./events.ts";
@@ -8,7 +7,7 @@ import { goneJob } from "./gone.ts";
 import { hooksJob } from "./hooks.ts";
 import type { StoreName } from "./names.ts";
 import { Store, admitHook, forgetHook, jobsHook, readyHook, runInStore } from "./object.ts";
-import type { Runs, Space } from "./object.ts";
+import type { HostPorts, Runs, Space } from "./object.ts";
 import { page } from "./operations.ts";
 import { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
 import { pausedOwn } from "./paused-feed.ts";
@@ -131,16 +130,17 @@ export type PersonServices =
  * workspace's store, so erasing the workspace erases it, and then records its name, which every
  * later wake reads once. A call naming another store is a defect, and runs nothing.
  *
- * Its host may give it the ask-events port (`events`, which `withAskEvents` passes): then every
- * change to an ask it holds is written to its outbox with the change and handed to the port. Given
- * none, nothing is written. The port travels through the constructor, as no subclass can call a
- * method before `super()`, which builds the store's services.
+ * Its host may give it the ask-events port and the attention port (`ports`, which `withPorts`
+ * passes): then every change to an ask it holds is written to its outbox with the change and handed
+ * to the ask-events port, and each change and each of its person's snoozes makes them due for the
+ * attention port. Given neither, nothing is written. The ports travel through the constructor, as
+ * no subclass can call a method before `super()`, which builds the store's services.
  */
 export class Person extends Store<PersonServices> {
 	readonly #known: Known;
 
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- published: a deployment's env is the deployment's to type, and its own subclass may pass it on as unknown, which a narrower type here would refuse
-	constructor(ctx: DurableObjectState, env: unknown, events?: Layer.Layer<AskEvents>) {
+	constructor(ctx: DurableObjectState, env: unknown, ports?: HostPorts) {
 		const known: Known = { name: undefined };
 		const waits = new Waits(ctx, buildOf(env));
 
@@ -159,7 +159,7 @@ export class Person extends Store<PersonServices> {
 
 		super(ctx, env, {
 			operations: personOperations,
-			layer: events === undefined ? own : Layer.merge(own, events),
+			layer: ports === undefined ? own : Layer.merge(own, ports),
 			ref: personRef(ctx.id.toString()),
 			owner: () => known.name?.person,
 			page,
@@ -279,21 +279,3 @@ export class Person extends Store<PersonServices> {
 		this.#known.name = undefined;
 	}
 }
-
-/**
- * A person's store whose host gives it the ask-events port: `provide(env)` is the layer that serves
- * it, built from the Worker's own `env`. A deployment exports it as `Person` in place of the core's.
- * The class is `class extends Person { constructor(ctx, env) { super(ctx, env, provide(env)) } }`.
- * `provide` types `env` as its deployment does, `(env: Env) => …`: the core hands it the Worker's
- * `env` as it came.
- */
-export const withAskEvents = (provide: (env: never) => Layer.Layer<AskEvents>): typeof Person =>
-	class extends Person {
-		// oxlint-disable-next-line anti-slop/no-unknown-parameters -- published: a deployment's env is the deployment's to type, and its own subclass may pass it on as unknown, which a narrower type here would refuse
-		constructor(ctx: DurableObjectState, env: unknown) {
-			// SAFETY: `provide` is the deployment's own, typed by its Env, and the env is the one the
-			// platform hands the deployment's class, so it is the deployment's Env.
-			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- published: provide takes the env as never so a deployment's (env: Env) => … is one, and typing it otherwise would change withAskEvents' API
-			super(ctx, env, provide(env as never));
-		}
-	};

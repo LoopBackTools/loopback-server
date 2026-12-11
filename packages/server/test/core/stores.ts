@@ -144,35 +144,39 @@ export const renameAsk = async (
 	});
 };
 
+/** A store's queue a test waits on: its relay, its ask-events outbox, or its attention hints. */
+export type Queue = "relay" | "outbox" | "attention";
+
 /**
- * How many rows the store's `relay`, or its ask-events `outbox`, holds waiting to be sent: every row
- * of the relay, and every row of the outbox but its first, which is the last change handed over (or,
- * before any was, the row its migration starts it with), kept so no number is used again.
+ * How many rows the store's `relay`, its ask-events `outbox` or its `attention` holds waiting to be
+ * sent: every row of the relay and of attention, and every row of the outbox but its first, which
+ * is the last change handed over (or, before any was, the row its migration starts it with), kept so
+ * no number is used again.
  */
 export const waitingIn = (
 	stub: DurableObjectStub<Rpc.DurableObjectBranded | undefined>,
-	table: "relay" | "outbox",
+	table: Queue,
 ): Promise<number> =>
 	runInDurableObject(
 		stub,
 		(_object, state) =>
 			state.storage.sql
 				.exec<{ n: number }>(
-					table === "relay"
-						? "SELECT COUNT(*) AS n FROM relay"
-						: "SELECT COUNT(*) AS n FROM outbox WHERE seq > (SELECT MIN(seq) FROM outbox)",
+					table === "outbox"
+						? "SELECT COUNT(*) AS n FROM outbox WHERE seq > (SELECT MIN(seq) FROM outbox)"
+						: `SELECT COUNT(*) AS n FROM ${table}`,
 				)
 				.one().n,
 	);
 
 /**
- * Runs the store's alarm until `table` (`relay`, or the ask-events `outbox`) holds nothing waiting
+ * Runs the store's alarm until `table` (`relay`, the ask-events `outbox` or `attention`) holds nothing waiting
  * (`waitingIn`), at most ten times, failing past that: what a test does before it reads what the
  * relay or the outbox made, as none relies on whether the runtime runs a due alarm by itself.
  */
 export const drain = async (
 	stub: DurableObjectStub<Rpc.DurableObjectBranded | undefined>,
-	table: "relay" | "outbox",
+	table: Queue,
 ): Promise<void> => {
 	const waiting = () => waitingIn(stub, table);
 

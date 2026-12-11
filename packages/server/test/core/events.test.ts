@@ -117,10 +117,14 @@ const published = async ({ stub, space }: Recorded) =>
 /** Every change the port took of the store's, in the order it took them. */
 const changes = async (recorded: Recorded) => (await published(recorded)).flat();
 
-/** Whether the port takes the batches it is handed. */
+/**
+ * Whether the port takes the batches it is handed, and the attention port beside it, which would
+ * otherwise set the store's alarm for its own job as each change makes the person due.
+ */
 const accepting = ({ stub }: Recorded, accepts: boolean) =>
 	runInDurableObject(stub, (object: RecordingPerson) => {
 		object.recording.accepting = accepts;
+		object.recording.hinting = accepts;
 	});
 
 /** How many changes the store's outbox holds waiting for the port. */
