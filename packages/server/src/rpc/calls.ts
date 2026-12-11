@@ -107,17 +107,19 @@ const idsOf = (as: CallingAs, call: string): Fields => {
 /**
  * Pages for a failure a core answered, as `as` says, the first alerted Worker to read it: an error
  * for a defect, a setting or a bad call, which holds the failure's type and frames, so Workers Issues
- * raises it, and a warning for a store that didn't answer.
+ * raises it, and a warning for a store that didn't answer. Messages' `CoreBehind`, which ran nothing
+ * and its caller tries again, is paged by nobody.
  */
 export const page = (as: CallingAs, failed: CallFailed): void => {
-	if (as.quiet === true) {
+	const { error } = failed;
+
+	if (as.quiet === true || error.code === "CoreBehind") {
 		return;
 	}
 
 	pagedFailures.add(failed);
 
 	const write = log(as.service);
-	const { error } = failed;
 
 	const fields: Fields = {
 		...idsOf(as, failed.call),

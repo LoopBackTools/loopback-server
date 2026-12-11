@@ -2,7 +2,7 @@ import { budgetsFor } from "@loopbacktools/server/edge";
 import { runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { Predicate, Schema } from "effect";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PostInput, WaitInput } from "../../src/contract/index.ts";
 import { Claimed, Page, Posted, Released } from "../../src/contract/schema.ts";
 import { boardName } from "../../src/core/rpc.ts";
@@ -581,6 +581,19 @@ describe("the edge, meeting a core behind its caller", () => {
 			}),
 		});
 
+		const lines: Array<string> = [];
+		const errors: Array<string> = [];
+
+		const spies = (["debug", "info", "log", "warn", "error"] as const).map((method) =>
+			vi.spyOn(console, method).mockImplementation((...written: Array<unknown>) => {
+				lines.push(JSON.stringify(written));
+
+				if (method === "error") {
+					errors.push(JSON.stringify(written));
+				}
+			}),
+		);
+
 		const over = await behind(
 			new Request(`${BASE}/claim`, {
 				method: "POST",
@@ -601,6 +614,13 @@ describe("the edge, meeting a core behind its caller", () => {
 			{ edge: behind },
 		);
 
+		for (const spy of spies) {
+			spy.mockRestore();
+		}
+
 		expect(refusedIn(claiming.result)).toMatchObject({ code: "core.retry_later" });
+		// It ran nothing, and its caller tries again: no one pages it, nor writes an error of it.
+		expect(lines.filter((line) => line.includes("messages.core_failed"))).toEqual([]);
+		expect(errors).toEqual([]);
 	});
 });
