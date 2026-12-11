@@ -14,9 +14,10 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import { personName } from "../../src/core/space/rpc.ts";
 import { workspaceStub } from "../core/stores.ts";
 import { core, OWNER } from "./helpers.ts";
-import type { Space } from "./worker.ts";
+import type { Person, Space } from "./worker.ts";
 
 /** How one of the core's calls ended, as its tail tells it. */
 interface Ended {
@@ -150,6 +151,31 @@ describe("a host's call to the core, its answer taken a moment late", () => {
 		const space = answering();
 
 		expect(await host(space).upgrade("a-ticket", "misplaced", TAKES_MS)).toBe("status 500");
+		expect(await endedOnce("fetch")).toEqual(answered("fetch"));
+	});
+
+	it("ends as answered when a core whose call died answers a socket's upgrade 500", async () => {
+		const space = answering();
+		const issued = await core().EventTickets_issue({ ...OWNER, space }, { feed: "own" });
+
+		if (issued.status !== 201) {
+			throw new Error(`The ticket was refused: ${issued.status}`);
+		}
+
+		// The core whose people's binding dies between the upgrade's two asks for its store.
+		const people = exports.Person.get(exports.Person.idFromName(personName(space, OWNER.actor.id)));
+
+		const arm = (armed: boolean) =>
+			runInDurableObject(people, (instance: Person) => {
+				instance.dyingIds.armed = armed;
+				instance.dyingIds.asked = 0;
+			});
+
+		await arm(true);
+		await coreTail().fetch("http://core-tail/?clear");
+
+		expect(await host(space).upgrade(issued.body.ticket, "dying", TAKES_MS)).toBe("status 500");
+		await arm(false);
 		expect(await endedOnce("fetch")).toEqual(answered("fetch"));
 	});
 

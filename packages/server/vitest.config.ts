@@ -71,7 +71,7 @@ const coreProject = (
  */
 const CORE_TAIL = `
 const ended = [];
-const CORES = new Set(["Core", "HookedCore", "MisplacedCore"]);
+const CORES = new Set(["Core", "HookedCore", "MisplacedCore", "DyingSocketsCore"]);
 export default {
 	tail(events) {
 		for (const event of events) {

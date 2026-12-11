@@ -1252,6 +1252,62 @@ describe("a failure at a boundary", () => {
 		expect(allText()).not.toContain(words);
 	});
 
+	it("answers a socket whose core died opening it 500 server.defect, naming the incident the core's line names, which the edge pages", async () => {
+		const issued = await api("/events/tickets?feed=own", { method: "POST" });
+		expect(issued.status).toBe(201);
+		const { ticket }: { readonly ticket: string } = await issued.json();
+		const store = exports.Person.get(exports.Person.idFromName(personName("default", "owner")));
+
+		const arm = (armed: boolean) =>
+			runInDurableObject(store, (instance: Person) => {
+				instance.dyingIds.armed = armed;
+				instance.dyingIds.asked = 0;
+			});
+
+		// The upgrade, through an edge in front of the core whose people's binding dies mid-call.
+		await arm(true);
+
+		const response = await fetchEdge(
+			`${BASE}/events`,
+			{
+				headers: {
+					Upgrade: "websocket",
+					"Sec-WebSocket-Protocol": `loopback.v1, loopback.ticket.${ticket}`,
+				},
+			},
+			deploy({ cores: () => ({ of: () => rpcOf(env.DYING_SOCKETS_CORE) }) }),
+		);
+
+		await arm(false);
+
+		expect(response.status).toBe(500);
+		const body: { readonly message: string } = await response.json();
+		expect(body).toEqual({
+			code: "server.defect",
+			message: expect.stringMatching(/^Something went wrong in Loopback\. Incident \S+\.$/),
+		});
+		const incident = /Incident (\S+)\.$/.exec(body.message)?.[1];
+		expect(incident).toEqual(expect.any(String));
+
+		// The core's line, where the call died, names the incident its answer carries; the edge's
+		// adapter, the first alerted Worker to read the answer, pages it naming the same.
+		expect(
+			named("core.call_died").map(({ method, line }) => [
+				method,
+				line["loopback.call"],
+				line["loopback.incident.id"],
+			]),
+		).toEqual([["error", "fetch", incident]]);
+		expect(
+			named("edge.core_failed").map(({ method, line }) => [
+				method,
+				line["loopback.call"],
+				line["error.type"],
+				line["loopback.incident.id"],
+			]),
+		).toEqual([["error", "fetch", "CallDied", incident]]);
+	});
+
 	it("hands an inbox the 503 of a store reset as it opened, through the edge", async () => {
 		const words = secret();
 		const issued = await api("/events/tickets?feed=own", { method: "POST" });

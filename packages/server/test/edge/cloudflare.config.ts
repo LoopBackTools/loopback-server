@@ -35,6 +35,8 @@ export default defineConfig({
 			UNENCODABLE_CORE: bindings.worker({ worker: name, exportName: "UnencodableCore" }),
 			// A core over R2 that fails each call's first read and first delete.
 			FLAKY_FILES_CORE: bindings.worker({ worker: name, exportName: "FlakyFilesCore" }),
+			// A core whose people's stores' binding dies between a socket's two asks for its store.
+			DYING_SOCKETS_CORE: bindings.worker({ worker: name, exportName: "DyingSocketsCore" }),
 			// Each person's two tokens: their inbox's, which answers, and their agents', which asks.
 			LOOPBACK_TOKENS: bindings.text(
 				JSON.stringify({

@@ -4,7 +4,7 @@ import type { Me } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import type { AskChange } from "@loopbacktools/contract/schema";
 import { DurableObject, exports, RpcTarget, WorkerEntrypoint } from "cloudflare:workers";
-import { Cause, Effect, Layer } from "effect";
+import { Cause, Effect, Layer, Predicate } from "effect";
 import type { Clock } from "effect";
 import {
 	AskEvents,
@@ -162,6 +162,8 @@ const garbledIn = (args: ReadonlyArray<unknown>): string | undefined => {
  */
 export class Person extends withAskEvents(() => recorder) {
 	readonly recording = recording;
+	/** The arming of `DyingSocketsCore`'s people's binding, reached through any store, as it is one per runtime. */
+	readonly dyingIds = dyingIds;
 	/** The headers of each socket upgrade this store was handed, as it was handed them, in order. */
 	readonly upgrades: Array<Readonly<Record<string, string>>> = [];
 	unreachable: string | undefined = undefined;
@@ -416,6 +418,61 @@ export class UnencodablePerson extends Store {
 	}
 }
 
+/**
+ * Whether `DyingSocketsCore`'s people's binding fails, and how many ids it has been asked for since it
+ * was armed: one for every such core in this runtime, so a test arms it through a store.
+ */
+interface DyingIds {
+	armed: boolean;
+	asked: number;
+}
+
+const dyingIds: DyingIds = { armed: false, asked: 0 };
+
+/**
+ * The people's stores' binding as `DyingSocketsCore` reaches it: the Worker's own, but that once armed
+ * (`dyingIds`), the second id it is asked for throws, as a binding the platform let go of mid-call
+ * might. A socket's upgrade asks for its store's id twice, once to check its ticket and once to reach
+ * the store, so it dies between the two: a defect in the core, of no store's answer.
+ */
+const dyingPeople = (people: DurableObjectNamespace<Person>): DurableObjectNamespace<Person> =>
+	new Proxy(people, {
+		get(target, name) {
+			if (name !== "idFromString") {
+				// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as a namespace answers its own
+				const value: unknown = Reflect.get(target, name);
+
+				if (Predicate.isFunction(value)) {
+					const own: unknown = value.bind(target);
+
+					return own;
+				}
+
+				return value;
+			}
+
+			return (id: string) => {
+				if (dyingIds.armed) {
+					dyingIds.asked += 1;
+
+					if (dyingIds.asked === 2) {
+						throw new Error("The people's stores' binding went away mid-call.");
+					}
+				}
+
+				return target.idFromString(id);
+			};
+		},
+	});
+
+/** A core whose people's stores' binding dies between a socket's two asks for its store (`dyingPeople`). */
+export class DyingSocketsCore extends Core {
+	protected static override readonly stores: StoreNamespaces = {
+		space: () => exports.Space,
+		person: () => dyingPeople(exports.Person),
+	};
+}
+
 /** A core whose people's stores are the unencodable store (`UnencodablePerson`). */
 export class UnencodableCore extends Core {
 	protected static override readonly stores: StoreNamespaces = {
@@ -504,8 +561,12 @@ export class LateCaller extends DurableObject<Env> {
 	 * An inbox's socket upgrade with `ticket`, to the core or the misplaced one, its answer taken
 	 * `takesMs` late: answered with the upgrade's status.
 	 */
-	upgrade(ticket: string, core: "core" | "misplaced", takesMs: number): Promise<string> {
-		const binding = core === "core" ? this.env.CORE : this.env.MISPLACED_CORE;
+	upgrade(ticket: string, core: "core" | "misplaced" | "dying", takesMs: number): Promise<string> {
+		const binding = {
+			core: this.env.CORE,
+			misplaced: this.env.MISPLACED_CORE,
+			dying: this.env.DYING_SOCKETS_CORE,
+		}[core];
 
 		return this.#late(
 			this.#core(binding).fetch(
