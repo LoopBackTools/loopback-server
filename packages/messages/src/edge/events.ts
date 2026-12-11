@@ -298,6 +298,8 @@ const payloadOf = (board: string, entry: Entry): EventPayload => {
 			return entry.key.startsWith("thread:")
 				? { ...at, thread: entry.key.slice("thread:".length), author: entry.holder }
 				: { ...at, author: entry.holder };
+		case "unfollowed":
+			return { ...at, thread: entry.thread, author: entry.name };
 		default:
 			return at;
 	}

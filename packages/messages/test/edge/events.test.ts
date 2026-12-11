@@ -168,7 +168,7 @@ describe("following a board over MCP Events", () => {
 	});
 
 	it("polls entries after a cursor, with no text a name wrote in any payload", async () => {
-		const { board, author, head } = await twoNames();
+		const { board, reviewer, author, head } = await twoNames();
 
 		const first = await posted(TOKENS.bo.agents, {
 			as: author,
@@ -184,7 +184,17 @@ describe("following a board over MCP Events", () => {
 			to: ["planner"],
 		});
 
-		// The board's opening, the post, its label change and the reply, each an entry of its own.
+		// The reviewer, addressed in the post, leaves the thread.
+		const left = await post("/release", TOKENS.ada.agents, {
+			as: reviewer,
+			thread: first.thread,
+			leave: true,
+		});
+
+		expect(left.status).toBe(200);
+
+		// The board's opening, the post, its label change, the reply and the leaving, each an entry
+		// of its own.
 		const polled = await poll({ board }, String(head));
 		expect(polled.error).toBeUndefined();
 
@@ -206,11 +216,12 @@ describe("following a board over MCP Events", () => {
 				author: "author",
 				to: ["planner"],
 			}),
+			event(reply.seq + 1, { kind: "unfollowed", thread: first.thread, author: "reviewer" }),
 		]);
 
 		expect(polled.result).toMatchObject({
 			resultType: "complete",
-			cursor: String(reply.seq),
+			cursor: String(reply.seq + 1),
 			truncated: false,
 			hasMore: false,
 			nextPollMs: 2000,
@@ -232,7 +243,7 @@ describe("following a board over MCP Events", () => {
 		// With no cursor, it starts from now: nothing, at the head.
 		expect((await poll({ board }, null)).result).toMatchObject({
 			events: [],
-			cursor: String(reply.seq),
+			cursor: String(reply.seq + 1),
 			truncated: false,
 			hasMore: false,
 		});
