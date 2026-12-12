@@ -33,8 +33,10 @@ const RETRY_FIRST_MS = 10_000;
 const RETRY_MOST_MS = 5 * 60_000;
 
 /**
- * How long a queue waits to send a batch again after `failures` failures in a row: 10 s after the
- * first, doubling with each one after it, up to five minutes.
+ * How long a queue waits to send a batch again after `failures` failures in a row: up to 10 s after
+ * the first, doubling with each one after it, up to five minutes; and, by `roll`, a draw in [0, 1),
+ * anywhere from just over half that back-off to all of it, so stores that failed together, as when
+ * their port was down, don't all try again at once. A roll of 0 waits the whole back-off.
  */
-export const retryAfter = (failures: number): number =>
-	Math.min(RETRY_FIRST_MS * 2 ** (failures - 1), RETRY_MOST_MS);
+export const retryAfter = (failures: number, roll: number = Math.random()): number =>
+	Math.ceil(Math.min(RETRY_FIRST_MS * 2 ** (failures - 1), RETRY_MOST_MS) * (1 - roll / 2));

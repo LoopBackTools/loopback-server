@@ -585,7 +585,14 @@ const throughOutage = async (outage: number, tryAt: (run: number) => Promise<Exi
 const keptThrough = async (seen: Awaited<ReturnType<typeof throughOutage>>, outage: number) => {
 	const sorted = seen.ids.toSorted();
 	expect(seen.kept).toEqual(sorted);
-	expect(seen.waits).toEqual(Array.from({ length: outage }, (_, failed) => retryAfter(failed + 1)));
+	// Each wait within its back-off's spread: half of it to all of it.
+	expect(seen.waits).toHaveLength(outage);
+	expect(
+		seen.waits.every(
+			(wait, failed) =>
+				wait !== null && wait > retryAfter(failed + 1, 0) / 2 && wait <= retryAfter(failed + 1, 0),
+		),
+	).toBe(true);
 	expect(seen.batches).toEqual(Array.from({ length: outage + 1 }, () => sorted));
 	expect(seen.left).toEqual([]);
 	expect((await pointers(seen.space)).map((pointer) => pointer.askId).toSorted()).toEqual(sorted);

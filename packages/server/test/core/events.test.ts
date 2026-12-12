@@ -648,8 +648,11 @@ describe("the ask-events port", () => {
 		expect(await runDurableObjectAlarm(stub)).toBe(true);
 		expect(await outboxRows(stub)).toBe(3);
 		expect(await published(recorded)).toEqual([]);
+		const refusedAt = heldAt(recorded.space);
 		const retry = (await alarmOf(recorded)) ?? 0;
-		expect(retry).toBeGreaterThanOrEqual(heldAt(recorded.space) + 10_000);
+		// The first back-off, spread: over half of 10 s, and no more than 10 s.
+		expect(retry).toBeGreaterThan(refusedAt + 5000);
+		expect(retry).toBeLessThanOrEqual(refusedAt + 10_000);
 
 		// A change made meanwhile waits for the batch's retry, rather than trying the port again now.
 		await run(store.open(question("Merge it?")));
@@ -657,7 +660,9 @@ describe("the ask-events port", () => {
 		expect(await outboxRows(stub)).toBe(4);
 
 		await accepting(recorded, true);
-		holdWorkspace(recorded.space, retry);
+		// By the back-off's ceiling every job's first retry is due, the store's other queues' among them,
+		// whose own spread may have set the alarm before this one's.
+		holdWorkspace(recorded.space, refusedAt + 10_000);
 		expect(await runDurableObjectAlarm(stub)).toBe(true);
 		const batches = await published(recorded);
 		expect(batches.map((batch) => batch.map((change) => change.type))).toEqual([

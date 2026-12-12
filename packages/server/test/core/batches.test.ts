@@ -29,10 +29,23 @@ describe("a batch", () => {
 		expect(take([])).toEqual([]);
 	});
 
-	it("not taken, is sent again 10 s on, the wait doubling with each failure in a row to five minutes", () => {
-		expect([1, 2, 3, 4, 5, 6, 12].map(retryAfter)).toEqual([
+	it("not taken, is sent again up to 10 s on, the wait doubling with each failure in a row to five minutes", () => {
+		// The highest roll waits the whole back-off; the lowest, half of it.
+		expect([1, 2, 3, 4, 5, 6, 12].map((failures) => retryAfter(failures, 0))).toEqual([
 			10_000, 20_000, 40_000, 80_000, 160_000, 300_000, 300_000,
 		]);
+		expect([1, 6].map((failures) => retryAfter(failures, 1))).toEqual([5000, 150_000]);
+	});
+
+	it("spreads the waits of queues that failed together, each within half its back-off and all of it", () => {
+		for (const failures of [1, 3, 6, 12]) {
+			const ceiling = retryAfter(failures, 0);
+			const waits = Array.from({ length: 200 }, () => retryAfter(failures));
+
+			expect(waits.every((wait) => wait > ceiling / 2 && wait <= ceiling)).toBe(true);
+			// Not in lockstep: at least a few distinct waits among 200.
+			expect(new Set(waits).size).toBeGreaterThan(10);
+		}
 	});
 });
 

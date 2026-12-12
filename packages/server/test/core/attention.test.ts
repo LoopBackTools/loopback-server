@@ -181,14 +181,19 @@ describe("a person's store's hints to the attention port", () => {
 		expect(await waitingIn(stub, "attention")).toBe(1);
 		expect(await hinted(recorded)).toEqual([]);
 
+		const refusedAt = heldAt(recorded.space);
 		const retry = (await alarmOf(recorded)) ?? 0;
-		expect(retry).toBeGreaterThanOrEqual(heldAt(recorded.space) + 10_000);
+		// The first back-off, spread: over half of 10 s, and no more than 10 s.
+		expect(retry).toBeGreaterThan(refusedAt + 5000);
+		expect(retry).toBeLessThanOrEqual(refusedAt + 10_000);
 
 		await run(store.open(question(actor, "Merge it?")));
 		expect(await alarmOf(recorded)).toBe(retry);
 
 		await hinting(recorded, true);
-		holdWorkspace(recorded.space, retry);
+		// By the back-off's ceiling every job's first retry is due, the store's other queues' among them,
+		// whose own spread may have set the alarm before this one's.
+		holdWorkspace(recorded.space, refusedAt + 10_000);
 		expect(await runDurableObjectAlarm(stub)).toBe(true);
 		expect(await hinted(recorded)).toEqual([[person]]);
 		expect(await waitingIn(stub, "attention")).toBe(0);

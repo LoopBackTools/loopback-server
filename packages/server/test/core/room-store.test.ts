@@ -740,7 +740,7 @@ describe("a thread's room as access changes", () => {
 		bo.socket.close();
 	});
 
-	it("closes the room socket of someone who leaves a group once the workspace's store's alarm has run, when the owner's store didn't answer, trying it again 10 s on", async () => {
+	it("closes the room socket of someone who leaves a group once the workspace's store's alarm has run, when the owner's store didn't answer, trying it again within 10 s", async () => {
 		const { space, ada } = fresh();
 		const askId = await review(ada);
 		const group = await sharedWithBosGroup(space, ada, askId);
@@ -757,9 +757,14 @@ describe("a thread's room as access changes", () => {
 			answerLeavingRooms(space);
 		}
 
-		expect(
-			await runInDurableObject(workspaceStub(space), (_object, state) => state.storage.getAlarm()),
-		).toBe(at + 10_000);
+		// The first back-off, spread: over half of 10 s, and no more than 10 s.
+		const retry =
+			(await runInDurableObject(workspaceStub(space), (_object, state) =>
+				state.storage.getAlarm(),
+			)) ?? 0;
+
+		expect(retry).toBeGreaterThan(at + 5000);
+		expect(retry).toBeLessThanOrEqual(at + 10_000);
 		holdWorkspace(space, at + 60_000);
 
 		try {
