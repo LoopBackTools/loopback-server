@@ -59,6 +59,7 @@ const recording = async () => {
 	await runInDurableObject(stub, (object: RecordingPerson) => {
 		object.recording.published.length = 0;
 		object.recording.accepting = true;
+		object.recording.roll = undefined;
 	});
 
 	const store = personClient(() => stub, {
@@ -125,6 +126,12 @@ const accepting = ({ stub }: Recorded, accepts: boolean) =>
 	runInDurableObject(stub, (object: RecordingPerson) => {
 		object.recording.accepting = accepts;
 		object.recording.hinting = accepts;
+	});
+
+/** The roll every back-off of the store's queues is drawn by from here on, so a row can say when. */
+const rolling = ({ stub }: Recorded, roll: number) =>
+	runInDurableObject(stub, (object: RecordingPerson) => {
+		object.recording.roll = roll;
 	});
 
 /** How many changes the store's outbox holds waiting for the port. */
@@ -643,16 +650,14 @@ describe("the ask-events port", () => {
 		holdTheOutbox(recorded.space);
 		const { store, stub } = recorded;
 		await accepting(recorded, false);
+		await rolling(recorded, 0.5);
 		const asked = await run(store.open(question("Ship it?")));
 		await run(store.reply(asked.id, yes(), ADA_IN_PERSON));
 		expect(await runDurableObjectAlarm(stub)).toBe(true);
 		expect(await outboxRows(stub)).toBe(3);
 		expect(await published(recorded)).toEqual([]);
-		const refusedAt = heldAt(recorded.space);
-		const retry = (await alarmOf(recorded)) ?? 0;
-		// The first back-off, spread: over half of 10 s, and no more than 10 s.
-		expect(retry).toBeGreaterThan(refusedAt + 5000);
-		expect(retry).toBeLessThanOrEqual(refusedAt + 10_000);
+		const retry = heldAt(recorded.space) + 7500;
+		expect(await alarmOf(recorded)).toBe(retry);
 
 		// A change made meanwhile waits for the batch's retry, rather than trying the port again now.
 		await run(store.open(question("Merge it?")));
@@ -660,9 +665,7 @@ describe("the ask-events port", () => {
 		expect(await outboxRows(stub)).toBe(4);
 
 		await accepting(recorded, true);
-		// By the back-off's ceiling every job's first retry is due, the store's other queues' among them,
-		// whose own spread may have set the alarm before this one's.
-		holdWorkspace(recorded.space, refusedAt + 10_000);
+		holdWorkspace(recorded.space, retry);
 		expect(await runDurableObjectAlarm(stub)).toBe(true);
 		const batches = await published(recorded);
 		expect(batches.map((batch) => batch.map((change) => change.type))).toEqual([

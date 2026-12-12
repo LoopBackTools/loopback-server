@@ -2,7 +2,7 @@ import { EVERYONE, groupPrincipal, personPrincipal } from "@loopbacktools/contra
 import { Clock, Context, Effect, Exit, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { EVENTS } from "../../log/events.ts";
-import { retryAfter } from "../domain/batches.ts";
+import { drawRetryAfter } from "../domain/batches.ts";
 import { Attention, AttentionUnavailable } from "../domain/attention.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { GroupStore, PeopleStore } from "./groups-store.ts";
@@ -185,7 +185,7 @@ export const attentionJob: AlarmJob<AttentionStore | Host> = {
 				}),
 			);
 
-			return now + retryAfter(failed);
+			return now + (yield* drawRetryAfter(failed));
 		}
 
 		failures.delete(host);

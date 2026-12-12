@@ -1,7 +1,7 @@
 import { bytesOf } from "@loopbacktools/contract";
 import { Clock, Effect, Exit, Option } from "effect";
 import { EVENTS } from "../../log/events.ts";
-import { firstBatch, retryAfter } from "../domain/batches.ts";
+import { drawRetryAfter, firstBatch } from "../domain/batches.ts";
 import { AskEvents } from "../domain/events.ts";
 import type { ChangeDraft } from "../domain/events.ts";
 import type { AlarmJob } from "./alarm.ts";
@@ -101,8 +101,8 @@ export const outboxDue: Effect.Effect<void, never, Host> = Effect.gen(function* 
  * (`firstBatch`: the first always, then up to `OUTBOX_BATCH` changes and `OUTBOX_BATCH_BYTES`) to
  * the port; the outbox forgets them once it takes them (`done`). It is due again at once while any
  * change is left, and not until asked once none is. A batch the port refuses stays, and is handed
- * over again 10 s on, the wait doubling with each refusal in a row up to five minutes. A store
- * whose host gives no port has nothing to do.
+ * over again 5 to 10 s on, the wait doubling with each refusal in a row up to five minutes
+ * (`retryAfter`). A store whose host gives no port has nothing to do.
  */
 export const outboxJob: AlarmJob<OutboxStore | Host> = {
 	name: "outbox",
@@ -145,7 +145,7 @@ export const outboxJob: AlarmJob<OutboxStore | Host> = {
 				}),
 			);
 
-			return now + retryAfter(failed);
+			return now + (yield* drawRetryAfter(failed));
 		}
 
 		failures.delete(host);

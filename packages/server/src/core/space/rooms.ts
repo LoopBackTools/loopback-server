@@ -3,7 +3,7 @@ import type { AskRef, Audience, Block } from "@loopbacktools/contract";
 import { Clock, Context, Effect, Layer, Option } from "effect";
 import { EVENTS } from "../../log/events.ts";
 import type { AskRecord, EntryRecord } from "../domain/ask.ts";
-import { retryAfter } from "../domain/batches.ts";
+import { drawRetryAfter } from "../domain/batches.ts";
 import { permissionsOn } from "../domain/reader.ts";
 import type { Reading } from "../domain/reader.ts";
 import { ADMIT_HEADER } from "../domain/room.ts";
@@ -692,7 +692,7 @@ const paying = (askId: string, debt: RoomDebt) =>
  * The rooms job: pays what each of the store's threads' rooms is owed (`RoomDebt`), as a call to it
  * failed, each on its own (`Rooms.settle`). It is due again at once while anything was owed as it
  * paid, and not until asked once nothing is. A room it couldn't pay stays owed, and is paid again
- * 10 s on, the wait doubling with each run in a row that left one unpaid, up to five minutes. It
+ * 5 to 10 s on, the wait doubling with each run in a row that left one unpaid, up to five minutes. It
  * runs as the store's own person, who sees every thread.
  */
 export const roomsJob: AlarmJob<Rooms | Host | Transactions> = {
@@ -712,7 +712,7 @@ export const roomsJob: AlarmJob<Rooms | Host | Transactions> = {
 			const runs = (unpaidRuns.get(rooms) ?? 0) + 1;
 			unpaidRuns.set(rooms, runs);
 
-			return now + retryAfter(runs);
+			return now + (yield* drawRetryAfter(runs));
 		}
 
 		unpaidRuns.delete(rooms);
@@ -912,7 +912,7 @@ const undeliveredRuns = new WeakMap<RoomLeaves["Service"], number>();
  * forgets each once its store has taken it. One whose store refuses as `SpaceErasing`, as it is
  * erased with its owner, holds no room, and is taken. It is due again at once while any leave is
  * left, and not until asked once none is. A leave an owner's store didn't take is logged, kept, and
- * delivered again 10 s on, the wait doubling with each run in a row that left one, up to five
+ * delivered again 5 to 10 s on, the wait doubling with each run in a row that left one, up to five
  * minutes.
  */
 export const leavesJob: AlarmJob<RoomLeaves | Owners> = {
@@ -949,7 +949,7 @@ export const leavesJob: AlarmJob<RoomLeaves | Owners> = {
 			const runs = (undeliveredRuns.get(leaves) ?? 0) + 1;
 			undeliveredRuns.set(leaves, runs);
 
-			return now + retryAfter(runs);
+			return now + (yield* drawRetryAfter(runs));
 		}
 
 		undeliveredRuns.delete(leaves);

@@ -5,7 +5,7 @@ import { EVENTS } from "../../log/events.ts";
 import type { Fields } from "../../log/index.ts";
 import { epochOf, standingOf } from "../domain/ask.ts";
 import type { AskRecord } from "../domain/ask.ts";
-import { firstBatch, retryAfter } from "../domain/batches.ts";
+import { drawRetryAfter, firstBatch } from "../domain/batches.ts";
 import { StoreOwner } from "../domain/reader.ts";
 import type { Reader } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
@@ -138,8 +138,8 @@ export const relayed = (
  * the batch was sent stands. It forgets each ask it sent only at the version it sent, so a change
  * made meanwhile, letting someone go among them, is sent again. It is due again at once while any
  * ask is left, and not until asked once none is. A batch the workspace's store didn't take stays
- * queued, and is sent again 10 s on, the wait doubling with each failure in a row up to five
- * minutes. It runs as the store's own person, who sees every ask.
+ * queued, and is sent again 5 to 10 s on, the wait doubling with each failure in a row up to five
+ * minutes (`retryAfter`). It runs as the store's own person, who sees every ask.
  *
  * Nothing queued stops the queue for good. An ask this code can't read (`unreadable`) is dropped
  * from it, logged; one it couldn't read for now stays, and the job backs off as for a batch not
@@ -207,7 +207,7 @@ export const relayJob: AlarmJob<
 					}),
 				);
 
-				return now + retryAfter(streak.failed);
+				return now + (yield* drawRetryAfter(streak.failed));
 			});
 
 		// Read until what is read passes a batch's bytes: the batch can't take more than that.

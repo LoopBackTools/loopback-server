@@ -356,7 +356,7 @@ and nothing routes to it by a ref of its own.
   which answers without what the room holds (below). One that closes someone's sockets, or finishes
   the room, leaves what it owes on the thread's flag (2, a close of every socket but the owner's; 3,
   the room's finish and deletion), in the same transaction as the store's alarm is set for it, and
-  the alarm pays it (`roomsJob`), backing off from 10 s to five minutes until it lands. The flag is
+  the alarm pays it (`roomsJob`), backing off from 5–10 s to five minutes until it lands. The flag is
   cleared only once the room is deleted.
 - **A change in someone's access closes their room sockets with 4001,** as for feed sockets, and each
   reconnects with a fresh pass, admitted with what they may now do, or refused. Who changed is known
@@ -369,7 +369,7 @@ and nothing routes to it by a ref of its own.
   each owner's store a leave, kept in `room_leaves` in the change's own transaction: the change never
   waits on an owner's store, and the workspace's store's alarm delivers each leave (`leavesJob`),
   logging an owner's store that doesn't answer (`core.rooms_unreached`) and trying it again, backing
-  off from 10 s to five minutes, until it does. A pass issued before the change admits its holder
+  off from 5–10 s to five minutes, until it does. A pass issued before the change admits its holder
   until the leave lands, which then closes their socket. The change sets the alarm for its own
   moment, so while the owners' stores answer the leave lands as soon as the platform runs it: the
   code adds no wait but a round of calls for each 16 owners queued ahead, milliseconds locally. An
@@ -478,22 +478,23 @@ agent of someone else's reply names them (`replies.ts`).
   it on their next page. Each row is deleted only at the version sent. Nothing queued stops the
   queue for good: an ask it can't read, its row or its thread, is dropped from the queue and logged,
   while one it couldn't read for now, a storage error say, stays; a row whose dropped principals
-  don't read is relayed as dropping none. A batch not taken stays, and is sent again 10 s on,
-  doubling to five minutes; after three in a row that the workspace's store refused, the first ask
-  queued goes alone, and if the store refuses that too, it is logged and dropped, and the asks
-  behind it go on. Only the store's answer is a refusal, a failure it gave or a defect it returned:
-  a call it never answered, every try rejected by the platform as the object reset or was
-  overloaded or the transport failed (`callSpace` dies with `SpaceUnreachable` once its tries are
-  spent), or refused as `Outdated` until the client stopped waiting for the store to move onto its
-  code (`SpaceUnreachable` too), backs off the same way and counts toward no refusal, as does an
-  ask the person's store couldn't read for now, so an outage of the workspace's store drops
-  nothing, however long. There
-  `applyShares` sets each current principal's pointer and drops each dropped principal the ask no
-  longer reaches, so a share undone and done again before the relay ran keeps its pointer. Once the
-  workspace's erasure has begun, or the person's removal, it refuses (`SpaceErasing`), and the relay
-  keeps its rows, dropping none. That check and every pointer the batch moves are one transaction,
-  so a removal never lands between them, and a batch that fails partway moves none. The relay is
-  not the ask-events port: it runs whether or not the host gives that port.
+  don't read is relayed as dropping none. A batch not taken stays, and is sent again 5 to 10 s on,
+  doubling to five minutes, each wait drawn between half its back-off and all of it, so stores that
+  failed together spread out (`retryAfter`, as every store's queues wait); after three in a row that
+  the workspace's store refused, the first ask queued goes alone, and if the store refuses that too,
+  it is logged and dropped, and the asks behind it go on. Only the store's answer is a refusal, a
+  failure it gave or a defect it returned: a call it never answered, every try rejected by the
+  platform as the object reset or was overloaded or the transport failed (`callSpace` dies with
+  `SpaceUnreachable` once its tries are spent), or refused as `Outdated` until the client stopped
+  waiting for the store to move onto its code (`SpaceUnreachable` too), backs off the same way and
+  counts toward no refusal, as does an ask the person's store couldn't read for now, so an outage of
+  the workspace's store drops nothing, however long. There `applyShares` sets each current
+  principal's pointer and drops each dropped principal the ask no longer reaches, so a share undone
+  and done again before the relay ran keeps its pointer. Once the workspace's erasure has begun, or
+  the person's removal, it refuses (`SpaceErasing`), and the relay keeps its rows, dropping none.
+  That check and every pointer the batch moves are one transaction, so a removal never lands between
+  them, and a batch that fails partway moves none. The relay is not the ask-events port: it runs
+  whether or not the host gives that port.
 - **Stamps.** A share by name outlives no departure. The workspace's store counts each person's
   departures (`departures`): `beginRemoval` adds one, from 0 for someone who has never left, unless
   no share has named them since they last left, so a removal begun again, or a retry of one that is
@@ -1062,7 +1063,7 @@ the last change the port took as the outbox's first row, and skips it after, so 
 used is always there for SQLite to number the next row one past; before the port took any, a row
 the outbox's migration writes, with no change, holds that place. So handing a change over deletes
 one row, as it always did. A batch the port refuses (`AskEventsUnavailable`) is logged and kept,
-and handed over again 10 s on, doubling to five minutes; a change made meanwhile waits for that
+and handed over again 5 to 10 s on, doubling to five minutes; a change made meanwhile waits for that
 retry, the alarm already set for it. No crash leaves a change without the alarm that hands it over:
 a store reset as a change commits wakes for it.
 

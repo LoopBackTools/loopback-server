@@ -62,6 +62,7 @@ const recording = async () => {
 	await runInDurableObject(stub, (object: RecordingPerson) => {
 		object.recording.hinting = true;
 		object.recording.accepting = true;
+		object.recording.roll = undefined;
 	});
 
 	const store = personClient(() => stub, {
@@ -89,6 +90,15 @@ const hinting = ({ stub }: Recorded, takes: boolean) =>
 	runInDurableObject(stub, (object: RecordingPerson) => {
 		object.recording.hinting = takes;
 		object.recording.accepting = takes;
+	});
+
+/**
+ * The roll every back-off of the store's queues is drawn by from here on, so each waits the same and
+ * a row can say when: at 0.5, three quarters of its back-off.
+ */
+const rolling = ({ stub }: Recorded, roll: number) =>
+	runInDurableObject(stub, (object: RecordingPerson) => {
+		object.recording.roll = roll;
 	});
 
 /** When the store's alarm is set for, if it is. */
@@ -175,25 +185,21 @@ describe("a person's store's hints to the attention port", () => {
 		const recorded = await recording();
 		const { store, stub, person, actor } = recorded;
 		await hinting(recorded, false);
+		await rolling(recorded, 0.5);
 		await run(store.open(question(actor, "Ship it?")));
 
 		expect(await runDurableObjectAlarm(stub)).toBe(true);
 		expect(await waitingIn(stub, "attention")).toBe(1);
 		expect(await hinted(recorded)).toEqual([]);
 
-		const refusedAt = heldAt(recorded.space);
-		const retry = (await alarmOf(recorded)) ?? 0;
-		// The first back-off, spread: over half of 10 s, and no more than 10 s.
-		expect(retry).toBeGreaterThan(refusedAt + 5000);
-		expect(retry).toBeLessThanOrEqual(refusedAt + 10_000);
+		const retry = heldAt(recorded.space) + 7500;
+		expect(await alarmOf(recorded)).toBe(retry);
 
 		await run(store.open(question(actor, "Merge it?")));
 		expect(await alarmOf(recorded)).toBe(retry);
 
 		await hinting(recorded, true);
-		// By the back-off's ceiling every job's first retry is due, the store's other queues' among them,
-		// whose own spread may have set the alarm before this one's.
-		holdWorkspace(recorded.space, refusedAt + 10_000);
+		holdWorkspace(recorded.space, retry);
 		expect(await runDurableObjectAlarm(stub)).toBe(true);
 		expect(await hinted(recorded)).toEqual([[person]]);
 		expect(await waitingIn(stub, "attention")).toBe(0);

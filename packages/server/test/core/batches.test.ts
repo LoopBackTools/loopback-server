@@ -1,7 +1,8 @@
 import type { Ask } from "@loopbacktools/contract";
+import { Effect, Random } from "effect";
 import { describe, expect, it } from "vitest";
 import type { AskRecord } from "../../src/core/domain/ask.ts";
-import { firstBatch, retryAfter } from "../../src/core/domain/batches.ts";
+import { drawRetryAfter, firstBatch, retryAfter } from "../../src/core/domain/batches.ts";
 import { RELAY_ASK_BYTES, relayed } from "../../src/core/space/relay.ts";
 
 /**
@@ -30,17 +31,28 @@ describe("a batch", () => {
 	});
 
 	it("not taken, is sent again up to 10 s on, the wait doubling with each failure in a row to five minutes", () => {
-		// The highest roll waits the whole back-off; the lowest, half of it.
+		// The lowest roll waits the whole back-off, and a higher one less, down to just over half of it.
 		expect([1, 2, 3, 4, 5, 6, 12].map((failures) => retryAfter(failures, 0))).toEqual([
 			10_000, 20_000, 40_000, 80_000, 160_000, 300_000, 300_000,
 		]);
-		expect([1, 6].map((failures) => retryAfter(failures, 1))).toEqual([5000, 150_000]);
+		expect([1, 6].map((failures) => retryAfter(failures, 0.5))).toEqual([7500, 225_000]);
+		expect([1, 6].map((failures) => retryAfter(failures, 1 - Number.EPSILON))).toEqual([
+			5001, 150_001,
+		]);
+	});
+
+	it("waits by a roll drawn from Effect's Random, which a host or a test can give", () => {
+		const pinned = { nextDoubleUnsafe: () => 0.5, nextIntUnsafe: () => 0 };
+
+		expect(
+			Effect.runSync(drawRetryAfter(2).pipe(Effect.provideService(Random.Random, pinned))),
+		).toBe(15_000);
 	});
 
 	it("spreads the waits of queues that failed together, each within half its back-off and all of it", () => {
 		for (const failures of [1, 3, 6, 12]) {
 			const ceiling = retryAfter(failures, 0);
-			const waits = Array.from({ length: 200 }, () => retryAfter(failures));
+			const waits = Array.from({ length: 200 }, () => Effect.runSync(drawRetryAfter(failures)));
 
 			expect(waits.every((wait) => wait > ceiling / 2 && wait <= ceiling)).toBe(true);
 			// Not in lockstep: at least a few distinct waits among 200.

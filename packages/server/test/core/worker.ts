@@ -2,7 +2,7 @@
 // clock a test holds for its workspace (`clock.ts`).
 import type { AskChange } from "@loopbacktools/contract/schema";
 import { exports } from "cloudflare:workers";
-import { Effect, Exit, Layer, Predicate } from "effect";
+import { Effect, Exit, Layer, Predicate, Random } from "effect";
 import type { Clock } from "effect";
 import {
 	AskEvents,
@@ -61,6 +61,8 @@ export interface Recording {
 	stalling: boolean;
 	/** The people the attention port can't take now, each answered back as untaken. */
 	readonly untaking: Set<string>;
+	/** The roll every back-off of a recording store is drawn by, in [0, 1): a random one when none. */
+	roll: number | undefined;
 }
 
 const recording: Recording = {
@@ -71,6 +73,7 @@ const recording: Recording = {
 	whileHinting: undefined,
 	stalling: false,
 	untaking: new Set(),
+	roll: undefined,
 };
 
 /** An ask-events port that keeps each batch it is handed, or refuses it while it isn't accepting. */
@@ -122,8 +125,14 @@ const hints = Layer.succeed(
 	}),
 );
 
+/** The rolls the recording stores draw, pinned while a test pins them (`Recording.roll`). */
+const rolls = Layer.succeed(Random.Random, {
+	nextDoubleUnsafe: () => recording.roll ?? Math.random(),
+	nextIntUnsafe: () => Math.floor(Math.random() * Number.MAX_SAFE_INTEGER),
+});
+
 /** The stores as a deployment that gives both ports exports them, each port recording. */
-const recordingStores = withPorts(() => Layer.merge(recorder, hints));
+const recordingStores = withPorts(() => Layer.mergeAll(recorder, hints, rolls));
 
 /**
  * The workspace's store, as a deployment giving the attention port exports it, reading the clock its
