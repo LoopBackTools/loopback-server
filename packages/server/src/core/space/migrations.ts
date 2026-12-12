@@ -672,10 +672,10 @@ export const MIGRATIONS = {
 		// port (`attentionJob`): one row each until the port takes them, `n` rising with each hint made
 		// while a batch naming them is out. `tries` is how often in a row the port couldn't take them,
 		// and `next_at` when they are next handed over (ms since the epoch), so each waits out their own
-		// back-off. No index on it: a store holds a row a person at most, and reading them all costs less
-		// than another write for each. Both kinds of store hold them. Safe to run again. Rolled back, code before this neither reads
-		// nor writes it, and the hints still owed are never handed over, which the port's reader
-		// outlives: it reads the truth when it wants it.
+		// back-off. No index on it: a store holds a row a person at most, and reading them all costs
+		// less than another write for each. Both kinds of store hold them. Safe to run again. Rolled
+		// back, code before this neither reads nor writes it, and the hints still owed are never handed
+		// over, which the port's reader outlives: it reads the truth when it wants it.
 		yield* sql`
 			CREATE TABLE IF NOT EXISTS attention (
 				person TEXT PRIMARY KEY,

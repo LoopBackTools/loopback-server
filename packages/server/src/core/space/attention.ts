@@ -13,11 +13,10 @@ import { stored } from "./storage.ts";
  * A store's hints to its host's attention port: whose Your turn a move may have changed. Each person
  * a move makes due is written down in the move's own transaction (`attentionDue`), with the alarm,
  * so a hint is never lost and never handed over for a move that didn't happen; the job hands them
- * to the port a batch at a time, forgetting each once the port takes it, and handing each it couldn't
- * take over again after a back-off of their own. A person made due again before the job runs is one
- * hint. Either kind of store writes them, as its moves change people's
- * Your turn; a store whose host gives no port writes nothing. See docs/architecture.md, "The
- * attention port".
+ * to the port a batch at a time, forgetting each once the port takes it, and handing each it
+ * couldn't take over again after a back-off of their own. A person made due again before the job
+ * runs is one hint. Either kind of store writes them, as its moves change people's Your turn; a
+ * store whose host gives no port writes nothing. See docs/architecture.md, "The attention port".
  */
 
 /** How many people one batch to the port names at most. */
