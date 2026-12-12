@@ -547,7 +547,10 @@ describe("the people a hint reaches (peopleUnder)", () => {
 		).toEqual([]);
 		expect(reads).toEqual([]);
 
-		const port = Layer.succeed(Attention, Attention.of({ publish: () => Effect.succeed([]) }));
+		const port = Layer.succeed(
+			Attention,
+			Attention.of({ publish: () => Effect.succeed({ untaken: [] }) }),
+		);
 
 		expect(
 			await Effect.runPromise(

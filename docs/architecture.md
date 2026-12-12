@@ -1105,8 +1105,10 @@ so a status change reaches everyone it is shared with.
 each person due, written with the move, with the alarm set for the attention job in the same
 transaction. The job (`attentionJob`), which the alarm runs after every other so a run that closes
 an ask hands its hint over in the same run, hands the port up to 100 people at a time and forgets
-each it takes. The port answers the people of a batch it couldn't take now, whom the store keeps and
-hands over again at once with the rest, so one it can't take never holds the others back. A batch
+each it takes. The port answers the people of a batch it couldn't take now (`{ untaken }`), whom the
+store keeps and hands over again at once with the rest, so one it can't take never holds the others
+back. It answers only people it expects to take later, and drops those it never will: the store
+keeps handing over whoever it answers until it takes them or is erased. A batch
 the port refuses whole (`AttentionUnavailable`), or takes no one of, is kept and handed over again
 10 s on, doubling to five minutes, and a move meanwhile waits for that retry. Someone already
 due is written nothing more, so a move made again leaves the store as it was; someone made due

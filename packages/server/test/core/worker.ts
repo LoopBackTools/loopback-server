@@ -115,7 +115,7 @@ const hints = Layer.succeed(
 								recording.hinted.push(taken);
 							}
 
-							return untaken;
+							return { untaken };
 						})
 					: Effect.fail(new AttentionUnavailable({ reason: "The recording port is refusing." }));
 			}),

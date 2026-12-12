@@ -166,7 +166,7 @@ export const attentionJob: AlarmJob<AttentionStore | Host> = {
 		outWith.set(host, new Set(rows.map((row) => row.person)));
 		const people = rows.map((row) => row.person);
 		const sent = yield* Effect.exit(port.value.publish(people));
-		const untaken = new Set(Exit.isSuccess(sent) ? sent.value : people);
+		const untaken = new Set(Exit.isSuccess(sent) ? sent.value.untaken : people);
 		const taken = rows.filter((row) => !untaken.has(row.person));
 
 		// A batch the port took no one of is a refusal, which waits out its back-off; one it took some
@@ -284,7 +284,7 @@ export const drainAttention = (
 			}
 
 			// Those it couldn't take stay due, and the next batch begins past them.
-			const untaken = new Set(answered.value);
+			const untaken = new Set(answered.value.untaken);
 			yield* due.done(rows.filter((row) => !untaken.has(row.person)));
 			after = rows.at(-1)?.person;
 

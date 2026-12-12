@@ -143,7 +143,7 @@ const hints = Layer.succeed(
 		publish: () =>
 			Effect.suspend(() =>
 				recording.hinting
-					? Effect.succeed([])
+					? Effect.succeed({ untaken: [] })
 					: Effect.fail(new AttentionUnavailable({ reason: "The recording port is refusing." })),
 			),
 	}),
