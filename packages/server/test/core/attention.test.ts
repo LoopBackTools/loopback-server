@@ -557,6 +557,38 @@ describe("the workspace's store's hints to the attention port", () => {
 		expect(await hintedSince(space, mark, ["ada", "ben"])).toEqual(["ada", "ben"]);
 	});
 
+	it.each([
+		["nothing", undefined],
+		["no `untaken`", {}],
+	])(
+		"backs the store off from a port that answers %s, as from one that dies, and never loses its job to it",
+		async (_, answer) => {
+			const space = await workspaceOf("ada", "ben");
+			const id = await askedBy(space, "ben");
+			const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+			await portAnswersWrongly(space, { answer });
+			await rollsAt(space, 0.5);
+
+			try {
+				await benShares(space, id, { workspace: true });
+				await runDurableObjectAlarm(workspaceStub(space));
+			} finally {
+				await portAnswersWrongly(space, undefined);
+				await rollsAt(space, undefined);
+			}
+
+			const logged = errors.mock.calls;
+			errors.mockRestore();
+			expect(await dueIn(space)).toEqual(["ada", "ben"]);
+			expect(await alarmIn(space)).toBe(heldAt(space) + 7500);
+			expect(refusedIn(logged)).toEqual([
+				expect.objectContaining({ "loopback.people": 2, "loopback.attempt": 1 }),
+			]);
+			// The refusal's line is the only one: the job never died.
+			expect(logged).toHaveLength(1);
+		},
+	);
+
 	it("keeps only those it handed over, once each, of the people a port answers as untaken", async () => {
 		const space = await workspaceOf("ada", "ben");
 		const id = await askedBy(space, "ben");
@@ -927,6 +959,15 @@ const untakes = (space: string, people: ReadonlyArray<string>) =>
 		}
 	});
 
+/** Has the attention port answer each batch it takes with something its type rules out, or rightly again. */
+const portAnswersWrongly = (
+	space: string,
+	wrongly: { readonly answer: object | undefined } | undefined,
+) =>
+	runInDurableObject(workspaceStub(space), (object: Space) => {
+		object.recording.wrongly = wrongly;
+	});
+
 /** Whether the attention port dies of what it's handed, as every store here shares it. */
 const portDies = (space: string, dies: boolean) =>
 	runInDurableObject(workspaceStub(space), (object: Space) => {
@@ -1093,30 +1134,44 @@ describe("a workspace's erasure", () => {
 		},
 	);
 
-	it("erases while the port dies of a defect of its own, dropping its hints, counted in one error", async () => {
-		const people = peopleOf(2);
-		const space = await workspaceOf(...people);
-		const warned = vi.spyOn(console, "warn");
-		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-		await portDies(space, true);
+	it.each([
+		[
+			"dies of a defect of its own",
+			(space: string) => portDies(space, true),
+			(space: string) => portDies(space, false),
+		],
+		[
+			"answers no `untaken`",
+			(space: string) => portAnswersWrongly(space, { answer: {} }),
+			(space: string) => portAnswersWrongly(space, undefined),
+		],
+	])(
+		"erases while the port %s, dropping its hints, counted in one error",
+		async (_, breaks, mends) => {
+			const people = peopleOf(2);
+			const space = await workspaceOf(...people);
+			const warned = vi.spyOn(console, "warn");
+			const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+			await breaks(space);
 
-		try {
-			await core().erase(space);
-		} finally {
-			await portDies(space, false);
-		}
+			try {
+				await core().erase(space);
+			} finally {
+				await mends(space);
+			}
 
-		const dropped = droppedIn(errors.mock.calls);
-		const asWarnings = droppedIn(warned.mock.calls);
-		warned.mockRestore();
-		errors.mockRestore();
+			const dropped = droppedIn(errors.mock.calls);
+			const asWarnings = droppedIn(warned.mock.calls);
+			warned.mockRestore();
+			errors.mockRestore();
 
-		expect(await dueIn(space)).toEqual([]);
-		expect(dropped).toContainEqual(
-			expect.objectContaining({ "loopback.space.id": space, "loopback.attention.dropped": 2 }),
-		);
-		expect(asWarnings).toEqual([]);
-	});
+			expect(await dueIn(space)).toEqual([]);
+			expect(dropped).toContainEqual(
+				expect.objectContaining({ "loopback.space.id": space, "loopback.attention.dropped": 2 }),
+			);
+			expect(asWarnings).toEqual([]);
+		},
+	);
 
 	it("hands everyone the port can take over as it erases, past those it can't, dropping only those", async () => {
 		const people = peopleOf(3);

@@ -67,6 +67,8 @@ export interface Recording {
 	readonly untaking: Set<string>;
 	/** What the attention port answers as untaken whatever it is handed, as one that answers wrongly. */
 	answering: ReadonlyArray<string> | undefined;
+	/** What the attention port answers once it has taken a batch, where that isn't what the port says. */
+	wrongly: { readonly answer: object | undefined } | undefined;
 	/** The roll every back-off of a recording store is drawn by, in [0, 1): a random one when none. */
 	roll: number | undefined;
 }
@@ -82,6 +84,7 @@ const recording: Recording = {
 	dying: false,
 	untaking: new Set(),
 	answering: undefined,
+	wrongly: undefined,
 	roll: undefined,
 };
 
@@ -132,6 +135,12 @@ const hints = Layer.succeed(
 
 							if (taken.length > 0) {
 								recording.hinted.push(taken);
+							}
+
+							if (recording.wrongly !== undefined) {
+								// SAFETY: a deployment's port can answer what its type rules out, which a test has this one do.
+								// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the wrong answer is what's under test
+								return recording.wrongly.answer as { readonly untaken: ReadonlyArray<string> };
 							}
 
 							return { untaken };

@@ -222,12 +222,19 @@ export const attentionJob: AlarmJob<AttentionStore | Host> = {
 
 		const people = rows.map((row) => row.person);
 		outWith.set(host, new Set(people));
-		const sent = yield* Effect.exit(port.value.publish(people));
+
+		// Its answer is read within the effect whose exit this takes, so a port that answers anything
+		// without `untaken` is one that died, and the job never dies of it.
+		const sent = yield* port.value.publish(people).pipe(
+			Effect.map(({ untaken }) => rows.filter((row) => untaken.includes(row.person))),
+			Effect.exit,
+		);
 
 		if (Exit.isFailure(sent)) {
 			const failed = (failures.get(host) ?? 0) + 1;
 			failures.set(host, failed);
-			// A port that dies has a fault of its own, for someone to fix; one that refuses is down.
+			// A port that dies, or answers wrongly, has a fault of its own, for someone to fix; one that
+			// refuses is down.
 			const log = Cause.hasDies(sent.cause) ? Effect.logError : Effect.logWarning;
 			yield* log("The attention port didn't take a batch, so it's tried again", sent.cause).pipe(
 				Effect.annotateLogs({
@@ -241,9 +248,8 @@ export const attentionJob: AlarmJob<AttentionStore | Host> = {
 		}
 
 		failures.delete(host);
-		const untaken = new Set(sent.value.untaken);
-		const left = rows.filter((row) => untaken.has(row.person));
-		yield* due.done(rows.filter((row) => !untaken.has(row.person)));
+		const left = sent.value;
+		yield* due.done(rows.filter((row) => !left.includes(row)));
 
 		if (left.length > 0) {
 			// One roll for them all, so those on the same try are handed over again in one batch.
@@ -345,9 +351,10 @@ export const drainAttention = (
 				});
 			}
 
-			// Those it couldn't take stay due, and the next batch begins past them.
-			const untaken = new Set(answered.value.untaken);
-			yield* due.done(rows.filter((row) => !untaken.has(row.person)));
+			// Those it couldn't take stay due, and the next batch begins past them. An answer without
+			// `untaken` is a port that died, as it is for the job.
+			const { untaken } = answered.value;
+			yield* due.done(rows.filter((row) => !untaken.includes(row.person)));
 			after = rows.at(-1)?.person;
 
 			if ((yield* Clock.currentTimeMillis) - started >= budget && (yield* due.waiting)) {
