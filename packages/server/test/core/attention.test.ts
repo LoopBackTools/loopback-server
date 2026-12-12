@@ -108,6 +108,34 @@ describe("a person's store's hints to the attention port", () => {
 		expect(await hinted(recorded)).toEqual([[person]]);
 	});
 
+	it("are dropped, counted in one warning, and the store erased all the same, while the port refuses, as by its person's removal", async () => {
+		const recorded = await recording();
+		const { store, stub, actor } = recorded;
+		await run(store.open(question(actor, "Ship it?")));
+		const warned = vi.spyOn(console, "warn");
+
+		expect(await waitingIn(stub, "attention")).toBe(1);
+		await portTakes(recorded.space, false);
+
+		try {
+			await stub.erase();
+		} finally {
+			await portTakes(recorded.space, true);
+		}
+
+		const dropped = droppedIn(warned.mock.calls);
+		warned.mockRestore();
+
+		expect(await hinted(recorded)).toEqual([]);
+		expect(await waitingIn(stub, "attention")).toBe(0);
+		expect(dropped).toEqual([
+			expect.objectContaining({
+				message: expect.stringMatching(/erased them with the rest/),
+				"loopback.attention.dropped": 1,
+			}),
+		]);
+	});
+
 	it("makes its person due once for many changes, and hands them to the port once the alarm runs", async () => {
 		const recorded = await recording();
 		const { store, stub, person, actor } = recorded;
@@ -635,32 +663,25 @@ const portStalls = (space: string, stalls: boolean) =>
 		object.recording.stalling = stalls;
 	});
 
-/** A line the core wrote that it couldn't hand its hints over as a store was erased. */
-interface UndrainedLine {
+/** A line the core wrote that a store erased hints it couldn't hand over, and how many. */
+interface DroppedLine {
 	readonly event?: string;
 	readonly message?: string;
 	readonly "loopback.space.id"?: string;
-	readonly "loopback.erasure.retries"?: boolean;
+	readonly "loopback.attention.dropped"?: number;
 }
 
-/** The `core.attention_undrained` lines among what a console spy took. */
-const undrainedIn = (calls: ReadonlyArray<ReadonlyArray<unknown>>) =>
-	calls.flatMap(([line]): Array<UndrainedLine> => {
-		const written: UndrainedLine | undefined = Predicate.isObject(line) ? line : undefined;
+/** The `core.attention_dropped` lines among what a console spy took. */
+const droppedIn = (calls: ReadonlyArray<ReadonlyArray<unknown>>) =>
+	calls.flatMap(([line]): Array<DroppedLine> => {
+		const written: DroppedLine | undefined = Predicate.isObject(line) ? line : undefined;
 
-		return written?.event === EVENTS.attentionUndrained ? [written] : [];
+		return written?.event === EVENTS.attentionDropped ? [written] : [];
 	});
 
 /** `count` people of a test's own. */
 const peopleOf = (count: number) =>
 	Array.from({ length: count }, () => `erased-${crypto.randomUUID()}`).toSorted();
-
-/** Whether a call to the core failed, taken here rather than by `rejects`. */
-const failed = async (call: Promise<unknown>) =>
-	call.then(
-		() => false,
-		() => true,
-	);
 
 describe("a workspace's erasure", () => {
 	it("hands everyone its registry holds to the attention port, once, before its store goes", async () => {
@@ -673,126 +694,91 @@ describe("a workspace's erasure", () => {
 		expect(await hintedSince(space, mark, people)).toEqual(people);
 	});
 
-	it("erases nothing while the port refuses, and once begun again hints no one twice: the next erasure hands them over and erases all", async () => {
+	it("erases while the port refuses, handing over nothing: the hints it held are dropped, counted in one warning, and nothing is an error", async () => {
 		const people = peopleOf(2);
 		const space = await workspaceOf(...people);
 		const mark = await hintsTaken(space);
-
-		await portTakes(space, false);
-
-		try {
-			expect(await failed(core().erase(space))).toBe(true);
-			expect(await dueIn(space)).toEqual(people);
-		} finally {
-			await portTakes(space, true);
-		}
-
-		await core().erase(space);
-
-		expect(await hintedSince(space, mark, people)).toEqual(people);
-		expect(await dueIn(space)).toEqual([]);
-	});
-
-	it("logs the store and workspace whose hints the port refused, at error, saying the erasure runs again", async () => {
-		const people = peopleOf(1);
-		const space = await workspaceOf(...people);
-		const written = vi.spyOn(console, "error");
-
-		await portTakes(space, false);
-
-		try {
-			await failed(core().erase(space));
-		} finally {
-			await portTakes(space, true);
-		}
-
-		const lines = undrainedIn(written.mock.calls);
-		written.mockRestore();
-
-		expect(lines).toHaveLength(1);
-		expect(lines[0]?.["loopback.space.id"]).toBe(space);
-		expect(lines[0]?.["loopback.erasure.retries"]).toBe(true);
-		expect(lines[0]?.message).toMatch(/couldn't hand its attention hints to the port/);
-		await core().erase(space);
-	});
-
-	it("takes a port that doesn't answer a batch begun with time of its own as one that refuses, at error, erasing nothing", async () => {
-		const people = peopleOf(1);
-		const space = await workspaceOf(...people);
-		const written = vi.spyOn(console, "error");
-
-		// More than the one-second floor left as the batch begins.
-		tightenDrain(space, 1500);
-		await portStalls(space, true);
-
-		try {
-			expect(await failed(core().erase(space))).toBe(true);
-			expect(await dueIn(space)).toEqual(people);
-		} finally {
-			await portStalls(space, false);
-			loosenDrain(space);
-		}
-
-		const lines = undrainedIn(written.mock.calls);
-		written.mockRestore();
-
-		expect(lines[0]?.message).toMatch(/couldn't hand its attention hints to the port/);
-		await core().erase(space);
-		expect(await dueIn(space)).toEqual([]);
-	});
-
-	it("takes a port slow on a batch begun as the budget ends as the budget spent, at warn, erasing nothing", async () => {
-		const people = peopleOf(1);
-		const space = await workspaceOf(...people);
 		const warned = vi.spyOn(console, "warn");
+		const errors = vi.spyOn(console, "error");
 
-		// Less than the one-second floor left as the batch begins.
-		tightenDrain(space, 50);
-		await portStalls(space, true);
+		await portTakes(space, false);
 
 		try {
-			expect(await failed(core().erase(space))).toBe(true);
-			expect(await dueIn(space)).toEqual(people);
+			await core().erase(space);
 		} finally {
-			await portStalls(space, false);
-			loosenDrain(space);
+			await portTakes(space, true);
 		}
 
-		const lines = undrainedIn(warned.mock.calls);
+		const dropped = droppedIn(warned.mock.calls);
+		const errored = errors.mock.calls.length;
 		warned.mockRestore();
+		errors.mockRestore();
 
-		expect(lines).toHaveLength(1);
-		expect(lines[0]?.message).toMatch(/more attention hints than it could hand over at once/);
-		await core().erase(space);
+		expect(await hintedSince(space, mark, people)).toEqual([]);
 		expect(await dueIn(space)).toEqual([]);
+		// The workspace's store dropped both people's hints, in one line naming the workspace.
+		expect(dropped).toContainEqual(
+			expect.objectContaining({ "loopback.space.id": space, "loopback.attention.dropped": 2 }),
+		);
+		expect(errored).toBe(0);
+
+		// It was erased whole: a second erasure finds no one to hint.
+		await core().erase(space);
+		expect(await hintedSince(space, mark, people)).toEqual([]);
 	});
 
-	it("hands over what its time allows, erasing nothing, and the next erasure hands over the rest, each person once", async () => {
+	it.each([
+		["with time of its own", 1500],
+		["as the budget ends", 50],
+	])(
+		"erases once a port that doesn't answer a batch begun %s is given up on, dropping its hints, at warn",
+		async (_when, budget) => {
+			const people = peopleOf(1);
+			const space = await workspaceOf(...people);
+			const warned = vi.spyOn(console, "warn");
+
+			tightenDrain(space, budget);
+			await portStalls(space, true);
+
+			try {
+				await core().erase(space);
+			} finally {
+				await portStalls(space, false);
+				loosenDrain(space);
+			}
+
+			const dropped = droppedIn(warned.mock.calls);
+			warned.mockRestore();
+
+			expect(await dueIn(space)).toEqual([]);
+			expect(dropped).toContainEqual(
+				expect.objectContaining({ "loopback.space.id": space, "loopback.attention.dropped": 1 }),
+			);
+		},
+	);
+
+	it("hands over what its time allows, then erases, dropping the rest, counted", async () => {
 		const people = peopleOf(ATTENTION_BATCH + 1);
 		const space = await workspaceOf(...people);
 		const mark = await hintsTaken(space);
+		const warned = vi.spyOn(console, "warn");
 
 		tightenDrain(space);
 
 		try {
-			// One batch, then the budget is spent with one person left: logged at warn, not as an error.
-			const warned = vi.spyOn(console, "warn");
-			expect(await failed(core().erase(space))).toBe(true);
-			const spent = undrainedIn(warned.mock.calls);
-			warned.mockRestore();
-
-			expect(spent).toHaveLength(1);
-			expect(spent[0]?.["loopback.space.id"]).toBe(space);
-			expect(spent[0]?.["loopback.erasure.retries"]).toBe(true);
-			expect(spent[0]?.message).toMatch(/more attention hints than it could hand over at once/);
-			expect(await dueIn(space)).toHaveLength(1);
-			expect(await hintedSince(space, mark, people)).toHaveLength(ATTENTION_BATCH);
-
+			// One batch, then the budget is spent with one person left.
 			await core().erase(space);
 		} finally {
 			loosenDrain(space);
 		}
 
-		expect(await hintedSince(space, mark, people)).toEqual(people);
+		const dropped = droppedIn(warned.mock.calls);
+		warned.mockRestore();
+
+		expect(await hintedSince(space, mark, people)).toHaveLength(ATTENTION_BATCH);
+		expect(await dueIn(space)).toEqual([]);
+		expect(dropped).toContainEqual(
+			expect.objectContaining({ "loopback.space.id": space, "loopback.attention.dropped": 1 }),
+		);
 	});
 });

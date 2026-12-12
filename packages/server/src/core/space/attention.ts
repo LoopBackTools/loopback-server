@@ -55,6 +55,8 @@ export class AttentionStore extends Context.Service<
 		readonly done: (rows: ReadonlyArray<AttentionRow>) => Effect.Effect<void>;
 		/** Whether anyone is due. */
 		readonly waiting: Effect.Effect<boolean>;
+		/** How many people are due. */
+		readonly count: Effect.Effect<number>;
 	}
 >()("loopback/AttentionStore") {
 	static readonly layer = Layer.effect(
@@ -87,6 +89,10 @@ export class AttentionStore extends Context.Service<
 					).pipe(stored),
 				waiting: sql`SELECT 1 FROM attention LIMIT 1`.pipe(
 					Effect.map((rows) => rows.length > 0),
+					stored,
+				),
+				count: sql<{ readonly n: number }>`SELECT count(*) AS n FROM attention`.pipe(
+					Effect.map(([row]) => row?.n ?? 0),
 					stored,
 				),
 			});
@@ -206,14 +212,13 @@ export const DRAIN_BUDGET_MS = 10_000;
 const PUBLISH_FLOOR_MS = 1000;
 
 /**
- * Hands every person due to the port, a batch at a time, as a store does before it erases itself:
- * its hints would go with its storage, and the people it names would never learn that their Your
- * turn here ended. Each batch the port takes is forgotten as it takes it. Answers whether none is
- * left: once `budget` ms have passed with some left, it stops, and the next erasure hands over the
- * rest, as it does when a batch begun with less than `PUBLISH_FLOOR_MS` left isn't taken in that
- * floor. Fails as the port refuses a batch, or doesn't take one begun with the floor of its own time
- * left in that time, with it and the rest still due. A store whose host gives no port has nothing
- * to hand over.
+ * Hands every person due to the port, a batch at a time, as a store does before it erases itself,
+ * best effort: its hints would go with its storage. Each batch the port takes is forgotten as it
+ * takes it. Answers whether none is left: once `budget` ms have passed with some left, it stops, as
+ * it does when a batch begun with less than `PUBLISH_FLOOR_MS` left isn't taken in that floor. Fails
+ * as the port refuses a batch, or doesn't take one begun with the floor of its own time left in that
+ * time, with it and the rest still due. Either way the store erases them with the rest, counting
+ * them (`Store.erase`). A store whose host gives no port has nothing to hand over.
  */
 export const drainAttention = (
 	budget: number,

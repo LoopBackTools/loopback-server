@@ -51,8 +51,10 @@ To be handed every change to an ask, or told whose Your turn may have changed, e
 `AskEvents`, `Attention` or both: see the architecture's "The ask-events port" and "The attention
 port". Without them, nothing is written down for either. With the attention port, erasing a workspace
 hints everyone its registry holds, and every store, a person's as their removal erases it among them,
-waits on the port to take its hints before it goes: an erase or a removal that fails while the port
-refuses is made again, as either always may be, and finishes what the last left.
+hands its hints to the port before it goes, best effort: what the port doesn't take within the
+erasure's budget is erased with the rest, counted in one warning (`core.attention_dropped`), so an
+erase or a removal never waits on the port. Whatever takes the hints should read the truth again on
+its own (`attention`) now and then, as a hint can always be lost.
 
 ## The edge
 

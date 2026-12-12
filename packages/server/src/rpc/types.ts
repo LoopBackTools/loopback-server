@@ -943,10 +943,10 @@ export interface CoreCalls extends InboxOperations, AgentOperations {
 	 * call, isn't reached: their removal (`removePerson`) or `removePicture` takes it, so a host that
 	 * keeps such pictures calls one for each such person first, or deletes the bucket. With the
 	 * attention port given (`withPorts`), everyone the registry holds is hinted as the erase begins,
-	 * as their Your turn there ends, and each store hands its hints to the port before it goes. A
-	 * store whose port refuses, or that holds more than it hands over at once, erases nothing, and the
-	 * call fails, having stopped partway: the people's stores go first, so some may be gone. Call it
-	 * again: the next call finishes what this one left, and hints no one twice.
+	 * as their Your turn there ends, and each store hands its hints to the port before it goes, best
+	 * effort: what the port doesn't take within the erasure's budget is erased with the rest, counted
+	 * in one warning (`core.attention_dropped`), so the erase never waits on the port. Safe to call
+	 * again: a call that failed partway is finished by the next.
 	 */
 	erase(space: string): Promise<void>;
 	/**
@@ -955,9 +955,8 @@ export interface CoreCalls extends InboxOperations, AgentOperations {
 	 * their groups and the marks they made; the people their asks were shared with see those asks go;
 	 * and the sockets they hold are closed. Their replies on other people's asks stay. Call it once
 	 * their credentials no longer let them in. Safe to call again: a call that failed partway is
-	 * finished by the next. With the attention port given, it waits on the port: the person's store
-	 * hands the port its hints before it goes, and while the port refuses, the call fails, to be made
-	 * again.
+	 * finished by the next. With the attention port given, the person's store hands the port its hints
+	 * before it goes, best effort, as an erase's stores do: it never waits on the port.
 	 */
 	removePerson(space: string, person: string): Promise<void>;
 	/**

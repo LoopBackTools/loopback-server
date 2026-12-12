@@ -1111,11 +1111,14 @@ due is written nothing more, so a move made again leaves the store as it was; so
 again while a batch naming them is out with the port has their row's count raised, so the batch's
 taking leaves their new hint.
 
-**An erasure waits on the port.** Its hints would go with the stores, so each store, as it erases
-itself, hands every hint it holds to the port first (`drainAttention`, inside the erase's
-`blockConcurrencyWhile`, about eleven seconds at most: ten, and a second for a batch begun as they end): one the port refuses, or doesn't take in a batch that had a second of its own, or more than that time allows,
-fails the erase, erasing nothing, and the erase is made again, as it always may be, handing over the
-rest. Begun again, an erasure hints no one anew: its first hints stay until they are handed over.
+**An erasure never waits on the port.** Its hints would go with the stores, so each store, as it
+erases itself, hands the hints it holds to the port first, best effort (`drainAttention`, inside the
+erase's `blockConcurrencyWhile`, about eleven seconds at most: ten, and a second for a batch begun
+as they end). What the port refuses, doesn't take in a batch that had a second of its own, or more
+than that time allows, is erased with the rest, counted in one warning (`core.attention_dropped`,
+naming the store, the workspace and how many). Deleting what a host must delete never depends on
+its notifications: whatever takes the hints corrects itself at its own next read, as it must for a
+hint lost any other way.
 
 **The call: `attention(space, person)`.** A host's call (`CoreCalls`), in `REPEATABLE_CALLS`: a
 person's Your turn as their inbox has it, read as they read it, every page of their open asks,

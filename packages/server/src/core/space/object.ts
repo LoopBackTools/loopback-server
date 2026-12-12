@@ -494,8 +494,9 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 	}
 
 	/**
-	 * Deletes everything the store holds and closes the inboxes watching it, and first ends each of
-	 * its threads' rooms still live, finishing it and deleting it, which closes its sockets. A room
+	 * Deletes everything the store holds and closes the inboxes watching it. First it hands its
+	 * attention hints to the port, best effort within its budget, dropping any the port doesn't take,
+	 * counted in one warning (`core.attention_dropped`); then it ends each of its threads' rooms still live, finishing it and deleting it, which closes its sockets. A room
 	 * it can't end, as its storage or the room's deletion can fail, fails the erasure, which is logged
 	 * and changes nothing: no room outlives its store's storage, and running the erasure again finishes
 	 * it. Erased, it carries on as an empty store, knowing nothing of itself: its schema is applied
@@ -505,47 +506,31 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 	 */
 	async erase(): Promise<void> {
 		const unended = await this.ctx.blockConcurrencyWhile(async () => {
-			// Its hints go to the port first: they would go with its storage, and the people they name
-			// would never learn that their Your turn here ended.
+			// Its hints go to the port first, best effort: they would go with its storage, and the people
+			// they name would learn that their Your turn here ended only at their port's own next read.
+			// A port that refuses, or a budget spent, never holds the erasure up.
 			const drained = await this.#runtime.runPromiseExit(drainAttention(this[drainBudgetHook]()));
 
 			if (Exit.isFailure(drained) || !drained.value) {
-				const space = await this.#runtime.runPromise(
+				const { space, dropped } = await this.#runtime.runPromise(
 					Effect.gen(function* () {
-						return Option.getOrUndefined(yield* (yield* IdentityStore).read)?.space ?? "";
+						return {
+							space: Option.getOrUndefined(yield* (yield* IdentityStore).read)?.space ?? "",
+							dropped: yield* (yield* AttentionStore).count,
+						};
 					}),
 				);
 
-				const fields = {
-					"loopback.store.ref": this.#kind.ref,
-					"loopback.space.id": space,
-					"loopback.erasure.retries": true,
-				};
-
-				if (Exit.isSuccess(drained)) {
-					// More than one erasure hands over: the next hands over the rest, as it is made to.
-					write.warn(
-						EVENTS.attentionUndrained,
-						"A store had more attention hints than it could hand over at once as it was erased, so it erased nothing, and the erasure will run again",
-						fields,
-					);
-				} else if (drained.cause.reasons.some(Cause.isFailReason)) {
-					write.error(
-						EVENTS.attentionUndrained,
-						"A store couldn't hand its attention hints to the port as it was erased, so it erased nothing, and the erasure will run again",
-						fields,
-						drained.cause,
-					);
-				} else {
-					write.error(
-						EVENTS.attentionUndrained,
-						"A store's hand-over of its attention hints to the port died as it was erased, so it erased nothing, and the erasure will run again, handing over again any it had handed over",
-						fields,
-						drained.cause,
-					);
-				}
-
-				return true;
+				write.warn(
+					EVENTS.attentionDropped,
+					"A store couldn't hand all its attention hints to the port as it was erased, so it erased them with the rest",
+					{
+						"loopback.store.ref": this.#kind.ref,
+						"loopback.space.id": space,
+						"loopback.attention.dropped": dropped,
+					},
+					...(Exit.isFailure(drained) ? [drained.cause] : []),
+				);
 			}
 
 			// Its rooms' sockets and storage are theirs, which its own deletion is not sure to end.

@@ -104,10 +104,12 @@ export const EVENTS = {
 	 */
 	roomsUnfinished: "core.rooms_unfinished",
 	/**
-	 * A store couldn't hand its attention hints to the port as it was erased, so it erased nothing,
-	 * and the erasure runs again.
+	 * A store couldn't hand all its attention hints to the port as it was erased, as the port refused
+	 * or the hand-over's budget ran out, so it erased them with the rest: a warning naming the store
+	 * (`loopback.store.ref`), its workspace (`loopback.space.id`) and how many it dropped
+	 * (`loopback.attention.dropped`). Their people learn of it at their port's own next read.
 	 */
-	attentionUndrained: "core.attention_undrained",
+	attentionDropped: "core.attention_dropped",
 
 	// The edge, as every deployment serves it.
 	/** A request died, rather than failing with a declared error, and was answered with an incident. */
