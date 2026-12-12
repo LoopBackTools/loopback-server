@@ -1,7 +1,7 @@
 import { EVERYONE, groupPrincipal, PAGE_SIZE, personPrincipal } from "@loopbacktools/contract";
 import type { Actor, QuestionInput } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { Effect, Layer, Predicate } from "effect";
 import { describe, expect, it, vi } from "vitest";
@@ -239,16 +239,41 @@ describe("a person's store's hints to the attention port", () => {
 			person,
 			Effect.gen(function* () {
 				const due = yield* AttentionStore;
-				yield* due.add([person, "someone-else"], new Set());
-				const out = yield* due.next(100);
-				yield* due.add([person], new Set(out.map((row) => row.person)));
+				yield* due.add([person, "someone-else"], new Set(), 1000);
+				const out = yield* due.ready(100, 1000);
+				yield* due.add([person], new Set(out.map((row) => row.person)), 2000);
 				yield* due.done(out);
 
-				return yield* due.next(100);
+				return yield* due.ready(100, 1000);
 			}),
 		);
 
 		expect(kept.map((row) => row.person)).toEqual([person]);
+	});
+
+	it("starts a person afresh whose new hint came while the port took them at last, and leaves one it couldn't take waiting", async () => {
+		const { stub, person } = await recording();
+
+		const read = await inStore(
+			stub,
+			person,
+			Effect.gen(function* () {
+				const due = yield* AttentionStore;
+				yield* due.add([person], new Set(), 1000);
+				yield* due.later([{ person, at: 6000 }]);
+				yield* due.add([person], new Set(), 2000);
+				const waiting = yield* due.ready(100, 5999);
+				const out = yield* due.ready(100, 6000);
+				yield* due.add([person], new Set([person]), 6000);
+				yield* due.done(out);
+
+				return { waiting, out, afresh: yield* due.ready(100, 6000) };
+			}),
+		);
+
+		expect(read.waiting).toEqual([]);
+		expect(read.out).toEqual([{ person, n: 0, tries: 1 }]);
+		expect(read.afresh).toEqual([{ person, n: 1, tries: 0 }]);
 	});
 
 	it("writes no hint when its host gives no port, and sets no alarm for one", async () => {
@@ -356,25 +381,145 @@ describe("the workspace's store's hints to the attention port", () => {
 		expect(await dueIn(space)).toEqual(["cora", "dan"]);
 	});
 
-	it("hands the rest of a batch over when the port can't take some of its people, keeping only those, and hands them over once it can", async () => {
+	it("hands the rest of a batch over when the port can't take some of its people, keeping only those, each tried again after a back-off of their own, until it can", async () => {
 		const space = await workspaceOf("ada", "ben", "cora");
 		const id = await askedBy(space, "ben");
 		const mark = await hintsTaken(space);
+		const offers = await offersMade(space);
+		const warned = vi.spyOn(console, "warn");
 
 		await benShares(space, id, { workspace: true });
 		expect(await dueIn(space)).toEqual(["ada", "ben", "cora"]);
 		await untakes(space, ["ben"]);
+		await rollsAt(space, 0.5);
 
 		try {
 			expect(await runDurableObjectAlarm(workspaceStub(space))).toBe(true);
 			expect(await hintedSince(space, mark, ["ada", "ben", "cora"])).toEqual(["ada", "cora"]);
 			expect(await dueIn(space)).toEqual(["ben"]);
+			expect(await alarmIn(space)).toBe(heldAt(space) + 7500);
+
+			// Still untaken, alone in his batch: he waits again, for longer, and isn't offered at once.
+			holdWorkspace(space, heldAt(space) + 7500);
+			expect(await runDurableObjectAlarm(workspaceStub(space))).toBe(true);
+			expect(await offeredSince(space, offers, "ben")).toBe(2);
+			expect(await dueIn(space)).toEqual(["ben"]);
+			expect(await alarmIn(space)).toBe(heldAt(space) + 15_000);
+		} finally {
+			await untakes(space, []);
+			await rollsAt(space, undefined);
+		}
+
+		const refused = refusedIn(warned.mock.calls);
+		warned.mockRestore();
+		expect(refused).toEqual([
+			expect.objectContaining({ "loopback.people": 1, "loopback.attempt": 1 }),
+			expect.objectContaining({ "loopback.people": 1, "loopback.attempt": 2 }),
+		]);
+
+		holdWorkspace(space, heldAt(space) + 15_000);
+		await handOver(space);
+		expect(await hintedSince(space, mark, ["ada", "ben", "cora"])).toEqual(["ada", "ben", "cora"]);
+		expect(await alarmIn(space)).toBeNull();
+	});
+
+	it("hands a new hint over at once while someone the port couldn't take waits, whom it offers once in each back-off of their own, however many hints flow", async () => {
+		const space = await workspaceOf("ada", "ben");
+		const id = await askedBy(space, "ben");
+		const mark = await hintsTaken(space);
+		const offers = await offersMade(space);
+		await untakes(space, ["ben"]);
+		await rollsAt(space, 0.5);
+
+		try {
+			await benShares(space, id, { workspace: true });
+			await runDurableObjectAlarm(workspaceStub(space));
+			expect(await offeredSince(space, offers, "ben")).toBe(1);
+			const bens = heldAt(space) + 7500;
+
+			// Each a change that hints them both: Ada's goes at once, and Ben's, waiting, stays his one.
+			for (const reach of [{}, { workspace: true }, {}]) {
+				// oxlint-disable-next-line no-await-in-loop -- each change follows the hand-over of the one before
+				await benShares(space, id, reach);
+				// oxlint-disable-next-line no-await-in-loop -- as above
+				expect(await alarmIn(space)).toBe(heldAt(space));
+				// oxlint-disable-next-line no-await-in-loop -- as above
+				await runDurableObjectAlarm(workspaceStub(space));
+				// oxlint-disable-next-line no-await-in-loop -- as above
+				expect(await alarmIn(space)).toBe(bens);
+			}
+
+			expect(await hintedSince(space, mark, ["ada", "ben"])).toEqual(["ada", "ada", "ada", "ada"]);
+			expect(await offeredSince(space, offers, "ben")).toBe(1);
+
+			holdWorkspace(space, bens);
+			await runDurableObjectAlarm(workspaceStub(space));
+			expect(await offeredSince(space, offers, "ben")).toBe(2);
+		} finally {
+			await untakes(space, []);
+			await rollsAt(space, undefined);
+		}
+	});
+
+	it("hands everyone else over past more people than a batch holds whom the port can't take", async () => {
+		const untaken = peopleOf(ATTENTION_BATCH + 1);
+		const last = `later-${crypto.randomUUID()}`;
+		const space = await workspaceOf(last, ...untaken);
+		const mark = await hintsTaken(space);
+		const offers = await offersMade(space);
+		const id = await askedBy(space, "ben");
+		await untakes(space, [...untaken, "ben"]);
+
+		try {
+			await benShares(space, id, { workspace: true });
+
+			for (let batch = 0; batch < 3; batch += 1) {
+				// oxlint-disable-next-line no-await-in-loop -- each batch is the alarm's next run
+				await runDurableObjectAlarm(workspaceStub(space));
+			}
+
+			expect(await hintedSince(space, mark, [last])).toEqual([last]);
+			expect(await dueIn(space)).toEqual(["ben", ...untaken]);
+
+			for (const person of ["ben", ...untaken]) {
+				// oxlint-disable-next-line no-await-in-loop -- a read of what the port recorded
+				expect(await offeredSince(space, offers, person)).toBe(1);
+			}
 		} finally {
 			await untakes(space, []);
 		}
+	});
 
-		await handOver(space);
-		expect(await hintedSince(space, mark, ["ada", "ben", "cora"])).toEqual(["ada", "ben", "cora"]);
+	it("keeps the back-off of someone the port couldn't take as the store starts again", async () => {
+		const space = await workspaceOf("ada", "ben");
+		const id = await askedBy(space, "ben");
+		const mark = await hintsTaken(space);
+		const offers = await offersMade(space);
+		await untakes(space, ["ben"]);
+		await rollsAt(space, 0.5);
+
+		try {
+			await benShares(space, id, { workspace: true });
+			await runDurableObjectAlarm(workspaceStub(space));
+			const bens = heldAt(space) + 7500;
+			await evictDurableObject(workspaceStub(space));
+
+			await benShares(space, id, {});
+			await runDurableObjectAlarm(workspaceStub(space));
+			expect(await hintedSince(space, mark, ["ada"])).toEqual(["ada", "ada"]);
+			expect(await offeredSince(space, offers, "ben")).toBe(1);
+			expect(await alarmIn(space)).toBe(bens);
+
+			// His second wait, twice his first, as no restart forgets how often he wasn't taken.
+			await evictDurableObject(workspaceStub(space));
+			holdWorkspace(space, bens);
+			await runDurableObjectAlarm(workspaceStub(space));
+			expect(await offeredSince(space, offers, "ben")).toBe(2);
+			expect(await alarmIn(space)).toBe(bens + 15_000);
+		} finally {
+			await untakes(space, []);
+			await rollsAt(space, undefined);
+		}
 	});
 
 	it("makes everyone the registry holds due for an ask shared with the workspace, each time it changes", async () => {
@@ -688,6 +833,31 @@ const untakes = (space: string, people: ReadonlyArray<string>) =>
 		}
 	});
 
+/** The roll every store here draws its back-offs by, or a random one each time when none. */
+const rollsAt = (space: string, roll: number | undefined) =>
+	runInDurableObject(workspaceStub(space), (object: Space) => {
+		object.recording.roll = roll;
+	});
+
+/** When the workspace's store's alarm is set for, if it is. */
+const alarmIn = (space: string) =>
+	runInDurableObject(workspaceStub(space), (_object, state) => state.storage.getAlarm());
+
+/** How many batches the attention port was handed, of any store's: a mark to read on from. */
+const offersMade = (space: string) =>
+	runInDurableObject(workspaceStub(space), (object: Space) => object.recording.offered.length);
+
+/** How often the port was handed `person` since `mark`, whether it took them or not. */
+const offeredSince = (space: string, mark: number, person: string) =>
+	runInDurableObject(
+		workspaceStub(space),
+		(object: Space) =>
+			object.recording.offered
+				.slice(mark)
+				.flat()
+				.filter((offered) => offered === person).length,
+	);
+
 /** How many hints the attention port has taken, of any store's: a mark to read on from. */
 const hintsTaken = (space: string) =>
 	runInDurableObject(workspaceStub(space), (object: Space) => object.recording.hinted.length);
@@ -722,6 +892,21 @@ const droppedIn = (calls: ReadonlyArray<ReadonlyArray<unknown>>) =>
 		const written: DroppedLine | undefined = Predicate.isObject(line) ? line : undefined;
 
 		return written?.event === EVENTS.attentionDropped ? [written] : [];
+	});
+
+/** A line the core wrote that the port didn't take a batch, or some of one. */
+interface RefusedLine {
+	readonly event?: string;
+	readonly "loopback.people"?: number;
+	readonly "loopback.attempt"?: number;
+}
+
+/** The `core.attention_refused` lines among what a console spy took. */
+const refusedIn = (calls: ReadonlyArray<ReadonlyArray<unknown>>) =>
+	calls.flatMap(([line]): Array<RefusedLine> => {
+		const written: RefusedLine | undefined = Predicate.isObject(line) ? line : undefined;
+
+		return written?.event === EVENTS.attentionRefused ? [written] : [];
 	});
 
 /** `count` people of a test's own. */
@@ -824,6 +1009,30 @@ describe("a workspace's erasure", () => {
 		expect(dropped).toContainEqual(
 			expect.objectContaining({ "loopback.space.id": space, "loopback.attention.dropped": 1 }),
 		);
+	});
+
+	it("hands over someone still waiting out their back-off, as no later hand-over will", async () => {
+		const people = peopleOf(2);
+		const space = await workspaceOf(...people);
+		const [waiting = ""] = people;
+		const mark = await hintsTaken(space);
+		const owner = callerFor(waiting, space);
+		const { id } = ok(await core().Groups_create(owner, { name: "Design" })).body;
+		ok(await core().Groups_setMembers(owner, { id, members: people }));
+		await untakes(space, [waiting]);
+
+		try {
+			await runDurableObjectAlarm(workspaceStub(space));
+		} finally {
+			await untakes(space, []);
+		}
+
+		expect(await dueIn(space)).toEqual([waiting]);
+		expect(await alarmIn(space)).toBeGreaterThan(heldAt(space));
+
+		// Past the erasure's begin, which hints everyone again, and leaves the one waiting as they are.
+		await core().erase(space);
+		expect(await hintedSince(space, mark, [waiting])).toEqual([waiting]);
 	});
 
 	it("hands over what its time allows, then erases, dropping the rest, counted", async () => {

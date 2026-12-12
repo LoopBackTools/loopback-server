@@ -1,8 +1,8 @@
 import { EVERYONE, groupPrincipal, personPrincipal } from "@loopbacktools/contract";
-import { Clock, Context, Effect, Exit, Layer, Option } from "effect";
+import { Clock, Context, Effect, Exit, Layer, Option, Random } from "effect";
 import { SqlClient } from "effect/sql";
 import { EVENTS } from "../../log/events.ts";
-import { drawRetryAfter } from "../domain/batches.ts";
+import { drawRetryAfter, retryAfter } from "../domain/batches.ts";
 import { Attention, AttentionUnavailable } from "../domain/attention.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { GroupStore, PeopleStore } from "./groups-store.ts";
@@ -13,8 +13,9 @@ import { stored } from "./storage.ts";
  * A store's hints to its host's attention port: whose Your turn a move may have changed. Each person
  * a move makes due is written down in the move's own transaction (`attentionDue`), with the alarm,
  * so a hint is never lost and never handed over for a move that didn't happen; the job hands them
- * to the port a batch at a time, forgetting each once the port takes it. A person made due again
- * before the job runs is one hint. Either kind of store writes them, as its moves change people's
+ * to the port a batch at a time, forgetting each once the port takes it, and handing each it couldn't
+ * take over again after a back-off of their own. A person made due again before the job runs is one
+ * hint. Either kind of store writes them, as its moves change people's
  * Your turn; a store whose host gives no port writes nothing. See docs/architecture.md, "The
  * attention port".
  */
@@ -25,14 +26,16 @@ export const ATTENTION_BATCH = 100;
 /** The attention job's name, as the store's alarm knows it. */
 const ATTENTION_JOB = "attention";
 
-/** One person due, as the store read them: their id, and which of their hints this is. */
+/** One person due, as the store read them. */
 export interface AttentionRow {
 	readonly person: string;
 	/**
-	 * Rises with each hint for the person made while a batch naming them is out with the port, so
-	 * that hint outlives the batch.
+	 * Which of their hints this is: it rises with each made while a batch naming them is out with the
+	 * port, so that hint outlives the batch.
 	 */
 	readonly n: number;
+	/** How many times in a row the port couldn't take them. */
+	readonly tries: number;
 }
 
 /**
@@ -44,18 +47,34 @@ export class AttentionStore extends Context.Service<
 	AttentionStore,
 	{
 		/**
-		 * Makes each person due, once however often: a row of their own, kept as it is for one already
-		 * due, so a move made again writes nothing; for one in a batch out with the port (`out`), the
-		 * next hint on their row, which the batch's taking leaves.
+		 * Makes each person due from `at` (ms since the epoch), once however often: a row of their own,
+		 * kept as it is for one already due, so a move made again writes nothing, and one waiting out
+		 * their back-off goes on waiting it; for one in a batch out with the port (`out`), the next hint
+		 * on their row, which the batch's taking leaves.
 		 */
-		readonly add: (people: ReadonlyArray<string>, out: ReadonlySet<string>) => Effect.Effect<void>;
+		readonly add: (
+			people: ReadonlyArray<string>,
+			out: ReadonlySet<string>,
+			at: number,
+		) => Effect.Effect<void>;
+		/** Up to `limit` of the people whose time has come by `at`, those waiting longest first. */
+		readonly ready: (limit: number, at: number) => Effect.Effect<ReadonlyArray<AttentionRow>>;
 		/**
-		 * Up to `limit` of the people due, in no order the port relies on: by their ids, after `after`
-		 * where given, so a hand-over can pass those the port couldn't take.
+		 * Up to `limit` of the people due, whether or not their time has come, by their ids, after
+		 * `after` where given: how an erasure's hand-over reads them all, once each.
 		 */
 		readonly next: (limit: number, after?: string) => Effect.Effect<ReadonlyArray<AttentionRow>>;
-		/** The port took these: each is forgotten, unless a hint since made them due again. */
+		/**
+		 * The port took these: each is forgotten, unless a hint since made them due again, who then
+		 * starts afresh, their time come and no try behind them.
+		 */
 		readonly done: (rows: ReadonlyArray<AttentionRow>) => Effect.Effect<void>;
+		/** The port couldn't take these: each stays due, one more try behind them, from their `at` on. */
+		readonly later: (
+			rows: ReadonlyArray<{ readonly person: string; readonly at: number }>,
+		) => Effect.Effect<void>;
+		/** When the soonest of the people due is to be handed over, or null where no one is. */
+		readonly soonest: Effect.Effect<number | null>;
 		/** Whether anyone is due. */
 		readonly waiting: Effect.Effect<boolean>;
 		/** How many people are due. */
@@ -68,29 +87,56 @@ export class AttentionStore extends Context.Service<
 			const sql = yield* SqlClient.SqlClient;
 
 			return AttentionStore.of({
-				add: (people, out) =>
+				add: (people, out, at) =>
 					Effect.forEach(
 						new Set(people),
 						(person) =>
 							out.has(person)
 								? sql`
-										INSERT INTO attention (person, n) VALUES (${person}, 0)
+										INSERT INTO attention (person, n, tries, next_at) VALUES (${person}, 0, 0, ${at})
 										ON CONFLICT (person) DO UPDATE SET n = n + 1
 									`
-								: sql`INSERT OR IGNORE INTO attention (person, n) VALUES (${person}, 0)`,
+								: sql`
+										INSERT OR IGNORE INTO attention (person, n, tries, next_at)
+										VALUES (${person}, 0, 0, ${at})
+									`,
 						{ discard: true },
 					).pipe(stored),
+				ready: (limit, at) =>
+					sql<AttentionRow>`
+						SELECT person, n, tries FROM attention WHERE next_at <= ${at}
+						ORDER BY next_at, person LIMIT ${limit}
+					`.pipe(stored),
 				next: (limit, after) =>
 					(after === undefined
-						? sql<AttentionRow>`SELECT person, n FROM attention ORDER BY person LIMIT ${limit}`
-						: sql<AttentionRow>`SELECT person, n FROM attention WHERE person > ${after} ORDER BY person LIMIT ${limit}`
+						? sql<AttentionRow>`SELECT person, n, tries FROM attention ORDER BY person LIMIT ${limit}`
+						: sql<AttentionRow>`SELECT person, n, tries FROM attention WHERE person > ${after} ORDER BY person LIMIT ${limit}`
 					).pipe(stored),
 				done: (rows) =>
 					Effect.forEach(
 						rows,
-						({ person, n }) => sql`DELETE FROM attention WHERE person = ${person} AND n = ${n}`,
+						({ person, n, tries }) =>
+							Effect.gen(function* () {
+								yield* sql`DELETE FROM attention WHERE person = ${person} AND n = ${n}`;
+
+								// Still there only if a hint since made them due again.
+								if (tries > 0) {
+									yield* sql`UPDATE attention SET tries = 0 WHERE person = ${person}`;
+								}
+							}),
 						{ discard: true },
 					).pipe(stored),
+				later: (rows) =>
+					Effect.forEach(
+						rows,
+						({ person, at }) =>
+							sql`UPDATE attention SET tries = tries + 1, next_at = ${at} WHERE person = ${person}`,
+						{ discard: true },
+					).pipe(stored),
+				soonest: sql<{ readonly at: number | null }>`SELECT MIN(next_at) AS at FROM attention`.pipe(
+					Effect.map(([row]) => row?.at ?? null),
+					stored,
+				),
 				waiting: sql`SELECT 1 FROM attention LIMIT 1`.pipe(
 					Effect.map((rows) => rows.length > 0),
 					stored,
@@ -105,8 +151,9 @@ export class AttentionStore extends Context.Service<
 }
 
 /**
- * How many batches in a row each store's port has refused, by the store's host: kept in its object's
- * memory, so a restarted store starts its back-off afresh.
+ * How many batches in a row each store's port has refused whole, by the store's host: kept in its
+ * object's memory, so a restarted store starts that back-off afresh. Each person's own is on their
+ * row (`AttentionRow.tries`).
  */
 const failures = new WeakMap<Host["Service"], number>();
 
@@ -118,9 +165,10 @@ const NO_ONE: ReadonlySet<string> = new Set();
 
 /**
  * Inside a move's transaction, after the write it describes: `people` may have a new Your turn, so
- * each is due for the port, and the store's alarm is set for the job in the same transaction
- * (`Host.arm`), unless a port that refused the last batch is waiting out its back-off, which these
- * wait for too. Nothing, when the store's host gives no port.
+ * each is due for the port now, but one it couldn't take, who waits out their back-off, and the
+ * store's alarm is set for the soonest of them in the same transaction (`Host.arm`), unless the port
+ * refused the last batch whole, whose back-off these wait for too. Nothing, when the store's host
+ * gives no port.
  */
 export const attentionDue = (
 	people: ReadonlyArray<string>,
@@ -131,19 +179,28 @@ export const attentionDue = (
 		}
 
 		const host = yield* Host;
-		yield* (yield* AttentionStore).add(people, outWith.get(host) ?? NO_ONE);
+		const due = yield* AttentionStore;
+		yield* due.add(people, outWith.get(host) ?? NO_ONE, yield* Clock.currentTimeMillis);
 
-		if (!failures.has(host)) {
-			yield* host.arm(ATTENTION_JOB, yield* Clock.currentTimeMillis);
+		if (failures.has(host)) {
+			return;
+		}
+
+		const soonest = yield* due.soonest;
+
+		if (soonest !== null) {
+			yield* host.arm(ATTENTION_JOB, soonest);
 		}
 	});
 
 /**
- * The attention job: hands up to `ATTENTION_BATCH` of the people due to the port, and forgets each
- * it takes. It is due again at once while anyone is left, those the port couldn't take among them,
- * and not until asked once no one is. A batch the port refuses, or takes no one of, stays, and is
- * handed over again 10 s on, the wait doubling with each refusal in a row up to five minutes. A
- * store whose host gives no port has nothing to do.
+ * The attention job: hands up to `ATTENTION_BATCH` of the people whose time has come to the port, and
+ * forgets each it takes. Each it couldn't take is handed over again 5 to 10 s on, their wait doubling
+ * with each time in a row up to five minutes (`retryAfter`), and holds no one else back. It is due
+ * again when the soonest of those left is, at once while more than a batch is due, and not until
+ * asked once no one is left. A batch the port refuses whole stays as it was, and the store hands
+ * nothing over until a back-off of its own, as long, has passed. A store whose host gives no port has
+ * nothing to do.
  */
 export const attentionJob: AlarmJob<AttentionStore | Host> = {
 	name: ATTENTION_JOB,
@@ -157,26 +214,22 @@ export const attentionJob: AlarmJob<AttentionStore | Host> = {
 		const due = yield* AttentionStore;
 		const host = yield* Host;
 		const now = yield* Clock.currentTimeMillis;
-		const rows = yield* due.next(ATTENTION_BATCH);
+		const rows = yield* due.ready(ATTENTION_BATCH, now);
 
 		if (rows.length === 0) {
-			return null;
+			return yield* due.soonest;
 		}
 
-		outWith.set(host, new Set(rows.map((row) => row.person)));
 		const people = rows.map((row) => row.person);
+		outWith.set(host, new Set(people));
 		const sent = yield* Effect.exit(port.value.publish(people));
-		const untaken = new Set(Exit.isSuccess(sent) ? sent.value.untaken : people);
-		const taken = rows.filter((row) => !untaken.has(row.person));
 
-		// A batch the port took no one of is a refusal, which waits out its back-off; one it took some
-		// of goes on at once, keeping those it couldn't take, so one of them holds no one else back.
-		if (taken.length === 0) {
+		if (Exit.isFailure(sent)) {
 			const failed = (failures.get(host) ?? 0) + 1;
 			failures.set(host, failed);
 			yield* Effect.logWarning(
 				"The attention port didn't take a batch, so it's tried again",
-				...(Exit.isFailure(sent) ? [sent.cause] : []),
+				sent.cause,
 			).pipe(
 				Effect.annotateLogs({
 					event: EVENTS.attentionRefused,
@@ -189,20 +242,28 @@ export const attentionJob: AlarmJob<AttentionStore | Host> = {
 		}
 
 		failures.delete(host);
-		yield* due.done(taken);
+		const untaken = new Set(sent.value.untaken);
+		const left = rows.filter((row) => untaken.has(row.person));
+		yield* due.done(rows.filter((row) => !untaken.has(row.person)));
 
-		if (taken.length < rows.length) {
+		if (left.length > 0) {
+			// One roll for them all, so those on the same try are handed over again in one batch.
+			const roll = yield* Random.next;
+			yield* due.later(
+				left.map(({ person, tries }) => ({ person, at: now + retryAfter(tries + 1, roll) })),
+			);
 			yield* Effect.logWarning(
 				"The attention port couldn't take some of a batch, so they're tried again",
 			).pipe(
 				Effect.annotateLogs({
 					event: EVENTS.attentionRefused,
-					"loopback.people": rows.length - taken.length,
+					"loopback.people": left.length,
+					"loopback.attempt": Math.max(...left.map((row) => row.tries + 1)),
 				}),
 			);
 		}
 
-		return (yield* due.waiting) ? now : null;
+		return yield* due.soonest;
 	}).pipe(
 		// The batch is out from its read until it is taken or refused: a hint for one of its people
 		// meanwhile is kept apart from the row the batch read (`AttentionStore.add`).
@@ -217,7 +278,7 @@ export const attentionJob: AlarmJob<AttentionStore | Host> = {
 			return null;
 		}
 
-		return (yield* (yield* AttentionStore).waiting) ? yield* Clock.currentTimeMillis : null;
+		return yield* (yield* AttentionStore).soonest;
 	}),
 };
 
@@ -232,8 +293,8 @@ export const DRAIN_BUDGET_MS = 10_000;
 const PUBLISH_FLOOR_MS = 1000;
 
 /**
- * Hands every person due to the port, a batch at a time, as a store does before it erases itself,
- * best effort: its hints would go with its storage. Each person the port takes is forgotten as it
+ * Hands every person due to the port, whether or not their time has come, a batch at a time, as a
+ * store does before it erases itself, best effort: its hints would go with its storage. Each person the port takes is forgotten as it
  * takes them, and a batch begins past the last, so one the port couldn't take is passed, not
  * offered again. Answers whether none is left: once `budget` ms have passed with some left, it stops, as
  * it does when a batch begun with less than `PUBLISH_FLOOR_MS` left isn't taken in that floor. Fails

@@ -1106,15 +1106,19 @@ so a status change reaches everyone it is shared with.
 each person due, written with the move, with the alarm set for the attention job in the same
 transaction. The job (`attentionJob`), which the alarm runs after every other so a run that closes
 an ask hands its hint over in the same run, hands the port up to 100 people at a time and forgets
-each it takes. The port answers the people of a batch it couldn't take now (`{ untaken }`), whom the
-store keeps and hands over again at once with the rest, so one it can't take never holds the others
-back. It answers only people it expects to take later, and drops those it never will: the store
-keeps handing over whoever it answers until it takes them or is erased. A batch
-the port refuses whole (`AttentionUnavailable`), or takes no one of, is kept and handed over again
-10 s on, doubling to five minutes, and a move meanwhile waits for that retry. Someone already
-due is written nothing more, so a move made again leaves the store as it was; someone made due
-again while a batch naming them is out with the port has their row's count raised, so the batch's
-taking leaves their new hint.
+each it takes. The port answers the people of a batch it couldn't take now (`{ untaken }`), and each
+waits out a back-off of their own, kept on their row (`tries`, `next_at`) so a store started again
+keeps it: 5 to 10 s at first, doubling with each time in a row the port couldn't take them to five
+minutes. So one it can't take holds back neither the others of the batch nor the next hint for
+anyone else, which goes at once, however many it can't take; and a new hint for someone waiting
+changes nothing, so they are offered once in each back-off, however often they are hinted. The port
+answers only people it expects to take later, and drops those it never will: the store keeps handing
+over whoever it answers until it takes them or is erased. A batch the port refuses whole
+(`AttentionUnavailable`, or a defect) is kept as it was, and the store hands nothing over until a
+back-off as long has passed, kept in its memory, which a move meanwhile waits for too. Someone
+already due is written nothing more, so a move made again leaves the store as it was; someone made
+due again while a batch naming them is out with the port has their row's count raised, so the
+batch's taking leaves their new hint.
 
 **An erasure never waits on the port.** Its hints would go with the stores, so each store, as it
 erases itself, hands the hints it holds to the port first, best effort (`drainAttention`, inside the

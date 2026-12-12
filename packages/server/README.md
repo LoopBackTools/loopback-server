@@ -51,15 +51,16 @@ To be handed every change to an ask, or told whose Your turn may have changed, e
 `AskEvents`, `Attention` or both: see the architecture's "The ask-events port" and "The attention
 port". Without them, nothing is written down for either. The attention port's `publish(people)`
 answers `{ untaken }`, the people it couldn't take now, none where it took them all: the store keeps
-only those, and hands them over again with the rest, so one it can't take holds no one else back;
-it fails with `AttentionUnavailable` to refuse the batch whole. Answer only people you expect to
-take later, and drop those you never will: the store keeps handing them over until you take them or
-it is erased. With the attention port, erasing a workspace
-hints everyone its registry holds, and every store, a person's as their removal erases it among them,
-hands its hints to the port before it goes, best effort: what the port doesn't take within the
-erasure's budget is erased with the rest, counted in one warning (`core.attention_dropped`), so an
-erase or a removal never waits on the port. Whatever takes the hints should read the truth again on
-its own (`attention`) now and then, as a hint can always be lost.
+only those, and hands each over again after a back-off of their own, from 5 to 10 s up to five
+minutes, so one it can't take holds no one else back; it fails with `AttentionUnavailable` to refuse
+the batch whole, which holds the store's every hint for a back-off as long. Answer only people you
+expect to take later, and drop those you never will: the store keeps handing them over until you
+take them or it is erased. With the attention port, erasing a workspace hints everyone its registry
+holds, and every store, a person's as their removal erases it among them, hands its hints to the
+port before it goes, best effort: what the port doesn't take within the erasure's budget is erased
+with the rest, counted in one warning (`core.attention_dropped`), so an erase or a removal never
+waits on the port. Whatever takes the hints should read the truth again on its own (`attention`) now
+and then, as a hint can always be lost.
 
 ## The edge
 

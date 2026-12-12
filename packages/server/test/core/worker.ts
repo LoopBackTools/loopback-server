@@ -53,6 +53,8 @@ export interface Recording {
 	accepting: boolean;
 	/** Each batch of people the attention port took. */
 	readonly hinted: Array<Array<string>>;
+	/** Everyone the attention port was handed while it answers, a batch at a time, taken or not. */
+	readonly offered: Array<Array<string>>;
 	/** Whether the attention port takes the next batch. */
 	hinting: boolean;
 	/** What the attention port awaits as it takes its next batch, once: a move landing meanwhile. */
@@ -69,6 +71,7 @@ const recording: Recording = {
 	published: [],
 	accepting: true,
 	hinted: [],
+	offered: [],
 	hinting: true,
 	whileHinting: undefined,
 	stalling: false,
@@ -113,6 +116,7 @@ const hints = Layer.succeed(
 
 							const untaken = people.filter((person) => recording.untaking.has(person));
 							const taken = people.filter((person) => !recording.untaking.has(person));
+							recording.offered.push([...people]);
 
 							if (taken.length > 0) {
 								recording.hinted.push(taken);
