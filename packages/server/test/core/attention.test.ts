@@ -1,11 +1,13 @@
-import { PAGE_SIZE } from "@loopbacktools/contract";
+import { EVERYONE, groupPrincipal, PAGE_SIZE, personPrincipal } from "@loopbacktools/contract";
 import type { Actor, QuestionInput } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
-import { Effect, Predicate } from "effect";
+import { Effect, Layer, Predicate } from "effect";
 import { describe, expect, it, vi } from "vitest";
-import { ATTENTION_BATCH, AttentionStore } from "../../src/core/space/attention.ts";
+import { Attention } from "../../src/core/domain/attention.ts";
+import { ATTENTION_BATCH, AttentionStore, peopleUnder } from "../../src/core/space/attention.ts";
+import { GroupStore, PeopleStore } from "../../src/core/space/groups-store.ts";
 import { EVENTS } from "../../src/log/events.ts";
 import { personClient, personName } from "../../src/core/space/rpc.ts";
 import { heldAt, holdWorkspace } from "./clock.ts";
@@ -456,6 +458,51 @@ describe("the workspace's store's hints to the attention port", () => {
 /** The asks a Your turn names, by owner and id, in order, for a test that doesn't read their order. */
 const refsOf = (turn: { readonly yours: ReadonlyArray<{ owner: string; id: string }> }) =>
 	turn.yours.map(({ owner, id }) => `${owner}/${id}`).toSorted();
+
+/** Stores whose reads are kept, as `peopleUnder` reads them: everyone, and one group's members. */
+const readStores = (reads: Array<string>) =>
+	Layer.mergeAll(
+		// SAFETY: `peopleUnder` reads `list` alone of the registry.
+		// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- a stand-in for the one read the rule makes of the registry; a whole store would take its SQL
+		Layer.succeed(PeopleStore, {
+			list: Effect.sync(() => {
+				reads.push("everyone");
+
+				return ["ada", "bo"];
+			}),
+		} as unknown as PeopleStore["Service"]),
+		// SAFETY: `peopleUnder` reads `members` alone of the groups.
+		// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- a stand-in for the one read the rule makes of the groups; a whole store would take its SQL
+		Layer.succeed(GroupStore, {
+			members: (id: string) =>
+				Effect.sync(() => {
+					reads.push(`group ${id}`);
+
+					return ["dee"];
+				}),
+		} as unknown as GroupStore["Service"]),
+	);
+
+describe("the people a hint reaches (peopleUnder)", () => {
+	it("reads the registry and the groups only where the host gives a port, so a deployment with none reads nothing", async () => {
+		const reads: Array<string> = [];
+		const principals = [EVERYONE, groupPrincipal("g1"), personPrincipal("cy")];
+
+		expect(
+			await Effect.runPromise(peopleUnder(principals).pipe(Effect.provide(readStores(reads)))),
+		).toEqual([]);
+		expect(reads).toEqual([]);
+
+		const port = Layer.succeed(Attention, Attention.of({ publish: () => Effect.void }));
+
+		expect(
+			await Effect.runPromise(
+				peopleUnder(principals).pipe(Effect.provide(Layer.merge(readStores(reads), port))),
+			),
+		).toEqual(["ada", "bo", "dee", "cy"]);
+		expect(reads).toEqual(["everyone", "group g1"]);
+	});
+});
 
 describe("a person's Your turn, as the core answers a host (attention)", () => {
 	it("names the open asks their inbox lists as theirs, their own and those shared with them to decide, and when a snoozed one wakes", async () => {

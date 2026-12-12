@@ -269,12 +269,17 @@ const PERSON = personPrincipal("");
 /**
  * The people `principals` reach in the workspace, each once: everyone the registry holds for the
  * workspace's (`w`), a group's members for its (`g:<id>`), and the person for theirs (`u:<id>`). In
- * the workspace's store, which keeps them.
+ * the workspace's store, which keeps them. No one, reading nothing, where the store's host gives no
+ * port: there is no one to hint.
  */
 export const peopleUnder = (
 	principals: Iterable<string>,
 ): Effect.Effect<ReadonlyArray<string>, never, PeopleStore | GroupStore> =>
 	Effect.gen(function* () {
+		if (Option.isNone(yield* Effect.serviceOption(Attention))) {
+			return [];
+		}
+
 		const people = new Set<string>();
 
 		for (const principal of new Set(principals)) {
