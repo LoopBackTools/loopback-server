@@ -1120,14 +1120,17 @@ already due is written nothing more, so a move made again leaves the store as it
 due again while a batch naming them is out with the port has their row's count raised, so the
 batch's taking leaves their new hint.
 
-**An erasure never waits on the port.** Its hints would go with the stores, so each store, as it
-erases itself, hands the hints it holds to the port first, best effort (`drainAttention`, inside the
-erase's `blockConcurrencyWhile`, about eleven seconds at most: ten, and a second for a batch begun
-as they end). What the port refuses, doesn't take in a batch that had a second of its own, or more
-than that time allows, is erased with the rest, counted in one warning (`core.attention_dropped`,
-naming the store, the workspace and how many). Deleting what a host must delete never depends on
-its notifications: whatever takes the hints corrects itself at its own next read, as it must for a
-hint lost any other way.
+**An erasure never fails or stops for the port, and waits on it at most about 11 s for each store.**
+Its hints would go with the stores, so each store, as it erases itself, hands everyone it holds due
+to the port first, whether or not they are waiting out a back-off, best effort (`drainAttention`,
+inside the erase's `blockConcurrencyWhile`: ten seconds at most, and a second for a batch begun as
+they end). Whoever the port can't take, refuses, doesn't take in a batch that had a second of its
+own, or more than that time allows, is erased with the rest, counted in one line once they are gone
+(`core.attention_dropped`, naming the store, the workspace and how many): at `warn`, or at `error`
+where the port died, a fault of its own to fix. An erasure that fails before then, as a room's
+deletion can, keeps them for its next run and writes no such line. Deleting what a host must delete
+never depends on its notifications: whatever takes the hints corrects itself at its own next read,
+as it must for a hint lost any other way.
 
 **The call: `attention(space, person)`.** A host's call (`CoreCalls`), in `REPEATABLE_CALLS`: a
 person's Your turn as their inbox has it, read as they read it, every page of their open asks,

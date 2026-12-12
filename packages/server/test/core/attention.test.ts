@@ -15,7 +15,13 @@ import { ok } from "./answered.ts";
 import { core, rawCore } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { drain, inStore, personClientFor, personStub, waitingIn, workspaceStub } from "./stores.ts";
-import { loosenDrain, peopleMade, refuseReadingTheirs, tightenDrain } from "./worker.ts";
+import {
+	failRoomBookkeeping,
+	loosenDrain,
+	peopleMade,
+	refuseReadingTheirs,
+	tightenDrain,
+} from "./worker.ts";
 import type { RecordingPerson, Space } from "./worker.ts";
 
 /**
@@ -144,6 +150,38 @@ describe("a person's store's hints to the attention port", () => {
 				"loopback.attention.dropped": 1,
 			}),
 		]);
+	});
+
+	it("are counted as dropped only once the store is erased, so an erase that fails and runs again says so once", async () => {
+		const recorded = await recording();
+		const { store, stub, actor } = recorded;
+		await run(store.open(question(actor, "Ship it?")));
+		const warned = vi.spyOn(console, "warn");
+		const failed = vi.spyOn(console, "error").mockImplementation(() => {});
+		await portTakes(recorded.space, false);
+		const restore = failRoomBookkeeping();
+
+		try {
+			const first = await stub.erase().then(
+				() => "erased",
+				() => "refused",
+			);
+
+			restore();
+			expect(first).toBe("refused");
+			expect(droppedIn(warned.mock.calls)).toEqual([]);
+			expect(await waitingIn(stub, "attention")).toBe(1);
+
+			await stub.erase();
+			expect(droppedIn(warned.mock.calls)).toEqual([
+				expect.objectContaining({ "loopback.attention.dropped": 1 }),
+			]);
+		} finally {
+			restore();
+			await portTakes(recorded.space, true);
+			warned.mockRestore();
+			failed.mockRestore();
+		}
 	});
 
 	it("makes its person due once for many changes, and hands them to the port once the alarm runs", async () => {
@@ -490,6 +528,62 @@ describe("the workspace's store's hints to the attention port", () => {
 		}
 	});
 
+	it("backs the store off from a port that dies of a batch, as from one that refuses it, at error", async () => {
+		const space = await workspaceOf("ada", "ben");
+		const id = await askedBy(space, "ben");
+		const mark = await hintsTaken(space);
+		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+		await portDies(space, true);
+		await rollsAt(space, 0.5);
+
+		try {
+			await benShares(space, id, { workspace: true });
+			await runDurableObjectAlarm(workspaceStub(space));
+		} finally {
+			await portDies(space, false);
+			await rollsAt(space, undefined);
+		}
+
+		const refused = refusedIn(errors.mock.calls);
+		errors.mockRestore();
+		expect(await dueIn(space)).toEqual(["ada", "ben"]);
+		expect(await alarmIn(space)).toBe(heldAt(space) + 7500);
+		expect(refused).toEqual([
+			expect.objectContaining({ "loopback.people": 2, "loopback.attempt": 1 }),
+		]);
+
+		holdWorkspace(space, heldAt(space) + 7500);
+		await handOver(space);
+		expect(await hintedSince(space, mark, ["ada", "ben"])).toEqual(["ada", "ben"]);
+	});
+
+	it("keeps only those it handed over, once each, of the people a port answers as untaken", async () => {
+		const space = await workspaceOf("ada", "ben");
+		const id = await askedBy(space, "ben");
+		const warned = vi.spyOn(console, "warn");
+		await portAnswers(space, ["ben", "ben", "someone-else"]);
+		await rollsAt(space, 0.5);
+
+		try {
+			await benShares(space, id, { workspace: true });
+			await runDurableObjectAlarm(workspaceStub(space));
+			expect(await dueIn(space)).toEqual(["ben"]);
+			expect(await alarmIn(space)).toBe(heldAt(space) + 7500);
+			expect(refusedIn(warned.mock.calls)).toEqual([
+				expect.objectContaining({ "loopback.people": 1, "loopback.attempt": 1 }),
+			]);
+
+			await core().erase(space);
+			expect(droppedIn(warned.mock.calls)).toContainEqual(
+				expect.objectContaining({ "loopback.space.id": space, "loopback.attention.dropped": 1 }),
+			);
+		} finally {
+			await portAnswers(space, undefined);
+			await rollsAt(space, undefined);
+			warned.mockRestore();
+		}
+	});
+
 	it("keeps the back-off of someone the port couldn't take as the store starts again", async () => {
 		const space = await workspaceOf("ada", "ben");
 		const id = await askedBy(space, "ben");
@@ -833,6 +927,18 @@ const untakes = (space: string, people: ReadonlyArray<string>) =>
 		}
 	});
 
+/** Whether the attention port dies of what it's handed, as every store here shares it. */
+const portDies = (space: string, dies: boolean) =>
+	runInDurableObject(workspaceStub(space), (object: Space) => {
+		object.recording.dying = dies;
+	});
+
+/** Has the attention port answer these as untaken whatever it's handed, or what it can't take. */
+const portAnswers = (space: string, untaken: ReadonlyArray<string> | undefined) =>
+	runInDurableObject(workspaceStub(space), (object: Space) => {
+		object.recording.answering = untaken;
+	});
+
 /** The roll every store here draws its back-offs by, or a random one each time when none. */
 const rollsAt = (space: string, roll: number | undefined) =>
 	runInDurableObject(workspaceStub(space), (object: Space) => {
@@ -986,6 +1092,31 @@ describe("a workspace's erasure", () => {
 			);
 		},
 	);
+
+	it("erases while the port dies of a defect of its own, dropping its hints, counted in one error", async () => {
+		const people = peopleOf(2);
+		const space = await workspaceOf(...people);
+		const warned = vi.spyOn(console, "warn");
+		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+		await portDies(space, true);
+
+		try {
+			await core().erase(space);
+		} finally {
+			await portDies(space, false);
+		}
+
+		const dropped = droppedIn(errors.mock.calls);
+		const asWarnings = droppedIn(warned.mock.calls);
+		warned.mockRestore();
+		errors.mockRestore();
+
+		expect(await dueIn(space)).toEqual([]);
+		expect(dropped).toContainEqual(
+			expect.objectContaining({ "loopback.space.id": space, "loopback.attention.dropped": 2 }),
+		);
+		expect(asWarnings).toEqual([]);
+	});
 
 	it("hands everyone the port can take over as it erases, past those it can't, dropping only those", async () => {
 		const people = peopleOf(3);

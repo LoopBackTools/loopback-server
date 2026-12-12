@@ -57,10 +57,10 @@ the batch whole, which holds the store's every hint for a back-off as long. Answ
 expect to take later, and drop those you never will: the store keeps handing them over until you
 take them or it is erased. With the attention port, erasing a workspace hints everyone its registry
 holds, and every store, a person's as their removal erases it among them, hands its hints to the
-port before it goes, best effort: what the port doesn't take within the erasure's budget is erased
-with the rest, counted in one warning (`core.attention_dropped`), so an erase or a removal never
-waits on the port. Whatever takes the hints should read the truth again on its own (`attention`) now
-and then, as a hint can always be lost.
+port before it goes, best effort: what the port doesn't take is erased with the rest, counted in one
+line (`core.attention_dropped`). So an erase or a removal never fails or stops for the port, and
+waits on it at most about 11 s for each store. Whatever takes the hints should read the truth again
+on its own (`attention`) now and then, as a hint can always be lost.
 
 ## The edge
 

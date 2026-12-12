@@ -61,8 +61,12 @@ export interface Recording {
 	whileHinting: (() => Promise<void>) | undefined;
 	/** Whether the attention port never answers, as one that hangs. */
 	stalling: boolean;
+	/** Whether the attention port dies of a defect of its own as it is handed a batch. */
+	dying: boolean;
 	/** The people the attention port can't take now, each answered back as untaken. */
 	readonly untaking: Set<string>;
+	/** What the attention port answers as untaken whatever it is handed, as one that answers wrongly. */
+	answering: ReadonlyArray<string> | undefined;
 	/** The roll every back-off of a recording store is drawn by, in [0, 1): a random one when none. */
 	roll: number | undefined;
 }
@@ -75,7 +79,9 @@ const recording: Recording = {
 	hinting: true,
 	whileHinting: undefined,
 	stalling: false,
+	dying: false,
 	untaking: new Set(),
+	answering: undefined,
 	roll: undefined,
 };
 
@@ -96,7 +102,7 @@ const recorder = Layer.succeed(
 
 /**
  * An attention port that keeps each batch it is handed, but the people it can't take now, whom it
- * answers back, or refuses the batch while it isn't hinting.
+ * answers back, or refuses the batch while it isn't hinting, and dies while it is dying.
  */
 const hints = Layer.succeed(
 	Attention,
@@ -110,12 +116,18 @@ const hints = Layer.succeed(
 					return Effect.never;
 				}
 
+				if (recording.dying) {
+					return Effect.die(new Error("The recording port died."));
+				}
+
 				return recording.hinting
 					? Effect.promise(async () => {
 							await meanwhile?.();
 
-							const untaken = people.filter((person) => recording.untaking.has(person));
-							const taken = people.filter((person) => !recording.untaking.has(person));
+							const untaken =
+								recording.answering ?? people.filter((person) => recording.untaking.has(person));
+
+							const taken = people.filter((person) => !untaken.includes(person));
 							recording.offered.push([...people]);
 
 							if (taken.length > 0) {
@@ -448,11 +460,29 @@ export class MeteredPerson extends Person {
 
 /**
  * A person's store whose host gives it both ports, each recording what it takes. It reads the clock
- * its workspace is held at, as every store here does.
+ * its workspace is held at, as every store here does, and each statement on its rooms' flags fails
+ * while a test has them fail (`failRoomBookkeeping`).
  */
 export class RecordingPerson extends recordingStores.Person {
 	/** What the recording port has been handed, for a test to read and steer. */
 	readonly recording = recording;
+
+	constructor(ctx: DurableObjectState, env: Env) {
+		// Installed before the store's own constructor, whose runtime captures `sql.exec`.
+		const sql = ctx.storage.sql;
+		const exec = sql.exec.bind<SqlStorage["exec"]>(sql);
+		Object.assign(sql, {
+			exec: (query: string, ...bindings: Array<SqlStorageValue>) => {
+				if (roomBookkeepingFailing && roomBookkeeping(query)) {
+					throw new Error("This store's storage failed.");
+				}
+
+				return exec(query, ...bindings);
+			},
+		});
+
+		super(ctx, env);
+	}
 
 	protected override [clockHook](): Clock.Clock {
 		return storeClock(this.ctx);

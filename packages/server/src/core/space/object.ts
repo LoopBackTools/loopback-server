@@ -222,8 +222,9 @@ export interface StoreKind<R> {
 		reader?: string,
 	) => Effect.Effect<Paged<Ask>, never, StoreServices | R | Reader | StoreOwner>;
 	/**
-	 * Whose of the asks an inbox socket follows are paused, as its first frame says to its reader: in a
-	 * person's store, its own person's; in the workspace's, those of whoever shares asks with the reader.
+	 * Whose of the asks an inbox socket follows are paused, as its first frame says to its reader: in
+	 * a person's store, its own person's; in the workspace's, those of whoever shares asks with the
+	 * reader.
 	 */
 	readonly paused: Effect.Effect<
 		ReadonlyArray<Paused>,
@@ -494,44 +495,63 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 	}
 
 	/**
+	 * Hands the store's attention hints to the port as it is erased, best effort: they would go with
+	 * its storage, and the people they name would learn that their Your turn here ended only at their
+	 * port's own next read. A port that refuses, or a budget spent, never holds the erasure up. Answers
+	 * nothing when none is left, and otherwise what writes the line that they were dropped, for once
+	 * they are: at error where the port died, a fault of its own to fix, and at warn where it refused or
+	 * the time ran out.
+	 */
+	async #drain(): Promise<(() => void) | undefined> {
+		const drained = await this.#runtime.runPromiseExit(drainAttention(this[drainBudgetHook]()));
+
+		if (Exit.isSuccess(drained) && drained.value) {
+			return undefined;
+		}
+
+		const { space, dropped } = await this.#runtime.runPromise(
+			Effect.gen(function* () {
+				return {
+					space: Option.getOrUndefined(yield* (yield* IdentityStore).read)?.space ?? "",
+					dropped: yield* (yield* AttentionStore).count,
+				};
+			}),
+		);
+
+		const cause = Exit.isFailure(drained) ? drained.cause : undefined;
+		const level = cause !== undefined && Cause.hasDies(cause) ? "error" : "warn";
+		const ref = this.#kind.ref;
+
+		return () => {
+			write[level](
+				EVENTS.attentionDropped,
+				"A store couldn't hand all its attention hints to the port as it was erased, so it erased them with the rest",
+				{
+					"loopback.store.ref": ref,
+					"loopback.space.id": space,
+					"loopback.attention.dropped": dropped,
+				},
+				...(cause === undefined ? [] : [cause]),
+			);
+		};
+	}
+
+	/**
 	 * Deletes everything the store holds and closes the inboxes watching it. First it hands its
-	 * attention hints to the port, best effort within its budget, dropping any the port doesn't take,
-	 * counted in one warning (`core.attention_dropped`); then it ends each of its threads' rooms still live, finishing it and deleting it, which closes its sockets. A room
-	 * it can't end, as its storage or the room's deletion can fail, fails the erasure, which is logged
-	 * and changes nothing: no room outlives its store's storage, and running the erasure again finishes
-	 * it. Erased, it carries on as an empty store, knowing nothing of itself: its schema is applied
-	 * afresh before it takes another request. An agent waiting on an ask it held has its wait socket
-	 * closed, and when it reconnects is refused as `SpaceErasing` while the store can't learn whose it
-	 * is, as while its person's removal is under way, or finds the ask gone.
+	 * attention hints to the port, best effort within its budget; then it ends each of its threads'
+	 * rooms still live, finishing it and deleting it, which closes its sockets. A room it can't end,
+	 * as its storage or the room's deletion can fail, fails the erasure, which is logged and erases
+	 * nothing: no room outlives its store's storage, and running the erasure again finishes it,
+	 * handing over the hints still held. Those the port didn't take go with the rest, counted in one
+	 * line once they have (`core.attention_dropped`). Erased, it carries on as an empty store,
+	 * knowing nothing of itself: its schema is applied afresh before it takes another request. An
+	 * agent waiting on an ask it held has its wait socket closed, and when it reconnects is refused
+	 * as `SpaceErasing` while the store can't learn whose it is, as while its person's removal is
+	 * under way, or finds the ask gone.
 	 */
 	async erase(): Promise<void> {
 		const unended = await this.ctx.blockConcurrencyWhile(async () => {
-			// Its hints go to the port first, best effort: they would go with its storage, and the people
-			// they name would learn that their Your turn here ended only at their port's own next read.
-			// A port that refuses, or a budget spent, never holds the erasure up.
-			const drained = await this.#runtime.runPromiseExit(drainAttention(this[drainBudgetHook]()));
-
-			if (Exit.isFailure(drained) || !drained.value) {
-				const { space, dropped } = await this.#runtime.runPromise(
-					Effect.gen(function* () {
-						return {
-							space: Option.getOrUndefined(yield* (yield* IdentityStore).read)?.space ?? "",
-							dropped: yield* (yield* AttentionStore).count,
-						};
-					}),
-				);
-
-				write.warn(
-					EVENTS.attentionDropped,
-					"A store couldn't hand all its attention hints to the port as it was erased, so it erased them with the rest",
-					{
-						"loopback.store.ref": this.#kind.ref,
-						"loopback.space.id": space,
-						"loopback.attention.dropped": dropped,
-					},
-					...(Exit.isFailure(drained) ? [drained.cause] : []),
-				);
-			}
+			const undrained = await this.#drain();
 
 			// Its rooms' sockets and storage are theirs, which its own deletion is not sure to end.
 			const rooms = this.#kind.rooms;
@@ -562,6 +582,8 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 			this.#inboxes.forget();
 			const erased = this.#runtime;
 			await this.ctx.storage.deleteAll();
+			// Only now are they dropped: an erasure that fails before this keeps them for its next run.
+			undrained?.();
 			this[forgetHook]();
 			this.#runtime = this.#build();
 			this.#alarm = this.#newAlarm();
@@ -783,9 +805,9 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 	}
 
 	/**
-	 * Admits a wait as a call is admitted (`[admitHook]`), for the store its request names, `store`, as the
-	 * core's client wrote it, never making the store learn whose it is: true when the store refuses it
-	 * as `SpaceErasing`. Anything else that fails is a defect of the socket's.
+	 * Admits a wait as a call is admitted (`[admitHook]`), for the store its request names, `store`,
+	 * as the core's client wrote it, never making the store learn whose it is: true when the store
+	 * refuses it as `SpaceErasing`. Anything else that fails is a defect of the socket's.
 	 */
 	#refusesWait(store: string): Effect.Effect<boolean> {
 		return Effect.promise(async () => {
@@ -1092,8 +1114,8 @@ export class Space extends Store<
 
 	/**
 	 * The call's reader, in the groups this store finds them in now, whatever the call said, read
-	 * from its groups as a socket's accept reads them (`[groupsOfHook]`). How many times they have left the
-	 * workspace is read where an owner's store is reached for them (`Sharee`).
+	 * from its groups as a socket's accept reads them (`[groupsOfHook]`). How many times they have
+	 * left the workspace is read where an owner's store is reached for them (`Sharee`).
 	 */
 	protected override [readingHook](reader: Reading): Effect.Effect<Reading, never, GroupStore> {
 		return Effect.map(groupsIn(reader.id), (groups) => ({ id: reader.id, groups }));

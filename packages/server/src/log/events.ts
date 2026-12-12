@@ -47,7 +47,11 @@ export const EVENTS = {
 	alarmJobDied: "core.alarm_job_died",
 	/** The deployment's ask-events port didn't take a batch of changes, which is handed over again. */
 	askEventsRefused: "core.ask_events_refused",
-	/** The deployment's attention port didn't take a batch of people, which is handed over again. */
+	/**
+	 * The deployment's attention port didn't take a batch of people, or some of one, who are handed
+	 * over again: a warning, or an error where the port died, with how many (`loopback.people`) and
+	 * how often in a row, the most of any of them (`loopback.attempt`).
+	 */
 	attentionRefused: "core.attention_refused",
 	/** An ask couldn't be read for now to relay it to the people it's shared with: the relay waits. */
 	relayAskUnavailable: "core.relay_ask_unavailable",
@@ -104,10 +108,11 @@ export const EVENTS = {
 	 */
 	roomsUnfinished: "core.rooms_unfinished",
 	/**
-	 * A store couldn't hand all its attention hints to the port as it was erased, as the port refused
-	 * or the hand-over's budget ran out, so it erased them with the rest: a warning naming the store
-	 * (`loopback.store.ref`), its workspace (`loopback.space.id`) and how many it dropped
-	 * (`loopback.attention.dropped`). Their people learn of it at their port's own next read.
+	 * A store couldn't hand all its attention hints to the port as it was erased, as the port refused,
+	 * couldn't take some, or died, or the hand-over's time ran out, so it erased them with the rest: a
+	 * warning, or an error where the port died, naming the store (`loopback.store.ref`), its workspace
+	 * (`loopback.space.id`) and how many it dropped (`loopback.attention.dropped`), written once they
+	 * are gone. Their people learn of it at their port's own next read.
 	 */
 	attentionDropped: "core.attention_dropped",
 

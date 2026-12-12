@@ -1,5 +1,5 @@
 import { EVERYONE, groupPrincipal, personPrincipal } from "@loopbacktools/contract";
-import { Clock, Context, Effect, Exit, Layer, Option, Random } from "effect";
+import { Cause, Clock, Context, Effect, Exit, Layer, Option, Random } from "effect";
 import { SqlClient } from "effect/sql";
 import { EVENTS } from "../../log/events.ts";
 import { drawRetryAfter, retryAfter } from "../domain/batches.ts";
@@ -227,10 +227,9 @@ export const attentionJob: AlarmJob<AttentionStore | Host> = {
 		if (Exit.isFailure(sent)) {
 			const failed = (failures.get(host) ?? 0) + 1;
 			failures.set(host, failed);
-			yield* Effect.logWarning(
-				"The attention port didn't take a batch, so it's tried again",
-				sent.cause,
-			).pipe(
+			// A port that dies has a fault of its own, for someone to fix; one that refuses is down.
+			const log = Cause.hasDies(sent.cause) ? Effect.logError : Effect.logWarning;
+			yield* log("The attention port didn't take a batch, so it's tried again", sent.cause).pipe(
 				Effect.annotateLogs({
 					event: EVENTS.attentionRefused,
 					"loopback.people": rows.length,
@@ -294,13 +293,14 @@ const PUBLISH_FLOOR_MS = 1000;
 
 /**
  * Hands every person due to the port, whether or not their time has come, a batch at a time, as a
- * store does before it erases itself, best effort: its hints would go with its storage. Each person the port takes is forgotten as it
- * takes them, and a batch begins past the last, so one the port couldn't take is passed, not
- * offered again. Answers whether none is left: once `budget` ms have passed with some left, it stops, as
- * it does when a batch begun with less than `PUBLISH_FLOOR_MS` left isn't taken in that floor. Fails
- * as the port refuses a batch, or doesn't take one begun with the floor of its own time left in that
- * time, with it and the rest still due. Either way the store erases them with the rest, counting
- * them (`Store.erase`). A store whose host gives no port has nothing to hand over.
+ * store does before it erases itself, best effort: its hints would go with its storage. Each person
+ * the port takes is forgotten as it takes them, and a batch begins past the last, so one the port
+ * couldn't take is passed, not offered again. Answers whether none is left: once `budget` ms have
+ * passed with some left, it stops, as it does when a batch begun with less than `PUBLISH_FLOOR_MS`
+ * left isn't taken in that floor. Fails as the port refuses a batch, or doesn't take one begun with
+ * the floor of its own time left in that time, with it and the rest still due; a port that dies is
+ * a defect. Whichever it was, the store erases them with the rest, counting them (`Store.erase`). A
+ * store whose host gives no port has nothing to hand over.
  */
 export const drainAttention = (
 	budget: number,
@@ -329,7 +329,8 @@ export const drainAttention = (
 
 			// Bounded by the time left, no less than the floor: a port that doesn't answer in a batch that
 			// had the floor of its own time is one that refuses; in one begun with less, the budget ran
-			// out, not the port, and the next erasure's first batch, with the whole budget, tells which.
+			// out, not the port. Either way those left are dropped with the store, which the line the
+			// erasure writes tells apart by its cause.
 			const answered = yield* port.value
 				.publish(rows.map((row) => row.person))
 				.pipe(Effect.timeoutOption(Math.max(left, PUBLISH_FLOOR_MS)));
