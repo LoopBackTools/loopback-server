@@ -1,9 +1,11 @@
 # Changelog
 
-## [Unreleased]
+## [0.11.0] - 2026-12-12
 
-The contract is unchanged, at revision 6, and Messages' at revision 2. A breaking change to what a
-deployment compiles against, so the line moves to 0.11.0.
+The contract is unchanged, at revision 6, and Messages' at revision 2: `@loopbacktools/contract`
+gains only the rule for whose move an ask is, and the host's new call is no edge's. Breaking changes
+to what a deployment compiles against, `withPorts` replacing `withAskEvents` among them, and to a
+client, whose `needsYou` goes, so the line moves to 0.11.0.
 
 - **A core answers a call it refuses, never throws it.** The runtime ends a JS RPC session only once
   its caller lets go of it: a returned value keeps the core's call open until then, and a thrown
@@ -69,6 +71,15 @@ deployment compiles against, so the line moves to 0.11.0.
   chunk of it, so on a board behind, as one older code left, it heard nothing, new posts included,
   until another call ran a chunk. Opening one now runs a chunk first, as every call for a name does,
   and each chunk pushes the live sockets what it projected.
+- **A deployment's `cores` port is handed the request's id.** `Cores.of(workspace, access,
+  requestId)` (`@loopbacktools/server/edge`): the id every edge line names the request by and its
+  client is told in an incident, so an adapter the deployment reads a core through itself, as a
+  router that waits for a core to serve, names the request on the line it pages. A port that doesn't
+  need it ignores it.
+- **Messages' mount's `cores` port is handed the request's id too.** `MessagesCores.of(workspace,
+  access, requestId)` (`@loopbacktools/messages/edge`): the same id, so an adapter a deployment reads
+  Messages' core through itself names the request on the line it pages. A port that doesn't need it
+  ignores it.
 - **`entry.added` names an `unfollowed` entry's thread and the name that left it,** as it names
   every other entry's in a thread, where its payload named only the board, the seq and the kind.
 - **An answer for a name never says nothing is owed while something is.** A read for a name, a held
@@ -78,6 +89,56 @@ deployment compiles against, so the line moves to 0.11.0.
   receipt and the marks it made with it, and formed again past what it held, as a board read reads on
   past an emptied page, so it shows what is still owed or truly nothing. Fetches of one wait task's
   result run one at a time, so a second fetch never replays an answer the first is withdrawing.
+- **A host can learn a person's Your turn while they aren't looking**, as a push to their phone
+  does. `attention(space, person)`, a host call (`HOST_CALLS`, `REPEATABLE_CALLS`), answers
+  `YourTurn` (`@loopbacktools/server/rpc`): `{ yours, wakes? }`, the open asks their inbox lists as
+  theirs to answer now, their own and those shared with them, each by its owner and id, and when the
+  soonest of those they snoozed that would need them wakes, as an ISO time. Ids and a time, never an
+  ask's content. It reads what the person reads, every page, and writes nothing. Someone the
+  workspace's registry doesn't hold, who has never opened Loopback there or whose removal has begun,
+  or in a workspace being erased, has `{ yours: [] }`, and no store of theirs is made or reached. It
+  fails as `StoreUnreachable` when any store it reads fails, where an inbox's page leaves that
+  owner's asks out. The record of the host's calls is `test/core/host-calls.json`, which may gain a
+  call and never loses one; the contract's revision records hold what edges call, and no edge calls
+  a host's call.
+- **The attention port.** `Attention` and `AttentionUnavailable` (`@loopbacktools/server/core`), the
+  core's second outward port beside ask-events: these people's Your turn may have changed in this
+  workspace. Either kind of store writes each person due in the move's own transaction, with its
+  alarm (`attention`, migration `0034_attention`), and hands them over a hundred at a time.
+  `publish(people)` answers `{ untaken }`: the people it couldn't take now, none when it took them
+  all. The rest are forgotten at once. Each untaken person waits out a back-off of their own and is
+  offered again after it, so one the port can't take holds no one else back, and a new hint doesn't
+  reset their wait. A port answers only people it expects to take later, and drops those it never
+  will. `AttentionUnavailable`, or a port that throws, refuses the batch whole, and the store backs
+  off as the outbox does. A person's store hints its person on every change it records and their own
+  snooze and wake. The workspace's store hints those a share reaches and those it stops reaching,
+  `w` as its registry and a group as its members; a sharee on their snooze and wake; those a group's
+  members change adds and removes, and every member as the group goes; a person as the registry
+  takes them; and a removal's person and everyone whose pointer to their asks it drops. An agent
+  starting or stopping following an ask hints no one, as no Your turn reads it: the relay marks it
+  (migration `0035_relay_turns`). A host that gives no port has nothing written.
+- **A store's queues spread their retries.** The ask-events outbox, the relay, rooms and the
+  attention job each wait between just over half and all of their back-off, so the first retry comes
+  5 to 10 s on, not at 10 s. Stores that failed together no longer try again all at once.
+- **An erase hints its registry, and never fails or stops for the attention port.** `erase(space)`
+  hints everyone the workspace's registry holds as it begins, as their Your turn there ends, and
+  each store hands its hints to the port before it goes, best effort, waiting on it at most about
+  eleven seconds per store. What the port doesn't take is erased with the rest and counted in one
+  line, `core.attention_dropped`, at warn, or at error where the port threw, naming the store, the
+  workspace and how many, written once the store is erased, so an erase that runs again says it
+  once. `removePerson`'s store does the same. Whatever takes the hints should read the truth again
+  on its own (`attention`) now and then, as a hint can always be lost. A deployment with no
+  attention port is unchanged, and reads nothing for a hint.
+- **Breaking, for a deployment:** `withAskEvents(provide)` goes. `withPorts(provide)` returns both
+  stores, `export const { Person, Space } = withPorts((env: Env) => …)`, and `provide`'s layer serves
+  `AskEvents`, `Attention` or both (`HostPorts`). `Space`'s constructor takes the ports, as
+  `Person`'s took the ask-events port. A deployment that gave the ask-events port exports
+  `withPorts(provide).Person` where it exported `withAskEvents(provide)`.
+- **Whose move an ask is, in the contract:** `needsMe`, `isNotice`, `isSnoozed` and `wakesAt`
+  (`@loopbacktools/contract`), the rule an inbox lists Your turn by, which the core answers
+  `attention` with, so the two can't disagree. `wakesAt` is new: when a snoozed ask of the reader's
+  starts to need them. The client re-exports all four. **Breaking, for a client:** its `needsYou`
+  goes; it read neither notices nor `decide`. Use `needsMe`.
 
 ## [0.10.0] - 2026-12-10
 
