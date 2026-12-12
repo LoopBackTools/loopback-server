@@ -345,6 +345,27 @@ describe("the workspace's store's hints to the attention port", () => {
 		expect(await dueIn(space)).toEqual(["cora", "dan"]);
 	});
 
+	it("hands the rest of a batch over when the port can't take some of its people, keeping only those, and hands them over once it can", async () => {
+		const space = await workspaceOf("ada", "ben", "cora");
+		const id = await askedBy(space, "ben");
+		const mark = await hintsTaken(space);
+
+		await benShares(space, id, { workspace: true });
+		expect(await dueIn(space)).toEqual(["ada", "ben", "cora"]);
+		await untakes(space, ["ben"]);
+
+		try {
+			expect(await runDurableObjectAlarm(workspaceStub(space))).toBe(true);
+			expect(await hintedSince(space, mark, ["ada", "ben", "cora"])).toEqual(["ada", "cora"]);
+			expect(await dueIn(space)).toEqual(["ben"]);
+		} finally {
+			await untakes(space, []);
+		}
+
+		await handOver(space);
+		expect(await hintedSince(space, mark, ["ada", "ben", "cora"])).toEqual(["ada", "ben", "cora"]);
+	});
+
 	it("makes everyone the registry holds due for an ask shared with the workspace, each time it changes", async () => {
 		const space = await workspaceOf("ada", "ben", "cora");
 		const id = await askedBy(space, "ben");
@@ -521,7 +542,7 @@ describe("the people a hint reaches (peopleUnder)", () => {
 		).toEqual([]);
 		expect(reads).toEqual([]);
 
-		const port = Layer.succeed(Attention, Attention.of({ publish: () => Effect.void }));
+		const port = Layer.succeed(Attention, Attention.of({ publish: () => Effect.succeed([]) }));
 
 		expect(
 			await Effect.runPromise(
@@ -643,6 +664,16 @@ const portTakes = (space: string, takes: boolean) =>
 		object.recording.hinting = takes;
 	});
 
+/** The people the attention port can't take now, as every store here shares it: none, unless named. */
+const untakes = (space: string, people: ReadonlyArray<string>) =>
+	runInDurableObject(workspaceStub(space), (object: Space) => {
+		object.recording.untaking.clear();
+
+		for (const person of people) {
+			object.recording.untaking.add(person);
+		}
+	});
+
 /** How many hints the attention port has taken, of any store's: a mark to read on from. */
 const hintsTaken = (space: string) =>
 	runInDurableObject(workspaceStub(space), (object: Space) => object.recording.hinted.length);
@@ -756,6 +787,30 @@ describe("a workspace's erasure", () => {
 			);
 		},
 	);
+
+	it("hands everyone the port can take over as it erases, past those it can't, dropping only those", async () => {
+		const people = peopleOf(3);
+		const space = await workspaceOf(...people);
+		const mark = await hintsTaken(space);
+		const [untaken = ""] = people;
+		const warned = vi.spyOn(console, "warn");
+
+		await untakes(space, [untaken]);
+
+		try {
+			await core().erase(space);
+		} finally {
+			await untakes(space, []);
+		}
+
+		const dropped = droppedIn(warned.mock.calls);
+		warned.mockRestore();
+
+		expect(await hintedSince(space, mark, people)).toEqual(people.slice(1));
+		expect(dropped).toContainEqual(
+			expect.objectContaining({ "loopback.space.id": space, "loopback.attention.dropped": 1 }),
+		);
+	});
 
 	it("hands over what its time allows, then erases, dropping the rest, counted", async () => {
 		const people = peopleOf(ATTENTION_BATCH + 1);

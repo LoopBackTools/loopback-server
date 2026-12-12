@@ -49,7 +49,7 @@ class Beside extends Context.Service<Beside, { readonly beside: boolean }>()("te
 /** An ask-events port and an attention port that take every batch, for a deployment's stores. */
 const ports = Layer.merge(
 	Layer.succeed(AskEvents, AskEvents.of({ publish: () => Effect.void })),
-	Layer.succeed(Attention, Attention.of({ publish: () => Effect.void })),
+	Layer.succeed(Attention, Attention.of({ publish: () => Effect.succeed([]) })),
 );
 
 describe("the core's entrypoints", () => {

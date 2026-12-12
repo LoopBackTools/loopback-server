@@ -17,12 +17,19 @@ export class AttentionUnavailable extends Schema.TaggedError<AttentionUnavailabl
 
 /**
  * The port: it takes the people whose Your turn may have changed, each at least once, in no order.
- * `AttentionUnavailable` is only for now.
+ * It answers the people of a batch it couldn't take now, whom the store keeps and hands over again,
+ * so one it can't take never holds the rest back; `AttentionUnavailable` refuses the batch whole, for
+ * now.
  */
 export class Attention extends Context.Service<
 	Attention,
 	{
-		/** Takes a batch of at most ATTENTION_BATCH people's ids, all or none. */
-		readonly publish: (people: ReadonlyArray<string>) => Effect.Effect<void, AttentionUnavailable>;
+		/**
+		 * Takes a batch of at most ATTENTION_BATCH people's ids, and answers those of them it couldn't
+		 * take now: none where it took them all.
+		 */
+		readonly publish: (
+			people: ReadonlyArray<string>,
+		) => Effect.Effect<ReadonlyArray<string>, AttentionUnavailable>;
 	}
 >()("loopback/Attention") {}

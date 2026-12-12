@@ -49,7 +49,10 @@ architecture's "Pictures".
 To be handed every change to an ask, or told whose Your turn may have changed, export the stores
 `withPorts(provide)` makes as `Person` and `Space` instead, where `provide(env)` is a layer serving
 `AskEvents`, `Attention` or both: see the architecture's "The ask-events port" and "The attention
-port". Without them, nothing is written down for either. With the attention port, erasing a workspace
+port". Without them, nothing is written down for either. The attention port's `publish(people)`
+answers the people it couldn't take now, none where it took them all: the store keeps only those,
+and hands them over again with the rest, so one it can't take holds no one else back; it fails
+with `AttentionUnavailable` to refuse the batch whole. With the attention port, erasing a workspace
 hints everyone its registry holds, and every store, a person's as their removal erases it among them,
 hands its hints to the port before it goes, best effort: what the port doesn't take within the
 erasure's budget is erased with the rest, counted in one warning (`core.attention_dropped`), so an

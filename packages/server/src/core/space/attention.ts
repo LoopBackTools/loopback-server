@@ -49,8 +49,11 @@ export class AttentionStore extends Context.Service<
 		 * next hint on their row, which the batch's taking leaves.
 		 */
 		readonly add: (people: ReadonlyArray<string>, out: ReadonlySet<string>) => Effect.Effect<void>;
-		/** Up to `limit` of the people due, in no order the port relies on. */
-		readonly next: (limit: number) => Effect.Effect<ReadonlyArray<AttentionRow>>;
+		/**
+		 * Up to `limit` of the people due, in no order the port relies on: by their ids, after `after`
+		 * where given, so a hand-over can pass those the port couldn't take.
+		 */
+		readonly next: (limit: number, after?: string) => Effect.Effect<ReadonlyArray<AttentionRow>>;
 		/** The port took these: each is forgotten, unless a hint since made them due again. */
 		readonly done: (rows: ReadonlyArray<AttentionRow>) => Effect.Effect<void>;
 		/** Whether anyone is due. */
@@ -77,10 +80,11 @@ export class AttentionStore extends Context.Service<
 								: sql`INSERT OR IGNORE INTO attention (person, n) VALUES (${person}, 0)`,
 						{ discard: true },
 					).pipe(stored),
-				next: (limit) =>
-					sql<AttentionRow>`SELECT person, n FROM attention ORDER BY person LIMIT ${limit}`.pipe(
-						stored,
-					),
+				next: (limit, after) =>
+					(after === undefined
+						? sql<AttentionRow>`SELECT person, n FROM attention ORDER BY person LIMIT ${limit}`
+						: sql<AttentionRow>`SELECT person, n FROM attention WHERE person > ${after} ORDER BY person LIMIT ${limit}`
+					).pipe(stored),
 				done: (rows) =>
 					Effect.forEach(
 						rows,
@@ -135,10 +139,11 @@ export const attentionDue = (
 	});
 
 /**
- * The attention job: hands up to `ATTENTION_BATCH` of the people due to the port, and forgets them
- * once it takes them. It is due again at once while anyone is left, and not until asked once no one
- * is. A batch the port refuses stays, and is handed over again 10 s on, the wait doubling with each
- * refusal in a row up to five minutes. A store whose host gives no port has nothing to do.
+ * The attention job: hands up to `ATTENTION_BATCH` of the people due to the port, and forgets each
+ * it takes. It is due again at once while anyone is left, those the port couldn't take among them,
+ * and not until asked once no one is. A batch the port refuses, or takes no one of, stays, and is
+ * handed over again 10 s on, the wait doubling with each refusal in a row up to five minutes. A
+ * store whose host gives no port has nothing to do.
  */
 export const attentionJob: AlarmJob<AttentionStore | Host> = {
 	name: ATTENTION_JOB,
@@ -161,13 +166,17 @@ export const attentionJob: AlarmJob<AttentionStore | Host> = {
 		outWith.set(host, new Set(rows.map((row) => row.person)));
 		const people = rows.map((row) => row.person);
 		const sent = yield* Effect.exit(port.value.publish(people));
+		const untaken = new Set(Exit.isSuccess(sent) ? sent.value : people);
+		const taken = rows.filter((row) => !untaken.has(row.person));
 
-		if (Exit.isFailure(sent)) {
+		// A batch the port took no one of is a refusal, which waits out its back-off; one it took some
+		// of goes on at once, keeping those it couldn't take, so one of them holds no one else back.
+		if (taken.length === 0) {
 			const failed = (failures.get(host) ?? 0) + 1;
 			failures.set(host, failed);
 			yield* Effect.logWarning(
 				"The attention port didn't take a batch, so it's tried again",
-				sent.cause,
+				...(Exit.isFailure(sent) ? [sent.cause] : []),
 			).pipe(
 				Effect.annotateLogs({
 					event: EVENTS.attentionRefused,
@@ -180,7 +189,18 @@ export const attentionJob: AlarmJob<AttentionStore | Host> = {
 		}
 
 		failures.delete(host);
-		yield* due.done(rows);
+		yield* due.done(taken);
+
+		if (taken.length < rows.length) {
+			yield* Effect.logWarning(
+				"The attention port couldn't take some of a batch, so they're tried again",
+			).pipe(
+				Effect.annotateLogs({
+					event: EVENTS.attentionRefused,
+					"loopback.people": rows.length - taken.length,
+				}),
+			);
+		}
 
 		return (yield* due.waiting) ? now : null;
 	}).pipe(
@@ -213,8 +233,9 @@ const PUBLISH_FLOOR_MS = 1000;
 
 /**
  * Hands every person due to the port, a batch at a time, as a store does before it erases itself,
- * best effort: its hints would go with its storage. Each batch the port takes is forgotten as it
- * takes it. Answers whether none is left: once `budget` ms have passed with some left, it stops, as
+ * best effort: its hints would go with its storage. Each person the port takes is forgotten as it
+ * takes them, and a batch begins past the last, so one the port couldn't take is passed, not
+ * offered again. Answers whether none is left: once `budget` ms have passed with some left, it stops, as
  * it does when a batch begun with less than `PUBLISH_FLOOR_MS` left isn't taken in that floor. Fails
  * as the port refuses a batch, or doesn't take one begun with the floor of its own time left in that
  * time, with it and the rest still due. Either way the store erases them with the rest, counting
@@ -232,12 +253,15 @@ export const drainAttention = (
 
 		const due = yield* AttentionStore;
 		const started = yield* Clock.currentTimeMillis;
+		/** The last person of the batch before, so each is handed over once a hand-over. */
+		let after: string | undefined;
 
 		for (;;) {
-			const rows = yield* due.next(ATTENTION_BATCH);
+			const rows = yield* due.next(ATTENTION_BATCH, after);
 
 			if (rows.length === 0) {
-				return true;
+				// Those the port couldn't take are still due.
+				return !(yield* due.waiting);
 			}
 
 			const left = budget - ((yield* Clock.currentTimeMillis) - started);
@@ -245,11 +269,11 @@ export const drainAttention = (
 			// Bounded by the time left, no less than the floor: a port that doesn't answer in a batch that
 			// had the floor of its own time is one that refuses; in one begun with less, the budget ran
 			// out, not the port, and the next erasure's first batch, with the whole budget, tells which.
-			const taken = yield* port.value
+			const answered = yield* port.value
 				.publish(rows.map((row) => row.person))
 				.pipe(Effect.timeoutOption(Math.max(left, PUBLISH_FLOOR_MS)));
 
-			if (Option.isNone(taken)) {
+			if (Option.isNone(answered)) {
 				if (left < PUBLISH_FLOOR_MS) {
 					return false;
 				}
@@ -259,7 +283,10 @@ export const drainAttention = (
 				});
 			}
 
-			yield* due.done(rows);
+			// Those it couldn't take stay due, and the next batch begins past them.
+			const untaken = new Set(answered.value);
+			yield* due.done(rows.filter((row) => !untaken.has(row.person)));
+			after = rows.at(-1)?.person;
 
 			if ((yield* Clock.currentTimeMillis) - started >= budget && (yield* due.waiting)) {
 				return false;

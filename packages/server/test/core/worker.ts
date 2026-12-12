@@ -59,6 +59,8 @@ export interface Recording {
 	whileHinting: (() => Promise<void>) | undefined;
 	/** Whether the attention port never answers, as one that hangs. */
 	stalling: boolean;
+	/** The people the attention port can't take now, each answered back as untaken. */
+	readonly untaking: Set<string>;
 }
 
 const recording: Recording = {
@@ -68,6 +70,7 @@ const recording: Recording = {
 	hinting: true,
 	whileHinting: undefined,
 	stalling: false,
+	untaking: new Set(),
 };
 
 /** An ask-events port that keeps each batch it is handed, or refuses it while it isn't accepting. */
@@ -85,7 +88,10 @@ const recorder = Layer.succeed(
 	}),
 );
 
-/** An attention port that keeps each batch it is handed, or refuses it while it isn't hinting. */
+/**
+ * An attention port that keeps each batch it is handed, but the people it can't take now, whom it
+ * answers back, or refuses the batch while it isn't hinting.
+ */
 const hints = Layer.succeed(
 	Attention,
 	Attention.of({
@@ -101,7 +107,15 @@ const hints = Layer.succeed(
 				return recording.hinting
 					? Effect.promise(async () => {
 							await meanwhile?.();
-							recording.hinted.push([...people]);
+
+							const untaken = people.filter((person) => recording.untaking.has(person));
+							const taken = people.filter((person) => !recording.untaking.has(person));
+
+							if (taken.length > 0) {
+								recording.hinted.push(taken);
+							}
+
+							return untaken;
 						})
 					: Effect.fail(new AttentionUnavailable({ reason: "The recording port is refusing." }));
 			}),
