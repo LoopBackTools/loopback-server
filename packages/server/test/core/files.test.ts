@@ -3,6 +3,8 @@ import { Effect, Predicate } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
 import { Files, filesOf } from "../../src/core/files.ts";
+import { loggerLayer } from "../../src/log/index.ts";
+import { CORE } from "../../src/log/server.ts";
 import { personName, personRef } from "../../src/core/space/rpc.ts";
 import { rpcOf } from "../../src/edge/index.ts";
 import { coreCalls } from "../../src/rpc/calls.ts";
@@ -102,6 +104,17 @@ const sends = async (
 	return { uploadId, call };
 };
 
+/** Stores a file of two parts straight through `Files` over `bucket`, with the core's logger. */
+const putOver = (bucket: R2Bucket, key: string) => {
+	const size = PART + 10;
+
+	return Effect.runPromise(
+		Effect.gen(function* () {
+			yield* (yield* Files).put(key, new Response(patterned(size)).body!, size, "video/mp4");
+		}).pipe(Effect.provide([Files.layer(bucket), loggerLayer(CORE)])),
+	);
+};
+
 /** The lines among those a spy on a console method caught: the core runs in the Worker the tests run in. */
 const linesIn = (logged: MockInstance<typeof console.error>) =>
 	logged.mock.calls.map(([line]) => {
@@ -133,6 +146,7 @@ const failureOf = (call: Promise<unknown>): Promise<unknown> =>
 	);
 
 afterEach(() => {
+	unfinished.clear();
 	vi.restoreAllMocks();
 });
 
@@ -334,7 +348,38 @@ describe("files on R2 that fails now and then", () => {
 		expect(kept === null ? null : await digestOf(kept.body)).toEqual(await digestOf(file));
 	});
 
-	it("keeps none of a file whose sender is cut off partway", async () => {
+	it.each(["part", "complete"] as const)(
+		"aborts an upload R2 has begun where it fails every try at a %s, keeping none of it",
+		async (only) => {
+			const warned = vi.spyOn(console, "warn");
+			const key = `spaces/aborted-${crypto.randomUUID()}/one`;
+
+			await failureOf(putOver(flaky(env.FILES, 3, { only }), key));
+
+			expect(unfinished).toEqual(new Set());
+			expect(await env.FILES.head(key)).toBeNull();
+			expect(r2FailedIn(warned)).toEqual([
+				expect.objectContaining({ "loopback.r2.code": R2_UNDER_LOAD_CODE }),
+			]);
+		},
+	);
+
+	it("says no code for a failure R2 gives none for, and none of its words", async () => {
+		const warned = vi.spyOn(console, "warn");
+		const words = "Network connection lost (attempt 2)";
+
+		await failureOf(putOver(flaky(env.FILES, 3, { words }), `spaces/${crypto.randomUUID()}/one`));
+
+		const [line, ...others] = r2FailedIn(warned);
+		expect(others).toEqual([]);
+		expect(line).toMatchObject({ event: "core.r2_failed" });
+		expect(line).not.toHaveProperty(["loopback.r2.code"]);
+		expect(JSON.stringify(warned.mock.calls)).not.toContain("Network connection lost");
+	});
+
+	it("refuses a file whose sender is cut off partway, keeping none of it, as no fault of the core's", async () => {
+		const logged = vi.spyOn(console, "error");
+		const warned = vi.spyOn(console, "warn");
 		const space = crypto.randomUUID();
 		const size = 2 * PART;
 		let sent = false;
@@ -354,10 +399,12 @@ describe("files on R2 that fails now and then", () => {
 		});
 
 		const { call } = await sends(flakyCore(), callerFor("ada", space), size, body);
-		await failureOf(call);
 
+		expect(await call).toMatchObject({ status: 422, body: { code: "upload.incomplete" } });
 		expect(await filesIn(space, "ada")).toEqual([]);
 		expect(unfinished).toEqual(new Set());
+		expect(diedIn(logged)).toEqual([]);
+		expect(r2FailedIn(warned)).toEqual([]);
 	});
 
 	it("stores a picture whose first try failed, and leaves one already there as it was", async () => {

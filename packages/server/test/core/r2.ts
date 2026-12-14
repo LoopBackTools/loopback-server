@@ -19,9 +19,19 @@ export const unfinished = new Set<string>();
  * uploads begun and tries at each part of one are rejected with an error quoting `R2_UNDER_LOAD`, as
  * R2 rejects one with its own text, and it answers everything after them, and everything else, as
  * `bucket` does. Tries at completing an upload fail as many times, and the next fails once R2 has
- * completed it, as where R2's answer is lost.
+ * completed it, as where R2's answer is lost; tries at aborting one fail as many times too.
+ *
+ * With `only`, nothing but the tries at that step of a multipart upload fail, so what comes before it
+ * is done. With `words`, each is rejected with those, as a failure R2 gives no code for.
  */
-export const flaky = (bucket: R2Bucket, failures: number): R2Bucket => {
+export const flaky = (
+	bucket: R2Bucket,
+	failures: number,
+	{ only, words }: { readonly only?: "part" | "complete"; readonly words?: string } = {},
+): R2Bucket => {
+	const failure = (action: string) =>
+		words === undefined ? underLoad(action) : new Error(`${action}: ${words}`);
+
 	const failed = new Map<string, number>();
 
 	const tryOf = (counted: string) => {
@@ -31,31 +41,37 @@ export const flaky = (bucket: R2Bucket, failures: number): R2Bucket => {
 		return count;
 	};
 
-	const fails = (counted: string) => tryOf(counted) <= failures;
+	/** Whether this try at `step` fails, each counted under `counted`. */
+	const fails = (step: string, counted = step) =>
+		(only === undefined || only === step) && tryOf(counted) <= failures;
 
 	const flakyUpload = (upload: R2MultipartUpload): R2MultipartUpload => ({
 		key: upload.key,
 		uploadId: upload.uploadId,
 		uploadPart: (partNumber, value, options) =>
-			fails(`part ${String(partNumber)}`)
-				? Promise.reject(underLoad("uploadPart"))
+			fails("part", `part ${String(partNumber)}`)
+				? Promise.reject(failure("uploadPart"))
 				: upload.uploadPart(partNumber, value, options),
 		abort: async () => {
+			if (fails("abort")) {
+				throw failure("abortMultipartUpload");
+			}
+
 			await upload.abort();
 			unfinished.delete(upload.key);
 		},
 		complete: async (parts) => {
-			const nth = tryOf("completes");
+			const nth = only === "part" ? failures + 2 : tryOf("complete");
 
 			if (nth <= failures) {
-				throw underLoad("completeMultipartUpload");
+				throw failure("completeMultipartUpload");
 			}
 
 			const stored = await upload.complete(parts);
 			unfinished.delete(upload.key);
 
 			if (nth === failures + 1) {
-				throw underLoad("completeMultipartUpload");
+				throw failure("completeMultipartUpload");
 			}
 
 			return stored;
@@ -65,15 +81,15 @@ export const flaky = (bucket: R2Bucket, failures: number): R2Bucket => {
 	return {
 		head: (key) => bucket.head(key),
 		get: (key: string, options?: R2GetOptions) =>
-			fails("reads") ? Promise.reject(underLoad("get")) : bucket.get(key, options),
+			fails("reads") ? Promise.reject(failure("get")) : bucket.get(key, options),
 		put: (
 			key: string,
 			value: ReadableStream | ArrayBuffer | ArrayBufferView | string | null | Blob,
 			options?: R2PutOptions,
-		) => (fails("puts") ? Promise.reject(underLoad("put")) : bucket.put(key, value, options)),
+		) => (fails("puts") ? Promise.reject(failure("put")) : bucket.put(key, value, options)),
 		createMultipartUpload: async (key, options) => {
 			if (fails("begun")) {
-				throw underLoad("createMultipartUpload");
+				throw failure("createMultipartUpload");
 			}
 
 			const upload = await bucket.createMultipartUpload(key, options);
@@ -82,8 +98,7 @@ export const flaky = (bucket: R2Bucket, failures: number): R2Bucket => {
 			return flakyUpload(upload);
 		},
 		resumeMultipartUpload: (key, uploadId) => bucket.resumeMultipartUpload(key, uploadId),
-		delete: (keys) =>
-			fails("deletes") ? Promise.reject(underLoad("delete")) : bucket.delete(keys),
+		delete: (keys) => (fails("deletes") ? Promise.reject(failure("delete")) : bucket.delete(keys)),
 		list: (options) => bucket.list(options),
 	};
 };

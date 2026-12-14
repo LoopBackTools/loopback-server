@@ -53,15 +53,20 @@ const tried = <A>(attempt: () => Promise<A>): Effect.Effect<A> =>
 /**
  * The most of an upload the core holds at once, as it sends it on: R2's smallest part of a multipart
  * upload, all of which but the last must be one size. Holding a part is what lets it be tried again,
- * as the body it came from is a stream, read once.
+ * as the body it came from is a stream, read once. Every upload an isolate is storing holds its own,
+ * so a dozen or so large ones at once could run it out of its 128 MB.
  */
 const PART_BYTES = 5 * 1024 * 1024;
 
-/** An upload's body, read a part at a time, and held to the length it was sent with. */
+/**
+ * An upload's body, read a part at a time, and held to the length it was sent with. One that fails
+ * partway, as where its sender is cut off, ended before its length: what the client sent, and no fault
+ * of the core's or R2's.
+ */
 interface Sent {
 	/** The next `size` bytes; fails where the body ends before them. */
 	readonly next: (size: number) => Effect.Effect<Uint8Array, UploadIncomplete>;
-	/** Fails where the body runs past its length. Once every part is read, before any is kept. */
+	/** Fails where the body runs past its length: read once every part is, before the file is kept. */
 	readonly ended: Effect.Effect<void, UploadIncomplete>;
 	/** Lets go of what is left of the body, so the stream the edge is sending it from ends. */
 	readonly letGo: () => Promise<void>;
@@ -100,17 +105,17 @@ const readerOf = (body: ReadableStream<Uint8Array>): Sent => {
 		return at;
 	};
 
+	const filled = (part: Uint8Array) =>
+		Effect.tryPromise({ try: () => fill(part), catch: () => new UploadIncomplete() });
+
 	return {
 		next: Effect.fnUntraced(function* (size: number) {
 			const part = new Uint8Array(size);
 
-			// The body failing, as where its sender is cut off, is a defect, and can't be tried again.
-			return (yield* Effect.promise(() => fill(part))) === size
-				? part
-				: yield* new UploadIncomplete();
+			return (yield* filled(part)) === size ? part : yield* new UploadIncomplete();
 		}),
 		ended: Effect.gen(function* () {
-			if ((yield* Effect.promise(() => fill(new Uint8Array(1)))) > 0) {
+			if ((yield* filled(new Uint8Array(1))) > 0) {
 				return yield* new UploadIncomplete();
 			}
 		}),
@@ -134,8 +139,10 @@ const storeWhole = Effect.fnUntraced(function* (
 /**
  * Stores a file of more than one part by R2's multipart upload, each part tried again by itself, so
  * no more than one is held. R2 shows nothing at `key` until every part is there and the upload is
- * completed, which it is only once the body has ended where it said; any other end aborts it, and
- * leaves nothing.
+ * completed, which it is only once the body has ended where it said; any other end aborts it, tried
+ * again as any call is, and leaves nothing. One R2 won't abort, or began without its answer arriving,
+ * holds its parts until the bucket's own rule for unfinished uploads aborts it: Cloudflare gives each
+ * new bucket one, at 7 days.
  */
 const storeInParts = Effect.fnUntraced(function* (
 	bucket: R2Bucket,
@@ -175,7 +182,7 @@ const storeInParts = Effect.fnUntraced(function* (
 				}
 			}
 		});
-	}).pipe(Effect.onError(() => Effect.promise(() => upload.abort().catch(() => undefined))));
+	}).pipe(Effect.onError(() => tried(() => upload.abort()).pipe(Effect.exit)));
 });
 
 /** Uploaded images, kept in R2 under the space that holds them. */

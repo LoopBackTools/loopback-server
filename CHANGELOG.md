@@ -10,7 +10,13 @@ The contract is unchanged, at revision 6, and Messages' at revision 2.
   of 5 MiB at most: a file no larger is stored whole, once all of it has come, and a larger one, a
   video's 50 MB among them, by R2's multipart upload, each part tried again by itself. A file that
   ends before its length, or runs past it, is refused as before, and none of it is kept. A picture's
-  store is tried again too.
+  store is tried again too. Two limits:
+  - **An upload URL is still spent by its first use,** so once every try has failed, the agent is
+    answered 500, and 410 `upload.expired` if it sends to the same URL again. It must ask for a new one.
+  - **Each upload being stored holds its own part,** where its bytes used to stream through, so a dozen
+    or so large uploads at once in one isolate could run it out of its 128 MB.
+- **An upload whose sender is cut off is refused, not a fault.** It's answered 422 `upload.incomplete`,
+  as one that ends short is, where it used to kill the call, logged as `core.call_died`.
 - **R2 failing every try says its code.** Beside `core.call_died`, the core warns `core.r2_failed`, with
   R2's own code for the last failure, `loopback.r2.code`, and never its message. `FilesUnavailable`
   now reads "R2 failed to store, read or delete files."
