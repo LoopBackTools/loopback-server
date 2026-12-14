@@ -644,8 +644,8 @@ export class UnansweringCore extends Core {
 }
 
 /**
- * The core over R2 as it is now and then under load (`flaky`): the first read and the first delete
- * each of its calls asks R2 for fail, and R2 answers the rest.
+ * The core over R2 as it is now and then under load (`flaky`): the first read, delete and store each
+ * of its calls asks R2 for fail, and R2 answers the rest.
  */
 export class FlakyFilesCore extends Core {
 	constructor(ctx: ExecutionContext, env: Env) {
@@ -654,8 +654,8 @@ export class FlakyFilesCore extends Core {
 }
 
 /**
- * The core over R2 that keeps failing: the first three reads and the first three deletes each of
- * its calls asks R2 for fail, as many as the core tries one, and R2 answers the rest.
+ * The core over R2 that keeps failing: the first three reads, deletes and stores each of its calls
+ * asks R2 for fail, as many as the core tries one, and R2 answers the rest.
  */
 export class FailingFilesCore extends Core {
 	constructor(ctx: ExecutionContext, env: Env) {

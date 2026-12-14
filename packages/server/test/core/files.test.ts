@@ -1,8 +1,8 @@
 import { env, exports } from "cloudflare:workers";
-import { Predicate } from "effect";
+import { Effect, Predicate } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
-import { filesOf } from "../../src/core/files.ts";
+import { Files, filesOf } from "../../src/core/files.ts";
 import { personName, personRef } from "../../src/core/space/rpc.ts";
 import { rpcOf } from "../../src/edge/index.ts";
 import { coreCalls } from "../../src/rpc/calls.ts";
@@ -10,19 +10,19 @@ import type { Caller } from "../../src/rpc/index.ts";
 import { core, TEST_CALLER } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { issuedUpload } from "./answered.ts";
-import { R2_UNDER_LOAD } from "./r2.ts";
+import { flaky, R2_UNDER_LOAD, R2_UNDER_LOAD_CODE, unfinished } from "./r2.ts";
 import type { JsonObject } from "../json.ts";
 
 /**
  * The core's files over R2 as it is now and then under load, through the binding as an edge reaches
- * the core: R2 failing a call's first read or delete, which the core tries again, and R2 failing
- * every try the core makes, which still dies.
+ * the core: R2 failing a call's first read, delete or store, which the core tries again, and R2
+ * failing every try the core makes, which still dies.
  */
 
-/** The core over R2 that fails each call's first read and first delete (`worker.ts`). */
+/** The core over R2 that fails each call's first read, delete and store (`worker.ts`). */
 const flakyCore = () => coreCalls(rpcOf(env.FLAKY_FILES_CORE), TEST_CALLER);
 
-/** The core over R2 that fails each call's first three reads and deletes (`worker.ts`). */
+/** The core over R2 that fails each call's first three reads, deletes and stores (`worker.ts`). */
 const failingCore = () => coreCalls(rpcOf(env.FAILING_FILES_CORE), TEST_CALLER);
 
 const bytes = (...values: Array<number>): ReadableStream<Uint8Array> =>
@@ -33,6 +33,24 @@ const bytes = (...values: Array<number>): ReadableStream<Uint8Array> =>
 			controller.close();
 		},
 	});
+
+/** The most the core holds of a file at once, as it stores one: R2's smallest part. */
+const PART = 5 * 1024 * 1024;
+
+/** A file of `size` bytes, no two of its parts alike, so one stored twice or out of order shows. */
+const patterned = (size: number) =>
+	Uint8Array.from(
+		{ length: size },
+		(_, index) => (index * 31 + Math.floor(index / PART) * 7) % 251,
+	);
+
+/** What a file holds, short enough to compare. */
+const digestOf = async (file: Uint8Array | ReadableStream<Uint8Array>) => {
+	const held = await new Response(file).arrayBuffer();
+	const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", held));
+
+	return { size: held.byteLength, digest: digest.join(" ") };
+};
 
 const read = async (body: ReadableStream<Uint8Array>) => [
 	...new Uint8Array(await new Response(body).arrayBuffer()),
@@ -62,6 +80,28 @@ const uploaded = async (caller: Caller) => {
 	return issued.uploadId;
 };
 
+/** A video the caller's agent uploads through `through`, as `body`, said to be `length` bytes. */
+const sends = async (
+	through: ReturnType<typeof core>,
+	caller: Caller,
+	length: number,
+	body: ReadableStream<Uint8Array>,
+) => {
+	const { uploadId, storeRef, token } = issuedUpload(
+		await core().createUpload(caller, "video/mp4"),
+	);
+
+	const call = through.Uploads_store(caller, {
+		storeRef,
+		token,
+		"Content-Type": "video/mp4",
+		length,
+		body,
+	});
+
+	return { uploadId, call };
+};
+
 /** The lines among those a spy on a console method caught: the core runs in the Worker the tests run in. */
 const linesIn = (logged: MockInstance<typeof console.error>) =>
 	logged.mock.calls.map(([line]) => {
@@ -73,6 +113,10 @@ const linesIn = (logged: MockInstance<typeof console.error>) =>
 /** The lines the core wrote of calls that died, among those a spy on `console.error` caught. */
 const diedIn = (logged: MockInstance<typeof console.error>) =>
 	linesIn(logged).filter((line) => line["event"] === "core.call_died");
+
+/** The lines the core wrote of R2 failing every try, among those a spy on `console.warn` caught. */
+const r2FailedIn = (logged: MockInstance<typeof console.warn>) =>
+	linesIn(logged).filter((line) => line["event"] === "core.r2_failed");
 
 /**
  * What a call failed with. An RPC promise is settled into a plain one before anything inspects it:
@@ -178,11 +222,158 @@ describe("files on R2 that fails now and then", () => {
 				"loopback.call": "Files_read",
 				"loopback.incident.id": expect.any(String),
 				"exception.type": "FilesUnavailable",
-				"exception.message": "R2 failed to read or delete files.",
+				"exception.message": "R2 failed to store, read or delete files.",
 			}),
 		]);
 		// The core's line and its answer name one incident, so the caller's line leads to it.
 		expect(failure).toHaveProperty(["error", "incident"], died[0]?.["loopback.incident.id"]);
 		expect(JSON.stringify(died)).not.toContain(R2_UNDER_LOAD);
+	});
+
+	it.each([
+		["a small image", 3],
+		["a file of one part exactly", PART],
+		["a file of two parts exactly", 2 * PART],
+		["a video of three", 2 * PART + 1234],
+	])("stores %s, though R2 failed the first try at each step", async (_, size) => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const file = patterned(size);
+		const logged = vi.spyOn(console, "error");
+		const warned = vi.spyOn(console, "warn");
+		const { uploadId, call } = await sends(flakyCore(), ada, size, new Response(file).body!);
+
+		expect(await call).toMatchObject({ status: 201, body: { uploadId, size } });
+
+		const stored = await core().Files_read(ada, { uploadId, owner: "ada" });
+
+		if (stored.status !== 200) {
+			throw new Error(String(stored.status));
+		}
+
+		expect(stored.contentType).toBe("video/mp4");
+		expect(await digestOf(stored.body)).toEqual(await digestOf(file));
+		expect(unfinished).toEqual(new Set());
+		expect(diedIn(logged)).toEqual([]);
+		expect(r2FailedIn(warned)).toEqual([]);
+	});
+
+	it.each([
+		["a byte short of", -1],
+		["a byte past", 1],
+	])("keeps nothing of a file of several parts that ends %s its length", async (_, by) => {
+		const space = crypto.randomUUID();
+		const size = PART + 10;
+		const body = new Response(patterned(size + by)).body!;
+		const { call } = await sends(flakyCore(), callerFor("ada", space), size, body);
+
+		expect(await call).toMatchObject({ status: 422, body: { code: "upload.incomplete" } });
+		expect(await filesIn(space, "ada")).toEqual([]);
+		expect(unfinished).toEqual(new Set());
+	});
+
+	it.each([
+		["a small file", 3],
+		["one of several parts", PART + 10],
+	])("dies where R2 fails every try at %s, keeping none of it, with R2's code", async (_, size) => {
+		const space = crypto.randomUUID();
+		const logged = vi.spyOn(console, "error");
+		const warned = vi.spyOn(console, "warn");
+		const body = new Response(patterned(size)).body!;
+		const { call } = await sends(failingCore(), callerFor("ada", space), size, body);
+
+		expect(await failureOf(call)).toMatchObject({
+			call: "Uploads_store",
+			error: { code: "CallDied" },
+		});
+		expect(await filesIn(space, "ada")).toEqual([]);
+		expect(unfinished).toEqual(new Set());
+		expect(diedIn(logged)).toEqual([
+			expect.objectContaining({
+				"loopback.call": "Uploads_store",
+				"exception.type": "FilesUnavailable",
+			}),
+		]);
+		expect(r2FailedIn(warned)).toEqual([
+			expect.objectContaining({ "loopback.r2.code": R2_UNDER_LOAD_CODE }),
+		]);
+		expect(JSON.stringify([...logged.mock.calls, ...warned.mock.calls])).not.toContain(
+			R2_UNDER_LOAD,
+		);
+	});
+
+	it("stores a file that comes in chunks that fit no part, some of them empty", async () => {
+		const size = PART + 100_000;
+		const file = patterned(size);
+		let at = 0;
+
+		const body = new ReadableStream<Uint8Array>({
+			pull: (controller) => {
+				if (at === size) {
+					controller.close();
+
+					return;
+				}
+
+				const chunk = file.slice(at, at + 77_777);
+				at += chunk.byteLength;
+				controller.enqueue(new Uint8Array());
+				controller.enqueue(chunk);
+			},
+		});
+
+		const key = `spaces/chunks-${crypto.randomUUID()}/one`;
+
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				yield* (yield* Files).put(key, body, size, "video/mp4");
+			}).pipe(Effect.provide(Files.layer(env.FILES))),
+		);
+
+		const kept = await env.FILES.get(key);
+		expect(kept === null ? null : await digestOf(kept.body)).toEqual(await digestOf(file));
+	});
+
+	it("keeps none of a file whose sender is cut off partway", async () => {
+		const space = crypto.randomUUID();
+		const size = 2 * PART;
+		let sent = false;
+
+		const body: ReadableStream<Uint8Array> = new ReadableStream({
+			type: "bytes",
+			pull: (controller) => {
+				if (sent) {
+					controller.error(new Error("The connection was lost."));
+
+					return;
+				}
+
+				sent = true;
+				controller.enqueue(patterned(PART + 10));
+			},
+		});
+
+		const { call } = await sends(flakyCore(), callerFor("ada", space), size, body);
+		await failureOf(call);
+
+		expect(await filesIn(space, "ada")).toEqual([]);
+		expect(unfinished).toEqual(new Set());
+	});
+
+	it("stores a picture whose first try failed, and leaves one already there as it was", async () => {
+		const key = `spaces/pictures-${crypto.randomUUID()}/one.webp`;
+
+		const putOnce = (values: ReadonlyArray<number>) =>
+			Effect.runPromise(
+				Effect.gen(function* () {
+					yield* (yield* Files).putOnce(key, Uint8Array.from(values), "image/webp");
+				}).pipe(Effect.provide(Files.layer(flaky(env.FILES, 1)))),
+			);
+
+		await putOnce([1, 2, 3]);
+		await putOnce([4, 5, 6]);
+
+		const kept = await env.FILES.get(key);
+		expect(kept === null ? null : await read(kept.body)).toEqual([1, 2, 3]);
 	});
 });

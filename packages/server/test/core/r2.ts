@@ -1,36 +1,89 @@
-// R2 as it is now and then under load, failing a read or a delete it would answer the next time,
-// for the cores the core's and the edge's test Workers export over it.
+// R2 as it is now and then under load, failing a read, a delete or a store it would answer the next
+// time, for the cores the core's and the edge's test Workers export over it.
 
-/** The words R2 under load rejects a read or a delete with, which no line of the core's may keep. */
+/** The words R2 under load rejects a call with, which no line of the core's may keep. */
 export const R2_UNDER_LOAD = "We encountered an internal error. Please try again.";
 
+/** The code R2 gives such a failure, at the end of its message. */
+export const R2_UNDER_LOAD_CODE = 10_001;
+
+/** A failure as R2 under load rejects a call with it: its action, its words and its code. */
+const underLoad = (action: string) =>
+	new Error(`${action}: ${R2_UNDER_LOAD} (${String(R2_UNDER_LOAD_CODE)})`);
+
+/** The multipart uploads begun over a `flaky` bucket and neither completed nor aborted, by key. */
+export const unfinished = new Set<string>();
+
 /**
- * `bucket`, failing: the first `failures` reads it is asked for, and the first `failures` deletes,
- * are rejected with an error quoting `R2_UNDER_LOAD`, as R2 rejects one with its own text, and it
- * answers everything after them, and everything else, as `bucket` does.
+ * `bucket`, failing: the first `failures` reads it is asked for, deletes, whole stores, multipart
+ * uploads begun and tries at each part of one are rejected with an error quoting `R2_UNDER_LOAD`, as
+ * R2 rejects one with its own text, and it answers everything after them, and everything else, as
+ * `bucket` does. Tries at completing an upload fail as many times, and the next fails once R2 has
+ * completed it, as where R2's answer is lost.
  */
 export const flaky = (bucket: R2Bucket, failures: number): R2Bucket => {
-	const failed = { reads: 0, deletes: 0 };
+	const failed = new Map<string, number>();
 
-	const fails = (counted: "reads" | "deletes") => {
-		failed[counted] += 1;
+	const tryOf = (counted: string) => {
+		const count = (failed.get(counted) ?? 0) + 1;
+		failed.set(counted, count);
 
-		return failed[counted] <= failures;
+		return count;
 	};
+
+	const fails = (counted: string) => tryOf(counted) <= failures;
+
+	const flakyUpload = (upload: R2MultipartUpload): R2MultipartUpload => ({
+		key: upload.key,
+		uploadId: upload.uploadId,
+		uploadPart: (partNumber, value, options) =>
+			fails(`part ${String(partNumber)}`)
+				? Promise.reject(underLoad("uploadPart"))
+				: upload.uploadPart(partNumber, value, options),
+		abort: async () => {
+			await upload.abort();
+			unfinished.delete(upload.key);
+		},
+		complete: async (parts) => {
+			const nth = tryOf("completes");
+
+			if (nth <= failures) {
+				throw underLoad("completeMultipartUpload");
+			}
+
+			const stored = await upload.complete(parts);
+			unfinished.delete(upload.key);
+
+			if (nth === failures + 1) {
+				throw underLoad("completeMultipartUpload");
+			}
+
+			return stored;
+		},
+	});
 
 	return {
 		head: (key) => bucket.head(key),
 		get: (key: string, options?: R2GetOptions) =>
-			fails("reads") ? Promise.reject(new Error(R2_UNDER_LOAD)) : bucket.get(key, options),
+			fails("reads") ? Promise.reject(underLoad("get")) : bucket.get(key, options),
 		put: (
 			key: string,
 			value: ReadableStream | ArrayBuffer | ArrayBufferView | string | null | Blob,
 			options?: R2PutOptions,
-		) => bucket.put(key, value, options),
-		createMultipartUpload: (key, options) => bucket.createMultipartUpload(key, options),
+		) => (fails("puts") ? Promise.reject(underLoad("put")) : bucket.put(key, value, options)),
+		createMultipartUpload: async (key, options) => {
+			if (fails("begun")) {
+				throw underLoad("createMultipartUpload");
+			}
+
+			const upload = await bucket.createMultipartUpload(key, options);
+			unfinished.add(key);
+
+			return flakyUpload(upload);
+		},
 		resumeMultipartUpload: (key, uploadId) => bucket.resumeMultipartUpload(key, uploadId),
 		delete: (keys) =>
-			fails("deletes") ? Promise.reject(new Error(R2_UNDER_LOAD)) : bucket.delete(keys),
+			fails("deletes") ? Promise.reject(underLoad("delete")) : bucket.delete(keys),
 		list: (options) => bucket.list(options),
 	};
 };

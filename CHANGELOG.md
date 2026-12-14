@@ -1,5 +1,20 @@
 # Changelog
 
+## [Unreleased]
+
+The contract is unchanged, at revision 6, and Messages' at revision 2.
+
+- **An upload R2 fails to store is tried again,** up to twice, backing off from 100 ms with jitter, as
+  a read and a delete are. One such error, as R2 gives now and then under load, used to kill the call:
+  the agent was answered 500, with its upload URL spent. The core now holds what it sends R2, a part
+  of 5 MiB at most: a file no larger is stored whole, once all of it has come, and a larger one, a
+  video's 50 MB among them, by R2's multipart upload, each part tried again by itself. A file that
+  ends before its length, or runs past it, is refused as before, and none of it is kept. A picture's
+  store is tried again too.
+- **R2 failing every try says its code.** Beside `core.call_died`, the core warns `core.r2_failed`, with
+  R2's own code for the last failure, `loopback.r2.code`, and never its message. `FilesUnavailable`
+  now reads "R2 failed to store, read or delete files."
+
 ## [0.11.0] - 2026-12-12
 
 The contract is unchanged, at revision 6, and Messages' at revision 2: `@loopbacktools/contract`

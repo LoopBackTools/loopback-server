@@ -1,17 +1,18 @@
 import { Context, Data, Effect, Layer, Option, Schedule } from "effect";
+import { EVENTS } from "../log/events.ts";
 import { SafeMessage } from "../log/index.ts";
 import { UploadIncomplete } from "./domain/errors.ts";
 
 /**
- * R2 failing a file's read, delete or erasure, as it does now and then under load, which is tried
- * again (`tried`) and, once its tries are spent, is a defect: nothing the client sent caused it, and
- * an R2 that keeps failing is the operator's to see. Its message is fixed text, whatever R2 said,
- * and what R2 rejected with, its `cause`, is read by its type alone.
+ * R2 failing a file's store, read, delete or erasure, as it does now and then under load, which is
+ * tried again (`tried`) and, once its tries are spent, is a defect: nothing the client sent caused it,
+ * and an R2 that keeps failing is the operator's to see. Its message is fixed text, whatever R2 said,
+ * and what R2 rejected with, its `cause`, is read by its type and its code alone (`codeOf`).
  */
 class FilesUnavailable extends Data.TaggedError("FilesUnavailable")<{
 	readonly cause: unknown;
 }> {
-	static readonly [SafeMessage] = "R2 failed to read or delete files.";
+	static readonly [SafeMessage] = "R2 failed to store, read or delete files.";
 
 	override get message(): string {
 		return FilesUnavailable[SafeMessage];
@@ -19,10 +20,21 @@ class FilesUnavailable extends Data.TaggedError("FilesUnavailable")<{
 }
 
 /**
- * Runs `attempt`, a read or a delete of R2's, or an erasure's run of them, and runs it again, up to
- * twice, backing off from 100 ms with jitter, if R2 rejects it, so that one transient error under
- * load passes. Each is safe to run again: a read changes nothing, and a delete of what is gone does
- * nothing. A failure past the last try dies, as `FilesUnavailable`.
+ * R2's code for a failure, which ends its message in brackets, as `put: … (10001)`: the one part of
+ * the message a line may keep, as it's a number from R2's own list. None where there isn't one.
+ */
+const codeOf = (cause: unknown): number | undefined => {
+	const code = cause instanceof Error ? /\((\d{5})\)$/.exec(cause.message)?.[1] : undefined;
+
+	return code === undefined ? undefined : Number(code);
+};
+
+/**
+ * Runs `attempt`, a store, a read or a delete of R2's, or an erasure's run of them, and runs it again,
+ * up to twice, backing off from 100 ms with jitter, if R2 rejects it, so that one transient error
+ * under load passes. Each is safe to run again: a store of the same bytes at the same key changes
+ * nothing, nor does a read, and a delete of what is gone does nothing. A failure past the last try
+ * says R2's code for it in a line of its own, and dies, as `FilesUnavailable`.
  */
 const tried = <A>(attempt: () => Promise<A>): Effect.Effect<A> =>
 	Effect.tryPromise({ try: attempt, catch: (cause) => new FilesUnavailable({ cause }) }).pipe(
@@ -30,18 +42,151 @@ const tried = <A>(attempt: () => Promise<A>): Effect.Effect<A> =>
 			times: 2,
 			schedule: Schedule.exponential("100 millis").pipe(Schedule.jittered),
 		}),
+		Effect.tapError(({ cause }) =>
+			Effect.logWarning("R2 failed every try at a file").pipe(
+				Effect.annotateLogs({ event: EVENTS.r2Failed, "loopback.r2.code": codeOf(cause) }),
+			),
+		),
 		Effect.orDie,
 	);
+
+/**
+ * The most of an upload the core holds at once, as it sends it on: R2's smallest part of a multipart
+ * upload, all of which but the last must be one size. Holding a part is what lets it be tried again,
+ * as the body it came from is a stream, read once.
+ */
+const PART_BYTES = 5 * 1024 * 1024;
+
+/** An upload's body, read a part at a time, and held to the length it was sent with. */
+interface Sent {
+	/** The next `size` bytes; fails where the body ends before them. */
+	readonly next: (size: number) => Effect.Effect<Uint8Array, UploadIncomplete>;
+	/** Fails where the body runs past its length. Once every part is read, before any is kept. */
+	readonly ended: Effect.Effect<void, UploadIncomplete>;
+	/** Lets go of what is left of the body, so the stream the edge is sending it from ends. */
+	readonly letGo: () => Promise<void>;
+}
+
+const readerOf = (body: ReadableStream<Uint8Array>): Sent => {
+	const reader = body.getReader();
+	// What the last chunk read held past the part it was read for.
+	let over: Uint8Array = new Uint8Array();
+
+	/**
+	 * Fills `part` from what comes next, and answers how much of it is filled: all, unless the body
+	 * ends first. A loop, as a body may come in chunks of a byte, and a call for each would hold them all.
+	 */
+	const fill = async (part: Uint8Array): Promise<number> => {
+		let at = 0;
+
+		while (at < part.byteLength) {
+			if (over.byteLength === 0) {
+				// oxlint-disable-next-line no-await-in-loop -- a stream's chunks come one after another
+				const { done, value } = await reader.read();
+
+				if (done) {
+					break;
+				}
+
+				over = value;
+			}
+
+			const taken = over.subarray(0, part.byteLength - at);
+			part.set(taken, at);
+			over = over.subarray(taken.byteLength);
+			at += taken.byteLength;
+		}
+
+		return at;
+	};
+
+	return {
+		next: Effect.fnUntraced(function* (size: number) {
+			const part = new Uint8Array(size);
+
+			// The body failing, as where its sender is cut off, is a defect, and can't be tried again.
+			return (yield* Effect.promise(() => fill(part))) === size
+				? part
+				: yield* new UploadIncomplete();
+		}),
+		ended: Effect.gen(function* () {
+			if ((yield* Effect.promise(() => fill(new Uint8Array(1)))) > 0) {
+				return yield* new UploadIncomplete();
+			}
+		}),
+		letGo: () => reader.cancel().catch(() => undefined),
+	};
+};
+
+/** Stores a file of one part at most, whole, once all of it has come. */
+const storeWhole = Effect.fnUntraced(function* (
+	bucket: R2Bucket,
+	key: string,
+	sent: Sent,
+	length: number,
+	contentType: string,
+) {
+	const bytes = yield* sent.next(length);
+	yield* sent.ended;
+	yield* tried(() => bucket.put(key, bytes, { httpMetadata: { contentType } }));
+});
+
+/**
+ * Stores a file of more than one part by R2's multipart upload, each part tried again by itself, so
+ * no more than one is held. R2 shows nothing at `key` until every part is there and the upload is
+ * completed, which it is only once the body has ended where it said; any other end aborts it, and
+ * leaves nothing.
+ */
+const storeInParts = Effect.fnUntraced(function* (
+	bucket: R2Bucket,
+	key: string,
+	sent: Sent,
+	length: number,
+	contentType: string,
+) {
+	const upload = yield* tried(() =>
+		bucket.createMultipartUpload(key, { httpMetadata: { contentType } }),
+	);
+
+	yield* Effect.gen(function* () {
+		const sizes = Array.from({ length: Math.ceil(length / PART_BYTES) }, (_, index) =>
+			Math.min(PART_BYTES, length - index * PART_BYTES),
+		);
+
+		const parts = yield* Effect.forEach(
+			sizes,
+			Effect.fnUntraced(function* (size, index) {
+				const bytes = yield* sent.next(size);
+
+				return yield* tried(() => upload.uploadPart(index + 1, bytes));
+			}),
+		);
+
+		yield* sent.ended;
+
+		yield* tried(async () => {
+			try {
+				await upload.complete(parts);
+			} catch (error) {
+				// R2 may have completed it and its answer been lost, after which it knows no such upload:
+				// a file there is this one, as its key is its ticket's, which is spent once.
+				if ((await bucket.head(key)) === null) {
+					throw error;
+				}
+			}
+		});
+	}).pipe(Effect.onError(() => Effect.promise(() => upload.abort().catch(() => undefined))));
+});
 
 /** Uploaded images, kept in R2 under the space that holds them. */
 export class Files extends Context.Service<
 	Files,
 	{
 		/**
-		 * Stores exactly `length` bytes from `body`. A body that turns out longer or shorter than it
-		 * declared is refused by the stream itself, so the size limit holds whatever the client claims.
-		 * R2 failing is a defect: nothing the client sent caused it. It isn't tried again, as a read
-		 * or a delete is (`tried`): the body is a stream, which the try that failed has spent.
+		 * Stores exactly `length` bytes from `body`, and nothing of one that turns out longer or shorter
+		 * than it declared, so the size limit holds whatever the client claims. It's read a part at a
+		 * time (`PART_BYTES`), each held until R2 has it, so R2 failing one is tried again, and then a
+		 * defect: nothing the client sent caused it.
 		 */
 		readonly put: (
 			key: string,
@@ -52,8 +197,8 @@ export class Files extends Context.Service<
 		/**
 		 * Stores `bytes` only if nothing is stored at `key`: R2's own precondition (`If-None-Match: *`),
 		 * so one file under a key is never replaced, and never restamped. R2 answers null where a file
-		 * is already there, which is success, the first left as it was. R2 failing is a defect, and
-		 * isn't tried again, as `put` isn't.
+		 * is already there, which is success, the first left as it was. R2 failing is tried again, and
+		 * then a defect: a try after one R2 applied finds the file there.
 		 */
 		readonly putOnce: (key: string, bytes: Uint8Array, contentType: string) => Effect.Effect<void>;
 		/** Reads one file, if it is there. R2 failing it is tried again, and then a defect. */
@@ -127,42 +272,13 @@ export class Files extends Context.Service<
 					length: number,
 					contentType: string,
 				) {
-					const sized = new FixedLengthStream(length);
-					// A wrong length fails both the pipe and R2's put, as R2 failing does, so what the
-					// body itself did decides whose fault it was.
-					let seen = 0;
-					let ended = false;
+					const sent = readerOf(body);
 
-					const counted = body.pipeThrough(
-						new TransformStream<Uint8Array, Uint8Array>({
-							transform: (chunk, controller) => {
-								seen += chunk.byteLength;
-								controller.enqueue(chunk);
-							},
-							flush: () => {
-								ended = true;
-							},
-						}),
-					);
-
-					const [stored, piped] = yield* Effect.promise(() =>
-						Promise.allSettled([
-							bucket.put(key, sized.readable, { httpMetadata: { contentType } }),
-							counted.pipeTo(sized.writable),
-						]),
-					);
-
-					if (seen > length || (ended && seen !== length)) {
-						return yield* new UploadIncomplete();
-					}
-
-					if (stored.status === "rejected") {
-						return yield* Effect.die(stored.reason);
-					}
-
-					if (piped.status === "rejected") {
-						return yield* Effect.die(piped.reason);
-					}
+					yield* (
+						length <= PART_BYTES
+							? storeWhole(bucket, key, sent, length, contentType)
+							: storeInParts(bucket, key, sent, length, contentType)
+					).pipe(Effect.ensuring(Effect.promise(sent.letGo)));
 				}),
 				putOnce: Effect.fn("Files.putOnce")(function* (
 					key: string,
@@ -170,14 +286,12 @@ export class Files extends Context.Service<
 					contentType: string,
 				) {
 					// Null is the precondition failing, a file already there, and is not read as a failure.
-					yield* Effect.tryPromise({
-						try: () =>
-							bucket.put(key, bytes, {
-								httpMetadata: { contentType },
-								onlyIf: new Headers({ "If-None-Match": "*" }),
-							}),
-						catch: (cause) => new FilesUnavailable({ cause }),
-					}).pipe(Effect.orDie);
+					yield* tried(() =>
+						bucket.put(key, bytes, {
+							httpMetadata: { contentType },
+							onlyIf: new Headers({ "If-None-Match": "*" }),
+						}),
+					);
 				}),
 				get: Effect.fn("Files.get")(function* (key: string) {
 					const object = yield* tried(() => bucket.get(key));

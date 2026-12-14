@@ -18,6 +18,11 @@ export const EVENTS = {
 	 * warning, and the call fails as `StoreUnreachable`.
 	 */
 	storeUnreachable: "core.store_unreachable",
+	/**
+	 * R2 failed every try at a file: a warning, with R2's code for the last (`loopback.r2.code`), as the
+	 * call dies of `FilesUnavailable`, which the core logs as a call that died.
+	 */
+	r2Failed: "core.r2_failed",
 	/** The caller of a wait on an ask left it, so a reply that lands waits for its retry: a fact. */
 	callerLeft: "core.caller_left",
 	/** An inbox socket refused a frame, as one too large, so it's closed for its inbox to reconnect. */
