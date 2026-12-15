@@ -2,7 +2,10 @@
 
 ## [Unreleased]
 
-The contract is unchanged, at revision 6.
+## [0.11.2] - 2026-12-16
+
+The contract is unchanged, at revision 6, Messages' at revision 2, and the cores' RPC at revision 2. Only the
+server changes, and nothing a deployment compiles against breaks, so the line takes a patch, 0.11.2.
 
 - **A plan or permission prompt whose wait runs out** now falls to the harness's own prompt, which decides.
   Before, the hook denied the call with "waiting in Loopback, call again". The ask stays open, and an Allow
