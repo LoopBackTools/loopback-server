@@ -11,6 +11,7 @@ import type { AdmitPeer } from "../domain/room.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { askOwner } from "./asks.ts";
 import { RoomLeaves } from "./groups-store.ts";
+import { JobStreaks } from "./job-streaks.ts";
 import type { RoomLeave } from "./groups-store.ts";
 import { eachOwner } from "./owners.ts";
 import { Host, Owners, Waiting } from "./services.ts";
@@ -667,12 +668,6 @@ export const finishEveryRoom = Effect.gen(function* () {
 const ROOMS_JOB = "rooms";
 
 /**
- * How many runs in a row of each store's rooms job left something unpaid, by its rooms, which its
- * back-off waits on. Kept in its object's memory, so a restarted store starts afresh.
- */
-const unpaidRuns = new WeakMap<Rooms["Service"], number>();
-
-/**
  * Pays what a thread's room is owed (`RoomDebt`): a finish, by finishing it and deleting it
  * (`finished`), which lands once it is deleted; or a close, by closing every socket in it but its
  * owner's.
@@ -692,13 +687,14 @@ const paying = (askId: string, debt: RoomDebt) =>
  * The rooms job: pays what each of the store's threads' rooms is owed (`RoomDebt`), as a call to it
  * failed, each on its own (`Rooms.settle`). It is due again at once while anything was owed as it
  * paid, and not until asked once nothing is. A room it couldn't pay stays owed, and is paid again
- * 5 to 10 s on, the wait doubling with each run in a row that left one unpaid, up to five minutes. It
- * runs as the store's own person, who sees every thread.
+ * 5 to 10 s on, the wait doubling with each run in a row that left one unpaid, up to five minutes, the
+ * count kept with the store (`JobStreaks`) so a restart carries it on. It runs as the store's own person, who sees every thread.
  */
-export const roomsJob: AlarmJob<Rooms | Host | Transactions> = {
+export const roomsJob: AlarmJob<Rooms | JobStreaks | Host | Transactions> = {
 	name: ROOMS_JOB,
 	run: Effect.gen(function* () {
 		const rooms = yield* Rooms;
+		const streaks = yield* JobStreaks;
 		const now = yield* Clock.currentTimeMillis;
 		let unpaid = false;
 
@@ -709,20 +705,29 @@ export const roomsJob: AlarmJob<Rooms | Host | Transactions> = {
 		}
 
 		if (unpaid) {
-			const runs = (unpaidRuns.get(rooms) ?? 0) + 1;
-			unpaidRuns.set(rooms, runs);
+			const runs = (yield* streaks.of(ROOMS_JOB)).failed + 1;
+			const dueAt = now + (yield* drawRetryAfter(runs));
+			yield* streaks.keep(ROOMS_JOB, { failed: runs, refused: 0, dueAt });
 
-			return now + (yield* drawRetryAfter(runs));
+			return dueAt;
 		}
 
-		unpaidRuns.delete(rooms);
+		yield* streaks.end(ROOMS_JOB);
 
 		return (yield* rooms.debts).length > 0 ? now : null;
 	}),
 	next: Effect.gen(function* () {
 		const owed = yield* (yield* Rooms).debts;
 
-		return owed.length > 0 ? yield* Clock.currentTimeMillis : null;
+		if (owed.length === 0) {
+			return null;
+		}
+
+		// A store that wakes is told when the job's last try put it off to, not that it is due now.
+		return Math.max(
+			yield* Clock.currentTimeMillis,
+			(yield* (yield* JobStreaks).of(ROOMS_JOB)).dueAt,
+		);
 	}),
 };
 
@@ -898,65 +903,62 @@ export const leavesOwed = (
 /** The name of the workspace's store's alarm job that delivers the leaves owed (`leavesJob`). */
 export const LEAVES_JOB = "leaves";
 
-/**
- * How many runs in a row of each workspace's store's leaves job left a leave undelivered, by its
- * leaves, which its back-off waits on. Kept in its object's memory, so a restarted store starts
- * afresh.
- */
-const undeliveredRuns = new WeakMap<RoomLeaves["Service"], number>();
+/** When the first leave owed is due: never in the past, as an alarm can't be set for 0. */
+const leavesDue = Effect.gen(function* () {
+	const at = yield* (yield* RoomLeaves).nextDue;
+
+	return at === null ? null : Math.max(at, yield* Clock.currentTimeMillis);
+});
 
 /**
  * The leaves job, in the workspace's store: delivers the leaves its group changes owe
- * (`RoomLeaves`), the oldest first, as many owners' stores at once as `LEAVING`, each called as its
- * owner to close the room sockets of the people its leave names on its threads (`leaveRooms`), and
- * forgets each once its store has taken it. One whose store refuses as `SpaceErasing`, as it is
- * erased with its owner, holds no room, and is taken. It is due again at once while any leave is
- * left, and not until asked once none is. A leave an owner's store didn't take is logged, kept, and
- * delivered again 5 to 10 s on, the wait doubling with each run in a row that left one, up to five
- * minutes.
+ * (`RoomLeaves`) that are due, the oldest first, as many owners' stores at once as `LEAVING`, each
+ * called as its owner to close the room sockets of the people its leave names on its threads
+ * (`leaveRooms`), and forgets each once its store has taken it. One whose store refuses as
+ * `SpaceErasing`, as it is erased with its owner, holds no room, and is taken. A leave an owner's
+ * store didn't take is logged, kept, and delivered again 5 to 10 s on, its own wait doubling each
+ * time in a row up to five minutes, whatever becomes of the others. Its count and its time are kept
+ * with it, so a store that restarts or sleeps carries on where it was. The job is due when the first is.
  */
 export const leavesJob: AlarmJob<RoomLeaves | Owners> = {
 	name: LEAVES_JOB,
 	run: Effect.gen(function* () {
 		const leaves = yield* RoomLeaves;
 		const owners = yield* Owners;
-		const now = yield* Clock.currentTimeMillis;
-		const owed = yield* leaves.next(LEAVING);
+		const owed = yield* leaves.next(LEAVING, yield* Clock.currentTimeMillis);
 
-		const delivered = yield* Effect.forEach(
+		const tried = yield* Effect.forEach(
 			owed,
-			({ id, owner, people, askIds }) =>
+			({ id, owner, people, askIds, attempts }) =>
 				owners
 					.of(owner, { id: owner, groups: [], epoch: 0 })
 					.leaveRooms(people, askIds)
 					.pipe(
 						Effect.andThen(leaves.done(id)),
-						Effect.as(true),
 						Effect.catchCause((cause) =>
-							Effect.as(
+							Effect.andThen(
 								Effect.logWarning(
 									"An owner's store didn't close the room sockets of people a group change moved, so it's asked again",
 									cause,
 								).pipe(Effect.annotateLogs({ event: EVENTS.roomsUnreached })),
-								false,
+								Effect.flatMap(Clock.currentTimeMillis, (now) =>
+									Effect.flatMap(drawRetryAfter(attempts + 1), (wait) =>
+										leaves.missed(id, attempts + 1, now + wait),
+									),
+								),
 							),
 						),
+						// One whose miss can't be kept fails the job, once every other has been tried.
+						Effect.exit,
 					),
 			{ concurrency: LEAVING },
 		);
 
-		if (delivered.includes(false)) {
-			const runs = (undeliveredRuns.get(leaves) ?? 0) + 1;
-			undeliveredRuns.set(leaves, runs);
-
-			return now + (yield* drawRetryAfter(runs));
+		for (const exit of tried) {
+			yield* exit;
 		}
 
-		undeliveredRuns.delete(leaves);
-
-		return (yield* leaves.owing) ? now : null;
+		return yield* leavesDue;
 	}),
-	next: Effect.gen(function* () {
-		return (yield* (yield* RoomLeaves).owing) ? yield* Clock.currentTimeMillis : null;
-	}),
+	next: leavesDue,
 };

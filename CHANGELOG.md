@@ -11,6 +11,14 @@ The contract is unchanged, at revision 6.
   agent.
 - **`/llms.txt` says the plugin's hooks bring the agent's questions, plans and permission prompts to Loopback**,
   not that they route every question.
+- **The relay, the outbox, the rooms job and the leaves job keep their retry counts with the store**, where
+  they were in memory. A store that restarts or sleeps between tries now doubles its wait (10 s, 20 s, 40 s,
+  up to five minutes) instead of starting again at 10 s, and the relay's count of refused batches, which
+  decides when its first ask goes alone, survives too.
+- **Each leave a group change owes keeps its own count and next time**, so owners whose stores are down no
+  longer keep the ones behind them from being reached: 16 failing owners used to fill every run.
+- Migration 0036 adds `attempts` and `due_at` to `room_leaves` and a `job_streaks` table, safe to run again.
+  The release before it still runs against that schema and ignores both.
 
 ## [0.11.1] - 2026-12-15
 

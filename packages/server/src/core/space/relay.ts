@@ -14,7 +14,9 @@ import { letGo } from "./audience.ts";
 import { RelayStore } from "./outbox-store.ts";
 import type { IdentityStore, OutboxStore } from "./outbox-store.ts";
 import type { Rooms } from "./rooms.ts";
-import { Host, SpaceUnreachable, Workspace } from "./services.ts";
+import { JobStreaks } from "./job-streaks.ts";
+import { SpaceUnreachable, Workspace } from "./services.ts";
+import type { Host } from "./services.ts";
 import type { RelayedAsk, Waiting } from "./services.ts";
 import type { Transactions } from "./storage.ts";
 import { ThreadUnreadable } from "./store.ts";
@@ -51,15 +53,12 @@ export const RELAY_ASK_BYTES = 1024 * 1024;
 export const RELAY_ALONE_AFTER = 3;
 
 /**
- * How each store's relay has fared lately, by the store's host: `failed`, the batches in a row it
- * didn't send, for whatever reason, which its back-off waits on; and `refused`, the batches in a row
- * the workspace's store refused by its answer, which decide when the first ask goes alone. Kept in
- * its object's memory, so a restarted store starts both afresh.
+ * How the relay has fared lately (`JobStreaks`, kept with the store so a restart carries it on):
+ * `failed`, the batches in a row it didn't send, for whatever reason, which its back-off waits on;
+ * and `refused`, the batches in a row the workspace's store refused by its answer, which decide when
+ * the first ask goes alone.
  */
-const streaks = new WeakMap<
-	Host["Service"],
-	{ readonly failed: number; readonly refused: number }
->();
+const RELAY_JOB = "relay";
 
 /**
  * Whether reading a queued ask failed because this code can't read it, and never will: no row of it
@@ -161,6 +160,7 @@ export const relayJob: AlarmJob<
 	| AttentionStore
 	| Transactions
 	| Workspace
+	| JobStreaks
 	| Host
 	| Waiting
 	| Rooms
@@ -170,7 +170,7 @@ export const relayJob: AlarmJob<
 	name: "relay",
 	run: Effect.gen(function* () {
 		const relay = yield* RelayStore;
-		const host = yield* Host;
+		const streaks = yield* JobStreaks;
 		const { person } = yield* StoreOwner;
 		const now = yield* Clock.currentTimeMillis;
 
@@ -185,7 +185,7 @@ export const relayJob: AlarmJob<
 			return null;
 		}
 
-		const { failed, refused } = streaks.get(host) ?? { failed: 0, refused: 0 };
+		const { failed, refused } = yield* streaks.of(RELAY_JOB);
 		const alone = refused >= RELAY_ALONE_AFTER;
 
 		// A batch not sent: the job is put off, and once more counted refused when the workspace's
@@ -198,7 +198,8 @@ export const relayJob: AlarmJob<
 		) =>
 			Effect.gen(function* () {
 				const streak = { failed: failed + 1, refused: refusal ? refused + 1 : refused };
-				streaks.set(host, streak);
+				const dueAt = now + (yield* drawRetryAfter(streak.failed));
+				yield* streaks.keep(RELAY_JOB, { ...streak, dueAt });
 				yield* Effect.logWarning(why.message, cause).pipe(
 					Effect.annotateLogs({
 						event: why.event,
@@ -207,7 +208,7 @@ export const relayJob: AlarmJob<
 					}),
 				);
 
-				return now + (yield* drawRetryAfter(streak.failed));
+				return dueAt;
 			});
 
 		// Read until what is read passes a batch's bytes: the batch can't take more than that.
@@ -297,7 +298,7 @@ export const relayJob: AlarmJob<
 						}),
 					);
 					yield* relay.done(only.row.askId, only.row.version);
-					streaks.delete(host);
+					yield* streaks.end(RELAY_JOB);
 
 					return now;
 				}
@@ -313,7 +314,7 @@ export const relayJob: AlarmJob<
 				);
 			}
 
-			streaks.delete(host);
+			yield* streaks.end(RELAY_JOB);
 
 			// Before the batch is forgotten, so a job that dies letting someone go sends it again; each
 			// from those asks alone that still stamp them as the batch did.
@@ -339,6 +340,14 @@ export const relayJob: AlarmJob<
 		return (yield* relay.waiting) ? now : null;
 	}),
 	next: Effect.gen(function* () {
-		return (yield* (yield* RelayStore).waiting) ? yield* Clock.currentTimeMillis : null;
+		if (!(yield* (yield* RelayStore).waiting)) {
+			return null;
+		}
+
+		// A store that wakes is told when the job's last try put it off to, not that it is due now.
+		return Math.max(
+			yield* Clock.currentTimeMillis,
+			(yield* (yield* JobStreaks).of(RELAY_JOB)).dueAt,
+		);
 	}),
 };

@@ -22,6 +22,7 @@ import { projectOf, TURN_ENDED } from "../../src/core/domain/hooks.ts";
 import { permission, plan, terminal } from "../../src/core/space/hooks.ts";
 import { closeUnlessOwed } from "../../src/core/space/moves.ts";
 import { get, open, reply as replyIn, takeReply } from "../../src/core/space/operations.ts";
+import { JobStreaks } from "../../src/core/space/job-streaks.ts";
 import { IdentityStore, OutboxStore, RelayStore } from "../../src/core/space/outbox-store.ts";
 import { PauseStore } from "../../src/core/space/pauses.ts";
 import type { Rooms } from "../../src/core/space/rooms.ts";
@@ -141,6 +142,7 @@ type InSpace =
 	| UploadStore
 	| RelayStore
 	| OutboxStore
+	| JobStreaks
 	| IdentityStore
 	| AttentionStore
 	| PauseStore
@@ -199,6 +201,7 @@ const inSpace = <A, E>(
 			UploadStore.layer,
 			RelayStore.layer,
 			OutboxStore.layer,
+			JobStreaks.layer,
 			IdentityStore.layer,
 			AttentionStore.layer,
 			PauseStore.layer,

@@ -2,7 +2,9 @@
 	"recorded": "From the server at 54efe1b, before the client profiles: every reply the released Claude Code plugin (0.10.0) reads, byte for byte.",
 	"changed": {
 		"ask_permission, settings hook, dismissed": "Was \"\". No decision is now exactly {} for every client, the one form every harness's hook reads as none. Measured on real Claude Code 2.1.335 and 2.1.333 (3 Dec 2026): a PermissionRequest hook answered {}, with or without structuredContent undecided, leaves Claude Code's own prompt showing and runs nothing, exactly as \"\" does.",
-		"ask_permission, PreToolUse, a command not outward": "Was \"\". No opinion is now exactly {}, as no decision is. Measured on real Claude Code 2.1.335 and 2.1.333 (3 Dec 2026): a PreToolUse hook answered {} acts as \"\" does, and as no hook at all: a command that needs permission shows Claude Code's own prompt and runs nothing; a read-only one, or one a rule allows, runs with no prompt. The only difference is a debug-log line that the hook's JSON was parsed."
+		"ask_permission, PreToolUse, a command not outward": "Was \"\". No opinion is now exactly {}, as no decision is. Measured on real Claude Code 2.1.335 and 2.1.333 (3 Dec 2026): a PreToolUse hook answered {} acts as \"\" does, and as no hook at all: a command that needs permission shows Claude Code's own prompt and runs nothing; a read-only one, or one a rule allows, runs with no prompt. The only difference is a debug-log line that the hook's JSON was parsed.",
+		"ask_permission, settings hook, its wait run out": "Was the deny \"Waiting for permission in Loopback. Make the same call again to keep waiting.\". A prompt nobody answered in the wait now gives no decision, exactly {}, so Claude Code's own prompt decides and the ask stays open for an Allow given later. Measured on real Claude Code 2.1.335 and 2.1.333 (3 Dec 2026): a PermissionRequest hook answered {} leaves Claude Code's own prompt showing and runs nothing. The released mod's own loop keys on waiting: true, not on the deny's words.",
+		"review_plan, its wait run out": "Was the deny \"The plan is waiting in Loopback. Call ExitPlanMode again to keep waiting.\". A prompt nobody answered in the wait now gives no decision, exactly {}, so Claude Code's own prompt decides and the ask stays open for an Allow given later. Measured on real Claude Code 2.1.335 and 2.1.333 (3 Dec 2026): a PermissionRequest hook answered {} leaves Claude Code's own prompt showing and runs nothing. The released mod's own loop keys on waiting: true, not on the deny's words."
 	},
 	"replies": {
 		"ask_permission, settings hook, Allow": {
@@ -19,7 +21,7 @@
 		},
 		"ask_permission, settings hook, its wait run out": {
 			"isError": false,
-			"text": "{\"hookSpecificOutput\":{\"hookEventName\":\"PermissionRequest\",\"decision\":{\"behavior\":\"deny\",\"message\":\"Waiting for permission in Loopback. Make the same call again to keep waiting.\"}}}"
+			"text": "{}"
 		},
 		"ask_permission, mod, Allow": {
 			"isError": false,
@@ -43,7 +45,7 @@
 		},
 		"review_plan, its wait run out": {
 			"isError": false,
-			"text": "{\"hookSpecificOutput\":{\"hookEventName\":\"PermissionRequest\",\"decision\":{\"behavior\":\"deny\",\"message\":\"The plan is waiting in Loopback. Call ExitPlanMode again to keep waiting.\"}}}"
+			"text": "{}"
 		},
 		"permission_denied": {
 			"isError": false,

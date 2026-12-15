@@ -2,6 +2,7 @@ import { bytesOf } from "@loopbacktools/contract";
 import { Clock, Effect, Exit, Option } from "effect";
 import { EVENTS } from "../../log/events.ts";
 import { drawRetryAfter, firstBatch } from "../domain/batches.ts";
+import { JobStreaks } from "./job-streaks.ts";
 import { AskEvents } from "../domain/events.ts";
 import type { ChangeDraft } from "../domain/events.ts";
 import type { AlarmJob } from "./alarm.ts";
@@ -26,11 +27,8 @@ export const OUTBOX_BATCH = 100;
 /** How many bytes of JSON one batch holds at most, beyond its first change, which always goes. */
 export const OUTBOX_BATCH_BYTES = 1024 * 1024;
 
-/**
- * How many batches in a row each store's port has refused, by the store's host: kept in its object's
- * memory, so a restarted store starts its back-off afresh.
- */
-const failures = new WeakMap<Host["Service"], number>();
+/** The outbox's streak of refused batches, kept with the store (`JobStreaks`) so a restart carries it on. */
+const OUTBOX_JOB = "outbox";
 
 /** Whether the store hands its changes to a port: a person's store, whose host gave it one. */
 const handsOver = Effect.gen(function* () {
@@ -86,10 +84,10 @@ export const recordChanges = (
  * batch is tried again at its back-off's time, which the new change waits for too, rather than each
  * change trying it again at once: the alarm already set for that time commits as it is.
  */
-export const outboxDue: Effect.Effect<void, never, Host> = Effect.gen(function* () {
+export const outboxDue: Effect.Effect<void, never, Host | JobStreaks> = Effect.gen(function* () {
 	const host = yield* Host;
 
-	if (!(yield* handsOver) || failures.has(host)) {
+	if (!(yield* handsOver) || (yield* (yield* JobStreaks).of(OUTBOX_JOB)).failed > 0) {
 		return;
 	}
 
@@ -104,7 +102,7 @@ export const outboxDue: Effect.Effect<void, never, Host> = Effect.gen(function* 
  * over again 5 to 10 s on, the wait doubling with each refusal in a row up to five minutes
  * (`retryAfter`). A store whose host gives no port has nothing to do.
  */
-export const outboxJob: AlarmJob<OutboxStore | Host> = {
+export const outboxJob: AlarmJob<OutboxStore | JobStreaks | Host> = {
 	name: "outbox",
 	run: Effect.gen(function* () {
 		const port = yield* Effect.serviceOption(AskEvents);
@@ -114,7 +112,7 @@ export const outboxJob: AlarmJob<OutboxStore | Host> = {
 		}
 
 		const outbox = yield* OutboxStore;
-		const host = yield* Host;
+		const streaks = yield* JobStreaks;
 		const now = yield* Clock.currentTimeMillis;
 		const rows = yield* outbox.next(OUTBOX_BATCH, OUTBOX_BATCH_BYTES);
 
@@ -132,8 +130,9 @@ export const outboxJob: AlarmJob<OutboxStore | Host> = {
 		const sent = yield* Effect.exit(port.value.publish(batch.map((row) => row.change)));
 
 		if (Exit.isFailure(sent)) {
-			const failed = (failures.get(host) ?? 0) + 1;
-			failures.set(host, failed);
+			const failed = (yield* streaks.of(OUTBOX_JOB)).failed + 1;
+			const dueAt = now + (yield* drawRetryAfter(failed));
+			yield* streaks.keep(OUTBOX_JOB, { failed, refused: 0, dueAt });
 			yield* Effect.logWarning(
 				"The ask-events port didn't take a batch, so it's tried again",
 				sent.cause,
@@ -145,19 +144,26 @@ export const outboxJob: AlarmJob<OutboxStore | Host> = {
 				}),
 			);
 
-			return now + (yield* drawRetryAfter(failed));
+			return dueAt;
 		}
 
-		failures.delete(host);
+		yield* streaks.end(OUTBOX_JOB);
 		yield* outbox.done(last.seq);
 
 		return (yield* outbox.waiting) ? now : null;
 	}),
 	next: Effect.gen(function* () {
-		if (Option.isNone(yield* Effect.serviceOption(AskEvents))) {
+		if (
+			Option.isNone(yield* Effect.serviceOption(AskEvents)) ||
+			!(yield* (yield* OutboxStore).waiting)
+		) {
 			return null;
 		}
 
-		return (yield* (yield* OutboxStore).waiting) ? yield* Clock.currentTimeMillis : null;
+		// A store that wakes is told when the job's last try put it off to, not that it is due now.
+		return Math.max(
+			yield* Clock.currentTimeMillis,
+			(yield* (yield* JobStreaks).of(OUTBOX_JOB)).dueAt,
+		);
 	}),
 };

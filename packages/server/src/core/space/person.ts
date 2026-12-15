@@ -17,6 +17,7 @@ import {
 } from "./object.ts";
 import type { HostPorts, Runs, Space } from "./object.ts";
 import { page } from "./operations.ts";
+import { JobStreaks } from "./job-streaks.ts";
 import { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
 import { pausedOwn } from "./paused-feed.ts";
 import { PauseStore } from "./pauses.ts";
@@ -122,6 +123,7 @@ export type PersonServices =
 	| UploadStore
 	| RelayStore
 	| OutboxStore
+	| JobStreaks
 	| PauseStore
 	| SessionProjects
 	| Waiting
@@ -158,6 +160,7 @@ export class Person extends Store<PersonServices> {
 			UploadStore.layer,
 			RelayStore.layer,
 			OutboxStore.layer,
+			JobStreaks.layer,
 			PauseStore.layer,
 			SessionProjects.layer,
 			waits.layer,

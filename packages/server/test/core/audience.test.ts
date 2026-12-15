@@ -26,7 +26,8 @@ import { Reader, StoreOwner } from "../../src/core/domain/reader.ts";
 import type { Reading } from "../../src/core/domain/reader.ts";
 import { setAudience } from "../../src/core/inbox.ts";
 import { markShared } from "../../src/core/space/audience.ts";
-import { PeopleStore } from "../../src/core/space/groups-store.ts";
+import { PeopleStore, RoomLeaves } from "../../src/core/space/groups-store.ts";
+import { JobStreaks } from "../../src/core/space/job-streaks.ts";
 import { IdentityStore, OutboxStore, RelayStore } from "../../src/core/space/outbox-store.ts";
 import {
 	RELAY_ALONE_AFTER,
@@ -34,6 +35,7 @@ import {
 	relayed,
 	relayJob,
 } from "../../src/core/space/relay.ts";
+import { leavesJob, Rooms, roomsJob } from "../../src/core/space/rooms.ts";
 import { encodeExit, personName, spaceClient } from "../../src/core/space/rpc.ts";
 import { Outdated } from "../../src/restart.ts";
 import type { ExitJson } from "../../src/core/space/rpc.ts";
@@ -246,6 +248,7 @@ const relayServices = (
 		MarkStore.layer,
 		RelayStore.layer,
 		OutboxStore.layer,
+		JobStreaks.layer,
 		IdentityStore.layer,
 		AttentionStore.layer,
 		Transactions.layer,
@@ -1735,6 +1738,68 @@ describe("an ask's audience", () => {
 		expect(await relayRows(ada)).toEqual([]);
 	});
 
+	it("carries its back-off and its count of refusals through a restart of the store, as each run meets a store made anew", async () => {
+		const { space, ada } = await world();
+
+		const ids = [
+			await asked(ada, "Refused every time?"),
+			await asked(ada, "Behind it?"),
+			await asked(ada, "And behind that?"),
+		];
+
+		holdTheRelay(space);
+
+		for (const id of ids) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			await share(ada, id, everyone());
+		}
+
+		const [poison, ...rest] = ids.toSorted();
+
+		const { sent, waits } = await runInDurableObject(
+			personStub(space, "ada"),
+			async (_object, state) => {
+				const batches: Array<Array<string>> = [];
+				const gaps: Array<number> = [];
+
+				for (let run = 0; run < 5; run += 1) {
+					// Each run is a store started anew: its services are made again, as a wake makes them.
+					const services = relayServices(
+						state,
+						"ada",
+						Workspace.of({
+							register: () => Effect.succeed(null),
+							applyShares: (_person, asks) => {
+								const named = asks.map((relayedAsk) => relayedAsk.head.id);
+								batches.push(named);
+
+								return named.includes(poison ?? "")
+									? Effect.die(new Error("Store.applyShares can't read its arguments."))
+									: Effect.succeed([]);
+							},
+						}),
+					);
+
+					// oxlint-disable-next-line no-await-in-loop -- each run starts once the one before it has finished, as a store's alarm and the jobs it runs do
+					const due = await Effect.runPromise(relayJob.run.pipe(Effect.provide(services)));
+					gaps.push(due === null ? 0 : due - heldAt(space));
+				}
+
+				return { sent: batches, waits: gaps };
+			},
+		);
+
+		expect(sent).toEqual([ids.toSorted(), ids.toSorted(), ids.toSorted(), [poison], rest]);
+		// The wait doubles with each refusal in a row, each within its spread (half of the back-off to
+		// all of it), whatever restarts between them.
+		expect(waits.slice(0, 3).map((wait, index) => within(wait, index + 1))).toEqual([
+			true,
+			true,
+			true,
+		]);
+		expect(await relayRows(ada)).toEqual([]);
+	});
+
 	it("drops nothing while the workspace's store doesn't answer, however long, and relays every queued ask once it does", async () => {
 		// What the platform rejects a call to a store that doesn't answer with: overloaded, which is
 		// never tried again; marked retryable; and reset. Every try in a run meets the same.
@@ -2646,4 +2711,255 @@ describe("a person's store's reads", () => {
 			expect(await readBy({ id: "cy", groups: [] })).toEqual([]);
 		},
 	);
+});
+
+/** Whether `wait` ms is a back-off after `failures` in a row: half of it to all of it. */
+const within = (wait: number, failures: number) =>
+	wait > retryAfter(failures, 0) / 2 && wait <= retryAfter(failures, 0);
+
+/** The storage of `stub`'s store, read for what its schema holds. */
+const schemaOf = (stub: ReturnType<typeof workspaceStub> | ReturnType<typeof personStub>) =>
+	runInDurableObject(stub, (_object, state) => ({
+		leaves: state.storage.sql
+			.exec<{ name: string }>("SELECT name FROM pragma_table_info('room_leaves') ORDER BY cid")
+			.toArray()
+			.map(({ name }) => name),
+		streaks: state.storage.sql
+			.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE name = 'job_streaks'")
+			.toArray().length,
+	}));
+
+/**
+ * Runs the workspace's store's leaves job once, inside it, with owners whose stores fail for those in
+ * `failing` and take the rest, services made anew for each call. Answers when the job is due again.
+ */
+const leavesRun = (space: string, failing: ReadonlySet<string>, reached: Array<string>) =>
+	runInDurableObject(workspaceStub(space), (_object, state) => {
+		const owners = Owners.of({
+			of: (owner) => {
+				reached.push(owner);
+
+				const store: Partial<OwnerStore> = {
+					leaveRooms: () =>
+						failing.has(owner)
+							? Effect.die(new Error(`${owner}'s store is down.`))
+							: Effect.succeed(null),
+				};
+
+				// SAFETY: the job calls `leaveRooms` of the owner's store alone.
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in with only what the job calls: a whole one would answer, with what the test made up, a call the job makes by mistake
+				return store as OwnerStore;
+			},
+		});
+
+		const services = RoomLeaves.layer.pipe(
+			Layer.provide(SqliteClient.layer({ storage: state.storage })),
+			Layer.merge(Layer.succeed(Owners, owners)),
+			Layer.merge(Layer.succeed(Clock.Clock, storeClock(state))),
+		);
+
+		return Effect.runPromise(leavesJob.run.pipe(Effect.provide(services)));
+	});
+
+/** Has the workspace's store owe a leave to each of `owners`, as a group change does. */
+const oweLeaves = (space: string, owners: ReadonlyArray<string>) =>
+	runInDurableObject(workspaceStub(space), (_object, state) =>
+		Effect.runPromise(
+			Effect.gen(function* () {
+				const leaves = yield* RoomLeaves;
+				yield* leaves.owe(
+					owners.map((owner) => ({ owner, people: ["bo"], askIds: [`ask-${owner}`] })),
+				);
+			}).pipe(
+				Effect.provide(
+					RoomLeaves.layer.pipe(Layer.provide(SqliteClient.layer({ storage: state.storage }))),
+				),
+			),
+		),
+	);
+
+/** The leaves the workspace's store still owes, oldest first, with their retries. */
+const leavesOwed = (space: string) =>
+	runInDurableObject(workspaceStub(space), (_object, state) =>
+		state.storage.sql
+			.exec<{ owner: string; attempts: number }>(
+				"SELECT owner, attempts FROM room_leaves ORDER BY id",
+			)
+			.toArray(),
+	);
+
+/**
+ * Runs `person`'s rooms job once, inside its store, which owes one room it can't pay, services made
+ * anew for each call. Answers when the job is due again.
+ */
+const roomsRun = (space: string, person: string) =>
+	runInDurableObject(personStub(space, person), (_object, state) => {
+		const owing: Partial<Rooms["Service"]> = {
+			debts: Effect.succeed([{ askId: "ask-1", debt: "finish" as const }]),
+			settle: () => Effect.succeed(false),
+		};
+
+		// SAFETY: the job reads the debts and settles each, and calls nothing else of the rooms.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in with only what the job calls: a whole one would answer, with what the test made up, a call the job makes by mistake
+		const rooms = owing as Rooms["Service"];
+
+		const host = Host.of({
+			broadcast: () => Effect.void,
+			tell: () => Effect.void,
+			regrouped: () => Effect.void,
+			meetEdge: () => Effect.void,
+			due: () => Effect.void,
+			arm: () => Effect.void,
+			rolledBack: Effect.void,
+			ref: `p${state.id.toString()}`,
+			owner: () => person,
+		});
+
+		const services = Layer.mergeAll(JobStreaks.layer, Transactions.layer).pipe(
+			Layer.provide(SqliteClient.layer({ storage: state.storage })),
+			Layer.merge(Layer.succeed(Rooms, rooms)),
+			Layer.merge(Layer.succeed(Host, host)),
+			Layer.merge(Layer.succeed(Clock.Clock, storeClock(state))),
+		);
+
+		return Effect.runPromise(roomsJob.run.pipe(Effect.provide(services)));
+	});
+
+describe("a store's background jobs' retries, kept with the store", () => {
+	it("keeps the rooms job's back-off through a restart: a room it can't pay is tried 10 s on, then 20 s, then 40 s", async () => {
+		const { space } = await world();
+		let at = Date.now() + DAY;
+		const waits: Array<number> = [];
+
+		for (let run = 0; run < 3; run += 1) {
+			holdWorkspace(space, at);
+			// oxlint-disable-next-line no-await-in-loop -- each run follows the one before it
+			const due = await roomsRun(space, "ada");
+			waits.push((due ?? 0) - at);
+			at = due ?? at;
+		}
+
+		expect(waits.map((wait, index) => within(wait, index + 1))).toEqual([true, true, true]);
+	});
+
+	it("takes none ahead of a working owner because it failed: 17 owners down don't keep the next from being reached", async () => {
+		const { space } = await world();
+		const down = Array.from({ length: 17 }, (_, index) => `down${String(index).padStart(2, "0")}`);
+		await oweLeaves(space, [...down, "up1", "up2"]);
+		holdWorkspace(space, Date.now() + DAY);
+		const reached: Array<string> = [];
+
+		// The job as its alarm runs it, two runs, whatever the first left owed.
+		await leavesRun(space, new Set(down), reached);
+		await leavesRun(space, new Set(down), reached);
+
+		expect((await leavesOwed(space)).map(({ owner }) => owner)).toEqual(down);
+		expect(reached).toContain("up1");
+		expect(reached).toContain("up2");
+	});
+
+	it("keeps each owner's own wait through a restart, doubling from 10 s: 10, 20, then 40", async () => {
+		const { space } = await world();
+		await oweLeaves(space, ["down"]);
+		let at = Date.now() + DAY;
+		const waits: Array<number> = [];
+
+		for (let run = 0; run < 3; run += 1) {
+			holdWorkspace(space, at);
+			// oxlint-disable-next-line no-await-in-loop -- each run follows the one before it, on services made anew
+			const due = await leavesRun(space, new Set(["down"]), []);
+			waits.push((due ?? 0) - at);
+			at = due ?? at;
+		}
+
+		expect(waits.map((wait, index) => within(wait, index + 1))).toEqual([true, true, true]);
+		expect((await leavesOwed(space)).map(({ attempts }) => attempts)).toEqual([3]);
+	});
+
+	it("moves a store at 0035 to 0036 and keeps the leaves it owed, as they were, due now", async () => {
+		const { space, ada } = await world();
+		const workspace = workspaceStub(space);
+		const person = personStub(space, "ada");
+		// The stores' clocks held a day ahead, so no job delivers the leaves before the test reads them.
+		holdTheRelay(space);
+
+		// A store as release 0035 left it: no retry columns, no streaks, and two leaves owed.
+		for (const stub of [workspace, person]) {
+			// oxlint-disable-next-line no-await-in-loop -- one store after another
+			await runInDurableObject(stub, (_object, state) => {
+				state.storage.sql.exec("DROP TABLE IF EXISTS job_streaks");
+
+				if (stub === workspace) {
+					state.storage.sql.exec("ALTER TABLE room_leaves DROP COLUMN attempts");
+					state.storage.sql.exec("ALTER TABLE room_leaves DROP COLUMN due_at");
+					state.storage.sql.exec(
+						"INSERT INTO room_leaves (owner, people, ask_ids) VALUES ('ada', '[\"bo\"]', '[\"a1\"]'), ('cy', '[\"bo\"]', '[\"a2\"]')",
+					);
+				}
+
+				state.storage.sql.exec(
+					"DELETE FROM effect_sql_migrations WHERE migration_id >= (SELECT migration_id FROM effect_sql_migrations WHERE name = 'job_retries')",
+				);
+			});
+			// oxlint-disable-next-line no-await-in-loop -- one store after another
+			await evictDurableObject(stub);
+		}
+
+		// The stores wake on their next calls, which migrate them.
+		await made(ada, "g2", ["bo"]);
+		await asked(ada, "Woken?");
+
+		expect(await schemaOf(workspace)).toEqual({
+			leaves: ["id", "owner", "people", "ask_ids", "attempts", "due_at"],
+			streaks: 1,
+		});
+
+		expect((await schemaOf(person)).streaks).toBe(1);
+
+		expect(
+			await runInDurableObject(workspace, (_object, state) =>
+				state.storage.sql
+					.exec<{ owner: string; ask_ids: string; attempts: number; due_at: number }>(
+						"SELECT owner, ask_ids, attempts, due_at FROM room_leaves ORDER BY id",
+					)
+					.toArray(),
+			),
+		).toEqual([
+			{ owner: "ada", ask_ids: '["a1"]', attempts: 0, due_at: 0 },
+			{ owner: "cy", ask_ids: '["a2"]', attempts: 0, due_at: 0 },
+		]);
+	});
+
+	it("is read by the release before it, as after a rollback: its own statements still run against the schema", async () => {
+		const { space } = await world();
+
+		const found = await runInDurableObject(workspaceStub(space), (_object, state) => {
+			const { sql } = state.storage;
+			// The statements of the previous release's `RoomLeaves`, word for word.
+			sql.exec(
+				"INSERT INTO room_leaves (owner, people, ask_ids) VALUES ('ada', '[\"bo\"]', '[\"a1\"]')",
+			);
+
+			const rows = sql
+				.exec<{ id: number; owner: string; people: string; askIds: string }>(
+					"SELECT id, owner, people, ask_ids AS askIds FROM room_leaves ORDER BY id LIMIT 16",
+				)
+				.toArray();
+
+			const owing = sql.exec("SELECT 1 FROM room_leaves LIMIT 1").toArray().length;
+			sql.exec("DELETE FROM room_leaves WHERE id = ?", rows[0]?.id ?? 0);
+
+			return {
+				read: rows.map(({ owner, people, askIds }) => ({ owner, people, askIds })),
+				owing,
+				left: sql.exec("SELECT 1 FROM room_leaves").toArray().length,
+			};
+		});
+
+		expect(found).toEqual({
+			read: [{ owner: "ada", people: '["bo"]', askIds: '["a1"]' }],
+			owing: 1,
+			left: 0,
+		});
+	});
 });

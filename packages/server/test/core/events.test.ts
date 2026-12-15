@@ -9,14 +9,17 @@ import { SqliteClient } from "@effect/sql-sqlite-do";
 import { AskChange, REVISION } from "@loopbacktools/contract/schema";
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
-import { Effect, Layer, Predicate, Schema } from "effect";
+import { Clock, Effect, Layer, Predicate, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+import { AskEvents } from "../../src/core/domain/events.ts";
 import { EXPIRED } from "../../src/core/domain/hooks.ts";
-import { OUTBOX_BATCH, OUTBOX_BATCH_BYTES } from "../../src/core/space/events.ts";
+import { OUTBOX_BATCH, OUTBOX_BATCH_BYTES, outboxJob } from "../../src/core/space/events.ts";
+import { JobStreaks } from "../../src/core/space/job-streaks.ts";
+import { Host } from "../../src/core/space/services.ts";
 import { open } from "../../src/core/space/operations.ts";
 import { OutboxStore } from "../../src/core/space/outbox-store.ts";
 import { personClient, personName } from "../../src/core/space/rpc.ts";
-import { heldAt, holdWorkspace } from "./clock.ts";
+import { heldAt, holdWorkspace, storeClock } from "./clock.ts";
 import { drain, inStore, personClientFor, personStub, waitingIn } from "./stores.ts";
 import type { RecordingPerson } from "./worker.ts";
 
@@ -141,6 +144,15 @@ const outboxRows = (stub: DurableObjectStub<Rpc.DurableObjectBranded | undefined
 /** When the store's alarm is set for, if it is. */
 const alarmOf = ({ stub }: Recorded) =>
 	runInDurableObject(stub, (_object, state) => state.storage.getAlarm());
+
+/** When the outbox's next try is due, as the store keeps it: 0 while no refusal is being waited out. */
+const retryAt = (stub: DurableObjectStub<Rpc.DurableObjectBranded | undefined>) =>
+	runInDurableObject(stub, (_object, state) =>
+		state.storage.sql
+			.exec<{ dueAt: number }>("SELECT due_at AS dueAt FROM job_streaks WHERE job = 'outbox'")
+			.toArray()
+			.reduce((_, row) => row.dueAt, 0),
+	);
 
 /** A question Ada's agent asks, as a background task. */
 const question = (text: string) => ({
@@ -672,6 +684,76 @@ describe("the ask-events port", () => {
 			["opened", "replied", "closed", "opened"],
 		]);
 		expect(await outboxRows(stub)).toBe(0);
+	});
+
+	it("keeps its back-off through a restart: each refusal in a row doubles the wait, however often the store restarts", async () => {
+		const recorded = await recording();
+		holdTheOutbox(recorded.space);
+		const { store, stub } = recorded;
+		await accepting(recorded, false);
+		await rolling(recorded, 0);
+		await run(store.open(question("Ship it?")));
+		expect(await runDurableObjectAlarm(stub)).toBe(true);
+		const first = await retryAt(stub);
+		expect(first - heldAt(recorded.space)).toBe(10_000);
+
+		// What the store keeps of when the outbox tries again (the alarm is the earliest of every job's time, and the attention
+		// job's is sooner). The store restarts before each try, as one that sleeps between them does.
+		let at = first;
+		const waits: Array<number> = [];
+
+		for (let attempt = 0; attempt < 3; attempt += 1) {
+			holdWorkspace(recorded.space, at);
+			// oxlint-disable-next-line no-await-in-loop -- each try follows the restart before it.
+			await evictDurableObject(stub);
+			// oxlint-disable-next-line no-await-in-loop -- each try follows the restart before it.
+			expect(await runDurableObjectAlarm(stub)).toBe(true);
+			// oxlint-disable-next-line no-await-in-loop -- each try is read once it has run.
+			const next = await retryAt(stub);
+			waits.push(next - at);
+			at = next;
+		}
+
+		expect(waits).toEqual([20_000, 40_000, 80_000]);
+	});
+
+	it("tells a store that wakes the time its last try put the outbox off to, not that it is due now", async () => {
+		const recorded = await recording();
+		holdTheOutbox(recorded.space);
+		const { store, stub } = recorded;
+		await accepting(recorded, false);
+		await rolling(recorded, 0);
+		await run(store.open(question("Ship it?")));
+		expect(await runDurableObjectAlarm(stub)).toBe(true);
+		const dueAt = await retryAt(stub);
+		expect(dueAt - heldAt(recorded.space)).toBe(10_000);
+
+		// What the job says, once the store restarted, of when it is next due, with a change waiting.
+		await evictDurableObject(stub);
+
+		const next = outboxJob.next;
+		expect(next).toBeDefined();
+
+		const said = await runInDurableObject(stub, (_object, state) => {
+			// SAFETY: `next` reads the outbox, the streaks and the clock, and calls nothing of the host.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a host with none of its calls: a whole one would answer, with what the test made up, a call `next` makes by mistake
+			const host = {} as Host["Service"];
+
+			return Effect.runPromise(
+				(next ?? Effect.succeed(null)).pipe(
+					Effect.provide(
+						Layer.mergeAll(OutboxStore.layer, JobStreaks.layer).pipe(
+							Layer.provide(SqliteClient.layer({ storage: state.storage })),
+							Layer.merge(Layer.succeed(AskEvents, AskEvents.of({ publish: () => Effect.void }))),
+							Layer.merge(Layer.succeed(Host, host)),
+							Layer.merge(Layer.succeed(Clock.Clock, storeClock(state))),
+						),
+					),
+				),
+			);
+		});
+
+		expect(said).toBe(dueAt);
 	});
 
 	it("writes nothing for a change that didn't happen", async () => {

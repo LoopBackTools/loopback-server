@@ -478,16 +478,21 @@ export class RoomLeaves extends Context.Service<
 		/** Keeps the leaves a change owes. */
 		readonly owe: (leaves: ReadonlyArray<RoomLeave>) => Effect.Effect<void>;
 		/**
-		 * The oldest `limit` leaves owed, each by the id it is kept under, leaving out any this code
-		 * can't read, which it forgets.
+		 * The oldest `limit` leaves owed and due by `now`, each by the id it is kept under and with how
+		 * many times in a row it wasn't taken, leaving out any this code can't read, which it forgets.
 		 */
 		readonly next: (
 			limit: number,
-		) => Effect.Effect<ReadonlyArray<RoomLeave & { readonly id: number }>>;
+			now: number,
+		) => Effect.Effect<
+			ReadonlyArray<RoomLeave & { readonly id: number; readonly attempts: number }>
+		>;
+		/** A leave wasn't taken, for the `attempts`th time in a row: it is next due at `dueAt`. */
+		readonly missed: (id: number, attempts: number, dueAt: number) => Effect.Effect<void>;
 		/** Forgets a leave, once its owner's store has taken it. */
 		readonly done: (id: number) => Effect.Effect<void>;
-		/** Whether any leave is owed. */
-		readonly owing: Effect.Effect<boolean>;
+		/** When the first leave owed is due (ms), or null for none owed. */
+		readonly nextDue: Effect.Effect<number | null>;
 	}
 >()("loopback/RoomLeaves") {
 	static readonly layer = Layer.effect(
@@ -506,18 +511,20 @@ export class RoomLeaves extends Context.Service<
 							`,
 						{ discard: true },
 					).pipe(stored),
-				next: (limit) =>
+				next: (limit, now) =>
 					Effect.gen(function* () {
 						const rows = yield* sql<{
 							readonly id: number;
 							readonly owner: string;
 							readonly people: string;
 							readonly askIds: string;
+							readonly attempts: number;
 						}>`
-							SELECT id, owner, people, ask_ids AS askIds FROM room_leaves ORDER BY id LIMIT ${limit}
+							SELECT id, owner, people, ask_ids AS askIds, attempts FROM room_leaves
+							WHERE due_at <= ${now} ORDER BY due_at, id LIMIT ${limit}
 						`;
 
-						const read: Array<RoomLeave & { readonly id: number }> = [];
+						const read: Array<RoomLeave & { readonly id: number; readonly attempts: number }> = [];
 
 						for (const row of rows) {
 							const leaving = decodeIds(row.people);
@@ -533,14 +540,22 @@ export class RoomLeaves extends Context.Service<
 								owner: row.owner,
 								people: leaving.value,
 								askIds: askIds.value,
+								attempts: row.attempts,
 							});
 						}
 
 						return read;
 					}).pipe(stored),
 				done: (id) => sql`DELETE FROM room_leaves WHERE id = ${id}`.pipe(Effect.asVoid, stored),
-				owing: sql`SELECT 1 FROM room_leaves LIMIT 1`.pipe(
-					Effect.map((rows) => rows.length > 0),
+				missed: (id, attempts, dueAt) =>
+					sql`UPDATE room_leaves SET attempts = ${attempts}, due_at = ${dueAt} WHERE id = ${id}`.pipe(
+						Effect.asVoid,
+						stored,
+					),
+				nextDue: sql<{
+					readonly at: number | null;
+				}>`SELECT MIN(due_at) AS at FROM room_leaves`.pipe(
+					Effect.map((rows) => rows[0]?.at ?? null),
 					stored,
 				),
 			});

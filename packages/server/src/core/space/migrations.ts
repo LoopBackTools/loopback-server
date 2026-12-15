@@ -704,6 +704,38 @@ export const MIGRATIONS = {
 			yield* sql`ALTER TABLE relay ADD COLUMN turns INTEGER NOT NULL DEFAULT 1`;
 		}
 	}),
+	"0036_job_retries": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+
+		// How many times in a row each leave owed wasn't taken, and when it may next be tried (ms), so a
+		// store that restarts or sleeps carries on its back-off. Safe to run again. Rolled back, code
+		// before this neither reads nor writes them, and tries each leave at once.
+		const columns = yield* sql<{ readonly name: string }>`
+			SELECT name FROM pragma_table_info('room_leaves')
+		`;
+
+		const has = new Set(columns.map(({ name }) => name));
+
+		if (!has.has("attempts")) {
+			yield* sql`ALTER TABLE room_leaves ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0`;
+		}
+
+		if (!has.has("due_at")) {
+			yield* sql`ALTER TABLE room_leaves ADD COLUMN due_at INTEGER NOT NULL DEFAULT 0`;
+		}
+
+		// How many runs in a row each of the store's other background jobs (the relay, the outbox and the
+		// rooms) didn't finish, and for the relay how many batches in a row the workspace's store refused.
+		// A row only while a streak runs. Code before this neither reads nor writes it.
+		yield* sql`
+			CREATE TABLE IF NOT EXISTS job_streaks (
+				job TEXT PRIMARY KEY,
+				failed INTEGER NOT NULL,
+				refused INTEGER NOT NULL DEFAULT 0,
+				due_at INTEGER NOT NULL DEFAULT 0
+			)
+		`;
+	}),
 };
 
 /** The migrations as Effect's migrator runs them, those newer than the newest a store recorded. */

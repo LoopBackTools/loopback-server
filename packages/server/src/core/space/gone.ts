@@ -5,6 +5,7 @@ import type { Reader, StoreOwner } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { askClock, awaitsItsAgent, leased, goneDue, nextGoneDue, now } from "./asks.ts";
 import { closeVoidingIf } from "./moves.ts";
+import type { JobStreaks } from "./job-streaks.ts";
 import type { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
 import type { PauseStore } from "./pauses.ts";
 import type { Rooms } from "./rooms.ts";
@@ -43,6 +44,7 @@ export const goneJob: AlarmJob<
 	| MarkStore
 	| RelayStore
 	| OutboxStore
+	| JobStreaks
 	| IdentityStore
 	| AttentionStore
 	| PauseStore

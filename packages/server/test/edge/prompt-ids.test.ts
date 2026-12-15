@@ -1,6 +1,7 @@
 import { ALLOW } from "@loopbacktools/contract";
 import type { Ask, Reply } from "@loopbacktools/contract";
 import { describe, expect, it } from "vitest";
+import { NO_DECISION } from "../../src/core/hooks.ts";
 import { budgetsFor, rpcOf } from "../../src/edge/index.ts";
 import type { JsonObject } from "../json.ts";
 import { ok } from "../core/answered.ts";
@@ -35,11 +36,8 @@ const DENIED = decided({ behavior: "deny", message: "Denied in Loopback." });
 /** What a call that named a prompt is told while the person hasn't decided. */
 const STILL_WAITING = JSON.stringify({ v: 1, waiting: true });
 
-/** What a call that named none is told then. */
-const ASK_AGAIN = decided({
-	behavior: "deny",
-	message: "Waiting for permission in Loopback. Make the same call again to keep waiting.",
-});
+/** What a call that named none is told then: no decision, so the harness's own prompt decides. */
+const ASK_AGAIN = NO_DECISION;
 
 const answered = (choice: string): Reply => ({
 	outcome: "answered",

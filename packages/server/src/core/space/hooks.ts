@@ -46,6 +46,7 @@ import {
 import { closeUnlessOwed, closeVoiding, hookRound } from "./moves.ts";
 import { transaction } from "./storage.ts";
 import { TAKE_BACK_WINDOW_MS, takeReply } from "./operations.ts";
+import type { JobStreaks } from "./job-streaks.ts";
 import type { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
 import { PauseStore } from "./pauses.ts";
 import type { Rooms } from "./rooms.ts";
@@ -931,6 +932,7 @@ export const hooksJob: AlarmJob<
 	| MarkStore
 	| RelayStore
 	| OutboxStore
+	| JobStreaks
 	| IdentityStore
 	| AttentionStore
 	| PauseStore
