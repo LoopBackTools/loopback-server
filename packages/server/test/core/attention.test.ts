@@ -499,34 +499,40 @@ describe("the workspace's store's hints to the attention port", () => {
 		}
 	});
 
-	it("hands everyone else over past more people than a batch holds whom the port can't take", async () => {
-		const untaken = peopleOf(ATTENTION_BATCH + 1);
-		const last = `later-${crypto.randomUUID()}`;
-		const space = await workspaceOf(last, ...untaken);
-		const mark = await hintsTaken(space);
-		const offers = await offersMade(space);
-		const id = await askedBy(space, "ben");
-		await untakes(space, [...untaken, "ben"]);
+	// It walks more than a batch of people through the port, a second here and six on GitHub's runner,
+	// past vitest's 5 s there (run 49444883073), so it has its own time.
+	it(
+		"hands everyone else over past more people than a batch holds whom the port can't take",
+		{ timeout: 30_000 },
+		async () => {
+			const untaken = peopleOf(ATTENTION_BATCH + 1);
+			const last = `later-${crypto.randomUUID()}`;
+			const space = await workspaceOf(last, ...untaken);
+			const mark = await hintsTaken(space);
+			const offers = await offersMade(space);
+			const id = await askedBy(space, "ben");
+			await untakes(space, [...untaken, "ben"]);
 
-		try {
-			await benShares(space, id, { workspace: true });
+			try {
+				await benShares(space, id, { workspace: true });
 
-			for (let batch = 0; batch < 3; batch += 1) {
-				// oxlint-disable-next-line no-await-in-loop -- each batch is the alarm's next run
-				await runDurableObjectAlarm(workspaceStub(space));
+				for (let batch = 0; batch < 3; batch += 1) {
+					// oxlint-disable-next-line no-await-in-loop -- each batch is the alarm's next run
+					await runDurableObjectAlarm(workspaceStub(space));
+				}
+
+				expect(await hintedSince(space, mark, [last])).toEqual([last]);
+				expect(await dueIn(space)).toEqual(["ben", ...untaken]);
+
+				for (const person of ["ben", ...untaken]) {
+					// oxlint-disable-next-line no-await-in-loop -- a read of what the port recorded
+					expect(await offeredSince(space, offers, person)).toBe(1);
+				}
+			} finally {
+				await untakes(space, []);
 			}
-
-			expect(await hintedSince(space, mark, [last])).toEqual([last]);
-			expect(await dueIn(space)).toEqual(["ben", ...untaken]);
-
-			for (const person of ["ben", ...untaken]) {
-				// oxlint-disable-next-line no-await-in-loop -- a read of what the port recorded
-				expect(await offeredSince(space, offers, person)).toBe(1);
-			}
-		} finally {
-			await untakes(space, []);
-		}
-	});
+		},
+	);
 
 	it("backs the store off from a port that dies of a batch, as from one that refuses it, at error", async () => {
 		const space = await workspaceOf("ada", "ben");
