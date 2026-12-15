@@ -20,6 +20,9 @@ The contract is unchanged, at revision 6, and Messages' at revision 2.
 - **R2 failing every try says its code.** Beside `core.call_died`, the core warns `core.r2_failed`, with
   R2's own code for the last failure, `loopback.r2.code`, and never its message. `FilesUnavailable`
   now reads "R2 failed to store, read or delete files."
+- **A request asked to try again later says why.** `edge.retry_later` names the reason the caller was
+  told, `loopback.retry.reason`, such as the sign-in keys being out of reach, where its line always
+  read as a core being made or updated, whatever the reason was.
 
 ## [0.11.0] - 2026-12-12
 

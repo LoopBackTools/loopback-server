@@ -648,7 +648,7 @@ describe("a failure at a boundary", () => {
 		expect(allText()).not.toContain(marker);
 	});
 
-	it("logs RetryLater as a warning, not an error", async () => {
+	it("logs RetryLater as a warning, not an error, naming the reason the caller was given", async () => {
 		const cores = deploy({
 			cores: () => ({
 				of: () => {
@@ -669,10 +669,16 @@ describe("a failure at a boundary", () => {
 				line["exception.type"],
 				line["service.name"],
 				Predicate.isString(line["loopback.request.id"]),
+				line["loopback.retry.reason"],
 			]),
 		).toEqual([
-			["warn", "RetryLater", "loopback-edge", true],
-			["warn", "RetryLater", "loopback-edge", true],
+			["warn", "RetryLater", "loopback-edge", true, later().message],
+			["warn", "RetryLater", "loopback-edge", true, later().message],
+		]);
+		// The line says why in that field, not that a core is being made or updated, which it may not be.
+		expect(named("edge.retry_later").map(({ line }) => line["message"])).toEqual([
+			"A request was asked to try again later, for the reason it was given",
+			"A request was asked to try again later, for the reason it was given",
 		]);
 		expect(allText()).not.toContain("exception.stacktrace");
 	});

@@ -1963,12 +1963,22 @@ describe("a JWT-gated deployment", () => {
 				}),
 		});
 
-		const written: Array<{ readonly level: string; readonly event: unknown }> = [];
+		const written: Array<{
+			readonly level: string;
+			readonly event: unknown;
+			readonly reason?: unknown;
+		}> = [];
 
 		const spies = (["warn", "error"] as const).map((level) =>
 			vi.spyOn(console, level).mockImplementation((...said: Array<unknown>) => {
 				const [line] = said;
-				written.push({ level, event: Predicate.hasProperty(line, "event") ? line.event : line });
+				written.push({
+					level,
+					event: Predicate.hasProperty(line, "event") ? line.event : line,
+					reason: Predicate.hasProperty(line, "loopback.retry.reason")
+						? line["loopback.retry.reason"]
+						: undefined,
+				});
 			}),
 		);
 
@@ -1984,7 +1994,14 @@ describe("a JWT-gated deployment", () => {
 			code: "core.retry_later",
 			message: "This deployment's sign-in keys can't be read just now: try again in a moment.",
 		});
-		expect(written).toEqual([{ level: "warn", event: "edge.retry_later" }]);
+		// The line names the key set as the reason, so it isn't taken for a core being updated.
+		expect(written).toEqual([
+			{
+				level: "warn",
+				event: "edge.retry_later",
+				reason: "This deployment's sign-in keys can't be read just now: try again in a moment.",
+			},
+		]);
 	});
 
 	it("refuses a token without an exp, and one living longer than its most, letting one within it in", async () => {

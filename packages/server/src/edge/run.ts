@@ -84,7 +84,7 @@ export const notConfigured = (cause: unknown): { readonly message: string } | un
 	return defectOf(cause, NotConfigured) ?? notConfiguredOf(defect)?.error;
 };
 
-/** The failure that says a workspace's core is being made or updated, when a failure is one. */
+/** The failure that asks the caller to try again later, when a failure is one. */
 export const retryLater = (cause: unknown): RetryLater | undefined => defectOf(cause, RetryLater);
 
 /**
@@ -120,7 +120,9 @@ const unpaged = (failed: CallFailed): Fields => {
  *   core's incident (`coreCalls`); one no adapter paged, as from a binding that doesn't page or a
  *   result `fromResult` raised, as a warning, `edge.remote_failed`, naming the request, the call, its
  *   workspace where it names one, the code and the incident (`wasPaged`);
- * - a workspace's core being made or updated (`RetryLater`) as a warning: expected, and it passes;
+ * - a call to try again later (`RetryLater`), as while a workspace's core is made or updated, or the
+ *   login's key set is out of reach, as a warning naming the reason the caller was told, which is
+ *   the deployment's own fixed text: expected, and it passes;
  * - a deployment that isn't configured as an error, which a person must fix;
  * - a platform fault of a call to the core, which came back over RPC, as a warning,
  *   `edge.core_failed`, naming the call and its workspace (`failedCallOf`) and nothing of the
@@ -154,11 +156,13 @@ export const logUnhandled = (cause: unknown, requestId: string): void => {
 		return;
 	}
 
-	if (retryLater(cause) !== undefined) {
+	const later = retryLater(cause);
+
+	if (later !== undefined) {
 		write.warn(
 			EVENTS.retryLater,
-			"A request was asked to retry while its workspace's core is made or updated",
-			ids,
+			"A request was asked to try again later, for the reason it was given",
+			{ ...ids, "loopback.retry.reason": later.message },
 			failure,
 		);
 	} else if (notConfigured(cause) !== undefined) {

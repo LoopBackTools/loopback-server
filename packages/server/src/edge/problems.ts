@@ -6,8 +6,10 @@ export class NotConfigured extends Error {
 }
 
 /**
- * A call that failed because a workspace's core is being made or updated, and never reached it, so
- * calling again is safe. Its message is what the caller is told. Answered as a 503 asking for a retry.
+ * A call that failed for a passing reason and never reached a core, so calling again is safe: a
+ * workspace's core being made or updated, or the login's key set out of reach. Its message is what
+ * the caller is told, fixed text of the deployment's own, and the reason its warning names. Answered
+ * as a 503 asking for a retry.
  */
 export class RetryLater extends Error {
 	override readonly name = "RetryLater";

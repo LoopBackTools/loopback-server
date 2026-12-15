@@ -124,7 +124,10 @@ export const EVENTS = {
 	// The edge, as every deployment serves it.
 	/** A request died, rather than failing with a declared error, and was answered with an incident. */
 	requestDied: "edge.request_died",
-	/** A request found its workspace's core being made or updated, and was asked to retry: a warning. */
+	/**
+	 * A request was asked to try again later: a warning, naming the reason it was told
+	 * (`loopback.retry.reason`), as its workspace's core being made or updated, or the key set out of reach.
+	 */
 	retryLater: "edge.retry_later",
 	/** The deployment is missing a setting, or has one it can't use, and answers every request so. */
 	notConfigured: "edge.not_configured",
