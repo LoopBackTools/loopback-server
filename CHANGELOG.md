@@ -1,8 +1,10 @@
 # Changelog
 
-## [Unreleased]
+## [0.11.1] - 2026-12-15
 
-The contract is unchanged, at revision 6, and Messages' at revision 2.
+The contract is unchanged, at revision 6, Messages' at revision 2, and the cores' RPC at revision 2,
+the `ServiceResult` treaty's `rpc: 2`. Only the server changes, and nothing a deployment compiles
+against breaks, so the line takes a patch, 0.11.1.
 
 - **An upload R2 fails to store is tried again,** up to twice, backing off from 100 ms with jitter, as
   a read and a delete are. One such error, as R2 gives now and then under load, used to kill the call:
