@@ -217,13 +217,13 @@ describe("describeReply", () => {
 
 	it("says a question was dismissed, and to carry on", () => {
 		expect(last(question([human({ outcome: "dismissed" })]))).toBe(
-			'Dismissed: question "Q" (qa7mzdab). Carry on with your best judgement, or ask differently.',
+			'Dismissed: question "Q" (qa7mzdab), with no answer.',
 		);
 	});
 
 	it("says a review was dismissed the same way", () => {
 		expect(last(review([human({ outcome: "dismissed" })]))).toBe(
-			'Dismissed: review "T" (k3f6q2ab). Carry on with your best judgement, or ask differently.',
+			'Dismissed: review "T" (k3f6q2ab), with no answer.',
 		);
 	});
 
@@ -537,9 +537,7 @@ describe("describeReply", () => {
 		const long = `Which of these ${"very ".repeat(20)}long options\nshould we take?`;
 		const header = last(question([human({ outcome: "dismissed" })], long)).split("\n")[0] ?? "";
 		const title = shorten(long.replaceAll(/\s+/g, " "), 80, 40, 30);
-		expect(header).toBe(
-			`Dismissed: question "${title}" (qa7mzdab). Carry on with your best judgement, or ask differently.`,
-		);
+		expect(header).toBe(`Dismissed: question "${title}" (qa7mzdab), with no answer.`);
 		expect(Array.from(title)).toHaveLength(71);
 	});
 

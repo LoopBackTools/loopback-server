@@ -30,6 +30,7 @@ import { Effect, Predicate, Schema } from "effect";
 import { Context } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import packageJson from "../../package.json" with { type: "json" };
+import { NO_DECISION } from "../../src/core/hooks.ts";
 import { handlersFor } from "../../src/edge/handlers.ts";
 import {
 	APP_INBOX,
@@ -486,18 +487,7 @@ describe("the API", () => {
 
 		const first = await callTool("ask_permission", input, { edge: impatient, declare: false });
 
-		expect(textOf(first.result ?? {})).toBe(
-			JSON.stringify({
-				hookSpecificOutput: {
-					hookEventName: "PermissionRequest",
-					decision: {
-						behavior: "deny",
-						message:
-							"Waiting for permission in Loopback. Make the same call again to keep waiting.",
-					},
-				},
-			}),
-		);
+		expect(textOf(first.result ?? {})).toBe(NO_DECISION);
 
 		const prompt = await opened(
 			(open) => open.kind === "question" && open.permission?.input === input.input,
@@ -2486,6 +2476,11 @@ describe("a JWT-gated deployment", () => {
 		expect(text).toContain("claude plugin marketplace remove loopback\n");
 		expect(text).not.toContain("claude mcp add");
 		expect(text).not.toContain("LOOPBACK_TOKEN");
+		// It says what the hooks bring, and doesn't claim they route every question.
+		expect(text).not.toContain("route every question");
+		expect(text).toContain(
+			"hooks that bring the agent's questions, plans and permission prompts to Loopback",
+		);
 	});
 });
 

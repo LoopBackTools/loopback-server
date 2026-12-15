@@ -16,7 +16,7 @@ import {
 } from "cloudflare:test";
 import { Context, Effect, Layer, Option, Predicate } from "effect";
 import { describe, expect, it } from "vitest";
-import { permissionAnswer, planAnswer, TRY_MS, tryOf } from "../../src/core/hooks.ts";
+import { NO_DECISION, permissionAnswer, planAnswer, TRY_MS, tryOf } from "../../src/core/hooks.ts";
 import { Reader, StoreOwner } from "../../src/core/domain/reader.ts";
 import { projectOf, TURN_ENDED } from "../../src/core/domain/hooks.ts";
 import { permission, plan, terminal } from "../../src/core/space/hooks.ts";
@@ -1055,15 +1055,10 @@ describe("review_plan", () => {
 		expect(await call).toMatchObject({ outcome: "replied", askId, message: "{}" });
 	});
 
-	it("answers a wait with no reply as deny, saying calling again keeps waiting, and the call again rejoins", async () => {
+	it("answers a wait with no reply as no decision, and the call again rejoins", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const first = await reviewPlan(caller, planned(PLAN), waiting(300));
-		expect(answerOf(first)).toBe(
-			decided({
-				behavior: "deny",
-				message: "The plan is waiting in Loopback. Call ExitPlanMode again to keep waiting.",
-			}),
-		);
+		expect(answerOf(first)).toBe(NO_DECISION);
 		const askId = (await asksIn(caller))[0] ?? "";
 		const again = reviewPlan(caller, planned(PLAN));
 		await reply(caller, askId, { outcome: "approved", version: 1 });
@@ -1718,12 +1713,7 @@ describe("ask_permission", () => {
 		);
 
 		expect(elsewhere.outcome === "waiting" && elsewhere.askId).not.toBe(first.askId);
-		expect(answerOf(elsewhere)).toBe(
-			decided({
-				behavior: "deny",
-				message: "Waiting for permission in Loopback. Make the same call again to keep waiting.",
-			}),
-		);
+		expect(answerOf(elsewhere)).toBe(NO_DECISION);
 		// From packages/a again, in the same turn, it is handed the person's Allow.
 		const again = await askPermission(caller, here, waiting(300));
 		expect(again.outcome === "replied" && again.askId).toBe(first.askId);
@@ -1741,12 +1731,7 @@ describe("ask_permission", () => {
 		});
 		expect(answerOf(await first)).toBe(decided({ behavior: "allow" }));
 		const again = await askPermission(caller, bash("pnpm test"), waiting(300));
-		expect(answerOf(again)).toBe(
-			decided({
-				behavior: "deny",
-				message: "Waiting for permission in Loopback. Make the same call again to keep waiting.",
-			}),
-		);
+		expect(answerOf(again)).toBe(NO_DECISION);
 		expect(again).toMatchObject({ outcome: "waiting" });
 		expect(again.outcome === "waiting" && again.askId).not.toBe(askId);
 		expect(await asksIn(caller)).toHaveLength(2);
@@ -1897,15 +1882,10 @@ describe("ask_permission", () => {
 		expect(answerOf(await closed)).toBe("{}");
 	});
 
-	it("answers a wait with no reply as deny, and the same call again rejoins the ask", async () => {
+	it("answers a wait with no reply as no decision, and the same call again rejoins the ask", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const first = await askPermission(caller, bash("pnpm test"), waiting(300));
-		expect(answerOf(first)).toBe(
-			decided({
-				behavior: "deny",
-				message: "Waiting for permission in Loopback. Make the same call again to keep waiting.",
-			}),
-		);
+		expect(answerOf(first)).toBe(NO_DECISION);
 		const askId = (await asksIn(caller))[0] ?? "";
 		const again = askPermission(caller, bash("pnpm test"));
 		await reply(caller, askId, {
@@ -2549,7 +2529,7 @@ describe("read_ask on a permission prompt a hook put to the person", () => {
 
 		const done = await core().followTask(caller, `${own.askId}:0`);
 		expect(done?.status === "completed" && done.message).toBe(
-			`Dismissed: question "Which port?" (${own.askId}). Carry on with your best judgement, or ask differently.`,
+			`Dismissed: question "Which port?" (${own.askId}), with no answer.`,
 		);
 	});
 
@@ -2907,12 +2887,7 @@ describe("a hook's ask", () => {
 
 		// The same call again is a new ask for the person: the expired one can't be answered.
 		const again = askPermission(caller, bash("pnpm test"), waiting(300));
-		expect(answerOf(await again)).toBe(
-			decided({
-				behavior: "deny",
-				message: "Waiting for permission in Loopback. Make the same call again to keep waiting.",
-			}),
-		);
+		expect(answerOf(await again)).toBe(NO_DECISION);
 		expect((await asksIn(caller)).length).toBe(5);
 	});
 
@@ -3066,10 +3041,7 @@ describe("terminal_answered", () => {
 		answers: [{ question: "1", selected: ["Allow"] }],
 	};
 
-	const WAITING_DENY = decided({
-		behavior: "deny",
-		message: "Waiting for permission in Loopback. Make the same call again to keep waiting.",
-	});
+	const WAITED_OUT = NO_DECISION;
 
 	/**
 	 * What the Loopback plugin's hooks send terminal_answered, word for word as its hooks.json has
@@ -3280,7 +3252,7 @@ describe("terminal_answered", () => {
 		// The same call again asks afresh, its question back behind it.
 		const again = await callAgain(caller, prompted("rm -rf build"));
 		expect(again.askId).not.toBe(asked);
-		expect(again.answer).toBe(WAITING_DENY);
+		expect(again.answer).toBe(WAITED_OUT);
 	});
 
 	it("closes a prompt for good at its turn's end: a late Allow is refused, and the same call again opens a new ask", async () => {
@@ -3292,7 +3264,7 @@ describe("terminal_answered", () => {
 		// The person, still looking at it in the inbox, allows it: too late to reach anything.
 		expect(await replyFared(caller, askId, ALLOW)).toBe("409 ask.closed");
 		const again = await askPermission(caller, prompted("rm -rf build"), waiting(300));
-		expect(answerOf(again)).toBe(WAITING_DENY);
+		expect(answerOf(again)).toBe(WAITED_OUT);
 		expect(again.outcome === "waiting" && again.askId).not.toBe(askId);
 		expect(await asksIn(caller)).toHaveLength(2);
 	});
@@ -3303,7 +3275,7 @@ describe("terminal_answered", () => {
 		// Stop finds nothing open to close, and voids the Allow no call took.
 		expect(await answered(caller, stop())).toEqual(closed(0));
 		const again = await callAgain(caller, prompted("rm -rf build"));
-		expect(again.answer).toBe(WAITING_DENY);
+		expect(again.answer).toBe(WAITED_OUT);
 		expect(again.askId).not.toBe(askId);
 		// Recorded as voided, never as delivered, which it never was.
 		expect(await repliesOn(caller, askId)).toEqual([{ delivered: 0, voided: 1 }]);
@@ -3340,7 +3312,7 @@ describe("terminal_answered", () => {
 		await core().cancelCall(caller, "call-1");
 		expect(await repliesOn(caller, askId)).toEqual([{ delivered: 1, voided: 1 }]);
 		const again = await callAgain(caller, prompted("rm -rf build"));
-		expect(again.answer).toBe(WAITING_DENY);
+		expect(again.answer).toBe(WAITED_OUT);
 		expect(again.askId).not.toBe(askId);
 	});
 
@@ -3378,7 +3350,7 @@ describe("terminal_answered", () => {
 		expect(answerOf(outcome)).not.toBe(decided({ behavior: "allow" }));
 		expect(await repliesOn(caller, askId)).toEqual([{ delivered: 0, voided: 1 }]);
 		const again = await callAgain(caller, prompted("rm -rf build"));
-		expect(again.answer).toBe(WAITING_DENY);
+		expect(again.answer).toBe(WAITED_OUT);
 		expect(again.askId).not.toBe(askId);
 	});
 
@@ -3434,7 +3406,7 @@ describe("terminal_answered", () => {
 		const other = await allowedLate(caller, prompted("rm -rf build", "a1", "session-2"));
 		expect(await answered(caller, subagentStop("a1"))).toEqual(closed(0));
 		const again = await callAgain(caller, prompted("rm -rf build", "a1"));
-		expect(again.answer).toBe(WAITING_DENY);
+		expect(again.answer).toBe(WAITED_OUT);
 		expect(again.askId).not.toBe(a1);
 
 		// The main agent, the other subagent and the same subagent of another session are still in

@@ -662,12 +662,7 @@ describe('a refusal of "new asks"', () => {
 		};
 
 		const first = await callTool("ask_permission", input, { edge: impatient(), declare: false });
-		expect(textOf(first.result ?? {})).toBe(
-			decided({
-				behavior: "deny",
-				message: "Waiting for permission in Loopback. Make the same call again to keep waiting.",
-			}),
-		);
+		expect(withoutMeta(first.result)).toEqual(NO_DECISION);
 		const askId = await askIdIn(project);
 
 		const { edge } = refusing(NEW_ASKS);
@@ -709,17 +704,7 @@ describe('a refusal of "new asks"', () => {
 		);
 
 		expect(next.result?.["isError"]).toBeUndefined();
-		expect(textOf(next.result ?? {})).toBe(
-			JSON.stringify({
-				hookSpecificOutput: {
-					hookEventName: "PermissionRequest",
-					decision: {
-						behavior: "deny",
-						message: "The plan is waiting in Loopback. Call ExitPlanMode again to keep waiting.",
-					},
-				},
-			}),
-		);
+		expect(withoutMeta(next.result)).toEqual(NO_DECISION);
 		expect(await asksIn(project)).toMatchObject([{ id: askId, version: 2 }]);
 	});
 

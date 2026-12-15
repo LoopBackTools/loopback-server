@@ -2,6 +2,7 @@ import { ALLOW } from "@loopbacktools/contract";
 import type { Ask, Reply } from "@loopbacktools/contract";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { NO_DECISION } from "../../src/core/hooks.ts";
 import { budgetsFor } from "../../src/edge/index.ts";
 import type { Json, JsonObject } from "../json.ts";
 import { TEST_BUDGETS } from "./deployment.ts";
@@ -16,10 +17,7 @@ const decided = (decision: JsonObject) =>
 const ALLOWED = decided({ behavior: "allow" });
 
 /** What the call is told when the person hasn't decided by the end of its wait. */
-const WAITING = decided({
-	behavior: "deny",
-	message: "Waiting for permission in Loopback. Make the same call again to keep waiting.",
-});
+const WAITING = NO_DECISION;
 
 /** The person's Allow. */
 const ALLOW_REPLY: Reply = {

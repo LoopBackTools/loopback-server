@@ -7,7 +7,7 @@ import type { ClientProfile } from "./profile.ts";
  */
 const connect = (commands: ConnectCommands): string =>
 	commands.signIn === "oauth"
-		? `Install the Loopback plugin, for the person (user scope). It holds Loopback's MCP server, and hooks that route every question to Loopback without the person having to ask for it. It takes effect in sessions started afterwards.
+		? `Install the Loopback plugin, for the person (user scope). It holds Loopback's MCP server, and hooks that bring the agent's questions, plans and permission prompts to Loopback, without the person having to ask for it. It takes effect in sessions started afterwards.
 
 \`\`\`sh
 ${commands.installPlugin}

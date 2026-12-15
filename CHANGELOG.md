@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+The contract is unchanged, at revision 6.
+
+- **A plan or permission prompt whose wait runs out** now falls to the harness's own prompt, which decides.
+  Before, the hook denied the call with "waiting in Loopback, call again". The ask stays open, and an Allow
+  given later reaches the next identical call.
+- **A dismissed ask's result says "Dismissed: <the ask>, with no answer."** and leaves what to do next to the
+  agent.
+- **`/llms.txt` says the plugin's hooks bring the agent's questions, plans and permission prompts to Loopback**,
+  not that they route every question.
+
 ## [0.11.1] - 2026-12-15
 
 The contract is unchanged, at revision 6, Messages' at revision 2, and the cores' RPC at revision 2,

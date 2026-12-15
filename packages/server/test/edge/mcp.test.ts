@@ -832,9 +832,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		const ask = await opened((open) => open.kind === "review" && open.prompt.title === title);
 		expect(ask.id).toMatch(/^[a-z2-7]{8}$/);
 		await reply(ask.id, { outcome: "dismissed" });
-		expect(toldIn(await review)).toBe(
-			`Dismissed: review "${title}" (${ask.id}). Carry on with your best judgement, or ask differently.`,
-		);
+		expect(toldIn(await review)).toBe(`Dismissed: review "${title}" (${ask.id}), with no answer.`);
 		await client.close();
 	});
 

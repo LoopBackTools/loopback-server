@@ -679,8 +679,7 @@ describe("an update followed as a task", () => {
 		[
 			"dismissed",
 			{ outcome: "dismissed" },
-			(id) =>
-				`Dismissed: update "Webhook retries are live" (${id}). Carry on with your best judgement, or ask differently.`,
+			(id) => `Dismissed: update "Webhook retries are live" (${id}), with no answer.`,
 		],
 		["closed by the agent", "closed", () => "You closed it."],
 	])("completes when it's %s, in what any ask's reply says", async (_, ending, said) => {

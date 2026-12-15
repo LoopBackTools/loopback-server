@@ -59,16 +59,8 @@ type Decision =
 const decided = (decision: Decision): string =>
 	JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision } });
 
-/** What plan mode is told when the person hasn't replied within the call's wait. */
-export const PLAN_WAITING =
-	"The plan is waiting in Loopback. Call ExitPlanMode again to keep waiting.";
-
 /** What plan mode is told when its review was closed without the person's verdict. */
 export const PLAN_CLOSED = "The plan review was closed in Loopback.";
-
-/** What a tool call is told when the person hasn't replied within the call's wait. */
-export const PERMISSION_WAITING =
-	"Waiting for permission in Loopback. Make the same call again to keep waiting.";
 
 /** What a tool call is told when the person denied it without a word. */
 export const DENIED = "Denied in Loopback.";
@@ -230,11 +222,11 @@ export const tryOf = (wait: Wait, promptId: string | undefined): Wait =>
  * - **Dismissed:** no decision, so the harness's own prompt shows.
  * - **Closed by an agent, or expired:** deny, saying it was closed.
  * - **Closed as answered in the terminal:** no decision: the harness's own prompt decided already.
- * - **No reply within the wait:** deny, saying the plan is waiting and calling again keeps waiting.
+ * - **No reply within the wait:** no decision, so the harness's own prompt decides, and the ask stays open.
  */
 export const planAnswer = (ask: Ask, delivery: Delivery | null, call: PlanReviewInput): string => {
 	if (delivery === null) {
-		return decided({ behavior: "deny", message: PLAN_WAITING });
+		return NO_DECISION;
 	}
 
 	const { reply } = delivery;
@@ -283,16 +275,16 @@ export const planAnswer = (ask: Ask, delivery: Delivery | null, call: PlanReview
  *   `update_ask` and makes the call again.
  * - **Dismissed, closed by an agent, expired, or closed as answered in the terminal:** no decision,
  *   so the harness's own prompt shows, or has decided already.
- * - **No reply within the wait:** on PermissionRequest, deny, saying it is waiting and the same call
- *   again keeps waiting. A call on PreToolUse never waits (`Agent.askPermission`): it is handed off
- *   before a decision (`handOff`); were it ever answered so, it would be no decision, as every other.
+ * - **No reply within the wait:** no decision, so the harness's own prompt decides; the ask stays open,
+ *   and an Allow given later reaches the next identical call. A call on PreToolUse never waits
+ *   (`Agent.askPermission`): it is handed off before a decision (`handOff`).
  */
 export const permissionAnswer = (
 	ask: Ask,
 	delivery: Delivery | null,
 	event: PermissionEvent = "PermissionRequest",
 	harness?: string,
-): string => permissionOn(event, permissionOf(ask, delivery, event), harness);
+): string => permissionOn(event, permissionOf(ask, delivery), harness);
 
 /** What the terminal can decide in the box beside a held permission call (`elicitationAnswered`). */
 export type TerminalDecision = "allow" | "deny" | "cancel";
@@ -330,12 +322,10 @@ export const handOff = (ask: Pick<Ask, "id">): string =>
 		message: `This command reaches outside the machine, so Loopback put it to the person (ask ${ask.id}). Wait for their answer with Loopback's read_ask tool, askId "${ask.id}": it answers when they decide. Then make the same call again.`,
 	});
 
-/** The person's decision on a permission prompt, from what ended the call's wait on `event`. */
-const permissionOf = (ask: Ask, delivery: Delivery | null, event: PermissionEvent): Permission => {
+/** The person's decision on a permission prompt, from what ended the call's wait. */
+const permissionOf = (ask: Ask, delivery: Delivery | null): Permission => {
 	if (delivery === null) {
-		return event === "PreToolUse"
-			? { behavior: "none" }
-			: { behavior: "deny", message: PERMISSION_WAITING };
+		return { behavior: "none" };
 	}
 
 	const { reply } = delivery;

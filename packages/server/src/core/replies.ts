@@ -1030,7 +1030,7 @@ export const describeReply = (asked: Ask, seq: number, hook: Hook | null = null)
 		case "dismissed":
 			return hook === "permission"
 				? `Dismissed: ${named(ask)}${by}, ${IN_THE_TERMINAL}`
-				: `Dismissed: ${named(ask)}${by}. Carry on with your best judgement, or ask differently.`;
+				: `Dismissed: ${named(ask)}${by}, with no answer.`;
 	}
 };
 

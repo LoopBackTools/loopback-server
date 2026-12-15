@@ -784,7 +784,7 @@ Next: update_ask (askId "a7p2ldqx") with another way, or close_ask.
 ```
 
 ```
-Dismissed: question "Database and Region" (qa7mzdab). Carry on with your best judgement, or ask differently.
+Dismissed: question "Database and Region" (qa7mzdab), with no answer.
 ```
 
 Notes on an update or a question read the same as a review's. A read or an answer lists them after
@@ -1126,8 +1126,7 @@ server.
   - closed by an agent's `close_ask`, or expired: deny, "The plan review was closed in Loopback.";
   - closed by the terminal (`terminal_answered`, origin `terminal`): no decision, as Claude Code's own
     prompt decided first;
-  - no reply within the wait: deny, "The plan is waiting in Loopback. Call ExitPlanMode again to keep
-    waiting."
+  - no reply within the wait: no decision, so Claude Code's own prompt decides, and the ask stays open
 - The review is marked as a plan (`plan: true` on the ask), so the inbox offers the mode choice with
   Approve, and the approval carries it (`mode`: `default`, `acceptEdits` or `auto`). Each is set,
   `default` included: without `updatedPermissions`, the session goes back to the mode it had before
@@ -1215,8 +1214,8 @@ plugin puts to the person before Claude Code's own check:
   - Allow: allow. Only the Allow choice allows: words alone never do;
   - Deny, or words without Allow: deny, with their words as the message, or "Denied in Loopback.";
   - asked back: deny, with the question and how to answer (`update_ask`, then the same call again);
-  - no reply within the wait, on PermissionRequest: deny, "Waiting for permission in Loopback. Make
-    the same call again to keep waiting."; on PreToolUse, which never waits, the hand-off;
+  - no reply within the wait, on PermissionRequest: no decision, so Claude Code's own prompt decides,
+    and the ask stays open; on PreToolUse, which never waits, the hand-off;
   - dismissed, closed by an agent's `close_ask`, expired, closed by the terminal, or a caller turned
     away: no decision. On PermissionRequest that is `{}`, so the harness's own prompt, showing
     already, decides. On PreToolUse it is `ask`, "Loopback gave no decision, so Claude Code asks

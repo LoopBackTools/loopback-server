@@ -4,7 +4,7 @@
 
 ## Connect Claude Code
 
-Install the Loopback plugin, for the person (user scope). It holds Loopback's MCP server, and hooks that route every question to Loopback without the person having to ask for it. It takes effect in sessions started afterwards.
+Install the Loopback plugin, for the person (user scope). It holds Loopback's MCP server, and hooks that bring the agent's questions, plans and permission prompts to Loopback, without the person having to ask for it. It takes effect in sessions started afterwards.
 
 ```sh
 claude plugin install loopback --marketplace LoopBackTools/claude-plugin --config mcp_url=https://lb.example/mcp
