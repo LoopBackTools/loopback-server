@@ -237,6 +237,17 @@ export const MESSAGES_REPEATABLE_CALLS: ReadonlySet<keyof MessagesCoreCalls> = n
 >(["follow", "boards", "waitResult", "erase", "removePerson", "revision", "ready"]);
 
 /**
+ * A new thread a board hands its host to count (`ThreadCounts` in src/core/thread-counts.ts): an id of
+ * its own, so one handed over twice is counted once; the person whose agent opened it; and when, in
+ * ms since the epoch.
+ */
+export interface CountedThread {
+	readonly id: string;
+	readonly person: string;
+	readonly at: number;
+}
+
+/**
  * What a board's live socket follows: the board, the cursor after which it sends what is there, and
  * `read`'s filters, applied as a read applies them (docs/messages.md, "Following a board over MCP
  * Events"). With `for`, a holder token, it follows what reaches the name, from the name's cursor

@@ -7,7 +7,7 @@ import { exports, WorkerEntrypoint } from "cloudflare:workers";
 import type { Calling } from "@loopbacktools/server/restart";
 import { Predicate } from "effect";
 import type { Clock } from "effect";
-import { clockHook, migrationsHook } from "../../src/core/board/object.ts";
+import { clockHook, migrationsHook, threadCountsHook } from "../../src/core/board/object.ts";
 import {
 	Board as CoreBoard,
 	Directory as CoreDirectory,
@@ -18,6 +18,7 @@ import type { DirectoryOperation } from "../../src/core/directory.ts";
 import { boardName, RESTART_REASON } from "../../src/core/rpc.ts";
 import type { BoardEnvelope, BoardOperation, ExitJson } from "../../src/core/rpc.ts";
 import { boardClock, holdingAlarms } from "./clock.ts";
+import { countsFor } from "./counts.ts";
 import { heldMigration } from "./migrations.ts";
 import { isSilenced, reach } from "./landing.ts";
 import type { Moment } from "./landing.ts";
@@ -141,7 +142,8 @@ export class UnansweredCore extends MessagesCore {
 /**
  * The Board as the core exports it, reading, for its workspace, the clock the test holds it at
  * (`holdWorkspace`), and the system's while it isn't held; and running its alarm only when the test
- * does, while its workspace's alarms are held (`holdAlarms`).
+ * does, while its workspace's alarms are held (`holdAlarms`); and given a count port where the test
+ * gave its workspace one (`countThreads`).
  */
 export class Board extends CoreBoard {
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- passed on as the Core Board takes it: its subclasses here hand it settings of their own, which the Worker's Env doesn't declare
@@ -157,6 +159,10 @@ export class Board extends CoreBoard {
 
 	protected override [migrationsHook](): string | undefined {
 		return heldMigration(workspaceNamed(this.ctx.id.name));
+	}
+
+	protected override [threadCountsHook]() {
+		return countsFor(workspaceNamed(this.ctx.id.name));
 	}
 }
 

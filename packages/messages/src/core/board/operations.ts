@@ -34,6 +34,8 @@ import { transaction } from "../storage.ts";
 import type { Transactions } from "../storage.ts";
 import { argumentsOf } from "../arguments.ts";
 import { Waiting } from "../waiting.ts";
+import { countThread } from "./count-outbox.ts";
+import type { CountOutbox } from "./count-outbox.ts";
 import { Entries, WriteLock } from "./entries.ts";
 import type { Removed, Writing } from "./entries.ts";
 import { TakeBackArguments, takeBack } from "./handovers.ts";
@@ -136,6 +138,7 @@ export type BoardServices =
 	| WriteLock
 	| Recipients
 	| Owed
+	| CountOutbox
 	| Wakes;
 
 /** Runs `effect` holding the board's one write lock (`WriteLock`). */
@@ -182,7 +185,7 @@ const relabel = (
  * - A new thread says something, its first line its title, and is for everyone or for the names in
  *   `to`; one with no text is `PostEmpty`. A board's first post appends `opened` before itself, once
  *   the board has told its directory it opened (`toldOfOpening`). Labels it gives are a change of
- *   their own, recorded after it.
+ *   their own, recorded after it. It is counted, where the board's host counts threads (`countThread`).
  * - A reply says something, or changes labels alone; one that does neither is `PostEmpty`. Its
  *   labels are recorded after it. A change that changes nothing is written as nothing, and a reply
  *   with no text then answers its thread's newest entry. A reply is in its thread's audience
@@ -245,6 +248,8 @@ export const post = Effect.fn("Board.post")(function* (input: PostInput) {
 						to,
 						lastSeq: Option.getOrElse(labelled, () => seq),
 					});
+
+					yield* countThread(person.id, at);
 
 					return yield* postedOf(seq, threadId(seq), author);
 				}),

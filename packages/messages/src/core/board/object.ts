@@ -25,6 +25,8 @@ import type { BoardEnvelope, BoardFailure, BoardOperation, ExitJson, StoreStub }
 import { storedCall, Transactions } from "../storage.ts";
 import { callDirectory } from "../stores.ts";
 import { WAIT_PATH, waitForOf, Waits } from "../waiting.ts";
+import type { ThreadCounts } from "../thread-counts.ts";
+import { CountOutbox } from "./count-outbox.ts";
 import { Entries, WriteLock } from "./entries.ts";
 import { Keys, masterOf } from "./keys.ts";
 import { Following, Lives } from "./live.ts";
@@ -238,6 +240,20 @@ export const clockHook: unique symbol = Symbol("Board.clock");
 export const migrationsHook: unique symbol = Symbol("Board.migrations");
 
 /**
+ * The hook a board's subclass overrides to give it its host's count port (`withThreadCounts` in
+ * ports.ts), named by a symbol, as `clockHook` is.
+ */
+export const threadCountsHook: unique symbol = Symbol("Board.threadCounts");
+
+/**
+ * The host's count port as a board's layers merge it: a layer serving nothing more than the board's
+ * own services, as a layer serving more serves less. The board reads it as it may be there
+ * (`Effect.serviceOption`).
+ */
+const portLayer = (port: Layer.Layer<ThreadCounts> | undefined): Layer.Layer<never> =>
+	port ?? Layer.empty;
+
+/**
  * One board: its history, and the threads, labels, names and claims derived from it, in the object's
  * own SQLite, named by its workspace and its name (`boardName`). It serves the core alone, through
  * `call`, one fiber a call, on one runtime it builds as it starts, its migrations finished before it
@@ -336,6 +352,7 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 			WriteRate.layer,
 			WriteLock.layer,
 			Transactions.layer,
+			CountOutbox.layer,
 			Keys.layer(this.#master, this.#board),
 			migrationsUpTo(this[migrationsHook]()),
 		).pipe(
@@ -344,6 +361,7 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 			Layer.merge(this.#waits.layer),
 			Layer.merge(this.#lives.layer),
 			Layer.merge(Layer.succeed(Listing, listingOf(this.ctx, this.#board, this.#own))),
+			Layer.merge(portLayer(this[threadCountsHook]())),
 			Layer.merge(loggerLayer(MESSAGES_CORE)),
 			Layer.orDie,
 		);
@@ -390,6 +408,14 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 	 * board applies every one. A test's board holds an older one, to load an older release's rows.
 	 */
 	protected [migrationsHook](): string | undefined {
+		return undefined;
+	}
+
+	/**
+	 * The count port the board's host gives it (`withThreadCounts`): none, so a board counts nothing
+	 * unless its deployment exports it with one. Asked each time the board's runtime is built.
+	 */
+	protected [threadCountsHook](): Layer.Layer<ThreadCounts> | undefined {
 		return undefined;
 	}
 

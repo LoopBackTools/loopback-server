@@ -45,7 +45,7 @@ export default defineConfig({
 					name: "core",
 					include: ["test/core/**/*.test.ts"],
 					setupFiles: ["./test/core/setup.ts"],
-					maxWorkers: 14,
+					maxWorkers: 16,
 					sequence: { groupOrder: 0 },
 				},
 			},

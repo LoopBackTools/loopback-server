@@ -290,6 +290,24 @@ export const MIGRATIONS = {
 		// the schema.
 		yield* sql`CREATE TABLE schema_floor (one INTEGER PRIMARY KEY CHECK (one = 1), migration TEXT NOT NULL)`;
 	}),
+	"0011_count_outbox": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+		// Each new thread the board's host has yet to count, in the order they opened: an id of its own,
+		// which a count sent twice is known by; the person whose agent opened it; and when, in ms since
+		// the epoch. Deleted once the host takes it. Only a board whose host counts threads writes any.
+		yield* sql`
+			CREATE TABLE count_outbox (
+				seq INTEGER PRIMARY KEY, id TEXT NOT NULL, person TEXT NOT NULL, at INTEGER NOT NULL
+			)
+		`;
+		// How handing them over has gone lately: the batches in a row the host refused, and when the next
+		// try is due, in ms since the epoch. A row only while a streak of refusals runs.
+		yield* sql`
+			CREATE TABLE count_outbox_job (
+				one INTEGER PRIMARY KEY CHECK (one = 1), failures INTEGER NOT NULL, due INTEGER NOT NULL
+			)
+		`;
+	}),
 };
 
 /** The newest migration this code ships: the highest schema floor it runs a board at. */
