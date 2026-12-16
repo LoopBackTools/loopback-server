@@ -383,7 +383,7 @@ describe("a held wait", () => {
 });
 
 describe("one open wait per holder, through tasks/get", () => {
-	it("doesn't answer again what a fetched task's result showed: a second wait points it out once, and the third holds", async () => {
+	it("doesn't answer again what a fetched task's result showed: a second wait holds, and a read shows it, marked", async () => {
 		const board = freshBoard();
 		const me = await claimedFresh(TOKENS.ada.agents, board, "implementer");
 		const alchemy = await holderToken(TOKENS.bo.agents, board, "alchemy");
@@ -395,13 +395,11 @@ describe("one open wait per holder, through tasks/get", () => {
 		expect(done.text).toContain(`Entry ${row.seq}:`);
 
 		const second = await taskOf({ as: me.token, ack });
-		const reported = await polled(second);
-		expect(reported.status).toBe("completed");
-		expect(reported.text).not.toContain(`Entry ${row.seq}:`);
-		expect(reported.text).toContain("read_messages with for shows them");
+		expect((await polled(second)).status).toBe("working");
 
-		const third = await taskOf({ as: me.token, ack });
-		expect((await polled(third)).status).toBe("working");
+		const read = await tool("read_messages", { for: me.token });
+		expect(read).toContain(`Entry ${row.seq}:`);
+		expect(read).toContain("Shown to you before and not acknowledged");
 	});
 
 	it("replaces a task that completed and was never fetched, whose result says so, and the newer one answers the row unmarked", async () => {

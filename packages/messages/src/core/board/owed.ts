@@ -47,7 +47,8 @@ export interface ReadFilter {
  * The form of a call for a name: a read, which shows every owed row its filter keeps, marked; or a
  * wait, which shows rows never handed to this holder, and with a known `ack`, once each, rows last
  * handed to it held or read; an r1 caller's wait or read takes the form without `ack`, and is never
- * counted to.
+ * counted to. A wait kept as a `task` isn't completed by what there is only to point out: its agent
+ * waits again as soon as one is answered, before it has finished what that answer showed.
  */
 export type Form =
 	| {
@@ -61,6 +62,7 @@ export type Form =
 			readonly label: Indexed | undefined;
 			readonly repeats: boolean;
 			readonly r1: boolean;
+			readonly task: boolean;
 	  };
 
 /** Whether a form narrows what it shows: a wait by its label, a read by any of its filter. */
@@ -175,7 +177,10 @@ export class Owed extends Context.Service<
 		 * handed over or pointed out stands as it did before, where nothing else has changed it since.
 		 */
 		readonly withdraw: (marked: Marked) => Effect.Effect<void>;
-		/** Whether the wait `form` would answer anything now: rows to show, or rows to point out. */
+		/**
+		 * Whether the wait `form` would answer anything now: rows to show, or, unless it is kept as a
+		 * task, rows to point out.
+		 */
 		readonly answerable: (holding: Holding, form: Form) => Effect.Effect<boolean>;
 		/**
 		 * The receipt an answer that shows nothing hands back: the last its holder acknowledged, while
@@ -598,7 +603,9 @@ export class Owed extends Context.Service<
 				Effect.gen(function* () {
 					const scope = owedTo(holding.name, holding.reads);
 					const shows = answerableBy(holding, given);
-					const points = given.kind === "wait" && !given.r1 ? pointable(holding, given) : none;
+
+					const points =
+						given.kind === "wait" && !given.r1 && !given.task ? pointable(holding, given) : none;
 
 					const [found] = yield* sql<{ readonly any: number }>`
 						SELECT EXISTS (

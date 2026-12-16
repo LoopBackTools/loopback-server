@@ -19,7 +19,7 @@ import { boardOf, query, r1In, r2In, refusedWith, runAlarm } from "../core/owed.
  * The invariant of what a name is owed, as a property (the design's T9): agents follow the moves
  * the answers name, from each claim's receipt on, through sequences of calls and client faults a
  * generator draws, against a plain reference of whom each entry reaches (the design's section 3.1),
- * and five invariants are checked of what they were handed, acknowledged and shown. The same
+ * and six invariants are checked of what they were handed, acknowledged and shown. The same
  * sequences run against 0.9.1's core (test/core-091/invariant-091.test.ts) through a driver of its
  * own, where the agents follow 0.9.1's moves.
  */
@@ -224,6 +224,22 @@ export const EXAMPLES: ReadonlyArray<{ readonly scenario: string; readonly seque
 				Post.make({ by: 2, to: [0], reply: false, thread: 0, labelled: false }),
 				Held.make({ who: 0, label: false, fault: "none", midTask: false }),
 				Read.make({ who: 0, filter: "none", thread: 0, fault: "none", midTask: false }),
+			],
+		},
+	},
+	{
+		// A task's answer its agent hasn't finished, and the wait it makes again at once: what it was
+		// handed doesn't complete the new one.
+		scenario: "task made again",
+		sequence: {
+			kinds: ["acking", "acking"],
+			commands: [
+				Post.make({ by: 2, to: [0], reply: false, thread: 0, labelled: false }),
+				Task.make({ who: 0, label: false, fault: "late" }),
+				Task.make({ who: 0, label: false, fault: "none" }),
+				Post.make({ by: 2, to: [0], reply: false, thread: 0, labelled: false }),
+				Check.make({ who: 0 }),
+				ShowLate.make({ who: 0 }),
 			],
 		},
 	},
@@ -514,7 +530,8 @@ interface Reading {
  *   or is one the rules at a holder's end take;
  * - (c) a row shown again is marked as whom it was shown to, and one never shown isn't marked;
  * - (d) a held wait open as a row it answers is written ends with a row, a report or replaced;
- * - (e) nothing is owed to, or shown to, a name the entry didn't reach.
+ * - (e) nothing is owed to, or shown to, a name the entry didn't reach;
+ * - (f) a wait task isn't completed only to point out what its holder was handed already.
  */
 /** The entries the first drain found never shown to an agent following its moves, by what (b) says of each. */
 export const neverShownIn = (broken: ReadonlyArray<string>) =>
@@ -831,13 +848,13 @@ export const play = (driver: Driver, sequence: Sequence) =>
 			return session.after === undefined ? passing : { ...passing, after: session.after };
 		};
 
-		/** A wait task's result, fetched, and what befalls it on its way to the agent. */
+		/** A wait task's result, fetched, and what befalls it on its way to the agent: none to fetch, none. */
 		const fetchResult = (name: string, session: Session, taskId: string, fault: string) =>
 			Effect.gen(function* () {
 				const result = yield* driver.waitResult(callerOf(name), taskId);
 
 				if (result === null || isRefused(result)) {
-					return;
+					return undefined;
 				}
 
 				record(name, session, result);
@@ -847,6 +864,8 @@ export const play = (driver: Driver, sequence: Sequence) =>
 				} else if (fault !== "neverShown") {
 					yield* take(name, session, result, false);
 				}
+
+				return result;
 			});
 
 		/** A writer's post, its name claimed again whenever it lapsed. */
@@ -1072,7 +1091,13 @@ export const play = (driver: Driver, sequence: Sequence) =>
 								command.fault !== "neverFetched"
 							) {
 								session.tasks.pop();
-								yield* fetchResult(name, session, answer.taskId, command.fault);
+								const told = yield* fetchResult(name, session, answer.taskId, command.fault);
+
+								if (driver.owes && (told?.reported ?? 0) > 0) {
+									broken.add(
+										`(f) ${name}'s wait task completed only to point out what it was handed`,
+									);
+								}
 							}
 
 							return;

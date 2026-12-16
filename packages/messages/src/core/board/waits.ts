@@ -107,6 +107,8 @@ export class WaitTasks extends Context.Service<
 			person: string,
 			since: number,
 		) => Effect.Effect<Option.Option<WaitTask>>;
+		/** Whether the board keeps a task `id`: a held call's id is no task's. */
+		readonly keeps: (id: string) => Effect.Effect<boolean>;
 		readonly complete: (id: string, upTo: number, at: number) => Effect.Effect<void>;
 		readonly cancel: (id: string, at: number) => Effect.Effect<void>;
 		/** Marks the task `id` replaced, unless it was fetched or cancelled, completing it if it works. */
@@ -217,6 +219,11 @@ export class WaitTasks extends Context.Service<
 								};
 							}),
 						),
+						stored,
+					),
+				keeps: (id) =>
+					sql`SELECT 1 FROM wait_tasks WHERE id = ${id}`.pipe(
+						Effect.map((rows) => rows.length > 0),
 						stored,
 					),
 				complete: (id, upTo, at) =>
@@ -486,13 +493,26 @@ const boardPart = (waitFor: WaitFor, reads: number, label: Indexed | undefined) 
 		return part;
 	});
 
-/** The form of a wait for a name, by what it passed: a known `ack` shows held and read rows again. */
-const waitForm = (waitFor: WaitFor, reads: number): Form => ({
-	kind: "wait",
-	label: labelOf(waitFor),
-	repeats: waitFor.passedAck === "known",
-	r1: reads < 2,
-});
+/**
+ * The form of a wait for a name, by what it passed: a known `ack` shows held and read rows again; and
+ * by what its open call is: the id of a task the board keeps, or a held call's, which it keeps no task
+ * of.
+ */
+const waitForm = (waitFor: WaitFor, reads: number) =>
+	Effect.gen(function* () {
+		const task =
+			waitFor.openCall !== undefined && (yield* (yield* WaitTasks).keeps(waitFor.openCall));
+
+		const form: Form = {
+			kind: "wait",
+			label: labelOf(waitFor),
+			repeats: waitFor.passedAck === "known",
+			r1: reads < 2,
+			task,
+		};
+
+		return form;
+	});
 
 /** What an answer for a name holds beside its entries, before they are opened. */
 export interface Answering {
@@ -649,7 +669,14 @@ const answerWait = (
 		const formed =
 			holding === undefined || (r1 && waitFor.everything)
 				? undefined
-				: yield* owed.form(holding, waitForm(waitFor, reads), how, receipts, now, past?.owed);
+				: yield* owed.form(
+						holding,
+						yield* waitForm(waitFor, reads),
+						how,
+						receipts,
+						now,
+						past?.owed,
+					);
 
 		const from: WaitFor = past?.board === undefined ? waitFor : { ...waitFor, after: past.board };
 		const part = waitFor.everything ? yield* boardPart(from, reads, label) : undefined;
@@ -702,7 +729,10 @@ const unopenedOf = (answering: Answering) =>
 		return unopened;
 	});
 
-/** Whether a wait would answer anything now: its replacement, rows to show or point out, or a board entry. */
+/**
+ * Whether a wait would answer anything now: its replacement, rows to show, rows to point out unless it
+ * is kept as a task, or a board entry.
+ */
 const answerable = (waitFor: WaitFor, reads: number) =>
 	Effect.gen(function* () {
 		if (waitFor.name !== null && waitFor.openCall !== undefined && reads >= 2) {
@@ -721,7 +751,7 @@ const answerable = (waitFor: WaitFor, reads: number) =>
 				reads,
 			};
 
-			if (yield* (yield* Owed).answerable(holding, waitForm(waitFor, reads))) {
+			if (yield* (yield* Owed).answerable(holding, yield* waitForm(waitFor, reads))) {
 				return true;
 			}
 		}

@@ -80,6 +80,16 @@ const session = (caller: MessagesCaller, name: string, take?: boolean) =>
 /** A wait that answers nothing for long: a short budget, for a wait that must hold. */
 const shortly = () => recording(300, 100).wait;
 
+/** Waits as a task, with `ack`, and fetches the answer of one that completes; none while it works. */
+const tasked = (caller: MessagesCaller, as: string, ack: string) =>
+	Effect.gen(function* () {
+		const task = yield* startWaitVia(caller, { as, ack });
+
+		return (yield* checkWaitVia(caller, task, shortly())) === "completed"
+			? yield* waitResultVia(caller, task)
+			: null;
+	});
+
 describe("a lost answer", () => {
 	it.live(
 		"comes again, marked, on the retry the last answer received names",
@@ -787,6 +797,119 @@ describe("showing again and pointing out once", () => {
 				expect(report.entries).toEqual([]);
 				expect(report.reported).toBe(1);
 				expect(report.receipt).toBe(me.receipt);
+			}),
+		30_000,
+	);
+});
+
+/**
+ * The move a task's result names: the agent waits again at once, before it works, acknowledging the
+ * newest answer it has finished, or its claim's receipt. What it was handed stays owed meanwhile, and
+ * doesn't wake the wait it left open.
+ */
+describe("a task wait made again before its agent works", () => {
+	it.live(
+		"with the claim's receipt stays pending over handed rows, until something new comes",
+		() =>
+			Effect.gen(function* () {
+				const { b, ada, bo } = heldSpace();
+				const me = yield* session(ada, "implementer");
+				const alchemy = yield* tokenVia(bo, "b", "alchemy");
+				const a = yield* postVia(bo, { as: alchemy, text: "a", to: ["implementer"] });
+				const first = yield* tasked(ada, me.token, me.receipt);
+				expect(first === null ? null : shownOf(first)).toEqual([[a.seq, "addressed", undefined]]);
+
+				const again = yield* startWaitVia(ada, { as: me.token, ack: me.receipt });
+				expect(yield* checkWaitVia(ada, again, shortly())).toBe("working");
+				expect(yield* owedSeqs(b, "implementer")).toEqual([a.seq]);
+
+				const next = yield* postVia(bo, { as: alchemy, text: "b", to: ["implementer"] });
+				expect(yield* checkWaitVia(ada, again, shortly())).toBe("completed");
+				const answer = yield* waitResultVia(ada, again);
+				expect(answer === null ? null : shownOf(answer)).toEqual([
+					[next.seq, "addressed", undefined],
+				]);
+			}),
+		30_000,
+	);
+
+	it.live(
+		"with an older finished receipt stays pending, and the current answer's rows stay owed",
+		() =>
+			Effect.gen(function* () {
+				const { b, ada, bo } = heldSpace();
+				const me = yield* session(ada, "implementer");
+				const alchemy = yield* tokenVia(bo, "b", "alchemy");
+				yield* postVia(bo, { as: alchemy, text: "a", to: ["implementer"] });
+				const first = yield* tasked(ada, me.token, me.receipt);
+				const current = yield* postVia(bo, { as: alchemy, text: "b", to: ["implementer"] });
+				const second = yield* tasked(ada, me.token, me.receipt);
+				expect(second === null ? null : shownOf(second)).toEqual([
+					[current.seq, "addressed", undefined],
+				]);
+
+				expect(yield* tasked(ada, me.token, receiptOf(first ?? {}))).toBeNull();
+				expect(yield* owedSeqs(b, "implementer")).toEqual([current.seq]);
+			}),
+		30_000,
+	);
+
+	it.live(
+		"still points out at once to a wait held open what a task's result showed",
+		() =>
+			Effect.gen(function* () {
+				const { ada, bo } = heldSpace();
+				const me = yield* session(ada, "implementer");
+				const alchemy = yield* tokenVia(bo, "b", "alchemy");
+				yield* postVia(bo, { as: alchemy, text: "a", to: ["implementer"] });
+				yield* tasked(ada, me.token, me.receipt);
+				expect(yield* tasked(ada, me.token, me.receipt)).toBeNull();
+
+				expect((yield* waitNow(ada, { as: me.token, ack: me.receipt })).reported).toBe(1);
+			}),
+		30_000,
+	);
+
+	it.live(
+		"after a take-over shows the new holder the inherited rows first, then stays pending with its claim's receipt",
+		() =>
+			Effect.gen(function* () {
+				const { b, ada, bo } = heldSpace();
+				const me = yield* session(ada, "implementer");
+				const alchemy = yield* tokenVia(bo, "b", "alchemy");
+				const a = yield* postVia(bo, { as: alchemy, text: "a", to: ["implementer"] });
+				yield* tasked(ada, me.token, me.receipt);
+
+				const heir = yield* session(ada, "implementer", true);
+				const inherited = yield* tasked(ada, heir.token, heir.receipt);
+				expect(inherited === null ? null : shownOf(inherited)).toEqual([
+					[a.seq, "addressed", "earlier_holder"],
+				]);
+
+				expect(yield* tasked(ada, heir.token, heir.receipt)).toBeNull();
+				expect(yield* owedSeqs(b, "implementer")).toEqual([a.seq]);
+			}),
+		30_000,
+	);
+
+	it.live(
+		"passes both of two unfinished answers to the successor of a holder that dies",
+		() =>
+			Effect.gen(function* () {
+				const { ada, bo } = heldSpace();
+				const me = yield* session(ada, "implementer");
+				const alchemy = yield* tokenVia(bo, "b", "alchemy");
+				const a = yield* postVia(bo, { as: alchemy, text: "a", to: ["implementer"] });
+				yield* tasked(ada, me.token, me.receipt);
+				const second = yield* postVia(bo, { as: alchemy, text: "b", to: ["implementer"] });
+				yield* tasked(ada, me.token, me.receipt);
+
+				const heir = yield* session(ada, "implementer", true);
+				const inherited = yield* tasked(ada, heir.token, heir.receipt);
+				expect(inherited === null ? null : shownOf(inherited)).toEqual([
+					[a.seq, "addressed", "earlier_holder"],
+					[second.seq, "addressed", "earlier_holder"],
+				]);
 			}),
 		30_000,
 	);

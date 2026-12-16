@@ -6,7 +6,7 @@ import { DRIVER_010, EXAMPLES, play, Sequence } from "./model.ts";
  * The invariant of what a name is owed, as a property (the design's T9; ./model.ts): the scenarios
  * the reviews raised, and sequences of calls and client faults drawn from a fixed seed, a fixed number
  * of them, each played on a board of its own by agents following the moves the answers name, none
- * breaking any of the five invariants.
+ * breaking any of the six invariants.
  */
 
 /** How many sequences a run draws, and the seed it draws them from: fixed, so a run is repeatable. */
@@ -15,7 +15,7 @@ const SEED = 20_261_210;
 
 describe("what a name is owed, over every sequence of calls and faults", () => {
 	it.live(
-		"breaks none of the five invariants, on the reviews' scenarios or on any sequence drawn",
+		"breaks none of the six invariants, on the reviews' scenarios or on any sequence drawn",
 		() =>
 			Effect.gen(function* () {
 				const drawn = yield* Arbitrary.sampleEffect(Arbitrary.schema(Sequence), {
