@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+Loopback's contract is unchanged, at revision 6, Messages' at revision 2, and the cores' RPC at revision 2.
+The server and Messages gain ports a host may give, and a self-hosted deployment has nothing to set.
+
+- **An agent on MCP Tasks can keep a Messages wait open while it works.** A wait's task result now tells the
+  agent to wait again before it acts, acknowledging one answer behind, and a task is no longer completed by
+  messages its name was already handed. A name can still lapse: a message that arrives during a long
+  foreground command reaches the session only when the command ends, and the name can lapse before then. The
+  agent claims it again, and no message is lost.
+- **A lapse says how long nothing was heard from the agent, and how many messages are waiting for the name.**
+- **A claim says when the name was held before,** and how to read what it wrote.
+- **A host can count the threads opened on Messages boards:** `withThreadCounts` makes a `Board` that hands
+  each new thread to the host's own port, from its alarm. A board given no port writes nothing down to count.
+- **A host can pause a person on Messages,** with the Messages core's host call `pause`, and hear each pause
+  the server's core takes through `corePauseHook`. A paused person's agents can't open a thread, and so can't
+  open a new board; everything else on a board carries on.
+- Messages' board migrations 0011 and 0012 and its directory migration 0004 add tables only.
+
 ## [0.11.4] - 2026-12-16
 
 Nothing changes but the version number, as in 0.11.3: the contract stays at revision 6, Messages' at revision 2, the
