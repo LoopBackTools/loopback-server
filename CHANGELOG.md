@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.11.3] - 2026-12-16
+
+Nothing changes but the version number: the contract stays at revision 6, Messages' at revision 2, the cores' RPC at
+revision 2, and the server's code is that of 0.11.2. It is released so a canary core of the hosted service is built from
+a new version and starts a fresh window, in which a Workers Issue seen on it before no longer counts.
+
 ## [0.11.2] - 2026-12-16
 
 The contract is unchanged, at revision 6, Messages' at revision 2, and the cores' RPC at revision 2. Only the
