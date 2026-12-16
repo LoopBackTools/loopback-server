@@ -7,7 +7,7 @@ import { exports, WorkerEntrypoint } from "cloudflare:workers";
 import type { Calling } from "@loopbacktools/server/restart";
 import { Effect, Layer, Predicate } from "effect";
 import type { Clock } from "effect";
-import { clockHook, migrationsHook, threadCountsHook } from "../../src/core/board/object.ts";
+import { clockHook, migrationsHook } from "../../src/core/board/object.ts";
 import {
 	Board as CoreBoard,
 	Directory as CoreDirectory,
@@ -152,7 +152,7 @@ export class Board extends CoreBoard {
 	constructor(ctx: DurableObjectState, env: unknown) {
 		// Before the board starts, which may set its alarm.
 		holdingAlarms(ctx);
-		super(ctx, env);
+		super(ctx, env, countsFor(workspaceNamed(ctx.id.name)));
 	}
 
 	protected override [clockHook](): Clock.Clock {
@@ -161,10 +161,6 @@ export class Board extends CoreBoard {
 
 	protected override [migrationsHook](): string | undefined {
 		return heldMigration(workspaceNamed(this.ctx.id.name));
-	}
-
-	protected override [threadCountsHook]() {
-		return countsFor(workspaceNamed(this.ctx.id.name));
 	}
 }
 

@@ -241,12 +241,6 @@ export const clockHook: unique symbol = Symbol("Board.clock");
 export const migrationsHook: unique symbol = Symbol("Board.migrations");
 
 /**
- * The hook a board's subclass overrides to give it its host's count port (`withThreadCounts` in
- * ports.ts), named by a symbol, as `clockHook` is.
- */
-export const threadCountsHook: unique symbol = Symbol("Board.threadCounts");
-
-/**
  * The host's count port as a board's layers merge it: a layer serving nothing more than the board's
  * own services, as a layer serving more serves less. The board reads it as it may be there
  * (`Effect.serviceOption`).
@@ -306,12 +300,19 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 	 */
 	#refusing = false;
 
+	/**
+	 * The count port the board's host gave it (`withThreadCounts`), as its runtime merges it: none, for
+	 * a board that counts nothing.
+	 */
+	readonly #counts: Layer.Layer<never>;
+
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- published: a deployment's env is the deployment's to type, and its own subclass may pass it on as unknown, which a narrower type here would refuse
-	constructor(ctx: DurableObjectState, env: unknown) {
+	constructor(ctx: DurableObjectState, env: unknown, counts?: Layer.Layer<ThreadCounts>) {
 		// SAFETY: the env is the one the platform hands this class, which DurableObject keeps as it
 		// came; the board reads it only through checks of its own (`leaseOf`, `masterOf`).
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- published: DurableObject types its env as the Cloudflare.Env a deployment's subclass reads, and taking it so would change the published board's type
 		super(ctx, env as never);
+		this.#counts = portLayer(counts);
 		this.#lease = leaseOf(env);
 		this.#master = masterOf(env);
 		this.#own = { revision: REVISION, build: buildOf(env) };
@@ -363,7 +364,7 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 			Layer.merge(this.#waits.layer),
 			Layer.merge(this.#lives.layer),
 			Layer.merge(Layer.succeed(Listing, listingOf(this.ctx, this.#board, this.#own))),
-			Layer.merge(portLayer(this[threadCountsHook]())),
+			Layer.merge(this.#counts),
 			Layer.merge(loggerLayer(MESSAGES_CORE)),
 			Layer.orDie,
 		);
@@ -410,14 +411,6 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 	 * board applies every one. A test's board holds an older one, to load an older release's rows.
 	 */
 	protected [migrationsHook](): string | undefined {
-		return undefined;
-	}
-
-	/**
-	 * The count port the board's host gives it (`withThreadCounts`): none, so a board counts nothing
-	 * unless its deployment exports it with one. Asked each time the board's runtime is built.
-	 */
-	protected [threadCountsHook](): Layer.Layer<ThreadCounts> | undefined {
 		return undefined;
 	}
 

@@ -1,6 +1,6 @@
 import type { Layer } from "effect";
 import type { ThreadCounts } from "../thread-counts.ts";
-import { Board, threadCountsHook } from "./object.ts";
+import { Board } from "./object.ts";
 
 /**
  * The `Board` a deployment exports in place of the core's to count its boards' new threads:
@@ -11,10 +11,11 @@ import { Board, threadCountsHook } from "./object.ts";
  */
 export const withThreadCounts = (ports: (env: never) => Layer.Layer<ThreadCounts>): typeof Board =>
 	class extends Board {
-		protected override [threadCountsHook](): Layer.Layer<ThreadCounts> {
+		// oxlint-disable-next-line anti-slop/no-unknown-parameters -- published: a deployment's env is the deployment's to type, and its own subclass may pass it on as unknown, which a narrower type here would refuse
+		constructor(ctx: DurableObjectState, env: unknown) {
 			// SAFETY: `ports` is the deployment's own, typed by its Env, and the env is the one the
 			// platform hands the deployment's class, so it is the deployment's Env.
 			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- published: ports takes the env as never so a deployment's (env: Env) => … is one
-			return ports(this.env as never);
+			super(ctx, env, ports(env as never));
 		}
 	};
