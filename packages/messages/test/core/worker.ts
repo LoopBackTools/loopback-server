@@ -233,13 +233,11 @@ export class Directory extends CoreDirectory {
 
 /** The moment a test may land at before each of the directory's operations, where it has one. */
 const BEFORE: Partial<Record<DirectoryOperation, Moment>> = {
-	waitingOn: "before waitingOn",
 	opened: "before opened",
 };
 
 /** The moment a test may land at after each of the directory's operations, where it has one. */
 const AFTER: Partial<Record<DirectoryOperation, Moment>> = {
-	cancelled: "after cancelled",
 	reached: "after reached",
 	reachedWith: "after reached",
 };

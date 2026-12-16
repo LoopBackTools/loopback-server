@@ -31,7 +31,7 @@ export const TEST_CALLER: CallingAs = {
 
 /**
  * Messages' core's binding as it carries the calls, `rpc` and the answer's envelope included: what
- * the core answers a caller that reads the wire itself, or names no `rpc`.
+ * the core answers a caller that reads the wire itself.
  */
 export const rawCore = (): MessagesCoreRpc => messagesCoreOf(env.MESSAGES_CORE);
 

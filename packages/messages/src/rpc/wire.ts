@@ -9,14 +9,13 @@ import type { MessagesCaller, MessagesCoreCalls, MessagesRawCall } from "./types
  * read it: the adapter that turns it into what callers read (`messagesCalls`), the core that answers
  * it, the mount's ports that hand a binding over, and the mount that builds its adapter. Everything
  * else calls the core through `messagesCalls`, whose view is `MessagesCoreCalls`.
- *
- * A caller naming no `rpc`, as every 0.10.0 caller does, is answered as it was: the value bare, or
- * the failure thrown (`legacyAnswer`), for one release.
  */
 
 /**
  * A caller as the wire carries it: the caller, and the revision of the answer it reads, beside the
- * revision of Messages' contract it reads (`revision`). An older core ignores the field.
+ * revision of Messages' contract it reads (`revision`). The core
+ * answers every caller at revision 2, the only one there is, so it reads the field once there is a
+ * later one to answer at.
  */
 export interface MessagesWireCaller extends MessagesCaller {
 	readonly rpc?: number;

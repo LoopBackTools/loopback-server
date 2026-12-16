@@ -562,14 +562,6 @@ export class LateCaller extends DurableObject<Env> {
 		return this.#late(this.#core(this.env.CORE).pause(space, said, revision), takesMs);
 	}
 
-	/**
-	 * The core's `ready(space)` as a 0.10.0 caller makes it, naming no `rpc`, over the raw binding:
-	 * the core answers it as it did, throwing what it refuses, for one release.
-	 */
-	readyNamingNone(space: string, takesMs: number): Promise<string> {
-		return this.#late(rpcOf(this.env.CORE).ready(space), takesMs);
-	}
-
 	/** The hooked core's `ready(space)` (`HookedCore`), its answer taken `takesMs` late. */
 	hookedReady(space: string, takesMs: number): Promise<string> {
 		return this.#late(this.#core(this.env.HOOKED_CORE).ready(space), takesMs);

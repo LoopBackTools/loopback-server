@@ -567,7 +567,6 @@ const DECLARED: ReadonlyArray<string> = [
 	"src/core/storage.ts declares StorageFailed's",
 	"src/core/board/object.ts declares AlarmFailed's",
 	"src/core/board/object.ts declares AnswerUnencodable's",
-	"src/core/core.ts declares LegacyCallDied's",
 	"src/core/rpc.ts declares StoreUnanswered's",
 	"src/edge/handlers.ts declares UndeclaredRefusal's",
 ];

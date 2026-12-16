@@ -1,12 +1,5 @@
-import {
-	EVENTS_PROTOCOL,
-	problem,
-	TICKET_PROTOCOL_PREFIX,
-	TICKET_REFUSED,
-} from "@loopbacktools/contract";
+import { EVENTS_PROTOCOL, TICKET_PROTOCOL_PREFIX, TICKET_REFUSED } from "@loopbacktools/contract";
 import type { Problem } from "@loopbacktools/contract";
-import { isCallFailed } from "../log/service.ts";
-import { RETRY_AFTER_SECONDS } from "./problems.ts";
 import { eventsUpgrade } from "../rpc/types.ts";
 import type { CoreCalls } from "../rpc/types.ts";
 
@@ -53,8 +46,7 @@ const UPGRADE_HEADERS: ReadonlySet<string> = new Set(["upgrade", "connection"]);
  * is passed the upgrade's own, never a cookie or a token, and of the subprotocols it offers,
  * `loopback.v1` alone, so the ticket a browser offers beside it goes no further than the edge. The
  * edge names its own build beside them, `build`, when it has one, and never one a client named. A
- * store the core couldn't reach is answered 503 `core.retry_later`, whether the core answered it so
- * or, as a 0.10.0 core does, threw it.
+ * store the core couldn't reach is answered 503 `core.retry_later`, as the core answers it.
  */
 export const forwardUpgrade = async (
 	core: CoreCalls,
@@ -77,19 +69,5 @@ export const forwardUpgrade = async (
 		headers.set("Sec-WebSocket-Protocol", EVENTS_PROTOCOL);
 	}
 
-	try {
-		return await core.fetch(eventsUpgrade(ticket, headers, build));
-	} catch (error) {
-		// A 0.10.0 core throws a store that didn't answer, where this code's answers it 503: answered as
-		// this code's core answers it, so an inbox tries again whichever core it reached. The adapter
-		// paged it as it read it.
-		if (isCallFailed(error) && error.code === "StoreUnreachable") {
-			return Response.json(problem("core.retry_later", "A store didn't answer. Try again."), {
-				status: 503,
-				headers: { "Retry-After": String(RETRY_AFTER_SECONDS) },
-			});
-		}
-
-		throw error;
-	}
+	return core.fetch(eventsUpgrade(ticket, headers, build));
 };

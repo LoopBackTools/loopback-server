@@ -14,8 +14,7 @@
  *   at: what failed there logged once, unless it came back over RPC, and fixed text in its place.
  * - `resultAt` is the boundary a Worker answers an RPC call at: a value, the `ServiceResult` treaty,
  *   never a throw, and `answerOf`, `fromResult` and `CallFailed` how a caller reads one
- *   (./service.ts). `legacyAnswer` and `legacyRejection` are the form a caller naming no `rpc`
- *   reads, for one release (./legacy.ts).
+ *   (./service.ts).
  * - `EVENTS` names every event the server's core and edge log, and the boundary's.
  */
 export {
@@ -70,19 +69,3 @@ export {
 	type ServiceResult,
 	type StoreUnreachable,
 } from "./service.ts";
-
-export {
-	BARE_ANSWERS_LAST,
-	type Bare,
-	bareProblems,
-	type Legacy,
-	legacyAnswer,
-	type LegacyBare,
-	legacyCancelled,
-	type LegacyForm,
-	type LegacyProblem,
-	legacyRejection,
-	type LegacySettled,
-	LegacyStoreUnreachable,
-	untagged,
-} from "./legacy.ts";

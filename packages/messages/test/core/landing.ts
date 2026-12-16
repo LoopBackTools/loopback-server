@@ -4,7 +4,7 @@
 // Directory (worker.ts) and the tests read the same.
 
 /** The moments of a directory's calls a test can land another call at. */
-export type Moment = "before waitingOn" | "after cancelled" | "after reached" | "before opened";
+export type Moment = "after reached" | "before opened";
 
 /** What runs at each moment, by the workspace whose directory reaches it. */
 const landing = new Map<string, () => Promise<void>>();

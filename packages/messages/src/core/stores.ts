@@ -55,9 +55,9 @@ const BOARD_SAFE_TWICE: ReadonlySet<BoardOperation> = new Set<BoardOperation>([
 ]);
 
 /**
- * What a directory serves that is safe to run twice: all of it. What it is told of a board, or of a
- * call that waits, the first time stands; the host's words say the same again; a removal begun or a call cancelled again answers the same
- * boards; and the rest reads.
+ * What a directory serves that is safe to run twice: all of it. What it is told of a board the first
+ * time stands; the host's words say the same again; a removal begun again answers the same boards;
+ * and the rest reads.
  */
 const DIRECTORY_SAFE_TWICE: ReadonlySet<DirectoryOperation> = new Set<DirectoryOperation>([
 	"reached",
@@ -68,9 +68,6 @@ const DIRECTORY_SAFE_TWICE: ReadonlySet<DirectoryOperation> = new Set<DirectoryO
 	"known",
 	"beginRemoval",
 	"endRemoval",
-	"waitingOn",
-	"cancelCall",
-	"cancelled",
 ]);
 
 /**

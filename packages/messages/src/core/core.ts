@@ -1,32 +1,17 @@
 import {
 	CODE_TEXT,
 	EVENTS as LOG_EVENTS,
-	legacyAnswer,
-	legacyCancelled,
-	LegacyStoreUnreachable,
 	log,
 	loggerLayer,
 	MESSAGES_CODES,
 	newIncident,
 	resultAt,
 	RPC_REVISION,
-	SafeMessage,
 } from "@loopbacktools/server/log";
-import type { Legacy, MessagesError, ServiceResult } from "@loopbacktools/server/log";
+import type { MessagesError, ServiceResult } from "@loopbacktools/server/log";
 import { buildOf, Outdated, OUTDATED_RETRY } from "@loopbacktools/server/restart";
 import { WorkerEntrypoint } from "cloudflare:workers";
-import {
-	Cause,
-	Context,
-	Data,
-	Effect,
-	Exit,
-	ManagedRuntime,
-	Option,
-	Predicate,
-	Result,
-	Schema,
-} from "effect";
+import { Cause, Context, Data, Effect, Exit, ManagedRuntime, Option, Result, Schema } from "effect";
 import type {
 	ClaimInput,
 	Person,
@@ -109,66 +94,14 @@ export interface MessagesBindings {
 }
 
 /**
- * What a call that died threw, before the core answered its failures, and what the core throws a
- * caller that names no `rpc` still, for one release (`PERSON_LEGACY`, `HOST_LEGACY`): fixed text,
- * whatever died. The line after `BARE_ANSWERS_LAST` deletes it with the server's `log/legacy.ts`.
- */
-class LegacyCallDied extends Error {
-	static readonly [SafeMessage] = "A call to Messages' core died. The core logged why.";
-	override readonly name = "CallDied";
-	constructor() {
-		super(LegacyCallDied[SafeMessage]);
-	}
-}
-
-/**
  * A call from a caller that reads a later revision of Messages' contract than this core: refused
  * before anything runs, answered `CoreBehind` (`resultAt`), which the edge serves as
  * `core.retry_later`.
  */
 class CoreBehind extends Data.TaggedError("CoreBehind") {}
 
-/**
- * How the core answered a person's or an agent's call from a caller that names no `rpc` before it
- * answered its failures, by code: it threw `StoreUnreachable` for a store that never answered and
- * `CallDied` for a defect, and answered a deployment that can't run it 500 `server.not_configured`,
- * and a core behind its caller 503 `CoreBehind`, as values.
- */
-const PERSON_LEGACY: Legacy<MessagesError> = {
-	StoreUnreachable: () => new LegacyStoreUnreachable(),
-	CallDied: () => new LegacyCallDied(),
-	NotConfigured: (error) => ({
-		bare: { status: 500, body: { code: "server.not_configured", message: error.message } },
-	}),
-	CoreBehind: (error) => ({
-		bare: { status: 503, body: { code: "CoreBehind", message: error.message } },
-	}),
-};
-
-/**
- * How the core answered a host's call from a caller that names no `rpc`, by code: it threw
- * `StoreUnreachable` for a store that never answered, as for a board that refuses to start without
- * its key, and `CallDied` for a defect. A host's call names no revision of the contract, so it is
- * never behind.
- */
-const HOST_LEGACY: Legacy<MessagesError> = {
-	StoreUnreachable: () => new LegacyStoreUnreachable(),
-	CallDied: () => new LegacyCallDied(),
-	NotConfigured: () => new LegacyStoreUnreachable(),
-	CoreBehind: () => new LegacyStoreUnreachable(),
-};
-
 /** How long a live socket refused for a store that didn't answer asks its caller to wait, in seconds. */
 const RETRY_AFTER_SECONDS = 5;
-
-/** The revision a caller names, read as the core reads anything a caller says of itself: a number, or none. */
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- a caller's revision is whatever crossed the binding, read for a number alone
-const revisionOf = (rpc: unknown): number | undefined =>
-	Predicate.isNumber(rpc) ? rpc : undefined;
-
-/** The revision of the answer a caller names in itself (`MessagesWireCaller.rpc`). */
-const namedBy = (caller: MessagesWireCaller): number | undefined =>
-	Predicate.isObject(caller) ? revisionOf(caller.rpc) : undefined;
 
 /**
  * The stores a call reaches: a board, by its workspace's name and its own, and a workspace's
@@ -424,15 +357,6 @@ const boardFetch = (caller: MessagesCaller, board: string) =>
 				.board(caller.space, board)
 				.fetch(handedOn(request, { revision: REVISION, build: stores.build })),
 	);
-
-/**
- * Kept one release for a 0.9.1 edge, which still cancels a 2025-era client's call: it touches no
- * store and answers `null`, as 0.9.1's own did once it was done (`legacyCancelled`). The line after
- * `BARE_ANSWERS_LAST` deletes it with the server's `log/legacy.ts`.
- */
-const cancelCall = Effect.fn("MessagesCore.cancelCall")(function* () {
-	return yield* Effect.succeed(null);
-});
 
 /**
  * Waits on a board, as a blocking call held until the edge's `until`, timed from the call's arrival,
@@ -891,8 +815,7 @@ const readied = (space: string) =>
  * answer, typed as the contract declares it (`CoreAnswer`), and a host's call answers nothing; what
  * died is logged there, once, with the call's name and workspace, and answered `CallDied`, naming the
  * incident its line names; a call whose store never answered is answered `StoreUnreachable`, logged
- * as a warning. A caller naming no `rpc`, as every 0.10.0 caller does, is answered as before, for one
- * release (`legacyAnswer`). A live socket is opened through `fetch`, which answers with the board's
+ * as a warning. A live socket is opened through `fetch`, which answers with the board's
  * socket, or with its refusal, or failure, at its status. Every call to a board or a directory names
  * the revision and the build of the code making it,
  * and is made as the server's core makes a call to a store (`callBoard`, `callDirectory`): one a
@@ -968,12 +891,10 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 	}
 
 	/**
-	 * Runs a person's or an agent's call, and answers what it came to, at the highest revision the core
-	 * has at or below the caller's (`legacyAnswer`): what it answered, decoded by `schema`, at 200, or
+	 * Runs a person's or an agent's call, and answers what it came to: what it answered, decoded by `schema`, at 200, or
 	 * the refusal it failed with, at its status (`refusalOf`), as data; a call that came to no answer
 	 * of its own as its failure. What a board knew beside its answer goes beside the body, which
-	 * `schema` holds to the contract (`ToldAnswer`). A caller naming no `rpc` is answered as
-	 * before (`PERSON_LEGACY`).
+	 * `schema` holds to the contract (`ToldAnswer`).
 	 */
 	async #answer<S extends Schema.Decoder<unknown>>(
 		call: MessagesCoreCall,
@@ -1004,10 +925,7 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 			),
 		);
 
-		return legacyAnswer<MessagesError>(
-			namedBy(caller),
-			PERSON_LEGACY,
-		)(await this.#result(call, caller.space, answered));
+		return this.#result(call, caller.space, answered);
 	}
 
 	/**
@@ -1028,27 +946,19 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 			),
 		);
 
-		return legacyAnswer<MessagesError>(
-			namedBy(caller),
-			PERSON_LEGACY,
-		)(await this.#result(call, caller.space, answered));
+		return this.#result(call, caller.space, answered);
 	}
 
 	/**
 	 * Runs a host's call, which answers nothing but what it came to. A board refuses a host's call
-	 * nothing, so a refusal here is a defect of the call's, logged as one. A caller naming no `rpc` is
-	 * answered as before (`HOST_LEGACY`).
+	 * nothing, so a refusal here is a defect of the call's, logged as one.
 	 */
 	async #host(
 		call: MessagesCoreCall,
 		space: string,
-		rpc: number | undefined,
 		effect: Effect.Effect<void, Refusal, Stores>,
 	): Promise<ServiceResult<void, MessagesError>> {
-		return legacyAnswer<MessagesError>(
-			rpc,
-			HOST_LEGACY,
-		)(await this.#result(call, space, Effect.asVoid(Effect.orDie(effect))));
+		return this.#result(call, space, Effect.asVoid(Effect.orDie(effect)));
 	}
 
 	claim(caller: MessagesWireCaller, input: ClaimInput) {
@@ -1086,18 +996,6 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 
 	wait(caller: MessagesWireCaller, input: WaitInput, wait: Wait) {
 		return this.#answer("wait", caller, waitHeld(caller, input, wait), at(caller, Page, PageR1));
-	}
-
-	/**
-	 * Kept for a 0.9.1 edge that still cancels a 2025-era client's call: it touches no store and
-	 * answers `null`, bare, to every caller, whatever it names (`legacyCancelled`). It is no call of the
-	 * core's RPC (`MessagesCoreRpc`), and the line after `BARE_ANSWERS_LAST` deletes it with the
-	 * server's `log/legacy.ts`.
-	 */
-	async cancelCall(_caller: MessagesCaller, _call: string): Promise<Answer<200, null>> {
-		await runtime.runPromise(cancelCall());
-
-		return legacyCancelled();
 	}
 
 	startWait(caller: MessagesWireCaller, input: WaitInput) {
@@ -1185,23 +1083,23 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 		}
 	}
 
-	erase(space: string, rpc?: number) {
-		return this.#host("erase", space, revisionOf(rpc), erase(space));
+	erase(space: string) {
+		return this.#host("erase", space, erase(space));
 	}
 
-	removePerson(space: string, person: string, rpc?: number) {
-		return this.#host("removePerson", space, revisionOf(rpc), removePerson(space, person));
+	removePerson(space: string, person: string) {
+		return this.#host("removePerson", space, removePerson(space, person));
 	}
 
-	pause(space: string, said: ReadonlyArray<PauseWord>, revision: number, rpc?: number) {
-		return this.#host("pause", space, revisionOf(rpc), pause(space, said, revision));
+	pause(space: string, said: ReadonlyArray<PauseWord>, revision: number) {
+		return this.#host("pause", space, pause(space, said, revision));
 	}
 
 	async revision(): Promise<number> {
 		return REVISION;
 	}
 
-	ready(space: string, rpc?: number) {
-		return this.#host("ready", space, revisionOf(rpc), readied(space));
+	ready(space: string) {
+		return this.#host("ready", space, readied(space));
 	}
 }

@@ -3,8 +3,6 @@
 // this file, and a directive below that nothing needs fails it as unused (TS2578). The older release
 // is its published declarations, frozen (./older/messages-0.10.0/SOURCE).
 //
-// - No answer of the 0.10.0 core has a top-level `rpc`, so its adapter's reader (`answerOf`) tells
-//   the envelope from an older core's bare answer by that key alone.
 // - `rpc`, a host's call's last argument, lands after every argument the older core reads.
 // - Every call but the raw ones of the class a binding reaches, `MessagesCore`, answers a
 //   `ServiceResult` of the core's own error.
@@ -14,32 +12,6 @@ import { MESSAGES_HOST_ARITY } from "../../src/rpc/calls.ts";
 import type { MessagesHostCall, MessagesRawCall } from "../../src/rpc/types.ts";
 import type { MessagesCoreRpc } from "../../src/rpc/wire.ts";
 import type { MessagesCoreRpc as MessagesCoreRpc0100 } from "./older/messages-0.10.0/rpc.d.ts";
-
-/** Whether a value of type `A` can have a top-level `rpc` key, distributed over a union. */
-type HasTopLevelRpc<A> = A extends unknown
-	? A extends object
-		? "rpc" extends keyof A
-			? A
-			: string extends keyof A
-				? A
-				: never
-		: never
-	: never;
-
-/** Every answer a core's methods give that could have a top-level `rpc`. */
-type AnswersOf<Rpc> = {
-	[Method in keyof Rpc]: Rpc[Method] extends (...args: never) => infer Answer
-		? HasTopLevelRpc<Awaited<Answer>>
-		: never;
-}[keyof Rpc];
-
-/** True when `A` is `never`. */
-type IsNever<A> = [A] extends [never] ? true : false;
-
-const noRpcIn0100: IsNever<AnswersOf<MessagesCoreRpc0100>> = true;
-
-// @ts-expect-error An answer naming `rpc` at its top level is found.
-const rpcFound: IsNever<AnswersOf<{ call: () => Promise<{ rpc: 1 }> }>> = true;
 
 /**
  * Whether a host call's parameters, `Older`, the older core's, sit position by position under what
@@ -119,8 +91,4 @@ const results: AnswersResults<MessagesCore> = {
 const bare: AnswersResults<Omit<MessagesCore, "ready"> & { readonly ready: () => Promise<void> }> =
 	results;
 
-// `cancelCall` is no call of the RPC any more: the class keeps it one release, answering bare.
-// @ts-expect-error The wire has no cancelCall.
-const cancelled: MessagesCoreRpc["cancelCall"] = undefined;
-
-void [noRpcIn0100, rpcFound, positions0100, lands, arities, wired, results, bare, cancelled];
+void [positions0100, lands, arities, wired, results, bare];

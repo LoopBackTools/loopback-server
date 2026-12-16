@@ -96,16 +96,11 @@ as hung (`@loopbacktools/server/log`). The envelope is versioned apart from the 
   doesn't know (rule 4). A code passed on from another Worker is held to the passer's list too.
 - **The highest at or below the caller's.** The callee answers `min(the caller's rpc, its own)`,
   naming it, and refuses no newer caller by envelope.
-- **Revision 1 is the bare answer**, as every caller before the envelope reads it: the value bare, or
-  the failure thrown. A callee answers a caller that names no `rpc` so, and a caller reads an
-  answer with no own `rpc` key so, for one release line (`log/legacy.ts`). No older answer has a
-  top-level `rpc`, which the type-level tests hold of the published 0.10.0 and 0.8.7 cores, so a
-  reader tells the envelope by that key alone, never by sniffing. Every reader and writer of the bare
-  form is in that file, and every legacy piece elsewhere is typed by it or calls into it, so deleting
-  it fails the build at each. Removing them breaks a 0.10.0 caller, so they last the 0.11 line,
-  `BARE_ANSWERS_LAST`, and the next line deletes the file: `pnpm pack:release` refuses any version
-  past the 0.11 line while it is there, and packs a 0.11 patch with it. A deployment that deploys its core and its
-  edge apart passes through the line that reads both first.
+- **Revision 2 is the oldest there is.** Revision 1 was the bare answer of 0.10.0 and before: the
+  value bare, or the failure thrown. The 0.11 line answered and read both, and 0.12.0 reads and
+  answers the envelope alone, which `RPC_FLOOR` says to a host. An answer naming no `rpc` is a
+  defect, `CallDied`. So a deployment that deploys its core and its edge apart, and runs 0.10.0 or
+  older, passes through the 0.11 line first, both halves of it.
 - **Two calls answer bare by construction:** `revision()`, the version handshake, and `fetch`, which
   answers a `Response`. They are named (`RAW_CALLS`), never sniffed.
 

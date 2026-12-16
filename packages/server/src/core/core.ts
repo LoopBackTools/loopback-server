@@ -19,9 +19,7 @@ import { REVISION } from "@loopbacktools/contract/schema";
 import { exports, WorkerEntrypoint } from "cloudflare:workers";
 import { Cause, Clock, Effect, Exit, Layer, ManagedRuntime, Predicate } from "effect";
 import { EVENTS } from "../log/events.ts";
-import { log, loggerLayer, SafeMessage } from "../log/index.ts";
-import { legacyAnswer, LegacyStoreUnreachable } from "../log/legacy.ts";
-import type { Legacy } from "../log/legacy.ts";
+import { log, loggerLayer } from "../log/index.ts";
 import { CODE_TEXT, CORE_CODES, newIncident, RPC_REVISION, resultAt } from "../log/service.ts";
 import type { CoreError, ServiceResult } from "../log/service.ts";
 import { CORE } from "../log/server.ts";
@@ -161,32 +159,6 @@ const runtimeOf = (stores: StoreNamespaces, env: CoreBindings): CoreRuntime => {
 const write = log(CORE);
 
 /**
- * What a call that died threw, before the core answered its failures, and what the core throws a
- * caller that names no `rpc` still, for one release (`CORE_LEGACY`): fixed text, whatever died, so
- * nothing a store's error quoted leaves the core. The line after `BARE_ANSWERS_LAST` deletes it
- * with `log/legacy.ts`.
- */
-class LegacyCallDied extends Error {
-	static readonly [SafeMessage] = "A call to the core died. The core logged why.";
-	override readonly name = "CallDied";
-	constructor() {
-		super(LegacyCallDied[SafeMessage]);
-	}
-}
-
-/**
- * How the core answered a caller that names no `rpc` before it answered its failures, by code: it
- * threw `StoreUnreachable` for a store that never answered, `CallDied` for a defect and for a runtime
- * it couldn't build, and a `TypeError` with the check's text for a call no host should send.
- */
-const CORE_LEGACY: Legacy<CoreError> = {
-	StoreUnreachable: () => new LegacyStoreUnreachable(),
-	CallDied: () => new LegacyCallDied(),
-	NotConfigured: () => new LegacyCallDied(),
-	CallInvalid: (error) => new TypeError(error.message),
-};
-
-/**
  * What a core that can't run any call answers (`NotConfigured`): what its setting must be, never
  * what it is.
  */
@@ -214,15 +186,6 @@ export const coreReadyHook: unique symbol = Symbol("Core.ready");
  * says the words again, which says the same again to both.
  */
 export const corePauseHook: unique symbol = Symbol("Core.pause");
-
-/** The revision a caller names, read as the core reads anything a caller says of itself: a number, or none. */
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- a caller's revision is whatever crossed the binding, read for a number alone
-const revisionOf = (rpc: unknown): number | undefined =>
-	Predicate.isNumber(rpc) ? rpc : undefined;
-
-/** The revision a caller names in itself (`WireCaller.rpc`), read as `revisionOf` reads it. */
-const namedBy = (caller: WireCaller): number | undefined =>
-	Predicate.isObject(caller) ? revisionOf(caller.rpc) : undefined;
 
 /**
  * Whether a call died only of stores that never answered (`SpaceUnreachable`), the core's call to
@@ -391,22 +354,6 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 	}
 
 	/**
-	 * Runs a call as `#result` does, and answers it at the highest revision the core has at or below
-	 * the caller's, `rpc` (`legacyAnswer`): to a caller naming 2 or later, the result; to one naming
-	 * none, as every 0.10.0 caller does, the value bare, or the failure thrown as the core threw it
-	 * before (`CORE_LEGACY`), for one release.
-	 */
-	async #run<A>(
-		call: CoreCall,
-		on: WireCaller | string | undefined,
-		rpc: number | undefined,
-		effect: Effect.Effect<A, never, CoreServices>,
-		invalid?: string,
-	): Promise<ServiceResult<A, CoreError>> {
-		return legacyAnswer<CoreError>(rpc, CORE_LEGACY)(await this.#result(call, on, effect, invalid));
-	}
-
-	/**
 	 * A deployment's own readiness, run after the core's inside `ready`: none, unless a subclass
 	 * overrides it (`coreReadyHook`).
 	 */
@@ -427,80 +374,54 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 	}
 
 	Session_whoami(caller: WireCaller, _input: Record<string, never>) {
-		return this.#run("Session_whoami", caller, namedBy(caller), whoami(caller));
+		return this.#result("Session_whoami", caller, whoami(caller));
 	}
 
 	EventTickets_issue(caller: WireCaller, input: { readonly feed: Feed }) {
-		return this.#run(
-			"EventTickets_issue",
-			caller,
-			namedBy(caller),
-			issueTicket(caller, input.feed),
-		);
+		return this.#result("EventTickets_issue", caller, issueTicket(caller, input.feed));
 	}
 
 	RoomTickets_issue(
 		caller: WireCaller,
 		input: Parameters<InboxOperations["RoomTickets_issue"]>[1],
 	) {
-		return this.#run(
+		return this.#result(
 			"RoomTickets_issue",
 			caller,
-			namedBy(caller),
 			issueRoomTicket(caller, input.id, input.owner, input.hz),
 		);
 	}
 
 	Snapshots_read(caller: WireCaller, _input: Record<string, never>) {
-		return this.#run("Snapshots_read", caller, namedBy(caller), snapshot(caller));
+		return this.#result("Snapshots_read", caller, snapshot(caller));
 	}
 
 	Asks_list(caller: WireCaller, input: Parameters<InboxOperations["Asks_list"]>[1]) {
-		return this.#run("Asks_list", caller, namedBy(caller), list(caller, input));
+		return this.#result("Asks_list", caller, list(caller, input));
 	}
 
 	Asks_read(caller: WireCaller, input: Parameters<InboxOperations["Asks_read"]>[1]) {
-		return this.#run("Asks_read", caller, namedBy(caller), read(caller, input.id, input.owner));
+		return this.#result("Asks_read", caller, read(caller, input.id, input.owner));
 	}
 
 	Asks_reply(caller: WireCaller, input: Parameters<InboxOperations["Asks_reply"]>[1]) {
-		return this.#run(
-			"Asks_reply",
-			caller,
-			namedBy(caller),
-			reply(caller, input.id, input.owner, input.reply),
-		);
+		return this.#result("Asks_reply", caller, reply(caller, input.id, input.owner, input.reply));
 	}
 
 	Asks_snooze(caller: WireCaller, input: Parameters<InboxOperations["Asks_snooze"]>[1]) {
-		return this.#run(
-			"Asks_snooze",
-			caller,
-			namedBy(caller),
-			snooze(caller, input.id, input.owner, input.until),
-		);
+		return this.#result("Asks_snooze", caller, snooze(caller, input.id, input.owner, input.until));
 	}
 
 	Asks_wake(caller: WireCaller, input: Parameters<InboxOperations["Asks_wake"]>[1]) {
-		return this.#run("Asks_wake", caller, namedBy(caller), wake(caller, input.id, input.owner));
+		return this.#result("Asks_wake", caller, wake(caller, input.id, input.owner));
 	}
 
 	Asks_archive(caller: WireCaller, input: Parameters<InboxOperations["Asks_archive"]>[1]) {
-		return this.#run(
-			"Asks_archive",
-			caller,
-			namedBy(caller),
-			archive(caller, input.id, input.owner),
-		);
+		return this.#result("Asks_archive", caller, archive(caller, input.id, input.owner));
 	}
 
 	Asks_unarchive(caller: WireCaller, input: Parameters<InboxOperations["Asks_unarchive"]>[1]) {
-		return this.#run(
-			"Asks_unarchive",
-			caller,
-			namedBy(caller),
-			unarchive(caller, input.id, input.owner),
-		);
+		return this.#result("Asks_unarchive", caller, unarchive(caller, input.id, input.owner));
 	}
 
 	Asks_setAudience(caller: WireCaller, input: Parameters<InboxOperations["Asks_setAudience"]>[1]) {
@@ -511,69 +432,52 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 			audience.people = input.people;
 		}
 
-		return this.#run(
+		return this.#result(
 			"Asks_setAudience",
 			caller,
-			namedBy(caller),
 			setAudience(caller, input.id, input.owner, audience),
 		);
 	}
 
 	Files_read(caller: WireCaller, input: Parameters<InboxOperations["Files_read"]>[1]) {
-		return this.#run(
-			"Files_read",
-			caller,
-			namedBy(caller),
-			readFile(caller, input.uploadId, input.owner),
-		);
+		return this.#result("Files_read", caller, readFile(caller, input.uploadId, input.owner));
 	}
 
 	Groups_list(caller: WireCaller, _input: Record<string, never>) {
-		return this.#run("Groups_list", caller, namedBy(caller), listGroups(caller));
+		return this.#result("Groups_list", caller, listGroups(caller));
 	}
 
 	Settings_read(caller: WireCaller, _input: Record<string, never>) {
-		return this.#run("Settings_read", caller, namedBy(caller), readSettings(caller));
+		return this.#result("Settings_read", caller, readSettings(caller));
 	}
 
 	Settings_update(caller: WireCaller, input: Parameters<InboxOperations["Settings_update"]>[1]) {
-		return this.#run("Settings_update", caller, namedBy(caller), updateSettings(caller, input));
+		return this.#result("Settings_update", caller, updateSettings(caller, input));
 	}
 
 	Groups_create(caller: WireCaller, input: Parameters<InboxOperations["Groups_create"]>[1]) {
-		return this.#run("Groups_create", caller, namedBy(caller), createGroup(caller, input.name));
+		return this.#result("Groups_create", caller, createGroup(caller, input.name));
 	}
 
 	Groups_rename(caller: WireCaller, input: Parameters<InboxOperations["Groups_rename"]>[1]) {
-		return this.#run(
-			"Groups_rename",
-			caller,
-			namedBy(caller),
-			renameGroup(caller, input.id, input.name),
-		);
+		return this.#result("Groups_rename", caller, renameGroup(caller, input.id, input.name));
 	}
 
 	Groups_remove(caller: WireCaller, input: Parameters<InboxOperations["Groups_remove"]>[1]) {
-		return this.#run("Groups_remove", caller, namedBy(caller), removeGroup(caller, input.id));
+		return this.#result("Groups_remove", caller, removeGroup(caller, input.id));
 	}
 
 	Groups_setMembers(
 		caller: WireCaller,
 		input: Parameters<InboxOperations["Groups_setMembers"]>[1],
 	) {
-		return this.#run(
-			"Groups_setMembers",
-			caller,
-			namedBy(caller),
-			setMembers(caller, input.id, input.members),
-		);
+		return this.#result("Groups_setMembers", caller, setMembers(caller, input.id, input.members));
 	}
 
-	Uploads_store(caller: WireCaller, input: Parameters<InboxOperations["Uploads_store"]>[1]) {
-		return this.#run(
+	Uploads_store(_caller: WireCaller, input: Parameters<InboxOperations["Uploads_store"]>[1]) {
+		return this.#result(
 			"Uploads_store",
 			undefined,
-			namedBy(caller),
 			storeUpload({
 				storeRef: input.storeRef,
 				token: input.token,
@@ -592,12 +496,7 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		wait: Wait | undefined,
 		mode: OpenMode | undefined,
 	) {
-		return this.#run(
-			"askQuestion",
-			caller,
-			namedBy(caller),
-			askQuestion(caller, input, client, wait, mode),
-		);
+		return this.#result("askQuestion", caller, askQuestion(caller, input, client, wait, mode));
 	}
 
 	requestReview(
@@ -607,12 +506,7 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		wait: Wait | undefined,
 		mode: OpenMode | undefined,
 	) {
-		return this.#run(
-			"requestReview",
-			caller,
-			namedBy(caller),
-			requestReview(caller, input, client, wait, mode),
-		);
+		return this.#result("requestReview", caller, requestReview(caller, input, client, wait, mode));
 	}
 
 	requestAction(
@@ -622,12 +516,7 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		wait: Wait | undefined,
 		mode: OpenMode | undefined,
 	) {
-		return this.#run(
-			"requestAction",
-			caller,
-			namedBy(caller),
-			requestAction(caller, input, client, wait, mode),
-		);
+		return this.#result("requestAction", caller, requestAction(caller, input, client, wait, mode));
 	}
 
 	sendUpdate(
@@ -637,12 +526,7 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		wait: Wait | undefined,
 		mode: OpenMode | undefined,
 	) {
-		return this.#run(
-			"sendUpdate",
-			caller,
-			namedBy(caller),
-			sendUpdate(caller, input, client, wait, mode),
-		);
+		return this.#result("sendUpdate", caller, sendUpdate(caller, input, client, wait, mode));
 	}
 
 	// Always blocking: a hook's call waits for the person, and is never a task.
@@ -653,12 +537,7 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		wait: Wait,
 		mode: OpenMode | undefined,
 	) {
-		return this.#run(
-			"reviewPlan",
-			caller,
-			namedBy(caller),
-			reviewPlan(caller, input, client, wait, mode),
-		);
+		return this.#result("reviewPlan", caller, reviewPlan(caller, input, client, wait, mode));
 	}
 
 	askPermission(
@@ -668,12 +547,7 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		wait: Wait,
 		mode: OpenMode | undefined,
 	) {
-		return this.#run(
-			"askPermission",
-			caller,
-			namedBy(caller),
-			askPermission(caller, input, client, wait, mode),
-		);
+		return this.#result("askPermission", caller, askPermission(caller, input, client, wait, mode));
 	}
 
 	// It waits for nothing, and is never a task, so it takes no wait.
@@ -683,16 +557,11 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		client: string | undefined,
 		mode: OpenMode | undefined,
 	) {
-		return this.#run(
-			"permissionDenied",
-			caller,
-			namedBy(caller),
-			permissionDenied(caller, input, client, mode),
-		);
+		return this.#result("permissionDenied", caller, permissionDenied(caller, input, client, mode));
 	}
 
 	terminalAnswered(caller: WireCaller, input: TerminalAnsweredInput) {
-		return this.#run("terminalAnswered", caller, namedBy(caller), terminalAnswered(caller, input));
+		return this.#result("terminalAnswered", caller, terminalAnswered(caller, input));
 	}
 
 	elicitationAnswered(
@@ -700,39 +569,33 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		id: string,
 		decision: "allow" | "deny" | "cancel" | "withdrawn" | "unanswered",
 	) {
-		return this.#run(
-			"elicitationAnswered",
-			caller,
-			namedBy(caller),
-			elicitationAnswered(caller, id, decision),
-		);
+		return this.#result("elicitationAnswered", caller, elicitationAnswered(caller, id, decision));
 	}
 
 	sessionProject(caller: WireCaller, input: SessionProjectInput) {
-		return this.#run("sessionProject", caller, namedBy(caller), sessionProject(caller, input));
+		return this.#result("sessionProject", caller, sessionProject(caller, input));
 	}
 
 	updateAsk(caller: WireCaller, input: UpdateAskInput, wait?: Wait) {
-		return this.#run("updateAsk", caller, namedBy(caller), updateAsk(caller, input, wait));
+		return this.#result("updateAsk", caller, updateAsk(caller, input, wait));
 	}
 
 	closeAsk(caller: WireCaller, input: CloseAskInput) {
-		return this.#run("closeAsk", caller, namedBy(caller), closeAsk(caller, input));
+		return this.#result("closeAsk", caller, closeAsk(caller, input));
 	}
 
 	searchAsks(caller: WireCaller, input: Parameters<CoreCalls["searchAsks"]>[1]) {
-		return this.#run("searchAsks", caller, namedBy(caller), searchAsks(caller, input));
+		return this.#result("searchAsks", caller, searchAsks(caller, input));
 	}
 
 	readAsk(caller: WireCaller, input: Parameters<CoreCalls["readAsk"]>[1], wait?: Wait) {
-		return this.#run("readAsk", caller, namedBy(caller), readAsk(caller, input, wait));
+		return this.#result("readAsk", caller, readAsk(caller, input, wait));
 	}
 
 	followTask(caller: WireCaller, taskId: string, pollMs?: PollIntervals, wait?: Wait) {
-		return this.#run(
+		return this.#result(
 			"followTask",
 			caller,
-			namedBy(caller),
 			wait === undefined
 				? followTask(caller, taskId, pollMs)
 				: heldTask(caller, taskId, pollMs ?? POLL_INTERVALS, wait, (after) => {
@@ -742,19 +605,19 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 	}
 
 	cancelTask(caller: WireCaller, taskId: string, pollMs?: PollIntervals) {
-		return this.#run("cancelTask", caller, namedBy(caller), cancelTask(caller, taskId, pollMs));
+		return this.#result("cancelTask", caller, cancelTask(caller, taskId, pollMs));
 	}
 
 	cancelCall(caller: WireCaller, call: string) {
-		return this.#run("cancelCall", caller, namedBy(caller), cancelCall(caller, call));
+		return this.#result("cancelCall", caller, cancelCall(caller, call));
 	}
 
 	createUpload(caller: WireCaller, contentType: UploadType) {
-		return this.#run("createUpload", caller, namedBy(caller), createUpload(caller, contentType));
+		return this.#result("createUpload", caller, createUpload(caller, contentType));
 	}
 
 	pausedNow(caller: WireCaller) {
-		return this.#run("pausedNow", caller, namedBy(caller), pausedNow(caller));
+		return this.#result("pausedNow", caller, pausedNow(caller));
 	}
 
 	/**
@@ -762,8 +625,7 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 	 * call (`RAW_CALLS`), whose failures are responses too, as a store's own socket failures are. A
 	 * store that never answered is 503 `core.retry_later`, with `Retry-After`; a core that can't run
 	 * any call is 500 `server.not_configured`, saying what its setting must be; a defect is 500
-	 * `server.defect`, naming the incident its line names. A 0.10.0 edge and this one both pass the
-	 * answer through.
+	 * `server.defect`, naming the incident its line names. The edge passes the answer through.
 	 */
 	override async fetch(request: Request): Promise<Response> {
 		const result = await this.#result("fetch", undefined, connect(request));
@@ -794,25 +656,24 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		}
 	}
 
-	erase(space: string, rpc?: number) {
-		return this.#run("erase", space, revisionOf(rpc), erase(space));
+	erase(space: string) {
+		return this.#result("erase", space, erase(space));
 	}
 
-	removePerson(space: string, person: string, rpc?: number) {
-		return this.#run("removePerson", space, revisionOf(rpc), removePerson(space, person));
+	removePerson(space: string, person: string) {
+		return this.#result("removePerson", space, removePerson(space, person));
 	}
 
-	pause(space: string, said: ReadonlyArray<PauseWord>, revision: number, rpc?: number) {
-		return this.#run(
+	pause(space: string, said: ReadonlyArray<PauseWord>, revision: number) {
+		return this.#result(
 			"pause",
 			space,
-			revisionOf(rpc),
 			Effect.tap(pause(space, said, revision), () => this[corePauseHook](space, said, revision)),
 		);
 	}
 
-	attention(space: string, person: string, rpc?: number) {
-		return this.#run("attention", space, revisionOf(rpc), attention(space, person));
+	attention(space: string, person: string) {
+		return this.#result("attention", space, attention(space, person));
 	}
 
 	async revision() {
@@ -823,11 +684,10 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 	 * Answers once the space's store answers and the core can reach its people's stores, and once a
 	 * deployment's own readiness has, after it, inside the same call (`coreReadyHook`).
 	 */
-	ready(space: string, rpc?: number) {
-		return this.#run(
+	ready(space: string) {
+		return this.#result(
 			"ready",
 			space,
-			revisionOf(rpc),
 			Effect.andThen(
 				ready(space),
 				Effect.suspend(() => this[coreReadyHook](space)),
@@ -835,8 +695,8 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		);
 	}
 
-	edgeBuild(space: string, build: string, rpc?: number) {
-		return this.#run("edgeBuild", space, revisionOf(rpc), edgeBuild(space, build));
+	edgeBuild(space: string, build: string) {
+		return this.#result("edgeBuild", space, edgeBuild(space, build));
 	}
 
 	// What no host should send is answered `CallInvalid` before the call runs, as the host's bug.
@@ -846,12 +706,10 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		id: string,
 		body: ReadableStream<Uint8Array>,
 		length: number,
-		rpc?: number,
 	) {
-		return this.#run(
+		return this.#result(
 			"setPicture",
 			space,
-			revisionOf(rpc),
 			setPicture(space, holder, id, body, length, this.env.IMAGES),
 			await pictureBug(holder, id, body, length),
 		);
@@ -863,34 +721,20 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		id: string,
 		held?: string | null,
 		own?: ReadonlyArray<string>,
-		rpc?: number,
 	) {
-		return this.#run(
+		return this.#result(
 			"keepPicture",
 			space,
-			revisionOf(rpc),
 			keepPicture(space, holder, id, held, own),
 			keepBug(holder, id, held, own),
 		);
 	}
 
-	readPicture(space: string, holder: PictureHolder, id: string, rpc?: number) {
-		return this.#run(
-			"readPicture",
-			space,
-			revisionOf(rpc),
-			readPicture(space, holder, id),
-			holderBug(holder),
-		);
+	readPicture(space: string, holder: PictureHolder, id: string) {
+		return this.#result("readPicture", space, readPicture(space, holder, id), holderBug(holder));
 	}
 
-	removePicture(space: string, holder: PictureHolder, rpc?: number) {
-		return this.#run(
-			"removePicture",
-			space,
-			revisionOf(rpc),
-			removePicture(space, holder),
-			holderBug(holder),
-		);
+	removePicture(space: string, holder: PictureHolder) {
+		return this.#result("removePicture", space, removePicture(space, holder), holderBug(holder));
 	}
 }

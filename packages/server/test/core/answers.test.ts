@@ -1,8 +1,7 @@
 // Every call the core serves answers what it came to, never rejecting: called over the raw binding,
 // naming revision 2 of the answer, against a core none of whose stores answers, nor R2
 // (`UnansweringCore`, ./worker.ts), each call but the raw ones answers a `ServiceResult` that failed,
-// with a code of the core's list, and the call that names no `rpc` is answered as before, for one
-// release. A row for every call (`Record<CoreCall, …>`), so a call added later fails here until it
+// with a code of the core's list. A row for every call (`Record<CoreCall, …>`), so a call added later fails here until it
 // has one.
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
@@ -17,12 +16,8 @@ import { callerFor } from "./caller.ts";
 /** The core none of whose stores answers, nor R2, over the raw binding (`UNANSWERING_CORE`). */
 const unanswering = (): CoreRpc => rpcOf(env.UNANSWERING_CORE);
 
-/**
- * Ada, in `space`, naming revision `rpc` of the answer: 2, as the core's adapter names it, or none,
- * as a 0.10.0 caller names none.
- */
-const adaIn = (space: string, rpc: number | undefined): WireCaller =>
-	rpc === undefined ? callerFor("ada", space) : { ...callerFor("ada", space), rpc };
+/** Ada, in `space`, naming revision `rpc` of the answer, as the core's adapter names it. */
+const adaIn = (space: string, rpc: number): WireCaller => ({ ...callerFor("ada", space), rpc });
 
 /** A picture's id, as a host picks one. */
 const PICTURE = "AAAAAAAAAAAAAAAAAAAAAA";
@@ -44,7 +39,7 @@ const bytes = (...values: Array<number>): ReadableStream<Uint8Array> =>
  */
 type Row = {
 	readonly code: CoreError["code"] | "answered";
-	readonly call: (core: CoreRpc, space: string, rpc: number | undefined) => Promise<object>;
+	readonly call: (core: CoreRpc, space: string, rpc: number) => Promise<object>;
 };
 
 /** A row for each of the core's calls but the raw ones: how it is made, and the code it fails with. */
@@ -334,22 +329,6 @@ const answeredAs = (code: Row["code"]) =>
 		? { rpc: 2, ok: true, data: expect.anything() }
 		: { rpc: 2, ok: false, error: expect.objectContaining({ code, message: expect.any(String) }) };
 
-/** What a call answers a caller naming no `rpc`: its value bare, or the class the core threw. */
-const legacyAs = (code: Row["code"]) =>
-	code === "answered"
-		? { status: "fulfilled", value: expect.objectContaining({ status: 200 }) }
-		: {
-				status: "rejected",
-				reason: expect.objectContaining({
-					name: code,
-					message:
-						code === "StoreUnreachable"
-							? "A store didn't answer. The core logged why."
-							: "A call to the core died. The core logged why.",
-					remote: true,
-				}),
-			};
-
 describe("every call the core serves, against stores and R2 that never answer", () => {
 	it("has a row here for each, but the raw ones", () => {
 		expect([...Object.keys(ROWS), ...RAW_CALLS].toSorted()).toEqual([...CORE_CALLS].toSorted());
@@ -361,19 +340,6 @@ describe("every call the core serves, against stores and R2 that never answer", 
 			const settled = await Promise.allSettled([call(unanswering(), crypto.randomUUID(), 2)]);
 
 			expect(settled).toEqual([{ status: "fulfilled", value: answeredAs(code) }]);
-		},
-	);
-
-	// The form a 0.10.0 caller, naming no `rpc`, is answered in, for one release: the value bare, or
-	// the class the core threw. Deleted with log/legacy.ts.
-	it.each(Object.entries(ROWS))(
-		"answers %s as it did to a caller naming no rpc, bare or thrown, for one release",
-		async (_call, { code, call }) => {
-			const settled = await Promise.allSettled([
-				call(unanswering(), crypto.randomUUID(), undefined),
-			]);
-
-			expect(settled).toEqual([legacyAs(code)]);
 		},
 	);
 });

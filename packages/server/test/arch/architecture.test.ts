@@ -262,12 +262,10 @@ describe("the safe messages", () => {
 		// A rule that finds no declaration passes by matching nothing: the server's own are there.
 		expect(declared.map((each) => each.replace(/:\d+ /, " "))).toEqual(
 			expect.arrayContaining([
-				"src/core/core.ts declares LegacyCallDied's",
 				"src/core/space/object.ts declares AlarmFailed's",
 				"src/core/space/services.ts declares SpaceUnreachable's",
 				"src/core/space/store.ts declares ThreadUnreadable's",
 				"src/edge/run.ts declares Unhandled's",
-				"src/log/legacy.ts declares LegacyStoreUnreachable's",
 				"src/log/service.ts declares CallFailed's",
 			]),
 		);

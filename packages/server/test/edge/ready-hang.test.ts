@@ -178,18 +178,6 @@ describe("a host's call to the core, its answer taken a moment late", () => {
 		await arm(false);
 		expect(await endedOnce("fetch")).toEqual(answered("fetch"));
 	});
-
-	// The form a caller naming no `rpc` is answered in, for one release: the core throws its refusal
-	// as it did, so the tail tells a throw from an answer. Deleted with log/legacy.ts.
-	it("ends as cancelled for having hung when a caller naming no rpc takes the thrown refusal late, as 0.10.0 callers did", async () => {
-		const space = await unanswering();
-		await coreTail().fetch("http://core-tail/?clear");
-
-		expect(await host(space).readyNamingNone(space, TAKES_MS)).toBe(UNREACHABLE);
-		expect(await endedOnce("ready")).toEqual([
-			{ method: "ready", outcome: "exception", exceptions: [expect.stringContaining("hung")] },
-		]);
-	});
 });
 
 describe("a host's call to the core, its answer taken at once", () => {

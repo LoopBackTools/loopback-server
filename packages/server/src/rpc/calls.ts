@@ -1,6 +1,4 @@
 import { Effect, Predicate } from "effect";
-import { legacyRejection } from "../log/legacy.ts";
-import type { LegacyBare } from "../log/legacy.ts";
 import type { Fields, Service } from "../log/line.ts";
 import { log } from "../log/logger.ts";
 import {
@@ -26,11 +24,8 @@ import type { CoreRpc } from "./wire.ts";
  *    caller, or as a host's call's last argument, at the method's full arity (`HOST_ARITY`);
  * 2. passes the raw calls through (`RAW_CALLS`);
  * 3. reads the answer with `answerOf`: its data comes back as data, and a failure it answered raises
- *    `CallFailed`, in the caller's own invocation, where nothing can be cancelled as hung; an older
- *    callee's bare answer is its data, mapped to the current form where it changed (`bare`);
- * 4. reads an older callee's named rejection (as a 0.10.0 core's `StoreUnreachable` and `CallDied`)
- *    as the same `CallFailed` (`legacyRejection`), and rethrows a platform fault as it came,
- *    remembering its call (`failedCallOf`);
+ *    `CallFailed`, in the caller's own invocation, where nothing can be cancelled as hung;
+ * 4. rethrows a platform fault as it came, remembering its call (`failedCallOf`);
  * 5. for a core's binding, pages for its failure, as the first alerted Worker to read it: one error
  *    for `CallDied`, `NotConfigured` or `CallInvalid`, and a warning for `StoreUnreachable`, naming
  *    the call, the workspace where the caller may name it, the request where there is one, the code
@@ -157,13 +152,6 @@ export interface AdapterSpec<Call extends string, Raw extends Call, Code extends
 	readonly codes: ReadonlyArray<Code>;
 	/** `args` with `rpc` named where the wire carries it for `call`. */
 	readonly wire: (call: Call, args: ReadonlyArray<unknown>) => ReadonlyArray<unknown>;
-	/** The classes an older callee threw, by name, as the codes they answer now. */
-	readonly legacyNames: Readonly<Partial<Record<string, Code>>>;
-	/**
-	 * An older callee's bare answer to a call in the current form, for a call whose data changed: its
-	 * data, or the failure it now answers (`log/legacy.ts`). Its data as it came when not given.
-	 */
-	readonly bare?: LegacyBare;
 	/** Whether a failure the callee answered is paged (`page`): a core's binding. */
 	readonly pages: boolean;
 }
@@ -236,25 +224,6 @@ const upgradeFailures = new WeakMap<Response, CallFailed>();
 export const upgradeFailureOf = (answer: Response): CallFailed | undefined =>
 	upgradeFailures.get(answer);
 
-/**
- * The error an older callee's named rejection, `cause`, answers now: its code's own fixed text, a
- * defect's with a fresh incident; a code with no fixed text, whose own check or setting says it, as
- * `NotConfigured`, the rejection's own message.
- */
-const legacyError = (code: string, cause: unknown): ServiceError => {
-	if (code === "CallDied") {
-		return { code, message: CODE_TEXT.CallDied, incident: newIncident() };
-	}
-
-	if (Object.hasOwn(CODE_TEXT, code)) {
-		// SAFETY: CODE_TEXT holds the code, as it was just asked.
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Object.hasOwn can't narrow the code to a key of the record
-		return { code, message: CODE_TEXT[code as keyof typeof CODE_TEXT] };
-	}
-
-	return { code, message: cause instanceof Error ? cause.message : "" };
-};
-
 /** An adapter's own members beside the view's: each call as an Effect, and its reader of a result read below it. */
 export interface Adapted<Effects, Call extends string, Code extends string> {
 	/** Each call but the raw ones as an Effect, paging as the promise form does. */
@@ -324,39 +293,25 @@ export const adapter =
 			try {
 				answer = await callOn(call, spec.wire(call, args));
 			} catch (error) {
-				const code = legacyRejection(error, spec.legacyNames);
+				remember(error, call);
 
-				if (code === undefined) {
-					remember(error, call);
-
-					throw error;
-				}
-
-				return { rpc: RPC_REVISION, ok: false, error: legacyError(code, error) };
+				throw error;
 			}
 
 			const read = answerOf(answer, spec.codes);
 
-			switch (read.form) {
-				case "bare":
-					return spec.bare === undefined
-						? { rpc: RPC_REVISION, ok: true, data: read.data }
-						: spec.bare(call, read.data);
-				case "tagged":
-					return read.result;
-				case "undecodable":
-					return {
+			return read.form === "tagged"
+				? read.result
+				: {
 						rpc: RPC_REVISION,
 						ok: false,
 						error: { code: "CallDied", message: CODE_TEXT.CallDied, incident: newIncident() },
 					};
-			}
 		};
 
 		/**
 		 * A raw call, passed through: a socket's upgrade answered 5xx is paged where the binding pages,
-		 * and kept by its answer (`upgradeFailureOf`); an older callee's named rejection is raised as
-		 * the failure it names, and paged, as a call's is.
+		 * and kept by its answer (`upgradeFailureOf`).
 		 */
 		// oxlint-disable-next-line anti-slop/no-unknown-returns, quality/no-unknown-returns -- a raw call's answer is handed on as it came: a Response, or the version handshake's number
 		const raw = async (call: Call, args: ReadonlyArray<unknown>): Promise<unknown> => {
@@ -365,15 +320,9 @@ export const adapter =
 			try {
 				answer = await callOn(call, args);
 			} catch (error) {
-				const code = legacyRejection(error, spec.legacyNames);
+				remember(error, call);
 
-				if (code === undefined) {
-					remember(error, call);
-
-					throw error;
-				}
-
-				throw raised(call, legacyError(code, error));
+				throw error;
 			}
 
 			// oxlint-disable-next-line @nkzw/no-instanceof -- a raw call answers a Response or a number, and only a Response is a socket's upgrade
@@ -493,7 +442,6 @@ const CORE_SPEC: AdapterSpec<CoreCall, RawCall, CoreError["code"]> = {
 	raw: RAW_CALLS,
 	codes: CORE_CODES,
 	wire: wiredBy(HOST_ARITY),
-	legacyNames: { StoreUnreachable: "StoreUnreachable", CallDied: "CallDied" },
 	pages: true,
 };
 

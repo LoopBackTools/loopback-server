@@ -19,9 +19,7 @@ import { boardOf, query, r1In, r2In, refusedWith, runAlarm } from "../core/owed.
  * The invariant of what a name is owed, as a property (the design's T9): agents follow the moves
  * the answers name, from each claim's receipt on, through sequences of calls and client faults a
  * generator draws, against a plain reference of whom each entry reaches (the design's section 3.1),
- * and six invariants are checked of what they were handed, acknowledged and shown. The same
- * sequences run against 0.9.1's core (test/core-091/invariant-091.test.ts) through a driver of its
- * own, where the agents follow 0.9.1's moves.
+ * and six invariants are checked of what they were handed, acknowledged and shown.
  */
 
 /** The names the agents under test hold, by index: each its own person's. */
@@ -148,6 +146,9 @@ export type Command = typeof Command.Type;
 
 /** How a subject's client behaves: one that acknowledges as the moves say, one that never sends `ack`, or an r1 caller. */
 export const Kind = Schema.Literals(["acking", "acking", "never", "r1"]);
+
+/** Whether a client of `kind` reads r1. */
+const isR1 = (kind: typeof Kind.Type) => kind === "r1";
 
 export type Kind = typeof Kind.Type;
 
@@ -279,8 +280,6 @@ export interface Holding {
 
 /** The calls the agents make, through one code's core, and what the harness reads of its board. */
 export interface Driver {
-	/** Whether this code's board keeps owed rows, receipts and marks: 0.10.0's does, 0.9.1's doesn't. */
-	readonly owes: boolean;
 	readonly callerOf: (space: string, person: Person, kind: Kind) => MessagesCaller;
 	readonly hold: (space: string, at: number) => Effect.Effect<void>;
 	readonly alarm: (space: string) => Effect.Effect<void>;
@@ -326,7 +325,7 @@ export interface Driver {
 	) => Effect.Effect<
 		{ freed?: boolean; unfollowed?: boolean; replied?: number; ackUnknown?: boolean } | Refused
 	>;
-	/** Every row owed to `name` on the board, by seq; none on a code that keeps none. */
+	/** Every row owed to `name` on the board, by seq. */
 	readonly owedOf: (space: string, name: string) => Effect.Effect<ReadonlyArray<number>>;
 }
 
@@ -374,12 +373,11 @@ export const refusing = <A>(call: PromiseLike<Answered>, schema: Schema.Codec<A,
 		Effect.catch((error) => Effect.succeed<Refused>({ refused: refusedWith(error).code })),
 	);
 
-/** A wait task's state as both codes answer it. */
+/** A wait task's state, as the core answers it. */
 const State = Schema.NullOr(Schema.Struct({ status: Schema.String }));
 
 /** This code's core, through `MESSAGES_CORE`, its board's owed rows read inside it. */
 export const DRIVER_010: Driver = {
-	owes: true,
 	callerOf: (space, person, kind) => (kind === "r1" ? r1In(space, person) : r2In(space, person)),
 	hold: (space, at) => Effect.sync(() => holdWorkspace(space, at)),
 	alarm: (space) => Effect.asVoid(runAlarm(boardOf(space, "b"))),
@@ -478,7 +476,7 @@ interface Session {
 	finished?: string;
 	/** The receipt of the answer it is handling now, finished or not. */
 	current?: string;
-	/** The `after` its next wait passes: from a board read, or for 0.9.1 and r1, the last move. */
+	/** The `after` its next wait passes: from a board read, or for r1, the last move. */
 	after?: number;
 	readonly tasks: Array<string>;
 	readonly late: Array<Answer>;
@@ -571,8 +569,6 @@ export const play = (driver: Driver, sequence: Sequence) =>
 			name === SUBJECTS[1] ? sequence.kinds[1] : sequence.kinds[0];
 
 		const kindOf = (name: string): Kind => sessions.get(name)?.kind ?? initialKind(name);
-
-		const isR1 = (kind: Kind) => kind === "r1" || !driver.owes;
 
 		const callerOf = (name: string, kind: Kind = kindOf(name)) =>
 			driver.callerOf(space, PEOPLE.get(name) ?? ADA, kind);
@@ -747,9 +743,7 @@ export const play = (driver: Driver, sequence: Sequence) =>
 
 		/** What the agent passes as `ack`: the last answer it finished, otherwise its claim's receipt. */
 		const ackOf = (session: Session) =>
-			session.kind === "acking" && driver.owes
-				? (session.finished ?? session.claimReceipt)
-				: undefined;
+			session.kind === "acking" ? (session.finished ?? session.claimReceipt) : undefined;
 
 		/** Runs `call` as `name`, claiming the name again, as its agent does, when it lapsed under it. */
 		const asName = <A extends object>(
@@ -792,7 +786,7 @@ export const play = (driver: Driver, sequence: Sequence) =>
 					}
 				}
 
-				// 0.9.1's moves, and r1's, name the cursor to wait after next.
+				// r1's moves name the cursor to wait after next.
 				if (isR1(session.kind)) {
 					session.after = answer.more ? (answer.rows.at(-1)?.seq ?? answer.head) : answer.head;
 				}
@@ -972,10 +966,8 @@ export const play = (driver: Driver, sequence: Sequence) =>
 				now += ms;
 				yield* driver.hold(space, now);
 
-				if (driver.owes) {
-					for (const [name, session] of sessions) {
-						endHolder(name, session);
-					}
+				for (const [name, session] of sessions) {
+					endHolder(name, session);
 				}
 
 				if (expiring) {
@@ -1093,7 +1085,7 @@ export const play = (driver: Driver, sequence: Sequence) =>
 								session.tasks.pop();
 								const told = yield* fetchResult(name, session, answer.taskId, command.fault);
 
-								if (driver.owes && (told?.reported ?? 0) > 0) {
+								if ((told?.reported ?? 0) > 0) {
 									broken.add(
 										`(f) ${name}'s wait task completed only to point out what it was handed`,
 									);
@@ -1333,31 +1325,29 @@ export const play = (driver: Driver, sequence: Sequence) =>
 		}
 
 		// (a) and (e), of the board's owed rows, before the drains acknowledge them.
-		if (driver.owes) {
-			for (const name of SUBJECTS) {
-				const owed = new Set(yield* driver.owedOf(space, name));
+		for (const name of SUBJECTS) {
+			const owed = new Set(yield* driver.owedOf(space, name));
 
-				for (const seq of owed) {
-					if (!reached.get(name)?.has(seq)) {
-						broken.add(`(e) entry ${seq} is owed to ${name}, which it never reached`);
-					}
+			for (const seq of owed) {
+				if (!reached.get(name)?.has(seq)) {
+					broken.add(`(e) entry ${seq} is owed to ${name}, which it never reached`);
 				}
+			}
 
-				// What an r1 holder still holding was handed goes at its next call, by the r1 rule.
-				const live = sessions.get(name);
-				const handedAtR1 = live !== undefined && isR1(live.kind) ? live.formed : new Set<number>();
+			// What an r1 holder still holding was handed goes at its next call, by the r1 rule.
+			const live = sessions.get(name);
+			const handedAtR1 = live !== undefined && isR1(live.kind) ? live.formed : new Set<number>();
 
-				for (const seq of reached.get(name) ?? []) {
-					if (
-						!owed.has(seq) &&
-						!acked.get(name)?.has(seq) &&
-						!excused.get(name)?.has(seq) &&
-						!handedAtR1.has(seq)
-					) {
-						broken.add(
-							`(a) entry ${seq} is no longer owed to ${name}, and no acknowledged receipt named it`,
-						);
-					}
+			for (const seq of reached.get(name) ?? []) {
+				if (
+					!owed.has(seq) &&
+					!acked.get(name)?.has(seq) &&
+					!excused.get(name)?.has(seq) &&
+					!handedAtR1.has(seq)
+				) {
+					broken.add(
+						`(a) entry ${seq} is no longer owed to ${name}, and no acknowledged receipt named it`,
+					);
 				}
 			}
 		}
@@ -1377,10 +1367,10 @@ export const play = (driver: Driver, sequence: Sequence) =>
 
 		// The second: a fresh session taking each name over. (b), its second part.
 		for (const name of SUBJECTS) {
-			yield* drain(name, yield* fresh(name, driver.owes ? "acking" : "r1"));
+			yield* drain(name, yield* fresh(name, "acking"));
 
 			for (const seq of reached.get(name) ?? []) {
-				if (!finishedRows.get(name)?.has(seq) && !excused.get(name)?.has(seq) && driver.owes) {
+				if (!finishedRows.get(name)?.has(seq) && !excused.get(name)?.has(seq)) {
 					broken.add(
 						`(b) entry ${seq} reached ${name} and was never in an answer an agent finished handling`,
 					);
@@ -1400,7 +1390,7 @@ export const play = (driver: Driver, sequence: Sequence) =>
 
 					const epoch = before.get(row.seq);
 
-					if (driver.owes && !answer.r1) {
+					if (!answer.r1) {
 						const expected =
 							epoch === undefined
 								? undefined

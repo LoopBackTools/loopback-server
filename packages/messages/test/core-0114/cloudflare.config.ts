@@ -1,7 +1,8 @@
 // The Worker the tests of a rollback to the published 0.11.4 run against: the core's own test Worker,
 // its Board, Directory and MessagesCore (test/core/worker.ts), beside 0.11.4's, from
 // `@loopbacktools/messages-0114`, so a board's tables move between the two codes, as a rollback and a
-// roll forward move them. A project of its own, as 0.9.1's is (test/core-091).
+// roll forward move them. A project of its own,
+// so 0.11.4 isn't in the core's main module, which every core test would pay for.
 import { bindings, defineConfig, exports } from "cf/config";
 // oxlint-disable-next-line import-x/no-namespace -- cf reads a Worker as the module namespace its `cf-worker` import gives; a named import would hand it one export instead.
 import * as entrypoint from "./worker.ts" with { type: "cf-worker" };

@@ -1,7 +1,6 @@
 /**
  * A board's whole SQLite, read out of one Durable Object and put into another, as the tests that run an
- * older release beside this code move a board between the two codes' objects (test/core-091/stores.ts,
- * test/core-0114/stores.ts).
+ * older release beside this code move a board between the two codes' objects (test/core-0114/rollback.test.ts).
  */
 
 /** Everything a board's SQLite holds of its own: each table's, index's and trigger's SQL, and every row. */

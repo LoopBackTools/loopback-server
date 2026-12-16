@@ -9,15 +9,12 @@ import type { Caller, CoreCalls, RawCall } from "./types.ts";
  * read (`coreCalls`), the core that answers it, an edge's ports that hand a binding over, and a host's
  * router below the edge. Everything else calls the core through `coreCalls`, whose view is
  * `CoreCalls`, so no call site meets a `ServiceResult`, and none can drop a failure.
- *
- * A caller naming no `rpc`, as every 0.10.0 caller does, is answered as it was: the value bare, or
- * the failure thrown (`legacyAnswer`), for one release.
  */
 
 /**
- * A caller as the wire carries it: the caller, and the revision of the answer it reads. An older
- * core ignores the field; a caller naming none, or anything but a number of 2 or more, is answered
- * at revision 1, bare.
+ * A caller as the wire carries it: the caller, and the revision of the answer it reads. The
+ * core answers every caller at revision 2, the only one there is, so it reads the field once there is
+ * a later one to answer at.
  */
 export interface WireCaller extends Caller {
 	readonly rpc?: number;

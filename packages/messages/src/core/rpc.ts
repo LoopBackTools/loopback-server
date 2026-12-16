@@ -132,7 +132,6 @@ export type BoardOperation =
 	| "checkWait"
 	| "waitResult"
 	| "cancelWait"
-	| "takeBack"
 	| "removeEntry"
 	| "removePerson"
 	| "keepWords";

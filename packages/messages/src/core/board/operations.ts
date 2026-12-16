@@ -41,7 +41,6 @@ import { countThread } from "./count-outbox.ts";
 import type { CountOutbox } from "./count-outbox.ts";
 import { Entries, WriteLock } from "./entries.ts";
 import type { Removed, Writing } from "./entries.ts";
-import { TakeBackArguments, takeBack } from "./handovers.ts";
 import { Following } from "./live.ts";
 import {
 	Keys,
@@ -807,11 +806,9 @@ export const removeEntry = Effect.fn("Board.removeEntry")(function* ({
  * What the board's one alarm does when it fires: first up to `CATCH_UP_CHUNKS_PER_ALARM` chunks of
  * the catch-up, and a batch of the threads its host counts (`handOver`), then, in one transaction, holding the board's write lock (`WriteLock`), as a lapse it
  * writes moves the board's head: settles the leases that have
- * run out by now (`leasesDue`), deletes the wait tasks a day old, lets go of the calls kept for a
- * cancel an hour on (`CallHandovers`), closes the live sockets whose credentials have run out
+ * run out by now (`leasesDue`), deletes the wait tasks a day old, closes the live sockets whose credentials have run out
  * (`Following.expire`), lets go of the people removed `REMOVED_KEEP_MS` ago, and sets itself for the
- * earliest of the next lease to end, the next task to turn a day old, the next call to turn an hour
- * old, the next socket's credential to run out, the next removed person to be let go of, the next
+ * earliest of the next lease to end, the next task to turn a day old, the next socket's credential to run out, the next removed person to be let go of, the next
  * threads to hand over (`handOverDue`), and, while the board is behind, the next chunk of the catch-up, now, or `CATCH_UP_RETRY_MS` on after one that
  * failed; or, with none, for nothing. Then it wakes the waits a lapse it wrote matches (`woken`).
  */
@@ -1010,10 +1007,6 @@ export const operate = (
 
 		case "cancelWait": {
 			return reading(TaskArguments, cancelWait, noToken);
-		}
-
-		case "takeBack": {
-			return writing(TakeBackArguments, takeBack, noToken);
 		}
 
 		case "removePerson": {

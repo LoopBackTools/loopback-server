@@ -521,47 +521,31 @@ const openedThrough = async (edge: (request: Request) => Promise<Response>) => {
 	return { response, lines };
 };
 
-describe("a live socket whose store didn't answer", () => {
-	it.each([
-		[
-			"answered it 503, as this code's core does",
-			async () =>
-				Response.json(
-					{ code: "core.retry_later", message: "A store didn't answer. Try again." },
-					{ status: 503, headers: { "Retry-After": "5" } },
-				),
-		],
-		[
-			"threw it, as a 0.10.0 core does",
-			async () => {
-				throw Object.assign(new Error("A store didn't answer. The core logged why."), {
-					name: "StoreUnreachable",
-					remote: true,
-				});
-			},
-		],
-	])(
-		"is answered 503 core.retry_later, as the inbox's event socket is, when its core %s",
-		async (_how, upgrade: () => Promise<Response>) => {
-			const { response, lines } = await openedThrough(
-				edgeWith(budgetsFor("free"), { core: () => coreAnsweringSockets(upgrade) }),
-			);
-
-			expect(response.status).toBe(503);
-			expect(response.headers.get("Retry-After")).toBe("5");
-			expect(await response.json()).toEqual({
-				code: "core.retry_later",
-				message: "A store didn't answer. Try again.",
-			});
-			// Paged once, a warning, by the adapter that read it; nothing more, and no error.
-			expect(
-				lines
-					.filter(({ line }) => line.includes("messages.core_failed"))
-					.map(({ method }) => method),
-			).toEqual(["warn"]);
-			expect(lines.filter(({ method }) => method === "error")).toEqual([]);
-		},
+/** What the core answers a live socket's upgrade whose store didn't answer. */
+const unreachedUpgrade = async () =>
+	Response.json(
+		{ code: "core.retry_later", message: "A store didn't answer. Try again." },
+		{ status: 503, headers: { "Retry-After": "5" } },
 	);
+
+describe("a live socket whose store didn't answer", () => {
+	it("is answered 503 core.retry_later, as the inbox's event socket is", async () => {
+		const { response, lines } = await openedThrough(
+			edgeWith(budgetsFor("free"), { core: () => coreAnsweringSockets(unreachedUpgrade) }),
+		);
+
+		expect(response.status).toBe(503);
+		expect(response.headers.get("Retry-After")).toBe("5");
+		expect(await response.json()).toEqual({
+			code: "core.retry_later",
+			message: "A store didn't answer. Try again.",
+		});
+		// Paged once, a warning, by the adapter that read it; nothing more, and no error.
+		expect(
+			lines.filter(({ line }) => line.includes("messages.core_failed")).map(({ method }) => method),
+		).toEqual(["warn"]);
+		expect(lines.filter(({ method }) => method === "error")).toEqual([]);
+	});
 });
 
 describe("a live socket the core couldn't open", () => {

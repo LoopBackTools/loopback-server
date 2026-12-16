@@ -320,6 +320,13 @@ export const MIGRATIONS = {
 			)
 		`;
 	}),
+	"0013_drop_call_handovers": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+		// What a cancelled call was handed was kept in it (0006), which no code has read or written since
+		// 0.10.0: an answer moves no read point, so a cancel takes nothing back. 0.11.4 runs
+		// a board without it, so a rollback there needs no schema floor.
+		yield* sql`DROP TABLE call_handovers`;
+	}),
 };
 
 /** The newest migration this code ships: the highest schema floor it runs a board at. */

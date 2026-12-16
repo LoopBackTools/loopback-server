@@ -27,13 +27,6 @@ import { keepEach, KeepWordsArguments, KeptWord, PauseWords } from "./pause-word
  * and lets the mark go once every board has removed them, so someone who joins again by the same id
  * starts afresh.
  *
- * It keeps the calls its workspace's callers cancelled on another request, as a 2025-era MCP client
- * cancels one, for a while, so a wait held for the call, on whichever board, hears it at its next
- * lap and before it hands anything over (`MessagesCore.cancelCall`); and the boards each such call
- * waited on, so a cancel reaches the board that may have handed the call something, to take it back.
- * A cancel names nothing but its call, so the workspace's one directory is where a wait and its
- * cancel meet.
- *
  * It keeps the host's last word on each person, paused or carrying on (`PauseWords`), which its boards
  * carry copies of: the core hands each word on to the boards known as it is kept (`keepWords`), and a
  * board made after it hears the word on a person as it tells of them (`reachedWith`).
@@ -92,6 +85,13 @@ export const MIGRATIONS = {
 				until INTEGER, status INTEGER, code TEXT, message TEXT
 			)
 		`;
+	}),
+	"0005_drop_cancelled_calls": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+		// What a cancel of a 2025-era client's call was kept by (0002, 0003), which no code has read or
+		// written since 0.10.0: an answer moves no read point, so a cancel takes nothing back.
+		yield* sql`DROP TABLE cancelled_calls`;
+		yield* sql`DROP TABLE waiting_calls`;
 	}),
 };
 
@@ -212,29 +212,6 @@ const beginRemoval = Effect.fn("Directory.beginRemoval")(function* (person: stri
 	);
 });
 
-/*
- * A 0.9.1 core's take-back of a 2025-era client's cancelled call: there is nothing to take back once
- * an answer moves no read point, so each operation answers what is true and touches no table. A 0.9.1
- * core still calls them while it runs beside this directory, for one release: a store serves an
- * operation for one release after its last caller is gone (docs/versioned-messages.md). 0.10.1 deletes
- * them, with the `waiting_calls` and `cancelled_calls` tables.
- */
-
-/** A 0.9.1 core's wait says which board it waits on: nothing is kept, so `null`. */
-const waitingOn = Effect.fn("Directory.waitingOn")(function* (_call: string, _board: string) {
-	return yield* Effect.succeed(null);
-});
-
-/** A 0.9.1 core's cancel of a call: no board has anything to take back. */
-const cancelCall = Effect.fn("Directory.cancelCall")(function* (_call: string) {
-	return yield* Effect.succeed<ReadonlyArray<string>>([]);
-});
-
-/** Whether a 0.9.1 core's call was cancelled: none is kept, so never. */
-const cancelled = Effect.fn("Directory.cancelled")(function* (_call: string) {
-	return yield* Effect.succeed(false);
-});
-
 /**
  * Lets the mark of the person `person`'s removal go, and the host's word on them, once every board has
  * removed them.
@@ -278,12 +255,6 @@ const DIRECTORY_ARGUMENTS = {
 	beginRemoval: Schema.Struct({ person: Schema.String }),
 	/** The person's removal is done (`endRemoval`). */
 	endRemoval: Schema.Struct({ person: Schema.String }),
-	/** The call waits on the board, for a cancel of it to reach the board (`waitingOn`). */
-	waitingOn: Schema.Struct({ call: Schema.String, board: Schema.String }),
-	/** The call was cancelled on another request: the boards it waited on (`cancelCall`). */
-	cancelCall: Schema.Struct({ call: Schema.String }),
-	/** Whether the call was cancelled, within the last `CANCEL_KEEP_MS` (`cancelled`). */
-	cancelled: Schema.Struct({ call: Schema.String }),
 };
 
 /** Everything the directory serves through its `call`, by name. */
@@ -306,9 +277,6 @@ export const DIRECTORY_ANSWERS = {
 	known: BoardNames,
 	beginRemoval: BoardNames,
 	endRemoval: Schema.Null,
-	waitingOn: Schema.Null,
-	cancelCall: BoardNames,
-	cancelled: Schema.Boolean,
 } satisfies Record<DirectoryOperation, Schema.Decoder<Schema.Json>>;
 
 /**
@@ -364,20 +332,6 @@ const operate = (
 			return served(DIRECTORY_ARGUMENTS.endRemoval, ({ person }) =>
 				Effect.as(endRemoval(person), null),
 			);
-		}
-
-		case "waitingOn": {
-			return served(DIRECTORY_ARGUMENTS.waitingOn, ({ call, board }) =>
-				Effect.as(waitingOn(call, board), null),
-			);
-		}
-
-		case "cancelCall": {
-			return served(DIRECTORY_ARGUMENTS.cancelCall, ({ call }) => cancelCall(call));
-		}
-
-		case "cancelled": {
-			return served(DIRECTORY_ARGUMENTS.cancelled, ({ call }) => cancelled(call));
 		}
 
 		default: {

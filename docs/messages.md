@@ -629,8 +629,7 @@ this section says which is Messages'.
   revision"). A caller reads the core through its adapter, `messagesCalls`
   (`@loopbacktools/messages/rpc`, which a host that calls the core imports, as an edge imports
   `@loopbacktools/server/rpc`), as `MessagesCoreCalls`: the adapter names `rpc`, raises a failure as
-  `CallFailed` in its caller, reads a 0.10.0 core's bare `NotConfigured` and `CoreBehind` and its
-  thrown `StoreUnreachable` and `CallDied` as the same failures, and pages for a failure,
+  `CallFailed` in its caller, and pages for a failure,
   `messages.core_failed`, an error for a defect or a setting and a warning for a store, naming the
   core's incident. What crosses the binding is `MessagesCoreRpc` (`@loopbacktools/messages/wire`).
   The edge answers each refusal at its status, as JSON with its code, and over MCP as the agent
@@ -684,11 +683,11 @@ this section says which is Messages'.
   null, and a person's removal finds their entries by `person`, so a kind that leaves it null is out of
   that removal's reach.
 - **Store operations.** A store serves an operation for one release after its last caller is gone, as
-  a table keeps a column for one release after its last reader. So 0.10.0 keeps a board's `takeBack`
-  and a directory's `waitingOn`, `cancelCall` and `cancelled` for a 0.9.1 core still running beside
-  them, answering what is true and touching no table, and the core keeps `MessagesCore.cancelCall` for
-  a 0.9.1 edge, touching no store and answering `{ status: 200, body: null }`, bare, to every caller.
-  It is no call of the RPC's type or of `MESSAGES_CORE_CALLS`. The release after 0.11.0 deletes them.
+  a table keeps a column for one release after its last reader. So 0.12.0
+  deletes the four a 0.9.1 core called to cancel a 2025-era client's call, a board's `takeBack` and a
+  directory's `waitingOn`, `cancelCall` and `cancelled`, with the core's own `cancelCall` and the
+  tables they were kept in (a board's migration 0013, a directory's 0005). 0.11.4 reads none of the
+  tables, so a rollback to it still runs both stores.
 - **MCP.** MCP versions its own protocol on every request, and the tools' inputs only grow, as
   Loopback's do.
 

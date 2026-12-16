@@ -2,8 +2,7 @@
 // does (packages/server/test/core/answers.test.ts): called over the raw binding, naming revision 2 of
 // the answer, against stores that never answer (`UnansweredCore`, ./worker.ts), each call but the raw
 // ones answers a `ServiceResult` that failed, `StoreUnreachable`; a Worker that can't run any call
-// answers `NotConfigured`, and a core older than its caller `CoreBehind`. A caller that names no
-// `rpc` is answered as before, for one release. A row for every call (`Record<…>`), so a call added
+// answers `NotConfigured`, and a core older than its caller `CoreBehind`. A row for every call (`Record<…>`), so a call added
 // later fails here until it has one.
 import { createExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -86,8 +85,8 @@ describe("every call Messages' core serves", () => {
 		for (const answer of [
 			await core.post(atTwo(space), { as: "alpha.token", text: "Hello." }),
 			await core.boards(atTwo(space)),
-			await core.erase(space, 2),
-			await core.ready(space, 2),
+			await core.erase(space),
+			await core.ready(space),
 		]) {
 			expect(answer).toEqual(failedWith("NotConfigured", KEY_UNSET));
 		}
@@ -99,37 +98,6 @@ describe("every call Messages' core serves", () => {
 
 		expect(await unanswered().boards(later)).toEqual(failedWith("CoreBehind"));
 	});
-
-	it("answers a caller that names no rpc as it did, for one release: bare, or thrown as before", async () => {
-		const space = freshSpace();
-		const core = keyless();
-		const later = { ...callerIn(space), revision: 99 };
-
-		// A person's or an agent's call: the deployment that can't run it, and the core behind its
-		// caller, as the bare answers they were.
-		expect(await core.boards(callerIn(space))).toEqual({
-			status: 500,
-			body: { code: "server.not_configured", message: KEY_UNSET },
-		});
-		expect(await unanswered().boards(later)).toEqual({
-			status: 503,
-			body: { code: "CoreBehind", message: expect.any(String) },
-		});
-
-		// A host's call, and a call whose store never answered, thrown as `StoreUnreachable`.
-		for (const call of [
-			async () => core.ready(space),
-			async () => unanswered().boards(callerIn(space)),
-		]) {
-			// oxlint-disable-next-line no-await-in-loop -- one call after another
-			expect(await Promise.allSettled([call()])).toEqual([
-				{
-					status: "rejected",
-					reason: expect.objectContaining({ name: "StoreUnreachable" }),
-				},
-			]);
-		}
-	}, 30_000);
 
 	it("answers a call whose run was interrupted before its boundary answered CallDied, naming an incident one error names", () => {
 		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -147,18 +115,5 @@ describe("every call Messages' core serves", () => {
 				"loopback.incident.id": incident,
 			}),
 		]);
-	});
-
-	it("answers a 0.9.1 edge's cancelCall bare to every caller, whatever it names, touching no store", async () => {
-		const space = freshSpace();
-
-		// SAFETY: cancelCall is no call of the RPC, but the entrypoint still serves it, one release.
-		// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- the wire's type no longer names it, which is the point
-		const core = env.UNANSWERED_CORE as unknown as {
-			cancelCall: (caller: MessagesWireCaller, call: string) => Promise<object>;
-		};
-
-		expect(await core.cancelCall(callerIn(space), "a-call")).toEqual({ status: 200, body: null });
-		expect(await core.cancelCall(atTwo(space), "a-call")).toEqual({ status: 200, body: null });
 	});
 });

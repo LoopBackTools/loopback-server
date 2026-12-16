@@ -2,8 +2,6 @@
 // `pnpm typecheck` checks this file, and a directive below that nothing needs fails it as unused
 // (TS2578). The older releases are their published declarations, frozen (./older/*/SOURCE).
 //
-// - No answer of an older core has a top-level `rpc`, so a caller's reader (`answerOf`) tells the
-//   envelope from an older core's bare answer by that key alone, never by sniffing.
 // - `rpc`, a host's call's last argument, lands after every argument an older core reads: each older
 //   host call's parameters, position by position, take what the new one passes there.
 // - Every call but the raw ones of the class a binding reaches, `Core`, answers a `ServiceResult` of
@@ -16,41 +14,8 @@ import type { CoreRpc } from "../../src/rpc/wire.ts";
 import type { CoreRpc as CoreRpc0100 } from "./older/server-0.10.0/rpc.d.ts";
 import type { CoreRpc as CoreRpc087 } from "./older/server-0.8.7/rpc.d.ts";
 
-/**
- * Whether a value of type `A` can have a top-level `rpc` key, distributed over a union, `never` for
- * none: an object naming it, or one with a string index signature, which could hold it.
- */
-type HasTopLevelRpc<A> = A extends unknown
-	? A extends object
-		? "rpc" extends keyof A
-			? A
-			: string extends keyof A
-				? A
-				: never
-		: never
-	: never;
-
-/** Every answer a core's methods give, each method's settled answer, as a union over its methods. */
-type AnswersOf<Rpc> = {
-	[Method in keyof Rpc]: Rpc[Method] extends (...args: never) => infer Answer
-		? HasTopLevelRpc<Awaited<Answer>>
-		: never;
-}[keyof Rpc];
-
 /** True when `A` is `never`. */
 type IsNever<A> = [A] extends [never] ? true : false;
-
-// No answer of the published 0.10.0 core, nor of 0.8.7, the oldest build of a core a host wants, has
-// a top-level `rpc`.
-const noRpcIn0100: IsNever<AnswersOf<CoreRpc0100>> = true;
-const noRpcIn087: IsNever<AnswersOf<CoreRpc087>> = true;
-
-// The check can fail: an answer naming `rpc`, or one with an index signature, is one it finds.
-// @ts-expect-error An answer naming `rpc` at its top level is found.
-const rpcFound: IsNever<AnswersOf<{ call: () => Promise<{ rpc: 1 } | undefined> }>> = true;
-
-// @ts-expect-error So is one that could hold it, a record of any keys.
-const indexFound: IsNever<AnswersOf<{ call: () => Promise<Record<string, number>> }>> = true;
 
 /**
  * Whether a host call's parameters, `Older`, an older core's, sit position by position under what
@@ -243,10 +208,6 @@ const results: AnswersResults<Core> = {
 const bare: AnswersResults<Omit<Core, "ready"> & { readonly ready: () => Promise<void> }> = results;
 
 void [
-	noRpcIn0100,
-	noRpcIn087,
-	rpcFound,
-	indexFound,
 	hostCallsRead,
 	keptFrom0100,
 	keptFrom087,

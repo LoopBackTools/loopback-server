@@ -507,7 +507,7 @@ describe("a store that didn't answer", () => {
 		type Answered = object;
 
 		const calls: ReadonlyArray<readonly [string, () => Promise<Answered>, Answered]> = [
-			["erase", async () => reached.erase(space, 2), UNANSWERED],
+			["erase", async () => reached.erase(space), UNANSWERED],
 			[
 				"fetch",
 				async () => {
@@ -603,20 +603,23 @@ describe("a store reset as a call reached it", () => {
 
 		// A follower's read moves nothing, so a board reset as it reached it is called again.
 		refusals.push(reset());
-		expect(await refused.follow(ada, { board: "alpha", after: 0 })).toMatchObject({ status: 200 });
+		expect(await refused.follow(ada, { board: "alpha", after: 0 })).toMatchObject({
+			data: { status: 200 },
+		});
 		expect(stubs()).toBe(2);
 
 		// So is one that met the board's own restart onto newer code, which the platform doesn't mark.
 		refusals.push(new Error(RESTART_REASON));
-		expect(await refused.follow(ada, { board: "alpha", after: 0 })).toMatchObject({ status: 200 });
+		expect(await refused.follow(ada, { board: "alpha", after: 0 })).toMatchObject({
+			data: { status: 200 },
+		});
 		expect(stubs()).toBe(4);
 
 		// And the workspace's boards, from its directory.
 		refusals.push(reset());
 
 		expect(await refused.boards(ada)).toMatchObject({
-			status: 200,
-			body: { boards: [expect.objectContaining({ name: "alpha" })] },
+			data: { status: 200, body: { boards: [expect.objectContaining({ name: "alpha" })] } },
 		});
 
 		expect(stubs()).toBe(6);

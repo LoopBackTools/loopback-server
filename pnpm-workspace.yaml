@@ -26,18 +26,6 @@ minimumReleaseAgeExclude:
   - "@effect/vitest@4.2.0" # published 2026-12-02, two weeks old on 2026-12-16
   - "effect@4.2.0" # published 2026-12-02, two weeks old on 2026-12-16
   - "typespec-http-mcp@0.11.0" # published 2026-12-06, two weeks old on 2026-12-20
-  # Messages 0.9.1 and the server 0.9.1, the releases before 0.10.0, which Messages' tests of a
-  # rollback and of version skew bind under aliases (packages/messages, @loopbacktools/messages-091
-  # and @loopbacktools/server-091), with the contract they depend on.
-  - "@loopbacktools/messages@0.9.1" # published 2026-12-09, two weeks old on 2026-12-23
-  - "@loopbacktools/server@0.9.1" # published 2026-12-09, two weeks old on 2026-12-23
-  - "@loopbacktools/contract@0.9.1" # published 2026-12-09, two weeks old on 2026-12-23
-  # Messages 0.10.0 and the server 0.10.0, which production runs until each workspace moves, and which
-  # Messages' tests of this code's edge in front of them bind under aliases (packages/messages,
-  # @loopbacktools/messages-0100 and @loopbacktools/server-0100), with the contract they depend on.
-  - "@loopbacktools/messages@0.10.0" # published 2026-12-10, two weeks old on 2026-12-24
-  - "@loopbacktools/server@0.10.0" # published 2026-12-10, two weeks old on 2026-12-24
-  - "@loopbacktools/contract@0.10.0" # published 2026-12-10, two weeks old on 2026-12-24
   # Messages 0.11.4 and the server 0.11.4, which production runs until it moves past them, and which
   # Messages' tests of a rollback to it and of its edge over this code's core bind under aliases
   # (packages/messages, @loopbacktools/messages-0114 and @loopbacktools/server-0114), with the

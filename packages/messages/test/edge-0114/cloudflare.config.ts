@@ -1,8 +1,8 @@
 // The Worker the published 0.11.4 edge runs in against this code's core: the server's 0.11.4 edge,
 // behind the token gate, with Messages' 0.11.4 mount on it, in front of the server's 0.11.4 inbox core
 // and this code's Messages core, each a binding to the Worker's own entrypoint (./worker.ts), as
-// production runs while its cores have moved and its edge hasn't. A project of its own, as 0.9.1's is
-// (test/edge-091).
+// production runs while its cores have moved and its edge hasn't. A project of its own, so
+// 0.11.4 isn't in the edge's main module.
 import { bindings, defineConfig, exports } from "cf/config";
 // oxlint-disable-next-line import-x/no-namespace -- cf reads a Worker as the module namespace its `cf-worker` import gives; a named import would hand it one export instead.
 import * as entrypoint from "./worker.ts" with { type: "cf-worker" };

@@ -1,10 +1,4 @@
-import {
-	adapter,
-	bareProblems,
-	CODE_TEXT,
-	MESSAGES_CODES,
-	wiredBy,
-} from "@loopbacktools/server/rpc";
+import { adapter, MESSAGES_CODES, wiredBy } from "@loopbacktools/server/rpc";
 import type {
 	Adapted,
 	CallFailed,
@@ -27,9 +21,7 @@ import type { MessagesCoreRpc } from "./wire.ts";
  * entrypoint (`MessagesCoreRpc`), which every caller reads through, as `MessagesCoreCalls`, as the
  * server's core is read (`coreCalls` in `@loopbacktools/server/rpc`, whose adapter it is). It names
  * `rpc` in the caller, or as a host's call's last argument at its full arity (`MESSAGES_HOST_ARITY`);
- * reads each answer, raising what the core answered it failed with as `CallFailed`; reads a 0.10.0
- * core's thrown `StoreUnreachable` and `CallDied`, and its bare `NotConfigured` and `CoreBehind`
- * answers, as the same failures; and pages for a failure, as the first alerted Worker to read it,
+ * reads each answer, raising what the core answered it failed with as `CallFailed`; and pages for a failure, as the first alerted Worker to read it,
  * unless the caller is the core's own Worker (`quiet`).
  */
 
@@ -70,13 +62,6 @@ const messagesAdapter = adapter({
 	raw: MESSAGES_RAW_CALLS,
 	codes: MESSAGES_CODES,
 	wire: wiredBy(MESSAGES_HOST_ARITY),
-	legacyNames: { StoreUnreachable: "StoreUnreachable", CallDied: "CallDied" },
-	// A 0.10.0 core answered a person's or an agent's call 500 `server.not_configured` as data, and
-	// 503 `CoreBehind`: each a failure of its own now.
-	bare: bareProblems([
-		{ status: 500, code: "server.not_configured", as: "NotConfigured" },
-		{ status: 503, code: "CoreBehind", as: "CoreBehind", text: CODE_TEXT.CoreBehind },
-	]),
 	pages: true,
 });
 

@@ -282,24 +282,12 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.0(effect@4.2.0)(vitest@5.0.5(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(yaml@2.9.1)))
-      '@loopbacktools/messages-0100':
-        specifier: npm:@loopbacktools/messages@0.10.0
-        version: '@loopbacktools/messages@0.10.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(effect@4.2.0)'
       '@loopbacktools/messages-0114':
         specifier: npm:@loopbacktools/messages@0.11.4
         version: '@loopbacktools/messages@0.11.4(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(effect@4.2.0)'
-      '@loopbacktools/messages-091':
-        specifier: npm:@loopbacktools/messages@0.9.1
-        version: '@loopbacktools/messages@0.9.1(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(effect@4.2.0)'
-      '@loopbacktools/server-0100':
-        specifier: npm:@loopbacktools/server@0.10.0
-        version: '@loopbacktools/server@0.10.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(effect@4.2.0)'
       '@loopbacktools/server-0114':
         specifier: npm:@loopbacktools/server@0.11.4
         version: '@loopbacktools/server@0.11.4(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(effect@4.2.0)'
-      '@loopbacktools/server-091':
-        specifier: npm:@loopbacktools/server@0.9.1
-        version: '@loopbacktools/server@0.9.1(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(effect@4.2.0)'
       '@modelcontextprotocol/client':
         specifier: 'catalog:'
         version: 2.4.0
@@ -1053,24 +1041,6 @@ packages:
   '@keyv/serialize@1.1.1':
     resolution: {integrity: sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA==}
 
-  '@loopbacktools/contract@0.10.0':
-    resolution: {integrity: sha512-l4pJj5bU1s1tLt00S6mMFj3aWmPoH4GhRRjQhN+lrGjjK3s2uyu04xKqBIQB5FKPvhiWn86NVT3RhEdvfEPE3w==}
-    peerDependencies:
-      '@typespec/compiler': ^1.17.0
-      '@typespec/http': ^1.17.0
-      '@typespec/openapi': ^1.17.0
-      '@typespec/versioning': ^0.87.0
-      effect: ^4.2.0
-    peerDependenciesMeta:
-      '@typespec/compiler':
-        optional: true
-      '@typespec/http':
-        optional: true
-      '@typespec/openapi':
-        optional: true
-      '@typespec/versioning':
-        optional: true
-
   '@loopbacktools/contract@0.11.4':
     resolution: {integrity: sha512-hCq/YTfS1afYlTtrsoCMd7N732Q7h/+zHcJjgXMhJkIWaxzEhK58rTESCpu+HfruYcXRbPBnKKdWFbleAotKbg==}
     peerDependencies:
@@ -1089,51 +1059,13 @@ packages:
       '@typespec/versioning':
         optional: true
 
-  '@loopbacktools/contract@0.9.1':
-    resolution: {integrity: sha512-aq8JYoIFgjHD49b3hg2WLQbQjF8KaEl90yIHMs2PgynygY4klyzKdgS7TFnY8R9XLeHrE3UZHWNXUppzsGgQ1A==}
-    peerDependencies:
-      '@typespec/compiler': ^1.17.0
-      '@typespec/http': ^1.17.0
-      '@typespec/openapi': ^1.17.0
-      '@typespec/versioning': ^0.87.0
-      effect: ^4.2.0
-    peerDependenciesMeta:
-      '@typespec/compiler':
-        optional: true
-      '@typespec/http':
-        optional: true
-      '@typespec/openapi':
-        optional: true
-      '@typespec/versioning':
-        optional: true
-
-  '@loopbacktools/messages@0.10.0':
-    resolution: {integrity: sha512-t4/qfpZYPrTF8+GnDT/R9AIj/lmGEVwWtr5jpf76U3KGR2TitW+LDcKT64MnzJl2865bELfRj9Gr4r8WJsCfAg==}
-    peerDependencies:
-      effect: ^4.2.0
-
   '@loopbacktools/messages@0.11.4':
     resolution: {integrity: sha512-Z4Rho3cEbXU9UcmRbU2QC7pYRRKHhwN8yy4nMfoILYSOGRVW8YEYfPBwwRn1mZWB3i9qHgXnxbTx/uXBDMaa2Q==}
     peerDependencies:
       effect: ^4.2.0
 
-  '@loopbacktools/messages@0.9.1':
-    resolution: {integrity: sha512-3iBENIpr9Z/17H/nzKsqJrGY4PF6N/pum03w6eVTPCR78N/CpL82Z2lN3N1MYHBI1dbhuPe3A3+Sgsz3y3/q2Q==}
-    peerDependencies:
-      effect: ^4.2.0
-
-  '@loopbacktools/server@0.10.0':
-    resolution: {integrity: sha512-uo6a0sPjVPz3Ygx0r3CpwLN8Y4S/ZUsY++UNZiaUm9ayTTxLp7tAyfIUbDhIENTFYxY2UK7BNoMrHeHoIE2ErA==}
-    peerDependencies:
-      effect: ^4.2.0
-
   '@loopbacktools/server@0.11.4':
     resolution: {integrity: sha512-ChpIGgtxjYuCbESUXw56xtClllGu4QlX/vrTCwKDkZ7CBiPEAKdeqB9AOYnSl87TtpXZ8wbziLyqpPr6nQ4IIQ==}
-    peerDependencies:
-      effect: ^4.2.0
-
-  '@loopbacktools/server@0.9.1':
-    resolution: {integrity: sha512-PodVI/saYHaaYAJQAvmEWB/9ky6eWj3Yl+Mz1FHuSd9CU28c85HUSedZ7M24H/1dnpVgtSNYrt4Y8apNyLz0og==}
     peerDependencies:
       effect: ^4.2.0
 
@@ -3779,15 +3711,6 @@ snapshots:
 
   '@keyv/serialize@1.1.1': {}
 
-  '@loopbacktools/contract@0.10.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(effect@4.2.0)':
-    dependencies:
-      effect: 4.2.0
-    optionalDependencies:
-      '@typespec/compiler': 1.17.0(@types/node@24.19.2)
-      '@typespec/http': 1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))
-      '@typespec/openapi': 1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))
-      '@typespec/versioning': 0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))
-
   '@loopbacktools/contract@0.11.4(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(effect@4.2.0)':
     dependencies:
       effect: 4.2.0
@@ -3796,32 +3719,6 @@ snapshots:
       '@typespec/http': 1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))
       '@typespec/openapi': 1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))
       '@typespec/versioning': 0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))
-
-  '@loopbacktools/contract@0.9.1(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(effect@4.2.0)':
-    dependencies:
-      effect: 4.2.0
-    optionalDependencies:
-      '@typespec/compiler': 1.17.0(@types/node@24.19.2)
-      '@typespec/http': 1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))
-      '@typespec/openapi': 1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))
-      '@typespec/versioning': 0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))
-
-  '@loopbacktools/messages@0.10.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(effect@4.2.0)':
-    dependencies:
-      '@effect/sql-sqlite-do': 4.2.0(effect@4.2.0)
-      '@hono/zod-validator': 0.9.1(hono@4.13.19)(zod@4.6.7)
-      '@loopbacktools/contract': 0.10.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(effect@4.2.0)
-      '@loopbacktools/server': 0.10.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(effect@4.2.0)
-      '@modelcontextprotocol/server': 2.4.0
-      effect: 4.2.0
-      hono: 4.13.19
-      secure-json-parse: 4.1.1
-      zod: 4.6.7
-    transitivePeerDependencies:
-      - '@typespec/compiler'
-      - '@typespec/http'
-      - '@typespec/openapi'
-      - '@typespec/versioning'
 
   '@loopbacktools/messages@0.11.4(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(effect@4.2.0)':
     dependencies:
@@ -3840,64 +3737,11 @@ snapshots:
       - '@typespec/openapi'
       - '@typespec/versioning'
 
-  '@loopbacktools/messages@0.9.1(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(effect@4.2.0)':
-    dependencies:
-      '@effect/sql-sqlite-do': 4.2.0(effect@4.2.0)
-      '@hono/zod-validator': 0.9.1(hono@4.13.19)(zod@4.6.7)
-      '@loopbacktools/contract': 0.9.1(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(effect@4.2.0)
-      '@loopbacktools/server': 0.9.1(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(effect@4.2.0)
-      '@modelcontextprotocol/server': 2.4.0
-      effect: 4.2.0
-      hono: 4.13.19
-      secure-json-parse: 4.1.1
-      zod: 4.6.7
-    transitivePeerDependencies:
-      - '@typespec/compiler'
-      - '@typespec/http'
-      - '@typespec/openapi'
-      - '@typespec/versioning'
-
-  '@loopbacktools/server@0.10.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(effect@4.2.0)':
-    dependencies:
-      '@effect/sql-sqlite-do': 4.2.0(effect@4.2.0)
-      '@hono/zod-validator': 0.9.1(hono@4.13.19)(zod@4.6.7)
-      '@loopbacktools/contract': 0.10.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(effect@4.2.0)
-      '@modelcontextprotocol/server': 2.4.0
-      effect: 4.2.0
-      hono: 4.13.19
-      jose: 6.2.13
-      secure-json-parse: 4.1.1
-      semver: 7.8.6
-      zod: 4.6.7
-    transitivePeerDependencies:
-      - '@typespec/compiler'
-      - '@typespec/http'
-      - '@typespec/openapi'
-      - '@typespec/versioning'
-
   '@loopbacktools/server@0.11.4(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(effect@4.2.0)':
     dependencies:
       '@effect/sql-sqlite-do': 4.2.0(effect@4.2.0)
       '@hono/zod-validator': 0.9.1(hono@4.13.19)(zod@4.6.7)
       '@loopbacktools/contract': 0.11.4(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(effect@4.2.0)
-      '@modelcontextprotocol/server': 2.4.0
-      effect: 4.2.0
-      hono: 4.13.19
-      jose: 6.2.13
-      secure-json-parse: 4.1.1
-      semver: 7.8.6
-      zod: 4.6.7
-    transitivePeerDependencies:
-      - '@typespec/compiler'
-      - '@typespec/http'
-      - '@typespec/openapi'
-      - '@typespec/versioning'
-
-  '@loopbacktools/server@0.9.1(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(effect@4.2.0)':
-    dependencies:
-      '@effect/sql-sqlite-do': 4.2.0(effect@4.2.0)
-      '@hono/zod-validator': 0.9.1(hono@4.13.19)(zod@4.6.7)
-      '@loopbacktools/contract': 0.9.1(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(effect@4.2.0)
       '@modelcontextprotocol/server': 2.4.0
       effect: 4.2.0
       hono: 4.13.19

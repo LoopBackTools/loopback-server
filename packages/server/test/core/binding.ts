@@ -15,7 +15,7 @@ export const TEST_CALLER: CallingAs = {
 
 /**
  * The core's binding as it carries the calls, `rpc` and the answer's envelope included: what the core
- * answers a caller that reads the wire itself, or names no `rpc`.
+ * answers a caller that reads the wire itself.
  */
 // SAFETY: the test project binds CORE to this Worker's own Core entrypoint, which serves CoreRpc.
 // oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- a binding the config names by its Worker's name is typed as the plain Fetcher; typing it by the Worker's config would have the test project's config refer to itself

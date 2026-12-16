@@ -54,10 +54,3 @@ export {
 	type ServiceResult,
 	type StoreUnreachable,
 } from "../log/service.ts";
-
-export {
-	bareProblems,
-	type LegacyBare,
-	type LegacyProblem,
-	legacyRejection,
-} from "../log/legacy.ts";

@@ -1,7 +1,5 @@
-import { Cause, Data, Effect, Option, Predicate, Schema } from "effect";
+import { Cause, Data, Effect, Option, Schema } from "effect";
 import { EVENTS } from "./events.ts";
-import { untagged } from "./legacy.ts";
-import type { Bare } from "./legacy.ts";
 import { SafeMessage } from "./safe.ts";
 
 /**
@@ -30,10 +28,11 @@ export const RPC_REVISION = 2;
 export type RpcRevision = typeof RPC_REVISION;
 
 /**
- * The oldest answer form this code's callers read: 1, the bare answer of a callee that names no
- * revision, in the `BARE_ANSWERS_LAST` line, and 2 in the line after it, which deletes `legacy.ts`.
+ * The oldest answer form this code's callers read: 2, the envelope. Through 0.11 it was 1, the bare
+ * answer of a callee that named no revision. A host reads it to hold what it pins to what its callees
+ * answer.
  */
-export const RPC_FLOOR: number = 1;
+export const RPC_FLOOR: number = 2;
 
 /** The treaty's error: a code from a list fixed per revision, fixed text, and what the code adds. */
 export interface ServiceError {
@@ -189,28 +188,21 @@ export const taggedDecoder = (codes: ReadonlyArray<string>) => {
 	return decoder;
 };
 
-/** What a callee answered, read: tagged, or an older callee's bare value, or tagged and undecodable. */
+/** What a callee answered, read: tagged, or undecodable. */
 export type Read<E extends ServiceError> =
 	| { readonly form: "tagged"; readonly result: ServiceResult<unknown, E> }
-	| Bare
 	| { readonly form: "undecodable" };
 
 /**
- * Reads an answer, as every caller reads one: an object, not `null`, with an own `rpc` key is the
- * envelope (`ServiceResult`), decoded against `codes`, the callee's closed list at the revision; one
- * that doesn't decode is `undecodable`, a defect the reader's Worker logs as its own. Anything else,
- * `undefined`, `null` and every primitive among them, is an older callee's bare answer (`untagged`),
- * read as such for this one release: no older answer has a top-level `rpc` (test/arch/answers.types.ts).
+ * Reads an answer, as every caller reads one: the envelope (`ServiceResult`), decoded against `codes`,
+ * the callee's closed list at the revision. Anything else, an answer naming no `rpc` among them, is
+ * `undecodable`, a defect the reader's Worker logs as its own.
  */
 export const answerOf = <E extends ServiceError>(
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- an answer is whatever crossed the binding, read by the schema below
 	value: unknown,
 	codes: ReadonlyArray<E["code"]>,
 ): Read<E> => {
-	if (!Predicate.isObject(value) || !Object.hasOwn(value, "rpc")) {
-		return untagged(value);
-	}
-
 	const decoded = taggedDecoder(codes)(value);
 
 	if (Option.isNone(decoded)) {

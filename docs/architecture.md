@@ -1234,12 +1234,9 @@ adapter every caller reads a core through, `coreCalls` (`@loopbacktools/server/r
 a deployment's ports read it, which the architecture rules hold by file. The adapter names `rpc`,
 reads each answer (`answerOf`), and raises a failure in the caller as `CallFailed`, so every other
 module reads the core as `CoreCalls`, the call's value or a rejection, and none can drop a failure.
-It reads an older core's thrown `StoreUnreachable` and `CallDied` as the same failures, and pages
-for a core's failure as the first alerted Worker to read it (see "Logging"). A caller naming no
-`rpc`, as every 0.10.0 caller does, is answered at revision 1, as before: the value bare, or the
-failure thrown, for the 0.11 line (`log/legacy.ts`, `BARE_ANSWERS_LAST`; the next line deletes it,
-which `pnpm pack:release` holds). A caller naming a later revision than the core writes is answered
-at the highest revision it has at or below the caller's.
+It pages for a core's failure as the first alerted Worker to read it (see "Logging"). The core
+answers every caller at revision 2, the only one there is, and the adapter reads an answer naming no
+`rpc` as a defect, `CallDied`: a 0.10.0 core's, which the 0.11 line was the last to read.
 
 A deployment that wraps its core call by call, as a router or a meter does, builds the wrapper from
 `CORE_CALLS` (`@loopbacktools/server/rpc`), every call `CoreCalls` serves, which the compiler holds

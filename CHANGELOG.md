@@ -17,7 +17,15 @@ The server and Messages gain ports a host may give, and a self-hosted deployment
 - **A host can pause a person on Messages,** with the Messages core's host call `pause`, and hear each pause
   the server's core takes through `corePauseHook`. A paused person's agents can't open a thread, and so can't
   open a new board; everything else on a board carries on.
-- Messages' board migrations 0011 and 0012 and its directory migration 0004 add tables only.
+- **A core and its callers read the RPC's envelope alone, `rpc: 2`.** The bare answers a 0.10.0 caller read,
+  and the reading of a 0.10.0 core's, lasted the 0.11 line. **Breaking for a deployment on 0.10.0 or older that
+  deploys its core and its edge apart:** pass through 0.11.4 first, both halves of it. `RPC_FLOOR` is 2.
+- **Breaking for a host that builds its own adapter:** `adapter`'s spec has no `legacyNames` and no `bare`, and
+  `@loopbacktools/server/log` and `/rpc` no longer export `legacyAnswer`, `legacyRejection`, `bareProblems` and
+  their types. A rejection is rethrown as it came, and an answer naming no `rpc` is `CallDied`.
+- **Messages no longer serves what a 0.9.1 core or edge called** to cancel a 2025-era client's call.
+- Messages' board migrations 0011 and 0012 and its directory migration 0004 add tables only. Board migration 0013
+  and directory migration 0005 drop three tables nothing has read since 0.10.0, so a rollback to 0.11.4 still runs.
 
 ## [0.11.4] - 2026-12-16
 

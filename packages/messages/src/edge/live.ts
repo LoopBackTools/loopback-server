@@ -75,7 +75,7 @@ const refused = ({ status, body }: Refusal<RefusalStatus>): Response => {
 
 /**
  * A live socket whose store didn't answer, as the inbox's event socket answers one: 503
- * `core.retry_later`, with `Retry-After`, so a client tries again whichever core it reached. Its
+ * `core.retry_later`, with `Retry-After`, so a client tries again. Its
  * adapter paged it as it read it.
  */
 const storeUnreached = () =>
@@ -89,8 +89,7 @@ const unreached = (cause: unknown) => isCallFailed(cause) && cause.code === "Sto
 
 /**
  * Opens the live socket `request` asks for on `board`, for the call's caller: the board's 101, with
- * the socket, or its refusal. A store that didn't answer is answered 503 `core.retry_later`, whether
- * the core answered it so or, as a 0.10.0 core does, threw it (`storeUnreached`); any other socket it
+ * the socket, or its refusal. A store that didn't answer is answered 503 `core.retry_later` (`storeUnreached`); any other socket it
  * couldn't open is thrown as its adapter raised it (`CallFailed`).
  */
 export const openLive = async (
@@ -126,19 +125,10 @@ export const openLive = async (
 	}
 
 	const core = await call.core();
-	let answer: Response;
 
-	try {
-		answer = await core.fetch(
-			liveUpgrade({ caller: call.caller, input, until: call.expiresAt }, upgradeHeaders(request)),
-		);
-	} catch (error) {
-		if (unreached(error)) {
-			return storeUnreached();
-		}
-
-		throw error;
-	}
+	const answer = await core.fetch(
+		liveUpgrade({ caller: call.caller, input, until: call.expiresAt }, upgradeHeaders(request)),
+	);
 
 	if (answer.status === 101) {
 		return answer;

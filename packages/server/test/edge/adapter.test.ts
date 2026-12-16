@@ -1,14 +1,12 @@
-// The core's adapter (`coreCalls`), the one code that calls a core, over a core of each release it
-// meets: this code's, answering the treaty at revision 2, and a 0.10.0 core's, answering bare and
-// throwing its refusals, as a stand-in of the shape a 0.10.0 core's binding hands back (its values
-// structured-cloned, its errors marked `remote`). What the adapter sends, what it raises, and the
+// The core's adapter (`coreCalls`), the one code that calls a core, over a stand-in of a core's
+// binding: one that answers the treaty at revision 2, and one that answers outside it. What the adapter sends, what it raises, and the
 // line it writes, read from the console.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
 import { Effect } from "effect";
 import { logUnhandled } from "../../src/edge/run.ts";
-import { CODE_TEXT, fromResult } from "../../src/log/service.ts";
-import { adapter, coreCalls, failedCallOf, upgradeFailureOf } from "../../src/rpc/calls.ts";
+import { fromResult } from "../../src/log/service.ts";
+import { coreCalls, failedCallOf, upgradeFailureOf } from "../../src/rpc/calls.ts";
 import type { CallingAs } from "../../src/rpc/calls.ts";
 import type { CoreRpc } from "../../src/rpc/wire.ts";
 
@@ -205,8 +203,8 @@ describe("the core's adapter, over this code's core", () => {
 	});
 });
 
-describe("the core's adapter, over a 0.10.0 core", () => {
-	it("serves an answered call's bare value as its data", async () => {
+describe("the core's adapter, over a callee that answers outside the treaty", () => {
+	it("reads an answer naming no rpc as a defect, whatever it holds, and pages it", async () => {
 		const core = coreCalls(
 			standIn([], async (method) =>
 				method === "ready" ? undefined : { status: 200, body: { space: "acme" } },
@@ -214,87 +212,26 @@ describe("the core's adapter, over a 0.10.0 core", () => {
 			EDGE_AS,
 		);
 
-		expect(await core.Session_whoami(ADA, {})).toEqual({ status: 200, body: { space: "acme" } });
-		expect(await core.ready("acme")).toBeUndefined();
-		expect([...linesOf(errors), ...linesOf(warnings)]).toEqual([]);
-	});
-
-	it("reads its thrown StoreUnreachable and CallDied as the same failures, and pages a CallDied", async () => {
-		const core = coreCalls(
-			standIn([], async (method) => {
-				throw method === "ready"
-					? remote("StoreUnreachable", "A store didn't answer. The core logged why.")
-					: remote("CallDied", "A call to the core died. The core logged why.");
-			}),
-			EDGE_AS,
-		);
-
-		await expect(core.ready("acme")).rejects.toMatchObject({ error: { code: "StoreUnreachable" } });
-		await expect(core.Asks_read(ADA, { id: "x", owner: "ada" })).rejects.toMatchObject({
+		await expect(core.Session_whoami(ADA, {})).rejects.toMatchObject({
 			error: { code: "CallDied", incident: expect.any(String) },
 		});
-
-		expect(linesOf(errors)).toEqual([
-			expect.objectContaining({ "error.type": "CallDied", "loopback.call": "Asks_read" }),
-		]);
-		expect(linesOf(warnings)).toEqual([
-			expect.objectContaining({ "error.type": "StoreUnreachable", "loopback.call": "ready" }),
-		]);
+		await expect(core.ready("acme")).rejects.toMatchObject({ error: { code: "CallDied" } });
+		expect(linesOf(errors)).toHaveLength(2);
 	});
 
-	it("reads a socket's upgrade it threw CallDied for as that failure, and pages it", async () => {
+	it("rethrows a rejection by the name of one of the treaty's codes as the platform fault it is", async () => {
+		const fault = remote("StoreUnreachable", "A store didn't answer. The core logged why.");
+
 		const core = coreCalls(
 			standIn([], async () => {
-				throw remote("CallDied", "A call to the core died. The core logged why.");
+				throw fault;
 			}),
 			EDGE_AS,
 		);
 
-		await expect(core.fetch(new Request("https://core/socket"))).rejects.toMatchObject({
-			call: "fetch",
-			error: { code: "CallDied", incident: expect.any(String) },
-		});
-		expect(linesOf(errors)).toEqual([
-			expect.objectContaining({ "error.type": "CallDied", "loopback.call": "fetch" }),
-		]);
-	});
-
-	it("gives each name it reads its own code's text: fixed where the code has it, the rejection's own where its setting says it", async () => {
-		const read = adapter({
-			calls: ["ready"],
-			raw: [],
-			codes: ["StoreUnreachable", "CallDied", "CoreBehind", "NotConfigured"],
-			wire: (_call, args) => args,
-			legacyNames: {
-				StoreUnreachable: "StoreUnreachable",
-				Behind: "CoreBehind",
-				Unset: "NotConfigured",
-			},
-			pages: false,
-		});
-
-		/** What the adapter raises for a call the stand-in rejects with an error of `name`. */
-		const thrown = async (name: string, message: string) => {
-			const stub = standIn([], async () => {
-				throw remote(name, message);
-			});
-
-			// SAFETY: the adapter answers each of the spec's calls with the call it makes, as `coreCalls` reads it.
-			// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- a proxy's type is its target's, which it reads as the view, as coreCalls does
-			const view = read(stub, EDGE_AS) as unknown as { readonly ready: () => Promise<void> };
-
-			return view.ready();
-		};
-
-		await expect(thrown("StoreUnreachable", "x")).rejects.toMatchObject({
-			error: { code: "StoreUnreachable", message: CODE_TEXT.StoreUnreachable },
-		});
-		await expect(thrown("Behind", "x")).rejects.toMatchObject({
-			error: { code: "CoreBehind", message: CODE_TEXT.CoreBehind },
-		});
-		await expect(thrown("Unset", "MESSAGES_KEY must be set.")).rejects.toMatchObject({
-			error: { code: "NotConfigured", message: "MESSAGES_KEY must be set." },
-		});
+		await expect(core.ready("acme")).rejects.toBe(fault);
+		await expect(core.fetch(new Request("https://core/socket"))).rejects.toBe(fault);
+		expect([...linesOf(errors), ...linesOf(warnings)]).toEqual([]);
 	});
 
 	it("rethrows a refusal it doesn't name, as a picture check's TypeError, as the platform fault it is", async () => {
