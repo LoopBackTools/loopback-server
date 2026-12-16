@@ -3,7 +3,6 @@ import { SqlClient } from "effect/sql";
 import type { Entry, Person } from "../../contract/schema.ts";
 import { RemovalReason, REVISION } from "../../contract/schema.ts";
 import { threadId } from "../../domain/rules.ts";
-import { Lapse } from "../../rpc/types.ts";
 import type { Lapses } from "../../rpc/types.ts";
 import { stored } from "../storage.ts";
 import type { Host } from "./host.ts";
@@ -157,13 +156,15 @@ const RemovedData = Schema.fromJsonString(
 
 /**
  * What a claim's entry keeps: the name holding it, or that held it, and its epoch; and for a name's
- * lapse, what the board knew of it then (`Lapse`), which code before 0.12.0 neither writes nor reads.
+ * lapse, what the board knew of it then, which code before 0.12.0 neither writes nor reads: how many
+ * messages were waiting for the name, and the lease, in ms. It is the rows' own shape, which stays as
+ * it was written whatever the RPC's `Lapse` becomes (`lapsesOf` reads one as the other).
  */
 export const ClaimData = Schema.fromJsonString(
 	Schema.Struct({
 		holder: Schema.String,
 		epoch: Schema.Number,
-		lapse: Schema.optionalKey(Lapse),
+		lapse: Schema.optionalKey(Schema.Struct({ waiting: Schema.Number, leaseMs: Schema.Number })),
 	}),
 );
 
@@ -296,7 +297,9 @@ export const lapsesOf = (rows: ReadonlyArray<StoredEntry>): Lapses | undefined =
 	const lapses = rows.flatMap(({ kind, seq, data }) => {
 		const lapse = kind === "lapsed" ? Result.getOrUndefined(decodeClaim(data))?.lapse : undefined;
 
-		return lapse === undefined ? [] : [[String(seq), lapse] as const];
+		return lapse === undefined
+			? []
+			: [[String(seq), { waiting: lapse.waiting, leaseMs: lapse.leaseMs }] as const];
 	});
 
 	return lapses.length === 0 ? undefined : Object.fromEntries(lapses);

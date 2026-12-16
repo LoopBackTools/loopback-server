@@ -542,6 +542,16 @@ describe("a name's lease", () => {
 					["reviewer", { waiting: 3, leaseMs: NAME_LEASE_MS }],
 				]);
 
+				// The row's own shape, which every later release reads.
+				expect(
+					(yield* rowsOf(board, "entries")).flatMap(({ kind, data }) =>
+						kind === "lapsed" ? [data] : [],
+					),
+				).toEqual([
+					'{"holder":"idle","epoch":1,"lapse":{"waiting":0,"leaseMs":120000}}',
+					'{"holder":"reviewer","epoch":1,"lapse":{"waiting":3,"leaseMs":120000}}',
+				]);
+
 				// The planner is owed nothing of its own, until the reviewer, back, addresses it.
 				const back = yield* claimNow(ada, "b", "reviewer");
 				yield* postVia(ada, { as: back.token, text: "Four", to: ["planner"] });
