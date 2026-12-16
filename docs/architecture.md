@@ -1212,7 +1212,10 @@ answers and the core's class for its people's stores is bound, and answers `Stor
 then. It makes no person's store and registers no one, so it may be called for a workspace no one
 has opened, as often as the host likes (`test/core/ready.test.ts`). A host whose cores serve more
 than the inbox runs its own readiness inside the same call: its subclass of `Core` overrides
-`[coreReadyHook](space)`, a symbol no binding can name, whose Effect fails only by dying.
+`[coreReadyHook](space)`, a symbol no binding can name, whose Effect fails only by dying. It passes
+the host's pauses on the same way, by `[corePauseHook](space, said, revision)`, run inside `pause`
+once this core's stores took the words: one that dies fails the call, and the host says the words
+again, which is safe at the same revision (`packages/messages/test/edge/mount.test.ts`).
 
 **Every call answers what it came to, never a throw.** The runtime ends a JS RPC session only once
 its caller lets go of it: a returned value keeps the callee's invocation open until then, and a

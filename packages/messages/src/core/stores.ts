@@ -43,8 +43,9 @@ export const reach = calls.reach;
 /**
  * What a board serves that is safe to run twice: a follower's read, which moves no name's cursor, the
  * head, a completed wait task's page, the same each time it is read, a person's removal, which finds
- * nothing left to do the second time, and the host's words, which say the same again. Every other operation moves a name's cursor, or writes,
- * so one the board may have run before its answer was lost is the caller's to make again.
+ * nothing left to do the second time, and the host's words, which say the same again. Every other
+ * operation moves a name's cursor, or writes, so one the board may have run before its answer was lost
+ * is the caller's to make again.
  */
 const BOARD_SAFE_TWICE: ReadonlySet<BoardOperation> = new Set<BoardOperation>([
 	"follow",

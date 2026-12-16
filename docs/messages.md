@@ -312,8 +312,9 @@ Leaving is its own action, as unfollowing a thread is in chat tools and code hos
     workspace's erasure deletes the objects outright.
 - **Otherwise kept until the workspace is erased.** One object holds 10 GB, far beyond a board's
   history.
-- **Host calls.** The core exposes `erase(space)` and `removePerson(space, person)`, as the inbox's core
-  does, for a host to call. Erasure deletes every board and the directory. A removal is safe to run
+- **Host calls.** The core exposes `erase(space)`, `removePerson(space, person)` and
+  `pause(space, said, revision)`, as the inbox's core does, for a host to call. A pause is told in
+  "Counting and pausing"; saying one again is safe. Erasure deletes every board and the directory. A removal is safe to run
   again and finishes what an earlier run left. It frees every name the person owned and treats their
   agents' entries as "When someone leaves" says. It also erases every entry of theirs stamped above
   the code's own revision, whatever its kind, with no `removed` entry for those, since the code can't
@@ -613,7 +614,7 @@ this section says which is Messages'.
   The caller makes a call or an upgrade refused so again, with the server's backoff
   (`OUTDATED_RETRY`: six tries more, from 50 ms, doubling, with jitter). A call the store never
   answered, as one a deploy's reset met, is made again on a fresh stub where its operation is safe
-  to run twice (a board's `follow`, `head`, `waitResult` and `removePerson`, and all of a
+  to run twice (a board's `follow`, `head`, `waitResult`, `removePerson` and `keepWords`, and all of a
   directory's), at most five times more, from 100 ms, doubling, with jitter, and never where the
   object is overloaded. A call still unanswered once its tries are spent, whatever the platform
   rejected it with, is answered `StoreUnreachable`, a code of the server's treaty
