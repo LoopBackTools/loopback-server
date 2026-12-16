@@ -20,7 +20,7 @@ import {
 	textOf,
 } from "./mcp-calls.ts";
 import type { Edge, JsonObject } from "./mcp-calls.ts";
-import { BASE, closeAll, freshBoard, holderToken, posted, TOKENS } from "./requests.ts";
+import { BASE, closeAll, freshBoard, holderToken, post, posted, TOKENS } from "./requests.ts";
 
 /**
  * Messages as a mount of the edge's (`messagesMount`): its tools on the edge's one /mcp, after the
@@ -291,5 +291,26 @@ describe("a workspace's readiness as a host builds it, with Messages", () => {
 				message: expect.stringContaining("MESSAGES_KEY must be set"),
 			},
 		});
+	});
+
+	it("passes the inbox core's pauses on to the workspace's Messages inside the same call, and Messages' carrying on", async () => {
+		const inbox = coreCalls(rpcOf(env.HOOKED_CORE), control);
+		const token = await holderToken(TOKENS.ada.agents, freshBoard(), "reviewer");
+
+		const opening = async () =>
+			(await post("/post", TOKENS.ada.agents, { as: token, text: "The plan" })).body;
+
+		const refusal = { code: "plan.subscribe", message: "Subscribe to open more." };
+		const until = Date.now() + 3_600_000;
+
+		await inbox.pause(
+			"default",
+			[{ person: "ada", pause: { until, status: 402, ...refusal } }],
+			1_000_001,
+		);
+		expect(await opening()).toEqual(refusal);
+
+		await inbox.pause("default", [{ person: "ada", pause: null }], 1_000_002);
+		expect(await opening()).toMatchObject({ thread: expect.any(String) });
 	});
 });

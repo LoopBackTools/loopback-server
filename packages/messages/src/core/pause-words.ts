@@ -1,6 +1,6 @@
 import { Context, Effect, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { PauseWord } from "../rpc/types.ts";
+import { PauseWordRead } from "../rpc/types.ts";
 import type { Pause } from "../rpc/types.ts";
 import { stored } from "./storage.ts";
 
@@ -8,13 +8,13 @@ import { stored } from "./storage.ts";
  * A word as a store keeps it: the host's word on a person, paused or carrying on, and the revision of
  * the host's words it came in, so an earlier word never lands over a later.
  */
-export const KeptWord = Schema.Struct({ ...PauseWord.fields, revision: Schema.Number });
+export const KeptWord = Schema.Struct({ ...PauseWordRead.fields, revision: Schema.Number });
 
 export type KeptWord = typeof KeptWord.Type;
 
 /** What `keepWords` takes, on a directory and on a board: a host's words, and their revision. */
 export const KeepWordsArguments = Schema.Struct({
-	said: Schema.Array(PauseWord),
+	said: Schema.Array(PauseWordRead),
 	revision: Schema.Number,
 });
 

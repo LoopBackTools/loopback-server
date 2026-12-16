@@ -1,4 +1,4 @@
-import type { Answer } from "@loopbacktools/server/rpc";
+import type { Answer, Pause, PauseWord } from "@loopbacktools/server/rpc";
 import { Option, Result, Schema } from "effect";
 import type {
 	ClaimInput,
@@ -18,7 +18,7 @@ import type { PauseAnswer, RefusalProblem, RefusalStatus } from "../domain/refus
  * edge reaches the core only through its adapter (`messagesCalls`, ./calls.ts), as an edge Worker
  * reaches a core Worker, and so does a host that mounts Messages beside its own edge, which imports
  * it as `@loopbacktools/messages/rpc`. It knows the contract, the domain's refusals, Effect and the
- * server's RPC, whose answers' shape and wait departures it publishes as its own, and nothing of the
+ * server's RPC, whose answers' shape, wait departures and pauses it publishes as its own, and nothing of the
  * core or the edge. What crosses the binding, each answer carried as a `ServiceResult` naming its
  * revision, is `MessagesCoreRpc` (./wire.ts). How the core calls its own stores is the core's
  * (src/core/rpc.ts). The server's own RPC (packages/server/src/rpc/) is the model.
@@ -93,24 +93,27 @@ export const Beside = Schema.Struct({
 export type ToldAnswer<Body> = (Answer<200, Body> & typeof Beside.Type) | Refused;
 
 /**
- * A person's pause, as their workspace's host says it, the shape of the server's own (`Pause` in
- * packages/server/src/rpc/types.ts), declared here, as Messages imports nothing of the server's RPC
- * but its treaty: when it ends by itself, in ms since the epoch; and the status, the code and the words
- * their agents are refused with.
+ * A person's pause and a host's word on one person, the server's own types, as one host says both
+ * products the same word (`corePauseHook` in `@loopbacktools/server/core`).
  */
-export const Pause = Schema.Struct({
+export type { Pause, PauseWord };
+
+/** The fields of `Said`, each read by a schema of its own type: one missing or over is refused. */
+type FieldsOf<Said> = { readonly [Field in keyof Required<Said>]: Schema.Codec<Said[Field]> };
+
+/** Reads a pause, as the core hands one to its stores: each field of the server's `Pause`, and no other. */
+const PauseRead = Schema.Struct({
 	until: Schema.Number,
 	status: Schema.Number,
 	code: Schema.String,
 	message: Schema.String,
-});
+} satisfies FieldsOf<Pause>);
 
-export type Pause = typeof Pause.Type;
-
-/** A host's word on one person: paused, or, with no pause, carrying on. */
-export const PauseWord = Schema.Struct({ person: Schema.String, pause: Schema.NullOr(Pause) });
-
-export type PauseWord = typeof PauseWord.Type;
+/** Reads a host's word on one person, as `PauseRead` reads a pause. */
+export const PauseWordRead = Schema.Struct({
+	person: Schema.String,
+	pause: Schema.NullOr(PauseRead),
+} satisfies FieldsOf<PauseWord>);
 
 /**
  * Messages' core as its callers read it, through its adapter (`messagesCalls`) over a service binding
