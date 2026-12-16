@@ -4,18 +4,21 @@ import { PauseWordRead } from "../rpc/types.ts";
 import type { Pause } from "../rpc/types.ts";
 import { stored } from "./storage.ts";
 
+/** The revision of a host's words, as the server's stores take one: a whole number from 0. */
+const Revision = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+
 /**
  * A word as a store keeps it: the host's word on a person, paused or carrying on, and the revision of
  * the host's words it came in, so an earlier word never lands over a later.
  */
-export const KeptWord = Schema.Struct({ ...PauseWordRead.fields, revision: Schema.Number });
+export const KeptWord = Schema.Struct({ ...PauseWordRead.fields, revision: Revision });
 
 export type KeptWord = typeof KeptWord.Type;
 
 /** What `keepWords` takes, on a directory and on a board: a host's words, and their revision. */
 export const KeepWordsArguments = Schema.Struct({
 	said: Schema.Array(PauseWordRead),
-	revision: Schema.Number,
+	revision: Revision,
 });
 
 /** A word's row: its pause in columns, all null for one that carries on. */

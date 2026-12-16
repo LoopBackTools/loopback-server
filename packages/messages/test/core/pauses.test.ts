@@ -1,8 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
 import { runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
-import { Effect } from "effect";
+import { Effect, Exit, Schema } from "effect";
 import { REVISION } from "../../src/contract/schema.ts";
+import { KeepWordsArguments } from "../../src/core/pause-words.ts";
 import type { Pause, PauseWord } from "../../src/rpc/index.ts";
 import { ADA, BO } from "./board.ts";
 import { holdWorkspace } from "./clock.ts";
@@ -22,6 +23,7 @@ import {
 	until,
 } from "./messages.ts";
 import { claimThreadNow, query, releaseNow, waitNow } from "./owed.ts";
+import { readArguments } from "../../../server/src/core/space/arguments.ts";
 
 /**
  * A host's pauses (docs/messages.md, "Counting and pausing"): the workspace's directory keeps the last
@@ -311,6 +313,51 @@ describe("the host's words", () => {
 
 			yield* Effect.promise(() => core().erase(space));
 			expect(yield* wordsIn(space, "alpha")).toEqual({ directory: [], board: [] });
+		}),
+	);
+
+	it.effect("a word the server's stores refuse is refused, and kept nowhere", () =>
+		Effect.gen(function* () {
+			const { space, now } = heldSpace();
+			const good = subscribe(now + DAY);
+			const last = Date.UTC(2100, 0, 1);
+
+			const cases: ReadonlyArray<readonly [Pause | null, number, boolean]> = [
+				[good, 5, true],
+				[null, 0, true],
+				[{ ...good, until: last, status: 400 }, 5, true],
+				[{ ...good, until: 0, status: 599 }, 5, true],
+				[{ ...good, until: last + 1 }, 5, false],
+				[{ ...good, until: -1 }, 5, false],
+				[{ ...good, until: now + 0.5 }, 5, false],
+				[{ ...good, status: 399 }, 5, false],
+				[{ ...good, status: 600 }, 5, false],
+				[{ ...good, status: 402.5 }, 5, false],
+				[good, -1, false],
+				[good, 5.5, false],
+			];
+
+			const here = Schema.is(KeepWordsArguments);
+
+			for (const [pause, revision, taken] of cases) {
+				const said = [{ person: ADA.id, pause }];
+
+				expect(here({ said, revision }), JSON.stringify([pause, revision])).toBe(taken);
+
+				// As the server's own stores read the same word.
+				const there = yield* Effect.exit(
+					Effect.suspend(() => readArguments("setPauses", [said, revision])),
+				);
+
+				expect(Exit.isSuccess(there), JSON.stringify([pause, revision])).toBe(taken);
+			}
+
+			yield* Effect.promise(() =>
+				expect(core().pause(space, [paused({ ...good, status: 399 })], 5)).rejects.toMatchObject({
+					code: "CallDied",
+				}),
+			);
+			expect(yield* directoryRows(space, "pause_words")).toEqual([]);
 		}),
 	);
 

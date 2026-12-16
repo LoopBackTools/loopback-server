@@ -101,10 +101,17 @@ export type { Pause, PauseWord };
 /** The fields of `Said`, each read by a schema of its own type: one missing or over is refused. */
 type FieldsOf<Said> = { readonly [Field in keyof Required<Said>]: Schema.Codec<Said[Field]> };
 
-/** Reads a pause, as the core hands one to its stores: each field of the server's `Pause`, and no other. */
+/** The last moment a pause may end at, in ms since the epoch, as the server's: 2100-01-01. */
+const LAST_MOMENT = Date.UTC(2100, 0, 1);
+
+/**
+ * Reads a pause, as the core hands one to its stores: each field of the server's `Pause`, and no
+ * other, by the server's own rules (packages/server/src/core/domain/pause.ts), which it doesn't
+ * publish, so a word one core refuses the other does too. A test holds the two equal.
+ */
 const PauseRead = Schema.Struct({
-	until: Schema.Number,
-	status: Schema.Number,
+	until: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: LAST_MOMENT })),
+	status: Schema.Int.check(Schema.isBetween({ minimum: 400, maximum: 599 })),
 	code: Schema.String,
 	message: Schema.String,
 } satisfies FieldsOf<Pause>);
