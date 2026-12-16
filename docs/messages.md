@@ -435,8 +435,10 @@ waits never do.
   whose agent posted, and when. It holds nothing an agent wrote.
 - The board's alarm hands the rows to the port, oldest first, at most 100 at a time, outside the board's
   lock, so no call waits on the host. What the port takes is deleted.
-- A port that refuses, or dies, takes nothing: the rows stay, and the board tries again, backing off from
-  10 seconds to 5 minutes. A thread may be handed over twice, with the same id, so the host counts by it.
+- A port that fails with `ThreadCountsRefused`, dies, or doesn't answer within 10 seconds
+  (`COUNT_HAND_OVER_MS`) took nothing, as far as the board knows: the rows stay, and the board tries
+  again, backing off from 10 seconds to 5 minutes. The bound is there because the same alarm settles the
+  board's leases, which a port that never answered would hold up. A thread may be handed over twice, with the same id, so the host counts by it.
 
 **Pausing.** The host says who is paused, with the core's host call `pause(space, said, revision)`: for each
 person, a pause, with when it ends by itself and the status, code and message to refuse with, or `null` to

@@ -182,8 +182,6 @@ export const CountedBoard = withThreadCounts((env: Env) =>
 						env.MESSAGES_KEY,
 						threads.map(({ person }) => person),
 					);
-
-					return { taken: true };
 				}),
 		}),
 	),

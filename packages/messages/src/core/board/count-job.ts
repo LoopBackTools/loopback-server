@@ -1,8 +1,7 @@
-import { Cause, Clock, Effect, Option, Random } from "effect";
+import { Clock, Effect, Exit, Option, Random } from "effect";
 import { EVENTS } from "../../log/index.ts";
 import { transaction } from "../storage.ts";
 import { ThreadCounts } from "../thread-counts.ts";
-import type { ThreadsPublished } from "../thread-counts.ts";
 import { CountOutbox } from "./count-outbox.ts";
 
 /**
@@ -22,7 +21,7 @@ export const COUNT_RETRY_FIRST_MS = 10_000;
 export const COUNT_RETRY_MOST_MS = 5 * 60_000;
 
 /**
- * How long the port is given to take a batch: past it, it refused it. So a port that never answers
+ * How long the port is given to take a batch: past it, the hand-over fails as a refused one does. So a port that never answers
  * holds up what else the alarm does for this long and no longer, and a batch it took all the same is
  * sent again, with the same ids.
  */
@@ -64,17 +63,11 @@ export const handOver = Effect.gen(function* () {
 		return;
 	}
 
-	const refusal = yield* port.value.publish(batch).pipe(
-		Effect.timeoutOrElse({
-			duration: COUNT_HAND_OVER_MS,
-			orElse: () =>
-				Effect.succeed<ThreadsPublished>({ taken: false, refused: "It didn't answer in time." }),
-		}),
-		Effect.map((said) => (said.taken ? undefined : { why: said.refused, cause: Cause.empty })),
-		Effect.catchCause((cause) => Effect.succeed({ why: "It died.", cause })),
+	const sent = yield* Effect.exit(
+		port.value.publish(batch).pipe(Effect.timeout(COUNT_HAND_OVER_MS)),
 	);
 
-	if (refusal === undefined) {
+	if (Exit.isSuccess(sent)) {
 		yield* transaction(
 			Effect.andThen(
 				outbox.remove(batch.map(({ id }) => id)),
@@ -95,13 +88,12 @@ export const handOver = Effect.gen(function* () {
 
 	yield* Effect.logWarning(
 		"A board's host didn't take its threads to count, so they're handed over again",
-		refusal.cause,
+		sent.cause,
 	).pipe(
 		Effect.annotateLogs({
 			event: EVENTS.threadCountsRefused,
 			"loopback.threads": batch.length,
 			"loopback.attempt": failed,
-			"loopback.refused": refusal.why,
 		}),
 	);
 });

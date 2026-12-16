@@ -2,11 +2,13 @@
 // holds their clock (clock.ts).
 import { Effect, Layer } from "effect";
 import { ThreadCounts } from "../../src/core/thread-counts.ts";
-import type { ThreadsPublished } from "../../src/core/thread-counts.ts";
+import type { ThreadCountsRefused } from "../../src/core/thread-counts.ts";
 import type { CountedThread } from "../../src/rpc/index.ts";
 
 /** What a test's port does with a batch a board hands it. */
-export type Publish = (threads: ReadonlyArray<CountedThread>) => Promise<ThreadsPublished>;
+export type Publish = (
+	threads: ReadonlyArray<CountedThread>,
+) => Effect.Effect<void, ThreadCountsRefused>;
 
 /** Each counting workspace's port, by workspace. */
 const ports = new Map<string, Publish>();
@@ -18,11 +20,11 @@ const ports = new Map<string, Publish>();
  */
 export const countThreads = (
 	space: string,
-	publish: Publish = async () => ({ taken: true }),
+	publish: Publish = () => Effect.void,
 ): Array<ReadonlyArray<CountedThread>> => {
 	const batches: Array<ReadonlyArray<CountedThread>> = [];
 
-	ports.set(space, async (threads) => {
+	ports.set(space, (threads) => {
 		batches.push(threads);
 
 		return publish(threads);
@@ -39,14 +41,10 @@ export const countsFor = (space: string | undefined): Layer.Layer<ThreadCounts> 
 				ThreadCounts,
 				ThreadCounts.of({
 					publish: (threads) =>
-						Effect.promise(async () => {
-							const publish = ports.get(space);
-
-							if (publish === undefined) {
-								throw new Error("The test took its port back.");
-							}
-
-							return publish(threads);
-						}),
+						Effect.suspend(
+							() =>
+								ports.get(space)?.(threads) ??
+								Effect.die(new Error("The test took its port back.")),
+						),
 				}),
 			);

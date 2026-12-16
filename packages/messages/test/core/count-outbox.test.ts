@@ -8,6 +8,7 @@ import {
 	COUNT_RETRY_FIRST_MS,
 	COUNT_RETRY_MOST_MS,
 } from "../../src/core/board/count-job.ts";
+import { ThreadCountsRefused } from "../../src/core/thread-counts.ts";
 import { RateLimited } from "../../src/domain/errors.ts";
 import { NAME_LEASE_MS, WRITES_PER_MINUTE } from "../../src/domain/limits.ts";
 import { EVENTS } from "../../src/log/index.ts";
@@ -42,15 +43,13 @@ const countingBoard = (publish?: Parameters<typeof countThreads>[1]) => {
 };
 
 /** The port's refusal of every batch. */
-const refuses = async () => ({ taken: false, refused: "The host is away." }) as const;
+const refuses = () => Effect.fail(new ThreadCountsRefused({ reason: "The host is away." }));
 
 /** A port whose Worker doesn't have the call yet, as while a release rolls out. */
-const throws = async () => {
-	throw new TypeError("publishThreads is not a function");
-};
+const throws = () => Effect.die(new TypeError("publishThreads is not a function"));
 
 /** A port that never answers. */
-const neverAnswers = () => Promise.withResolvers<never>().promise;
+const neverAnswers = () => Effect.never;
 
 /** The streak of refusals the board keeps; none while none runs. */
 const streakOf = (board: BoardEnvelope) =>
@@ -168,9 +167,9 @@ describe("handing the rows over", () => {
 		}),
 	);
 
-	for (const [how, why, publish] of [
-		["refused", "The host is away.", refuses],
-		["throwing", "It died.", throws],
+	for (const [how, type, publish] of [
+		["refused", "ThreadCountsRefused", refuses],
+		["throwing", "TypeError", throws],
 	] as const) {
 		it.effect(`a ${how} hand-over keeps the rows and retries on the server's back-off`, () =>
 			Effect.gen(function* () {
@@ -207,7 +206,7 @@ describe("handing the rows over", () => {
 				const lines = warned.mock.calls.map(([line]) => JSON.stringify(line));
 
 				expect(lines.filter((line) => line.includes(EVENTS.threadCountsRefused))).toHaveLength(7);
-				expect(lines.every((line) => line.includes(why))).toBe(true);
+				expect(lines.every((line) => line.includes(`"exception.type":"${type}"`))).toBe(true);
 				warned.mockRestore();
 
 				// Taken at last, with the id it had each time, the streak is over.
@@ -225,11 +224,7 @@ describe("handing the rows over", () => {
 		Effect.gen(function* () {
 			const gate = Promise.withResolvers<void>();
 
-			const { board, batches } = countingBoard(async () => {
-				await gate.promise;
-
-				return { taken: true };
-			});
+			const { board, batches } = countingBoard(() => Effect.promise(() => gate.promise));
 
 			const token = yield* agent(board, "reviewer");
 
@@ -250,9 +245,9 @@ describe("handing the rows over", () => {
 		}),
 	);
 
-	for (const [how, publish] of [
-		["throws", throws],
-		["never answers", neverAnswers],
+	for (const [how, type, publish] of [
+		["throws", "TypeError", throws],
+		["never answers", "TimeoutError", neverAnswers],
 	] as const) {
 		it.effect(`a hand-over that ${how} doesn't skip the leases settling in the same alarm`, () =>
 			Effect.gen(function* () {
@@ -262,7 +257,12 @@ describe("handing the rows over", () => {
 				yield* post(board, { as: token, text: "The plan" });
 				holdWorkspace(board.space, start + NAME_LEASE_MS);
 				hurrySleeps(board.space);
+				const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 				yield* runAlarm(board);
+				const lines = warned.mock.calls.map(([line]) => JSON.stringify(line));
+				warned.mockRestore();
+
+				expect(lines).toEqual([expect.stringContaining(`"exception.type":"${type}"`)]);
 
 				expect((yield* rowsOf(board, "entries")).map(({ kind }) => kind)).toEqual([
 					"claimed",

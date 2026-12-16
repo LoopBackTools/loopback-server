@@ -10,7 +10,7 @@ export { Board } from "./board/object.ts";
 
 export { withThreadCounts } from "./board/ports.ts";
 
-export { ThreadCounts, type ThreadsPublished } from "./thread-counts.ts";
+export { ThreadCounts, ThreadCountsRefused } from "./thread-counts.ts";
 
 export { MessagesCore } from "./core.ts";
 
