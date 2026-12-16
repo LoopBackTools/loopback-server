@@ -144,6 +144,40 @@ export default defineConfig({
 					sequence: { groupOrder: 4 },
 				},
 			},
+			// The core beside the published 0.11.4 (test/core-0114/worker.ts), which production runs before
+			// this code: a board moved to it and back, as a rollback leaves it.
+			{
+				plugins: [
+					cloudflareTest({
+						experimental: { newConfig: { configPath: "./test/core-0114/cloudflare.config.ts" } },
+					}),
+					aSlotForEveryFile,
+				],
+				test: {
+					name: "core-0114",
+					include: ["test/core-0114/**/*.test.ts"],
+					setupFiles: ["./test/core-0114/setup.ts"],
+					maxWorkers: 3,
+					sequence: { groupOrder: 4 },
+				},
+			},
+			// The published 0.11.4 edge in front of this code's core (test/edge-0114/worker.ts), as
+			// production runs while its cores have moved and its edge hasn't.
+			{
+				plugins: [
+					cloudflareTest({
+						experimental: { newConfig: { configPath: "./test/edge-0114/cloudflare.config.ts" } },
+					}),
+					aSlotForEveryFile,
+				],
+				test: {
+					name: "edge-0114",
+					include: ["test/edge-0114/**/*.test.ts"],
+					setupFiles: ["./test/edge-0114/setup.ts"],
+					maxWorkers: 3,
+					sequence: { groupOrder: 4 },
+				},
+			},
 			// The domain is Effect and the contract's types, with no Workers API, so its tests run on
 			// Node.
 			{
