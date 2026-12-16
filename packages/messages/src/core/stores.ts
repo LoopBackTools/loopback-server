@@ -42,8 +42,8 @@ export const reach = calls.reach;
 
 /**
  * What a board serves that is safe to run twice: a follower's read, which moves no name's cursor, the
- * head, a completed wait task's page, the same each time it is read, and a person's removal, which
- * finds nothing left to do the second time. Every other operation moves a name's cursor, or writes,
+ * head, a completed wait task's page, the same each time it is read, a person's removal, which finds
+ * nothing left to do the second time, and the host's words, which say the same again. Every other operation moves a name's cursor, or writes,
  * so one the board may have run before its answer was lost is the caller's to make again.
  */
 const BOARD_SAFE_TWICE: ReadonlySet<BoardOperation> = new Set<BoardOperation>([
@@ -51,15 +51,18 @@ const BOARD_SAFE_TWICE: ReadonlySet<BoardOperation> = new Set<BoardOperation>([
 	"head",
 	"waitResult",
 	"removePerson",
+	"keepWords",
 ]);
 
 /**
  * What a directory serves that is safe to run twice: all of it. What it is told of a board, or of a
- * call that waits, the first time stands; a removal begun or a call cancelled again answers the same
+ * call that waits, the first time stands; the host's words say the same again; a removal begun or a call cancelled again answers the same
  * boards; and the rest reads.
  */
 const DIRECTORY_SAFE_TWICE: ReadonlySet<DirectoryOperation> = new Set<DirectoryOperation>([
 	"reached",
+	"reachedWith",
+	"keepWords",
 	"opened",
 	"boards",
 	"known",

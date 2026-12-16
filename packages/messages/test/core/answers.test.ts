@@ -48,6 +48,7 @@ const ROWS: Rows = {
 	cancelWait: (core, space) => core.cancelWait(atTwo(space), "alpha.a-task"),
 	erase: (core, space) => core.erase(space, 2),
 	removePerson: (core, space) => core.removePerson(space, "ada", 2),
+	pause: (core, space) => core.pause(space, [{ person: "ada", pause: null }], 1, 2),
 	ready: (core, space) => core.ready(space, 2),
 };
 

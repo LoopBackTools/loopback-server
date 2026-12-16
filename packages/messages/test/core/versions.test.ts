@@ -529,6 +529,12 @@ describe("the core's calls", () => {
 							Effect.all([everyBoardRow(alpha), everyDirectoryRow(space)]),
 						),
 					),
+					pause: twice(
+						Effect.andThen(
+							Effect.promise(() => core().pause(space, [{ person: ADA.id, pause: null }], 1)),
+							Effect.all([everyBoardRow(alpha), everyDirectoryRow(space)]),
+						),
+					),
 					// Ada has written on the board, through her agents: her removal changes it once.
 					removePerson: twice(
 						Effect.andThen(

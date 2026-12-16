@@ -15,6 +15,7 @@ import {
 	NameInvalid,
 	NameNotHeld,
 	NameOwned,
+	Paused,
 	PostEmpty,
 	PostTooLarge,
 	RateLimited,
@@ -133,7 +134,8 @@ export type BoardOperation =
 	| "cancelWait"
 	| "takeBack"
 	| "removeEntry"
-	| "removePerson";
+	| "removePerson"
+	| "keepWords";
 
 /**
  * The name a board goes by in its namespace: the workspace and the board, so two workspaces' boards
@@ -207,6 +209,7 @@ const Refusals = Schema.Union([
 	WatchOnly,
 	RateLimited,
 	EntryNotRemovable,
+	Paused,
 ]);
 
 /** What a call to a board fails with, each crossing as itself: a refusal, or `Outdated`. */

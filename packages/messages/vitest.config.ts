@@ -84,7 +84,7 @@ export default defineConfig({
 					name: "edge",
 					include: ["test/edge/**/*.test.ts"],
 					setupFiles: ["./test/edge/setup.ts"],
-					maxWorkers: 11,
+					maxWorkers: 13,
 					sequence: { groupOrder: 3 },
 				},
 			},

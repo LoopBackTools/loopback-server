@@ -11,6 +11,7 @@ import { encodeExit, RESTART_REASON } from "./rpc.ts";
 import type { ExitJson, StoreStub } from "./rpc.ts";
 import { stored, transaction, Transactions } from "./storage.ts";
 import { argumentsOf } from "./arguments.ts";
+import { keepEach, KeepWordsArguments, KeptWord, PauseWords } from "./pause-words.ts";
 
 /**
  * A workspace's directory: one small Durable Object per workspace, named by it, which knows the
@@ -32,6 +33,10 @@ import { argumentsOf } from "./arguments.ts";
  * waited on, so a cancel reaches the board that may have handed the call something, to take it back.
  * A cancel names nothing but its call, so the workspace's one directory is where a wait and its
  * cancel meet.
+ *
+ * It keeps the host's last word on each person, paused or carrying on (`PauseWords`), which its boards
+ * carry copies of: the core hands each word on to the boards known as it is kept (`keepWords`), and a
+ * board made after it hears the word on a person as it tells of them (`reachedWith`).
  *
  * Every call to it names the code making it, as a call to a board does, and a directory on older
  * code refuses one from newer code as `Outdated`, running nothing, and restarts onto it, as a board
@@ -77,13 +82,24 @@ export const MIGRATIONS = {
 		`;
 		yield* sql`CREATE INDEX waiting_calls_by_time ON waiting_calls (at)`;
 	}),
+	"0004_pause_words": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+		// The host's last word on each person (src/core/pause-words.ts): the revision it came in, and the
+		// pause, its end in ms since the epoch, all null for a word that carries on.
+		yield* sql`
+			CREATE TABLE pause_words (
+				person TEXT PRIMARY KEY, revision INTEGER NOT NULL,
+				until INTEGER, status INTEGER, code TEXT, message TEXT
+			)
+		`;
+	}),
 };
 
 /** The migrations as Effect's migrator runs them, those newer than the newest the directory recorded. */
 const migrations = SqliteMigrator.layer({ loader: Migrator.fromRecord(MIGRATIONS) });
 
 /** What every one of the directory's calls runs with. */
-type DirectoryServices = SqlClient.SqlClient | Transactions;
+type DirectoryServices = SqlClient.SqlClient | Transactions | PauseWords;
 
 /**
  * The board `board` may hold something of the person `person`'s from now on: the directory knows it
@@ -108,6 +124,32 @@ const reached = Effect.fn("Directory.reached")(function* (board: string, person:
 			return true;
 		}),
 	);
+});
+
+/**
+ * What `reached` does, and the host's last word on the person, for the board to keep its copy of: none
+ * where the host never said one. Both are of one moment, so a board is either known when a word is
+ * kept, and told it then (`keepWords`), or hears it here.
+ */
+const reachedWith = Effect.fn("Directory.reachedWith")(function* (board: string, person: string) {
+	return yield* transaction(
+		Effect.gen(function* () {
+			const allowed = yield* reached(board, person);
+			const word = yield* (yield* PauseWords).of(person);
+
+			return { reached: allowed, word };
+		}),
+	);
+});
+
+/**
+ * Keeps the host's words, and answers every board the directory knows, for the core to hand them on
+ * to, in one transaction, as a removal begins (`beginRemoval`), so no board is missed between the two.
+ */
+const keepWords = Effect.fn("Directory.keepWords")(function* (
+	words: typeof KeepWordsArguments.Type,
+) {
+	return yield* transaction(Effect.andThen(keepEach(words), known()));
 });
 
 /** The board `board` opened at `at`, in ms since the epoch. The first time it is told stands. */
@@ -193,11 +235,19 @@ const cancelled = Effect.fn("Directory.cancelled")(function* (_call: string) {
 	return yield* Effect.succeed(false);
 });
 
-/** Lets the mark of the person `person`'s removal go, once every board has removed them. */
+/**
+ * Lets the mark of the person `person`'s removal go, and the host's word on them, once every board has
+ * removed them.
+ */
 const endRemoval = Effect.fn("Directory.endRemoval")(function* (person: string) {
 	const sql = yield* SqlClient.SqlClient;
 
-	yield* sql`DELETE FROM removals WHERE person = ${person}`.pipe(stored);
+	yield* transaction(
+		Effect.andThen(
+			sql`DELETE FROM removals WHERE person = ${person}`.pipe(stored),
+			Effect.flatMap(PauseWords, (words) => words.forget(person)),
+		),
+	);
 });
 
 /** The names of boards, as the directory answers them. */
@@ -209,8 +259,15 @@ const BoardNames = Schema.Array(Schema.String);
  * (`argumentsOf`), as a board reads its own.
  */
 const DIRECTORY_ARGUMENTS = {
-	/** The board may hold something of the person's from now on (`reached`). */
+	/**
+	 * The board may hold something of the person's from now on (`reached`), as a board on code before
+	 * 0.12.0 asks it while its workspace's stores move: the release after 0.12.0 deletes it.
+	 */
 	reached: Schema.Struct({ board: Schema.String, person: Schema.String }),
+	/** The same, answered with the host's last word on the person (`reachedWith`). */
+	reachedWith: Schema.Struct({ board: Schema.String, person: Schema.String }),
+	/** The host's words on people, to keep: the boards to hand them on to (`keepWords`). */
+	keepWords: KeepWordsArguments,
 	/** The board opened at `at`, in ms since the epoch, with its first post (`opened`). */
 	opened: Schema.Struct({ board: Schema.String, at: Schema.Number }),
 	/** The workspace's boards that have opened, oldest first (`listed`). */
@@ -242,6 +299,8 @@ export type DirectoryArguments<O extends DirectoryOperation> =
  */
 export const DIRECTORY_ANSWERS = {
 	reached: Schema.Boolean,
+	reachedWith: Schema.Struct({ reached: Schema.Boolean, word: Schema.NullOr(KeptWord) }),
+	keepWords: BoardNames,
 	opened: Schema.Null,
 	boards: Boards,
 	known: BoardNames,
@@ -271,6 +330,16 @@ const operate = (
 	switch (operation) {
 		case "reached": {
 			return served(DIRECTORY_ARGUMENTS.reached, ({ board, person }) => reached(board, person));
+		}
+
+		case "reachedWith": {
+			return served(DIRECTORY_ARGUMENTS.reachedWith, ({ board, person }) =>
+				reachedWith(board, person),
+			);
+		}
+
+		case "keepWords": {
+			return served(DIRECTORY_ARGUMENTS.keepWords, (words) => keepWords(words));
 		}
 
 		case "opened": {
@@ -351,7 +420,7 @@ export class Directory extends DurableObject implements StoreStub<DirectoryOpera
 	/** The directory's one runtime: its own SQLite, its schema migrated as it is built. */
 	#build(): ManagedRuntime.ManagedRuntime<DirectoryServices, never> {
 		return ManagedRuntime.make(
-			Layer.mergeAll(Transactions.layer, migrations).pipe(
+			Layer.mergeAll(Transactions.layer, PauseWords.layer, migrations).pipe(
 				Layer.provideMerge(SqliteClient.layer({ storage: this.ctx.storage })),
 				Layer.merge(loggerLayer(MESSAGES_CORE)),
 				Layer.orDie,

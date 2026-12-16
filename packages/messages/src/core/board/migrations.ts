@@ -308,6 +308,18 @@ export const MIGRATIONS = {
 			)
 		`;
 	}),
+	"0012_pause_words": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+		// The board's copy of the host's last word on each person, which the workspace's directory keeps
+		// (src/core/pause-words.ts): the revision it came in, and the pause, its end in ms since the
+		// epoch, all null for a word that carries on. A post that would open a thread reads it.
+		yield* sql`
+			CREATE TABLE pause_words (
+				person TEXT PRIMARY KEY, revision INTEGER NOT NULL,
+				until INTEGER, status INTEGER, code TEXT, message TEXT
+			)
+		`;
+	}),
 };
 
 /** The newest migration this code ships: the highest schema floor it runs a board at. */

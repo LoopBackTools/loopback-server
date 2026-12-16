@@ -66,6 +66,7 @@ import type {
 	LiveOpening,
 	MessagesCaller,
 	MessagesCoreCall,
+	PauseWord,
 	Wait,
 } from "../rpc/types.ts";
 import type { MessagesCoreRpc, MessagesWireCaller } from "../rpc/wire.ts";
@@ -695,6 +696,21 @@ const removePerson = (space: string, person: string) =>
 	});
 
 /**
+ * Keeps the host's words `said` on the workspace `space`'s people, of the revision `revision`
+ * (docs/messages.md, "Counting and pausing"): in the workspace's directory first, then on every board
+ * it knew as it kept them. A board it didn't hears the word on a person as it tells of them. Running it
+ * again, as after a board that didn't answer, says the same again.
+ */
+const pause = (space: string, said: ReadonlyArray<PauseWord>, revision: number) =>
+	Effect.gen(function* () {
+		const known = yield* inDirectory(space, "keepWords", { said, revision });
+
+		yield* everyOf(known, (board) =>
+			onBoard({ space, person: HOST }, board, "keepWords", { said, revision }),
+		);
+	});
+
+/**
  * Erases the workspace `space` (docs/messages.md, "The history"): every board its directory knows,
  * then the directory, so one that stopped half way still knows the boards it has left to erase.
  */
@@ -1151,6 +1167,10 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 
 	removePerson(space: string, person: string, rpc?: number) {
 		return this.#host("removePerson", space, revisionOf(rpc), removePerson(space, person));
+	}
+
+	pause(space: string, said: ReadonlyArray<PauseWord>, revision: number, rpc?: number) {
+		return this.#host("pause", space, revisionOf(rpc), pause(space, said, revision));
 	}
 
 	async revision(): Promise<number> {

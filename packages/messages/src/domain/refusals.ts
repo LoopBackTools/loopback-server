@@ -1,5 +1,4 @@
 import { Match } from "effect";
-import type { ProblemCode } from "../contract/index.ts";
 import type { Refusal } from "./errors.ts";
 import { RATE_LIMITED } from "./text.ts";
 
@@ -19,12 +18,12 @@ import { RATE_LIMITED } from "./text.ts";
 export type RefusalStatus = 403 | 404 | 409 | 422 | 429;
 
 /**
- * A refusal's problem, as the contract's `Problem` carries it: its code, one the contract declares,
- * what happened, and with `rate.limited`, when to write again, in whole seconds, at least one, as
- * `Retry-After` carries them.
+ * A refusal's problem, as the contract's `Problem` carries it: its code, one the contract declares, or
+ * the host's own for a pause (`Paused`), what happened, and at 429, when to write again, in whole
+ * seconds, at least one, as `Retry-After` carries them.
  */
 export interface RefusalProblem {
-	readonly code: ProblemCode;
+	readonly code: string;
 	readonly message: string;
 	readonly retryAfterSeconds?: number;
 }
@@ -50,6 +49,9 @@ const THREAD_ID = /^t[1-9][0-9]{0,15}$/;
 /** A thread named in a message: by its id, when it is one the board could write. */
 const threadNamed = (thread: string) =>
 	THREAD_ID.test(thread) ? `thread ${thread}` : "thread with that id";
+
+/** Seconds to wait as `Retry-After` carries them: whole, and at least one. */
+const wholeSeconds = (seconds: number) => Math.max(1, Math.ceil(seconds));
 
 /** Each refusal's status and problem. */
 const refusedWith: (refusal: Refusal) => Refused = Match.typeTags<Refusal, Refused>()({
@@ -135,21 +137,23 @@ const refusedWith: (refusal: Refusal) => Refused = Match.typeTags<Refusal, Refus
 		message:
 			"A person's own credential reads and watches, but never writes: an agent's credential writes.",
 	}),
-	RateLimited: ({ retryAfterSeconds }) => {
-		const seconds = Math.max(1, Math.ceil(retryAfterSeconds));
-
-		return {
-			status: 429,
-			code: "rate.limited",
-			message: RATE_LIMITED,
-			retryAfterSeconds: seconds,
-		};
-	},
+	RateLimited: ({ retryAfterSeconds }) => ({
+		status: 429,
+		code: "rate.limited",
+		message: RATE_LIMITED,
+		retryAfterSeconds: wholeSeconds(retryAfterSeconds),
+	}),
 	EntryNotRemovable: ({ seq }) => ({
 		status: 403,
 		code: "entry.not_removable",
 		message: `Entry ${seq} isn't yours to remove: only the person whose agent wrote a post or a reply removes it, calling as themselves.`,
 	}),
+	// The contract's revision 2 declares no 402 for a post, so any status of the host's but a 429 is
+	// answered 403, which it does.
+	Paused: ({ status, code, message, retryAfterSeconds }) =>
+		status === 429
+			? { status, code, message, retryAfterSeconds: wholeSeconds(retryAfterSeconds) }
+			: { status: 403, code, message },
 });
 
 /** The answer to a refusal: its status, and its problem. */

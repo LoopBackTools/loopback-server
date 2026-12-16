@@ -70,7 +70,7 @@ const refused = ({ status, body }: Refusal<RefusalStatus>): Response => {
 		throw new UndeclaredRefusal("Board_live", body.code);
 	}
 
-	return Response.json(problem(body.code, body.message), { status });
+	return Response.json({ code: body.code, message: body.message }, { status });
 };
 
 /**

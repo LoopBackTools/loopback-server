@@ -61,9 +61,9 @@ type Positions<
 type Passed<Call extends MessagesHostCall> =
 	Required<Parameters<MessagesCoreRpc[Call]>> extends [...infer Args, number] ? Args : never;
 
-/** For each host call, whether the older core's parameters sit under the new call's (`Positions`). */
+/** For each host call the older core has, whether the older core's parameters sit under the new call's (`Positions`). */
 type HostPositions = {
-	readonly [Call in MessagesHostCall]: Positions<
+	readonly [Call in Extract<MessagesHostCall, keyof MessagesCoreRpc0100>]: Positions<
 		Passed<Call>,
 		Parameters<MessagesCoreRpc0100[Call]>
 	>;
@@ -110,6 +110,7 @@ const results: AnswersResults<MessagesCore> = {
 	cancelWait: true,
 	erase: true,
 	removePerson: true,
+	pause: true,
 	ready: true,
 };
 

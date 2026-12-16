@@ -483,7 +483,8 @@ describe("Messages' edge over HTTP", () => {
 	});
 
 	it("answers only the codes the contract declares, and each of them", async () => {
-		// Every refusal the domain declares, one of each, as the edge's table answers it.
+		// Every refusal the domain declares, one of each, as the edge's table answers it; but a pause's,
+		// whose code is the host's.
 		const refusals = {
 			BoardInvalid: new BoardInvalid(),
 			NameInvalid: new NameInvalid(),
@@ -503,7 +504,9 @@ describe("Messages' edge over HTTP", () => {
 			WatchOnly: new WatchOnly(),
 			RateLimited: new RateLimited({ retryAfterSeconds: 1 }),
 			EntryNotRemovable: new EntryNotRemovable({ seq: 1 }),
-		} satisfies { readonly [Tag in Refusal["_tag"]]: Extract<Refusal, { _tag: Tag }> };
+		} satisfies {
+			readonly [Tag in Exclude<Refusal["_tag"], "Paused">]: Extract<Refusal, { _tag: Tag }>;
+		};
 
 		const answered = new Set<string>(
 			Object.values(refusals).map((refusal) => refusalOf(refusal).body.code),

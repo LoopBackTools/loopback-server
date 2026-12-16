@@ -25,6 +25,7 @@ import type { BoardEnvelope, BoardFailure, BoardOperation, ExitJson, StoreStub }
 import { storedCall, Transactions } from "../storage.ts";
 import { callDirectory } from "../stores.ts";
 import { WAIT_PATH, waitForOf, Waits } from "../waiting.ts";
+import { PauseWords } from "../pause-words.ts";
 import type { ThreadCounts } from "../thread-counts.ts";
 import { CountOutbox } from "./count-outbox.ts";
 import { Entries, WriteLock } from "./entries.ts";
@@ -174,7 +175,7 @@ const listingOf = (
 	if (here === undefined) {
 		const untold = Effect.die(new Error("This board has no directory to tell."));
 
-		return Listing.of({ reached: () => untold, opened: () => untold });
+		return Listing.of({ reachedWith: () => untold, opened: () => untold });
 	}
 
 	const directory = () => {
@@ -191,8 +192,8 @@ const listingOf = (
 	};
 
 	return Listing.of({
-		reached: (person) =>
-			callDirectory(directory, calling, "reached", { board: here.board, person }),
+		reachedWith: (person) =>
+			callDirectory(directory, calling, "reachedWith", { board: here.board, person }),
 		opened: (at) =>
 			Effect.asVoid(callDirectory(directory, calling, "opened", { board: here.board, at })),
 	});
@@ -353,6 +354,7 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 			WriteLock.layer,
 			Transactions.layer,
 			CountOutbox.layer,
+			PauseWords.layer,
 			Keys.layer(this.#master, this.#board),
 			migrationsUpTo(this[migrationsHook]()),
 		).pipe(

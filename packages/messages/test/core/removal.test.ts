@@ -18,6 +18,7 @@ import { Caller, Names, ThisBoard } from "../../src/core/board/names.ts";
 import { read as readOn, removePerson } from "../../src/core/board/operations.ts";
 import { Threads } from "../../src/core/board/threads.ts";
 import { waited as lookOn, waitResult as resultOn, WaitTasks } from "../../src/core/board/waits.ts";
+import { PauseWords } from "../../src/core/pause-words.ts";
 import { Transactions } from "../../src/core/storage.ts";
 import { Waits } from "../../src/core/waiting.ts";
 import type { Waiting } from "../../src/core/waiting.ts";
@@ -202,6 +203,7 @@ const storesIn = (
 		Layer.succeed(Wakes, noWakes()),
 		Threads.layer,
 		Names.layer,
+		PauseWords.layer,
 		WaitTasks.layer,
 		Transactions.layer,
 		WriteLock.layer,

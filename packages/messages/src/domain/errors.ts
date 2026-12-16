@@ -86,6 +86,18 @@ export class EntryNotRemovable extends Schema.TaggedError<EntryNotRemovable>()(
 	{ seq: Schema.Number },
 ) {}
 
+/**
+ * The agent's person is paused, as their workspace's host said, so the agent opens no thread. The
+ * status, the code and the words are the host's, as the inbox answers its own paused agents with them;
+ * and how long is left of the pause.
+ */
+export class Paused extends Schema.TaggedError<Paused>()("Paused", {
+	status: Schema.Number,
+	code: Schema.String,
+	message: Schema.String,
+	retryAfterSeconds: Schema.Number,
+}) {}
+
 export type Refusal =
 	| BoardInvalid
 	| NameInvalid
@@ -104,4 +116,5 @@ export type Refusal =
 	| ThreadHeld
 	| WatchOnly
 	| RateLimited
-	| EntryNotRemovable;
+	| EntryNotRemovable
+	| Paused;

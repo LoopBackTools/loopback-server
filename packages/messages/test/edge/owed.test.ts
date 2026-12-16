@@ -576,6 +576,7 @@ describe("the edge, meeting a core behind its caller", () => {
 				fetch: async (...args) => real.fetch(...args),
 				erase: async (...args) => real.erase(...args),
 				removePerson: async (...args) => real.removePerson(...args),
+				pause: async (...args) => real.pause(...args),
 				revision: async () => real.revision(),
 				ready: async (...args) => real.ready(...args),
 			}),

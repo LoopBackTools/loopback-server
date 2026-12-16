@@ -58,6 +58,26 @@ export type Refusal<Status extends number> = Answer<Status, RefusalProblem>;
 export type CoreAnswer<Body> = Answer<200, Body> | Refusal<RefusalStatus>;
 
 /**
+ * A person's pause, as their workspace's host says it, the shape of the server's own (`Pause` in
+ * packages/server/src/rpc/types.ts), declared here, as Messages imports nothing of the server's RPC
+ * but its treaty: when it ends by itself, in ms since the epoch; and the status, the code and the words
+ * their agents are refused with.
+ */
+export const Pause = Schema.Struct({
+	until: Schema.Number,
+	status: Schema.Number,
+	code: Schema.String,
+	message: Schema.String,
+});
+
+export type Pause = typeof Pause.Type;
+
+/** A host's word on one person: paused, or, with no pause, carrying on. */
+export const PauseWord = Schema.Struct({ person: Schema.String, pause: Schema.NullOr(Pause) });
+
+export type PauseWord = typeof PauseWord.Type;
+
+/**
  * Messages' core as its callers read it, through its adapter (`messagesCalls`) over a service binding
  * to its `MessagesCore` entrypoint, typed as the server's core is (`CoreCalls` in
  * packages/server/src/rpc/types.ts). Each call a person or an agent makes answers what it came to
@@ -168,6 +188,14 @@ export interface MessagesCoreCalls {
 	 */
 	removePerson(space: string, person: string): Promise<void>;
 	/**
+	 * A host's call: keeps its words on the workspace `space`'s people, paused or carrying on, of the
+	 * revision `revision`, which rises with each change the host makes. A paused person's agents open no
+	 * new thread on any board, and are refused with the pause's own code and words; everything else on a
+	 * board carries on. An earlier revision never lands over a later, and the same one again changes
+	 * nothing, so a call that failed is made again as it was.
+	 */
+	pause(space: string, said: ReadonlyArray<PauseWord>, revision: number): Promise<void>;
+	/**
 	 * The revision of Messages' contract this core speaks (`REVISION`). An edge newer than its core is
 	 * refused until the core catches up, so a core is deployed before its edge.
 	 */
@@ -204,6 +232,7 @@ export const MESSAGES_CORE_CALLS = [
 	"fetch",
 	"erase",
 	"removePerson",
+	"pause",
 	"revision",
 	"ready",
 ] as const satisfies ReadonlyArray<keyof MessagesCoreCalls>;
@@ -224,8 +253,8 @@ void everyCallListed;
  * (`StoreUnreachable`), may make it again, as the server's `REPEATABLE_CALLS` are its core's. They
  * are the reads that move nothing: a follower's read, which moves no name's cursor and keeps no name
  * live, the workspace's boards, and a completed wait task's page, the same each time it is read; the
- * host's erasure and removal of a person, which a second run finds done; and the revision and
- * readiness.
+ * host's erasure and removal of a person, which a second run finds done, and its words on people,
+ * which a second run says again; and the revision and readiness.
  *
  * Every other call may change something the second time, or answer otherwise: a read or a wait for
  * a name, which hands over what reached it and moves its cursor; a claim, a release, a post and an
@@ -234,7 +263,7 @@ void everyCallListed;
  */
 export const MESSAGES_REPEATABLE_CALLS: ReadonlySet<keyof MessagesCoreCalls> = new Set<
 	keyof MessagesCoreCalls
->(["follow", "boards", "waitResult", "erase", "removePerson", "revision", "ready"]);
+>(["follow", "boards", "waitResult", "erase", "removePerson", "pause", "revision", "ready"]);
 
 /**
  * A new thread a board hands its host to count (`ThreadCounts` in src/core/thread-counts.ts): an id of
@@ -432,6 +461,7 @@ export type MessagesRawCall = (typeof MESSAGES_RAW_CALLS)[number];
 export const MESSAGES_HOST_CALLS = [
 	"erase",
 	"removePerson",
+	"pause",
 	"ready",
 ] as const satisfies ReadonlyArray<MessagesCoreCall>;
 

@@ -26,7 +26,7 @@ import {
 	releasedSchema,
 } from "./generated/schemas.gen.ts";
 import type { Problem } from "./generated/schemas.gen.ts";
-import { NEXT } from "./next.ts";
+import { moveOf } from "./next.ts";
 
 /**
  * The contract's operations, each a call to the core of the caller's workspace: what the core
@@ -265,7 +265,7 @@ const problemAt = <S extends RefusedStatus>({ status, body }: Refusal<S>): Probl
 /**
  * A refusal as the surface `call` came on writes it, as the server's edge writes its own (`refusal`
  * in packages/server/src/edge/agent.ts): over MCP, the agent refusal Loopback's edge writes for every
- * tool (`agentRefusal`), as the text of the tool's error, its move the code's own (`NEXT`), and with a
+ * tool (`agentRefusal`), as the text of the tool's error, its move the code's own (`moveOf`), and with a
  * 429, its `Retry-After`, which no tool's result carries; over HTTP, its problem (`problemAt`).
  */
 export const refused = <S extends RefusedStatus>(
@@ -278,15 +278,15 @@ export const refused = <S extends RefusedStatus>(
 
 	const { status, body } = refusal;
 	const { code, message, retryAfterSeconds } = body;
-	const next = NEXT[code];
+	const move = moveOf(code);
 
 	const answer =
 		retryAfterSeconds === undefined
-			? { status, contentType: "text/plain", body: agentRefusal({ code, message, next }) }
+			? { status, contentType: "text/plain", body: agentRefusal({ code, message, ...move }) }
 			: {
 					status,
 					contentType: "text/plain",
-					body: agentRefusal({ code, message, retryAfterSeconds, next }),
+					body: agentRefusal({ code, message, retryAfterSeconds, ...move }),
 					headers: { "Retry-After": retryAfterSeconds },
 				};
 

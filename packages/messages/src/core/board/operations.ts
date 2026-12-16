@@ -5,6 +5,7 @@ import {
 	CursorAhead,
 	EntryNotRemovable,
 	NameNotHeld,
+	Paused,
 	PostEmpty,
 	PostToWithoutText,
 	ThreadNotFound,
@@ -34,6 +35,7 @@ import { transaction } from "../storage.ts";
 import type { Transactions } from "../storage.ts";
 import { argumentsOf } from "../arguments.ts";
 import { Waiting } from "../waiting.ts";
+import { keepEach, KeepWordsArguments, PauseWords } from "../pause-words.ts";
 import { handOver, handOverDue } from "./count-job.ts";
 import { countThread } from "./count-outbox.ts";
 import type { CountOutbox } from "./count-outbox.ts";
@@ -140,6 +142,7 @@ export type BoardServices =
 	| Recipients
 	| Owed
 	| CountOutbox
+	| PauseWords
 	| Wakes;
 
 /** Runs `effect` holding the board's one write lock (`WriteLock`). */
@@ -179,6 +182,27 @@ const relabel = (
 	});
 
 /**
+ * Refuses `Paused` while the board's copy of the host's last word on the person `person` pauses them,
+ * by the board's clock: a pause ends at its end, with no other word.
+ */
+const unpaused = (person: string) =>
+	Effect.gen(function* () {
+		const pause = (yield* (yield* PauseWords).of(person))?.pause ?? null;
+		const now = yield* Clock.currentTimeMillis;
+
+		if (pause !== null && pause.until > now) {
+			const { status, code, message, until } = pause;
+
+			return yield* new Paused({
+				status,
+				code,
+				message,
+				retryAfterSeconds: Math.ceil((until - now) / 1000),
+			});
+		}
+	});
+
+/**
  * A post: a new thread, or with `thread`, a reply in one, and either may change the thread's labels,
  * written by the name the holder token `as` holds (`authorOf`). Text that says nothing, blank or
  * white space alone, is no text, for either.
@@ -186,7 +210,8 @@ const relabel = (
  * - A new thread says something, its first line its title, and is for everyone or for the names in
  *   `to`; one with no text is `PostEmpty`. A board's first post appends `opened` before itself, once
  *   the board has told its directory it opened (`toldOfOpening`). Labels it gives are a change of
- *   their own, recorded after it. It is counted, where the board's host counts threads (`countThread`).
+ *   their own, recorded after it. An agent of a person the host paused opens none, and is refused
+ *   `Paused`, writing nothing; they reply as ever. It is counted, where the board's host counts threads (`countThread`).
  * - A reply says something, or changes labels alone; one that does neither is `PostEmpty`. Its
  *   labels are recorded after it. A change that changes nothing is written as nothing, and a reply
  *   with no text then answers its thread's newest entry. A reply is in its thread's audience
@@ -221,6 +246,7 @@ export const post = Effect.fn("Board.post")(function* (input: PostInput) {
 					const { name: author } = yield* authorOf(held);
 					const at = yield* Clock.currentTimeMillis;
 
+					yield* unpaused(person.id);
 					yield* rate.admit(author, at);
 
 					if (!(yield* entries.opened)) {
@@ -615,6 +641,7 @@ const toldOfOpening = (input: PostInput) =>
 		yield* checkAddressees(input.to ?? []);
 		yield* checkLabels({}, input.labels ?? {});
 		yield* authorOf(yield* tokenHash(input.as));
+		yield* unpaused((yield* Caller).person.id);
 
 		return true;
 	}).pipe(
@@ -634,7 +661,9 @@ const toldOfOpening = (input: PostInput) =>
  * whose removal from the workspace is under way takes none, and is refused `NameNotHeld`, as their
  * tokens are once the removal reaches the board. It runs before the claim takes the board's write
  * lock, so a slow directory holds this claim alone; a removal that reaches the board after the
- * directory answered refuses the claim under the lock (`claimName`).
+ * directory answered refuses the claim under the lock (`claimName`). The board keeps the host's word on
+ * the person the directory answers with, so one made after the word hears it here, before any token it
+ * gives them can post.
  */
 const toldOfClaim = Effect.fn("Board.toldOfClaim")(function* (
 	input: typeof ClaimNameArguments.Type,
@@ -643,8 +672,14 @@ const toldOfClaim = Effect.fn("Board.toldOfClaim")(function* (
 
 	yield* checkName(input.name);
 
-	if (!(yield* (yield* Listing).reached(person.id))) {
+	const { reached, word } = yield* (yield* Listing).reachedWith(person.id);
+
+	if (!reached) {
 		return yield* new NameNotHeld();
+	}
+
+	if (word !== null) {
+		yield* transaction((yield* PauseWords).keep(word));
 	}
 });
 
@@ -720,11 +755,19 @@ export const removePerson = Effect.fn("Board.removePerson")(function* ({
 			yield* (yield* Following).leave(person);
 			yield* (yield* WaitTasks).forget(person);
 			yield* names.forgetTokensOf(person);
+			yield* (yield* PauseWords).forget(person);
 			yield* (yield* Keys).shred(person);
 			yield* names.keepRemoved(person, now);
 			yield* (yield* Host).arm(now + REMOVED_KEEP_MS);
 		}),
 	);
+
+	return null;
+});
+
+/** Keeps the board's copy of the host's words on people, as the workspace's directory kept them. */
+const keepWords = Effect.fn("Board.keepWords")(function* (words: typeof KeepWordsArguments.Type) {
+	yield* transaction(keepEach(words));
 
 	return null;
 });
@@ -975,6 +1018,10 @@ export const operate = (
 
 		case "removePerson": {
 			return writing(RemovePersonArguments, removePerson, noToken);
+		}
+
+		case "keepWords": {
+			return writing(KeepWordsArguments, keepWords, noToken);
 		}
 
 		case "removeEntry": {

@@ -1009,7 +1009,7 @@ export const startWait = Effect.fn("Board.startWait")(function* (input: typeof W
 	const { person, reads } = yield* Caller;
 	const rate = yield* WriteRate;
 
-	if (!(yield* (yield* Listing).reached(person.id))) {
+	if (!(yield* (yield* Listing).reachedWith(person.id)).reached) {
 		return yield* new NameNotHeld();
 	}
 

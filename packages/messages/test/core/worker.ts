@@ -241,6 +241,7 @@ const BEFORE: Partial<Record<DirectoryOperation, Moment>> = {
 const AFTER: Partial<Record<DirectoryOperation, Moment>> = {
 	cancelled: "after cancelled",
 	reached: "after reached",
+	reachedWith: "after reached",
 };
 
 /**
