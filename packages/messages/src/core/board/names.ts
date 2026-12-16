@@ -469,6 +469,11 @@ const liveAt = (name: string | null, now: number) =>
 				});
 			});
 
+/** A claim of a name as its board answers it: with whether the name wrote anything, beside its fields. */
+interface ToldClaim extends Claimed {
+	readonly wrote?: boolean;
+}
+
 /**
  * Takes the name `name` for the caller's agent: a free or released name, its own person's lapsed
  * one, or with `take`, one another of its person's agents holds live, as the domain decides
@@ -478,7 +483,8 @@ const liveAt = (name: string | null, now: number) =>
  * answers with the token, the lease the board runs, how many entries wait for the name after its
  * cursor, and the threads the name holds: both stay with the name from one holder to the next. A
  * person whose removal from the workspace reached the board less than `REMOVED_KEEP_MS` ago takes
- * none, and is refused `NameNotHeld`, as the directory refuses one whose removal is under way.
+ * none, and is refused `NameNotHeld`, as the directory refuses one whose removal is under way. A name
+ * held before is told whether a read of the board shows anything it wrote (`ToldClaim`).
  */
 export const claimName = Effect.fn("Board.claimName")(function* (
 	input: typeof ClaimNameArguments.Type,
@@ -551,7 +557,19 @@ export const claimName = Effect.fn("Board.claimName")(function* (
 			const claimed: Claimed =
 				checkpoint < (yield* entries.head) ? { ...counts, behind: true } : counts;
 
-			return claimed;
+			// Only a name held before wrote anything: a first claim looks for nothing.
+			if (next.epoch === 1) {
+				return claimed;
+			}
+
+			const { rows } = yield* entries.page(
+				{ after: 0, thread: undefined, label: undefined, author: name, reads },
+				1,
+			);
+
+			const told: ToldClaim = { ...claimed, wrote: rows.length > 0 };
+
+			return told;
 		}),
 	);
 });

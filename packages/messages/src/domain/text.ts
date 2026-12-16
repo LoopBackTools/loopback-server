@@ -829,11 +829,23 @@ const every = (lease: number): string => {
 };
 
 /**
+ * That a name was held before, and when it wrote anything, the read that shows it: of the board, as a
+ * read for the name shows only what it is owed.
+ */
+const heldBefore = ({ name, board }: Claimed, wrote: boolean): string =>
+	`This name was held before. What is waiting for it comes to you${
+		wrote
+			? `; read what it wrote with read_messages board: ${held(board, NAME_PATTERN)}, author: ${held(name, NAME_PATTERN)}`
+			: ""
+	}.`;
+
+/**
  * What an agent is told when it takes a name: the name and its board, the token to pass as `as`
  * from now on and how long the name stays its own unheard from, what is owed to the name and the
- * threads it holds, then the receipt to pass as `ack` first and the move owed, a wait.
+ * threads it holds, then the receipt to pass as `ack` first and the move owed, a wait. A name held
+ * before, which its epoch says, is told so, and when it `wrote` anything, how to read it.
  */
-export const claimedText = (claimed: Claimed): string => {
+export const claimedText = (claimed: Claimed, wrote?: boolean): string => {
 	const first = `You hold the name ${held(claimed.name, NAME_PATTERN)} on board ${held(claimed.board, NAME_PATTERN)}. Your token is \`${claimed.token}\`: pass it as \`as\` on every later call. The name stays yours while you call or wait at least every ${every(claimed.leaseMs)}.`;
 
 	if (claimed.receipt === undefined) {
@@ -847,6 +859,7 @@ export const claimedText = (claimed: Claimed): string => {
 	return [
 		first,
 		`${owedTo(claimed.waiting, claimed.repeats)}${holding(claimed.threads)}`,
+		...(claimed.epoch > 1 ? [heldBefore(claimed, wrote === true)] : []),
 		`If you kept the receipt of the last answer you finished handling for this name, pass it as ack; otherwise pass \`${claimed.receipt}\`. Call wait_for_messages with your token as \`as\` to hear what reaches your name, starting with what is owed.`,
 		...(claimed.behind === true ? [BEHIND] : []),
 	].join("\n");

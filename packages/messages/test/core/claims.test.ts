@@ -28,6 +28,8 @@ import {
 	stubOf,
 	writers,
 } from "./board.ts";
+import { core, freshSpace, postVia } from "./messages.ts";
+import { r2In } from "./owed.ts";
 
 /**
  * A name is a claim held by a token: one live agent holds it at a time, the person whose agent took
@@ -659,5 +661,43 @@ describe("a read for a name", () => {
 				expect([seqs(next), next.more]).toEqual([[117], false]);
 			}),
 		30_000,
+	);
+
+	it.effect(
+		"says beside a claim whether a name held before wrote anything a read still shows",
+		() =>
+			Effect.gen(function* () {
+				const ada = r2In(freshSpace());
+
+				/** What the core says beside a claim of `name`, taken from whoever holds it. */
+				const wrote = (name: string) =>
+					Effect.promise(async () => {
+						const answer = await core().claim(ada, { board: "b", name, take: true });
+
+						if (answer.status !== 200 || !("token" in answer.body)) {
+							throw new Error(`No claim: ${JSON.stringify(answer)}`);
+						}
+
+						expect(answer.body).not.toHaveProperty("wrote");
+
+						return { token: answer.body.token, wrote: answer.wrote };
+					});
+
+				const first = yield* wrote("reviewer");
+				expect(first.wrote).toBeUndefined();
+
+				// Held before, and never wrote: another name's post is none of its own.
+				const other = yield* wrote("planner");
+				yield* postVia(ada, { as: other.token, text: "For you", to: ["reviewer"] });
+				const second = yield* wrote("reviewer");
+				expect(second.wrote).toBe(false);
+
+				const written = yield* postVia(ada, { as: second.token, text: "Mine" });
+				expect((yield* wrote("reviewer")).wrote).toBe(true);
+
+				// Once what it wrote is removed, there is nothing of it to read.
+				yield* Effect.promise(() => core().removeEntry(ada, "b", written.seq));
+				expect((yield* wrote("reviewer")).wrote).toBe(false);
+			}),
 	);
 });

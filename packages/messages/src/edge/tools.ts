@@ -78,7 +78,11 @@ const TOOLS = {
 			return answer;
 		}
 
-		return text("token" in answer.body ? claimedText(answer.body) : threadClaimedText(answer.body));
+		return text(
+			"token" in answer.body
+				? claimedText(answer.body, answer.wrote)
+				: threadClaimedText(answer.body),
+		);
 	}),
 	release: guarded(async (call, input: Parameters<typeof operations.release>[1]) => {
 		const answer = await operations.release(call, input);

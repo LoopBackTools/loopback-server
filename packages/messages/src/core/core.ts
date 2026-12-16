@@ -59,7 +59,14 @@ import { refusalOf } from "../domain/refusals.ts";
 import { WAIT_TASK_KEEP_MS } from "../domain/limits.ts";
 import { checkBoard } from "../domain/rules.ts";
 import { EVENTS, MESSAGES_CORE } from "../log/index.ts";
-import { Lapses, LIVE_PATH, liveOpeningOf, StartedWait, WaitTaskState } from "../rpc/types.ts";
+import {
+	Beside,
+	Lapses,
+	LIVE_PATH,
+	liveOpeningOf,
+	StartedWait,
+	WaitTaskState,
+} from "../rpc/types.ts";
 import type {
 	Answer,
 	LiveOpening,
@@ -67,7 +74,7 @@ import type {
 	MessagesCoreCall,
 	PauseWord,
 	Wait,
-	PagedAnswer,
+	ToldAnswer,
 } from "../rpc/types.ts";
 import type { MessagesCoreRpc, MessagesWireCaller } from "../rpc/wire.ts";
 import type { Board } from "./board/object.ts";
@@ -357,8 +364,8 @@ const Waited = Schema.Struct({
 	page: Schema.Struct({ ...Page.fields, lapses: Schema.optionalKey(Lapses) }),
 });
 
-/** Reads what a board knew of the lapses on the page it answered, beside the page. */
-const decodeLapses = Schema.decodeUnknownOption(Schema.Struct({ lapses: Lapses }));
+/** Reads what a board knew beside the answer it gave (`Beside`). */
+const decodeBeside = Schema.decodeUnknownOption(Beside);
 
 /** The flags a held wait's first look sets, which the page it answers carries, whichever look forms it. */
 const firstFlags = (page: Page): Partial<Page> => {
@@ -964,8 +971,8 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 	 * Runs a person's or an agent's call, and answers what it came to, at the highest revision the core
 	 * has at or below the caller's (`legacyAnswer`): what it answered, decoded by `schema`, at 200, or
 	 * the refusal it failed with, at its status (`refusalOf`), as data; a call that came to no answer
-	 * of its own as its failure. What a board knew of the lapses on a page it answered goes beside the
-	 * body, which `schema` holds to the contract (`PagedAnswer`). A caller naming no `rpc` is answered as
+	 * of its own as its failure. What a board knew beside its answer goes beside the body, which
+	 * `schema` holds to the contract (`ToldAnswer`). A caller naming no `rpc` is answered as
 	 * before (`PERSON_LEGACY`).
 	 */
 	async #answer<S extends Schema.Decoder<unknown>>(
@@ -973,17 +980,17 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 		caller: MessagesWireCaller,
 		effect: Effect.Effect<unknown, Refusal, Stores>,
 		schema: S,
-	): Promise<ServiceResult<PagedAnswer<S["Type"]>, MessagesError>> {
+	): Promise<ServiceResult<ToldAnswer<S["Type"]>, MessagesError>> {
 		const answered = Effect.andThen(
 			behind(caller),
 			effect.pipe(
 				Effect.flatMap((value) =>
 					Effect.map(
 						Effect.orDie(Schema.decodeUnknownEffect(schema)(value)),
-						(body): PagedAnswer<S["Type"]> => ({
+						(body): ToldAnswer<S["Type"]> => ({
 							status: 200,
 							body,
-							...Option.getOrUndefined(decodeLapses(value)),
+							...Option.getOrUndefined(decodeBeside(value)),
 						}),
 					),
 				),

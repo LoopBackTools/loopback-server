@@ -13,8 +13,8 @@ import type {
 	MessagesCoreCalls,
 	Refusal,
 	Wait,
-	Lapses,
-	PagedAnswer,
+	Beside,
+	ToldAnswer,
 } from "../rpc/types.ts";
 import type { ZodType } from "zod";
 import type { Operations } from "./generated/app.gen.ts";
@@ -96,7 +96,7 @@ export class UndeclaredRefusal extends Error {
 }
 
 /** What a person's or an agent's call came to: its body, at 200, or a refusal at its status. */
-export type Answered<Body> = PagedAnswer<Body>;
+export type Answered<Body> = ToldAnswer<Body>;
 
 /**
  * What a call to the core failed with, for the edge to answer: a core behind the revision this edge
@@ -117,7 +117,7 @@ const failureFor = (cause: unknown): unknown =>
  */
 export const settle = async <Body>(
 	call: Pick<MessagesCall, "core">,
-	answer: (core: MessagesCoreCalls) => Promise<PagedAnswer<Body>>,
+	answer: (core: MessagesCoreCalls) => Promise<ToldAnswer<Body>>,
 ): Promise<Answered<Body>> => {
 	const core = await call.core();
 
@@ -153,7 +153,7 @@ export const unrefused = async <Body>(
  */
 export const asName = async <Body>(
 	call: Pick<MessagesCall, "core" | "as">,
-	answer: (core: MessagesCoreCalls) => Promise<PagedAnswer<Body>>,
+	answer: (core: MessagesCoreCalls) => Promise<ToldAnswer<Body>>,
 ): Promise<Answered<Body>> =>
 	call.as === "agent" ? settle(call, answer) : refusalOf(new WatchOnly());
 
@@ -343,13 +343,13 @@ const succeeded = <S extends ZodType>(schema: S, body: unknown) =>
 	({ status: 200, contentType: "application/json", body: schema.parse(body) }) as const;
 
 /**
- * A page a board's entries were read as, as its route serves it, and beside it, for a tool's words
- * (tools.ts), what the board knew of each lapse on it: a route serves the body alone.
+ * What the core answered, as its route serves it, and beside it, for a tool's words (tools.ts), what
+ * the board knew (`Beside`): a route serves the body alone.
  */
-const paged = <S extends ZodType>(
+const told = <S extends ZodType>(
 	schema: S,
-	{ body, lapses }: { readonly body: unknown; readonly lapses?: Lapses },
-) => ({ ...succeeded(schema, body), lapses });
+	{ body, lapses, wrote }: { readonly body: unknown } & typeof Beside.Type,
+) => ({ ...succeeded(schema, body), lapses, wrote });
 
 /**
  * The statuses each operation's refusals are at, as the contract declares them. The 400 each declares
@@ -433,9 +433,7 @@ export const operations = {
 	claim: async (call, input) => {
 		const answer = await asName(call, (core) => core.claim(call.caller, input));
 
-		return answer.status === 200
-			? succeeded(claimResponse200, answer.body)
-			: claimRefused(call)(answer);
+		return answer.status === 200 ? told(claimResponse200, answer) : claimRefused(call)(answer);
 	},
 	release: async (call, input) => {
 		// `leave` stops following a thread, so it needs the thread. Refused here, before the core, as
@@ -486,7 +484,7 @@ export const operations = {
 		);
 
 		return answer.status === 200
-			? paged(read_messagesResponse200, answer)
+			? told(read_messagesResponse200, answer)
 			: readRefused(call)(answer);
 	},
 	wait_for_messages: async (call, input) => {
@@ -500,7 +498,7 @@ export const operations = {
 			core.wait(call.caller, input, call.wait()),
 		);
 
-		return answer.status === 200 ? paged(pageSchema, answer) : waitRefused(call)(answer);
+		return answer.status === 200 ? told(pageSchema, answer) : waitRefused(call)(answer);
 	},
 	Workspace_boards: async (call) => {
 		const answer = await settle(call, (core) => core.boards(call.caller));

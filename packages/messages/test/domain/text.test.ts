@@ -83,6 +83,10 @@ const READER_BREAK = /\r\n|[\n\r\v\f\u001c-\u001e\u0085\u2028\u2029]/u;
 /** A message's lines, split at every line break any reader splits at. */
 const readerLines = (message: string) => message.split(READER_BREAK);
 
+/** The lines of a claim's text that tell of the name being held before. */
+const heldBeforeIn = (text: string) =>
+	text.split("\n").filter((said) => said.includes("held before"));
+
 describe("how a message is shown to an agent", () => {
 	it("frames a reply exactly as the spec shows", () => {
 		expect(shown([{ entry: reply(SAID), thread: THREAD }])).toBe(
@@ -485,6 +489,28 @@ describe("what a claim's holder is told", () => {
 		);
 	});
 
+	it("says when a name was held before, and how to read what it wrote, when it wrote anything", () => {
+		const claimed: Claimed = {
+			token,
+			board: "auth-migration",
+			name: "reviewer",
+			epoch: 2,
+			leaseMs: NAME_LEASE_MS,
+			waiting: 0,
+			threads: [],
+			receipt: "AAAA1111",
+			repeats: 0,
+		};
+
+		expect(heldBeforeIn(claimedText(claimed, true))).toEqual([
+			"This name was held before. What is waiting for it comes to you; read what it wrote with read_messages board: auth-migration, author: reviewer.",
+		]);
+		expect(heldBeforeIn(claimedText(claimed, false))).toEqual([
+			"This name was held before. What is waiting for it comes to you.",
+		]);
+		expect(heldBeforeIn(claimedText({ ...claimed, epoch: 1 }))).toEqual([]);
+	});
+
 	it("says how often to call or wait by the lease the board says it runs, never more than it is", () => {
 		const claimed: Claimed = {
 			token,
@@ -843,6 +869,7 @@ describe("what a claim, a release of a thread and a leave say", () => {
 
 		expect(claimedText(claimed).split("\n").slice(1)).toEqual([
 			"3 messages are owed to the name, 1 of them shown before to it and not acknowledged.",
+			"This name was held before. What is waiting for it comes to you.",
 			"If you kept the receipt of the last answer you finished handling for this name, pass it as ack; otherwise pass `R0R0R0R0`. Call wait_for_messages with your token as `as` to hear what reaches your name, starting with what is owed.",
 		]);
 	});

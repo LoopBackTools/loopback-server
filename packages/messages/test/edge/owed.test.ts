@@ -672,4 +672,23 @@ describe("the edge, meeting a core behind its caller", () => {
 			).toSorted(),
 		).toEqual(["entries", "head", "more", "threads"]);
 	});
+
+	it("tells a claim of a name held before how to read what it wrote, over the tools alone", async () => {
+		const board = freshBoard();
+		const first = await claimedFresh(TOKENS.ada.agents, board, "reviewer");
+		await posted(TOKENS.ada.agents, { as: first.token, text: "Where I got to" });
+
+		const taken = await callTool("claim", { board, name: "reviewer", take: true }, { edge });
+		expect(textOf(taken.result)).toContain(
+			`read what it wrote with read_messages board: ${board}, author: reviewer.`,
+		);
+
+		// The read it names shows what the name wrote.
+		const read = await callTool("read_messages", { board, author: "reviewer" }, { edge });
+		expect(textOf(read.result)).toContain("Where I got to");
+
+		const over = await post("/claim", TOKENS.ada.agents, { board, name: "reviewer", take: true });
+		expect(over.status).toBe(200);
+		expect(over.body).not.toHaveProperty("wrote");
+	});
 });

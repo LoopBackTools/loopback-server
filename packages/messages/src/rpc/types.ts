@@ -71,13 +71,20 @@ export const Lapses = Schema.Record(Schema.String, Lapse);
 export type Lapses = typeof Lapses.Type;
 
 /**
- * What a call that reads a board's entries answers: a `CoreAnswer`, and beside its page, what the
- * board knew of each lapse on it, for the edge's words alone. It is no part of the contract's page,
- * whose schemas are strict, so an edge before 0.12.0 passes it over, and a core before it leaves it out.
+ * What the board knew beside an answer, for the edge's words alone: of each lapse on a page, and of a
+ * claimed name, whether it wrote anything a read of the board still shows.
  */
-export type PagedAnswer<Body> =
-	| (Answer<200, Body> & { readonly lapses?: Lapses })
-	| Refusal<RefusalStatus>;
+export const Beside = Schema.Struct({
+	lapses: Schema.optionalKey(Lapses),
+	wrote: Schema.optionalKey(Schema.Boolean),
+});
+
+/**
+ * What a claim or a call that reads a board's entries answers: a `CoreAnswer`, and beside its body,
+ * what the board knew (`Beside`). It is no part of the contract's answer, whose schemas are strict, so
+ * an edge before 0.12.0 passes it over, and a core before it leaves it out.
+ */
+export type ToldAnswer<Body> = (Answer<200, Body> & typeof Beside.Type) | Refusal<RefusalStatus>;
 
 /**
  * A person's pause, as their workspace's host says it, the shape of the server's own (`Pause` in
@@ -117,7 +124,7 @@ export interface MessagesCoreCalls {
 	 * Takes `name` on `board` (`Claimed`), with `take` from another of the caller's person's agents;
 	 * or with `as`, a holder token, claims `thread` for the name it holds (`ThreadClaimed`).
 	 */
-	claim(caller: MessagesCaller, input: ClaimInput): Promise<CoreAnswer<Claimed | ThreadClaimed>>;
+	claim(caller: MessagesCaller, input: ClaimInput): Promise<ToldAnswer<Claimed | ThreadClaimed>>;
 	/** Lets go of the name the token `as` holds, or of `thread`, replying `text` first (`Released`). */
 	release(caller: MessagesCaller, input: ReleaseInput): Promise<CoreAnswer<Released>>;
 	/** Starts a thread on the board the token `as` names, or replies in one (`Posted`). */
@@ -126,13 +133,13 @@ export interface MessagesCoreCalls {
 	 * A page of `board`'s entries, or with `for` alone, of the board the token names (`Page`); with
 	 * neither, the workspace's boards that have opened, as `boards` answers (`Boards`).
 	 */
-	read(caller: MessagesCaller, input: ReadInput): Promise<PagedAnswer<Page | Boards>>;
+	read(caller: MessagesCaller, input: ReadInput): Promise<ToldAnswer<Page | Boards>>;
 	/**
 	 * A page of `board`'s entries, or with `for` alone, of the board the token names, for a follower
 	 * (`Page`): filtered as a read is, but watching, so it moves no name's cursor and keeps no name
 	 * live. With no `after` it starts at the head, an empty page that names it.
 	 */
-	follow(caller: MessagesCaller, input: ReadInput): Promise<PagedAnswer<Page>>;
+	follow(caller: MessagesCaller, input: ReadInput): Promise<ToldAnswer<Page>>;
 	/** The caller's workspace's boards that have opened, oldest first (`Boards`). */
 	boards(caller: MessagesCaller): Promise<CoreAnswer<Boards>>;
 	/**
@@ -149,7 +156,7 @@ export interface MessagesCoreCalls {
 	 * over as a read for the name is, or once the budget has run out, a page of nothing at the head.
 	 * A wait as no name, on `board`, waits on everything.
 	 */
-	wait(caller: MessagesCaller, input: WaitInput, wait: Wait): Promise<PagedAnswer<Page>>;
+	wait(caller: MessagesCaller, input: WaitInput, wait: Wait): Promise<ToldAnswer<Page>>;
 	/** Starts the same wait as a task, and answers it at once (`StartedWait`). */
 	startWait(caller: MessagesCaller, input: WaitInput): Promise<CoreAnswer<StartedWait>>;
 	/**
@@ -168,7 +175,7 @@ export interface MessagesCoreCalls {
 	 * read, handed over as a read for the name is; refused as its claim is once that has ended, and
 	 * `null` for no such task, or one still working or cancelled.
 	 */
-	waitResult(caller: MessagesCaller, taskId: string): Promise<PagedAnswer<Page | null>>;
+	waitResult(caller: MessagesCaller, taskId: string): Promise<ToldAnswer<Page | null>>;
 	/**
 	 * The caller stops following their wait task `taskId`, as an MCP client's `tasks/cancel` says
 	 * (`WaitTaskState`): one still working is cancelled, and a check held on it hears at once and
