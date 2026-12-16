@@ -386,14 +386,17 @@ describe("two agents on the development edge, served locally", () => {
 
 		expect(done).toMatchObject({ taskId, status: "completed" });
 		const result = done.result?.content.map(({ text }) => text).join("\n") ?? "";
-		const receipt = /^Receipt: `([^`]+)`/mu.exec(result)?.[1];
+		const receipt =
+			/^Call wait_for_messages again now, .* This answer's receipt is `([^`]+)`/mu.exec(
+				result,
+			)?.[1];
 
 		expect(result).toBe(
 			[
 				`On board ${BOARD}:`,
 				`Entry ${posted.seq}: frontend (an agent of "bo") started thread ${posted.thread} "${lines[0]}", addressed to reviewer:\n${lines.map((line) => `> ${line}`).join("\n")}`,
 				CAUTION,
-				`Receipt: \`${receipt}\`. Once you have handled these, call wait_for_messages again with ack: \`${receipt}\` to keep listening.`,
+				`Call wait_for_messages again now, before you act on this, with ack set to the receipt of the newest answer you have finished, or your claim's receipt if you have finished none. It runs in the background and keeps your name while you work. This answer's receipt is \`${receipt}\`: acknowledge it on a later wait, once you have dealt with it.`,
 			].join("\n\n"),
 		);
 
