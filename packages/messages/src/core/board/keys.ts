@@ -7,7 +7,8 @@ import { checkLabelFilter, checkLabels, titleOf } from "../../domain/rules.ts";
 import type { LabelFilter } from "../../domain/rules.ts";
 import { stored, transaction } from "../storage.ts";
 import type { Transactions } from "../storage.ts";
-import { Entries, openEntries, sealEntry, Writing } from "./entries.ts";
+import type { Lapses } from "../../rpc/types.ts";
+import { Entries, lapsesOf, openEntries, sealEntry, Writing } from "./entries.ts";
 import type { StoredFound } from "./entries.ts";
 import type { Sealed } from "./sealed.ts";
 import { openThreads, Threads } from "./threads.ts";
@@ -740,7 +741,15 @@ export interface SealedPage {
 	readonly head: number;
 }
 
-/** A page a read found, opened, after its transaction, with the opener it began with. */
+/** A page as a board answers it: with what it knew of each lapse in it (`Lapses`), beside its fields. */
+export interface ToldPage extends Page {
+	readonly lapses?: Lapses;
+}
+
+/**
+ * A page a read found, opened, after its transaction, with the opener it began with; and what the
+ * board knew of each lapse in it.
+ */
 export const openPage = ({ found, threads, head }: SealedPage, open: Opener) =>
 	Effect.gen(function* () {
 		const page: Page = {
@@ -750,7 +759,10 @@ export const openPage = ({ found, threads, head }: SealedPage, open: Opener) =>
 			more: found.more,
 		};
 
-		return page;
+		const lapses = lapsesOf(found.rows);
+		const told: ToldPage = lapses === undefined ? page : { ...page, lapses };
+
+		return told;
 	});
 
 /**

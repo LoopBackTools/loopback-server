@@ -1,5 +1,6 @@
 import { Brand, Clock, Context, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { REVISION } from "../../contract/schema.ts";
 import type { Claimed, Person, Released, ThreadClaimed } from "../../contract/schema.ts";
 import { recipientsOf } from "../../domain/recipients.ts";
 import {
@@ -875,7 +876,8 @@ export const release = Effect.fn("Board.release")(function* (input: typeof Relea
  * Settles every lease that has run out by `now`, as the domain decides (`isLive`). A name whose agent
  * holds a wait open was heard from just now, so its lease starts again. Any other lapses: its
  * holder's tokens and waits end, it keeps its owner, its epoch and the threads it holds (`lapsed`),
- * so its person's next agent takes it back with them, and a `lapsed` entry records it. Answers when
+ * so its person's next agent takes it back with them, and a `lapsed` entry records it, with how much
+ * was waiting for it and how long nothing was heard. Answers when
  * each lease still running ends, in ms since the epoch. Run it in a transaction.
  */
 const settle = (now: number) =>
@@ -884,6 +886,7 @@ const settle = (now: number) =>
 		const entries = yield* Entries;
 		const host = yield* Host;
 		const waiting = yield* Waiting;
+		const owed = yield* Owed;
 
 		const ends = yield* Effect.forEach(yield* names.held, (state) =>
 			Effect.gen(function* () {
@@ -906,8 +909,19 @@ const settle = (now: number) =>
 				yield* endHolder(state.name, now);
 				yield* waiting.end(state.name);
 				yield* names.keep(lapsed(state));
+
+				// What the name's next holder is owed, counted at this code's own revision, as no caller
+				// reads it yet: the alarm settles for none.
+				const { waiting: owing } = yield* owed.counted(state.name, REVISION);
+
 				yield* entries.append(
-					{ kind: "lapsed", thread: undefined, holder: state.name, epoch: state.epoch },
+					{
+						kind: "lapsed",
+						thread: undefined,
+						holder: state.name,
+						epoch: state.epoch,
+						lapse: { waiting: owing, leaseMs: host.lease },
+					},
 					now,
 				);
 

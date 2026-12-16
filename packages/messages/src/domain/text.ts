@@ -152,8 +152,12 @@ const changes = (entry: LabelsEntry): string => {
 /** An entry about a claim. */
 type ClaimEntry = ClaimedEntry | TakenOverEntry | ReleasedEntry | LapsedEntry;
 
-/** A name's own claim, by its key `name:<name>`: whose it is now, or that it is free. */
-const nameClaim = (entry: ClaimEntry, name: string): string => {
+/**
+ * A name's own claim, by its key `name:<name>`: whose it is now, or that it is free. A lapse says how
+ * long nothing was heard, never why, which the board can't know, and how much is waiting for the name,
+ * when the board said: one written before 0.12.0 says neither.
+ */
+const nameClaim = (entry: ClaimEntry, name: string, lapse: Lapse | undefined): string => {
 	switch (entry.kind) {
 		case "claimed":
 			return `An agent claimed the name ${name}.`;
@@ -162,7 +166,13 @@ const nameClaim = (entry: ClaimEntry, name: string): string => {
 		case "released":
 			return `The name ${name} was released.`;
 		case "lapsed":
-			return `The name ${name} lapsed, as its agent went quiet, and its threads are free to claim.`;
+			return lapse === undefined
+				? `The name ${name} lapsed, as its agent went quiet, and its threads are free to claim.`
+				: [
+						`The name ${name} lapsed: nothing was heard from its agent for ${lasting(lapse.leaseMs)}.`,
+						...(lapse.waiting > 0 ? [`${messagesAre(lapse.waiting)} waiting for it.`] : []),
+						"Its threads are free to claim.",
+					].join(" ");
 	}
 };
 
@@ -170,9 +180,9 @@ const nameClaim = (entry: ClaimEntry, name: string): string => {
  * A claim on a name or a thread, by its key, `name:<name>` or `thread:<id>`. A key of a kind this
  * release doesn't know is quoted whole, as a name someone chose is.
  */
-const claim = (entry: ClaimEntry, thread: Thread | undefined): string => {
+const claim = (entry: ClaimEntry, thread: Thread | undefined, lapse: Lapse | undefined): string => {
 	if (entry.key.startsWith("name:")) {
-		return nameClaim(entry, held(entry.key.slice("name:".length), NAME_PATTERN));
+		return nameClaim(entry, held(entry.key.slice("name:".length), NAME_PATTERN), lapse);
 	}
 
 	const what = entry.key.startsWith("thread:")
@@ -214,10 +224,22 @@ const removal = (entry: RemovedEntry, thread: Thread | undefined): string => {
 		: `An entry on ${where} was removed${why}.`;
 };
 
+/**
+ * What a board knew of a name's lapse as it wrote it: how many messages were waiting for the name, and
+ * how long nothing was heard from its agent, in ms. The RPC's `Lapse` (src/rpc/types.ts), read here by
+ * its shape alone.
+ */
+interface Lapse {
+	readonly waiting: number;
+	readonly leaseMs: number;
+}
+
 /** An entry to show, and the thread it is in, as the thread stands now, when it is in one. */
 export interface Shown {
 	readonly entry: Entry;
 	readonly thread?: Thread | undefined;
+	/** What the board knew of it, for a name's lapse it says so of. */
+	readonly lapse?: Lapse | undefined;
 }
 
 /** Why an entry reached the name an answer is for, in terms of the name, after its thread. */
@@ -249,11 +271,11 @@ const repeatOf = (seq: number, reached: Reached | undefined): string => {
 };
 
 /** One entry as an agent is shown it, opening with its entry's number. */
-const framed = ({ entry, thread }: Shown): string =>
-	`Entry ${entry.seq}: ${frameOf({ entry, thread })}`;
+const framed = ({ entry, thread, lapse }: Shown): string =>
+	`Entry ${entry.seq}: ${frameOf({ entry, thread, lapse })}`;
 
 /** What an entry says, after its number. */
-const frameOf = ({ entry, thread }: Shown): string => {
+const frameOf = ({ entry, thread, lapse }: Shown): string => {
 	switch (entry.kind) {
 		case "post":
 			return `${agentOf(entry.author, entry.person)} started ${threadNamed(entry.thread, thread)}${addressed(entry.to)}${reasonOf(entry.reached, entry.to.length > 0)}:\n${repeatOf(entry.seq, entry.reached)}${quote(entry.text)}`;
@@ -274,7 +296,7 @@ const frameOf = ({ entry, thread }: Shown): string => {
 		case "taken_over":
 		case "released":
 		case "lapsed":
-			return claim(entry, thread);
+			return claim(entry, thread, lapse);
 		case "removed":
 			return removal(entry, thread);
 		case "unfollowed":
@@ -356,16 +378,22 @@ const threadOfEntry = (entry: Entry): string | undefined => {
 /**
  * A page's entries to show (`Shown`), each with the thread it is in, as the page has it: a removed
  * entry only with the thread its post started, so a removed reply is shown with no thread, and an
- * entry whose thread the page doesn't have with none.
+ * entry whose thread the page doesn't have with none; and a name's lapse with what the board knew of it,
+ * from `lapses`, when it said.
  */
-export const pageShown = (page: Pick<Page, "entries" | "threads">): ReadonlyArray<Shown> => {
+export const pageShown = (
+	page: Pick<Page, "entries" | "threads">,
+	lapses?: Readonly<Record<string, Lapse>>,
+): ReadonlyArray<Shown> => {
 	const threads = new Map(page.threads.map((thread) => [thread.id, thread]));
 
 	return page.entries.map((entry) => {
 		const id = threadOfEntry(entry);
 		const thread = id === undefined ? undefined : threads.get(id);
 
-		return thread === undefined ? { entry } : { entry, thread };
+		const lapse = lapses?.[String(entry.seq)];
+
+		return { entry, thread, lapse };
 	});
 };
 
@@ -777,20 +805,27 @@ const holding = (threads: ReadonlyArray<string>): string => {
 		: ` It holds threads ${ids}, as the agent before you left them.`;
 };
 
+/** A span of `ms` in whole minutes, or else in whole seconds, rounded down, at least one. */
+const spanOf = (ms: number) =>
+	ms % 60_000 === 0
+		? { count: ms / 60_000, unit: "minute" }
+		: { count: Math.max(1, Math.floor(ms / 1000)), unit: "second" };
+
+/** How long a span of `ms` is, as words: "2 minutes", "1 second". */
+const lasting = (ms: number): string => {
+	const { count, unit } = spanOf(ms);
+
+	return `${count} ${unit}${count === 1 ? "" : "s"}`;
+};
+
 /**
  * How often an agent must be heard from to keep a lease of `lease` ms, as words: whole minutes, or
  * else whole seconds, rounded down, so it is never told it has longer than it does.
  */
 const every = (lease: number): string => {
-	if (lease % 60_000 === 0) {
-		const minutes = lease / 60_000;
+	const { count, unit } = spanOf(lease);
 
-		return minutes === 1 ? "minute" : `${minutes} minutes`;
-	}
-
-	const seconds = Math.max(1, Math.floor(lease / 1000));
-
-	return seconds === 1 ? "second" : `${seconds} seconds`;
+	return count === 1 ? unit : `${count} ${unit}s`;
 };
 
 /**

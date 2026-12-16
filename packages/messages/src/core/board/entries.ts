@@ -3,6 +3,8 @@ import { SqlClient } from "effect/sql";
 import type { Entry, Person } from "../../contract/schema.ts";
 import { RemovalReason, REVISION } from "../../contract/schema.ts";
 import { threadId } from "../../domain/rules.ts";
+import { Lapse } from "../../rpc/types.ts";
+import type { Lapses } from "../../rpc/types.ts";
 import { stored } from "../storage.ts";
 import type { Host } from "./host.ts";
 import { Recipients } from "./projection.ts";
@@ -153,9 +155,16 @@ const RemovedData = Schema.fromJsonString(
 	}),
 );
 
-/** What a claim's entry keeps: the name holding it, or that held it, and its epoch. */
+/**
+ * What a claim's entry keeps: the name holding it, or that held it, and its epoch; and for a name's
+ * lapse, what the board knew of it then (`Lapse`), which code before 0.12.0 neither writes nor reads.
+ */
 export const ClaimData = Schema.fromJsonString(
-	Schema.Struct({ holder: Schema.String, epoch: Schema.Number }),
+	Schema.Struct({
+		holder: Schema.String,
+		epoch: Schema.Number,
+		lapse: Schema.optionalKey(Lapse),
+	}),
 );
 
 const decodePost = Schema.decodeUnknownResult(PostData);
@@ -258,7 +267,11 @@ const columnsOf = (entry: Appended, seq: number) => {
 				person: null,
 				person_name: null,
 				body: null,
-				data: JSON.stringify({ holder: entry.holder, epoch: entry.epoch }),
+				data: JSON.stringify(
+					entry.lapse === undefined
+						? { holder: entry.holder, epoch: entry.epoch }
+						: { holder: entry.holder, epoch: entry.epoch, lapse: entry.lapse },
+				),
 			};
 		}
 	}
@@ -274,6 +287,20 @@ const writtenOf = (row: EntryRow) =>
 				person:
 					row.personName === null ? { id: row.person } : { id: row.person, name: row.personName },
 			});
+
+/**
+ * What the board knew of each lapse among `rows` as it wrote it, by the entry's seq; none when no row
+ * is a lapse that says so. A claim's data is never sealed, so it is read as it is stored.
+ */
+export const lapsesOf = (rows: ReadonlyArray<StoredEntry>): Lapses | undefined => {
+	const lapses = rows.flatMap(({ kind, seq, data }) => {
+		const lapse = kind === "lapsed" ? Result.getOrUndefined(decodeClaim(data))?.lapse : undefined;
+
+		return lapse === undefined ? [] : [[String(seq), lapse] as const];
+	});
+
+	return lapses.length === 0 ? undefined : Object.fromEntries(lapses);
+};
 
 /** An entry row as the contract's entry, or none for a row this code didn't write so. */
 const entryOf = (row: EntryRow): Option.Option<Entry> => {

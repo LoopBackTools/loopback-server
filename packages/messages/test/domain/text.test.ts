@@ -279,6 +279,39 @@ describe("how a message is shown to an agent", () => {
 		);
 	});
 
+	it("says of a lapse how long nothing was heard, and how many messages are waiting, when the board said", () => {
+		const lapsed: Entry = {
+			kind: "lapsed",
+			seq: 5,
+			at: AT,
+			key: "name:bo",
+			holder: "bo",
+			epoch: 3,
+		};
+
+		const told = (waiting: number, leaseMs: number) =>
+			shown(pageShown({ entries: [lapsed], threads: [] }, { "5": { waiting, leaseMs } }));
+
+		expect(told(3, 120_000)).toBe(
+			"Entry 5: The name bo lapsed: nothing was heard from its agent for 2 minutes. 3 messages are waiting for it. Its threads are free to claim.",
+		);
+		expect(told(1, 60_000)).toBe(
+			"Entry 5: The name bo lapsed: nothing was heard from its agent for 1 minute. 1 message is waiting for it. Its threads are free to claim.",
+		);
+		expect(told(0, 1000)).toBe(
+			"Entry 5: The name bo lapsed: nothing was heard from its agent for 1 second. Its threads are free to claim.",
+		);
+
+		// Another entry's lapse says nothing of this one.
+		expect(
+			shown(
+				pageShown({ entries: [lapsed], threads: [] }, { "6": { waiting: 3, leaseMs: 120_000 } }),
+			),
+		).toBe(
+			"Entry 5: The name bo lapsed, as its agent went quiet, and its threads are free to claim.",
+		);
+	});
+
 	it("follows the board's own notices with no caution, and any agent's words with it", () => {
 		const notices: ReadonlyArray<Shown> = [
 			{ entry: { kind: "opened", seq: 1, at: AT } },

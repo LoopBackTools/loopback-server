@@ -59,15 +59,15 @@ import { refusalOf } from "../domain/refusals.ts";
 import { WAIT_TASK_KEEP_MS } from "../domain/limits.ts";
 import { checkBoard } from "../domain/rules.ts";
 import { EVENTS, MESSAGES_CORE } from "../log/index.ts";
-import { LIVE_PATH, liveOpeningOf, StartedWait, WaitTaskState } from "../rpc/types.ts";
+import { Lapses, LIVE_PATH, liveOpeningOf, StartedWait, WaitTaskState } from "../rpc/types.ts";
 import type {
 	Answer,
-	CoreAnswer,
 	LiveOpening,
 	MessagesCaller,
 	MessagesCoreCall,
 	PauseWord,
 	Wait,
+	PagedAnswer,
 } from "../rpc/types.ts";
 import type { MessagesCoreRpc, MessagesWireCaller } from "../rpc/wire.ts";
 import type { Board } from "./board/object.ts";
@@ -352,7 +352,13 @@ const decoded =
 		Effect.orDie(Schema.decodeUnknownEffect(schema)(answer));
 
 /** What a board's look for a held wait answers (`waited` in src/core/board/waits.ts). */
-const Waited = Schema.Struct({ waitFor: WaitFor, page: Page });
+const Waited = Schema.Struct({
+	waitFor: WaitFor,
+	page: Schema.Struct({ ...Page.fields, lapses: Schema.optionalKey(Lapses) }),
+});
+
+/** Reads what a board knew of the lapses on the page it answered, beside the page. */
+const decodeLapses = Schema.decodeUnknownOption(Schema.Struct({ lapses: Lapses }));
 
 /** The flags a held wait's first look sets, which the page it answers carries, whichever look forms it. */
 const firstFlags = (page: Page): Partial<Page> => {
@@ -460,7 +466,7 @@ const waitHeld = Effect.fn("MessagesCore.wait")(function* (
 	const later: Looking =
 		waitFor.passedAck === undefined ? opened : { ...opened, passedAck: waitFor.passedAck };
 
-	const again = Effect.map(look(later), ({ page }): Page => ({ ...page, ...flags }));
+	const again = Effect.map(look(later), ({ page }) => ({ ...page, ...flags }));
 
 	return yield* holdWait(wait, {
 		open: openWait(yield* boardFetch(caller, board), waitFor),
@@ -958,22 +964,33 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 	 * Runs a person's or an agent's call, and answers what it came to, at the highest revision the core
 	 * has at or below the caller's (`legacyAnswer`): what it answered, decoded by `schema`, at 200, or
 	 * the refusal it failed with, at its status (`refusalOf`), as data; a call that came to no answer
-	 * of its own as its failure. A caller naming no `rpc` is answered as before (`PERSON_LEGACY`).
+	 * of its own as its failure. What a board knew of the lapses on a page it answered goes beside the
+	 * body, which `schema` holds to the contract (`PagedAnswer`). A caller naming no `rpc` is answered as
+	 * before (`PERSON_LEGACY`).
 	 */
 	async #answer<S extends Schema.Decoder<unknown>>(
 		call: MessagesCoreCall,
 		caller: MessagesWireCaller,
 		effect: Effect.Effect<unknown, Refusal, Stores>,
 		schema: S,
-	): Promise<ServiceResult<CoreAnswer<S["Type"]>, MessagesError>> {
+	): Promise<ServiceResult<PagedAnswer<S["Type"]>, MessagesError>> {
 		const answered = Effect.andThen(
 			behind(caller),
 			effect.pipe(
-				Effect.flatMap((value) => Effect.orDie(Schema.decodeUnknownEffect(schema)(value))),
+				Effect.flatMap((value) =>
+					Effect.map(
+						Effect.orDie(Schema.decodeUnknownEffect(schema)(value)),
+						(body): PagedAnswer<S["Type"]> => ({
+							status: 200,
+							body,
+							...Option.getOrUndefined(decodeLapses(value)),
+						}),
+					),
+				),
 				Effect.result,
 				Effect.map((result) =>
 					Result.match(result, {
-						onSuccess: (body): CoreAnswer<S["Type"]> => ({ status: 200, body }),
+						onSuccess: (answer) => answer,
 						onFailure: refusalOf,
 					}),
 				),

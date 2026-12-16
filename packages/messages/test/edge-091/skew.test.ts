@@ -1,5 +1,5 @@
-import { createExecutionContext } from "cloudflare:test";
-import { env } from "cloudflare:workers";
+import { createExecutionContext, runInDurableObject } from "cloudflare:test";
+import { env, exports } from "cloudflare:workers";
 import { budgetsFor } from "@loopbacktools/server-091/edge";
 import {
 	Claimed as Claimed091,
@@ -9,6 +9,8 @@ import {
 } from "@loopbacktools/messages-091/contract/schema";
 import { Effect, Predicate, Schema } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
+import { boardName } from "../../src/core/rpc.ts";
+import { NAME_LEASE_MS } from "../../src/domain/limits.ts";
 import { boardIn } from "../core/messages.ts";
 import { owedSeqs } from "../core/owed.ts";
 import { callTool, closeMcp, rpc, TASKS, textOf } from "../edge/mcp-calls.ts";
@@ -256,5 +258,25 @@ describe("the published 0.9.1 edge, against this code's core", () => {
 		const theirs = await sent(edgeOf("UNANSWERED_CORE_091"), "/claim", TOKENS.ada.agents, input);
 		expect(numbered(ours)).toBe(numbered(theirs));
 		expect(ours.status).toBe(500);
+	});
+
+	it("reads a page with what the board knew of a lapse beside it, and tells of the lapse as before", async () => {
+		const board = freshBoard();
+		await claim(TOKENS.ada.agents, board, "quiet");
+		const alchemy = (await claim(TOKENS.bo.agents, board, "alchemy")).token;
+		await posting(TOKENS.bo.agents, { as: alchemy, text: "For you", to: ["quiet"] });
+		await runInDurableObject(exports.Board.getByName(boardName(SPACE, board)), (_board, state) => {
+			state.storage.sql.exec(
+				"UPDATE names SET heard_at = heard_at - ? WHERE name = 'quiet'",
+				NAME_LEASE_MS,
+			);
+		});
+
+		const page = await reading(TOKENS.ada.agents, { board, after: 0 });
+		expect(page.entries.at(-1)).toMatchObject({ kind: "lapsed", holder: "quiet" });
+		expect(await tool("read_messages", { board, after: 0 })).toContain(
+			"The name quiet lapsed, as its agent went quiet, and its threads are free to claim.",
+		);
+		await waiting(TOKENS.bo.agents, { board, everything: true, after: 0 });
 	});
 });

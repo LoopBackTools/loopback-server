@@ -9,11 +9,12 @@ import type { RefusalStatus } from "../domain/refusals.ts";
 import { upgradeFailureOf } from "../rpc/calls.ts";
 import type {
 	Answer,
-	CoreAnswer,
 	MessagesCaller,
 	MessagesCoreCalls,
 	Refusal,
 	Wait,
+	Lapses,
+	PagedAnswer,
 } from "../rpc/types.ts";
 import type { ZodType } from "zod";
 import type { Operations } from "./generated/app.gen.ts";
@@ -95,7 +96,7 @@ export class UndeclaredRefusal extends Error {
 }
 
 /** What a person's or an agent's call came to: its body, at 200, or a refusal at its status. */
-export type Answered<Body> = Answer<200, Body> | Refusal<RefusalStatus>;
+export type Answered<Body> = PagedAnswer<Body>;
 
 /**
  * What a call to the core failed with, for the edge to answer: a core behind the revision this edge
@@ -116,7 +117,7 @@ const failureFor = (cause: unknown): unknown =>
  */
 export const settle = async <Body>(
 	call: Pick<MessagesCall, "core">,
-	answer: (core: MessagesCoreCalls) => Promise<CoreAnswer<Body>>,
+	answer: (core: MessagesCoreCalls) => Promise<PagedAnswer<Body>>,
 ): Promise<Answered<Body>> => {
 	const core = await call.core();
 
@@ -152,7 +153,7 @@ export const unrefused = async <Body>(
  */
 export const asName = async <Body>(
 	call: Pick<MessagesCall, "core" | "as">,
-	answer: (core: MessagesCoreCalls) => Promise<CoreAnswer<Body>>,
+	answer: (core: MessagesCoreCalls) => Promise<PagedAnswer<Body>>,
 ): Promise<Answered<Body>> =>
 	call.as === "agent" ? settle(call, answer) : refusalOf(new WatchOnly());
 
@@ -342,6 +343,15 @@ const succeeded = <S extends ZodType>(schema: S, body: unknown) =>
 	({ status: 200, contentType: "application/json", body: schema.parse(body) }) as const;
 
 /**
+ * A page a board's entries were read as, as its route serves it, and beside it, for a tool's words
+ * (tools.ts), what the board knew of each lapse on it: a route serves the body alone.
+ */
+const paged = <S extends ZodType>(
+	schema: S,
+	{ body, lapses }: { readonly body: unknown; readonly lapses?: Lapses },
+) => ({ ...succeeded(schema, body), lapses });
+
+/**
  * The statuses each operation's refusals are at, as the contract declares them. The 400 each declares
  * too is the contract's own, for a request it doesn't take, never a refusal's; and the 401 is the
  * gate's, before the mount.
@@ -476,7 +486,7 @@ export const operations = {
 		);
 
 		return answer.status === 200
-			? succeeded(read_messagesResponse200, answer.body)
+			? paged(read_messagesResponse200, answer)
 			: readRefused(call)(answer);
 	},
 	wait_for_messages: async (call, input) => {
@@ -490,7 +500,7 @@ export const operations = {
 			core.wait(call.caller, input, call.wait()),
 		);
 
-		return answer.status === 200 ? succeeded(pageSchema, answer.body) : waitRefused(call)(answer);
+		return answer.status === 200 ? paged(pageSchema, answer) : waitRefused(call)(answer);
 	},
 	Workspace_boards: async (call) => {
 		const answer = await settle(call, (core) => core.boards(call.caller));

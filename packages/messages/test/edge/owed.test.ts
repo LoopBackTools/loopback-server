@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PostInput, WaitInput } from "../../src/contract/index.ts";
 import { Claimed, Page, Posted, Released } from "../../src/contract/schema.ts";
 import { boardName } from "../../src/core/rpc.ts";
+import { NAME_LEASE_MS } from "../../src/domain/limits.ts";
 import type { MessagesCoreRpc } from "../../src/rpc/wire.ts";
 import { callTool, closeMcp, edgeWith, refusedIn, rpc, SHORT, TASKS, textOf } from "./mcp-calls.ts";
 import type { JsonObject } from "./mcp-calls.ts";
@@ -626,5 +627,49 @@ describe("the edge, meeting a core behind its caller", () => {
 		// It ran nothing, and its caller tries again: no one pages it, nor writes an error of it.
 		expect(lines.filter((line) => line.includes("messages.core_failed"))).toEqual([]);
 		expect(errors).toEqual([]);
+	});
+
+	it("says in a read, a held wait and a task's result how many messages wait for a name that lapsed", async () => {
+		const board = freshBoard();
+		const quiet = await claimedFresh(TOKENS.ada.agents, board, "quiet");
+		const watcher = await claimedFresh(TOKENS.bo.agents, board, "watcher");
+		await posted(TOKENS.bo.agents, { as: watcher.token, text: "For you", to: ["quiet"] });
+		expect(quiet.name).toBe("quiet");
+
+		// Last heard from a lease ago, as a name whose agent stopped is.
+		await runInDurableObject(
+			exports.Board.getByName(boardName("default", board)),
+			(_board, state) => {
+				state.storage.sql.exec(
+					"UPDATE names SET heard_at = heard_at - ? WHERE name = 'quiet'",
+					NAME_LEASE_MS,
+				);
+			},
+		);
+
+		const said =
+			"The name quiet lapsed: nothing was heard from its agent for 2 minutes. 1 message is waiting for it. Its threads are free to claim.";
+
+		const everything = { as: watcher.token, everything: true, after: 0 };
+		const bo = { edge, token: TOKENS.bo.agents };
+		const read = await callTool("read_messages", { board, after: 0 }, bo);
+		expect(textOf(read.result)).toContain(said);
+		const held = await callTool("wait_for_messages", everything, bo);
+		expect(textOf(held.result)).toContain(said);
+
+		const task = taskIdOf(
+			(await callTool("wait_for_messages", everything, { ...bo, declare: [TASKS] })).result,
+		);
+
+		const got = await rpc("tasks/get", { taskId: task }, { ...bo, declare: [TASKS] });
+		expect(textOf(got.result?.["result"])).toContain(said);
+
+		// Over HTTP the page is the contract's, which says nothing of it.
+		const page = await post("/read", TOKENS.bo.agents, { board, after: 0 });
+		expect(
+			Object.keys(
+				Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(page.body),
+			).toSorted(),
+		).toEqual(["entries", "head", "more", "threads"]);
 	});
 });

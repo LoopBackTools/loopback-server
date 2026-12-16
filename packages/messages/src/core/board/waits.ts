@@ -19,7 +19,7 @@ import { Entries } from "./entries.ts";
 import type { Filter, StoredFound } from "./entries.ts";
 import { Following } from "./live.ts";
 import { indexedOf, keptFilterOf, Keys, openPage } from "./keys.ts";
-import type { Indexed, SealedPage } from "./keys.ts";
+import type { Indexed, SealedPage, ToldPage } from "./keys.ts";
 import type { Opener } from "./sealed.ts";
 import { Listing } from "./listing.ts";
 import { Host } from "./host.ts";
@@ -595,7 +595,7 @@ export const openedAnswer = ({ sealed, rows, fields }: Unopened, open: Opener, r
 			return fields.more === undefined ? opened : { ...opened, more: fields.more };
 		}
 
-		const page: Page = { ...opened, ...fields, entries: annotated(opened.entries, rows) };
+		const page: ToldPage = { ...opened, ...fields, entries: annotated(opened.entries, rows) };
 
 		return page;
 	});

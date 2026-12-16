@@ -1,5 +1,6 @@
 import type { Effect, Option } from "effect";
 import type { RemovalReason } from "../../contract/schema.ts";
+import type { Lapse } from "../../rpc/types.ts";
 
 /**
  * What a board's sealed values are, as its stores write and read them: the column and the row a value
@@ -135,4 +136,6 @@ export type Appended =
 			/** The name that holds the claim, or held it: for a name's own claim, the name itself. */
 			readonly holder: string;
 			readonly epoch: number;
+			/** What the board knew of a name's lapse as it wrote it; none for any other claim's entry. */
+			readonly lapse?: Lapse;
 	  };

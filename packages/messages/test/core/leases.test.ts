@@ -19,6 +19,8 @@ import {
 	stubOf,
 } from "./board.ts";
 import { holdWorkspace } from "./clock.ts";
+import { core, freshSpace, postVia } from "./messages.ts";
+import { boardOf, claimNow, r2In } from "./owed.ts";
 
 /**
  * A name stays live while its agent is heard from within its lease, by a call or a wait held open,
@@ -496,5 +498,57 @@ describe("a name's lease", () => {
 			expect(yield* kindsOf(board)).toEqual(["claimed", "lapsed"]);
 			expect(yield* alarmOf(board)).toBe(start + RECEIPT_KEEP_MS);
 		}),
+	);
+
+	it.effect(
+		"keeps with a lapse how many messages were waiting, from a call and from the alarm",
+		() =>
+			Effect.gen(function* () {
+				const space = freshSpace();
+				const board = boardOf(space, "b");
+				const start = Date.now() + DAY;
+				holdWorkspace(space, start);
+				const ada = r2In(space);
+				yield* claimNow(ada, "b", "reviewer");
+				yield* claimNow(ada, "b", "idle");
+				yield* holdAt(board, start + 60_000);
+				const planner = yield* claimNow(ada, "b", "planner");
+
+				for (const text of ["One", "Two"]) {
+					yield* postVia(ada, { as: planner.token, text, to: ["reviewer"] });
+				}
+
+				yield* postVia(ada, { as: planner.token, text: "Three", to: ["planner", "reviewer"] });
+
+				/** What the core says of each lapse beside a page of the whole board, by the name's. */
+				const lapses = Effect.promise(async () => {
+					const answer = await core().read(ada, { board: "b", after: 0 });
+
+					if (answer.status !== 200 || !("entries" in answer.body)) {
+						throw new Error(`No page: ${JSON.stringify(answer)}`);
+					}
+
+					expect(answer.body).not.toHaveProperty("lapses");
+
+					return answer.body.entries.flatMap((entry) =>
+						entry.kind === "lapsed" ? [[entry.holder, answer.lapses?.[String(entry.seq)]]] : [],
+					);
+				});
+
+				// The read itself finds the first two lapsed.
+				yield* holdAt(board, start + NAME_LEASE_MS);
+				expect(yield* lapses).toEqual([
+					["idle", { waiting: 0, leaseMs: NAME_LEASE_MS }],
+					["reviewer", { waiting: 3, leaseMs: NAME_LEASE_MS }],
+				]);
+
+				// The planner is owed nothing of its own, until the reviewer, back, addresses it.
+				const back = yield* claimNow(ada, "b", "reviewer");
+				yield* postVia(ada, { as: back.token, text: "Four", to: ["planner"] });
+				yield* holdAt(board, start + 60_000 + NAME_LEASE_MS);
+				expect(yield* runAlarm(board)).toBe(true);
+				expect(yield* kindsOf(board)).toHaveLength(12);
+				expect((yield* lapses).at(-1)).toEqual(["planner", { waiting: 1, leaseMs: NAME_LEASE_MS }]);
+			}),
 	);
 });

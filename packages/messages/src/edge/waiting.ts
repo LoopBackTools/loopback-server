@@ -93,7 +93,12 @@ const resultOf = async (call: Served, taskId: string) => {
 			status: 200,
 			contentType: "text/plain",
 			// Rendered at each `tasks/get`, naming the board the task's id starts with.
-			body: waitAnswer(pageShown(page), page, taskId.slice(0, taskId.indexOf(".")), true),
+			body: waitAnswer(
+				pageShown(page, answer.lapses),
+				page,
+				taskId.slice(0, taskId.indexOf(".")),
+				true,
+			),
 		}),
 	);
 };

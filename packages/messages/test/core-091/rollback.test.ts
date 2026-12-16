@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { Page as Page091 } from "@loopbacktools/messages-091/contract/schema";
 import type { ClaimInput, PostInput, ReleaseInput } from "../../src/contract/index.ts";
+import { NAME_LEASE_MS } from "../../src/domain/limits.ts";
 import type { MessagesCaller } from "../../src/rpc/index.ts";
 import { ADA, BO } from "../core/board.ts";
 import { holdAlarms } from "../core/clock.ts";
@@ -193,6 +194,36 @@ describe("a board rolled back to 0.9.1 and forward again", () => {
 				expect(shownOf(forMe)).toEqual([[p1.seq, "addressed", "earlier_holder"]]);
 			}),
 		60_000,
+	);
+
+	it.live("reads a lapse this code wrote, with what was waiting in its data, as 0.9.1's own", () =>
+		Effect.gen(function* () {
+			const { space, ada, bo } = freshHeld();
+			yield* claimNow(ada, "b", "quiet");
+			const atmos = yield* tokenVia(bo, "b", "atmos");
+			yield* postVia(bo, { as: atmos, text: "For you", to: ["quiet"] });
+			yield* queryIn(
+				"Board",
+				space,
+				"b",
+				"UPDATE names SET heard_at = heard_at - ? WHERE name = 'quiet'",
+				NAME_LEASE_MS,
+			);
+			yield* readNow(ada, { board: "b", after: 0 });
+
+			const [kept] = yield* queryIn(
+				"Board",
+				space,
+				"b",
+				"SELECT data FROM entries WHERE kind = 'lapsed'",
+			);
+
+			expect(kept?.["data"]).toContain('"waiting":1');
+
+			yield* moveBoard(space, "b", "Board", "Board091");
+			const read = yield* read091(r1In(space, ADA), { board: "b", after: 0 });
+			expect(read.entries.at(-1)).toMatchObject({ kind: "lapsed", holder: "quiet", epoch: 1 });
+		}),
 	);
 });
 

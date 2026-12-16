@@ -103,7 +103,9 @@ const TOOLS = {
 
 		const page = decodePage(answer.body);
 
-		return text(pageText(pageShown(page), page, boardOfCall(input.board, input.for)));
+		return text(
+			pageText(pageShown(page, answer.lapses), page, boardOfCall(input.board, input.for)),
+		);
 	}),
 	wait_for_messages: guarded(
 		async (call, input: Parameters<typeof operations.wait_for_messages>[1]) => {
@@ -115,7 +117,9 @@ const TOOLS = {
 
 			const page = decodePage(answer.body);
 
-			return text(waitAnswer(pageShown(page), page, boardOfCall(input.board, input.as), false));
+			return text(
+				waitAnswer(pageShown(page, answer.lapses), page, boardOfCall(input.board, input.as), false),
+			);
 		},
 	),
 };
