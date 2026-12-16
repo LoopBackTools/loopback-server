@@ -7,6 +7,7 @@ import {
 	COUNT_BATCH,
 	COUNT_RETRY_FIRST_MS,
 	COUNT_RETRY_MOST_MS,
+	retryAfter,
 } from "../../src/core/board/count-job.ts";
 import { ThreadCountsRefused } from "../../src/core/thread-counts.ts";
 import { RateLimited } from "../../src/domain/errors.ts";
@@ -19,6 +20,7 @@ import { holdWorkspace, hurrySleeps } from "./clock.ts";
 import { countThreads } from "./counts.ts";
 import { until } from "./messages.ts";
 import { COUNTED } from "./worker.ts";
+import { retryAfter as serverRetryAfter } from "../../../server/src/core/domain/batches.ts";
 import { alarmOf, runAlarm } from "./owed.ts";
 
 /**
@@ -219,6 +221,16 @@ describe("handing the rows over", () => {
 			}),
 		);
 	}
+
+	it("waits after a refusal exactly as long as the server's own queues do", () => {
+		const rolls = [0, 0.25, 0.5, 0.999];
+
+		for (let failures = 1; failures <= 12; failures++) {
+			expect(rolls.map((roll) => retryAfter(failures, roll))).toEqual(
+				rolls.map((roll) => serverRetryAfter(failures, roll)),
+			);
+		}
+	});
 
 	it.live("the hand-over runs outside the write lock", () =>
 		Effect.gen(function* () {

@@ -21,17 +21,19 @@ export const COUNT_RETRY_FIRST_MS = 10_000;
 export const COUNT_RETRY_MOST_MS = 5 * 60_000;
 
 /**
- * How long the port is given to take a batch: past it, the hand-over fails as a refused one does. So a port that never answers
- * holds up what else the alarm does for this long and no longer, and a batch it took all the same is
- * sent again, with the same ids.
+ * How long the port is given to take a batch: past it, the hand-over fails as a refused one does. So a
+ * port that never answers holds up what else the alarm does for this long and no longer, and a batch
+ * it took all the same is sent again, with the same ids.
  */
 export const COUNT_HAND_OVER_MS = 10_000;
 
 /**
  * How long to wait after `failures` refusals in a row: the back-off, or by `roll`, a draw in [0, 1),
- * as little as half of it, so boards refused together don't all try again at once.
+ * as little as half of it, so boards refused together don't all try again at once. The server's own
+ * rule (`retryAfter` in packages/server/src/core/domain/batches.ts), which it doesn't publish: a test
+ * holds the two equal.
  */
-const retryAfter = (failures: number, roll: number): number =>
+export const retryAfter = (failures: number, roll: number): number =>
 	Math.ceil(
 		Math.min(COUNT_RETRY_FIRST_MS * 2 ** (failures - 1), COUNT_RETRY_MOST_MS) * (1 - roll / 2),
 	);
