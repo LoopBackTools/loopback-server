@@ -9,7 +9,6 @@
 		"packages/*/dist",
 		"**/*.gen.ts",
 		"packages/server/test/edges/*/**",
-		"packages/*/test/core/older/**",
 		"**/openapi/openapi.*.json",
 		"packages/contract/revisions",
 		"packages/messages/revisions",

@@ -12,8 +12,6 @@ export default defineConfig({
 		"**/*.gen.ts",
 		// An edge's schemas, pinned as it was packed (`pnpm pin:edge`), for the live-edge check.
 		"packages/server/test/edges/*/**",
-		// An older release's declarations, frozen as published, for the type-level tests of what it answers.
-		"packages/*/test/core/older/**",
 		// Agent tooling, and the vendored anti-slop plugin, which is linted upstream.
 		".agent/**",
 		".agents/**",

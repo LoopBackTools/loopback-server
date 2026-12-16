@@ -86,6 +86,7 @@
 		"@cloudflare/vitest-plugin": "catalog:",
 		"@cloudflare/workers-types": "catalog:",
 		"@effect/vitest": "catalog:",
+		"@loopbacktools/server-0114": "npm:@loopbacktools/server@0.11.4",
 		"@modelcontextprotocol/client": "catalog:",
 		"@types/node": "catalog:",
 		"@types/semver": "catalog:",

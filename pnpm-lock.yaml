@@ -379,6 +379,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.0(effect@4.2.0)(vitest@5.0.5(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(yaml@2.9.1)))
+      '@loopbacktools/server-0114':
+        specifier: npm:@loopbacktools/server@0.11.4
+        version: '@loopbacktools/server@0.11.4(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2))))(@typespec/openapi@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/http@1.17.0(@typespec/compiler@1.17.0(@types/node@24.19.2))(@typespec/streams@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))))(@typespec/versioning@0.87.0(@typespec/compiler@1.17.0(@types/node@24.19.2)))(effect@4.2.0)'
       '@modelcontextprotocol/client':
         specifier: 'catalog:'
         version: 2.4.0

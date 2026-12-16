@@ -1,9 +1,10 @@
 // What Messages' core RPC answers, and what it is called with, across releases, held by the
 // compiler as the server's is (packages/server/test/core/answers.types.ts): `pnpm typecheck` checks
 // this file, and a directive below that nothing needs fails it as unused (TS2578). The older release
-// is its published declarations, frozen (./older/messages-0.10.0/SOURCE).
+// is 0.11.4 as it was published (`@loopbacktools/messages-0114`), the oldest this core's callers and
+// callees can be (`RPC_FLOOR`).
 //
-// - `rpc`, a host's call's last argument, lands after every argument the older core reads.
+// - `rpc`, a host's call's last argument, lands where the older core reads it.
 // - Every call but the raw ones of the class a binding reaches, `MessagesCore`, answers a
 //   `ServiceResult` of the core's own error.
 import type { MessagesError, ServiceResult } from "@loopbacktools/server/rpc";
@@ -11,18 +12,21 @@ import type { MessagesCore } from "../../src/core/core.ts";
 import { MESSAGES_HOST_ARITY } from "../../src/rpc/calls.ts";
 import type { MessagesHostCall, MessagesRawCall } from "../../src/rpc/types.ts";
 import type { MessagesCoreRpc } from "../../src/rpc/wire.ts";
-import type { MessagesCoreRpc as MessagesCoreRpc0100 } from "./older/messages-0.10.0/rpc.d.ts";
+import type { MessagesCoreRpc as MessagesCoreRpc0114 } from "@loopbacktools/messages-0114/wire";
 
 /**
  * Whether a host call's parameters, `Older`, the older core's, sit position by position under what
- * the new one passes before `rpc` (`Newer`): `true`, or the first position that collides.
+ * the new one passes (`Newer`), each at its full arity, `rpc` last, both ending together: `true`, or
+ * the first position that collides.
  */
 type Positions<
 	Newer extends ReadonlyArray<unknown>,
 	Older extends ReadonlyArray<unknown>,
 	At extends ReadonlyArray<unknown> = [],
 > = At["length"] extends Required<Older>["length"]
-	? true
+	? At["length"] extends Required<Newer>["length"]
+		? true
+		: At["length"]
 	: At["length"] extends Required<Newer>["length"]
 		? At["length"]
 		: Required<Newer>[At["length"]] extends Required<Older>[At["length"]]
@@ -35,16 +39,19 @@ type Passed<Call extends MessagesHostCall> =
 
 /** For each host call the older core has, whether the older core's parameters sit under the new call's (`Positions`). */
 type HostPositions = {
-	readonly [Call in Extract<MessagesHostCall, keyof MessagesCoreRpc0100>]: Positions<
-		Passed<Call>,
-		Parameters<MessagesCoreRpc0100[Call]>
+	readonly [Call in Extract<MessagesHostCall, keyof MessagesCoreRpc0114>]: Positions<
+		Parameters<MessagesCoreRpc[Call]>,
+		Parameters<MessagesCoreRpc0114[Call]>
 	>;
 };
 
-const positions0100: HostPositions = { erase: true, removePerson: true, ready: true };
+const positions0114: HostPositions = { erase: true, removePerson: true, ready: true };
 
-// @ts-expect-error The new call stops at one argument, so `rpc` lands where the older core reads two.
-const lands: Positions<[string], [string, string]> = true;
+// @ts-expect-error The new call stops at two arguments, so `rpc` lands where the older core reads a revision.
+const lands: Positions<[string, number], [string, number, number]> = true;
+
+// @ts-expect-error The new call passes a number before `rpc`, which the older core reads as `rpc`.
+const added: Positions<[string, number, number], [string, number]> = true;
 
 /** The adapter places `rpc` after as many arguments as the wire's host call passes before it. */
 const arities: { readonly [Call in MessagesHostCall]: Passed<Call>["length"] } =
@@ -91,4 +98,4 @@ const results: AnswersResults<MessagesCore> = {
 const bare: AnswersResults<Omit<MessagesCore, "ready"> & { readonly ready: () => Promise<void> }> =
 	results;
 
-void [positions0100, lands, arities, wired, results, bare];
+void [positions0114, lands, added, arities, wired, results, bare];

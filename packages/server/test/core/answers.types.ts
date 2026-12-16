@@ -1,9 +1,11 @@
 // What the core's RPC answers, and what it is called with, across releases, held by the compiler:
 // `pnpm typecheck` checks this file, and a directive below that nothing needs fails it as unused
-// (TS2578). The older releases are their published declarations, frozen (./older/*/SOURCE).
+// (TS2578). The older release is 0.11.4 as it was published (`@loopbacktools/server-0114`), the oldest
+// this core's callers and callees can be, as it is the first line to read and answer `rpc: 2` alone
+// (`RPC_FLOOR`).
 //
-// - `rpc`, a host's call's last argument, lands after every argument an older core reads: each older
-//   host call's parameters, position by position, take what the new one passes there.
+// - `rpc`, a host's call's last argument, lands where the older core reads it: each older host call's
+//   parameters, position by position to the last, take what the new one passes there.
 // - Every call but the raw ones of the class a binding reaches, `Core`, answers a `ServiceResult` of
 //   the core's own error.
 import type { Core } from "../../src/core/core.ts";
@@ -11,24 +13,25 @@ import type { CoreError, ServiceResult } from "../../src/log/service.ts";
 import { HOST_ARITY } from "../../src/rpc/calls.ts";
 import type { HostCall, RawCall } from "../../src/rpc/types.ts";
 import type { CoreRpc } from "../../src/rpc/wire.ts";
-import type { CoreRpc as CoreRpc0100 } from "./older/server-0.10.0/rpc.d.ts";
-import type { CoreRpc as CoreRpc087 } from "./older/server-0.8.7/rpc.d.ts";
+import type { CoreRpc as CoreRpc0114 } from "@loopbacktools/server-0114/wire";
 
 /** True when `A` is `never`. */
 type IsNever<A> = [A] extends [never] ? true : false;
 
 /**
  * Whether a host call's parameters, `Older`, an older core's, sit position by position under what
- * the new one passes before `rpc` (`Newer`, at its full arity): `true`, or the first position that
- * collides. Every position the older core reads takes what the new call passes there, and the older
- * core reads none at or past `Newer`'s end, where `rpc` lands.
+ * the new one passes (`Newer`), each at its full arity, `rpc` last: `true`, or the first position that
+ * collides. Every position the older core reads takes what the new call passes there, and both end
+ * together, so the `rpc` one passes is the `rpc` the other reads.
  */
 type Positions<
 	Newer extends ReadonlyArray<unknown>,
 	Older extends ReadonlyArray<unknown>,
 	At extends ReadonlyArray<unknown> = [],
 > = At["length"] extends Required<Older>["length"]
-	? true
+	? At["length"] extends Required<Newer>["length"]
+		? true
+		: At["length"]
 	: At["length"] extends Required<Newer>["length"]
 		? At["length"]
 		: Required<Newer>[At["length"]] extends Required<Older>[At["length"]]
@@ -55,8 +58,7 @@ type HostCallsOf<Rpc> = {
 const hostCallsRead: Same<HostCallsOf<CoreRpc>, HostCall> = true;
 
 // No host call an older core served is taken away: an older host, after a rollback of it, makes it.
-const keptFrom0100: IsNever<Exclude<HostCallsOf<CoreRpc0100>, HostCall>> = true;
-const keptFrom087: IsNever<Exclude<HostCallsOf<CoreRpc087>, HostCall>> = true;
+const keptFrom0114: IsNever<Exclude<HostCallsOf<CoreRpc0114>, HostCall>> = true;
 
 // The check can fail: a host call of an older core's that this one doesn't serve is found.
 // @ts-expect-error An older core's `gone`, which this one doesn't serve, is found.
@@ -79,41 +81,25 @@ type HostPositions<Older, Newer extends HostCall> =
 		? {
 				readonly [Call in Exclude<HostCall, Newer>]: Call extends keyof Older
 					? Older[Call] extends (...args: infer Args) => object
-						? Positions<Passed<Call>, Args>
+						? Positions<Parameters<CoreRpc[Call]>, Args>
 						: never
 					: never;
 			}
 		: never;
 
-/** The host calls newer than the 0.10.0 core: a host never makes them of it. */
-type Newer0100 = "attention";
-
-/** The host calls newer than the 0.8.7 core. */
-type Newer087 = "attention";
-
 // The check can fail: a gap the list leaves out is found, and so is a call it names that isn't one.
-// @ts-expect-error The 0.10.0 core lacks `attention`, which this list doesn't name.
-const undeclared: NewerThan<CoreRpc0100, never> = true;
+// @ts-expect-error A core without `attention` lacks it, which this list doesn't name.
+const undeclared: NewerThan<Omit<CoreRpc0114, "attention">, never> = true;
 
-// @ts-expect-error The 0.10.0 core has `pause`, which this list names as newer.
-const misnamed: NewerThan<CoreRpc0100, "attention" | "pause"> = true;
+// @ts-expect-error The 0.11.4 core has `pause`, which this list names as newer.
+const misnamed: NewerThan<CoreRpc0114, "pause"> = true;
 
-const positions0100: HostPositions<CoreRpc0100, Newer0100> = {
+/** Every host call is one the 0.11.4 core has, so the list of those newer than it is empty. */
+const positions0114: HostPositions<CoreRpc0114, never> = {
 	erase: true,
 	removePerson: true,
 	pause: true,
-	ready: true,
-	edgeBuild: true,
-	setPicture: true,
-	keepPicture: true,
-	readPicture: true,
-	removePicture: true,
-};
-
-const positions087: HostPositions<CoreRpc087, Newer087> = {
-	erase: true,
-	removePerson: true,
-	pause: true,
+	attention: true,
 	ready: true,
 	edgeBuild: true,
 	setPicture: true,
@@ -123,12 +109,15 @@ const positions087: HostPositions<CoreRpc087, Newer087> = {
 };
 
 // The check can fail: a call whose second argument an older core reads as something else collides
-// there, and one shorter than an older core's lands `rpc` in the older core's last argument.
+// there, and one longer or shorter than the older core's lands `rpc` where it reads something else.
 // @ts-expect-error The new call passes a number where the older core reads a person's id.
-const collides: Positions<[string, number], [string, string]> = true;
+const collides: Positions<[string, number, number], [string, string, number]> = true;
 
-// @ts-expect-error The new call stops at one argument, so `rpc` lands where the older core reads two.
-const lands: Positions<[string], [string, string]> = true;
+// @ts-expect-error The new call stops at two arguments, so `rpc` lands where the older core reads a revision.
+const lands: Positions<[string, number], [string, number, number]> = true;
+
+// @ts-expect-error The new call passes a number before `rpc`, which the older core reads as `rpc`.
+const added: Positions<[string, number, number], [string, number]> = true;
 
 /** The adapter places `rpc` after as many arguments as the wire's host call passes before it. */
 const arities: { readonly [Call in HostCall]: Passed<Call>["length"] } = HOST_ARITY;
@@ -209,15 +198,14 @@ const bare: AnswersResults<Omit<Core, "ready"> & { readonly ready: () => Promise
 
 void [
 	hostCallsRead,
-	keptFrom0100,
-	keptFrom087,
+	keptFrom0114,
 	takenAway,
 	undeclared,
 	misnamed,
-	positions0100,
-	positions087,
+	positions0114,
 	collides,
 	lands,
+	added,
 	arities,
 	wired,
 	results,
