@@ -386,6 +386,7 @@ describe("two agents on the development edge, served locally", () => {
 
 		expect(done).toMatchObject({ taskId, status: "completed" });
 		const result = done.result?.content.map(({ text }) => text).join("\n") ?? "";
+
 		const receipt =
 			/^Call wait_for_messages again now, .* This answer's receipt is `([^`]+)`/mu.exec(
 				result,
