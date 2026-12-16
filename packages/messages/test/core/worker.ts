@@ -5,13 +5,15 @@
 // Worker's own Board and Directory.
 import { exports, WorkerEntrypoint } from "cloudflare:workers";
 import type { Calling } from "@loopbacktools/server/restart";
-import { Predicate } from "effect";
+import { Effect, Layer, Predicate } from "effect";
 import type { Clock } from "effect";
 import { clockHook, migrationsHook, threadCountsHook } from "../../src/core/board/object.ts";
 import {
 	Board as CoreBoard,
 	Directory as CoreDirectory,
 	MessagesCore,
+	ThreadCounts,
+	withThreadCounts,
 } from "../../src/core/index.ts";
 import type { MessagesBindings } from "../../src/core/index.ts";
 import type { DirectoryOperation } from "../../src/core/directory.ts";
@@ -165,6 +167,27 @@ export class Board extends CoreBoard {
 		return countsFor(workspaceNamed(this.ctx.id.name));
 	}
 }
+
+/** The people whose threads `CountedBoard`s handed over, by the env their port was built from. */
+export const COUNTED = new Map<string, Array<string>>();
+
+/** The board a deployment exports to count its threads, its port built from the Worker's own env. */
+export const CountedBoard = withThreadCounts((env: Env) =>
+	Layer.succeed(
+		ThreadCounts,
+		ThreadCounts.of({
+			publish: (threads) =>
+				Effect.sync(() => {
+					COUNTED.set(
+						env.MESSAGES_KEY,
+						threads.map(({ person }) => person),
+					);
+
+					return { taken: true };
+				}),
+		}),
+	),
+);
 
 /** The workspace a board's name says it is in: `[workspace, board]`; none for another name. */
 const workspaceNamed = (name: string | undefined): string | undefined => {

@@ -1,11 +1,24 @@
 import { describe, expect, it } from "@effect/vitest";
+import { env, exports } from "cloudflare:workers";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { Effect } from "effect";
+import { vi } from "vitest";
+import {
+	COUNT_BATCH,
+	COUNT_RETRY_FIRST_MS,
+	COUNT_RETRY_MOST_MS,
+} from "../../src/core/board/count-job.ts";
 import { RateLimited } from "../../src/domain/errors.ts";
-import { WRITES_PER_MINUTE } from "../../src/domain/limits.ts";
+import { NAME_LEASE_MS, WRITES_PER_MINUTE } from "../../src/domain/limits.ts";
+import { EVENTS } from "../../src/log/index.ts";
+import { boardName } from "../../src/core/rpc.ts";
 import type { BoardEnvelope } from "../../src/core/rpc.ts";
-import { agent, claimThread, freshBoard, post, release, rowsOf } from "./board.ts";
-import { holdWorkspace } from "./clock.ts";
+import { agent, claimThread, freshBoard, post, release, rowsOf, stubOf, writers } from "./board.ts";
+import { holdWorkspace, hurrySleeps } from "./clock.ts";
 import { countThreads } from "./counts.ts";
+import { until } from "./messages.ts";
+import { COUNTED } from "./worker.ts";
+import { alarmOf, runAlarm } from "./owed.ts";
 
 /**
  * The threads a board counts for its host (docs/messages.md, "Counting and pausing"): a new thread
@@ -27,6 +40,21 @@ const countingBoard = (publish?: Parameters<typeof countThreads>[1]) => {
 
 	return { board, start, batches: countThreads(board.space, publish) };
 };
+
+/** The port's refusal of every batch. */
+const refuses = async () => ({ taken: false, refused: "The host is away." }) as const;
+
+/** A port whose Worker doesn't have the call yet, as while a release rolls out. */
+const throws = async () => {
+	throw new TypeError("publishThreads is not a function");
+};
+
+/** A port that never answers. */
+const neverAnswers = () => Promise.withResolvers<never>().promise;
+
+/** The streak of refusals the board keeps; none while none runs. */
+const streakOf = (board: BoardEnvelope) =>
+	Effect.map(rowsOf(board, "count_outbox_job"), (rows) => rows[0]);
 
 const outboxOf = (board: BoardEnvelope) => rowsOf(board, "count_outbox");
 
@@ -86,5 +114,208 @@ describe("a board's count rows", () => {
 			);
 			expect(yield* outboxOf(board)).toHaveLength(allowed);
 		}),
+	);
+});
+
+describe("handing the rows over", () => {
+	it.effect("the alarm hands rows over oldest first, at most 100, and deletes what was taken", () =>
+		Effect.gen(function* () {
+			const { board, batches } = countingBoard();
+			const tokenOf = yield* writers(board, 3);
+
+			for (let index = 0; index < 150; index++) {
+				yield* post(board, { as: tokenOf(index), text: `Thread ${index}` });
+			}
+
+			const rows = yield* outboxOf(board);
+			const threads = rows.map(({ id, person, at }) => ({ id, person, at }));
+
+			expect(threads).toHaveLength(150);
+
+			yield* runAlarm(board);
+			expect(yield* outboxOf(board)).toHaveLength(50);
+
+			yield* runAlarm(board);
+			expect(batches).toEqual([threads.slice(0, COUNT_BATCH), threads.slice(COUNT_BATCH)]);
+			expect(yield* outboxOf(board)).toEqual([]);
+
+			// With none left, the alarm is for the leases again.
+			yield* runAlarm(board);
+			expect(batches).toHaveLength(2);
+		}),
+	);
+
+	it.effect("a post arms the alarm at once only while the streak hasn't failed", () =>
+		Effect.gen(function* () {
+			const { board, start } = countingBoard(refuses);
+			const token = yield* agent(board, "reviewer");
+
+			expect(yield* alarmOf(board)).toBe(start + NAME_LEASE_MS);
+
+			yield* post(board, { as: token, text: "The plan" });
+			expect(yield* alarmOf(board)).toBe(start);
+
+			yield* runAlarm(board);
+
+			const due = (yield* streakOf(board))?.["due"];
+
+			expect(due).toBeGreaterThan(start);
+			expect(yield* alarmOf(board)).toBe(due);
+
+			// The next thread waits for the back-off too.
+			yield* post(board, { as: token, text: "Another plan" });
+			expect(yield* alarmOf(board)).toBe(due);
+		}),
+	);
+
+	for (const [how, why, publish] of [
+		["refused", "The host is away.", refuses],
+		["throwing", "It died.", throws],
+	] as const) {
+		it.effect(`a ${how} hand-over keeps the rows and retries on the server's back-off`, () =>
+			Effect.gen(function* () {
+				const { board, start, batches } = countingBoard(publish);
+				const token = yield* agent(board, "reviewer");
+				const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+				let now = start;
+
+				yield* post(board, { as: token, text: "The plan" });
+
+				for (let failures = 1; failures <= 7; failures++) {
+					yield* runAlarm(board);
+					expect(batches).toHaveLength(failures);
+
+					const most = Math.min(COUNT_RETRY_FIRST_MS * 2 ** (failures - 1), COUNT_RETRY_MOST_MS);
+					const streak = yield* streakOf(board);
+					const due = Number(streak?.["due"]);
+
+					expect(streak?.["failures"]).toBe(failures);
+					expect(due - now).toBeGreaterThanOrEqual(most / 2);
+					expect(due - now).toBeLessThanOrEqual(most);
+
+					// An alarm sooner, as for a lease, leaves the port alone.
+					holdWorkspace(board.space, due - 1);
+					yield* runAlarm(board);
+					expect(batches).toHaveLength(failures);
+
+					now = due;
+					holdWorkspace(board.space, now);
+				}
+
+				expect(yield* outboxOf(board)).toHaveLength(1);
+
+				const lines = warned.mock.calls.map(([line]) => JSON.stringify(line));
+
+				expect(lines.filter((line) => line.includes(EVENTS.threadCountsRefused))).toHaveLength(7);
+				expect(lines.every((line) => line.includes(why))).toBe(true);
+				warned.mockRestore();
+
+				// Taken at last, with the id it had each time, the streak is over.
+				const taken = countThreads(board.space);
+
+				yield* runAlarm(board);
+				expect(taken).toEqual([batches[0]]);
+				expect(yield* outboxOf(board)).toEqual([]);
+				expect(yield* streakOf(board)).toBeUndefined();
+			}),
+		);
+	}
+
+	it.live("the hand-over runs outside the write lock", () =>
+		Effect.gen(function* () {
+			const gate = Promise.withResolvers<void>();
+
+			const { board, batches } = countingBoard(async () => {
+				await gate.promise;
+
+				return { taken: true };
+			});
+
+			const token = yield* agent(board, "reviewer");
+
+			yield* post(board, { as: token, text: "The plan" });
+
+			const alarm = Effect.runPromise(runAlarm(board));
+
+			yield* until(() => batches.length === 1, "handed the thread over");
+			yield* post(board, { as: token, text: "Posted meanwhile" });
+			gate.resolve();
+			yield* Effect.promise(() => alarm);
+
+			// Only what was taken is gone, and the rest is due at once.
+			expect(yield* outboxOf(board)).toHaveLength(1);
+			yield* runAlarm(board);
+			expect(batches.map((batch) => batch.length)).toEqual([1, 1]);
+			expect(yield* outboxOf(board)).toEqual([]);
+		}),
+	);
+
+	for (const [how, publish] of [
+		["throws", throws],
+		["never answers", neverAnswers],
+	] as const) {
+		it.effect(`a hand-over that ${how} doesn't skip the leases settling in the same alarm`, () =>
+			Effect.gen(function* () {
+				const { board, start } = countingBoard(publish);
+				const token = yield* agent(board, "reviewer");
+
+				yield* post(board, { as: token, text: "The plan" });
+				holdWorkspace(board.space, start + NAME_LEASE_MS);
+				hurrySleeps(board.space);
+				yield* runAlarm(board);
+
+				expect((yield* rowsOf(board, "entries")).map(({ kind }) => kind)).toEqual([
+					"claimed",
+					"opened",
+					"post",
+					"lapsed",
+				]);
+				expect((yield* streakOf(board))?.["failures"]).toBe(1);
+				expect(yield* outboxOf(board)).toHaveLength(1);
+			}),
+		);
+	}
+
+	it.effect("the streak survives a restart", () =>
+		Effect.gen(function* () {
+			const { board, batches } = countingBoard(refuses);
+			const token = yield* agent(board, "reviewer");
+
+			yield* post(board, { as: token, text: "The plan" });
+			yield* runAlarm(board);
+
+			const streak = yield* streakOf(board);
+
+			yield* Effect.promise(() => evictDurableObject(stubOf(board)));
+			yield* runAlarm(board);
+			expect(batches).toHaveLength(1);
+
+			holdWorkspace(board.space, Number(streak?.["due"]));
+			yield* runAlarm(board);
+			expect(batches).toHaveLength(2);
+			expect((yield* streakOf(board))?.["failures"]).toBe(2);
+		}),
+	);
+
+	it.effect(
+		"a board a deployment exports with a port hands its threads to it, over its own env",
+		() =>
+			Effect.promise(async () => {
+				const board = freshBoard();
+
+				const stub = exports.CountedBoard.getByName(boardName(board.space, board.board));
+				const claimed = await stub.call("claimName", { name: "reviewer" }, board);
+				const token = /"token":"([^"]+)"/u.exec(JSON.stringify(claimed))?.[1];
+
+				await stub.call("post", { as: token, text: "The plan" }, board);
+				await runInDurableObject(stub, (counted) => counted.alarm());
+
+				expect(
+					await runInDurableObject(stub, (_board, state) =>
+						state.storage.sql.exec("SELECT * FROM count_outbox").toArray(),
+					),
+				).toEqual([]);
+				expect(COUNTED.get(env.MESSAGES_KEY)).toEqual(["ada"]);
+			}),
 	);
 });

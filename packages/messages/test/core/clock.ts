@@ -1,5 +1,5 @@
 // The clock the test Worker's boards read, which a test holds for its own workspace alone.
-import { Clock, Effect, Predicate } from "effect";
+import { Clock, Duration, Effect, Predicate } from "effect";
 
 /**
  * The moments tests hold workspaces' boards at (ms since the epoch), by workspace. A board of the test
@@ -67,9 +67,18 @@ export const holdingAlarms = (state: DurableObjectState): void => {
 	storage.setAlarm = async (_at, options) => set(Date.now() + HELD_ALARM_MS, options);
 };
 
+/** The workspaces whose boards' sleeps end at once (`hurrySleeps`). */
+const hurried = new Set<string>();
+
+/** Ends every sleep of `space`'s boards at once, so a test meets a timeout without waiting it out. */
+export const hurrySleeps = (space: string): void => {
+	hurried.add(space);
+};
+
 /**
  * The clock a test Worker's board reads (`clockHook`): its workspace's held moment, or the system's
- * while it isn't held. Only the time of day is held: sleeps and elapsed time are the system's.
+ * while it isn't held. Only the time of day is held: sleeps and elapsed time are the system's, but
+ * where the test ends its workspace's sleeps at once (`hurrySleeps`).
  */
 export const boardClock = (state: DurableObjectState): Clock.Clock => {
 	const space = workspaceOf(state);
@@ -90,6 +99,7 @@ export const boardClock = (state: DurableObjectState): Clock.Clock => {
 		currentTimeNanos: Effect.sync(nanos),
 		monotonicTimeNanosUnsafe: () => system.monotonicTimeNanosUnsafe(),
 		monotonicTimeNanos: system.monotonicTimeNanos,
-		sleep: (duration) => system.sleep(duration),
+		sleep: (duration) =>
+			system.sleep(space !== undefined && hurried.has(space) ? Duration.zero : duration),
 	};
 };

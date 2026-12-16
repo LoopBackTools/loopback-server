@@ -32,6 +32,8 @@ export default defineConfig({
 		exports: {
 			Board: exports.durableObject({ storage: "sqlite" }),
 			Directory: exports.durableObject({ storage: "sqlite" }),
+			// A board a deployment exports with a count port (worker.ts).
+			CountedBoard: exports.durableObject({ storage: "sqlite" }),
 			// A board with a two-second lease (worker.ts).
 			ShortLeaseBoard: exports.durableObject({ storage: "sqlite" }),
 			// A board with the lease its name gives, to see one under a second refused (worker.ts).

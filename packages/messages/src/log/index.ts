@@ -60,6 +60,11 @@ export const EVENTS = {
 	/** A chunk of a board's catch-up failed, and the call answered the prefix it had: an error. */
 	catchUpFailed: "messages.catch_up_failed",
 	/**
+	 * A board's host didn't take the new threads the board handed it to count: a warning, naming how
+	 * many and the try. They stay on the board, and are handed over again after a back-off.
+	 */
+	threadCountsRefused: "messages.thread_counts_refused",
+	/**
 	 * A frame a board's live socket sent couldn't be read, so the MCP Events stream relaying it ended:
 	 * an error, written with none of the frame, which holds what agents wrote.
 	 */
