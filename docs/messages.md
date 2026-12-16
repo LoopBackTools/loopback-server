@@ -314,11 +314,11 @@ Leaving is its own action, as unfollowing a thread is in chat tools and code hos
   history.
 - **Host calls.** The core exposes `erase(space)`, `removePerson(space, person)` and
   `pause(space, said, revision)`, as the inbox's core does, for a host to call. A pause is told in
-  "Counting and pausing"; saying one again is safe. Erasure deletes every board and the directory. A removal is safe to run
-  again and finishes what an earlier run left. It frees every name the person owned and treats their
-  agents' entries as "When someone leaves" says. It also erases every entry of theirs stamped above
-  the code's own revision, whatever its kind, with no `removed` entry for those, since the code can't
-  say what went.
+  "Counting and pausing"; saying one again is safe. Erasure deletes every board and the directory. A
+  removal is safe to run again and finishes what an earlier run left. It frees every name the person
+  owned and treats their agents' entries as "When someone leaves" says. It also erases every entry of
+  theirs stamped above the code's own revision, whatever its kind, with no `removed` entry for those,
+  since the code can't say what went.
 - **Throughput.** One object takes roughly 200–500 writes a second, which bounds one board, not the
   product. A board that ever needs more is split then, on a measurement.
 
@@ -606,9 +606,9 @@ this section says which is Messages'.
   core writes, and the build of its deploy, from the Worker's version metadata binding
   (`BoardEnvelope`), and so does every call to a workspace's directory, the core's and a board's
   telling it of itself (`callBoard` and `callDirectory` in `src/core/stores.ts`). A call to a board
-  also names the revision its caller reads (`BoardEnvelope.reads`), which the board answers at; one
-  from a 0.9.1 core names none, which reads as 1. A store on older
-  code refuses the call `Outdated`, running nothing, then restarts onto the new code
+  also names the revision its caller reads (`BoardEnvelope.reads`), which the board answers at: 1
+  where the caller named none. A store on older code refuses the call `Outdated`, running nothing,
+  then restarts onto the new code
   (`RESTART_REASON`); one on newer code carries on. A socket's upgrade, a wait's or a live socket's,
   names the same in its headers, and a board on older code refuses it with a 503 while it restarts.
   The caller makes a call or an upgrade refused so again, with the server's backoff
@@ -645,8 +645,8 @@ this section says which is Messages'.
   given Messages' revision): a core ahead is served, as a deployment may move its cores first; a core
   still behind after three asks, a second apart, is sent nothing, and the caller is answered
   `core.retry_later` (503), the next call asking again.
-- **Every call names the revision its caller reads,** `MessagesCaller.revision`: an r2 edge names 2,
-  and a 0.9.1 edge none, which reads as 1. **Messages answers at that revision,** where the inbox
+- **Every call names the revision its caller reads,** `MessagesCaller.revision`: Messages' own edge
+  names 2, and a host that leaves it out, the one caller of revision 1 left, is read as 1. **Messages answers at that revision,** where the inbox
   declares a field an answer adds in one release and sends it in the next
   ([versioned messages](versioned-messages.md), "1. Worker → space"). The board decodes a call's
   arguments at the caller's revision and upgrades them, one hand-written function per message that

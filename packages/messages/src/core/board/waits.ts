@@ -1409,7 +1409,7 @@ export const opening = (waitFor: WaitFor) =>
 				return "ended" as const;
 			}
 
-			// A 0.9.1 core's wait names no revision, which reads as 1.
+			// A wait that names no revision reads 1, as a host that leaves it out does.
 			return (yield* answerable(waitFor, waitFor.reads ?? 1))
 				? ("matched" as const)
 				: ("waiting" as const);

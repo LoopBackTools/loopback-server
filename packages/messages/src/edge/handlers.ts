@@ -261,8 +261,9 @@ const problemAt = <S extends RefusedStatus>({
 					headers: { "Retry-After": retryAfterSeconds },
 				};
 
-	// SAFETY: `status` is `S`, and only a 429 carries `retryAfterSeconds` (`refusalOf`), so only it
-	// has `headers`.
+	// SAFETY: `status` is `S`, a pause's among them, as `declaredBy` refuses one its route doesn't
+	// declare. Only a 429 carries `retryAfterSeconds`, a refusal's (`refusalOf`) and a pause's
+	// (`answerTo`) alike, so only it has `headers`.
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript can't narrow a type parameter by a check of one of its values
 	return answer as ProblemAt<S>;
 };
@@ -270,8 +271,9 @@ const problemAt = <S extends RefusedStatus>({
 /**
  * A refusal as the surface `call` came on writes it, as the server's edge writes its own (`refusal`
  * in packages/server/src/edge/agent.ts): over MCP, the agent refusal Loopback's edge writes for every
- * tool (`agentRefusal`), as the text of the tool's error, its move the code's own (`NEXT`), or for a pause,
- * whose code is the host's, the server's for a code it doesn't know, and with a 429, its `Retry-After`, which no tool's result carries; over HTTP, its problem (`problemAt`).
+ * tool (`agentRefusal`), as the text of the tool's error, its move the code's own (`NEXT`), or for a
+ * pause, whose code is the host's, the server's for a code it doesn't know, and with a 429, its
+ * `Retry-After`, which no tool's result carries; over HTTP, its problem (`problemAt`).
  */
 export const refused = <S extends RefusedStatus>(
 	call: Pick<MessagesCall, "surface">,

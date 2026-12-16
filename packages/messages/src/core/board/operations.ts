@@ -210,7 +210,8 @@ const unpaused = (person: string) =>
  *   `to`; one with no text is `PostEmpty`. A board's first post appends `opened` before itself, once
  *   the board has told its directory it opened (`toldOfOpening`). Labels it gives are a change of
  *   their own, recorded after it. An agent of a person the host paused opens none, and is refused
- *   `Paused`, writing nothing; they reply as ever. It is counted, where the board's host counts threads (`countThread`).
+ *   `Paused`, writing nothing; they reply as ever. It is counted, where the board's host counts
+ *   threads (`countThread`).
  * - A reply says something, or changes labels alone; one that does neither is `PostEmpty`. Its
  *   labels are recorded after it. A change that changes nothing is written as nothing, and a reply
  *   with no text then answers its thread's newest entry. A reply is in its thread's audience
@@ -804,13 +805,15 @@ export const removeEntry = Effect.fn("Board.removeEntry")(function* ({
 
 /**
  * What the board's one alarm does when it fires: first up to `CATCH_UP_CHUNKS_PER_ALARM` chunks of
- * the catch-up, and a batch of the threads its host counts (`handOver`), then, in one transaction, holding the board's write lock (`WriteLock`), as a lapse it
- * writes moves the board's head: settles the leases that have
- * run out by now (`leasesDue`), deletes the wait tasks a day old, closes the live sockets whose credentials have run out
- * (`Following.expire`), lets go of the people removed `REMOVED_KEEP_MS` ago, and sets itself for the
- * earliest of the next lease to end, the next task to turn a day old, the next socket's credential to run out, the next removed person to be let go of, the next
- * threads to hand over (`handOverDue`), and, while the board is behind, the next chunk of the catch-up, now, or `CATCH_UP_RETRY_MS` on after one that
- * failed; or, with none, for nothing. Then it wakes the waits a lapse it wrote matches (`woken`).
+ * the catch-up, and a batch of the threads its host counts (`handOver`), then, in one transaction,
+ * holding the board's write lock (`WriteLock`), as a lapse it writes moves the board's head: settles
+ * the leases that have run out by now (`leasesDue`), deletes the wait tasks a day old, closes the live
+ * sockets whose credentials have run out (`Following.expire`), lets go of the people removed
+ * `REMOVED_KEEP_MS` ago, and sets itself for the earliest of the next lease to end, the next task to
+ * turn a day old, the next socket's credential to run out, the next removed person to be let go of,
+ * the next threads to hand over (`handOverDue`), and, while the board is behind, the next chunk of the
+ * catch-up, now, or `CATCH_UP_RETRY_MS` on after one that failed; or, with none, for nothing. Then it
+ * wakes the waits a lapse it wrote matches (`woken`).
  */
 export const alarm = Effect.fn("Board.alarm")(function* () {
 	const host = yield* Host;

@@ -89,8 +89,9 @@ const unreached = (cause: unknown) => isCallFailed(cause) && cause.code === "Sto
 
 /**
  * Opens the live socket `request` asks for on `board`, for the call's caller: the board's 101, with
- * the socket, or its refusal. A store that didn't answer is answered 503 `core.retry_later` (`storeUnreached`); any other socket it
- * couldn't open is thrown as its adapter raised it (`CallFailed`).
+ * the socket, or its refusal. A store that didn't answer is answered 503 `core.retry_later`
+ * (`storeUnreached`); any other socket it couldn't open is thrown as its adapter raised it
+ * (`CallFailed`).
  */
 export const openLive = async (
 	request: Request,

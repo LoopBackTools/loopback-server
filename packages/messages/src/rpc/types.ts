@@ -34,8 +34,8 @@ export interface MessagesCaller {
 	readonly space: string;
 	readonly person: Person;
 	/**
-	 * The revision of Messages' contract the caller reads, which the core answers at: an r2 edge names
-	 * 2, and a 0.9.1 edge names none, which reads as 1. A core older than it answers `CoreBehind`.
+	 * The revision of Messages' contract the caller reads, which the core answers at: Messages' own edge
+	 * names 2, and a host that leaves it out is read as 1. A core older than it answers `CoreBehind`.
 	 */
 	readonly revision?: number;
 }

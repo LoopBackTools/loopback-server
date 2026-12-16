@@ -20,7 +20,7 @@ export const r2In = (space: string, person: Person = ADA): MessagesCaller => ({
 	revision: 2,
 });
 
-/** `person` in `space`, as a 0.9.1 edge calls for them: naming no revision, which reads as 1. */
+/** `person` in `space`, as a host that names no revision calls for them, which reads as 1. */
 export const r1In = (space: string, person: Person = ADA): MessagesCaller => ({ space, person });
 
 /** A wait long enough that one that must answer at once never runs out first. */

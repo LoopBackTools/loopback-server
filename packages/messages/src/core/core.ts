@@ -208,7 +208,7 @@ const defined = <A extends object>(input: A): Partial<A> =>
 		Object.entries(input).filter(([, value]) => value !== undefined),
 	) as Partial<A>;
 
-/** The revision of Messages' contract a caller reads: the one it names, or 1 for a 0.9.1 edge's. */
+/** The revision of Messages' contract a caller reads: the one it names, or 1 for a host that names none. */
 const readsOf = (caller: MessagesCaller): number => caller.revision ?? 1;
 
 /**

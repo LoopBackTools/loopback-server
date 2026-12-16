@@ -47,7 +47,7 @@ export const WaitFor = Schema.Struct({
 	openCall: Schema.optionalKey(Schema.String),
 	/** Whether it passed `ack`, and whether the board knew it: its form. Absent when it passed none. */
 	passedAck: Schema.optionalKey(Schema.Literals(["known", "unknown"])),
-	/** The revision of the contract its caller reads; absent from a 0.9.1 core's, which reads 1. */
+	/** The revision of the contract its caller reads, as `BoardEnvelope.reads`: absent, it is 1. */
 	reads: Schema.optionalKey(Schema.Number),
 });
 

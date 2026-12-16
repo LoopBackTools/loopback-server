@@ -60,8 +60,9 @@ export interface BoardEnvelope {
 	readonly build?: string | undefined;
 	/**
 	 * The revision of Messages' contract the call's caller reads, which the board answers at, beside
-	 * `revision`, the core's own, which the `Outdated` check reads. A call from a 0.9.1 core names
-	 * none, which reads as 1.
+	 * `revision`, the core's own, which the `Outdated` check reads. The core names it for every caller,
+	 * 1 for a host that names none (`MessagesCaller.revision`), and leaves it out of the calls a host
+	 * makes for itself, a removal's and a pause's, which answer no entry. Absent, it is read as 1.
 	 */
 	readonly reads?: number;
 }
