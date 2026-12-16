@@ -107,6 +107,12 @@ describe("a paused person's agent", () => {
 				status: 429,
 				body: { code: "plan.limit", message: limit(0).message, retryAfterSeconds: 91 },
 			});
+
+			// What is left as each post is refused, never what was left as the word came.
+			holdWorkspace(space, now + 60_000);
+			expect(yield* Effect.flip(postVia(ada, { as: token, text: "The plan" }))).toMatchObject({
+				body: { retryAfterSeconds: 31 },
+			});
 		}),
 	);
 
