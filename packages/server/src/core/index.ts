@@ -15,6 +15,13 @@ export { Core } from "./core.ts";
  */
 export { coreReadyHook } from "./core.ts";
 
+/**
+ * The hook a deployment's subclass of `Core` overrides to hear each of the host's words on people
+ * once the core has taken them, inside the same `pause` call: as
+ * `protected override [corePauseHook](space, said, revision)`, an Effect as `coreReadyHook`'s is.
+ */
+export { corePauseHook } from "./core.ts";
+
 export { AskEvents, AskEventsUnavailable, type ChangeDraft } from "./domain/events.ts";
 
 export { Attention, AttentionUnavailable } from "./domain/attention.ts";

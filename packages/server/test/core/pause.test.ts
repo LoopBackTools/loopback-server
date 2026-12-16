@@ -9,11 +9,13 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { AskNotFound } from "../../src/core/domain/errors.ts";
 import { unpausedAfter, unpausedBefore } from "../../src/core/domain/pause.ts";
+import { CallFailed, CODE_TEXT } from "../../src/log/service.ts";
 import type { AskOutcome, Caller, Pause, Wait } from "../../src/rpc/index.ts";
 import { ok } from "./answered.ts";
-import { core } from "./binding.ts";
+import { core, hookedCore, rawCore } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { holdWorkspace } from "./clock.ts";
+import { hearPauses } from "./heard.ts";
 import { drain, personClientFor, personStores, personStub, workspaceStub } from "./stores.ts";
 
 /**
@@ -63,6 +65,9 @@ const pausedUntil = (until: number): Pause => ({
 	code: "plan.subscribe",
 	message: SAID,
 });
+
+/** The host's word that the owner's asks are paused until `until` (ms). */
+const ownerPaused = (until: number) => [{ person: "owner", pause: pausedUntil(until) }];
 
 /** A wait as a blocking edge passes it. */
 const waiting = (budgetMs = 5000): Wait => ({
@@ -887,6 +892,61 @@ describe("a resume is not lost", () => {
 		expect(await space.resume(2)).toEqual({ older: [] });
 
 		expect(await core().pausedNow(caller)).toBeNull();
+	});
+});
+
+describe("a deployment that hears the pauses its core takes", () => {
+	it("hears them once the stores took the words, the same words at the same revision", async () => {
+		const { caller, start } = fresh();
+		const heard: Array<object> = [];
+
+		hearPauses(caller.space, (words, revision) =>
+			Effect.promise(async () => {
+				heard.push({ words, revision, taken: await core().pausedNow(caller) });
+			}),
+		);
+
+		const words = ownerPaused(start + HOUR);
+
+		expect(await hookedCore().pause(caller.space, words, 7, 2)).toEqual({
+			rpc: 2,
+			ok: true,
+			data: { older: [] },
+		});
+		expect(heard).toEqual([{ words, revision: 7, taken: pausedUntil(start + HOUR) }]);
+	});
+
+	it("fails the call as its readiness fails ready when it dies, and what the stores took stands", async () => {
+		const { caller, start } = fresh();
+
+		hearPauses(caller.space, () =>
+			Effect.die(
+				new CallFailed({
+					error: { code: "StoreUnreachable", message: CODE_TEXT.StoreUnreachable },
+					call: "pause",
+					space: caller.space,
+				}),
+			),
+		);
+
+		expect(await hookedCore().pause(caller.space, ownerPaused(start + HOUR), 1, 2)).toMatchObject({
+			rpc: 2,
+			ok: false,
+			error: { code: "StoreUnreachable" },
+		});
+		expect(await core().pausedNow(caller)).toEqual(pausedUntil(start + HOUR));
+	});
+
+	it("changes nothing of what pause answers, nor does a core with no hook", async () => {
+		const { caller, start } = fresh();
+
+		// A word older than the one kept, which the answer names.
+		await core().pause(caller.space, ownerPaused(start + HOUR), 5);
+
+		const answer = await rawCore().pause(caller.space, ownerPaused(start + DAY), 4, 2);
+
+		expect(answer).toMatchObject({ ok: true, data: { older: ["owner"] } });
+		expect(await hookedCore().pause(caller.space, ownerPaused(start + DAY), 4, 2)).toEqual(answer);
 	});
 });
 

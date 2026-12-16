@@ -205,6 +205,16 @@ const RETRY_AFTER_SECONDS = 5;
  */
 export const coreReadyHook: unique symbol = Symbol("Core.ready");
 
+/**
+ * The hook a deployment's subclass of `Core` overrides to hear each of the host's words on people once
+ * the core has taken them, inside the same call (`pause`), named by a symbol, as `coreReadyHook` is: as
+ * a host whose cores serve Messages beside the inbox says the same words to Messages. Overridden as
+ * `protected override [corePauseHook](space, said, revision)`, its Effect needs no service and fails
+ * only by dying, answered as `coreReadyHook`'s is. What the core took stands when it does, and the host
+ * says the words again, which says the same again to both.
+ */
+export const corePauseHook: unique symbol = Symbol("Core.pause");
+
 /** The revision a caller names, read as the core reads anything a caller says of itself: a number, or none. */
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- a caller's revision is whatever crossed the binding, read for a number alone
 const revisionOf = (rpc: unknown): number | undefined =>
@@ -401,6 +411,18 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 	 * overrides it (`coreReadyHook`).
 	 */
 	protected [coreReadyHook](_space: string): Effect.Effect<void> {
+		return Effect.void;
+	}
+
+	/**
+	 * What a deployment does with the host's words on people, run after the core took them inside
+	 * `pause`: nothing, unless a subclass overrides it (`corePauseHook`).
+	 */
+	protected [corePauseHook](
+		_space: string,
+		_said: ReadonlyArray<PauseWord>,
+		_revision: number,
+	): Effect.Effect<void> {
 		return Effect.void;
 	}
 
@@ -781,7 +803,12 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 	}
 
 	pause(space: string, said: ReadonlyArray<PauseWord>, revision: number, rpc?: number) {
-		return this.#run("pause", space, revisionOf(rpc), pause(space, said, revision));
+		return this.#run(
+			"pause",
+			space,
+			revisionOf(rpc),
+			Effect.tap(pause(space, said, revision), () => this[corePauseHook](space, said, revision)),
+		);
 	}
 
 	attention(space: string, person: string, rpc?: number) {

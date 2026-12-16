@@ -11,6 +11,7 @@ import {
 	Attention,
 	clockHook,
 	Core,
+	corePauseHook,
 	coreReadyHook,
 	forgetHook,
 	groupsOfHook,
@@ -64,6 +65,7 @@ describe("the core's entrypoints", () => {
 			"AttentionUnavailable",
 			"clockHook",
 			"Core",
+			"corePauseHook",
 			"coreReadyHook",
 			"forgetHook",
 			"groupsOfHook",
@@ -92,10 +94,12 @@ describe("the core's entrypoints", () => {
 		}
 	});
 
-	it("name the core's readiness hook by a symbol a deployment can override it by, which no binding can name", () => {
-		expect(coreReadyHook).toBeTypeOf("symbol");
-		expect(Object.getOwnPropertySymbols(Core.prototype)).toContain(coreReadyHook);
-		expect(Object.getOwnPropertyNames(Core.prototype)).not.toContain(String(coreReadyHook));
+	it("name the core's readiness and pause hooks by symbols a deployment can override them by, which no binding can name", () => {
+		for (const hook of [coreReadyHook, corePauseHook]) {
+			expect(hook).toBeTypeOf("symbol");
+			expect(Object.getOwnPropertySymbols(Core.prototype)).toContain(hook);
+			expect(Object.getOwnPropertyNames(Core.prototype)).not.toContain(String(hook));
+		}
 	});
 
 	it("serve an edge the core's calls, and nothing more", () => {
