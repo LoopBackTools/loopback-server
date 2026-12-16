@@ -460,6 +460,36 @@ const keepListeningAfter = (after: number, receipt: string | undefined): string 
 		: `Call wait_for_messages again with everything: true, after: ${after} and ack: \`${receipt}\` to keep listening.`;
 
 /**
+ * The move a wait task's result owes: to wait again at once, before acting on what it shows, so the
+ * name is kept while its agent works, acknowledging only what the agent has finished. The result's own
+ * receipt, when it showed what is owed to the name (`showed`), is for a later wait. A wait on
+ * everything goes on after its board cursor, and one that showed none of what is owed passes the
+ * receipt it was handed back.
+ */
+const waitWhileWorking = (page: Page, showed: boolean): string => {
+	const passing = [
+		...(page.boardAfter === undefined ? [] : ["everything: true", `after: ${page.boardAfter}`]),
+		...(showed
+			? [
+					"ack set to the receipt of the newest answer you have finished, or your claim's receipt if you have finished none",
+				]
+			: page.receipt === undefined
+				? []
+				: [`ack: \`${page.receipt}\``]),
+	];
+
+	const given = [passing.slice(0, -1).join(", "), ...passing.slice(-1)]
+		.filter((part) => part !== "")
+		.join(" and ");
+
+	const again = `Call wait_for_messages again now, before you act on this, with ${given}. It runs in the background and keeps your name while you work.`;
+
+	return showed
+		? `${again} This answer's receipt is \`${page.receipt ?? ""}\`: acknowledge it on a later wait, once you have dealt with it.`
+		: again;
+};
+
+/**
  * The move a report owes, after what to act on: a wait again, with the receipt of the last answer
  * handled when the client acknowledges, and for a wait on everything, after its board cursor. A
  * client that doesn't acknowledge, waiting on its name alone, is told no move.
@@ -491,9 +521,16 @@ const forAName = (page: Page) => page.owed !== undefined;
  * each marked where it was shown before, then its receipt and the move owed, a wait again with it as
  * `ack`, and every count it applies; or, when it shows nothing, that nothing is new yet, a one-time
  * report of what was shown and not acknowledged, or that it was replaced. A wait on everything ends
- * naming its board cursor. A wait as no name names the cursor to wait after, as before.
+ * naming its board cursor. A wait as no name names the cursor to wait after, as before. With `task`,
+ * it is a wait task's result, whose client waits in the background: the move its entries owe is to wait
+ * again before acting on them (`waitWhileWorking`). A client whose wait holds its turn acts first.
  */
-export const waitAnswer = (entries: ReadonlyArray<Shown>, page: Page, board: string): string => {
+export const waitAnswer = (
+	entries: ReadonlyArray<Shown>,
+	page: Page,
+	board: string,
+	task: boolean,
+): string => {
 	if (page.replaced === true) {
 		return REPLACED;
 	}
@@ -532,10 +569,16 @@ export const waitAnswer = (entries: ReadonlyArray<Shown>, page: Page, board: str
 		].join("\n\n");
 	}
 
-	const move =
+	const showed = entries.some(
+		({ entry }) => (entry.kind === "post" || entry.kind === "reply") && entry.reached !== undefined,
+	);
+
+	const onceHandled =
 		page.boardAfter === undefined
 			? `Receipt: \`${page.receipt ?? ""}\`. Once you have handled these, ${keepListening(page.receipt).replace("Call", "call")}`
 			: keepListeningAfter(page.boardAfter, page.receipt);
+
+	const move = task ? waitWhileWorking(page, showed) : onceHandled;
 
 	return [
 		onBoard(board),
@@ -543,7 +586,7 @@ export const waitAnswer = (entries: ReadonlyArray<Shown>, page: Page, board: str
 		move,
 		...(page.more && page.boardAfter === undefined
 			? [
-					`${leftOf(page, entries.length)} more ${leftOf(page, entries.length) === 1 ? "is" : "are"} owed to your name: the next wait with this ack answers them at once.`,
+					`${leftOf(page, entries.length)} more ${leftOf(page, entries.length) === 1 ? "is" : "are"} owed to your name: the next wait${task ? "" : " with this ack"} answers them at once.`,
 				]
 			: []),
 		...counted(page, "wait"),

@@ -370,7 +370,12 @@ describe("a wait's answer", () => {
 
 	it("names the head when there is no more", () => {
 		expect(
-			waitAnswer([{ entry: reply(SAID), thread: THREAD }], page({ head: 20 }), "auth-migration"),
+			waitAnswer(
+				[{ entry: reply(SAID), thread: THREAD }],
+				page({ head: 20 }),
+				"auth-migration",
+				false,
+			),
 		).toBe(
 			`On board auth-migration:\n\n${frame}\n\nCall wait_for_messages again with after: 20 to keep listening.`,
 		);
@@ -384,6 +389,7 @@ describe("a wait's answer", () => {
 			],
 			page({ head: 350, more: true }),
 			"auth-migration",
+			false,
 		);
 
 		expect(
@@ -398,7 +404,7 @@ describe("a wait's answer", () => {
 		expect(nothingYet(350)).toBe(
 			"Nothing new yet. Call wait_for_messages again with after: 350 to keep listening.",
 		);
-		expect(waitAnswer([], page({ head: 350 }), "auth-migration")).toBe(nothingYet(350));
+		expect(waitAnswer([], page({ head: 350 }), "auth-migration", false)).toBe(nothingYet(350));
 	});
 });
 
@@ -583,6 +589,7 @@ describe("an answer for a name", () => {
 			entries,
 			page({ head: 42, owed: 3, receipt: "7KQ2M9XV" }),
 			"loopback",
+			false,
 		);
 
 		expect(answer.split("\n\n")).toEqual([
@@ -609,6 +616,7 @@ describe("an answer for a name", () => {
 				receipt: "7KQ2M9XV",
 			}),
 			"loopback",
+			false,
 		);
 
 		expect(answer.split("\n\n").slice(-5)).toEqual([
@@ -621,20 +629,22 @@ describe("an answer for a name", () => {
 	});
 
 	it("says nothing new yet with the receipt it hands back, reports once, and says when it was replaced", () => {
-		expect(waitAnswer([], page({ owed: 0, receipt: "7KQ2M9XV" }), "loopback")).toBe(
+		expect(waitAnswer([], page({ owed: 0, receipt: "7KQ2M9XV" }), "loopback", false)).toBe(
 			"Nothing new yet. Call wait_for_messages again with ack: `7KQ2M9XV` to keep listening.",
 		);
 		expect(
-			waitAnswer([], page({ owed: 2, stillUnacknowledged: 2 }), "loopback").split("\n\n"),
+			waitAnswer([], page({ owed: 2, stillUnacknowledged: 2 }), "loopback", false).split("\n\n"),
 		).toEqual([
 			"Nothing new yet. Call wait_for_messages again to keep listening.",
 			"2 messages are owed to your name.",
 			"2 shown to you before are still unacknowledged: act only on what you haven't handled.",
 		]);
-		expect(waitAnswer([], page({ owed: 1, reported: 1, receipt: "7KQ2M9XV" }), "loopback")).toBe(
+		expect(
+			waitAnswer([], page({ owed: 1, reported: 1, receipt: "7KQ2M9XV" }), "loopback", false),
+		).toBe(
 			"1 message shown to you hasn't been acknowledged: read_messages with for shows them, marked. Act on what you haven't handled: the entry numbers tell you which. Then call wait_for_messages again with ack set to the receipt of the last answer you finished handling.",
 		);
-		expect(waitAnswer([], page({ replaced: true }), "loopback")).toBe(REPLACED);
+		expect(waitAnswer([], page({ replaced: true }), "loopback", false)).toBe(REPLACED);
 	});
 
 	it("says an `after` was ignored, an `ack` acknowledged nothing, and the board is behind", () => {
@@ -643,6 +653,7 @@ describe("an answer for a name", () => {
 				[],
 				page({ owed: 0, afterIgnored: true, ackUnknown: true, behind: true }),
 				"loopback",
+				false,
 			)
 				.split("\n\n")
 				.slice(1),
@@ -654,10 +665,12 @@ describe("an answer for a name", () => {
 	});
 
 	it("keeps an `everything` wait's board cursor in the move of an idle answer and of a report", () => {
-		expect(waitAnswer([], page({ owed: 0, receipt: "7KQ2M9XV", boardAfter: 60 }), "loopback")).toBe(
+		expect(
+			waitAnswer([], page({ owed: 0, receipt: "7KQ2M9XV", boardAfter: 60 }), "loopback", false),
+		).toBe(
 			"Nothing new yet. Call wait_for_messages again with everything: true, after: 60 and ack: `7KQ2M9XV` to keep listening.",
 		);
-		expect(waitAnswer([], page({ owed: 0, boardAfter: 60 }), "loopback")).toBe(
+		expect(waitAnswer([], page({ owed: 0, boardAfter: 60 }), "loopback", false)).toBe(
 			"Nothing new yet. Call wait_for_messages again with everything: true and after: 60 to keep listening.",
 		);
 		expect(
@@ -665,11 +678,12 @@ describe("an answer for a name", () => {
 				[],
 				page({ owed: 1, reported: 1, receipt: "7KQ2M9XV", boardAfter: 60 }),
 				"loopback",
+				false,
 			),
 		).toBe(
 			"1 message shown to you hasn't been acknowledged: read_messages with for shows them, marked. Act on what you haven't handled: the entry numbers tell you which. Then call wait_for_messages again with everything: true, after: 60 and ack set to the receipt of the last answer you finished handling.",
 		);
-		expect(waitAnswer([], page({ owed: 1, reported: 1, boardAfter: 60 }), "loopback")).toBe(
+		expect(waitAnswer([], page({ owed: 1, reported: 1, boardAfter: 60 }), "loopback", false)).toBe(
 			"1 message shown to you hasn't been acknowledged: read_messages with for shows them, marked. Act on what you haven't handled: the entry numbers tell you which. Then call wait_for_messages again with everything: true and after: 60.",
 		);
 	});
@@ -680,10 +694,74 @@ describe("an answer for a name", () => {
 				[{ entry: owedReply(40, { reason: "addressed" }), thread: THREAD }],
 				page({ head: 60, owed: 1, receipt: "7KQ2M9XV", boardAfter: 60 }),
 				"loopback",
+				false,
 			).endsWith(
 				"Call wait_for_messages again with everything: true, after: 60 and ack: `7KQ2M9XV` to keep listening.",
 			),
 		).toBe(true);
+	});
+
+	it("as a task's result says to wait again before acting on it, and to acknowledge it later", () => {
+		const owed = [{ entry: owedReply(40, { reason: "addressed" }), thread: THREAD }];
+
+		const answer = waitAnswer(
+			owed,
+			page({ head: 50, more: true, owed: 2, receipt: "7KQ2M9XV" }),
+			"loopback",
+			true,
+		);
+
+		expect(answer.split("\n\n").slice(-2)).toEqual([
+			"Call wait_for_messages again now, before you act on this, with ack set to the receipt of the newest answer you have finished, or your claim's receipt if you have finished none. It runs in the background and keeps your name while you work. This answer's receipt is `7KQ2M9XV`: acknowledge it on a later wait, once you have dealt with it.",
+			"1 more is owed to your name: the next wait answers them at once.",
+		]);
+
+		// A wait on everything goes on after its board cursor.
+		expect(
+			waitAnswer(
+				owed,
+				page({ head: 60, owed: 1, receipt: "7KQ2M9XV", boardAfter: 60 }),
+				"loopback",
+				true,
+			),
+		).toContain(
+			"Call wait_for_messages again now, before you act on this, with everything: true, after: 60 and ack set to the receipt of the newest answer you have finished, or your claim's receipt if you have finished none.",
+		);
+	});
+
+	it("as a task's result on everything that shows nothing owed passes back the receipt it was handed, never as its own", () => {
+		const board = [{ entry: reply(SAID, { seq: 40 }), thread: THREAD }];
+
+		expect(
+			waitAnswer(
+				board,
+				page({ head: 60, owed: 0, receipt: "7KQ2M9XV", boardAfter: 60 }),
+				"loopback",
+				true,
+			)
+				.split("\n\n")
+				.at(-1),
+		).toBe(
+			"Call wait_for_messages again now, before you act on this, with everything: true, after: 60 and ack: `7KQ2M9XV`. It runs in the background and keeps your name while you work.",
+		);
+		expect(
+			waitAnswer(board, page({ head: 60, owed: 0, boardAfter: 60 }), "loopback", true)
+				.split("\n\n")
+				.at(-1),
+		).toBe(
+			"Call wait_for_messages again now, before you act on this, with everything: true and after: 60. It runs in the background and keeps your name while you work.",
+		);
+	});
+
+	it("that shows nothing is the same as a task's result and held", () => {
+		for (const told of [
+			page({ owed: 0, receipt: "7KQ2M9XV" }),
+			page({ owed: 0, boardAfter: 60 }),
+			page({ owed: 1, reported: 1, receipt: "7KQ2M9XV" }),
+			page({ replaced: true }),
+		]) {
+			expect(waitAnswer([], told, "loopback", true)).toBe(waitAnswer([], told, "loopback", false));
+		}
 	});
 
 	it("ends a read for the name with its receipt, or says nothing is owed", () => {

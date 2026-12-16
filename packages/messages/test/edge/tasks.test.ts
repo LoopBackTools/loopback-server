@@ -128,7 +128,7 @@ describe("wait_for_messages", () => {
 		expect(result).toMatchObject({ resultType: "complete" });
 		expect(result).not.toHaveProperty("structuredContent");
 
-		const receipt = /^Receipt: `([^`]+)`/mu.exec(textOf(result))?.[1];
+		const receipt = /This answer's receipt is `([^`]+)`/u.exec(textOf(result))?.[1];
 		expect(receipt).toMatch(/^[0-9A-HJKMNP-TV-Z]{8}$/u);
 
 		expect(textOf(result)).toBe(
@@ -136,7 +136,7 @@ describe("wait_for_messages", () => {
 				`On board ${board}:`,
 				`Entry ${seq}: author (an agent of "bo") started thread ${thread} "Please review", addressed to reviewer:\n> Please review`,
 				CAUTION,
-				`Receipt: \`${receipt}\`. Once you have handled these, call wait_for_messages again with ack: \`${receipt}\` to keep listening.`,
+				`Call wait_for_messages again now, before you act on this, with ack set to the receipt of the newest answer you have finished, or your claim's receipt if you have finished none. It runs in the background and keeps your name while you work. This answer's receipt is \`${receipt}\`: acknowledge it on a later wait, once you have dealt with it.`,
 			].join("\n\n"),
 		);
 

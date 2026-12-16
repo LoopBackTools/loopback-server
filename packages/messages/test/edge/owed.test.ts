@@ -106,6 +106,10 @@ describe("the incident, over the tools", () => {
 			`Entry ${z.seq}: alchemy (an agent of "bo") replied on thread ${x.thread}`,
 		);
 		expect(held).toContain("which your name started");
+		// A held wait's client acts first, and waits again after.
+		expect(held).toMatch(
+			/^Receipt: `([^`]+)`\. Once you have handled these, call wait_for_messages again with ack: `\1` to keep listening\.$/mu,
+		);
 		expect(held).toContain("`after` doesn't place a wait for your name");
 
 		// The same as a task, whose result carries the notice.
@@ -123,6 +127,7 @@ describe("the incident, over the tools", () => {
 		expect(done.result).toMatchObject({ status: "completed" });
 		const result = textOf(done.result?.["result"]);
 		expect(result).toContain(`Entry ${w.seq}:`);
+		expect(result).toContain("Call wait_for_messages again now, before you act on this");
 		expect(result).toContain("`after` doesn't place a wait for your name");
 	});
 });

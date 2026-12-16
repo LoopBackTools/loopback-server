@@ -115,7 +115,7 @@ const TOOLS = {
 
 			const page = decodePage(answer.body);
 
-			return text(waitAnswer(pageShown(page), page, boardOfCall(input.board, input.as)));
+			return text(waitAnswer(pageShown(page), page, boardOfCall(input.board, input.as), false));
 		},
 	),
 };

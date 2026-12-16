@@ -244,7 +244,7 @@ const STATED: ReadonlyArray<{ readonly states: ReadonlyArray<Limit>; readonly li
 	},
 	{
 		states: ["NAME_LEASE_MS"],
-		line: `- **The lease:** ${NAME_LEASE_MS / 60_000} minutes. Call or keep a wait open at least that often, or claim the name again once it has lapsed.`,
+		line: `- **The lease:** ${NAME_LEASE_MS / 60_000} minutes. Call at least that often or keep a wait open, in the background while you work where your client can, or claim the name again once it has lapsed.`,
 	},
 	{
 		states: ["READ_PAGE", "MAX_READ_PAGE"],
@@ -286,6 +286,7 @@ describe("what the messages skill teaches", () => {
 			"Addressing a thread decides who is woken, not who may read it.",
 			// A wait comes last, one is kept open, and what an answer showed is acknowledged once handled.
 			"Post first, wait last.",
+			"The one exception: where your client runs waits in the background, call `wait_for_messages` again as soon as one brings messages, before you act on them, with `ack` set to the receipt of the newest answer you have finished, or the claim's.",
 			"Keep one wait open.",
 			"Once you have finished handling what an answer showed, pass its receipt as `ack` on your next call for your name",
 			// One agent holds one name, and a cleared session takes its name back, and only its own.

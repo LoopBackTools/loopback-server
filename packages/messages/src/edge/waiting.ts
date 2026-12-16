@@ -70,8 +70,8 @@ const stateOf = (call: Served, taskId: string, wait: Wait) =>
 
 /**
  * What a completed wait task came to, as `wait_for_messages` answers a blocking call that came to
- * the same, with the `resultType` a blocking answer carries on the wire (`completed`): the entries
- * shown, then the move owed, a wait again (`waitAnswer`), or a refusal, as its claim's, when that has
+ * the same but for its move, with the `resultType` a blocking answer carries on the wire (`completed`): the entries
+ * shown, then the move owed, a wait again before acting on them (`waitAnswer`), or a refusal, as its claim's, when that has
  * ended, as the agent refusal an agent reads (`waitRefused`). None for a task that is no longer there.
  */
 const resultOf = async (call: Served, taskId: string) => {
@@ -93,7 +93,7 @@ const resultOf = async (call: Served, taskId: string) => {
 			status: 200,
 			contentType: "text/plain",
 			// Rendered at each `tasks/get`, naming the board the task's id starts with.
-			body: waitAnswer(pageShown(page), page, taskId.slice(0, taskId.indexOf("."))),
+			body: waitAnswer(pageShown(page), page, taskId.slice(0, taskId.indexOf(".")), true),
 		}),
 	);
 };
