@@ -10,7 +10,7 @@ import type {
 } from "../contract/index.ts";
 import { Person as PersonSchema } from "../contract/schema.ts";
 import type { Boards, Claimed, Page, Posted, Released, ThreadClaimed } from "../contract/schema.ts";
-import type { RefusalProblem, RefusalStatus } from "../domain/refusals.ts";
+import type { PauseAnswer, RefusalProblem, RefusalStatus } from "../domain/refusals.ts";
 
 /**
  * What Messages' core and whatever calls it share: the core's calls as a caller reads them, what each
@@ -50,12 +50,18 @@ export type { Answer };
 export type Refusal<Status extends number> = Answer<Status, RefusalProblem>;
 
 /**
+ * Any refusal the core answers a call with: one the contract declares, or a paused person's agent
+ * refused a new thread, in the host's own code and words (`answerTo` in src/domain/refusals.ts).
+ */
+export type Refused = Refusal<RefusalStatus> | PauseAnswer;
+
+/**
  * What a person's or an agent's call answers: `Body`, at 200, or a refusal at its status. A call the
  * core can't run, because the deployment isn't configured (`NotConfigured`) or the core reads an older
  * revision of Messages' contract than the caller (`CoreBehind`), came to no answer of its own: it
  * fails with `CallFailed` of that code, as a store that didn't answer and a defect do.
  */
-export type CoreAnswer<Body> = Answer<200, Body> | Refusal<RefusalStatus>;
+export type CoreAnswer<Body> = Answer<200, Body> | Refused;
 
 /**
  * What a board knew of a name's lapse as it wrote it: how many messages were waiting for the name, and
@@ -84,7 +90,7 @@ export const Beside = Schema.Struct({
  * what the board knew (`Beside`). It is no part of the contract's answer, whose schemas are strict, so
  * an edge before 0.12.0 passes it over, and a core before it leaves it out.
  */
-export type ToldAnswer<Body> = (Answer<200, Body> & typeof Beside.Type) | Refusal<RefusalStatus>;
+export type ToldAnswer<Body> = (Answer<200, Body> & typeof Beside.Type) | Refused;
 
 /**
  * A person's pause, as their workspace's host says it, the shape of the server's own (`Pause` in

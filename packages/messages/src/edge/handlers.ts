@@ -5,13 +5,14 @@ import { problem } from "../contract/index.ts";
 import { ProblemCode } from "../contract/schema.ts";
 import { WatchOnly } from "../domain/errors.ts";
 import { refusalOf } from "../domain/refusals.ts";
-import type { RefusalStatus } from "../domain/refusals.ts";
+import type { PauseAnswer, RefusalStatus } from "../domain/refusals.ts";
 import { upgradeFailureOf } from "../rpc/calls.ts";
 import type {
 	Answer,
 	MessagesCaller,
 	MessagesCoreCalls,
 	Refusal,
+	Refused,
 	Wait,
 	Beside,
 	ToldAnswer,
@@ -27,7 +28,7 @@ import {
 	releasedSchema,
 } from "./generated/schemas.gen.ts";
 import type { Problem } from "./generated/schemas.gen.ts";
-import { moveOf } from "./next.ts";
+import { NEXT } from "./next.ts";
 
 /**
  * The contract's operations, each a call to the core of the caller's workspace: what the core
@@ -244,7 +245,10 @@ type RefusedAt<S extends RefusedStatus> =
 			: { readonly status: S; readonly contentType: "text/plain"; readonly body: string });
 
 /** A refusal over HTTP: its `Problem`, as JSON, and with a 429, its `Retry-After`. */
-const problemAt = <S extends RefusedStatus>({ status, body }: Refusal<S>): ProblemAt<S> => {
+const problemAt = <S extends RefusedStatus>({
+	status,
+	body,
+}: Refusal<S> | PauseAnswer): ProblemAt<S> => {
 	const { retryAfterSeconds } = body;
 
 	const answer =
@@ -266,12 +270,12 @@ const problemAt = <S extends RefusedStatus>({ status, body }: Refusal<S>): Probl
 /**
  * A refusal as the surface `call` came on writes it, as the server's edge writes its own (`refusal`
  * in packages/server/src/edge/agent.ts): over MCP, the agent refusal Loopback's edge writes for every
- * tool (`agentRefusal`), as the text of the tool's error, its move the code's own (`moveOf`), and with a
- * 429, its `Retry-After`, which no tool's result carries; over HTTP, its problem (`problemAt`).
+ * tool (`agentRefusal`), as the text of the tool's error, its move the code's own (`NEXT`), or for a pause,
+ * whose code is the host's, the server's for a code it doesn't know, and with a 429, its `Retry-After`, which no tool's result carries; over HTTP, its problem (`problemAt`).
  */
 export const refused = <S extends RefusedStatus>(
 	call: Pick<MessagesCall, "surface">,
-	refusal: Refusal<S>,
+	refusal: Refusal<S> | PauseAnswer,
 ): RefusedAt<S> => {
 	if (call.surface === "http") {
 		return problemAt(refusal);
@@ -279,7 +283,7 @@ export const refused = <S extends RefusedStatus>(
 
 	const { status, body } = refusal;
 	const { code, message, retryAfterSeconds } = body;
-	const move = moveOf(code);
+	const move = "paused" in refusal ? {} : { next: NEXT[refusal.body.code] };
 
 	const answer =
 		retryAfterSeconds === undefined
@@ -309,19 +313,25 @@ const isAt = <S extends RefusalStatus>(
 const declaredBy = <S extends RefusalStatus>(
 	operation: string,
 	statuses: ReadonlyArray<S>,
-	{ status, body }: Refusal<RefusalStatus>,
-): Refusal<S> => {
+	refusal: Refused,
+): Refusal<S> | PauseAnswer => {
+	const { status, body } = refusal;
+
 	if (!isAt(statuses, status)) {
 		throw new UndeclaredRefusal(operation, body.code);
 	}
 
-	return { status, body };
+	if ("paused" in refusal) {
+		return refusal;
+	}
+
+	return { status, body: refusal.body };
 };
 
 /** A refusal of an operation only HTTP serves, at its statuses, as its problem (`problemAt`). */
 const problemsAt =
 	<S extends RefusalStatus>(operation: string, statuses: ReadonlyArray<S>) =>
-	(refusal: Refusal<RefusalStatus>): ProblemAt<S> =>
+	(refusal: Refused): ProblemAt<S> =>
 		problemAt(declaredBy(operation, statuses, refusal));
 
 /**
@@ -331,7 +341,7 @@ const problemsAt =
 const refusedAt =
 	<S extends RefusalStatus>(operation: string, statuses: ReadonlyArray<S>) =>
 	(call: Pick<MessagesCall, "surface">) =>
-	(refusal: Refusal<RefusalStatus>): RefusedAt<S> =>
+	(refusal: Refused): RefusedAt<S> =>
 		refused(call, declaredBy(operation, statuses, refusal));
 
 /**

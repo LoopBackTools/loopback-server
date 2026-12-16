@@ -10,7 +10,10 @@ import { Predicate, Schema } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 import { boardName } from "../../src/core/rpc.ts";
 import { NAME_LEASE_MS } from "../../src/domain/limits.ts";
-import { callTool, closeMcp, rpc, TASKS, textOf } from "../edge/mcp-calls.ts";
+import { messagesCoreOf } from "../../src/edge/index.ts";
+import { messagesCalls } from "../../src/rpc/index.ts";
+import { TEST_CALLER } from "../core/messages.ts";
+import { callTool, closeMcp, refusedIn, rpc, TASKS, textOf } from "../edge/mcp-calls.ts";
 import type { Edge, JsonObject } from "../edge/mcp-calls.ts";
 import { BASE, freshBoard, TOKENS } from "../edge/requests.ts";
 import { edge0114 } from "./worker.ts";
@@ -106,5 +109,31 @@ describe("the published 0.11.4 edge, against this code's core", () => {
 		const taken = await tool("claim", { board, name: "quiet", take: true });
 		expect(taken).toContain("You hold the name quiet");
 		expect(taken).not.toContain("held before");
+	});
+
+	it("serves a pause in the host's own code and words, passing over the mark beside them", async () => {
+		const core = messagesCalls(messagesCoreOf(env.MESSAGES_CORE), TEST_CALLER);
+		const ada = TOKENS.ada.agents;
+		const { token } = await okAs("/claim", ada, { board: freshBoard(), name: "a" }, Claimed0114);
+		const refusal = { code: "plan.subscribe", message: "Subscribe to open more." };
+		const pause = { until: Date.now() + 3_600_000, status: 402, ...refusal };
+		await core.pause("default", [{ person: "ada", pause }], 1);
+
+		const response = await edge(
+			new Request(`${BASE}/post`, {
+				method: "POST",
+				headers: { Authorization: `Bearer ${ada}`, "Content-Type": "application/json" },
+				body: JSON.stringify({ as: token, text: "The plan" }),
+			}),
+		);
+
+		expect({ status: response.status, body: await response.json() }).toEqual({
+			status: 403,
+			body: refusal,
+		});
+
+		const told = await callTool("post_message", { as: token, text: "The plan" }, { edge });
+		expect(refusedIn(told.result)).toMatchObject(refusal);
+		await core.pause("default", [{ person: "ada", pause: null }], 2);
 	});
 });

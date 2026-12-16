@@ -13,10 +13,9 @@ import { Predicate, Result, Schema } from "effect";
 import { z } from "zod";
 import { LiveFrame } from "../contract/schema.ts";
 import type { Entry } from "../contract/schema.ts";
-import type { RefusalStatus } from "../domain/refusals.ts";
 import { EVENTS, MESSAGES_EDGE } from "../log/index.ts";
 import { ENDED_CODE, liveUpgrade } from "../rpc/types.ts";
-import type { CoreAnswer, LiveInput, MessagesCoreCalls, Refusal } from "../rpc/types.ts";
+import type { CoreAnswer, LiveInput, MessagesCoreCalls, Refused } from "../rpc/types.ts";
 import { readInputSchema } from "./generated/schemas.gen.ts";
 import { asName, liveRefusal, settle } from "./handlers.ts";
 import type { Served } from "./handlers.ts";
@@ -211,7 +210,7 @@ const argumentsOf = ({ name, arguments: given }: z.infer<typeof Subscription>): 
  * and a limit as `ResourceExhausted`, each with the refusal's code, as an agent reads it, and its
  * message.
  */
-const refusedAs = ({ status, body }: Refusal<RefusalStatus>): ProtocolError => {
+const refusedAs = ({ status, body }: Refused): ProtocolError => {
 	const { code, message } = body;
 
 	const errorCode =

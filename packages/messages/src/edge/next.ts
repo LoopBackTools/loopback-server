@@ -51,17 +51,6 @@ export const NEXT: Readonly<Record<ProblemCode, string>> = {
 	"server.defect": "Ask the person in the conversation instead.",
 };
 
-/** Whether `code` is one the contract declares. */
-const isDeclared = (code: string): code is keyof typeof NEXT => Object.hasOwn(NEXT, code);
-
-/**
- * The move of any code a refusal carries, for the agent refusal it is worded as: none for a code the
- * contract doesn't declare, as the host's own for a pause, whose move is then the server's for a code
- * it doesn't know (`nextFor` in packages/contract/src/refusals.ts).
- */
-export const moveOf = (code: string): { readonly next?: string } =>
-	isDeclared(code) ? { next: NEXT[code] } : {};
-
 /**
  * The codes the server's edge writes itself, for a mount's tools as for its own, whose move is the
  * server's: what arguments a tool's schema refuses (`refusingInvalid`), and a core being updated, a

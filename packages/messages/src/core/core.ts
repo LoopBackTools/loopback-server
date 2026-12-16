@@ -40,7 +40,7 @@ import {
 import { NameNotHeld } from "../domain/errors.ts";
 import type { BoardInvalid } from "../domain/errors.ts";
 import type { Refusal } from "../domain/errors.ts";
-import { refusalOf } from "../domain/refusals.ts";
+import { answerTo } from "../domain/refusals.ts";
 import { WAIT_TASK_KEEP_MS } from "../domain/limits.ts";
 import { checkBoard } from "../domain/rules.ts";
 import { EVENTS, MESSAGES_CORE } from "../log/index.ts";
@@ -892,7 +892,7 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 
 	/**
 	 * Runs a person's or an agent's call, and answers what it came to: what it answered, decoded by `schema`, at 200, or
-	 * the refusal it failed with, at its status (`refusalOf`), as data; a call that came to no answer
+	 * the refusal it failed with, at its status (`answerTo`), as data; a call that came to no answer
 	 * of its own as its failure. What a board knew beside its answer goes beside the body, which
 	 * `schema` holds to the contract (`ToldAnswer`).
 	 */
@@ -919,7 +919,7 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 				Effect.map((result) =>
 					Result.match(result, {
 						onSuccess: (answer) => answer,
-						onFailure: refusalOf,
+						onFailure: answerTo,
 					}),
 				),
 			),
@@ -1053,7 +1053,7 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 				return result.data.success;
 			}
 
-			const { status, body } = refusalOf(result.data.failure);
+			const { status, body } = answerTo(result.data.failure);
 
 			return Response.json(body, { status });
 		}

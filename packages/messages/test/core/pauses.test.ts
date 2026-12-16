@@ -88,6 +88,11 @@ describe("a paused person's agent", () => {
 				body: { code: "plan.subscribe", message: subscribe(0).message },
 			});
 
+			// Marked beside its body, so an edge tells the host's code from one the contract declares.
+			expect(
+				yield* Effect.promise(() => core().post(ada, { as: token, text: "The plan" })),
+			).toMatchObject({ status: 403, paused: true });
+
 			// Someone else's agent opens threads as ever.
 			const bo = callerIn(space, BO);
 

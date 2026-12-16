@@ -1,5 +1,6 @@
-import { Match } from "effect";
-import type { Refusal } from "./errors.ts";
+import { Match, Predicate } from "effect";
+import type { ProblemCode } from "../contract/index.ts";
+import type { Paused, Refusal } from "./errors.ts";
 import { RATE_LIMITED } from "./text.ts";
 
 /**
@@ -17,13 +18,16 @@ import { RATE_LIMITED } from "./text.ts";
 /** Every status a refusal is answered at. */
 export type RefusalStatus = 403 | 404 | 409 | 422 | 429;
 
+/** A refusal the domain words itself: every one but a pause, whose words are the host's. */
+type Worded = Exclude<Refusal, Paused>;
+
 /**
- * A refusal's problem, as the contract's `Problem` carries it: its code, one the contract declares, or
- * the host's own for a pause (`Paused`), what happened, and at 429, when to write again, in whole
+ * A refusal's problem, as the contract's `Problem` carries it: its code, one the contract declares,
+ * what happened, and at 429, when to write again, in whole
  * seconds, at least one, as `Retry-After` carries them.
  */
 export interface RefusalProblem {
-	readonly code: string;
+	readonly code: ProblemCode;
 	readonly message: string;
 	readonly retryAfterSeconds?: number;
 }
@@ -32,6 +36,17 @@ export interface RefusalProblem {
 export interface RefusalAnswer {
 	readonly status: RefusalStatus;
 	readonly body: RefusalProblem;
+}
+
+/**
+ * A paused person's agent refused a new thread (`Paused`): the host's own code and words, which the
+ * contract's `Problem` takes as a deployment's, at 429 with how long is left, and otherwise at 403.
+ * `paused`, beside the problem, tells it from every refusal whose code the contract declares.
+ */
+export interface PauseAnswer {
+	readonly status: 403 | 429;
+	readonly body: Omit<RefusalProblem, "code"> & { readonly code: string };
+	readonly paused: true;
 }
 
 /** A refusal's status and its problem's fields, as each is written below. */
@@ -54,7 +69,7 @@ const threadNamed = (thread: string) =>
 const wholeSeconds = (seconds: number) => Math.max(1, Math.ceil(seconds));
 
 /** Each refusal's status and problem. */
-const refusedWith: (refusal: Refusal) => Refused = Match.typeTags<Refusal, Refused>()({
+const refusedWith: (refusal: Worded) => Refused = Match.typeTags<Worded, Refused>()({
 	BoardInvalid: () => ({
 		status: 422,
 		code: "board.invalid",
@@ -148,17 +163,29 @@ const refusedWith: (refusal: Refusal) => Refused = Match.typeTags<Refusal, Refus
 		code: "entry.not_removable",
 		message: `Entry ${seq} isn't yours to remove: only the person whose agent wrote a post or a reply removes it, calling as themselves.`,
 	}),
-	// The contract's revision 2 declares no 402 for a post, so any status of the host's but a 429 is
-	// answered 403, which it does.
-	Paused: ({ status, code, message, retryAfterSeconds }) =>
-		status === 429
-			? { status, code, message, retryAfterSeconds: wholeSeconds(retryAfterSeconds) }
-			: { status: 403, code, message },
 });
 
-/** The answer to a refusal: its status, and its problem. */
-export const refusalOf = (refusal: Refusal): RefusalAnswer => {
+/** The answer to a refusal the domain words: its status, and its problem. */
+export const refusalOf = (refusal: Worded): RefusalAnswer => {
 	const { status, ...body } = refusedWith(refusal);
 
 	return { status, body };
 };
+
+/**
+ * The answer to a paused person's agent, as the server answers one (`refusalOfPause` in
+ * packages/server/src/edge/agent.ts). The contract's revision 2 declares no 402 for a post, so any
+ * status of the host's but a 429 is answered 403, which it does.
+ */
+const refusalOfPause = ({ status, code, message, retryAfterSeconds }: Paused): PauseAnswer =>
+	status === 429
+		? {
+				status,
+				body: { code, message, retryAfterSeconds: wholeSeconds(retryAfterSeconds) },
+				paused: true,
+			}
+		: { status: 403, body: { code, message }, paused: true };
+
+/** The answer to whatever a board refused a call with: a pause in the host's words, or the domain's. */
+export const answerTo = (refusal: Refusal): RefusalAnswer | PauseAnswer =>
+	Predicate.isTagged(refusal, "Paused") ? refusalOfPause(refusal) : refusalOf(refusal);
