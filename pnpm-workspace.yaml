@@ -19,12 +19,6 @@ minimumReleaseAge: 20160
 # (scripts/workspace.test.ts fails on one kept past it). A version that isn't in the lockfile has no
 # place here.
 minimumReleaseAgeExclude:
-  - "@effect/openapi-generator@4.2.0" # published 2026-12-02, two weeks old on 2026-12-16
-  - "@effect/platform-node@4.2.0" # published 2026-12-02, two weeks old on 2026-12-16
-  - "@effect/platform-node-shared@4.2.0" # published 2026-12-02, two weeks old on 2026-12-16
-  - "@effect/sql-sqlite-do@4.2.0" # published 2026-12-02, two weeks old on 2026-12-16
-  - "@effect/vitest@4.2.0" # published 2026-12-02, two weeks old on 2026-12-16
-  - "effect@4.2.0" # published 2026-12-02, two weeks old on 2026-12-16
   - "typespec-http-mcp@0.11.0" # published 2026-12-06, two weeks old on 2026-12-20
   # Messages 0.11.4 and the server 0.11.4, which production runs until it moves past them, and which
   # Messages' tests of a rollback to it and of its edge over this code's core bind under aliases
