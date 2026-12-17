@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-17
+
 Loopback's contract is unchanged, at revision 6, Messages' at revision 2, and the cores' RPC at revision 2.
 The server and Messages gain ports a host may give, and a self-hosted deployment has nothing to set.
 
@@ -23,7 +25,8 @@ The server and Messages gain ports a host may give, and a self-hosted deployment
 - **Breaking for a host that builds its own adapter:** `adapter`'s spec has no `legacyNames` and no `bare`, and
   `@loopbacktools/server/log` no longer exports `legacyAnswer`, `legacyRejection`, `bareProblems`,
   `legacyCancelled`, `untagged`, `LegacyStoreUnreachable`, `BARE_ANSWERS_LAST` and their types, nor `/rpc` the two
-  of them it did, `legacyRejection` and `bareProblems`. A rejection is rethrown as it came, and an answer naming no `rpc` is `CallDied`.
+  of them it did, `legacyRejection` and `bareProblems`. A rejection is rethrown as it came, and an answer naming
+  no `rpc` is `CallDied`.
 - **Messages no longer serves what a 0.9.1 core or edge called** to cancel a 2025-era client's call.
 - Messages' board migrations 0011 and 0012 and its directory migration 0004 add tables only. Board migration 0013
   and directory migration 0005 drop three tables nothing has read since 0.10.0, so a rollback to 0.11.4 still runs.
