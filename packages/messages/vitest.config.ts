@@ -29,8 +29,32 @@ const aSlotForEveryFile = {
 	},
 };
 
+/**
+ * Keeps a test's console off the channel its runtime reports to vitest on (`disableConsoleIntercept`),
+ * and refuses, as vitest loads the config, a Workers project that puts it back.
+ *
+ * Intercepted, each line is a call the runtime waits on before it says its file is finished. The pool
+ * holds a line logged in a store until the runtime's next message, so one logged after the last, as a
+ * store's alarm does when it fires while its file ends, is waited on for good: the file's results are
+ * printed and the run never ends. That held three runs on GitHub for hours in December 2026. The pool
+ * sends such a line itself from 1.4.11, but vitest then fails the run if the line is still on its way
+ * as the file ends. Left to the runtime, a line is printed as it is logged, without its test's name.
+ */
+const consoleOffTheChannel = {
+	name: "console-off-the-channel",
+	configureVitest({ project }: { readonly project: TestProject }) {
+		if (!project.config.disableConsoleIntercept) {
+			throw new Error(
+				`The ${project.name} project intercepts its tests' console, so a line a store logs as its file ends can stop the run from ever ending. ` +
+					"Set disableConsoleIntercept in vitest.config.ts.",
+			);
+		}
+	},
+};
+
 export default defineConfig({
 	test: {
+		disableConsoleIntercept: true,
 		projects: [
 			// The stores run in the Workers runtime, as real Durable Objects with their own SQLite, called
 			// through a binding (test/core/worker.ts).
@@ -40,6 +64,7 @@ export default defineConfig({
 						experimental: { newConfig: { configPath: "./test/core/cloudflare.config.ts" } },
 					}),
 					aSlotForEveryFile,
+					consoleOffTheChannel,
 				],
 				test: {
 					name: "core",
@@ -60,6 +85,7 @@ export default defineConfig({
 						experimental: { newConfig: { configPath: "./test/core/cloudflare.config.ts" } },
 					}),
 					aSlotForEveryFile,
+					consoleOffTheChannel,
 				],
 				test: {
 					name: "core-heavy",
@@ -79,6 +105,7 @@ export default defineConfig({
 						experimental: { newConfig: { configPath: "./test/edge/cloudflare.config.ts" } },
 					}),
 					aSlotForEveryFile,
+					consoleOffTheChannel,
 				],
 				test: {
 					name: "edge",
@@ -97,6 +124,7 @@ export default defineConfig({
 						experimental: { newConfig: { configPath: "./test/core-0114/cloudflare.config.ts" } },
 					}),
 					aSlotForEveryFile,
+					consoleOffTheChannel,
 				],
 				test: {
 					name: "core-0114",
@@ -114,6 +142,7 @@ export default defineConfig({
 						experimental: { newConfig: { configPath: "./test/edge-0114/cloudflare.config.ts" } },
 					}),
 					aSlotForEveryFile,
+					consoleOffTheChannel,
 				],
 				test: {
 					name: "edge-0114",

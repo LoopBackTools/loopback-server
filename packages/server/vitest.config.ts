@@ -37,6 +37,29 @@ const aSlotForEveryFile = {
 	},
 };
 
+/**
+ * Keeps a test's console off the channel its runtime reports to vitest on (`disableConsoleIntercept`),
+ * and refuses, as vitest loads the config, a Workers project that puts it back.
+ *
+ * Intercepted, each line is a call the runtime waits on before it says its file is finished. The pool
+ * holds a line logged in a store until the runtime's next message, so one logged after the last, as a
+ * store's alarm does when it fires while its file ends, is waited on for good: the file's results are
+ * printed and the run never ends. That held three runs on GitHub for hours in December 2026. The pool
+ * sends such a line itself from 1.4.11, but vitest then fails the run if the line is still on its way
+ * as the file ends. Left to the runtime, a line is printed as it is logged, without its test's name.
+ */
+const consoleOffTheChannel = {
+	name: "console-off-the-channel",
+	configureVitest({ project }: { readonly project: TestProject }) {
+		if (!project.config.disableConsoleIntercept) {
+			throw new Error(
+				`The ${project.name} project intercepts its tests' console, so a line a store logs as its file ends can stop the run from ever ending. ` +
+					"Set disableConsoleIntercept in vitest.config.ts.",
+			);
+		}
+	},
+};
+
 const coreProject = (
 	name: string,
 	groupOrder: number,
@@ -51,6 +74,7 @@ const coreProject = (
 			miniflare: { durableObjects: { PERSON_STORES: "Person", ROOMS: "Room" } },
 		}),
 		aSlotForEveryFile,
+		consoleOffTheChannel,
 	],
 	test: {
 		name,
@@ -99,6 +123,7 @@ export default {
 
 export default defineConfig({
 	test: {
+		disableConsoleIntercept: true,
 		projects: [
 			// The core's test files from a to l, and the token gate's, which compares digests with
 			// `crypto.subtle.timingSafeEqual`, which only the Workers runtime has.
@@ -122,6 +147,7 @@ export default defineConfig({
 						miniflare: { durableObjects: { PERSON_STORES: "Person" } },
 					}),
 					aSlotForEveryFile,
+					consoleOffTheChannel,
 				],
 				test: {
 					name: "edge-workers",
@@ -225,6 +251,7 @@ export default defineConfig({
 						miniflare: { durableObjects: { PERSON_STORES: "Person" } },
 					}),
 					aSlotForEveryFile,
+					consoleOffTheChannel,
 				],
 				test: {
 					name: "log-workers",
@@ -256,6 +283,7 @@ export default defineConfig({
 						},
 					}),
 					aSlotForEveryFile,
+					consoleOffTheChannel,
 				],
 				test: {
 					name: "upload-workers",

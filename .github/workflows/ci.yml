@@ -13,6 +13,8 @@ permissions:
 jobs:
   gate:
     runs-on: ubuntu-latest
+    # The gate takes about 11 minutes. One that never ends is stopped here, not by GitHub at six hours.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,6 +43,7 @@ jobs:
   # without a wrong answer. See packages/server/tla/README.md.
   models:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
