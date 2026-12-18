@@ -215,14 +215,17 @@ const asksIn = (stub: ReturnType<typeof personStub>) =>
 const DAY = 24 * 60 * 60_000;
 
 /**
- * Runs ada's store's alarm once the millisecond a finished room's deletion is due at has passed
- * (`owing`): the alarm, in a call of its own, deletes the room.
+ * Runs ada's store's alarm with its clock held past the millisecond a finished room's deletion is due
+ * at (`owing`), then lets the clock go: the alarm, in a call of its own, deletes the room.
  */
-const deleting = async (stub: ReturnType<typeof personStub>) => {
-	await new Promise((resolve) => {
-		setTimeout(resolve, 2);
-	});
-	await runDurableObjectAlarm(stub);
+const deleting = async (space: string, stub: ReturnType<typeof personStub>) => {
+	holdWorkspace(space, Date.now() + 1);
+
+	try {
+		await runDurableObjectAlarm(stub);
+	} finally {
+		releaseWorkspace(space);
+	}
 };
 
 /**
@@ -1217,7 +1220,7 @@ describe("a thread's room as the thread moves", () => {
 	});
 
 	it("finishes the room of a thread its agent closes while a socket is admitted", async () => {
-		const { ada, stub } = fresh();
+		const { space, ada, stub } = fresh();
 		const askId = await review(ada);
 		const ticket = await run(ada.roomTicket(askId, "Ada", HZ));
 		const hold = holdNextRoomOpen();
@@ -1236,7 +1239,7 @@ describe("a thread's room as the thread moves", () => {
 		expect(["refused", 1000]).toContain(
 			socket === null ? "refused" : await closedWithin(closing(socket)),
 		);
-		await deleting(stub);
+		await deleting(space, stub);
 		// The close finished it once: the admission, catching up with the close, finds it no longer
 		// live, and calls it no more. The store's alarm deletes it, whenever it has run by now.
 		expect(roomEnds.slice(from)).toEqual(["finish", "remove"]);
@@ -1268,7 +1271,7 @@ describe("a thread's room as the thread moves", () => {
 	});
 
 	it("finishes the room as the agent closes the thread: its sockets closed, it deleted, its flag cleared", async () => {
-		const { ada, stub } = fresh();
+		const { space, ada, stub } = fresh();
 		const askId = await review(ada);
 		const socket = await adaEnters(ada, askId);
 		expect(await liveIn(stub, askId)).toBe(1);
@@ -1276,14 +1279,14 @@ describe("a thread's room as the thread moves", () => {
 		await run(ada.close(askId, "Not needed now."));
 
 		expect(await socket.closed).toBe(1000);
-		await deleting(stub);
+		await deleting(space, stub);
 		expect(await liveIn(stub, askId)).toBe(0);
 		expect(await heldIn(stub, askId)).toEqual([]);
 		expect((await run(Effect.flip(ada.roomTicket(askId, "Ada", HZ))))._tag).toBe("AskClosed");
 	});
 
 	it("deletes a room it finished as a reply closed the thread only in a later call, the store's alarm, which makes no call to the room first: deleting a facet aborts a call still running on it", async () => {
-		const { ada, stub } = fresh();
+		const { space, ada, stub } = fresh();
 		const askId = await review(ada);
 		const socket = await adaEnters(ada, askId);
 		const from = roomEnds.length;
@@ -1293,15 +1296,43 @@ describe("a thread's room as the thread moves", () => {
 		expect(await socket.closed).toBe(1000);
 		expect(roomEnds.slice(from)).toEqual(["finish"]);
 
-		await deleting(stub);
+		await deleting(space, stub);
 
 		expect(roomEnds.slice(from)).toEqual(["finish", "remove"]);
 		expect(await liveIn(stub, askId)).toBe(0);
 		expect(await heldIn(stub, askId)).toEqual([]);
 	});
 
+	it("admits no one to a room finished as its store's erasure began, which stays owed its deletion and is called no more until the alarm deletes it", async () => {
+		const { space, ada, stub } = fresh();
+		const askId = await review(ada);
+		const socket = await adaEnters(ada, askId);
+		const at = Date.now() + DAY;
+		// The alarm is due a day out, so the room is deleted only as the test runs it.
+		holdWorkspace(space, at);
+
+		try {
+			await run(ada.finishRooms());
+			expect(await socket.closed).toBe(1000);
+			expect(await liveIn(stub, askId)).toBe(4);
+			const from = roomEnds.length;
+
+			const response = await upgradeWith(await run(ada.roomTicket(askId, "Ada", HZ)));
+
+			expect(response.webSocket).toBeNull();
+			expect(await liveIn(stub, askId)).toBe(4);
+
+			holdWorkspace(space, at + 1);
+			await runDurableObjectAlarm(stub);
+			expect(roomEnds.slice(from)).toEqual(["remove"]);
+			expect(await liveIn(stub, askId)).toBe(0);
+		} finally {
+			releaseWorkspace(space);
+		}
+	});
+
 	it("makes no call to a room it finished while the room waits to be deleted, as the agent's wait on the thread closes", async () => {
-		const { ada, stub } = fresh();
+		const { space, ada, stub } = fresh();
 		const askId = await review(ada);
 
 		const waited = await stub.fetch(`http://space/wait/${askId}/0`, {
@@ -1328,7 +1359,7 @@ describe("a thread's room as the thread moves", () => {
 			.poll(() => runInDurableObject(stub, (_instance, state) => state.getWebSockets().length))
 			.toBe(0);
 
-		await deleting(stub);
+		await deleting(space, stub);
 
 		expect(roomAgents.slice(told)).toEqual([]);
 		expect(roomEnds.slice(from)).toEqual(["finish", "remove"]);
@@ -1370,7 +1401,7 @@ describe("a thread's room as the thread moves", () => {
 	});
 
 	it("finishes the room once the store's alarm has run, when finishing it failed as the thread closed, and deletes it on the alarm's next run", async () => {
-		const { ada, stub } = fresh();
+		const { space, ada, stub } = fresh();
 		const askId = await review(ada);
 		const socket = await adaEnters(ada, askId);
 		failNextRoomCall("finish");
@@ -1382,21 +1413,21 @@ describe("a thread's room as the thread moves", () => {
 		await runDurableObjectAlarm(stub);
 		expect(await closedWithin(socket.closed)).toBe(1000);
 		expect(roomEnds.slice(from)).toEqual(["finish"]);
-		await deleting(stub);
+		await deleting(space, stub);
 		expect(roomEnds.slice(from)).toEqual(["finish", "remove"]);
 		expect(await liveIn(stub, askId)).toBe(0);
 		expect(await heldIn(stub, askId)).toEqual([]);
 	});
 
 	it("finishes the room as a reply closes the thread", async () => {
-		const { ada, stub } = fresh();
+		const { space, ada, stub } = fresh();
 		const askId = await review(ada);
 		const socket = await adaEnters(ada, askId);
 
 		await run(ada.reply(askId, { outcome: "approved", version: 1 }, ADA));
 
 		expect(await socket.closed).toBe(1000);
-		await deleting(stub);
+		await deleting(space, stub);
 		expect(await liveIn(stub, askId)).toBe(0);
 		expect(await heldIn(stub, askId)).toEqual([]);
 	});
@@ -1428,7 +1459,7 @@ describe("a thread's room as the thread moves", () => {
 	});
 
 	it("finishes the room as the end of the agent's turn in the terminal closes its permission prompt", async () => {
-		const { ada, stub } = fresh();
+		const { space, ada, stub } = fresh();
 		const askId = (await run(ada.permission({ actor: ADA, input: PROMPT }))).id;
 		const socket = await adaEnters(ada, askId);
 
@@ -1436,7 +1467,7 @@ describe("a thread's room as the thread moves", () => {
 
 		expect((await run(ada.get(askId))).status).toBe("closed");
 		expect(await closedWithin(socket.closed)).toBe(1000);
-		await deleting(stub);
+		await deleting(space, stub);
 		expect(await liveIn(stub, askId)).toBe(0);
 		expect(await heldIn(stub, askId)).toEqual([]);
 	});

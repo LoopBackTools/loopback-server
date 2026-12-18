@@ -704,8 +704,11 @@ export class AskStore extends Context.Service<
 		 * 3). A finished room owed its deletion (4) isn't: nothing calls it again.
 		 */
 		readonly roomLive: (askId: string) => Effect.Effect<boolean>;
-		/** Marks the thread's room live, as its first socket is admitted, or no longer, once finished. */
-		readonly markRoom: (askId: string, live: boolean) => Effect.Effect<void>;
+		/**
+		 * Marks the thread's room live, as its first socket is admitted, unless it is finished and owed
+		 * its deletion (4): that one stays owed it. Answers whether it was marked.
+		 */
+		readonly markRoom: (askId: string) => Effect.Effect<boolean>;
 		/**
 		 * Those of the threads named whose rooms are live, owed a close or a finish or not; every one
 		 * whose room is, given none. A finished room owed its deletion isn't live.
@@ -1566,9 +1569,13 @@ export class AskStore extends Context.Service<
 						stored,
 					),
 
-				markRoom: (askId, live) =>
-					sql`UPDATE asks SET room_live = ${live ? ROOM_FLAG.live : 0} WHERE id = ${askId}`.pipe(
-						Effect.asVoid,
+				markRoom: (askId) =>
+					sql<{ readonly id: string }>`
+						UPDATE asks SET room_live = ${ROOM_FLAG.live}
+						WHERE id = ${askId} AND room_live = 0
+						RETURNING id
+					`.pipe(
+						Effect.map((rows) => rows.length > 0),
 						stored,
 					),
 

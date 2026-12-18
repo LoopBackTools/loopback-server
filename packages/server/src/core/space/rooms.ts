@@ -115,9 +115,10 @@ export class Rooms extends Context.Service<
 		 */
 		readonly live: (askId: string) => Effect.Effect<boolean>;
 		/**
-		 * Marks the thread's room live, as its first socket is admitted, or no longer, once finished.
+		 * Marks the thread's room live, as its first socket is admitted, unless it is finished and owed
+		 * its deletion: answers whether it was marked.
 		 */
-		readonly mark: (askId: string, live: boolean) => Effect.Effect<void>;
+		readonly mark: (askId: string) => Effect.Effect<boolean>;
 		/**
 		 * Those of the threads named whose rooms are live, owed a close or a finish or not; every one
 		 * whose room is, given none. A finished room owed its deletion isn't live.
@@ -230,7 +231,7 @@ export class Rooms extends Context.Service<
 					counted: () =>
 						[...watched.values()].reduce((count, counts) => count + 1 + counts.people.size, 0),
 					live: (askId) => asks.roomLive(askId),
-					mark: (askId, live) => asks.markRoom(askId, live),
+					mark: (askId) => asks.markRoom(askId),
 					liveOf: (askIds) => asks.liveRooms(askIds),
 					held: asks.heldRooms,
 					owe: (askId, debt) =>
@@ -402,13 +403,17 @@ const converged = Effect.fnUntraced(function* (record: AskRecord) {
  * it is seeded reaches it, and the admission catches up with it once the room holds its socket
  * (`admitRoom`); then it is seeded with the diagrams of the version the thread is at, at revision 0
  * (`open`). Then, first or not, it is brought to the thread as it stands (`converged`), the agent
- * waiting on it among its peers.
+ * waiting on it among its peers. A room finished and owed its deletion, as its store's erasure began,
+ * is called no more: it admits no one. Answers whether the room was made ready.
  */
 const seeded = Effect.fnUntraced(function* (record: AskRecord) {
 	const rooms = yield* Rooms;
 
 	if (!(yield* rooms.live(record.id))) {
-		yield* rooms.mark(record.id, true);
+		if (!(yield* rooms.mark(record.id))) {
+			return false;
+		}
+
 		const room = rooms.of(record.id);
 
 		yield* Effect.promise(() =>
@@ -423,6 +428,8 @@ const seeded = Effect.fnUntraced(function* (record: AskRecord) {
 	}
 
 	yield* converged(record);
+
+	return true;
 });
 
 /**
@@ -504,7 +511,9 @@ const admitted = Effect.fnUntraced(function* (request: Request, person: string, 
 	};
 
 	const handed = yield* Effect.gen(function* () {
-		yield* seeded(record);
+		if (!(yield* seeded(record))) {
+			return undefined;
+		}
 
 		return yield* Effect.promise(() => rooms.of(askId).fetch(handedOver(request, admit)));
 	}).pipe(
