@@ -438,7 +438,10 @@ waits never do.
 - The board writes a count row in the transaction that opens the thread: an id made for it, the person
   whose agent posted, and when. It holds nothing an agent wrote.
 - The board's alarm hands the rows to the port, oldest first, at most 100 at a time, outside the board's
-  lock, so no call waits on the host. What the port takes is deleted.
+  lock, so no call waits on the host. What the port takes is deleted. The first thread opened sets the
+  alarm 30 seconds on (`COUNT_FLUSH_MS`), and the threads opened before it fires go with it, so a busy
+  board runs its alarm for counting about twice a minute, and a host hears of a thread 30 seconds late
+  at most.
 - A port that fails with `ThreadCountsRefused`, dies, or doesn't answer within 10 seconds
   (`COUNT_HAND_OVER_MS`) took nothing, as far as the board knows: the rows stay, and the board tries
   again, backing off from 10 seconds to 5 minutes. The bound is there because the same alarm settles the

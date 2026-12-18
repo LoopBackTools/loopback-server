@@ -9,6 +9,7 @@ import {
 	COUNT_RETRY_MOST_MS,
 	retryAfter,
 } from "../../src/core/board/count-job.ts";
+import { COUNT_FLUSH_MS } from "../../src/core/board/count-outbox.ts";
 import { ThreadCountsRefused } from "../../src/core/thread-counts.ts";
 import { RateLimited } from "../../src/domain/errors.ts";
 import { NAME_LEASE_MS, WRITES_PER_MINUTE } from "../../src/domain/limits.ts";
@@ -60,6 +61,38 @@ const streakOf = (board: BoardEnvelope) =>
 const outboxOf = (board: BoardEnvelope) => rowsOf(board, "count_outbox");
 
 describe("a board's count rows", () => {
+	it.effect(
+		"hands over twenty threads opened in a minute in two alarm runs, the alarm running whenever it is due",
+		() =>
+			Effect.gen(function* () {
+				const { board, start, batches } = countingBoard();
+				const tokenOf = yield* writers(board, 3);
+				const runs: Array<number> = [];
+
+				// A thread every 3 s for a minute; before each, the alarm runs if it is due by then.
+				for (let index = 0; index <= 20; index++) {
+					const now = start + index * 3000;
+					const due = yield* alarmOf(board);
+
+					if (due !== null && due <= now) {
+						holdWorkspace(board.space, due);
+						yield* runAlarm(board);
+						runs.push(due - start);
+					}
+
+					holdWorkspace(board.space, now);
+
+					if (index < 20) {
+						yield* post(board, { as: tokenOf(index), text: `Thread ${index}` });
+					}
+				}
+
+				expect(runs).toEqual([COUNT_FLUSH_MS, 2 * COUNT_FLUSH_MS]);
+				expect(batches.flat()).toHaveLength(20);
+				expect(yield* outboxOf(board)).toEqual([]);
+			}),
+	);
+
 	it.effect("opening a thread writes one count row in the same transaction", () =>
 		Effect.gen(function* () {
 			const { board, start } = countingBoard();
@@ -146,7 +179,7 @@ describe("handing the rows over", () => {
 		}),
 	);
 
-	it.effect("a post arms the alarm at once only while the streak hasn't failed", () =>
+	it.effect("a post arms the alarm a window on only while the streak hasn't failed", () =>
 		Effect.gen(function* () {
 			const { board, start } = countingBoard(refuses);
 			const token = yield* agent(board, "reviewer");
@@ -154,7 +187,8 @@ describe("handing the rows over", () => {
 			expect(yield* alarmOf(board)).toBe(start + NAME_LEASE_MS);
 
 			yield* post(board, { as: token, text: "The plan" });
-			expect(yield* alarmOf(board)).toBe(start);
+			expect(yield* alarmOf(board)).toBe(start + COUNT_FLUSH_MS);
+			holdWorkspace(board.space, start + COUNT_FLUSH_MS);
 
 			yield* runAlarm(board);
 

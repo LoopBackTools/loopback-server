@@ -2,7 +2,7 @@ import { Clock, Effect, Exit, Option, Random } from "effect";
 import { EVENTS } from "../../log/index.ts";
 import { transaction } from "../storage.ts";
 import { ThreadCounts } from "../thread-counts.ts";
-import { CountOutbox } from "./count-outbox.ts";
+import { COUNT_FLUSH_MS, CountOutbox } from "./count-outbox.ts";
 
 /**
  * The board's job that hands its host the new threads to count (docs/messages.md, "Counting and
@@ -102,14 +102,21 @@ export const handOver = Effect.gen(function* () {
 
 /**
  * When the next hand-over is due, for the board's alarm, in ms since the epoch: while any thread is
- * kept, now, or once the port has refused one, when the back-off ends; none with none kept, or no port.
+ * kept, at the end of the oldest one's window (`COUNT_FLUSH_MS`), now once that has passed, as for
+ * more than a batch, or once the port has refused one, when the back-off ends; none with none kept, or
+ * no port.
  */
 export const handOverDue = Effect.gen(function* () {
 	const outbox = yield* CountOutbox;
+	const oldest = yield* outbox.oldest;
 
-	if (Option.isNone(yield* Effect.serviceOption(ThreadCounts)) || !(yield* outbox.waiting)) {
+	if (Option.isNone(yield* Effect.serviceOption(ThreadCounts)) || oldest === null) {
 		return null;
 	}
 
-	return Math.max(yield* Clock.currentTimeMillis, (yield* outbox.streak).due);
+	return Math.max(
+		yield* Clock.currentTimeMillis,
+		oldest + COUNT_FLUSH_MS,
+		(yield* outbox.streak).due,
+	);
 });
