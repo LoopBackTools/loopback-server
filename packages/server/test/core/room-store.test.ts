@@ -1296,18 +1296,90 @@ describe("a thread's room as the thread moves", () => {
 		expect(await heldIn(stub, askId)).toEqual([]);
 	});
 
+	it("makes no call to a room it finished while the room waits to be deleted, as the agent's wait on the thread closes", async () => {
+		const { ada, stub } = fresh();
+		const askId = await review(ada);
+
+		const waited = await stub.fetch(`http://space/wait/${askId}/0`, {
+			headers: { Upgrade: "websocket" },
+		});
+
+		const wait = waited.webSocket;
+
+		if (wait === null) {
+			throw new Error("No wait.");
+		}
+
+		wait.accept();
+		const socket = await adaEnters(ada, askId);
+		const from = roomEnds.length;
+
+		await run(ada.reply(askId, { outcome: "approved", version: 1 }, ADA));
+
+		expect(await socket.closed).toBe(1000);
+		const told = roomAgents.length;
+		wait.close();
+
+		await expect
+			.poll(() => runInDurableObject(stub, (_instance, state) => state.getWebSockets().length))
+			.toBe(0);
+
+		await deleting(stub);
+
+		expect(roomAgents.slice(told)).toEqual([]);
+		expect(roomEnds.slice(from)).toEqual(["finish", "remove"]);
+	});
+
+	it("deletes no room in the alarm run whose gone job finished it, though the rooms job was due in that run for another room", async () => {
+		const { space, ada, stub } = fresh();
+		const start = Date.now() + DAY;
+		holdWorkspace(space, start);
+
+		try {
+			const gone = await review(ada);
+			const goneSocket = await adaEnters(ada, gone);
+			await run(
+				ada.reply(gone, { outcome: "changes_requested", version: 1, comment: "Tighten it." }, ADA),
+			);
+
+			// Another thread's room couldn't finish as it closed, so the rooms job is due.
+			const other = await review(ada, { ...REVIEWING, title: "The other" });
+			await adaEnters(ada, other);
+			failNextRoomCall("finish");
+			await run(ada.close(other, "Not needed now."));
+			const from = roomEnds.length;
+
+			holdWorkspace(space, start + 2 * 60 * 60_000);
+			await runDurableObjectAlarm(stub);
+
+			expect(await closedWithin(goneSocket.closed)).toBe(1000);
+			expect(roomEnds.slice(from)).toEqual(["finish", "finish"]);
+
+			holdWorkspace(space, start + 2 * 60 * 60_000 + 1);
+			await runDurableObjectAlarm(stub);
+
+			expect(roomEnds.slice(from)).toEqual(["finish", "finish", "remove", "remove"]);
+			expect([await liveIn(stub, gone), await liveIn(stub, other)]).toEqual([0, 0]);
+		} finally {
+			releaseWorkspace(space);
+		}
+	});
+
 	it("finishes the room once the store's alarm has run, when finishing it failed as the thread closed, and deletes it on the alarm's next run", async () => {
 		const { ada, stub } = fresh();
 		const askId = await review(ada);
 		const socket = await adaEnters(ada, askId);
 		failNextRoomCall("finish");
+		const from = roomEnds.length;
 
 		await run(ada.close(askId, "Not needed now."));
 
 		expect.soft(await liveIn(stub, askId)).not.toBe(0);
 		await runDurableObjectAlarm(stub);
 		expect(await closedWithin(socket.closed)).toBe(1000);
+		expect(roomEnds.slice(from)).toEqual(["finish"]);
 		await deleting(stub);
+		expect(roomEnds.slice(from)).toEqual(["finish", "remove"]);
 		expect(await liveIn(stub, askId)).toBe(0);
 		expect(await heldIn(stub, askId)).toEqual([]);
 	});

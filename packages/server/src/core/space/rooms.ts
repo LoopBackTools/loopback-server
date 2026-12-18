@@ -109,20 +109,26 @@ export class Rooms extends Context.Service<
 		readonly of: (askId: string) => RoomCalls;
 		/** Stops the thread's room, closing its sockets, and erases what it held. */
 		readonly remove: (askId: string) => void;
-		/** Whether the thread's room is live: made for a socket, and not yet finished. */
+		/**
+		 * Whether the thread's room is live: made for a socket, and not yet finished. A finished room
+		 * owed its deletion isn't, so nothing calls it again: deleting it would abort the call.
+		 */
 		readonly live: (askId: string) => Effect.Effect<boolean>;
 		/**
 		 * Marks the thread's room live, as its first socket is admitted, or no longer, once finished.
 		 */
 		readonly mark: (askId: string, live: boolean) => Effect.Effect<void>;
 		/**
-		 * Those of the threads named whose rooms are live, owed something or not; every one whose room
-		 * is, given none.
+		 * Those of the threads named whose rooms are live, owed a close or a finish or not; every one
+		 * whose room is, given none. A finished room owed its deletion isn't live.
 		 */
 		readonly liveOf: (askIds?: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>;
+		/** Every thread whose room the store still holds: live, or finished and owed its deletion. */
+		readonly held: Effect.Effect<ReadonlyArray<string>>;
 		/**
-		 * Writes on the thread's flag that its room is owed `debt`, as a call to it failed: a close is
-		 * owed only by a room still live, and a finish owed stays owed whatever is owed after it.
+		 * Writes on the thread's flag that its room is owed `debt`, as a call to it failed or it
+		 * finished: a close is owed only by a room still live, and a finish or a deletion owed stays
+		 * owed whatever is owed after it.
 		 */
 		readonly owe: (askId: string, debt: RoomDebt) => Effect.Effect<void>;
 		/** The threads whose rooms are owed something, each with the most it is owed. */
@@ -132,7 +138,8 @@ export class Rooms extends Context.Service<
 		/**
 		 * Pays what the thread's room is owed, `debt`, by running `pay`, which answers whether its
 		 * calls landed: once they did, and nothing was owed meanwhile, the flag says it is paid, a room
-		 * owed a close live again and one owed a finish no longer live. Anything owed while `pay` ran
+		 * owed a close live again, one owed a finish owed its deletion, and one deleted no longer
+		 * live. Anything owed while `pay` ran
 		 * stays owed, as it may be owed for a socket the room was handed after it ran what `pay` asked.
 		 * Answers whether `pay` landed.
 		 */
@@ -225,6 +232,7 @@ export class Rooms extends Context.Service<
 					live: (askId) => asks.roomLive(askId),
 					mark: (askId, live) => asks.markRoom(askId, live),
 					liveOf: (askIds) => asks.liveRooms(askIds),
+					held: asks.heldRooms,
 					owe: (askId, debt) =>
 						asks.oweRoom(askId, debt).pipe(
 							Effect.andThen(
@@ -318,18 +326,17 @@ const onRoom = <A>(askId: string, message: string, call: (room: RoomCalls) => Pr
 
 /**
  * Writes that the thread's room is owed `debt` (`Rooms.owe`), and has the store's alarm pay it
- * (`roomsJob`) now, in one transaction, so a store reset as it commits finds both. A deletion is due
- * a millisecond on: the alarm runs a job only if it was due by the moment the alarm began, so one
- * running now, as a job of it finished the room, pays the deletion in a run of its own, never in
- * the call that finished it.
+ * (`roomsJob`) now, in one transaction, so a store reset as it commits finds both. A deletion owed
+ * as the room finished is never paid in the call that finished it: the rooms job pays only what was
+ * owed as it began, and runs first in the alarm, so a later job of it that finishes a room leaves
+ * the deletion to the alarm's next run.
  */
 const owing = (askId: string, debt: RoomDebt) =>
 	Effect.gen(function* () {
 		const rooms = yield* Rooms;
 		const host = yield* Host;
 		const now = yield* Clock.currentTimeMillis;
-		const due = debt === "delete" ? now + 1 : now;
-		yield* transaction(Effect.andThen(rooms.owe(askId, debt), host.arm(ROOMS_JOB, due)));
+		yield* transaction(Effect.andThen(rooms.owe(askId, debt), host.arm(ROOMS_JOB, now)));
 	});
 
 /**
@@ -641,17 +648,7 @@ export const roomClosed = Effect.fnUntraced(function* (askId: string) {
  * finish is owed its finish, and the erasure ends it all the same (`deleteEveryRoom`).
  */
 export const finishEveryRoom = Effect.gen(function* () {
-	const rooms = yield* Rooms;
-
-	const finished = new Set(
-		(yield* rooms.debts).filter(({ debt }) => debt === "delete").map(({ askId }) => askId),
-	);
-
-	yield* Effect.forEach(
-		(yield* rooms.liveOf()).filter((askId) => !finished.has(askId)),
-		finishing,
-		{ discard: true },
-	);
+	yield* Effect.forEach(yield* (yield* Rooms).liveOf(), finishing, { discard: true });
 });
 
 /**
@@ -667,7 +664,7 @@ export const finishEveryRoom = Effect.gen(function* () {
 export const deleteEveryRoom = Effect.gen(function* () {
 	const rooms = yield* Rooms;
 
-	const ended = yield* Effect.forEach(yield* rooms.liveOf(), (askId) =>
+	const ended = yield* Effect.forEach(yield* rooms.held, (askId) =>
 		Effect.exit(
 			Effect.sync(() => {
 				rooms.remove(askId);
@@ -707,10 +704,13 @@ const paying = (askId: string, debt: RoomDebt) => {
 
 /**
  * The rooms job: pays what each of the store's threads' rooms is owed (`RoomDebt`), as a call to it
- * failed or it finished, each on its own (`Rooms.settle`). It is due again at once while anything was owed as it
- * paid, and not until asked once nothing is. A room it couldn't pay stays owed, and is paid again
- * 5 to 10 s on, the wait doubling with each run in a row that left one unpaid, up to five minutes, the
- * count kept with the store (`JobStreaks`) so a restart carries it on. It runs as the store's own person, who sees every thread.
+ * failed or it finished, each on its own (`Rooms.settle`). It pays only what was owed as it began,
+ * read once, and it is the first job the store's alarm runs, so it never deletes a room finished in
+ * the same run, by itself or by a job after it: deleting a facet aborts a call still running on it.
+ * It is due again at once while anything is owed as it ends, and not until asked once nothing is. A
+ * room it couldn't pay stays owed, and is paid again 5 to 10 s on, the wait doubling with each run
+ * in a row that left one unpaid, up to five minutes, the count kept with the store (`JobStreaks`)
+ * so a restart carries it on. It runs as the store's own person, who sees every thread.
  */
 export const roomsJob: AlarmJob<Rooms | JobStreaks | Host | Transactions> = {
 	name: ROOMS_JOB,

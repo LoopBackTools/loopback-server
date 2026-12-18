@@ -699,15 +699,20 @@ export class AskStore extends Context.Service<
 			askId: string,
 			afterSeq: number,
 		) => Effect.Effect<Option.Option<string>>;
-		/** Whether the thread's room is live: made for a socket, and not yet finished (`room_live`). */
+		/**
+		 * Whether the thread's room is live: made for a socket, and not yet finished (`room_live` 1 to
+		 * 3). A finished room owed its deletion (4) isn't: nothing calls it again.
+		 */
 		readonly roomLive: (askId: string) => Effect.Effect<boolean>;
 		/** Marks the thread's room live, as its first socket is admitted, or no longer, once finished. */
 		readonly markRoom: (askId: string, live: boolean) => Effect.Effect<void>;
 		/**
-		 * Those of the threads named whose rooms are live, owed something or not; every one whose room
-		 * is, given none.
+		 * Those of the threads named whose rooms are live, owed a close or a finish or not; every one
+		 * whose room is, given none. A finished room owed its deletion isn't live.
 		 */
 		readonly liveRooms: (askIds?: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>;
+		/** The threads whose rooms the store still holds: live, or finished and owed their deletion. */
+		readonly heldRooms: Effect.Effect<ReadonlyArray<string>>;
 		/**
 		 * Writes on the thread's flag that its room is owed `debt`: a close is owed only by a room still
 		 * live, and a finish or a deletion owed stays owed whatever is owed after it.
@@ -1553,7 +1558,11 @@ export class AskStore extends Context.Service<
 					sql<{ readonly live: number }>`
 						SELECT room_live AS live FROM asks WHERE id = ${askId}
 					`.pipe(
-						Effect.map((rows) => (rows[0]?.live ?? 0) >= ROOM_FLAG.live),
+						Effect.map((rows) => {
+							const flag = rows[0]?.live ?? 0;
+
+							return flag >= ROOM_FLAG.live && flag < ROOM_FLAG.delete;
+						}),
 						stored,
 					),
 
@@ -1565,16 +1574,26 @@ export class AskStore extends Context.Service<
 
 				liveRooms: (askIds) =>
 					(askIds === undefined
-						? sql<{ readonly id: string }>`SELECT id FROM asks WHERE room_live >= ${ROOM_FLAG.live}`
+						? sql<{ readonly id: string }>`
+								SELECT id FROM asks
+								WHERE room_live >= ${ROOM_FLAG.live} AND room_live < ${ROOM_FLAG.delete}
+							`
 						: sql<{ readonly id: string }>`
 								SELECT id FROM asks
-								WHERE room_live >= ${ROOM_FLAG.live}
+								WHERE room_live >= ${ROOM_FLAG.live} AND room_live < ${ROOM_FLAG.delete}
 									AND id IN (SELECT value FROM json_each(${JSON.stringify(askIds)}))
 							`
 					).pipe(
 						Effect.map((rows) => rows.map(({ id }) => id)),
 						stored,
 					),
+
+				heldRooms: sql<{ readonly id: string }>`
+					SELECT id FROM asks WHERE room_live >= ${ROOM_FLAG.live}
+				`.pipe(
+					Effect.map((rows) => rows.map(({ id }) => id)),
+					stored,
+				),
 
 				oweRoom: (askId, debt) =>
 					(debt === "drop"
