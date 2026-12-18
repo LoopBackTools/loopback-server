@@ -110,6 +110,29 @@ const closeWaits = (board: BoardEnvelope, name: string) =>
 		}),
 	);
 
+/**
+ * Asks the board for a wait as the name `name`, of its first holder, ada, as a core opens one for a
+ * waiting agent: through the board's own upgrade. Answers the board's response, its socket accepted
+ * where it gave one.
+ */
+const upgradeAs = (board: BoardEnvelope, name: string) =>
+	Effect.promise(async () => {
+		const url = new URL("http://board/wait");
+		url.searchParams.set("person", "ada");
+		url.searchParams.set("after", "0");
+		url.searchParams.set("everything", "0");
+		url.searchParams.set("name", name);
+		url.searchParams.set("epoch", "1");
+
+		const response = await stubOf(board).fetch(
+			new Request(url, { headers: { Upgrade: "websocket" } }),
+		);
+
+		response.webSocket?.accept();
+
+		return response;
+	});
+
 /** A name's own lapse, as the board's history shows it. */
 const lapsedEntry = (name: string, epoch: number, at: number) => ({
 	kind: "lapsed",
@@ -499,6 +522,60 @@ describe("a name's lease", () => {
 			});
 			expect(yield* alarmOf(board)).toBeLessThanOrEqual(latest);
 			yield* closeWaits(board, "reviewer");
+		}),
+	);
+
+	// A wait's own socket must not keep its name live: the board's claim check finds the socket,
+	// tagged for the name, before the wait is open, so a name that counted it would never lapse.
+	it.effect(
+		"refuses a wait for a name that lapsed before the alarm wrote it, as its claim lost",
+		() =>
+			Effect.gen(function* () {
+				const { board, start } = heldBoard();
+				yield* claim(board, "reviewer");
+
+				// The alarm is lost, and ten leases pass with nothing touching the board.
+				yield* loseAlarm(board);
+				yield* holdAt(board, start + 10 * NAME_LEASE_MS);
+
+				const answer = yield* upgradeAs(board, "reviewer");
+
+				expect(answer.status).toBe(409);
+				expect(answer.webSocket).toBeNull();
+				expect(yield* nameRow(board, "reviewer")).toMatchObject({ heard_at: start });
+			}),
+	);
+
+	// The runtime closes a board's sockets as it resets it, for an update or an eviction, and the
+	// board started again hears no close of them: a waiting name must stay live through that, its
+	// lease renewed while its wait was open, not owed to a close that never comes.
+	it.effect("keeps a long-waiting name live through a reset that closes its wait", () =>
+		Effect.gen(function* () {
+			const { board, start } = heldBoard();
+			const { token } = yield* claim(board, "reviewer");
+			const answer = yield* upgradeAs(board, "reviewer");
+
+			expect(answer.status).toBe(101);
+
+			// Five leases pass with the wait open, the alarm running whenever it is due.
+			for (
+				let due = yield* alarmOf(board);
+				due !== null && due <= start + 5 * NAME_LEASE_MS;
+				due = yield* alarmOf(board)
+			) {
+				yield* holdAt(board, due);
+				expect(yield* runAlarm(board)).toBe(true);
+			}
+
+			yield* holdAt(board, start + 5 * NAME_LEASE_MS + 10_000);
+			yield* Effect.promise(() => evictDurableObject(stubOf(board), { webSockets: "close" }));
+
+			// Its agent calls again on a fresh wait's way, and holds the name.
+			yield* holdAt(board, start + 5 * NAME_LEASE_MS + 20_000);
+			expect(yield* post(board, { as: token, text: "Back" })).toMatchObject({
+				thread: expect.any(String),
+			});
+			expect(yield* kindsOf(board)).not.toContain("lapsed");
 		}),
 	);
 
