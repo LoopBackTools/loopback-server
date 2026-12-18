@@ -23,7 +23,7 @@ import { pausedOwn } from "./paused-feed.ts";
 import { PauseStore } from "./pauses.ts";
 import { relayJob } from "./relay.ts";
 import type { Room } from "./room.ts";
-import { admitRoom, finishEveryRoom, roomName, Rooms, roomsJob } from "./rooms.ts";
+import { admitRoom, deleteEveryRoom, finishEveryRoom, roomName, Rooms, roomsJob } from "./rooms.ts";
 import type { Facets } from "./rooms.ts";
 import { SessionProjects } from "./sessions.ts";
 import { buildOf } from "../../restart.ts";
@@ -176,7 +176,7 @@ export class Person extends Store<PersonServices> {
 			page,
 			paused: pausedOwn,
 			waits,
-			rooms: { admit: admitRoom, erase: finishEveryRoom },
+			rooms: { admit: admitRoom, finish: finishEveryRoom, erase: deleteEveryRoom },
 		});
 		this.#known = known;
 	}

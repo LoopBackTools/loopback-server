@@ -264,11 +264,17 @@ export interface StoreStub {
 }
 
 /**
- * What a store serves over RPC, all of it: its single entry point, `call`, and `erase`, each a call
- * the core makes of it. Its `fetch` takes a WebSocket, never a call, and its hooks are named by
+ * What a store serves over RPC, all of it: its single entry point, `call`, and its erasure's two
+ * steps, `finishRooms` and then `erase`, each a call the core makes of it. Its `fetch` takes a WebSocket, never a call, and its hooks are named by
  * symbols, which no binding can name (SC-RPC-4).
  */
 export interface StoreRpc extends StoreStub {
+	/**
+	 * Finishes the store's threads' rooms as its erasure begins, so that `erase`, the next call,
+	 * deletes them in a call that made none to them: deleting a facet aborts any call to it still
+	 * running.
+	 */
+	finishRooms(): Promise<void>;
 	erase(): Promise<void>;
 }
 

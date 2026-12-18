@@ -161,8 +161,8 @@ describe("the core's entrypoints", () => {
 		);
 	});
 
-	it("serve the core each store's two calls, and none of the hooks its kind overrides (SC-RPC-4)", () => {
-		const calls = callsOf<StoreRpc>({ call: true, erase: true });
+	it("serve the core each store's three calls, and none of the hooks its kind overrides (SC-RPC-4)", () => {
+		const calls = callsOf<StoreRpc>({ call: true, finishRooms: true, erase: true });
 
 		expect(served(Space)).toEqual(calls);
 		expect(served(Person)).toEqual(calls);

@@ -382,7 +382,8 @@ const bound = {
 
 /**
  * A namespace whose stubs run `before` ahead of the first call named `method`, and `after` once
- * the first `erase` resolves: a call landing at that moment of an erasure.
+ * the first `erase` resolves: a call landing at that moment of an erasure. A person's store's
+ * `finishRooms`, which an erasure calls ahead of its `erase`, goes through as it came.
  */
 const landing = <T extends Space | Person>(
 	real: DurableObjectNamespace<T>,
@@ -408,10 +409,11 @@ const landing = <T extends Space | Person>(
 			return (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
 				const realStub = target.getByName(name, options);
 
-				// SAFETY: a person's store's stub serves its call and its erase, each taking what the
-				// client hands it, which the wrapper forwards as it came.
+				// SAFETY: a person's store's stub serves its call, its rooms' finish and its erase, each
+				// taking what the client hands it, which the wrapper forwards as it came.
 				const stub = realStub as {
 					call(...args: Array<unknown>): Promise<ExitJson>;
+					finishRooms(): Promise<void>;
 					erase(): Promise<void>;
 				};
 
@@ -425,6 +427,7 @@ const landing = <T extends Space | Person>(
 						return stub.call(...args);
 					},
 					fetch: (request: Request) => realStub.fetch(request),
+					finishRooms: () => stub.finishRooms(),
 					erase: async () => {
 						await stub.erase();
 

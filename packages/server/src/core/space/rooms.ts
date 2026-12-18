@@ -635,27 +635,43 @@ export const roomClosed = Effect.fnUntraced(function* (askId: string) {
 });
 
 /**
- * Every live room of the store's, ended as the store's erasure ends them before its storage goes: a
- * room's sockets and storage are its own, which neither the store's closing of its own sockets nor
- * its `deleteAll` is sure to end. Each is finished, its sockets closed (1000), and then its facet
- * is deleted, which ends it whatever its state, so a room that can't finish is ended all the same.
- * A room that can't be deleted fails the erasure, once every other has been ended, as do live rooms
- * that can't be read: the erasure carries on past no room, and is run again. Their flags go with
- * the store's storage, so none is written.
+ * Every live room of the store's not yet finished, finished as its erasure begins, each in a call of
+ * the store's own before the one that erases it (`Store.finishRooms`): every socket in it is closed
+ * (1000), and it is owed its deletion, as when its thread closes (`finishing`). A room that can't
+ * finish is owed its finish, and the erasure ends it all the same (`deleteEveryRoom`).
  */
 export const finishEveryRoom = Effect.gen(function* () {
 	const rooms = yield* Rooms;
 
+	const finished = new Set(
+		(yield* rooms.debts).filter(({ debt }) => debt === "delete").map(({ askId }) => askId),
+	);
+
+	yield* Effect.forEach(
+		(yield* rooms.liveOf()).filter((askId) => !finished.has(askId)),
+		finishing,
+		{ discard: true },
+	);
+});
+
+/**
+ * Every room of the store's still live or owed, deleted as the store is erased, before its storage
+ * goes: a room's sockets and storage are its own, which neither the store's closing of its own
+ * sockets nor its `deleteAll` is sure to end. None is called first: its finish ran in the store's
+ * call before this one (`finishEveryRoom`), and deleting a facet aborts any call to it still running.
+ * Deleting it ends it whatever its state, so a room that couldn't finish is ended all the same. A
+ * room that can't be deleted fails the erasure, once every other has been, as do live rooms that
+ * can't be read: the erasure carries on past no room, and is run again. Their flags go with the
+ * store's storage, so none is written.
+ */
+export const deleteEveryRoom = Effect.gen(function* () {
+	const rooms = yield* Rooms;
+
 	const ended = yield* Effect.forEach(yield* rooms.liveOf(), (askId) =>
 		Effect.exit(
-			Effect.andThen(
-				onRoom(askId, "A thread's room couldn't finish as its store was erased", (room) =>
-					room.finish(),
-				),
-				Effect.sync(() => {
-					rooms.remove(askId);
-				}),
-			),
+			Effect.sync(() => {
+				rooms.remove(askId);
+			}),
 		),
 	);
 

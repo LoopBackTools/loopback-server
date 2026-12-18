@@ -225,6 +225,15 @@ const deleting = async (stub: ReturnType<typeof personStub>) => {
 	await runDurableObjectAlarm(stub);
 };
 
+/**
+ * Erases ada's store as the core does (`Spaces.erase`): one call finishes its rooms, and the next
+ * erases it, deleting them.
+ */
+const erasing = async (stub: ReturnType<typeof personStub>) => {
+	await stub.finishRooms();
+	await stub.erase();
+};
+
 /** A plan Claude Code's plan mode would leave with, from its hook, in ada's session. */
 const planned = (plan: string): PlanReviewInput => ({
 	plan,
@@ -1370,14 +1379,20 @@ describe("a thread's room as the thread moves", () => {
 		expect(await socket.closed).toBe(RECONNECT_ONTO_NEW_CODE);
 	});
 
-	it("leaves no room once the store is erased", async () => {
+	it("leaves no room once the store is erased, finishing it in one call and deleting it only in the erasure's next, which makes no call to the room first", async () => {
 		const { ada, stub } = fresh();
 		const askId = await review(ada);
 		const socket = await adaEnters(ada, askId);
+		const from = roomEnds.length;
+
+		await stub.finishRooms();
+
+		expect(roomEnds.slice(from)).toEqual(["finish"]);
+		expect(await socket.closed).toBe(1000);
 
 		await stub.erase();
 
-		expect(await socket.closed).toBe(1000);
+		expect(roomEnds.slice(from)).toEqual(["finish", "remove"]);
 		expect(await heldIn(stub, askId)).toEqual([]);
 	});
 
@@ -1388,7 +1403,7 @@ describe("a thread's room as the thread moves", () => {
 		expect(await heldIn(stub, askId)).toHaveLength(2);
 		failNextRoomCall("finish");
 
-		await stub.erase();
+		await erasing(stub);
 
 		expect(await closedWithin(socket.closed)).not.toBe("open");
 		expect(await heldIn(stub, askId)).toEqual([]);
@@ -1400,13 +1415,13 @@ describe("a thread's room as the thread moves", () => {
 		const socket = await adaEnters(ada, askId);
 		failNextRoomCall("finish", "remove");
 
-		const erased = await stub.erase().then(
+		const erased = await erasing(stub).then(
 			() => "erased",
 			() => "refused",
 		);
 
 		expect.soft(erased).toBe("refused");
-		await stub.erase();
+		await erasing(stub);
 
 		expect(await closedWithin(socket.closed)).toBe(1000);
 		expect(await heldIn(stub, askId)).toEqual([]);
@@ -1419,7 +1434,7 @@ describe("a thread's room as the thread moves", () => {
 		const socket = await adaEnters(ada, askId);
 		const restore = failRoomBookkeeping();
 
-		const erased = await stub.erase().then(
+		const erased = await erasing(stub).then(
 			() => "erased",
 			() => "refused",
 		);
@@ -1427,7 +1442,7 @@ describe("a thread's room as the thread moves", () => {
 		restore();
 		expect.soft(erased).toBe("refused");
 		expect(await asksIn(stub)).toBe(1);
-		await stub.erase();
+		await erasing(stub);
 
 		expect(await asksIn(stub)).toBe(0);
 		expect(await closedWithin(socket.closed)).toBe(1000);
@@ -1471,7 +1486,7 @@ describe("a thread's room as the thread moves", () => {
 		const second = await adaEnters(ada, secondId);
 		failNextRoomCall("remove");
 
-		const erased = await stub.erase().then(
+		const erased = await erasing(stub).then(
 			() => "erased",
 			() => "refused",
 		);
@@ -1483,7 +1498,7 @@ describe("a thread's room as the thread moves", () => {
 
 		expect.soft(erased).toBe("refused");
 		expect(await held()).toEqual([0, 2]);
-		await stub.erase();
+		await erasing(stub);
 
 		expect(await held()).toEqual([0, 0]);
 		expect([await closedWithin(first.closed), await closedWithin(second.closed)]).toEqual([

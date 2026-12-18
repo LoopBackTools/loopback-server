@@ -348,12 +348,13 @@ and nothing routes to it by a ref of its own.
   finishes the room (its sockets closed with 1000) and leaves it owed its deletion, which the store's
   alarm pays a moment later in a call of its own: deleting a facet aborts any call still running on
   it, as the finish still is as its answer lands, which the platform logs as an exception. Once it
-  is deleted, the thread is marked no longer live. The store's erasure ends every room still live before its storage goes, as its `deleteAll`
-  is not sure to end a running facet: each is finished, and then deleted, which ends it whatever its
-  state, so one that can't finish is ended all the same. A room it can't delete fails the erasure
-  once every other room is ended, as rooms it can't list do (`core.rooms_unfinished`): it erases
-  nothing, to be run again. A call to a room
-  that fails is logged (`core.room_unmoved`) and the thread's change stands; the next socket admitted
+  is deleted, the thread is marked no longer live. The store's erasure ends every room still live
+  before its storage goes, as its `deleteAll` is not sure to end a running facet, in two calls the
+  core makes of the store: `finishRooms` finishes each room, and `erase`, the next, deletes each,
+  calling none first, which ends it whatever its state, so one that couldn't finish is ended all
+  the same. A room it can't delete fails the erasure once every other room is ended, as rooms it
+  can't list do (`core.rooms_unfinished`): it erases nothing, to be run again, both calls. A call
+  to a room that fails is logged (`core.room_unmoved`) and the thread's change stands; the next socket admitted
   brings the room back to the thread's version. So is a read of it that fails for an agent's read,
   which answers without what the room holds (below). One that closes someone's sockets, or finishes
   the room, leaves what it owes on the thread's flag (2, a close of every socket but the owner's; 3,

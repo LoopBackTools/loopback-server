@@ -12,61 +12,20 @@
 // answer is the workspace's store refusing every call as the platform refuses one it couldn't
 // deliver (`Space.unreachable`, ./worker.ts), as a new core's store does for its first seconds.
 import { runInDurableObject } from "cloudflare:test";
-import { env, exports } from "cloudflare:workers";
+import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { personName } from "../../src/core/space/rpc.ts";
 import { workspaceStub } from "../core/stores.ts";
 import { core, OWNER } from "./helpers.ts";
+import { coreTail, endedOnce } from "./core-tail.ts";
+import type { Ended } from "./core-tail.ts";
 import type { Person, Space } from "./worker.ts";
-
-/** How one of the core's calls ended, as its tail tells it. */
-interface Ended {
-	readonly method: string;
-	readonly outcome: string;
-	readonly exceptions: ReadonlyArray<string>;
-}
 
 /**
  * How long the host takes to take the core's answer: well past the moment the core is done with the
  * call, as an answer crossing to another Worker is, and well within the test's time.
  */
 const TAKES_MS = 50;
-
-/** The Worker that keeps how each of the core's calls ended, which only this file's project binds. */
-const coreTail = () => {
-	const tail = env.CORE_TAIL;
-
-	if (tail === undefined) {
-		throw new Error("Only the upload-workers project binds CORE_TAIL (vitest.config.ts).");
-	}
-
-	return tail;
-};
-
-/**
- * The calls to `method` the core ended since the tail was last cleared, once at least one has: a
- * call's tail is handed over only once it has ended, so it is polled for, for 5 s at most. The tail
- * is cleared after.
- */
-const endedOnce = async (method: string): Promise<ReadonlyArray<Ended>> => {
-	let ended: Array<Ended> = [];
-
-	for (let tries = 0; tries < 100 && !ended.some((call) => call.method === method); tries++) {
-		// oxlint-disable-next-line no-await-in-loop -- polled one read after another until the tail has arrived
-		await scheduler.wait(tries === 0 ? 0 : 50);
-		// oxlint-disable-next-line no-await-in-loop -- as above
-		ended = await (await coreTail().fetch("http://core-tail/")).json();
-	}
-
-	await coreTail().fetch("http://core-tail/?clear");
-	const calls = ended.filter((call) => call.method === method);
-
-	if (calls.length === 0) {
-		throw new Error(`No call to ${method} ended within 5 s.`);
-	}
-
-	return calls;
-};
 
 /** A host of its own for a workspace, which takes the core's answers late. */
 const host = (space: string) => exports.LateCaller.getByName(space);

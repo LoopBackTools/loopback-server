@@ -252,6 +252,17 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 		const personStub = (space: string, person: string) =>
 			storeStub(personStores(), personName(space, person), location);
 
+		/**
+		 * Erases a person's store in two calls: the first finishes its threads' rooms, and the second
+		 * erases it, deleting them, as deleting a room in the call that finished it would abort the
+		 * finish (`Store.finishRooms`). Each is safe to run again, as the erasure is.
+		 */
+		const erasePerson = (space: string, person: string) =>
+			Effect.andThen(
+				callSpace(() => personStub(space, person).finishRooms(), true),
+				callSpace(() => personStub(space, person).erase(), true),
+			);
+
 		const refOf = (space: string, person?: string) =>
 			person === undefined
 				? spaceStores().idFromName(space).toString()
@@ -452,11 +463,7 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 
 					yield* Effect.forEach(
 						people,
-						(person) =>
-							Effect.andThen(
-								callSpace(() => personStub(space, person).erase(), true),
-								alongside(refOf(space, person)),
-							),
+						(person) => Effect.andThen(erasePerson(space, person), alongside(refOf(space, person))),
 						{ concurrency: "unbounded", discard: true },
 					);
 					yield* alongside(refOf(space));
@@ -481,7 +488,7 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 					);
 
 					if (registered) {
-						yield* callSpace(() => personStub(space, person).erase(), true);
+						yield* erasePerson(space, person);
 					}
 
 					// Whether or not they have a store, their host may have kept a picture of theirs.
