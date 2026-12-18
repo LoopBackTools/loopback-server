@@ -13,17 +13,19 @@ overrides:
 
 # A release must be two weeks old (in minutes) before a resolution may pick it.
 minimumReleaseAge: 20160
-# What pnpm's lockfile check lets in before it is two weeks old: our own scope, kept, and any other
-# release by its exact version, with the day it was published and the day it is two weeks old, going
-# from this list on that day (scripts/workspace.test.ts fails on one kept past it, on a version the
-# lockfile doesn't hold, and on any scope but ours).
+# What pnpm's lockfile check lets in before it is two weeks old: our own packages, kept by name, and
+# any other release by its exact version, with the day it was published and the day it is two weeks
+# old, going from this list on that day (scripts/workspace.test.ts fails on one kept past it, on a
+# version the lockfile doesn't hold, and on any name or scope that isn't ours).
 minimumReleaseAgeExclude:
-  - "typespec-http-mcp@0.11.0" # published 2026-12-06, two weeks old on 2026-12-20
   # Our own packages (such as the 0.11.4 releases Messages' rollback and edge tests bind under
   # aliases), kept: the rule is for others' releases. We publish these ourselves from GitHub with
   # provenance, every consumer pins each one to an exact version and its integrity in the lockfile,
   # and hosted holds itself to its pins (loopback-cloud's stack/releases.ts).
   - "@loopbacktools/*" # our own scope, kept
+  # The contract's MCP emitter, ours too though unscoped: published by us (zach.bison, from
+  # bison-digital/typespec-http-mcp, with provenance), and pinned with its integrity in the lockfile.
+  - "typespec-http-mcp" # our own package, kept
 
 # tar's advisories fixed only in tar 8. tar comes in only through the TypeSpec compiler, which uses it to
 # unpack packages for `tsp install` and `tsp init`, never run here. It asks for tar ^7.5.22, in 1.18.0,

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
  * The two-week dependency-age rule, read from the workspace's own files: pnpm resolves no release
  * younger than two weeks, and a release let in younger is an exact version the lockfile holds, with
  * the day it was published and the day it is two weeks old, when it leaves the list; or one of our
- * own scope, which is kept.
+ * own packages, which is kept by name.
  */
 
 const root = resolve(import.meta.dirname, "..");
@@ -15,8 +15,14 @@ const read = (path: string) => readFileSync(resolve(root, path), "utf8");
 /** Two weeks, in the minutes pnpm counts a release's age in. */
 const TWO_WEEKS = 20_160;
 
-/** Our own scope, kept out of the rule with no day: the one pattern the list may hold. */
-const OWN_SCOPE = "@loopbacktools/*";
+/**
+ * Our own packages, kept out of the rule by name with no day: our scope, and the one package of ours
+ * published without it. The only entries the list may hold that aren't an exact version.
+ */
+const OURS: ReadonlySet<string> = new Set(["@loopbacktools/*", "typespec-http-mcp"]);
+
+/** Whether `spec` names one exact version, as `name@version` or `@scope/name@version`. */
+const isVersion = (spec: string) => /^(?:@[^/@*\s]+\/)?[^@*\s]+@[^@*\s]+$/.test(spec);
 
 /** An exclude: the version it names, and the comment on its line. */
 interface Exclude {
@@ -122,13 +128,12 @@ describe("the two-week dependency-age rule", () => {
 		const excludes = excludesIn(workspace);
 		expect(excludes.length).toBeGreaterThan(0);
 
-		const patterns = excludes.filter(({ spec }) => spec.includes("*"));
 		expect(
-			patterns.map(({ spec }) => spec).filter((spec) => spec !== OWN_SCOPE),
-			"patterns other than our own scope",
+			excludes.map(({ spec }) => spec).filter((spec) => !isVersion(spec) && !OURS.has(spec)),
+			"names and patterns that aren't ours",
 		).toEqual([]);
 
-		for (const { spec, comment } of excludes.filter((exclude) => !patterns.includes(exclude))) {
+		for (const { spec, comment } of excludes.filter((exclude) => isVersion(exclude.spec))) {
 			const [, published, old] = REASON.exec(comment ?? "") ?? [];
 
 			expect(
@@ -150,21 +155,21 @@ describe("the two-week dependency-age rule", () => {
 		expect(past).toEqual([]);
 	});
 
-	it("excludes only exact versions the lockfile holds, and our own scope where it holds some", () => {
+	it("excludes only exact versions the lockfile holds, and our own packages where it holds them", () => {
 		const locked = lockedIn(read("pnpm-lock.yaml"));
 		expect(locked.size).toBeGreaterThan(100);
 
 		const excludes = excludesIn(read("pnpm-workspace.yaml"));
 
-		for (const { spec } of excludes.filter((exclude) => exclude.spec === OWN_SCOPE)) {
-			const scope = spec.slice(0, -"*".length);
+		for (const { spec } of excludes.filter((exclude) => OURS.has(exclude.spec))) {
+			const prefix = spec.endsWith("/*") ? spec.slice(0, -"*".length) : `${spec}@`;
 			expect(
-				[...locked].some((held) => held.startsWith(scope)),
+				[...locked].some((held) => held.startsWith(prefix)),
 				`the lockfile holds nothing of ${spec}`,
 			).toBe(true);
 		}
 
-		for (const { spec } of excludes.filter((exclude) => exclude.spec !== OWN_SCOPE)) {
+		for (const { spec } of excludes.filter((exclude) => !OURS.has(exclude.spec))) {
 			expect(locked.has(spec), `${spec} is no version the lockfile holds`).toBe(true);
 		}
 	});
