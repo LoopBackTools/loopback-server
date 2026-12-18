@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 /**
  * The two-week dependency-age rule, read from the workspace's own files: pnpm resolves no release
  * younger than two weeks, and a release let in younger is an exact version the lockfile holds, with
- * the day it was published and the day it is two weeks old, when it leaves the list.
+ * the day it was published and the day it is two weeks old, when it leaves the list; or one of our
+ * own scope, which is kept.
  */
 
 const root = resolve(import.meta.dirname, "..");
@@ -13,6 +14,9 @@ const read = (path: string) => readFileSync(resolve(root, path), "utf8");
 
 /** Two weeks, in the minutes pnpm counts a release's age in. */
 const TWO_WEEKS = 20_160;
+
+/** Our own scope, kept out of the rule with no day: the one pattern the list may hold. */
+const OWN_SCOPE = "@loopbacktools/*";
 
 /** An exclude: the version it names, and the comment on its line. */
 interface Exclude {
@@ -118,7 +122,13 @@ describe("the two-week dependency-age rule", () => {
 		const excludes = excludesIn(workspace);
 		expect(excludes.length).toBeGreaterThan(0);
 
-		for (const { spec, comment } of excludes) {
+		const patterns = excludes.filter(({ spec }) => spec.includes("*"));
+		expect(
+			patterns.map(({ spec }) => spec).filter((spec) => spec !== OWN_SCOPE),
+			"patterns other than our own scope",
+		).toEqual([]);
+
+		for (const { spec, comment } of excludes.filter((exclude) => !patterns.includes(exclude))) {
 			const [, published, old] = REASON.exec(comment ?? "") ?? [];
 
 			expect(
@@ -140,11 +150,21 @@ describe("the two-week dependency-age rule", () => {
 		expect(past).toEqual([]);
 	});
 
-	it("excludes only exact versions the lockfile holds", () => {
+	it("excludes only exact versions the lockfile holds, and our own scope where it holds some", () => {
 		const locked = lockedIn(read("pnpm-lock.yaml"));
 		expect(locked.size).toBeGreaterThan(100);
 
-		for (const { spec } of excludesIn(read("pnpm-workspace.yaml"))) {
+		const excludes = excludesIn(read("pnpm-workspace.yaml"));
+
+		for (const { spec } of excludes.filter((exclude) => exclude.spec === OWN_SCOPE)) {
+			const scope = spec.slice(0, -"*".length);
+			expect(
+				[...locked].some((held) => held.startsWith(scope)),
+				`the lockfile holds nothing of ${spec}`,
+			).toBe(true);
+		}
+
+		for (const { spec } of excludes.filter((exclude) => exclude.spec !== OWN_SCOPE)) {
 			expect(locked.has(spec), `${spec} is no version the lockfile holds`).toBe(true);
 		}
 	});
