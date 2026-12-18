@@ -305,7 +305,7 @@ describe("what people are editing in a review's room, as its store reads it", ()
 			const askId = await review(ada);
 			const socket = await enter(ada, askId);
 			await edit(socket, 2, 0, SOURCE_A, `${SOURCE_A}  b --> c\n`);
-			failNextRoomCall("finish", "remove");
+			failNextRoomCall("finish");
 
 			await run(ada.close(askId, "Not needed now."));
 

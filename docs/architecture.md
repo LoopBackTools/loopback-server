@@ -345,8 +345,10 @@ and nothing routes to it by a ref of its own.
   rooms). A new version starts it afresh (`reset`), a verdict, any reply but a question back, freezes
   the version (`freeze`), and an agent's wait on the thread lists the agent among its peers until its
   last wait ends. Closing the thread, by any reply that closes it, the agent's close or an expiry,
-  finishes the room (its sockets closed with 1000) and deletes it, and the thread is marked no longer
-  live. The store's erasure ends every room still live before its storage goes, as its `deleteAll`
+  finishes the room (its sockets closed with 1000) and leaves it owed its deletion, which the store's
+  alarm pays a moment later in a call of its own: deleting a facet aborts any call still running on
+  it, as the finish still is as its answer lands, which the platform logs as an exception. Once it
+  is deleted, the thread is marked no longer live. The store's erasure ends every room still live before its storage goes, as its `deleteAll`
   is not sure to end a running facet: each is finished, and then deleted, which ends it whatever its
   state, so one that can't finish is ended all the same. A room it can't delete fails the erasure
   once every other room is ended, as rooms it can't list do (`core.rooms_unfinished`): it erases
@@ -355,7 +357,8 @@ and nothing routes to it by a ref of its own.
   brings the room back to the thread's version. So is a read of it that fails for an agent's read,
   which answers without what the room holds (below). One that closes someone's sockets, or finishes
   the room, leaves what it owes on the thread's flag (2, a close of every socket but the owner's; 3,
-  the room's finish and deletion), in the same transaction as the store's alarm is set for it, and
+  the room's finish, then its deletion; 4, its deletion alone, as every finish leaves it), in the
+  same transaction as the store's alarm is set for it, and
   the alarm pays it (`roomsJob`), backing off from 5–10 s to five minutes until it lands. The flag is
   cleared only once the room is deleted.
 - **A change in someone's access closes their room sockets with 4001,** as for feed sockets, and each

@@ -279,6 +279,12 @@ export const failRoomBookkeeping = (): (() => void) => {
  */
 export const facetsReached: Array<string> = [];
 
+/**
+ * Each finish a room here ran and each deletion of a room by its store, in order: a test reads
+ * which call deleted a room it had just finished.
+ */
+export const roomEnds: Array<string> = [];
+
 /** The name of each person's store made in this runtime, as `[workspace, person]`, in order. */
 export const peopleMade: Array<string> = [];
 
@@ -333,6 +339,7 @@ export class Person extends CorePerson {
 			},
 			delete: (name: string) => {
 				failingRoomCall("remove");
+				roomEnds.push("remove");
 				remove(name);
 			},
 		});
@@ -863,6 +870,7 @@ export class Room extends CoreRoom {
 
 	override finish(): ReturnType<CoreRoom["finish"]> {
 		failingRoomCall("finish");
+		roomEnds.push("finish");
 
 		return super.finish();
 	}

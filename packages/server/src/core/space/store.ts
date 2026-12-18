@@ -710,7 +710,7 @@ export class AskStore extends Context.Service<
 		readonly liveRooms: (askIds?: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>;
 		/**
 		 * Writes on the thread's flag that its room is owed `debt`: a close is owed only by a room still
-		 * live, and a finish owed stays owed whatever is owed after it.
+		 * live, and a finish or a deletion owed stays owed whatever is owed after it.
 		 */
 		readonly oweRoom: (askId: string, debt: RoomDebt) => Effect.Effect<void>;
 		/** The threads whose rooms are owed something, each with the most it is owed. */
@@ -718,8 +718,9 @@ export class AskStore extends Context.Service<
 			ReadonlyArray<{ readonly askId: string; readonly debt: RoomDebt }>
 		>;
 		/**
-		 * Writes that the thread's room has been paid `debt`: a room owed a close is live again, and
-		 * one owed a finish is no longer live. A flag that has moved on to more than `debt` is left.
+		 * Writes that the thread's room has been paid `debt`: a room owed a close is live again, one
+		 * owed a finish is owed its deletion, and one deleted is no longer live. A flag that has moved
+		 * on to more than a close or a finish is left.
 		 */
 		readonly paidRoom: (askId: string, debt: RoomDebt) => Effect.Effect<void>;
 	}
@@ -1576,12 +1577,12 @@ export class AskStore extends Context.Service<
 					),
 
 				oweRoom: (askId, debt) =>
-					(debt === "finish"
-						? sql`UPDATE asks SET room_live = MAX(room_live, ${ROOM_FLAG.finish}) WHERE id = ${askId}`
-						: sql`
+					(debt === "drop"
+						? sql`
 								UPDATE asks SET room_live = MAX(room_live, ${ROOM_FLAG.drop})
 								WHERE id = ${askId} AND room_live >= ${ROOM_FLAG.live}
 							`
+						: sql`UPDATE asks SET room_live = MAX(room_live, ${ROOM_FLAG[debt]}) WHERE id = ${askId}`
 					).pipe(Effect.asVoid, stored),
 
 				// Written as `asks_room_owed` is, `room_live >= 2`, so the read runs on that index alone.
@@ -1591,18 +1592,18 @@ export class AskStore extends Context.Service<
 					Effect.map((rows) =>
 						rows.map(({ id, flag }) => ({
 							askId: id,
-							debt: flag >= ROOM_FLAG.finish ? ("finish" as const) : ("drop" as const),
+							debt: debtOf(flag),
 						})),
 					),
 					stored,
 				),
 
 				paidRoom: (askId, debt) =>
-					(debt === "finish"
+					(debt === "delete"
 						? sql`UPDATE asks SET room_live = 0 WHERE id = ${askId}`
 						: sql`
-								UPDATE asks SET room_live = ${ROOM_FLAG.live}
-								WHERE id = ${askId} AND room_live = ${ROOM_FLAG.drop}
+								UPDATE asks SET room_live = ${debt === "finish" ? ROOM_FLAG.delete : ROOM_FLAG.live}
+								WHERE id = ${askId} AND room_live = ${ROOM_FLAG[debt]}
 							`
 					).pipe(Effect.asVoid, stored),
 			});
@@ -1611,18 +1612,25 @@ export class AskStore extends Context.Service<
 }
 
 /**
- * What a live thread's room is owed, as a call to it failed: a close of every socket but the
- * owner's (`drop`), which stands in for any close of someone's, as each is admitted anew with what
- * they may now do, or refused; or its finish and deletion (`finish`), as its thread closed, which
- * takes in a close owed.
+ * What a live thread's room is owed: a close of every socket but the owner's (`drop`), as a call to
+ * close someone's failed, which stands in for any close of someone's, as each is admitted anew with
+ * what they may now do, or refused; its finish (`finish`), as its thread closed and the call to
+ * finish it failed, which takes in a close owed, and leaves it owed its deletion once paid; or its
+ * deletion (`delete`), once it finished. A room is never deleted in the call that finished it:
+ * deleting a facet aborts any call still running on it, as the finish still is as its answer lands.
+ * A deletion owed takes in a finish owed, as the room's sockets go with it.
  */
-export type RoomDebt = "drop" | "finish";
+export type RoomDebt = "drop" | "finish" | "delete";
 
 /**
  * A thread's flag (`room_live`): 0 while its room isn't live, 1 while it is, and above that while it
  * is owed something (`RoomDebt`), a higher number taking in a lower.
  */
-const ROOM_FLAG = { live: 1, drop: 2, finish: 3 } as const;
+const ROOM_FLAG = { live: 1, drop: 2, finish: 3, delete: 4 } as const;
+
+/** What a thread's flag above live says its room is owed. */
+const debtOf = (flag: number): RoomDebt =>
+	flag >= ROOM_FLAG.delete ? "delete" : flag >= ROOM_FLAG.finish ? "finish" : "drop";
 
 /** A row of marks: one person's on one ask. */
 interface MarkRow extends Marks {

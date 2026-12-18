@@ -32,6 +32,7 @@ import {
 	refuseLeavingRooms,
 	roomAgents,
 	roomCountsIn,
+	roomEnds,
 	roomUpgrades,
 } from "./worker.ts";
 import type { Room } from "./worker.ts";
@@ -212,6 +213,17 @@ const asksIn = (stub: ReturnType<typeof personStub>) =>
 	);
 
 const DAY = 24 * 60 * 60_000;
+
+/**
+ * Runs ada's store's alarm once the millisecond a finished room's deletion is due at has passed
+ * (`owing`): the alarm, in a call of its own, deletes the room.
+ */
+const deleting = async (stub: ReturnType<typeof personStub>) => {
+	await new Promise((resolve) => {
+		setTimeout(resolve, 2);
+	});
+	await runDurableObjectAlarm(stub);
+};
 
 /** A plan Claude Code's plan mode would leave with, from its hook, in ada's session. */
 const planned = (plan: string): PlanReviewInput => ({
@@ -1214,6 +1226,7 @@ describe("a thread's room as the thread moves", () => {
 		expect(["refused", 1000]).toContain(
 			socket === null ? "refused" : await closedWithin(closing(socket)),
 		);
+		await deleting(stub);
 		expect(await liveIn(stub, askId)).toBe(0);
 		expect(await heldIn(stub, askId)).toEqual([]);
 	});
@@ -1250,22 +1263,42 @@ describe("a thread's room as the thread moves", () => {
 		await run(ada.close(askId, "Not needed now."));
 
 		expect(await socket.closed).toBe(1000);
+		await deleting(stub);
 		expect(await liveIn(stub, askId)).toBe(0);
 		expect(await heldIn(stub, askId)).toEqual([]);
 		expect((await run(Effect.flip(ada.roomTicket(askId, "Ada", HZ))))._tag).toBe("AskClosed");
 	});
 
-	it("finishes the room once the store's alarm has run, when finishing it and deleting it failed as the thread closed", async () => {
+	it("deletes a room it finished as a reply closed the thread only in a later call, the store's alarm, which makes no call to the room first: deleting a facet aborts a call still running on it", async () => {
 		const { ada, stub } = fresh();
 		const askId = await review(ada);
 		const socket = await adaEnters(ada, askId);
-		failNextRoomCall("finish", "remove");
+		const from = roomEnds.length;
+
+		await run(ada.reply(askId, { outcome: "approved", version: 1 }, ADA));
+
+		expect(await socket.closed).toBe(1000);
+		expect(roomEnds.slice(from)).toEqual(["finish"]);
+
+		await deleting(stub);
+
+		expect(roomEnds.slice(from)).toEqual(["finish", "remove"]);
+		expect(await liveIn(stub, askId)).toBe(0);
+		expect(await heldIn(stub, askId)).toEqual([]);
+	});
+
+	it("finishes the room once the store's alarm has run, when finishing it failed as the thread closed, and deletes it on the alarm's next run", async () => {
+		const { ada, stub } = fresh();
+		const askId = await review(ada);
+		const socket = await adaEnters(ada, askId);
+		failNextRoomCall("finish");
 
 		await run(ada.close(askId, "Not needed now."));
 
 		expect.soft(await liveIn(stub, askId)).not.toBe(0);
 		await runDurableObjectAlarm(stub);
 		expect(await closedWithin(socket.closed)).toBe(1000);
+		await deleting(stub);
 		expect(await liveIn(stub, askId)).toBe(0);
 		expect(await heldIn(stub, askId)).toEqual([]);
 	});
@@ -1278,6 +1311,7 @@ describe("a thread's room as the thread moves", () => {
 		await run(ada.reply(askId, { outcome: "approved", version: 1 }, ADA));
 
 		expect(await socket.closed).toBe(1000);
+		await deleting(stub);
 		expect(await liveIn(stub, askId)).toBe(0);
 		expect(await heldIn(stub, askId)).toEqual([]);
 	});
@@ -1299,6 +1333,8 @@ describe("a thread's room as the thread moves", () => {
 
 			expect((await run(ada.get(askId))).status).toBe("closed");
 			expect(await closedWithin(socket.closed)).toBe(1000);
+			holdWorkspace(space, start + 2 * 60 * 60_000 + 1);
+			await runDurableObjectAlarm(stub);
 			expect(await liveIn(stub, askId)).toBe(0);
 			expect(await heldIn(stub, askId)).toEqual([]);
 		} finally {
@@ -1315,6 +1351,7 @@ describe("a thread's room as the thread moves", () => {
 
 		expect((await run(ada.get(askId))).status).toBe("closed");
 		expect(await closedWithin(socket.closed)).toBe(1000);
+		await deleting(stub);
 		expect(await liveIn(stub, askId)).toBe(0);
 		expect(await heldIn(stub, askId)).toEqual([]);
 	});
