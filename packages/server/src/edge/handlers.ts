@@ -31,8 +31,9 @@ const coreOf = (call: EdgeCall): Promise<CoreCalls> => call.core(accessOf(call).
  * A file the core streams over RPC, its body cancelled as the caller leaves (`call.signal`). The
  * core's call stays open until whoever it handed the stream to reads it to its end or cancels it,
  * and a browser that leaves a page while its images load does neither: the runtime then cancels the
- * core's call as hung. The body goes through a pipe the signal aborts, which cancels the core's
- * stream, and the cancel reaches the core over RPC. The core can't read the file whole instead, as a
+ * core's call as hung. The body goes through the runtime's own byte pass-through
+ * (`IdentityTransformStream`), piped with the signal, whose abort cancels the core's stream, and
+ * the cancel reaches the core over RPC. The core can't read the file whole instead, as a
  * video may be past what one RPC message carries (32 MiB).
  */
 const cancelledAsCallerLeaves = <A extends { readonly status: number }>(
@@ -42,9 +43,7 @@ const cancelledAsCallerLeaves = <A extends { readonly status: number }>(
 	isFile(answer)
 		? {
 				...answer,
-				body: answer.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), {
-					signal: call.signal,
-				}),
+				body: answer.body.pipeThrough(new IdentityTransformStream(), { signal: call.signal }),
 			}
 		: answer;
 
