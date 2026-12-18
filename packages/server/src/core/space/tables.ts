@@ -68,7 +68,7 @@ import {
 	setPauses,
 	takeReply,
 } from "./operations.ts";
-import { leaveRooms } from "./rooms.ts";
+import { finishRooms, leaveRooms } from "./rooms.ts";
 import { changeSettings, settings } from "./settings.ts";
 import { workingOf } from "./working.ts";
 
@@ -119,8 +119,9 @@ const ownerOnly =
  * What a person's store serves: everything an agent does, the search of its asks, its uploads,
  * setting an ask's audience and taking someone who leaves the workspace out of every audience
  * (`removeSharee`), which the core calls as the store's person, and closing the room sockets of
- * those whose access changed (`leaveRooms`), which the workspace's store calls as it, each to its
- * own person alone (`ownerOnly`). Eight serve anyone: reading an ask, reading several, replying to
+ * those whose access changed (`leaveRooms`), which the workspace's store calls as it, and finishing
+ * its rooms as its erasure begins (`finishRooms`), which the core calls as it, each to its own person
+ * alone (`ownerOnly`). Eight serve anyone: reading an ask, reading several, replying to
  * one, a pass onto a thread's room, whether one is paused and reading an upload, each only as far as
  * the ask's audience lets its reader (`visible`, `allows`), for whoever an ask is shared with,
  * through the workspace's store; and claiming and completing an upload, whose upload URL is the
@@ -179,6 +180,8 @@ export const personOperations = {
 	roomTicket,
 	// Closed while the store is paused too: it moves nothing an agent follows.
 	leaveRooms: ownerOnly(leaveRooms),
+	// Finished as the store's erasure begins, in the call before its erase, which deletes them.
+	finishRooms: ownerOnly(finishRooms),
 };
 
 /**

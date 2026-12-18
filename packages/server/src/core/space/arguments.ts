@@ -214,6 +214,7 @@ const taking = {
 	roomTicketTheirs: Schema.Tuple([Id, Id, PeerName, Hz]),
 	readerStands: Schema.Tuple([]),
 	leaveRooms: Schema.Tuple([Schema.Array(Id), Schema.Array(Id)]),
+	finishRooms: Schema.Tuple([]),
 };
 
 /** Each operation whose schema refuses something the operation itself accepts. */

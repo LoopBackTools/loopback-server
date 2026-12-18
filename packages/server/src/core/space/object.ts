@@ -258,11 +258,6 @@ export interface RoomSockets<R> {
 		pass: RoomPass,
 	) => Effect.Effect<Response | undefined, never, Runs<R>>;
 	/**
-	 * Finishes every live room as the store's erasure begins, in a call of its own before the
-	 * erasure's (`Store.finishRooms`), leaving each owed its deletion.
-	 */
-	readonly finish: Effect.Effect<void, never, StoreServices | R>;
-	/**
 	 * Deletes every room still live or owed, before the store's storage is erased, calling none: one
 	 * it can't delete fails it.
 	 */
@@ -545,23 +540,9 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 	}
 
 	/**
-	 * Finishes each of its threads' rooms still live, closing its sockets (1000), as its erasure
-	 * begins: the core calls it before `erase`, which deletes them, so no room is deleted in the call
-	 * that finished it, which deleting it would abort. A room that can't finish is logged, owed its
-	 * finish, and ended by `erase` all the same. The workspace's store holds no rooms.
-	 */
-	async finishRooms(): Promise<void> {
-		const rooms = this.#kind.rooms;
-
-		if (rooms !== undefined) {
-			await this.#runtime.runPromise(rooms.finish);
-		}
-	}
-
-	/**
 	 * Deletes everything the store holds and closes the inboxes watching it. First it hands its
 	 * attention hints to the port, best effort within its budget; then it deletes each of its threads'
-	 * rooms still live or owed, which `finishRooms` finished in the call before. A room it can't end,
+	 * rooms still live or owed, which its operation `finishRooms` finished in the call before. A room it can't end,
 	 * as its storage or the room's deletion can fail, fails the erasure, which is logged and erases
 	 * nothing: no room outlives its store's storage, and running the erasure again finishes it,
 	 * handing over the hints still held. Those the port didn't take go with the rest, counted in one

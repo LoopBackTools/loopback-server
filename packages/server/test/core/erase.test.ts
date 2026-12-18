@@ -7,7 +7,7 @@ import { fileKey, Files, filesOf } from "../../src/core/files.ts";
 import { askQuestion } from "../../src/core/agent.ts";
 import { pause, storeUpload } from "../../src/core/inbox.ts";
 import type { OpenRequest } from "../../src/core/space/operations.ts";
-import { personName, personRef } from "../../src/core/space/rpc.ts";
+import { encodeExit, personName, personRef } from "../../src/core/space/rpc.ts";
 import type { ExitJson } from "../../src/core/space/rpc.ts";
 import type { Person, Space } from "../../src/core/index.ts";
 import { Spaces } from "../../src/core/spaces.ts";
@@ -17,6 +17,7 @@ import { caller, callerFor } from "./caller.ts";
 import { drain, personClientFor, personStub, spaceClientFor, workspaceStub } from "./stores.ts";
 import { issuedUpload, ok } from "./answered.ts";
 import { settled } from "../settled.ts";
+import { Outdated } from "../../src/restart.ts";
 
 /** Stores a file where an upload to the workspace's store would have put it. */
 const store = async (space: string, uploadId: string) => {
@@ -382,8 +383,7 @@ const bound = {
 
 /**
  * A namespace whose stubs run `before` ahead of the first call named `method`, and `after` once
- * the first `erase` resolves: a call landing at that moment of an erasure. A person's store's
- * `finishRooms`, which an erasure calls ahead of its `erase`, goes through as it came.
+ * the first `erase` resolves: a call landing at that moment of an erasure.
  */
 const landing = <T extends Space | Person>(
 	real: DurableObjectNamespace<T>,
@@ -409,11 +409,10 @@ const landing = <T extends Space | Person>(
 			return (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
 				const realStub = target.getByName(name, options);
 
-				// SAFETY: a person's store's stub serves its call, its rooms' finish and its erase, each
-				// taking what the client hands it, which the wrapper forwards as it came.
+				// SAFETY: a person's store's stub serves its call and its erase, each taking what the
+				// client hands it, which the wrapper forwards as it came.
 				const stub = realStub as {
 					call(...args: Array<unknown>): Promise<ExitJson>;
-					finishRooms(): Promise<void>;
 					erase(): Promise<void>;
 				};
 
@@ -427,7 +426,6 @@ const landing = <T extends Space | Person>(
 						return stub.call(...args);
 					},
 					fetch: (request: Request) => realStub.fetch(request),
-					finishRooms: () => stub.finishRooms(),
 					erase: async () => {
 						await stub.erase();
 
@@ -454,6 +452,94 @@ const question = (text: string): OpenRequest => ({
 	actor: { id: "late" },
 	kind: "question",
 	input: { questions: [{ question: text }], project: "erase-test" },
+});
+
+/**
+ * A namespace of people's stores whose stubs serve what a store on the release before 0.12.2 serves
+ * (`call`, `fetch` and `erase`, no more), each refusing its first `refusals` calls of `finishRooms`
+ * as `Outdated`, as that store refuses a call from newer code and restarts onto it; and the calls it
+ * was sent, by name.
+ */
+const restartingOnto = (real: DurableObjectNamespace<Person>, refusals: number) => {
+	const sent: Array<string> = [];
+	let refusing = refusals;
+
+	const namespace = new Proxy(real, {
+		get: (target, key) => {
+			if (key !== "getByName") {
+				// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
+				const value: unknown = Reflect.get(target, key);
+
+				const forwarded: unknown = Predicate.isFunction(value) ? value.bind(target) : value;
+
+				return forwarded;
+			}
+
+			return (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
+				const realStub = target.getByName(name, options);
+
+				// SAFETY: a person's store's stub serves its call and its erase, each taking what the
+				// client hands it, which the wrapper forwards as it came.
+				const stub = realStub as {
+					call(...args: Array<unknown>): Promise<ExitJson>;
+					erase(): Promise<void>;
+				};
+
+				return {
+					call: async (...args: Array<unknown>) => {
+						sent.push(String(args[0]));
+
+						if (args[0] === "finishRooms" && refusing > 0) {
+							refusing -= 1;
+
+							return encodeExit(Exit.fail(new Outdated()));
+						}
+
+						return stub.call(...args);
+					},
+					fetch: (request: Request) => realStub.fetch(request),
+					erase: async () => {
+						sent.push("erase");
+						await stub.erase();
+					},
+				};
+			};
+		},
+	});
+
+	return { namespace: () => namespace, sent };
+};
+
+describe("erasing a space across a release", () => {
+	it.live(
+		"finishes a person's rooms through the store's call, tried again while the store on older code refuses it as Outdated, then erases it",
+		() => {
+			const space = crypto.randomUUID();
+			const restarting = restartingOnto(bound.person(), 2);
+
+			return Effect.gen(function* () {
+				yield* Effect.promise(() =>
+					core().askQuestion(
+						callerFor("ada", space),
+						{ questions: [{ question: "Before?" }], project: "erase-test" },
+						undefined,
+						undefined,
+						undefined,
+					),
+				);
+
+				const spaces = yield* Spaces;
+				yield* spaces.erase(space, (yield* Files).erase);
+
+				expect(restarting.sent).toEqual(["finishRooms", "finishRooms", "finishRooms", "erase"]);
+				expect(yield* Effect.promise(() => identityOf(space, "ada"))).toEqual([]);
+				expect(yield* spaceClientFor(space).people()).toEqual([]);
+			}).pipe(
+				Effect.provide(Spaces.layer({ ...bound, person: restarting.namespace }, caller, undefined)),
+				Effect.provide(Files.layer(env.FILES)),
+			);
+		},
+	);
 });
 
 describe("erasing a space partway", () => {

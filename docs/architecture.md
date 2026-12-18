@@ -350,7 +350,8 @@ and nothing routes to it by a ref of its own.
   it, as the finish still is as its answer lands, which the platform logs as an exception. Once it
   is deleted, the thread is marked no longer live. The store's erasure ends every room still live
   before its storage goes, as its `deleteAll` is not sure to end a running facet, in two calls the
-  core makes of the store: `finishRooms` finishes each room, and `erase`, the next, deletes each,
+  core makes of the store: the operation `finishRooms`, called as the store's person through `call`
+  with its version envelope as every call is, finishes each room, and `erase`, the next, deletes each,
   calling none first, which ends it whatever its state, so one that couldn't finish is ended all
   the same. A room it can't delete fails the erasure once every other room is ended, as rooms it
   can't list do (`core.rooms_unfinished`): it erases nothing, to be run again, both calls. A call

@@ -642,20 +642,23 @@ export const roomClosed = Effect.fnUntraced(function* (askId: string) {
 });
 
 /**
- * Every live room of the store's not yet finished, finished as its erasure begins, each in a call of
- * the store's own before the one that erases it (`Store.finishRooms`): every socket in it is closed
- * (1000), and it is owed its deletion, as when its thread closes (`finishing`). A room that can't
- * finish is owed its finish, and the erasure ends it all the same (`deleteEveryRoom`).
+ * Every live room of the store's not yet finished, finished as its erasure begins, in a call of its
+ * own before the one that erases it, which the core makes as the store's person: every socket in it
+ * is closed (1000), and it is owed its deletion, as when its thread closes (`finishing`). A room that
+ * can't finish is owed its finish, and the erasure ends it all the same (`deleteEveryRoom`). Safe to
+ * run again, finding them finished. Answers null, as JSON can.
  */
-export const finishEveryRoom = Effect.gen(function* () {
+export const finishRooms = Effect.fn("Space.finishRooms")(function* () {
 	yield* Effect.forEach(yield* (yield* Rooms).liveOf(), finishing, { discard: true });
+
+	return null;
 });
 
 /**
  * Every room of the store's still live or owed, deleted as the store is erased, before its storage
  * goes: a room's sockets and storage are its own, which neither the store's closing of its own
  * sockets nor its `deleteAll` is sure to end. None is called first: its finish ran in the store's
- * call before this one (`finishEveryRoom`), and deleting a facet aborts any call to it still running.
+ * call before this one (`finishRooms`), and deleting a facet aborts any call to it still running.
  * Deleting it ends it whatever its state, so a room that couldn't finish is ended all the same. A
  * room that can't be deleted fails the erasure, once every other has been, as do live rooms that
  * can't be read: the erasure carries on past no room, and is run again. Their flags go with the

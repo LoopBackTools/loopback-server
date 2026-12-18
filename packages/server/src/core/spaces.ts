@@ -252,17 +252,6 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 		const personStub = (space: string, person: string) =>
 			storeStub(personStores(), personName(space, person), location);
 
-		/**
-		 * Erases a person's store in two calls: the first finishes its threads' rooms, and the second
-		 * erases it, deleting them, as deleting a room in the call that finished it would abort the
-		 * finish (`Store.finishRooms`). Each is safe to run again, as the erasure is.
-		 */
-		const erasePerson = (space: string, person: string) =>
-			Effect.andThen(
-				callSpace(() => personStub(space, person).finishRooms(), true),
-				callSpace(() => personStub(space, person).erase(), true),
-			);
-
 		const refOf = (space: string, person?: string) =>
 			person === undefined
 				? spaceStores().idFromName(space).toString()
@@ -322,6 +311,24 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 					learns === false ? { ...called, learns } : called,
 				);
 			};
+
+			/**
+			 * Erases a person's store in two calls: the first, an operation called as its person, with
+			 * the store's version envelope as every call carries, finishes its threads' rooms; and the
+			 * second erases it, deleting them, as deleting a room in the call that finished it would
+			 * abort the finish. A store erased before, which doesn't know whose it is, refuses the first
+			 * as `SpaceErasing` and holds no room. Each is safe to run again, as the erasure is.
+			 */
+			const erasePerson = (space: string, person: string) =>
+				Effect.andThen(
+					personOf(space, person, { id: person, groups: [] }, false)
+						.finishRooms()
+						.pipe(
+							Effect.asVoid,
+							Effect.catchTag("SpaceErasing", () => Effect.void),
+						),
+					callSpace(() => personStub(space, person).erase(), true),
+				);
 
 			return Spaces.of({
 				workspace: (space, reader) =>

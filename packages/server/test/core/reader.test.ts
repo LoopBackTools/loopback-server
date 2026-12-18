@@ -540,6 +540,7 @@ const guarded = (askId: string, reader: string) =>
 			),
 		removeSharee: (store) => store.removeSharee("cy", [askId]),
 		leaveRooms: (store) => store.leaveRooms(["cy"], [askId]),
+		finishRooms: (store) => store.finishRooms(),
 	}) satisfies {
 		readonly [K in Exclude<keyof typeof personOperations, Open>]: (
 			store: PersonClient,
