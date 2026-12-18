@@ -2,6 +2,35 @@
 
 ## [Unreleased]
 
+## [0.12.2] - 2026-12-18
+
+Loopback's contract is unchanged, at revision 6, Messages' at revision 2, and the cores' RPC at revision 2.
+Fixes for what the Workers runtime reported on a busy core. A deployment has nothing to set. **A deployment
+on 0.11.4 passes through 0.12.0 first, and rolls back to 0.11.4 through 0.12.0.**
+
+- **A thread's room is deleted by its store's alarm, in a call of its own, not in the call that closed the
+  thread.** Deleting the room's facet straight after its finish aborted the finish, which the runtime logged
+  as an exception on every answered thread with an open room. The thread's room flag gains a step, 4, for a
+  room that finished and is owed its deletion: no call reaches a room at that step, none admits anyone to
+  it, and the alarm run that finished a room deletes it in a later run. A rollback to 0.12.0 reads it as a
+  finish owed, and finishes and deletes the room.
+- **Erasing a person's store finishes its rooms in one call and deletes them in the next.** The person's
+  store gains the operation `finishRooms`, which a core erasing a space or removing a person calls through
+  the store's `call`, as it calls everything else, ahead of `erase`, so a store still on 0.12.0 refuses it
+  as `Outdated` and is called again once it runs this code.
+- **A file read whose client leaves cancels the core's stream.** The edge hands the core's body on through
+  `IdentityTransformStream`, piped with the request's signal, so the core's `Files_read` ends as answered
+  instead of being cancelled as hung. The request's signal aborts on a client's disconnect with the
+  `enable_request_signal` compatibility flag, or a compatibility date of 2026-11-17 or later.
+- **A Messages board renews the names whose agents hold waits open together.** An open wait is heard from as
+  a call is, its lease renewed once less than a minute of it is left, so the board's alarm runs about once a
+  minute for all of them, not once at each name's end, which on a busy board ran it often enough for the
+  runtime to warn of recurring alarms.
+- **A Messages board hands its host the threads it opened in a window of 30 seconds together**
+  (`COUNT_FLUSH_MS`), where it ran its alarm once for each new thread.
+- **A Messages directory no longer serves `reached`**, which only a 0.11.4 board calls; 0.12.0's call
+  `reachedWith` alone.
+
 ## [0.12.0] - 2026-12-17
 
 Loopback's contract is unchanged, at revision 6, Messages' at revision 2, and the cores' RPC at revision 2.
