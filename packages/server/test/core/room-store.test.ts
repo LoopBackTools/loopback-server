@@ -1223,6 +1223,7 @@ describe("a thread's room as the thread moves", () => {
 		const hold = holdNextRoomOpen();
 		const entering = upgradeWith(ticket);
 		await hold.reached;
+		const from = roomEnds.length;
 
 		await run(ada.close(askId, "Not needed now."));
 		hold.release();
@@ -1236,6 +1237,9 @@ describe("a thread's room as the thread moves", () => {
 			socket === null ? "refused" : await closedWithin(closing(socket)),
 		);
 		await deleting(stub);
+		// The close finished it once: the admission, catching up with the close, finds it no longer
+		// live, and calls it no more. The store's alarm deletes it, whenever it has run by now.
+		expect(roomEnds.slice(from)).toEqual(["finish", "remove"]);
 		expect(await liveIn(stub, askId)).toBe(0);
 		expect(await heldIn(stub, askId)).toEqual([]);
 	});

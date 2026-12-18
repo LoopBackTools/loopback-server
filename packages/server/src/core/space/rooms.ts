@@ -522,8 +522,8 @@ const admitted = Effect.fnUntraced(function* (request: Request, person: string, 
 	const threadMoved = rooms.moved(askId) !== noted.thread;
 	const accessMoved = rooms.moved(askId, person) !== noted.access;
 
-	if (threadMoved || accessMoved) {
-		yield* caughtUp(askId, reader, may.decide, accessMoved);
+	if ((threadMoved || accessMoved) && !(yield* caughtUp(askId, reader, may.decide, accessMoved))) {
+		return undefined;
 	}
 
 	return handed;
@@ -532,12 +532,14 @@ const admitted = Effect.fnUntraced(function* (request: Request, person: string, 
 /**
  * What moved the thread's room, or `reader`'s access to it, while their socket was admitted to it,
  * caught up with once the room holds the socket: a thread closed or gone meanwhile has its room
- * finished, the socket's with it (`finishing`); one still open has its room brought to it as it now
- * stands (`converged`), and their sockets in it closed with 4001, to be admitted anew with what
- * they may now do, or refused, when their access changed (`accessMoved`), or what they may do with
- * the thread as it now stands isn't what they were admitted with (`canEdit`). A close that fails
- * leaves the room owed one (`dropping`), so the socket it holds is closed as the store's alarm pays
- * it.
+ * finished, the socket's with it (`finishing`), unless the close finished it already (`roomClosed`):
+ * then no call reaches the room, and the admission is refused, its socket ending with the room's
+ * deletion. One still open has its room brought to it as it now stands (`converged`), and their
+ * sockets in it closed with 4001, to be admitted anew with what they may now do, or refused, when
+ * their access changed (`accessMoved`), or what they may do with the thread as it now stands isn't
+ * what they were admitted with (`canEdit`). A close that fails leaves the room owed one
+ * (`dropping`), so the socket it holds is closed as the store's alarm pays it. Answers whether the
+ * admission stands.
  */
 const caughtUp = Effect.fnUntraced(function* (
 	askId: string,
@@ -548,9 +550,13 @@ const caughtUp = Effect.fnUntraced(function* (
 	const found = yield* (yield* AskStore).find(askId);
 
 	if (Option.isNone(found) || found.value.status === "closed") {
+		if (!(yield* (yield* Rooms).live(askId))) {
+			return false;
+		}
+
 		yield* finishing(askId);
 
-		return;
+		return true;
 	}
 
 	yield* converged(found.value);
@@ -563,6 +569,8 @@ const caughtUp = Effect.fnUntraced(function* (
 			(room) => room.drop(reader.id),
 		);
 	}
+
+	return true;
 });
 
 /**
