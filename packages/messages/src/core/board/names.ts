@@ -892,7 +892,10 @@ export const release = Effect.fn("Board.release")(function* (input: typeof Relea
 
 /**
  * Settles every lease that has run out by `now`, as the domain decides (`isLive`). A name whose agent
- * holds a wait open was heard from just now, so its lease starts again. Any other lapses: its
+ * holds a wait open is heard from now, as a call from its agent would be: its lease is renewed once
+ * less than a minute of it is left (`renewed`), and one that has run out starts again. So every
+ * settling, the alarm's above all, renews together each waiting name near its end, and the alarm
+ * runs about once a minute for them all, not once at each one's end. Any other run out lapses: its
  * holder's tokens and waits end, it keeps its owner, its epoch and the threads it holds (`lapsed`),
  * so its person's next agent takes it back with them, and a `lapsed` entry records it, with how much
  * was waiting for it and how long nothing was heard. Answers when
@@ -914,7 +917,19 @@ const settle = (now: number) =>
 				}
 
 				if (isLive(state, now, host.lease)) {
-					return [state.holder.heardAt + host.lease];
+					// An open wait is heard from as a call is: once less than a minute of the lease is left.
+					const heard = (yield* waiting.waiting(state.name))
+						? renewed(state, now, host.lease)
+						: null;
+
+					if (heard === null) {
+						return [state.holder.heardAt + host.lease];
+					}
+
+					yield* names.keep(heard);
+					yield* host.arm(now + host.lease);
+
+					return [now + host.lease];
 				}
 
 				if (yield* waiting.waiting(state.name)) {

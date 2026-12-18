@@ -6,6 +6,7 @@ import { ClaimLost, NameOwned, ThreadHeld } from "../../src/domain/errors.ts";
 import { NAME_LEASE_MS, RECEIPT_KEEP_MS } from "../../src/domain/limits.ts";
 import { EVENTS } from "../../src/log/index.ts";
 import type { BoardEnvelope } from "../../src/core/rpc.ts";
+import type { WaitFor } from "../../src/core/waiting.ts";
 import {
 	BO,
 	claim,
@@ -75,12 +76,27 @@ const kindsOf = (board: BoardEnvelope) =>
 const nameRow = (board: BoardEnvelope, name: string) =>
 	Effect.map(rowsOf(board, "names"), (rows) => rows.find((row) => row["name"] === name));
 
-/** Opens a wait for the name `name` on the board, as an agent's wait socket is held: tagged for it. */
+/**
+ * Opens a wait for the name `name` on the board, as an agent's wait socket is held: tagged for it,
+ * and attached with what it waits for, as the board accepts one (`WaitFor`), so a wake that reads
+ * the board's waits finds it one.
+ */
 const openWait = (board: BoardEnvelope, name: string) =>
 	Effect.promise(() =>
 		runInDurableObject(stubOf(board), (_board, state) => {
 			const { 1: socket } = new WebSocketPair();
 			state.acceptWebSocket(socket, ["wait", `wait:${name}`]);
+
+			const waitFor: WaitFor = {
+				name,
+				epoch: 1,
+				person: "ada",
+				after: 0,
+				everything: false,
+				label: null,
+			};
+
+			socket.serializeAttachment(waitFor);
 		}),
 	);
 
@@ -221,6 +237,47 @@ describe("a name's lease", () => {
 				{ ...lapsedEntry("reviewer", 1, start + 4 * NAME_LEASE_MS), seq: 4 },
 			]);
 		}),
+	);
+
+	it.effect(
+		"runs the alarm at most twice a minute for a board of many names whose agents hold waits open, lapsing none",
+		() =>
+			Effect.gen(function* () {
+				const { board, start } = heldBoard();
+				const names = 24;
+
+				// Twenty-four names, claimed 5 s apart, each holding a wait open and making no call.
+				for (let index = 0; index < names; index++) {
+					yield* holdAt(board, start + index * 5000);
+					yield* claim(board, `agent-${index}`);
+					yield* openWait(board, `agent-${index}`);
+				}
+
+				// For ten minutes the alarm runs whenever it is due, and nothing else touches the board.
+				const runs: Array<number> = [];
+
+				for (
+					let due = yield* alarmOf(board);
+					due !== null && due <= start + 10 * 60_000;
+					due = yield* alarmOf(board)
+				) {
+					yield* holdAt(board, due);
+					expect(yield* runAlarm(board)).toBe(true);
+					runs.push(due);
+				}
+
+				expect(yield* kindsOf(board)).not.toContain("lapsed");
+
+				const busiest = Math.max(
+					...runs.map((run) => runs.filter((other) => other >= run && other < run + 60_000).length),
+				);
+
+				expect(busiest).toBeLessThanOrEqual(2);
+
+				for (let index = 0; index < names; index++) {
+					yield* closeWaits(board, `agent-${index}`);
+				}
+			}),
 	);
 
 	it.effect("keeps a busy name held past its first lease, renewed by its holder's calls", () =>
