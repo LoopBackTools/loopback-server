@@ -61,7 +61,6 @@ const BOARD_SAFE_TWICE: ReadonlySet<BoardOperation> = new Set<BoardOperation>([
  * and the rest reads.
  */
 const DIRECTORY_SAFE_TWICE: ReadonlySet<DirectoryOperation> = new Set<DirectoryOperation>([
-	"reached",
 	"reachedWith",
 	"keepWords",
 	"opened",

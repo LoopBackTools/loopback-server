@@ -8,7 +8,7 @@ import { Effect, Result, Schema } from "effect";
 
 /**
  * A call's arguments, as the store `called` names its operation, `"Board.post"` or
- * `"Directory.reached"`, decoded by the operation's own schema. Arguments that don't decode are a
+ * `"Directory.reachedWith"`, decoded by the operation's own schema. Arguments that don't decode are a
  * fault in the caller: the operation never runs on them. What failed is said as fixed text, since the
  * arguments hold what an agent wrote.
  */

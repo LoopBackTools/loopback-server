@@ -1,8 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { runInDurableObject } from "cloudflare:test";
-import { exports } from "cloudflare:workers";
 import { Effect, Exit, Schema } from "effect";
-import { REVISION } from "../../src/contract/schema.ts";
 import { KeepWordsArguments } from "../../src/core/pause-words.ts";
 import type { Pause, PauseWord } from "../../src/rpc/index.ts";
 import { ADA, BO } from "./board.ts";
@@ -358,25 +355,6 @@ describe("the host's words", () => {
 				}),
 			);
 			expect(yield* directoryRows(space, "pause_words")).toEqual([]);
-		}),
-	);
-
-	it.effect("an old board's reached still gets a boolean from a new directory", () =>
-		Effect.promise(async () => {
-			const { space, now } = heldSpace();
-
-			await core().pause(space, [paused(subscribe(now + DAY))], 5);
-
-			// As a 0.11.4 board calls it: its own operation, read as a boolean alone.
-			expect(
-				await runInDurableObject(exports.Directory.getByName(space), async (directory) =>
-					directory.call(
-						"reached",
-						{ board: "alpha", person: ADA.id },
-						{ revision: REVISION, build: undefined },
-					),
-				),
-			).toMatchObject({ value: true });
 		}),
 	);
 });

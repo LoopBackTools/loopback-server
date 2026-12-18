@@ -696,7 +696,9 @@ this section says which is Messages'.
   deletes the four a 0.9.1 core called to cancel a 2025-era client's call, a board's `takeBack` and a
   directory's `waitingOn`, `cancelCall` and `cancelled`, with the core's own `cancelCall` and the
   tables they were kept in (a board's migration 0013, a directory's 0005). 0.11.4 reads none of the
-  tables, so a rollback to it still runs both stores.
+  tables, so a rollback to it still runs both stores. 0.12.2 deletes a directory's `reached`, which a
+  0.11.4 board calls and 0.12.0's never does: a deployment on 0.11.4 passes through 0.12.0 first, and
+  rolls back to 0.11.4 through 0.12.0.
 - **MCP.** MCP versions its own protocol on every request, and the tools' inputs only grow, as
   Loopback's do.
 

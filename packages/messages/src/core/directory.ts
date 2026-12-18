@@ -104,40 +104,27 @@ type DirectoryServices = SqlClient.SqlClient | Transactions | PauseWords;
 /**
  * The board `board` may hold something of the person `person`'s from now on: the directory knows it
  * from now on, unless the person's removal is under way, which it answers by refusing it, knowing
- * nothing new.
+ * nothing new; and the host's last word on the person, for the board to keep its copy of: none where
+ * the host never said one. Both are of one moment, so a board is either known when a word is kept,
+ * and told it then (`keepWords`), or hears it here.
  */
-const reached = Effect.fn("Directory.reached")(function* (board: string, person: string) {
+const reachedWith = Effect.fn("Directory.reachedWith")(function* (board: string, person: string) {
 	const sql = yield* SqlClient.SqlClient;
 
 	return yield* transaction(
 		Effect.gen(function* () {
+			const word = yield* (yield* PauseWords).of(person);
 			const removing = yield* sql`SELECT 1 FROM removals WHERE person = ${person}`.pipe(stored);
 
 			if (removing.length > 0) {
-				return false;
+				return { reached: false, word };
 			}
 
 			yield* sql`INSERT INTO boards (name) VALUES (${board}) ON CONFLICT (name) DO NOTHING`.pipe(
 				stored,
 			);
 
-			return true;
-		}),
-	);
-});
-
-/**
- * What `reached` does, and the host's last word on the person, for the board to keep its copy of: none
- * where the host never said one. Both are of one moment, so a board is either known when a word is
- * kept, and told it then (`keepWords`), or hears it here.
- */
-const reachedWith = Effect.fn("Directory.reachedWith")(function* (board: string, person: string) {
-	return yield* transaction(
-		Effect.gen(function* () {
-			const allowed = yield* reached(board, person);
-			const word = yield* (yield* PauseWords).of(person);
-
-			return { reached: allowed, word };
+			return { reached: true, word };
 		}),
 	);
 });
@@ -237,11 +224,9 @@ const BoardNames = Schema.Array(Schema.String);
  */
 const DIRECTORY_ARGUMENTS = {
 	/**
-	 * The board may hold something of the person's from now on (`reached`), as a board on code before
-	 * 0.12.0 asks it while its workspace's stores move: the release after 0.12.0 deletes it.
+	 * The board may hold something of the person's from now on, answered with the host's last word on
+	 * the person (`reachedWith`).
 	 */
-	reached: Schema.Struct({ board: Schema.String, person: Schema.String }),
-	/** The same, answered with the host's last word on the person (`reachedWith`). */
 	reachedWith: Schema.Struct({ board: Schema.String, person: Schema.String }),
 	/** The host's words on people, to keep: the boards to hand them on to (`keepWords`). */
 	keepWords: KeepWordsArguments,
@@ -269,7 +254,6 @@ export type DirectoryArguments<O extends DirectoryOperation> =
  * stores.ts).
  */
 export const DIRECTORY_ANSWERS = {
-	reached: Schema.Boolean,
 	reachedWith: Schema.Struct({ reached: Schema.Boolean, word: Schema.NullOr(KeptWord) }),
 	keepWords: BoardNames,
 	opened: Schema.Null,
@@ -296,10 +280,6 @@ const operate = (
 	) => Effect.flatMap(argumentsOf(`Directory.${operation}`, schema, args), run);
 
 	switch (operation) {
-		case "reached": {
-			return served(DIRECTORY_ARGUMENTS.reached, ({ board, person }) => reached(board, person));
-		}
-
 		case "reachedWith": {
 			return served(DIRECTORY_ARGUMENTS.reachedWith, ({ board, person }) =>
 				reachedWith(board, person),

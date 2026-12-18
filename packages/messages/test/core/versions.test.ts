@@ -171,7 +171,7 @@ describe("a directory called by newer code", () => {
 		Effect.gen(function* () {
 			const space = freshSpace();
 
-			const refused = yield* directoryCall(space, { revision: REVISION + 1 }, "reached", {
+			const refused = yield* directoryCall(space, { revision: REVISION + 1 }, "reachedWith", {
 				board: "alpha",
 				person: ADA.id,
 			});
@@ -188,13 +188,13 @@ describe("a directory called by newer code", () => {
 			const earlier = new Date(Date.parse(own ?? "") - 60_000).toISOString();
 
 			const answer = decodeExit(
-				yield* directoryCall(space, { revision: REVISION, build: earlier }, "reached", {
+				yield* directoryCall(space, { revision: REVISION, build: earlier }, "reachedWith", {
 					board: "alpha",
 					person: ADA.id,
 				}),
 			);
 
-			expect(Exit.isSuccess(answer) && answer.value).toBe(true);
+			expect(Exit.isSuccess(answer) && answer.value).toEqual({ reached: true, word: null });
 			expect(yield* directoryRows(space, "boards")).toEqual([{ name: "alpha", opened_at: null }]);
 		}),
 	);

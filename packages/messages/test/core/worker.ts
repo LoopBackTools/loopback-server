@@ -232,7 +232,6 @@ const BEFORE: Partial<Record<DirectoryOperation, Moment>> = {
 
 /** The moment a test may land at after each of the directory's operations, where it has one. */
 const AFTER: Partial<Record<DirectoryOperation, Moment>> = {
-	reached: "after reached",
 	reachedWith: "after reached",
 };
 
