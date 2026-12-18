@@ -1222,29 +1222,70 @@ describe("a thread's room as the thread moves", () => {
 	it("finishes the room of a thread its agent closes while a socket is admitted", async () => {
 		const { space, ada, stub } = fresh();
 		const askId = await review(ada);
-		const ticket = await run(ada.roomTicket(askId, "Ada", HZ));
-		const hold = holdNextRoomOpen();
-		const entering = upgradeWith(ticket);
-		await hold.reached;
-		const from = roomEnds.length;
+		const at = Date.now() + DAY;
+		// The alarm is due a day out, so the room is deleted only as the test runs it.
+		holdWorkspace(space, at);
 
-		await run(ada.close(askId, "Not needed now."));
-		hold.release();
-		const response = await entering;
-		const socket = response.status === 101 ? response.webSocket : null;
-		socket?.accept();
+		try {
+			const ticket = await run(ada.roomTicket(askId, "Ada", HZ));
+			const hold = holdNextRoomOpen();
+			const entering = upgradeWith(ticket);
+			await hold.reached;
+			const from = roomEnds.length;
 
-		// The room is deleted under the admission, as the close finished it: whether the pass admits
-		// no one, as here, or the socket is handed over first, none stays open in the finished room.
-		expect(["refused", 1000]).toContain(
-			socket === null ? "refused" : await closedWithin(closing(socket)),
-		);
-		await deleting(space, stub);
-		// The close finished it once: the admission, catching up with the close, finds it no longer
-		// live, and calls it no more. The store's alarm deletes it, whenever it has run by now.
-		expect(roomEnds.slice(from)).toEqual(["finish", "remove"]);
-		expect(await liveIn(stub, askId)).toBe(0);
-		expect(await heldIn(stub, askId)).toEqual([]);
+			await run(ada.close(askId, "Not needed now."));
+			hold.release();
+			const response = await entering;
+
+			// The close finished the room under the admission, which, catching up with the close, finds
+			// it no longer live: it is refused, and calls the room no more.
+			expect(response.webSocket).toBeNull();
+			expect(roomEnds.slice(from)).toEqual(["finish"]);
+			expect(await liveIn(stub, askId)).toBe(4);
+
+			// The store's alarm deletes it.
+			holdWorkspace(space, at + 1);
+			await runDurableObjectAlarm(stub);
+			expect(roomEnds.slice(from)).toEqual(["finish", "remove"]);
+			expect(await liveIn(stub, askId)).toBe(0);
+			expect(await heldIn(stub, askId)).toEqual([]);
+		} finally {
+			releaseWorkspace(space);
+		}
+	});
+
+	it("leaves a room owed its deletion when an admission finds it finished and deleted under it, so nothing a call of its made there outlives the thread", async () => {
+		const { space, ada, stub } = fresh();
+		const askId = await review(ada);
+		const at = Date.now() + DAY;
+		// The alarm is due a day out, so the room is deleted only as the test runs it.
+		holdWorkspace(space, at);
+
+		try {
+			const ticket = await run(ada.roomTicket(askId, "Ada", HZ));
+			const hold = holdNextRoomOpen();
+			const entering = upgradeWith(ticket);
+			await hold.reached;
+
+			// The thread closes, finishing the room, and the alarm deletes it, all under the admission,
+			// whose call to the room the deletion ends.
+			await run(ada.close(askId, "Not needed now."));
+			holdWorkspace(space, at + 1);
+			await runDurableObjectAlarm(stub);
+			hold.release();
+			const response = await entering;
+
+			// The admission, catching up with the close, finds no live room: it is refused, and leaves
+			// the room owed its deletion again, so whatever a call of its made of the room afresh, empty,
+			// the alarm deletes.
+			expect(response.webSocket).toBeNull();
+			expect(await liveIn(stub, askId)).toBe(4);
+			holdWorkspace(space, at + 2);
+			await runDurableObjectAlarm(stub);
+			expect(await liveIn(stub, askId)).toBe(0);
+		} finally {
+			releaseWorkspace(space);
+		}
 	});
 
 	it("counts no moves of a thread's room, nor of anyone's access to it, while no socket is being admitted to it", async () => {
