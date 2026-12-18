@@ -1,7 +1,7 @@
 import { peopleOf, problem, UPLOAD_NOT_FOUND } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import type { Context } from "hono";
-import type { CoreCalls } from "../rpc/types.ts";
+import type { CoreCalls, FileAnswer } from "../rpc/types.ts";
 import { wrapTicket } from "./addresses.ts";
 import { AGENT_OPERATIONS, coreOnFirstUse } from "./agent.ts";
 import type { AgentCaller } from "./agent.ts";
@@ -26,6 +26,31 @@ const accessOf = (call: EdgeCall): Access => {
 
 /** The core of the workspace the call's access opens. */
 const coreOf = (call: EdgeCall): Promise<CoreCalls> => call.core(accessOf(call).workspace);
+
+/**
+ * A file the core streams over RPC, its body cancelled as the caller leaves (`call.signal`). The
+ * core's call stays open until whoever it handed the stream to reads it to its end or cancels it,
+ * and a browser that leaves a page while its images load does neither: the runtime then cancels the
+ * core's call as hung. The body goes through a pipe the signal aborts, which cancels the core's
+ * stream, and the cancel reaches the core over RPC. The core can't read the file whole instead, as a
+ * video may be past what one RPC message carries (32 MiB).
+ */
+const cancelledAsCallerLeaves = <A extends { readonly status: number }>(
+	call: EdgeCall,
+	answer: A | FileAnswer,
+): A | FileAnswer =>
+	isFile(answer)
+		? {
+				...answer,
+				body: answer.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), {
+					signal: call.signal,
+				}),
+			}
+		: answer;
+
+/** Whether the core answered with a file: its only 200, the rest being refusals. */
+const isFile = (answer: { readonly status: number }): answer is FileAnswer =>
+	answer.status === 200 && "contentType" in answer;
 
 /** What a credential that isn't the person's is told when it tries to answer, snooze or archive. */
 const ANSWERING = "Only the person can answer an ask: this credential is an agent's.";
@@ -218,7 +243,8 @@ export const HANDLERS = {
 					),
 				};
 	},
-	Files_read: async (call, input) => (await coreOf(call)).Files_read(call.caller, input),
+	Files_read: async (call, input) =>
+		cancelledAsCallerLeaves(call, await (await coreOf(call)).Files_read(call.caller, input)),
 	// The person's own settings: an agent's credential reads them, and only the person's changes them,
 	// so an agent can't turn off its own approvals.
 	Settings_read: async (call, input) => (await coreOf(call)).Settings_read(call.caller, input),

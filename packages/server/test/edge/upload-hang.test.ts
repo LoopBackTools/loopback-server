@@ -174,3 +174,29 @@ describe("an upload whose body isn't the length it declares", () => {
 		},
 	);
 });
+
+// A browser that leaves a page while its images load drops each one's response mid-body: the edge's
+// request is aborted, and nothing reads or cancels the body it was answering with any more. The core
+// streams the file over RPC, so its call stays open until the edge cancels what it was handed.
+describe("a file read whose client leaves before reading its body", () => {
+	it("ends the core's call as answered once the request aborts, not left open to be cancelled as hung", async () => {
+		const bytes = image(2_000_000);
+		const { issued, response: stored } = await upload(endingAfter(bytes, 0), bytes.byteLength);
+		expect(stored.status).toBe(201);
+		await endedOnce("Uploads_store");
+
+		const leaving = new AbortController();
+
+		const response = await api(`/files/${issued.uploadId}?owner=owner`, {
+			edge: deploy({}),
+			signal: leaving.signal,
+		});
+
+		expect(response.status).toBe(200);
+		leaving.abort();
+
+		expect(await endedOnce("Files_read")).toEqual([
+			{ method: "Files_read", outcome: "ok", exceptions: [] },
+		]);
+	}, 10_000);
+});
