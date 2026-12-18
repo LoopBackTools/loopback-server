@@ -26,10 +26,21 @@ export const coreTail = () => {
  * call's tail is handed over only once it has ended, so it is polled for, for 5 s at most. The tail
  * is cleared after.
  */
-export const endedOnce = async (method: string): Promise<ReadonlyArray<Ended>> => {
+export const endedOnce = async (method: string): Promise<ReadonlyArray<Ended>> =>
+	(await endedEach([method]))[0] ?? [];
+
+/**
+ * The calls to each of `methods` the core ended since the tail was last cleared, in their order,
+ * once at least one of each has, polled for 5 s at most, as `endedOnce`. The tail is cleared after.
+ */
+export const endedEach = async (
+	methods: ReadonlyArray<string>,
+): Promise<ReadonlyArray<ReadonlyArray<Ended>>> => {
 	let ended: Array<Ended> = [];
 
-	for (let tries = 0; tries < 100 && !ended.some((call) => call.method === method); tries++) {
+	const missing = () => methods.filter((method) => !ended.some((call) => call.method === method));
+
+	for (let tries = 0; tries < 100 && missing().length > 0; tries++) {
 		// oxlint-disable-next-line no-await-in-loop -- polled one read after another until the tail has arrived
 		await scheduler.wait(tries === 0 ? 0 : 50);
 		// oxlint-disable-next-line no-await-in-loop -- as above
@@ -37,11 +48,10 @@ export const endedOnce = async (method: string): Promise<ReadonlyArray<Ended>> =
 	}
 
 	await coreTail().fetch("http://core-tail/?clear");
-	const calls = ended.filter((call) => call.method === method);
 
-	if (calls.length === 0) {
-		throw new Error(`No call to ${method} ended within 5 s.`);
+	if (missing().length > 0) {
+		throw new Error(`No call to ${missing().join(" or ")} ended within 5 s.`);
 	}
 
-	return calls;
+	return methods.map((method) => ended.filter((call) => call.method === method));
 };

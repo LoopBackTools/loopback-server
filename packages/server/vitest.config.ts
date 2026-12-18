@@ -90,7 +90,8 @@ const coreProject = (
  * The Worker that takes the tail of the edge's test Worker in the `upload-workers` project: it keeps
  * how each call to a core's entrypoint ended, the core's own and a test's subclasses of it, and each
  * call to a thread's room, a facet of a person's store (`Room`), by its method, `fetch` for a
- * socket's upgrade, its outcome and the exceptions the runtime logged for it, and answers them,
+ * socket's upgrade and the handler's name for a hibernatable socket's event (`webSocketClose`), its
+ * outcome and the exceptions the runtime logged for it, and answers them,
  * oldest first, to `GET /` (`?clear` empties them first, after reading). Every other invocation's
  * tail, the pool's own and the stores' included, it lets go.
  */
@@ -100,8 +101,13 @@ const CORES = new Set(["Core", "HookedCore", "MisplacedCore", "DyingSocketsCore"
 export default {
 	tail(events) {
 		for (const event of events) {
+			const socketEvent = event.event?.getWebSocketEvent?.webSocketEventType;
 			const method =
-				event.event?.rpcMethod ?? (event.event?.request === undefined ? undefined : "fetch");
+				event.event?.rpcMethod ??
+				(event.event?.request === undefined ? undefined : "fetch") ??
+				(socketEvent === undefined
+					? undefined
+					: "webSocket" + socketEvent[0].toUpperCase() + socketEvent.slice(1));
 
 			if (CORES.has(event.entrypoint) && method !== undefined) {
 				ended.push({

@@ -7,7 +7,7 @@
 import { EVENTS_PROTOCOL, TICKET_PROTOCOL_PREFIX } from "@loopbacktools/contract";
 import { describe, expect, it } from "vitest";
 import { api, BASE, core, fetchEdge, question, reply } from "./helpers.ts";
-import { coreTail, endedOnce } from "./core-tail.ts";
+import { coreTail, endedEach } from "./core-tail.ts";
 
 /** A thread of the owner's asking `text`, in the edge's workspace, whose room the owner has joined. */
 const joined = async (text: string) => {
@@ -44,7 +44,11 @@ const joined = async (text: string) => {
 	return { askId, closed };
 };
 
-const FINISHED = [{ method: "finish", outcome: "ok", exceptions: [] }];
+/** The room's finish, and its socket's close as the client answers it, each ended as answered. */
+const FINISHED = [
+	[{ method: "finish", outcome: "ok", exceptions: [] }],
+	[{ method: "webSocketClose", outcome: "ok", exceptions: [] }],
+];
 
 describe("a thread's room, ended", () => {
 	it("ends the room's finish as answered as a reply closes the thread, the room deleted only in a later call", async () => {
@@ -52,7 +56,7 @@ describe("a thread's room, ended", () => {
 
 		expect((await reply(askId, { outcome: "dismissed" })).status).toBe(200);
 		expect(await closed).toBe(1000);
-		expect(await endedOnce("finish")).toEqual(FINISHED);
+		expect(await endedEach(["finish", "webSocketClose"])).toEqual(FINISHED);
 	});
 
 	// The edge serves one workspace, so this erases it: the file's last test.
@@ -62,6 +66,6 @@ describe("a thread's room, ended", () => {
 		await core().erase("default");
 
 		expect(await closed).toBe(1000);
-		expect(await endedOnce("finish")).toEqual(FINISHED);
+		expect(await endedEach(["finish", "webSocketClose"])).toEqual(FINISHED);
 	});
 });
