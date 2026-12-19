@@ -174,8 +174,8 @@ stands in front of it has to keep to two things, or somebody could bring a silen
 **It answers 429, never a 5xx, where it refuses because too much was asked.** A 429 keeps a Mac waiting, so
 nobody on the same internet address can open it by asking too often.
 
-**Its own 502, 503 and 504 carry the header.** It gives those where Connect is there and is too busy to
-answer, which somebody may be able to cause.
+**Its own 500, 502, 503 and 504 carry the header.** It gives those where it has run out of connections, or
+where Connect is there and is too busy to answer, and somebody may be able to cause either.
 
 nginx does neither unless it is told to. Its limits
 ([`limit_req`](https://nginx.org/en/docs/http/ngx_http_limit_req_module.html),
@@ -188,7 +188,7 @@ limit_conn_status 429;
 
 location /connect/ {
 	# Beside your own proxy_pass, and what a WebSocket needs.
-	error_page 502 503 504 =503 @connect_away;
+	error_page 500 502 503 504 =503 @connect_away;
 }
 
 location @connect_away {
@@ -202,6 +202,29 @@ location @connect_away {
 Leave `proxy_intercept_errors` off, as it is unless you turn it on, so that what Connect itself answers goes
 through as it is. While Connect is down, the Macs of everyone on your server then keep their doors shut where
 they lose their connection, wake or restart. If nginx is down too, they hear nothing, which is silence.
+
+**These lines don't cover an nginx that is full.** It then closes new connections without a word, which is
+silence too, and one machine can fill it by sending half a request on each of many connections. Whoever has
+a phone that was removed could get in that way, to a Mac that was accepted in the last 24 hours and loses
+its connection meanwhile. Three things make it harder, and none rules it out:
+
+```nginx
+worker_rlimit_nofile 16384;
+
+events {
+	worker_connections 8192; # 512 unless you say so, and those to Connect count too.
+}
+
+http {
+	client_header_timeout 5s; # 60s unless you say so.
+}
+```
+
+- **More connections** take more to fill.
+- **A short `client_header_timeout`** takes back a connection whose request hasn't come whole by then. It
+  doesn't help against somebody who opens another each time.
+- **A limit of connections for each address, in your firewall.** nginx's own `limit_conn` is no use here: it
+  counts a connection only once the whole header of a request has been read.
 
 ## Deleting an account
 
