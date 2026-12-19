@@ -319,12 +319,12 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 	}
 
 	/** Stops the account, one that was deleted too: its tunnels may be waiting still. */
-	async stop(calling: Calling): Promise<Answer<void>> {
-		return this.#ifMade("stop", calling, NO_STORE, stop());
+	async stop(saidAt: number, calling: Calling): Promise<Answer<void>> {
+		return this.#ifMade("stop", calling, NO_STORE, stop(saidAt));
 	}
 
-	async lift(calling: Calling): Promise<Answer<void>> {
-		return this.#ifMade("lift", calling, NO_STORE, lift());
+	async lift(saidAt: number, calling: Calling): Promise<Answer<void>> {
+		return this.#ifMade("lift", calling, NO_STORE, lift(saidAt));
 	}
 
 	async remove(

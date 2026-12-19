@@ -154,8 +154,8 @@ export interface StoreStub {
 	readonly settled: (by: SignedBy, id: string, calling: Calling) => Promise<Answer<void>>;
 	readonly erase: (calling: Calling) => Promise<Answer<void>>;
 	readonly endSignIn: (signIn: string, calling: Calling) => Promise<Answer<void>>;
-	readonly stop: (calling: Calling) => Promise<Answer<void>>;
-	readonly lift: (calling: Calling) => Promise<Answer<void>>;
+	readonly stop: (saidAt: number, calling: Calling) => Promise<Answer<void>>;
+	readonly lift: (saidAt: number, calling: Calling) => Promise<Answer<void>>;
 	/** Opens a WebSocket (`Dialling`). */
 	readonly fetch: (request: Request) => Promise<Response>;
 }
@@ -283,8 +283,10 @@ export const storeOf = (
 		erase: () => ask<void, never>(async (store) => store.erase(calling), true),
 		endSignIn: (signIn: string) =>
 			ask<void, never>(async (store) => store.endSignIn(signIn, calling), true),
-		stop: () => ask<void, "not_found">(async (store) => store.stop(calling), true),
-		lift: () => ask<void, "not_found">(async (store) => store.lift(calling), true),
+		stop: (saidAt: number) =>
+			ask<void, "not_found">(async (store) => store.stop(saidAt, calling), true),
+		lift: (saidAt: number) =>
+			ask<void, "not_found">(async (store) => store.lift(saidAt, calling), true),
 		/** Opens a WebSocket. One that opens after its caller stopped waiting is hung up on at once. */
 		dial: (dial: Dial) =>
 			Effect.suspend(() => {

@@ -238,28 +238,44 @@ const loseTunnel = (mac: string, now: number) =>
 export const removeTunnel = (mac: string) =>
 	change(Effect.flatMap(Clock.currentTimeMillis, (now) => loseTunnel(mac, now)));
 
-/** Whether the account is stopped already, or the refusal that the store is nobody's. */
-const stoppedAlready = Effect.gen(function* () {
-	const [person] = yield* query<{ readonly stopped: number }>`SELECT stopped FROM person`;
+/**
+ * Writes down that the account is stopped or isn't, as was said at `saidAt`, and answers whether that
+ * changed it. What was said before the last that was written down comes late, and changes nothing. It
+ * refuses a store that is nobody's.
+ */
+const sayStopped = (isNow: boolean, saidAt: number) =>
+	Effect.gen(function* () {
+		const [person] = yield* query<{ readonly stopped: number; readonly said: number | null }>`
+			SELECT stopped, stopped_said_at AS said FROM person
+		`;
 
-	return person === undefined ? yield* refuse("not_found") : person.stopped === 1;
-});
+		if (person === undefined) {
+			return yield* refuse("not_found");
+		}
+
+		if (person.said !== null && saidAt < person.said) {
+			return false;
+		}
+
+		yield* query`UPDATE person SET stopped = ${isNow ? 1 : 0}, stopped_said_at = ${saidAt}`;
+
+		return isNow !== (person.stopped === 1);
+	});
 
 /**
  * Stops the account: every tunnel there is goes, and neither a new one nor a new key is to be had until
  * that is lifted. Done twice, it is as done once. Each Mac that lost one is told, if it is connected.
  */
-export const stop = Effect.fn("Connect.stop")(function* () {
+export const stop = Effect.fn("Connect.stop")(function* (saidAt: number) {
 	const sockets = yield* Sockets;
 
 	const macs = yield* change(
 		Effect.gen(function* () {
-			if (yield* stoppedAlready) {
+			if (!(yield* sayStopped(true, saidAt))) {
 				return [];
 			}
 
 			const now = yield* Clock.currentTimeMillis;
-			yield* query`UPDATE person SET stopped = 1`;
 			// One that was going already is asked for again now, and not when its next try is due, as that
 			// may be an hour away and what was asked last said that the account isn't stopped.
 			yield* query`UPDATE tunnels SET turn = turn + 1, due_at = ${now} WHERE wanted = 'gone'`;
@@ -282,8 +298,8 @@ export const stop = Effect.fn("Connect.stop")(function* () {
 });
 
 /** Lifts the stop. A Mac may then ask for a tunnel, and gets a new one. */
-export const lift = Effect.fn("Connect.lift")(function* () {
-	yield* change(Effect.andThen(stoppedAlready, query`UPDATE person SET stopped = 0`));
+export const lift = Effect.fn("Connect.lift")(function* (saidAt: number) {
+	yield* change(sayStopped(false, saidAt));
 });
 
 /** Sets an address of the person's own, in place of any tunnel of ours. */

@@ -38,6 +38,11 @@ export type Sent =
 
 let people = 0;
 
+let sayings = 0;
+
+/** When a stop, or its lifting, was said: each after the last. */
+const nextSaying = (): number => (sayings += 1);
+
 /** A person no other test knows. `as` says how they call: in an app, or on the web. */
 export const newPerson = () => {
 	people += 1;
@@ -101,10 +106,15 @@ export const newPerson = () => {
 		endSignIn: async (signIn: string) =>
 			Effect.runPromise(endSignIn(exports.ConnectStore, name, signIn, {})),
 		/** We stopped their account, by their store's name. */
-		stop: async () =>
-			Effect.runPromise(stopAccount(exports.ConnectStore, stub().id.toString(), {})),
+		stop: async (saidAt = nextSaying()) =>
+			Effect.runPromise(
+				stopAccount(exports.ConnectStore, { store: stub().id.toString(), saidAt }, {}),
+			),
 		/** We lifted that. */
-		lift: async () => Effect.runPromise(liftStop(exports.ConnectStore, stub().id.toString(), {})),
+		lift: async (saidAt = nextSaying()) =>
+			Effect.runPromise(
+				liftStop(exports.ConnectStore, { store: stub().id.toString(), saidAt }, {}),
+			),
 		/** Runs the store's alarm now, if one is set. */
 		alarm: async () => runDurableObjectAlarm(stub()),
 		/** Breaks the store's tables, so that each call it takes from now on dies there. */

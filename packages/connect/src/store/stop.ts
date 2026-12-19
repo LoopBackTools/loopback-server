@@ -17,6 +17,17 @@ export class StoreNotFound extends Data.TaggedError("StoreNotFound") {
 	override readonly message = StoreNotFound[SafeMessage];
 }
 
+/** One account to stop, or whose stop to lift. */
+export interface Stopping {
+	/** Its store's name, as in the address of a Mac's calls. */
+	readonly store: string;
+	/**
+	 * When that was said, in ms since 1970, by one clock for all of them. What was said before the last that
+	 * the store was told comes late, as a queue may bring it, and changes nothing.
+	 */
+	readonly saidAt: number;
+}
+
 /** Asks one thing of the store named `store`, if there is one. */
 const askOf = (
 	stores: ByName,
@@ -43,24 +54,23 @@ const askOf = (
 
 /**
  * Stops one account, as one that abuses our tunnels, from the namespace of the class `connectStore`
- * answered, for a Worker whose environment is `env`. `store` is its store's name, as in the address of a
- * Mac's calls. Its tunnels go, with their addresses, and it gets no other until `liftStop`. Nothing else
- * of it changes. It works on one that was deleted too, while that has tunnels still to remove. It is
- * never served over HTTP.
+ * answered, for a Worker whose environment is `env`. Its tunnels go, with their addresses, and it gets no
+ * other until `liftStop`. Nothing else of it changes. It works on one that was deleted too, while that has
+ * tunnels still to remove. It is never served over HTTP.
  */
 export const stopAccount = (
 	stores: ByName,
-	store: string,
+	{ store, saidAt }: Stopping,
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- as in `askOf`
 	env: unknown,
 ): Effect.Effect<void, StoreNotFound | StoreUnreachable> =>
-	askOf(stores, store, env, (of) => of.stop());
+	askOf(stores, store, env, (of) => of.stop(saidAt));
 
 /** Lifts the stop of an account, called as `stopAccount` is. Its Macs may then ask for a new tunnel. */
 export const liftStop = (
 	stores: ByName,
-	store: string,
+	{ store, saidAt }: Stopping,
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- as in `askOf`
 	env: unknown,
 ): Effect.Effect<void, StoreNotFound | StoreUnreachable> =>
-	askOf(stores, store, env, (of) => of.lift());
+	askOf(stores, store, env, (of) => of.lift(saidAt));

@@ -35,7 +35,7 @@ const doneTo = async (
 	stores: Parameters<typeof stopAccount>[0] = exports.ConnectStore,
 ) =>
 	Effect.runPromise(
-		Effect.match(doing(stores, store, {}), {
+		Effect.match(doing(stores, { store, saidAt: 1 }, {}), {
 			onFailure: ({ _tag }) => _tag,
 			onSuccess: () => "done",
 		}),
@@ -114,6 +114,10 @@ const tunnelsOf = async (person: Person) => (await rowsOf(person))["tunnels"] ??
 
 const namesOf = async (person: Person) =>
 	(await tunnelsOf(person)).flatMap(({ name }) => (Predicate.isString(name) ? [name] : []));
+
+/** Whether a store has it written down that its account is stopped. */
+const standingOf = (rows: Awaited<ReturnType<typeof rowsOf>>) =>
+	rows["person"]?.map(({ stopped }) => stopped);
 
 /** What the calls to remove this tunnel said of the account, in turn. */
 const saidOf = (name: string) =>
@@ -324,7 +328,9 @@ describe("an account that we stopped", () => {
 		const once = await rowsOf(ada);
 		await ada.stop();
 
-		expect(await rowsOf(ada)).toEqual(once);
+		const twice = await rowsOf(ada);
+		expect(twice).toEqual({ ...once, person: twice["person"] });
+		expect(standingOf(twice)).toEqual([1]);
 	});
 
 	it("is nobody else: another person's tunnel is as it was", async () => {
@@ -334,6 +340,45 @@ describe("an account that we stopped", () => {
 
 		expect(await rowsOf(bo)).toEqual(before);
 		expect(await tunnelOf(mac)).toEqual(tunnel);
+	});
+});
+
+describe("what was said of an account, where it comes late", () => {
+	it("doesn't stop one again whose stop was lifted since, nor lift a stop said since", async () => {
+		const { ada, mac } = await withTunnel();
+		await ada.stop(100);
+		await ada.lift(200);
+		await tunnelUp(mac);
+
+		// The queue brings the first stop once more.
+		await ada.stop(100);
+		expect(await tunnelOf(mac)).toMatchObject({ status: "ready" });
+
+		await ada.stop(300);
+		await ada.lift(200);
+		expect(await refusal(await mac.call("POST", "/tunnel"))).toBe("403 tunnel.stopped");
+	});
+
+	it("comes to the same where the lift came before its stop did", async () => {
+		const { ada, mac, tunnel } = await withTunnel();
+		await ada.lift(200);
+		await ada.stop(100);
+
+		expect(await tunnelOf(mac)).toEqual(tunnel);
+	});
+
+	it("is still told apart once the store began anew, and once the account was deleted", async () => {
+		const { ada, name } = await withTunnel();
+		CLOUD.down = true;
+		await ada.lift(200);
+		await evictDurableObject(ada.stub());
+		await ada.erase();
+		await ada.stop(100);
+		expect(standingOf(await rowsOf(ada))).toEqual([0]);
+
+		await ada.stop(300);
+		expect(standingOf(await rowsOf(ada))).toEqual([1]);
+		await expect.poll(() => saidOf(name).at(-1)).toBe(true);
 	});
 });
 
@@ -355,14 +400,16 @@ describe("a stop that was lifted", () => {
 		const { ada, mac, tunnel } = await withTunnel();
 		const before = await rowsOf(ada);
 		await ada.lift();
-		expect(await rowsOf(ada)).toEqual(before);
+		const after = await rowsOf(ada);
+		expect(after).toEqual({ ...before, person: after["person"] });
+		expect(standingOf(after)).toEqual([0]);
 		expect(await tunnelOf(mac)).toEqual(tunnel);
 
 		await ada.stop();
 		await ada.lift();
 		const once = await rowsOf(ada);
 		await ada.lift();
-		expect((await rowsOf(ada))["person"]).toEqual(once["person"]);
+		expect(standingOf(await rowsOf(ada))).toEqual(standingOf(once));
 		expect((await mac.call("POST", "/tunnel")).status).toBe(202);
 	});
 });
@@ -555,7 +602,7 @@ describe("what was under way as an account was stopped", () => {
 					},
 				});
 
-				await take(Effect.all([before, asked, stop()], { concurrency: "unbounded" }));
+				await take(Effect.all([before, asked, stop(1)], { concurrency: "unbounded" }));
 
 				return all();
 			});
