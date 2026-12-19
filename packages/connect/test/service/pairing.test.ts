@@ -12,6 +12,7 @@ import {
 	newPhone,
 	pair,
 	reallyHome,
+	restarted,
 	targetOf,
 } from "../devices/household.ts";
 import { b64u, fields, newKey } from "../devices/keys.ts";
@@ -235,8 +236,8 @@ describe("two honest devices, through the real service", () => {
 	});
 
 	it("may both be Macs, and the holder isn't put on the joiner's list", async () => {
-		const { service, time, mac } = await reallyHome();
-		const work = new Mac({ device: await newDevice("mac", "Work Mac"), service, time });
+		const { service, time, mac, shelf } = await reallyHome();
+		const work = new Mac({ device: await newDevice("mac", "Work Mac"), service, time, shelf });
 		await pair(mac, work, [mac]);
 
 		expect(mac.listed).toMatchObject([{ id: work.id, kind: "mac", name: "Work Mac" }]);
@@ -544,6 +545,9 @@ describe("an approval", () => {
 	});
 });
 
+/** A Mac as `GET /macs` gives it. */
+const macOf = (id: string, registeredAt = "2026-12-19T10:00:00.000Z") => ({ id, registeredAt });
+
 /** A Mac that may reach another, as pairing left it. */
 const withAnother = async () => {
 	const home = await macAtHome();
@@ -582,19 +586,19 @@ describe("an agent's call to another Mac", () => {
 			why: "the service hasn't said which Macs there are",
 		});
 		time.pass(60_000);
-		between.answerMacs = () => ({ macs: [other.id] });
+		between.answerMacs = () => ({ macs: [macOf(other.id)] });
 		expect(await mac.callFor(other.id)).toHaveProperty("isOpen");
 
 		// What a daemon was told is gone when it stops.
 		between.answerMacs = () => ({ silent: true });
-		expect(await mac.restarted().callFor(other.id)).toHaveProperty("why");
+		expect(await restarted(mac).callFor(other.id)).toHaveProperty("why");
 	});
 
 	it("isn't made to one that the last good answer left out, or that isn't this account's", async () => {
 		const { mac, between, other } = await withAnother();
 		const elsewhere = await newDevice("mac", "Another account's");
 		mac.macs.keep([{ id: elsewhere.id, name: elsewhere.name, machine: "" }], "another store");
-		between.answerMacs = () => ({ macs: [elsewhere.id] });
+		between.answerMacs = () => ({ macs: [macOf(elsewhere.id)] });
 
 		expect(await mac.callFor(other.id)).toEqual({ why: "that Mac is gone" });
 		expect(await mac.callFor(elsewhere.id)).toEqual({ why: "not a Mac of this account" });
@@ -602,7 +606,7 @@ describe("an agent's call to another Mac", () => {
 
 	it("asks again when the answer is over 5 minutes old, and at most once a minute", async () => {
 		const { mac, between, other, time } = await withAnother();
-		between.answerMacs = () => ({ macs: [other.id] });
+		between.answerMacs = () => ({ macs: [macOf(other.id)] });
 		const closing = await mac.callFor(other.id);
 
 		if ("close" in closing) {
@@ -627,7 +631,7 @@ describe("an agent's call to another Mac", () => {
 
 	it("ends when an answer leaves that Mac out, which is asked every 5 minutes meanwhile", async () => {
 		const { mac, between, other, time } = await withAnother();
-		between.answerMacs = () => ({ macs: [other.id] });
+		between.answerMacs = () => ({ macs: [macOf(other.id)] });
 		const call = await mac.callFor(other.id);
 		const isOpen = () => "isOpen" in call && call.isOpen();
 		time.pass(300_000);
@@ -640,9 +644,39 @@ describe("an agent's call to another Mac", () => {
 		await expect.poll(isOpen).toBe(false);
 	});
 
+	it("ends, and no other is made, once that Mac was registered at another time", async () => {
+		const { mac, between, other, time } = await withAnother();
+		between.answerMacs = () => ({ macs: [macOf(other.id)] });
+		const call = await mac.callFor(other.id);
+		expect("isOpen" in call && call.isOpen()).toBe(true);
+
+		// It was removed in between, which nobody who asks only afterwards sees.
+		between.answerMacs = () => ({ macs: [macOf(other.id, "2026-12-19T11:00:00.000Z")] });
+		time.sleep(300_001);
+		expect(await mac.callFor(other.id)).toEqual({ why: "that Mac is gone" });
+		expect("isOpen" in call && call.isOpen()).toBe(false);
+		time.sleep(300_001);
+		expect(await mac.callFor(other.id)).toEqual({ why: "that Mac is gone" });
+
+		// Pairing anew keeps it without a time, so it takes the one it has now.
+		mac.macs.keep([{ id: other.id, name: other.name, machine: "" }], between.store);
+		time.sleep(300_001);
+		expect(await mac.callFor(other.id)).toHaveProperty("isOpen");
+	});
+
+	it("ends at once when an order removes that Mac", async () => {
+		const { mac, between, other, wire } = await withAnother();
+		between.answerMacs = () => ({ macs: [macOf(other.id)] });
+		const call = await mac.callFor(other.id);
+		const order = crypto.randomUUID().replaceAll("-", "");
+		await wire.give({ said: JSON.stringify({ type: "removal", order, device: other.id }) });
+		expect("isOpen" in call && call.isOpen()).toBe(false);
+		expect(await mac.callFor(other.id)).toHaveProperty("why");
+	});
+
 	it("has nothing left to go by once this Mac has moved", async () => {
 		const { mac, between, other, keeper } = await withAnother();
-		between.answerMacs = () => ({ macs: [other.id] });
+		between.answerMacs = () => ({ macs: [macOf(other.id)] });
 		const call = await mac.callFor(other.id);
 		const next = new Between();
 		const moving = mac.turnOn(next);
@@ -675,7 +709,7 @@ describe("an agent's call to another Mac", () => {
 		expect("isOpen" in call && call.isOpen()).toBe(true);
 		await ada.remove({ device: other.id });
 		time.sleep(300_001);
-		expect(await mac.callFor(other.id)).toEqual({ why: "that Mac is gone" });
+		expect(await mac.callFor(other.id)).toEqual({ why: "not a Mac of this account" });
 		expect("isOpen" in call && call.isOpen()).toBe(false);
 	});
 });
@@ -719,6 +753,7 @@ describe("a statement", () => {
 			expect(await faultOf(statement), fault).toBe(fault);
 		}
 
+		// Counted as it came, so an accent written apart is one more.
 		expect(await faultOf({ ...good, name: "e\u0301".repeat(32) })).toBeUndefined();
 		expect(await faultOf({ ...good, name: `${"e\u0301".repeat(32)}e` })).toBe("its name");
 
@@ -731,6 +766,13 @@ describe("a statement", () => {
 			// oxlint-disable-next-line no-await-in-loop -- as above
 			expect(await statementFault(good, "joiner", own, [known])).toBe("a key another has");
 		}
+	});
+
+	it("is kept under its name just as it came", async () => {
+		const { between, time, mac } = await macAtHome();
+		const name = "Zoe\u0301's iPhone";
+		await pair(mac, await newPhone(between, time, name), [mac]);
+		expect(mac.listed.map((entry) => entry.name)).toEqual([name]);
 	});
 
 	it("has its name shown with a mark for what draws nothing or turns text round", () => {

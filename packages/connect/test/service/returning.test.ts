@@ -2,6 +2,7 @@
 // told something its service shouldn't say. Its door opens only once it can't have missed a removal.
 import { describe, expect, it } from "vitest";
 import type { Device as Listed, Seen } from "../../src/contract/index.ts";
+import { newSigner, textOf } from "../devices/allowed.ts";
 import { Between, madeId } from "../devices/between.ts";
 import { machineOf, newDevice, statementOf } from "../devices/device.ts";
 import {
@@ -9,19 +10,23 @@ import {
 	Keeper,
 	macAtHome,
 	macWithPhone,
+	copyOf,
 	newPhone,
 	pair,
 	reallyHome,
+	restarted,
 	soon,
 	targetOf,
 } from "../devices/household.ts";
 import { b64u, newKey, randomBytes } from "../devices/keys.ts";
 import { Time } from "../devices/lines.ts";
-import type { Wire } from "../devices/lines.ts";
+import type { Heard, Wire } from "../devices/lines.ts";
 import { Mac } from "../devices/mac.ts";
 import { signGrant } from "../devices/phone.ts";
 import type { Phone } from "../devices/phone.ts";
+import { typeBoth } from "../devices/pairing.ts";
 import type { Answered } from "../devices/pairing.ts";
+import { Waits } from "../devices/waits.ts";
 import { readFromMac } from "../devices/messages.ts";
 import type { FromService } from "../devices/messages.ts";
 import { onBytes, removedBytes, seenBytes, verified } from "../devices/signed.ts";
@@ -54,6 +59,9 @@ const listing = ({ id, name, device }: Mac, pass: string): Listed => ({
 	mac: { presence: "offline", pass },
 });
 
+/** A pass such as a service gives. */
+const newPass = () => b64u(randomBytes(32));
+
 /** Every item the Mac wrote since `from` items were written. */
 const writtenSince = ({ storage }: Mac, from: number): ReadonlyArray<Item> =>
 	// oxlint-disable-next-line typescript/no-unsafe-return -- what the storage wrote, from an `Item`
@@ -75,6 +83,13 @@ const seenBy = async (mac: Mac, number: number, print = b64u(randomBytes(32))): 
 	print,
 	sig: await machineOf(mac.device).sign(seenBytes(number, print)),
 });
+
+/** The `seen` of the version a Mac has now. */
+const seenNow = async (mac: Mac): Promise<Seen> => {
+	const { number, print } = item(mac);
+
+	return seenBy(mac, number, print);
+};
 
 /** A tick of everything that is ready to run. */
 const settle = async () => {
@@ -286,7 +301,7 @@ describe("turning Connect on", () => {
 		const on = mac.storage.copy();
 		await mac.turnOff();
 		mac.storage.putBack(on);
-		const again = mac.restarted();
+		const again = restarted(mac);
 		const starting = again.start();
 		await keeper.serve(await between.call());
 		await starting;
@@ -330,7 +345,7 @@ describe("an old list put back", () => {
 	it("is caught after a restart by the service's `seen`, and emptied and turned off in one write", async () => {
 		const { between, keeper, mac, phone, old } = await restored();
 		mac.storage.putBack(old);
-		const again = mac.restarted();
+		const again = restarted(mac);
 		const from = again.storage.written.length;
 		const starting = again.start();
 
@@ -342,7 +357,7 @@ describe("an old list put back", () => {
 		expect(writtenSince(again, from)).toMatchObject([{ listed: [], shutOut: [], on: false }]);
 
 		// A restart straight after doesn't bring it back.
-		const later = again.restarted();
+		const later = restarted(again);
 
 		expect([later.on, later.listed, later.door]).toEqual([false, [], "closed"]);
 	});
@@ -355,7 +370,7 @@ describe("an old list put back", () => {
 		mac.storage.putBack(old);
 
 		// The old list goes on by itself, with a service that says nothing of it.
-		const strayed = mac.restarted();
+		const strayed = restarted(mac);
 		const starting = strayed.start();
 		time.pass(10_000);
 		await starting;
@@ -374,7 +389,7 @@ describe("an old list put back", () => {
 		await tablet.reach(mac);
 		const last = tablet.macs.seenOf(mac.id);
 		mac.storage.putBack(old);
-		const strayed = mac.restarted();
+		const strayed = restarted(mac);
 		const starting = strayed.start();
 		time.pass(10_000);
 		await starting;
@@ -389,7 +404,7 @@ describe("an old list put back", () => {
 			const { between, keeper, mac, phone, old } = await restored();
 			const held = keeper.held;
 			mac.storage.putBack(old);
-			const strayed = mac.restarted();
+			const strayed = restarted(mac);
 
 			for (let n = 0; n < changes; n += 1) {
 				// oxlint-disable-next-line no-await-in-loop -- one after another
@@ -420,7 +435,7 @@ describe("an old list put back", () => {
 
 			// The same old list, put back once more, is still caught.
 			strayed.storage.putBack(old);
-			const once = strayed.restarted();
+			const once = restarted(strayed);
 			const last = once.start();
 			await keeper.serve(await between.call());
 			await last;
@@ -444,9 +459,8 @@ describe("an old list put back", () => {
 		const before = mac.storage.copy();
 		const good = await seenBy(mac, 99);
 		const forged = { ...good, sig: await (await newKey()).sign(seenBytes(99, good.print)) };
-		await give(wire, { type: "seen", seen: forged });
-
 		expect(await mac.knock(phone.device.person.public, forged)).toHaveProperty("seen");
+		await give(wire, { type: "seen", seen: forged });
 		expect(mac.storage.copy()).toBe(before);
 	});
 
@@ -507,7 +521,7 @@ describe("a Mac the service doesn't know", () => {
 			await settle();
 			expect(mac.door).toBe("closed");
 
-			const again = mac.restarted();
+			const again = restarted(mac);
 			const starting = again.start();
 			time.pass(10_000);
 			await starting;
@@ -571,7 +585,7 @@ describe("a Mac the service doesn't know", () => {
 		await settle();
 		expect(between.calls).toBe(0);
 
-		const again = mac.restarted();
+		const again = restarted(mac);
 		await again.start();
 		expect([again.on, again.refused]).toEqual([false, true]);
 		expect(await phone.reach(again)).toEqual({ why: "closed" });
@@ -604,7 +618,7 @@ describe("a Mac the service doesn't know", () => {
 /** A Mac with a phone, its daemon started again and its service not yet answering. */
 const beingAsked = async () => {
 	const home = await macWithPhone();
-	const mac = home.mac.restarted();
+	const mac = restarted(home.mac);
 	const asked = mac.start();
 
 	return { ...home, mac, asked, call: await home.between.call() };
@@ -819,7 +833,7 @@ describe("the door", () => {
 
 	it("doesn't open by itself where the Mac had no network to ask over", async () => {
 		const { mac: before, between, time, keeper } = await macWithPhone();
-		const mac = before.restarted();
+		const mac = restarted(before);
 		mac.networkIs(false);
 		void mac.start();
 		time.pass(60_000);
@@ -992,7 +1006,7 @@ describe("a removal that waits", () => {
 		expect(mac.door).toBe("waiting");
 		expect(await phone.reach(mac)).toEqual({ why: "waiting" });
 
-		const again = mac.restarted();
+		const again = restarted(mac);
 		const asked = again.start();
 		const call = await soon(between.call());
 		time.pass(10_000);
@@ -1057,7 +1071,7 @@ describe("a removal that waits", () => {
 	});
 
 	it("isn't over before its write is, so the door stays shut where that fails", async () => {
-		const { mac, phone, wire, time, between, keeper, order } = await toldOfOne();
+		const { mac, phone, wire, between, keeper, order } = await toldOfOne();
 		mac.storage.readable = false;
 		await give(wire, order);
 		mac.storage.readable = true;
@@ -1065,7 +1079,6 @@ describe("a removal that waits", () => {
 		expect([mac.door, item(mac).waits]).toEqual(["waiting", true]);
 		expect(await phone.reach(mac)).toEqual({ why: "waiting" });
 		keeper.orders = [order];
-		await nextTry(time);
 		await keeper.serve(await soon(between.call()));
 		expect([mac.door, mac.listed]).toEqual(["open", []]);
 	});
@@ -1109,7 +1122,6 @@ describe("a removal that waits", () => {
 		mac.storage.readable = true;
 
 		expect(mac.door).toBe("waiting");
-		await nextTry(time);
 		const call = await soon(between.call());
 		time.pass(10_000);
 		await settle();
@@ -1246,7 +1258,7 @@ describe("a Mac that moves to another service", () => {
 		expect(heldBy(keeper).number).toBe(before.number + 1);
 		expect(between.registrations).toHaveLength(1);
 		expect(next.registrations).toHaveLength(1);
-		expect(writtenSince(mac, from)[1]).toMatchObject({
+		expect(writtenSince(mac, from)[2]).toMatchObject({
 			number: before.number + 2,
 			address: next.address,
 			store: next.store,
@@ -1290,7 +1302,9 @@ describe("a Mac that moves to another service", () => {
 		const kept = mac.turnOn(next);
 		const first = (await soon(between.call())).take();
 		await give(first, { type: "seen", seen: heldBy(keeper), waiting: 0 });
-		await give(first, { type: "seen", seen: await seenBy(mac, number - 1), waiting: 0 });
+		await give(first, { type: "seen", seen: heldBy(keeper) });
+		await give(first, { type: "seen", seen: heldBy(keeper) });
+		await first.give({ closed: 1006 });
 		expect(await soon(kept)).toBe("the old service hasn't heard");
 
 		const unsigned = mac.turnOn(next);
@@ -1299,6 +1313,20 @@ describe("a Mac that moves to another service", () => {
 		await give(second, { type: "seen", seen: { number: number + 9, print, sig }, waiting: 0 });
 		expect(await soon(unsigned)).toBe("the old service hasn't heard");
 		expect(second.said).toEqual([]);
+	});
+
+	it("is taken as heard when the old one holds another version under that number", async () => {
+		const { mac, between, next, there } = await movedUnheard();
+		const [{ seen } = {}] = item(mac).owed;
+		const again = restarted(mac);
+		void again.start();
+		await there.serve(await soon(next.call()));
+		mac.setup.time.pass(1000);
+		const wire = (await soon(between.call())).take();
+		const other = await seenBy(mac, seen?.number ?? 0);
+		expect(other.print).not.toBe(seen?.print);
+		await give(wire, { type: "seen", seen: other, waiting: 0 });
+		await until(async () => item(again).owed.length === 0);
 	});
 
 	it("goes on at once where the old one doesn't know it", async () => {
@@ -1321,7 +1349,7 @@ describe("a Mac that moves to another service", () => {
 		// It answers with what it held before, so what it gave last is one older than what it kept.
 		expect(item(mac).owed[0]?.gave?.number).toBe(heldBy(keeper).number - 1);
 
-		const again = mac.restarted();
+		const again = restarted(mac);
 		const asked = again.start();
 		await there.serve(await soon(next.call()));
 		expect(await soon(asked)).toBe("known");
@@ -1382,7 +1410,7 @@ describe("a Mac that moves to another service", () => {
 		await keeper.serve(await soon(between.call()));
 		await there.serve(await soon(next.call()));
 		await soon(moving);
-		const again = mac.restarted();
+		const again = restarted(mac);
 		const asked = again.start();
 		await there.serve(await soon(next.call()));
 
@@ -1390,25 +1418,65 @@ describe("a Mac that moves to another service", () => {
 		expect(between.calls).toBe(0);
 	});
 
-	it("has at most 4 that are owed, and doesn't start a fifth such move", async () => {
+	it("has at most 4 that are owed: a fifth lets the oldest go, once the person heard which", async () => {
 		const { mac, between } = await aboutToMove();
-		const all = [between, ...Array.from({ length: 5 }, () => new Between())];
 
-		for (const [n, next] of all.slice(1, 5).entries()) {
+		const all = [
+			between,
+			...Array.from({ length: 5 }, (_, n) => new Between(`https://n${n + 1}.example.com`)),
+		];
+
+		/** Moves on from the nth, which can't be told. */
+		const on = async (n: number) => {
+			const [from = between, next = between] = all.slice(n);
 			const moving = mac.turnOn(next, true);
-			// oxlint-disable-next-line no-await-in-loop -- one move after another
-			(await soon((all[n] ?? between).call())).refuse(503, "");
-			// oxlint-disable-next-line no-await-in-loop -- as above
+			(await soon(from.call())).refuse(503, "");
 			await new Keeper().serve(await soon(next.call()));
-			// oxlint-disable-next-line no-await-in-loop -- as above
 			expect(await soon(moving)).toBe("known");
+		};
+
+		for (const n of [0, 1, 2, 3]) {
+			expect(mac.letsGo(all[n + 1] ?? between)).toBeUndefined();
+			// oxlint-disable-next-line no-await-in-loop -- one move after another
+			await on(n);
 		}
 
-		expect(mac.owed).toHaveLength(4);
-		const before = mac.storage.copy();
-		expect(await soon(mac.turnOn(all[5], true))).toBe("too many services haven't heard yet");
-		expect(mac.storage.copy()).toBe(before);
-		expect(mac.on).toBe(true);
+		const addresses = () => mac.owed.map(({ address }) => address);
+		expect(addresses()).toEqual(all.slice(0, 4).map(({ address }) => address));
+
+		// Nobody is let go of before the person chose, and the app has said whom that would be.
+		const [, , , , last = between, fifth = between] = all;
+		expect(mac.letsGo(fifth)?.address).toBe(between.address);
+		const refused = mac.turnOn(fifth);
+		(await soon(last.call())).refuse(503, "");
+		expect(await soon(refused)).toBe("the old service hasn't heard");
+		expect(mac.why).toContain(between.address);
+		expect(addresses()).toHaveLength(4);
+
+		await on(4);
+		expect(addresses()).toEqual(all.slice(1, 5).map(({ address }) => address));
+	});
+
+	it("lets none go in a fifth move whose old service can be told", async () => {
+		const { mac, between } = await aboutToMove();
+		const { stamp, ...stored } = item(mac);
+		const seen = await seenBy(mac, 1);
+
+		const owed = [1, 2, 3, 4].map((n) => ({
+			address: `https://n${n}.example.com`,
+			store: between.store,
+			seen,
+			leftAt: "2026-12-19T10:00:00.000Z",
+		}));
+
+		mac.storage.write(stamp, { ...stored, owed });
+		const next = new Between();
+		const moving = mac.turnOn(next, true);
+		(await soon(between.call())).refuse(401, "mac.unknown");
+		await new Keeper().serve(await soon(next.call()));
+
+		expect(await soon(moving)).toBe("known");
+		expect(mac.owed).toEqual(owed);
 	});
 
 	it("takes a finger for the service it names, and for no other", async () => {
@@ -1425,14 +1493,468 @@ describe("a Mac that moves to another service", () => {
 	});
 });
 
-/** A pass such as a service gives. */
-const newPass = () => b64u(randomBytes(32));
+/** The Mac's next call, which comes after exactly this long and not a millisecond sooner. */
+const callAfter = async (time: Time, between: Between, millis: number) => {
+	await settle();
+	time.pass(millis - 1);
+	await settle();
+	expect(between.calls, `before ${millis}`).toBe(0);
+	time.pass(1);
+
+	return soon(between.call());
+};
+
+/** A Mac at home, whose waits aren't varied. */
+const punctual = async () => {
+	const home = await macWithPhone();
+
+	return home;
+};
+
+describe("the waits between a Mac's tries", () => {
+	it.each([
+		[1011, [1, 2, 4, 8, 16, 32, 60, 60]],
+		[1006, [1, 2, 4, 8, 16, 32, 60, 60]],
+		[4005, [1, 2, 4, 8, 16, 32, 64, 128, 256, 300, 300]],
+		[4009, [1, 2, 4, 8, 16, 32, 64, 128, 256, 300, 300]],
+	])("double after a %i, up to the longest there is", async (code, waits) => {
+		const { wire, time, between, keeper } = await punctual();
+		let last = wire;
+
+		for (const wait of waits) {
+			// oxlint-disable-next-line no-await-in-loop -- one connection after another
+			await last.give({ closed: code });
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			last = await keeper.serve(await callAfter(time, between, wait * 1000));
+		}
+	});
+
+	it("are a minute at most again after another code than those two", async () => {
+		const { wire, time, between, keeper } = await punctual();
+		let last = wire;
+
+		for (const [code, wait] of [
+			...[1, 2, 4, 8, 16, 32, 64, 128].map((each) => [4005, each] as const),
+			[1011, 60] as const,
+		]) {
+			// oxlint-disable-next-line no-await-in-loop -- one connection after another
+			await last.give({ closed: code });
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			last = await keeper.serve(await callAfter(time, between, wait * 1000));
+		}
+	});
+
+	/** A Mac that has been closed three times, and waits 8 seconds next. */
+	const closedThrice = async () => {
+		const home = await punctual();
+		const { wire, time, between, keeper } = home;
+		let last = wire;
+
+		for (const wait of [1, 2, 4]) {
+			// oxlint-disable-next-line no-await-in-loop -- one connection after another
+			await last.give({ closed: 1011 });
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			last = await keeper.serve(await callAfter(time, between, wait * 1000));
+		}
+
+		return { ...home, last };
+	};
+
+	it.each([
+		[60_000, 1000],
+		[59_999, 8000],
+	])("after a connection that held for %i ms are %i ms", async (held, wait) => {
+		const { last, time, between } = await closedThrice();
+		time.pass(30_000);
+		await settle();
+		time.pass(held - 30_000);
+		await settle();
+		await last.give({ closed: 1011 });
+		(await callAfter(time, between, wait)).refuse(503, "");
+	});
+
+	it.each(["a sleep", "a network that came back"])("start over after %s", async (what) => {
+		const { last, time, between, mac, phone } = await closedThrice();
+		await last.give({ closed: 1011 });
+		await settle();
+
+		if (what === "a sleep") {
+			time.sleep(60_000);
+			await phone.reach(mac);
+		} else {
+			mac.networkIs(false);
+			mac.networkIs(true);
+		}
+
+		(await soon(between.call())).refuse(503, "");
+		(await callAfter(time, between, 1000)).refuse(503, "");
+	});
+
+	it("are each a little shorter than that, and not all the same", () => {
+		const time = new Time();
+		const each = Array.from({ length: 50 }, () => new Waits(time).next());
+
+		expect(new Set(each).size).toBeGreaterThan(40);
+		expect(Math.min(...each)).toBeGreaterThan(900 - 1);
+		expect(Math.max(...each)).toBeLessThanOrEqual(1000);
+	});
+
+	it("go on after a call that hangs for a minute, whose late connection is closed", async () => {
+		const { wire, time, between, keeper, mac } = await punctual();
+		await wire.give({ closed: 1011 });
+		const hangs = await callAfter(time, between, 1000);
+		await settle();
+		time.pass(60_000);
+		const next = await callAfter(time, between, 2000);
+		const late = hangs.take();
+		await settle();
+
+		expect(late.over).toBe(true);
+		await keeper.serve(next);
+		expect(mac.door).toBe("open");
+	});
+});
+
+/** A Mac turned off while its service was out of reach. */
+const offUnheard = async () => {
+	const home = await punctual();
+	await home.wire.give({ closed: 1006 });
+	await home.mac.turnOff();
+
+	return home;
+};
+
+describe("a Mac turned off while its service can't be reached", () => {
+	it("goes on telling it after a restart, with Connect off, until that gives the `seen` back", async () => {
+		const { mac, between, time, keeper, phone } = await offUnheard();
+		const { print } = item(mac);
+
+		expect(writtenSince(mac, -1)).toMatchObject([{ on: false, owes: true }]);
+		const again = restarted(mac);
+		expect(await again.start()).toBe("over");
+		(await callAfter(time, between, 1000)).refuse(503, "");
+		(await callAfter(time, between, 2000)).refuse(429, "rate.limited");
+		const call = await callAfter(time, between, 4000);
+		keeper.orders = [{ type: "removal", order: madeId(), device: phone.device.id }];
+		await keeper.serve(call);
+		await until(async () => !item(again).owes);
+
+		// Nothing else it said counted.
+		expect(heldBy(keeper).print).toBe(print);
+		expect(item(again)).toMatchObject({ print, on: false });
+		expect([again.door, again.listed.length]).toEqual(["closed", 1]);
+		time.pass(60_000);
+		await settle();
+		expect(between.calls).toBe(0);
+	});
+
+	it("tells it the newest version, where the list changed since", async () => {
+		const { mac, between, time, keeper, phone } = await offUnheard();
+		const call = await callAfter(time, between, 2000);
+		await mac.remove(entryOf(mac, phone.device).entry);
+		await keeper.serve(call);
+		await until(async () => !item(mac).owes);
+
+		expect(heldBy(keeper).print).toBe(item(mac).print);
+	});
+
+	it("stops telling it once Connect is on there again", async () => {
+		const { mac, between, time, keeper } = await offUnheard();
+		const on = mac.turnOn();
+		await keeper.serve(await soon(between.call()));
+		expect(await soon(on)).toBe("known");
+		expect(item(mac)).toMatchObject({ on: true, owes: false });
+		await settle();
+		time.pass(10_000);
+		await settle();
+		expect(between.calls).toBe(0);
+	});
+
+	it("stops telling it once that doesn't know this Mac", async () => {
+		const { mac, between, time } = await offUnheard();
+		(await callAfter(time, between, 2000)).refuse(401, "mac.unknown");
+		await until(async () => !item(mac).owes);
+		expect(mac.on).toBe(false);
+	});
+
+	it("tells it too where a list that was behind turned Connect off", async () => {
+		const { mac, wire, between, time, keeper, phone } = await punctual();
+		const old = mac.storage.copy();
+		await mac.remove(entryOf(mac, phone.device).entry);
+		await wire.give({ closed: 1006 });
+		mac.storage.putBack(old);
+		expect(await mac.turnOff()).toBe("the list was an old one");
+		expect(item(mac)).toMatchObject({ on: false, owes: true });
+		await keeper.serve(await callAfter(time, between, 2000));
+		await until(async () => !item(mac).owes);
+	});
+});
+
+describe("registering a Mac", () => {
+	it("removes it first where the service already lists it", async () => {
+		const { mac, between, wire, keeper } = await macAtHome();
+		await wire.give({ closed: 4006 });
+		const { id, name, kind, keys } = statementOf(mac.device, "device");
+		const registeredAt = "2026-12-19T10:00:00.000Z";
+		between.listed = [{ id, name, kind, keys, registeredAt, leaving: false }];
+		const removedBefore: Array<number> = [];
+
+		between.answerRegistration = () => {
+			removedBefore.push(between.removed.length);
+
+			return { done: true, pass: between.pass };
+		};
+		keeper.held = undefined;
+		const on = mac.turnOn();
+		await keeper.serve(await soon(between.call()));
+
+		expect(await soon(on)).toBe("known");
+		expect(between.removed).toEqual([mac.id]);
+		expect(removedBefore).toEqual([1]);
+	});
+
+	it("is done anew where its machine key is another than the service accepted", async () => {
+		const { mac, between } = await macWithPhone();
+		mac.stop();
+		const device = await newDevice("mac", "Study Mac");
+		const other = new Mac({ ...mac.setup, device, storage: mac.storage });
+		mac.setup.time.pass(1000);
+		const on = other.turnOn();
+		await new Keeper().serve(await soon(between.call()));
+
+		expect(await soon(on)).toBe("known");
+		expect(between.registrations.at(-1)?.statement.id).toBe(device.id);
+		expect(other.listed).toEqual([]);
+	});
+});
+
+describe("the signed list", () => {
+	const DAY = 86_400_000;
+
+	/** A Mac whose open connections and calls show whether Connect has stopped there. */
+	const inUse = async () => {
+		const home = await macWithPhone();
+		const { mac, between, phone } = home;
+		const other = await newDevice("mac", "Work Mac");
+		mac.macs.keep([{ id: other.id, name: other.name, machine: "" }], between.store);
+		between.answerMacs = () => ({
+			macs: [{ id: other.id, registeredAt: "2026-12-19T10:00:00.000Z" }],
+		});
+		const open = await phone.reach(mac);
+		const call = await mac.callFor(other.id);
+
+		const inside = () => [
+			"visit" in open && open.visit.isOpen(),
+			"isOpen" in call && call.isOpen(),
+		];
+
+		return { ...home, other, inside };
+	};
+
+	it("stops all that lets somebody in or goes out to another Mac, once it has ended", async () => {
+		const { mac, between, time, phone, other, inside, wire, shelf } = await inUse();
+		const approver = entryOf(mac, phone.device);
+		const tablet = await newPhone(between, time, "Tablet");
+		const holding = await mac.hold();
+		const joining = await tablet.join(holding.window);
+		shelf.latest = async () => undefined;
+		expect(inside()).toEqual([true, true]);
+		time.sleep(0);
+		time.setWrong(91 * DAY);
+
+		expect(inside()).toEqual([false, false]);
+		expect([mac.door, mac.on]).toEqual(["closed", true]);
+		expect(mac.stopped).toContain("ended");
+		expect(await phone.reach(mac)).toEqual({ why: "closed" });
+		expect(await mac.callFor(other.id)).toEqual({ why: "Connect is stopped" });
+		const { held } = await typeBoth(holding, joining);
+		expect(held.answers).toEqual(["Connect is stopped"]);
+		await expect(mac.hold()).rejects.toThrow("stopped");
+		await expect(mac.join("window")).rejects.toThrow("stopped");
+		const number = mac.freshNumber();
+		const entry: Entry = { ...approver, agents: "read", agentsBy: "this-mac" };
+
+		expect(
+			await mac.grant(entry, number, await signGrant(mac.device, mac.id, number, entry, "")),
+		).toBe("Connect is stopped");
+
+		// The service can only take access away, so that goes on.
+		expect(wire.over).toBe(false);
+		await give(wire, { type: "removal", order: madeId(), device: phone.device.id });
+		expect(mac.listed).toEqual([]);
+	});
+
+	it("starts Connect again by itself with a good one, which it asks for every hour", async () => {
+		const { mac, time, phone, shelf, sign } = await inUse();
+		shelf.latest = async () => undefined;
+		time.setWrong(91 * DAY);
+		expect(mac.door).toBe("closed");
+		const asked = shelf.asked;
+		const next = await sign(2, { days: 200 });
+		shelf.latest = async () => textOf(next);
+		time.pass(3_599_999);
+		await settle();
+		expect(shelf.asked).toBe(asked);
+		time.pass(1);
+		await until(async () => mac.stopped === undefined);
+
+		expect([shelf.asked, shelf.kept, item(mac).listNumber]).toEqual([asked + 1, next, 2]);
+		expect(await phone.reach(mac)).not.toEqual({ why: "closed" });
+	});
+
+	it.each([
+		["there is none yet", undefined],
+		["this app is below the lowest", "0.13.0"],
+	])("stops Connect while %s", async (_, lowest) => {
+		const { mac, phone, keeper, between, shelf, sign } = await macWithPhone();
+		shelf.latest = async () => undefined;
+		shelf.kept = lowest === undefined ? undefined : await sign(1, { lowest });
+		const again = restarted(mac);
+		const asked = again.start();
+		await keeper.serve(await soon(between.call()));
+
+		expect(await soon(asked)).toBe("known");
+		expect([again.door, again.on]).toEqual(["closed", true]);
+		expect(await phone.reach(again)).toEqual({ why: "closed" });
+	});
+
+	it("is taken only if it is one of ours, hasn't ended, and isn't older than the last", async () => {
+		const { mac, sign, shelf } = await macAtHome();
+		const good = await sign(5);
+		expect(await mac.takeList(good)).toBe("taken");
+		const { sign: another } = await newSigner();
+		const later = await sign(6);
+
+		for (const [served, why] of [
+			[await another(6), "not a list of ours"],
+			[{ ...later, key: "another" }, "not a list of ours"],
+			[{ ...later, list: good.list }, "not a list of ours"],
+			[await sign(6, { v: 2 }), "not a list of ours"],
+			[await sign(6, { days: -1 }), "it has ended"],
+			[await sign(4), "an older list"],
+		] as const) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			expect(await mac.takeList(served)).toBe(why);
+		}
+
+		expect(shelf.kept).toBe(good);
+		expect(mac.stopped).toBeUndefined();
+		expect(await mac.takeList(await sign(5))).toBe("taken");
+	});
+
+	it("is in an answer only if that is exactly the text our tool writes", async () => {
+		const { shelf, sign } = await macAtHome();
+		const next = await sign(2);
+		const good = textOf(next);
+		const { list, signature, key } = next;
+
+		for (const text of [
+			JSON.stringify(next),
+			good.trimEnd(),
+			good.replaceAll("\t", "  "),
+			textOf(next).replace('"list"', '"key": "ours",\n\t"list"'),
+			`${JSON.stringify({ key, list, signature }, null, "\t")}\n`,
+			textOf({ ...next, list: list + "A".repeat(65_536) }),
+			"",
+		]) {
+			shelf.latest = async () => text;
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			expect(await shelf.ask(), text.slice(0, 40)).toBeUndefined();
+		}
+
+		shelf.latest = async () => good;
+		expect(await shelf.ask()).toEqual({ list, signature, key });
+	});
+
+	it("counts from memory where its number can't be stored, so that one that stops Connect does", async () => {
+		const { mac, sign, shelf } = await macAtHome();
+		const { kept } = shelf;
+		mac.storage.writable = false;
+		expect(await mac.takeList(await sign(2, { lowest: "99.0.0" }))).not.toBe("taken");
+		expect([mac.door, shelf.kept]).toEqual(["closed", kept]);
+		expect(await mac.takeList(await sign(1))).toBe("an older list");
+		expect(mac.stopped).toContain("too old");
+	});
+
+	it("has its number stored before it is, so a Mac stopped in between asks for one at once", async () => {
+		const { mac, sign, shelf, keeper, between } = await macAtHome();
+		const next = await sign(7);
+		const old = shelf.kept;
+		shelf.writable = false;
+		expect(await mac.takeList(next)).toBe("it can't be written");
+		expect([item(mac).listNumber, shelf.kept]).toEqual([7, old]);
+
+		shelf.writable = true;
+		shelf.latest = async () => undefined;
+		const again = restarted(mac);
+		const starting = again.start();
+		await keeper.serve(await soon(between.call()));
+		await soon(starting);
+		expect(again.stopped).toContain("no signed list");
+
+		shelf.latest = async () => textOf(next);
+		const third = restarted(again);
+		const last = third.start();
+		await keeper.serve(await soon(between.call()));
+		await soon(last);
+		await until(async () => third.stopped === undefined);
+		expect(shelf.kept).toEqual(next);
+	});
+
+	it("that was kept has its number stored at the start, where that is the higher one", async () => {
+		const { mac, sign, shelf } = await macAtHome();
+		await mac.turnOff();
+		shelf.kept = await sign(9);
+		shelf.latest = async () => undefined;
+		const again = restarted(mac);
+		await again.start();
+
+		expect(item(again).listNumber).toBe(9);
+		expect(await again.takeList(await sign(8))).toBe("an older list");
+	});
+
+	it("keeps its number through clearing, registering, moving and an old item put back", async () => {
+		const { mac, sign, phone, between, keeper } = await aboutToMove();
+		const old = mac.storage.copy();
+		await mac.takeList(await sign(4));
+		await mac.clear();
+		expect(item(mac).listNumber).toBe(4);
+		mac.storage.putBack(old);
+		await phone.reach(mac);
+		expect(item(mac)).toMatchObject({ on: false, listed: [], listNumber: 4 });
+
+		const next = new Between();
+		const moving = mac.turnOn(next);
+		await keeper.serve(await soon(between.call()));
+		await new Keeper().serve(await soon(next.call()));
+		expect(await soon(moving)).toBe("known");
+		expect(item(mac)).toMatchObject({ store: next.store, listNumber: 4 });
+	});
+
+	it("has the person told from 14 days before its end, if there is no new one", async () => {
+		const { mac, time, shelf } = await macAtHome();
+		shelf.latest = async () => undefined;
+		time.setWrong(75 * DAY);
+		time.pass(3_600_000);
+		await settle();
+		expect(mac.listEndsSoon).toBe(false);
+		time.setWrong(76 * DAY);
+		expect([mac.listEndsSoon, mac.stopped]).toEqual([true, undefined]);
+		const { kept } = shelf;
+		shelf.latest = async () => kept && textOf(kept);
+		time.pass(3_600_000);
+		await until(async () => !mac.listEndsSoon);
+	});
+});
 
 describe("a Mac's pass", () => {
 	it("is stored once a call with it was accepted, and lost at a restart before that", async () => {
 		const between = new Between();
 		const device = await newDevice("mac", "Study Mac");
-		const mac = new Mac({ device, service: between, time: new Time() });
+		const { shelf } = await newSigner();
+		const time = new Time();
+		const mac = new Mac({ device, service: between, time, shelf });
+		time.pass(1000);
 		void mac.turnOn();
 		const call = await between.call();
 
@@ -1440,7 +1962,7 @@ describe("a Mac's pass", () => {
 		expect(item(mac).passes).toBeUndefined();
 
 		// Started again now it has none, and its app has to say it again.
-		const early = mac.restarted();
+		const early = restarted(mac);
 		expect(await soon(early.start())).toBe("no pass");
 
 		const keeper = new Keeper();
@@ -1509,7 +2031,7 @@ describe("a Mac's pass", () => {
 
 		// Started again it still has it, perhaps after the service has dropped the older key.
 		keeper.pass = undefined;
-		const again = mac.restarted();
+		const again = restarted(mac);
 		void again.start();
 		const next = await soon(between.call());
 		expect(next.pass).toBe(newer);
@@ -1605,12 +2127,770 @@ describe("a Mac's pass", () => {
 		await keeper.serve(last);
 		await until(async () => item(mac).owed.length === 0);
 	});
+
+	it("is on an agent's call for the other Macs too", async () => {
+		const { mac, between } = await macAtHome();
+		mac.macs.keep([{ id: "other", name: "Other", machine: "" }], between.store);
+		await mac.callFor("other");
+		expect(between.macsPasses).toEqual([between.pass]);
+	});
+
+	it("that comes with a `seen` this Mac never signed isn't taken", async () => {
+		const { between, mac, call, keeper } = await beingAsked();
+		const { number, print } = heldBy(keeper);
+		const sig = await (await newKey()).sign(seenBytes(number, print));
+		const seen = { number, print, sig };
+		await give(call.take(), { type: "seen", seen, waiting: 0, pass: newPass() });
+		expect(item(mac).passes).toEqual({ pass: between.pass, refused: false });
+	});
+
+	it("that is missing has the person's finger register the Mac anew", async () => {
+		const { mac, between } = await macWithPhone();
+		const { stamp, passes: _, ...stored } = item(mac);
+		mac.storage.write(stamp, stored);
+		between.registrations.length = 0;
+		const on = mac.turnOn();
+		await new Keeper().serve(await soon(between.call()));
+		expect(await soon(on)).toBe("known");
+		expect([between.registrations.length, mac.listed]).toEqual([1, []]);
+	});
+
+	it("for a service it left can be said by the app too, and is stored once that accepted it", async () => {
+		const { mac, between, next, time, keeper } = await movedUnheard();
+		expect(await mac.registered(between, newPass())).toBe("it has one");
+		expect(await mac.registered(new Between(), newPass())).toBe("not a service of this Mac's");
+		(await callAfter(time, between, 1000)).refuse(401, "pass.invalid");
+		await until(async () => mac.needsPass.length === 1);
+		expect(mac.needsPass).toEqual([{ address: between.address, store: between.store }]);
+		const said = newPass();
+		expect(await mac.registered(between, said)).toBe("taken");
+		expect(item(mac).owed[0]?.passes?.pass).toBe(between.pass);
+		const call = await callAfter(time, between, 1000);
+		expect(call.pass).toBe(said);
+		await keeper.serve(call);
+		await until(async () => item(mac).owed.length === 0);
+		expect(item(mac).passes?.pass).toBe(next.pass);
+	});
+});
+
+/** What a test has at hand where a Mac hears something that keeps its door shut. */
+interface Hearing {
+	readonly mac: Mac;
+	readonly phone: Phone;
+	readonly wire: Wire;
+	readonly keeper: Keeper;
+	readonly between: Between;
+	readonly time: Time;
+}
+
+/** Something a Mac hears once its door is open. */
+const heardLater: ReadonlyArray<readonly [string, (heard: Hearing) => Promise<void>]> = [
+	["a 4005", async ({ wire }) => wire.give({ closed: 4005 })],
+	["a 4009", async ({ wire }) => wire.give({ closed: 4009 })],
+	["a message that can't be read", async ({ wire }) => wire.give({ said: '{"type":"removal"}' })],
+	["a binary frame", async ({ wire }) => wire.give({ binary: true })],
+	[
+		"a later `seen` that this Mac never signed",
+		async ({ wire, keeper }) => {
+			const { number, print } = heldBy(keeper);
+			const sig = await (await newKey()).sign(seenBytes(number, print));
+			await give(wire, { type: "seen", seen: { number, print, sig } });
+		},
+	],
+	[
+		"an order that can't be stored",
+		async ({ mac, wire, phone }) => {
+			mac.storage.writable = false;
+			await give(wire, { type: "removal", order: madeId(), device: phone.device.id });
+			mac.storage.writable = true;
+		},
+	],
+	[
+		"a pass that isn't good",
+		async ({ wire, time, between }) => {
+			await wire.give({ closed: 1011 });
+			await nextTry(time);
+			(await soon(between.call())).refuse(401, "pass.invalid");
+		},
+	],
+	[
+		"a refusal that can't be stored",
+		async ({ mac, wire, time, between }) => {
+			mac.storage.writable = false;
+			await wire.give({ closed: 1011 });
+			await nextTry(time);
+			(await soon(between.call())).refuse(401, "mac.unknown");
+			await until(async () => mac.door === "closed");
+			await settle();
+			mac.storage.writable = true;
+		},
+	],
+];
+
+/** A first `seen` that isn't accepted, or says that a removal waits. */
+const heardFirst: ReadonlyArray<readonly [string, (heard: Hearing) => Promise<string>]> = [
+	[
+		"that says a removal waits",
+		async ({ keeper }) => JSON.stringify({ type: "seen", seen: keeper.held, waiting: 1 }),
+	],
+	[
+		"that says so and can't be stored",
+		async ({ mac, keeper }) => {
+			mac.storage.writable = false;
+
+			return JSON.stringify({ type: "seen", seen: keeper.held, waiting: 1 });
+		},
+	],
+	[
+		"that says so and can't be read",
+		async () => JSON.stringify({ type: "seen", seen: "nothing", waiting: 1 }),
+	],
+	["that can't be read", async () => JSON.stringify({ type: "seen", seen: "nothing", waiting: 0 })],
+	["that isn't one", async () => JSON.stringify({ type: "tunnel" })],
+	[
+		"that this Mac never signed",
+		async ({ keeper }) => {
+			const { number, print } = heldBy(keeper);
+			const sig = await (await newKey()).sign(seenBytes(number, print));
+
+			return JSON.stringify({ type: "seen", seen: { number, print, sig }, waiting: 0 });
+		},
+	],
+];
+
+/** A minute in which nothing comes from the service. Silence opens a door that may open in 10 seconds. */
+const silence = async (time: Time) => {
+	for (let n = 0; n < 6; n += 1) {
+		// oxlint-disable-next-line no-await-in-loop -- one after another
+		await settle();
+		time.pass(10_000);
+	}
+
+	await settle();
+};
+
+/** The newest call there is. Those before it are refused, as if the service were down. */
+const lastOf = async (between: Between) => {
+	for (;;) {
+		// oxlint-disable-next-line no-await-in-loop -- one after another
+		const call = await soon(between.call());
+		// oxlint-disable-next-line no-await-in-loop -- as above
+		await settle();
+
+		if (between.calls === 0) {
+			return call;
+		}
+
+		call.refuse(503, "");
+	}
+};
+
+/**
+ * The door stays shut through all that doesn't end what keeps it shut: silence, a network that was gone,
+ * Connect off and on, and a write that fails. It opens at a first `seen` that is accepted.
+ */
+const staysShut = async ({ mac, phone, between, keeper, time }: Omit<Hearing, "wire">) => {
+	const inside = async () => [mac.door === "open", "visit" in (await phone.reach(mac))];
+
+	await silence(time);
+	expect(await inside(), "after silence").toEqual([false, false]);
+	mac.networkIs(false);
+	mac.networkIs(true);
+	await silence(time);
+	expect(await inside(), "after a network that was gone").toEqual([false, false]);
+	await mac.turnOff();
+
+	// The app's word that this Mac is registered ends nothing either.
+	await mac.registered(between, between.pass);
+	mac.reconnect();
+	await silence(time);
+	expect(await inside(), "after Connect was off").toEqual([false, false]);
+	mac.storage.writable = false;
+	mac.reconnect();
+	await keeper.serve(await lastOf(between));
+	await silence(time);
+	expect(await inside(), "after a write that failed").toEqual([false, false]);
+	mac.storage.writable = true;
+};
+
+describe("what keeps the door shut", () => {
+	it.each(heardLater)("is %s, until a first `seen` is accepted", async (_, hear) => {
+		const home = await macWithPhone();
+		const { mac, between, keeper } = home;
+		await hear(home);
+		await settle();
+		expect(mac.door).not.toBe("open");
+		await staysShut(home);
+		keeper.pass = newPass();
+		void mac.turnOn();
+		await keeper.serve(await lastOf(between));
+		expect(mac.door).toBe("open");
+	});
+
+	it.each(heardFirst)("is a first `seen` %s, until one is accepted", async (_, first) => {
+		const home = await beingAsked();
+		const { mac, keeper, between, call } = home;
+		const wire = call.take();
+		await wire.give({ said: await first({ ...home, wire }) });
+		mac.storage.writable = true;
+		expect(mac.door).toBe("waiting");
+		await staysShut(home);
+		void mac.turnOn();
+		await keeper.serve(await lastOf(between));
+		expect(mac.door).toBe("open");
+	});
+
+	it("is a first `seen` that is good, where what it changes can't be stored", async () => {
+		const { mac, keeper, call, between } = await beingAsked();
+		keeper.pass = newPass();
+		mac.storage.writable = false;
+		await keeper.serve(call);
+		expect(mac.door).toBe("waiting");
+		mac.storage.writable = true;
+
+		// It is left for a new one at once, as the first `seen` comes only once on each.
+		await keeper.serve(await soon(between.call()));
+		expect(mac.door).toBe("open");
+		expect(item(mac).passes?.newer).toBe(keeper.pass);
+	});
+
+	it("is each reason by itself: the end of one ends no other", async () => {
+		const { mac, phone, keeper, wire, between, time } = await macWithPhone();
+		await wire.give({ binary: true });
+		await nextTry(time);
+		const call = await soon(between.call());
+		keeper.orders = [
+			{ type: "removal", order: madeId(), device: phone.device.id },
+			{ type: "removal", order: madeId(), device: (await newKey()).id },
+		];
+		const second = call.take();
+		await give(second, { type: "seen", seen: heldBy(keeper), waiting: 2 });
+
+		// That ended what couldn't be read, and not the removals.
+		expect(mac.door).toBe("waiting");
+		await give(second, keeper.orders[0] ?? { type: "tunnel" });
+		expect(mac.door).toBe("waiting");
+		await second.give({ closed: 1011 });
+		await silence(time);
+		expect(mac.door).toBe("waiting");
+		const third = (await lastOf(between)).take();
+
+		// Fewer wait now, and one more carried out there is the last of them.
+		await give(third, { type: "seen", seen: await seenNow(mac), waiting: 1 });
+		expect(mac.door).toBe("waiting");
+		await give(third, keeper.orders[1] ?? { type: "tunnel" });
+		expect(mac.door).toBe("open");
+	});
+
+	it("is an old list for as long as it can't be emptied, whatever first `seen` is accepted", async () => {
+		const { mac, phone, between, time, keeper, wire } = await macWithPhone();
+		const old = mac.storage.copy();
+		const { held } = keeper;
+		await mac.remove(entryOf(mac, phone.device).entry);
+		await wire.quiet();
+		mac.storage.putBack(old);
+		mac.storage.writable = false;
+		expect(await phone.reach(mac)).not.toHaveProperty("visit");
+
+		// The service never heard of the newest list, so its `seen` fits the old one.
+		keeper.held = held;
+		mac.reconnect();
+		await keeper.serve(await lastOf(between));
+		expect(mac.door).not.toBe("open");
+		await silence(time);
+		expect(mac.door).not.toBe("open");
+		expect(await mac.turnOff()).toBe("the list was an old one");
+		expect(await mac.turnOn()).toBe("the list was an old one");
+		await silence(time);
+		expect([mac.door === "open", mac.listed.length]).toEqual([false, 1]);
+
+		// It tries that write again by itself.
+		mac.storage.writable = true;
+		time.pass(60_000);
+		await until(async () => mac.listed.length === 0);
+		expect(mac.on).toBe(false);
+	});
+
+	it("isn't an old list any more once another copy has put a newer one there", async () => {
+		const { mac, phone, keeper, between } = await macWithPhone();
+		const old = mac.storage.copy();
+		await mac.lower(entryOf(mac, phone.device).entry, "no");
+		await mac.clear();
+		const newest = mac.storage.copy();
+		mac.storage.putBack(old);
+		mac.storage.writable = false;
+		expect(await phone.reach(mac)).not.toHaveProperty("visit");
+		mac.storage.putBack(newest);
+		mac.storage.writable = true;
+		mac.reconnect();
+		await keeper.serve(await lastOf(between));
+		expect([mac.door, mac.on]).toEqual(["open", true]);
+	});
+
+	it.each([
+		["that can be read", true],
+		["that can't be read otherwise", false],
+	])(
+		"is a removal that waits after a restart too, said in a first `seen` %s",
+		async (_, isGood) => {
+			const { mac, call, keeper, time } = await beingAsked();
+			const seen = isGood ? keeper.held : { number: "one" };
+			await call.take().give({ said: JSON.stringify({ type: "seen", seen, waiting: 2 }) });
+			expect(item(mac).waits).toBe(true);
+			const again = restarted(mac);
+			void again.start();
+			await silence(time);
+			expect(again.door).toBe("waiting");
+		},
+	);
+
+	it("is an order, from when it comes until it is stored", async () => {
+		const { mac, phone, wire } = await macWithPhone();
+		const { storage } = mac;
+		const doors: Array<string> = [];
+		const write = storage.write.bind(storage);
+
+		storage.write = (stamp, next) => {
+			doors.push(mac.door);
+
+			return write(stamp, next);
+		};
+
+		await give(wire, { type: "removal", order: madeId(), device: phone.device.id });
+		expect(doors).toEqual(["waiting"]);
+		expect(mac.door).toBe("open");
+	});
+
+	it("isn't ended by registering, before the service has accepted the Mac there", async () => {
+		const { mac, phone, wire, between, time } = await macWithPhone();
+		await wire.give({ closed: 4009 });
+		const next = new Between();
+		const moving = mac.turnOn(next);
+		(await lastOf(between)).refuse(401, "mac.unknown");
+		const call = await soon(next.call());
+		await silence(time);
+		expect(mac.door).not.toBe("open");
+		expect(await phone.reach(mac)).not.toHaveProperty("visit");
+		call.refuse(503, "");
+		mac.reconnect();
+		await new Keeper().serve(await lastOf(next));
+		await moving;
+		expect(mac.door).toBe("open");
+	});
+});
+
+/** What keeps the door shut, where the Mac reads it only after it let go of the connection it came on. */
+const readLate: ReadonlyArray<readonly [string, (heard: Hearing) => Promise<Heard>]> = [
+	["a binary frame", async () => ({ binary: true })],
+	["a message that can't be read", async () => ({ said: '{"type":"removal"}' })],
+	[
+		"an order",
+		async ({ phone }) => ({
+			said: JSON.stringify({ type: "removal", order: madeId(), device: phone.device.id }),
+		}),
+	],
+	[
+		"a `seen` this Mac never signed",
+		async ({ keeper }) => {
+			const { number, print } = heldBy(keeper);
+			const sig = await (await newKey()).sign(seenBytes(number, print));
+
+			return { said: JSON.stringify({ type: "seen", seen: { number, print, sig } }) };
+		},
+	],
+	["a 4005", async () => ({ closed: 4005 })],
+	["a 4009", async () => ({ closed: 4009 })],
+];
+
+/** A Mac that has slept, and hears `heard` as the next thing on the connection from before. */
+const heardAfterSleep = async (home: Hearing, heard: Heard) => {
+	const { wire, time } = home;
+	time.sleep(60_000);
+
+	// A `pong` is what it finds out by that it slept, so the next one is read after that.
+	void wire.give({ said: "pong" });
+	void wire.give(heard);
+	await settle();
+	expect(wire.over).toBe(true);
+};
+
+describe("what is read only once the connection it came on was dropped", () => {
+	it.each(readLate)("keeps the door shut all the same, as %s does", async (_, made) => {
+		const home = await macWithPhone();
+		const { mac, between, keeper } = home;
+		await heardAfterSleep(home, await made(home));
+		expect(mac.listed).toHaveLength(1);
+		await staysShut(home);
+		keeper.pass = newPass();
+		void mac.turnOn();
+		await keeper.serve(await lastOf(between));
+		expect(mac.door).toBe("open");
+	});
+
+	it("says so by a first `seen` too, where a removal waits", async () => {
+		const { mac, call, time, keeper } = await beingAsked();
+		const wire = call.take();
+		time.sleep(60_000);
+		void wire.give({ said: "pong" });
+		void wire.give({ said: JSON.stringify({ type: "seen", seen: heldBy(keeper), waiting: 1 }) });
+		await settle();
+		expect(item(mac).waits).toBe(true);
+		await silence(time);
+		expect(mac.door).toBe("waiting");
+	});
+
+	it("still says that the Mac was removed", async () => {
+		const home = await macWithPhone();
+		await heardAfterSleep(home, { closed: 4006 });
+		expect(item(home.mac)).toMatchObject({ refused: true, on: false });
+	});
+
+	it("opens no door, and silence does as after any sleep", async () => {
+		const home = await macWithPhone();
+		const { mac, keeper, time } = home;
+		await heardAfterSleep(home, {
+			said: JSON.stringify({ type: "seen", seen: heldBy(keeper) }),
+		});
+		expect(mac.door).toBe("waiting");
+		await silence(time);
+		expect(mac.door).toBe("open");
+	});
+});
+
+describe("a Mac that another device keeps", () => {
+	it("is forgotten once it was registered at another time, as it was removed in between", async () => {
+		const { mac, phone, between } = await macWithPhone();
+		const other = { id: "other", name: "Other", machine: "" };
+		const { name, kind, keys } = statementOf(mac.device, "device");
+		mac.macs.keep([other], between.store);
+
+		const registered = (registeredAt: string) => {
+			between.listed = [mac.id, other.id].map((id) => ({
+				...{ id, name, kind, keys, registeredAt },
+				leaving: false,
+			}));
+		};
+
+		const kept = () => [phone.macs.get(mac.id), mac.macs.get(other.id)].map(Boolean);
+		registered("2026-12-19T10:00:00.000Z");
+
+		// The first good answer says when, and the same again changes nothing.
+		for (let n = 0; n < 2; n += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			await Promise.all([phone.refresh(), mac.refresh()]);
+			expect(kept()).toEqual([true, true]);
+		}
+
+		registered("2026-12-19T11:00:00.000Z");
+		await Promise.all([phone.refresh(), mac.refresh()]);
+		expect(kept()).toEqual([false, false]);
+	});
+});
+
+describe("a connection that can't open the door any more", () => {
+	it("is left for a new one at once, and after that the Mac waits longer each time", async () => {
+		const { mac, wire, between, time, keeper } = await punctual();
+		const order = { type: "removal", order: madeId(), device: (await newKey()).id } as const;
+		mac.storage.writable = false;
+		await give(wire, order);
+		expect(wire.over).toBe(true);
+		let next = await keeper.serve(await soon(between.call()));
+
+		for (const wait of [1000, 2000, 4000]) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			await give(next, order);
+			expect(next.over).toBe(true);
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			next = await keeper.serve(await callAfter(time, between, wait));
+		}
+
+		// Once nothing has kept the door shut for a minute, the first time is at once again.
+		mac.storage.writable = true;
+		mac.reconnect();
+		const last = await keeper.serve(await lastOf(between));
+		expect(mac.door).toBe("open");
+		time.pass(60_000);
+		await settle();
+		mac.storage.writable = false;
+		await give(last, order);
+		await soon(between.call());
+	});
+
+	it("is one that was made before something was heard on another call", async () => {
+		const { mac, wire, between, keeper } = await macAtHome();
+		mac.macs.keep([{ id: "other", name: "Other", machine: "" }], between.store);
+		between.answerMacs = () => ({ status: 401, code: "mac.unknown" });
+		await mac.callFor("other");
+		expect([mac.door, wire.over]).toEqual(["closed", true]);
+		await keeper.serve(await soon(between.call()));
+		expect([mac.door, mac.refused]).toEqual(["open", false]);
+	});
+
+	it("is one on which an order still waits and none came for a minute", async () => {
+		const { mac, call, keeper, between, time } = await beingAsked();
+		const wire = call.take();
+		await give(wire, { type: "seen", seen: heldBy(keeper), waiting: 2 });
+		await settle();
+		time.pass(59_000);
+		await give(wire, { type: "removal", order: madeId(), device: (await newKey()).id });
+		await settle();
+		time.pass(59_000);
+		await settle();
+		expect(wire.over).toBe(false);
+		time.pass(61_000);
+		await until(async () => wire.over);
+		await keeper.serve(await soon(between.call()));
+		expect(mac.door).toBe("open");
+	});
+});
+
+describe("a daemon that has just started", () => {
+	it("makes its first call no sooner than a second after it did", async () => {
+		const { mac, between, time } = await macWithPhone();
+		const again = mac.restarted();
+		void again.start();
+		mac.macs.keep([{ id: "other", name: "Other", machine: "" }], between.store);
+		void again.callFor("other");
+		await settle();
+		time.pass(999);
+		await settle();
+		expect([between.calls, between.macsAsked]).toEqual([0, 0]);
+		time.pass(1);
+		await soon(between.call());
+		await until(async () => between.macsAsked === 1);
+	});
+
+	it("that is off by then makes none", async () => {
+		const { mac, between, time } = await macWithPhone();
+		const again = mac.restarted();
+		void again.start();
+		await settle();
+		again.stop();
+		time.pass(1000);
+		await settle();
+		expect(between.calls).toBe(0);
+	});
+});
+
+describe("what its own service says to a Mac while Connect is off", () => {
+	it("that a removal waits is stored, so silence opens no door once Connect is on again", async () => {
+		const { mac, between, time, keeper, phone } = await offUnheard();
+		keeper.orders = [{ type: "removal", order: madeId(), device: phone.device.id }];
+		await keeper.serve(await callAfter(time, between, 2000));
+		await until(async () => !item(mac).owes);
+
+		// The order is carried out only once Connect is on.
+		expect([mac.listed.length, item(mac).waits, mac.carriedOut.length]).toEqual([1, true, 0]);
+		const on = mac.turnOn();
+		const call = await soon(between.call());
+		await silence(time);
+		expect(mac.door).toBe("waiting");
+		expect(await phone.reach(mac)).toEqual({ why: "waiting" });
+		call.refuse(503, "");
+		mac.reconnect();
+		await keeper.serve(await lastOf(between));
+		await until(async () => mac.door === "open");
+		expect(mac.listed).toEqual([]);
+		void on;
+	});
+
+	it("an order that comes then, though none was said to wait, keeps the door shut", async () => {
+		const { mac, between, time, keeper, phone } = await offUnheard();
+		const wire = (await callAfter(time, between, 2000)).take();
+		const order = { type: "removal", order: madeId(), device: phone.device.id } as const;
+		await give(wire, { type: "seen", seen: heldBy(keeper), waiting: 0 });
+		await give(wire, order);
+		expect([mac.on, mac.listed.length, mac.carriedOut.length]).toEqual([false, 1, 0]);
+		void mac.turnOn();
+		await silence(time);
+		expect(mac.door).toBe("waiting");
+		keeper.orders = [order];
+		mac.reconnect();
+		await keeper.serve(await lastOf(between));
+		expect([mac.door, mac.listed]).toEqual(["open", []]);
+	});
+
+	it("an empty `seen` is that it doesn't know the Mac, which is stored, and tells it nothing", async () => {
+		const { mac, between, time } = await offUnheard();
+		const wire = (await callAfter(time, between, 2000)).take();
+		await give(wire, { type: "seen", waiting: 0 });
+		await until(async () => !item(mac).owes);
+		expect([mac.refused, mac.on, wire.said]).toEqual([true, false, []]);
+		await silence(time);
+		expect(between.calls).toBe(0);
+	});
+
+	it.each(["its call is refused", "its connection is closed with 4006"])(
+		"that the Mac was removed is stored, when %s",
+		async (how) => {
+			const { mac, between, time, keeper } = await offUnheard();
+			const call = await callAfter(time, between, 2000);
+
+			if (how === "its call is refused") {
+				call.refuse(401, "mac.unknown");
+			} else {
+				const wire = call.take();
+				await give(wire, { type: "seen", seen: heldBy(keeper), waiting: 0 });
+				await wire.give({ closed: 4006 });
+			}
+
+			await until(async () => mac.refused);
+			expect(item(mac)).toMatchObject({ on: false, owes: false });
+		},
+	);
+
+	it("a `seen` that shows the list to be an old one empties it", async () => {
+		const { mac, between, time } = await offUnheard();
+		const { number } = item(mac);
+		const wire = (await callAfter(time, between, 2000)).take();
+		await give(wire, { type: "seen", seen: await seenBy(mac, number + 3), waiting: 0 });
+		await until(async () => item(mac).listed.length === 0);
+		expect(item(mac)).toMatchObject({ number: number + 4, on: false, owes: true });
+	});
+
+	it("that a pass isn't good, or something it can't read, opens no door later either", async () => {
+		const { mac, between, time, phone } = await offUnheard();
+		await (await callAfter(time, between, 2000)).take().give({ binary: true });
+		void mac.turnOn();
+		await silence(time);
+		expect(mac.door).toBe("waiting");
+		expect(await phone.reach(mac)).toEqual({ why: "waiting" });
+	});
+
+	it("that another copy took over has this one say nothing more until it is started again", async () => {
+		const { mac, between, time, keeper } = await offUnheard();
+		const wire = (await callAfter(time, between, 2000)).take();
+		await wire.give({ closed: 4004, reason: b64u(randomBytes(16)) });
+		await silence(time);
+		expect(between.calls).toBe(0);
+		expect(item(mac).owes).toBe(true);
+		const again = restarted(mac);
+		await again.start();
+		await keeper.serve(await callAfter(time, between, 1000));
+		await until(async () => !item(again).owes);
+	});
+
+	it("a service that had refused this Mac is told nothing when Connect is turned off", async () => {
+		const { mac, between, wire, time } = await punctual();
+		await wire.give({ closed: 1011 });
+		(await callAfter(time, between, 1000)).refuse(401, "mac.unknown");
+		await until(async () => mac.refused);
+		await mac.turnOff();
+		expect(item(mac)).toMatchObject({ on: false, owes: false });
+		await silence(time);
+		expect(between.calls).toBe(0);
+	});
+});
+
+describe("a Mac that moves back to a service that is still owed word", () => {
+	/** It has left the first unheard, and the second knows nothing of it, so it goes back at once. */
+	const goingBack = async () => {
+		const home = await movedUnheard();
+		const { mac, between, next, at } = home;
+		const seen = item(mac).owed[0]?.seen;
+		await at.give({ closed: 1006 });
+
+		const back = (answer?: Between["answerRegistration"]) => {
+			between.answerRegistration = answer ?? between.answerRegistration;
+			const moving = mac.turnOn(between);
+
+			return moving;
+		};
+
+		return {
+			...home,
+			seen,
+			back,
+			leave: async () => (await lastOf(next)).refuse(401, "mac.unknown"),
+		};
+	};
+
+	it("drops nothing while the registration doesn't get through, and tells it by its old pass", async () => {
+		const { mac, between, time, back, leave, phone, keeper } = await goingBack();
+		const { pass } = between;
+		const [{ seen } = {}] = item(mac).owed;
+		const moving = back(() => ({ status: 503, code: "" }));
+		await leave();
+		expect(await soon(moving)).toBe("silence");
+		expect(item(mac)).toMatchObject({
+			store: between.store,
+			listed: [],
+			passes: { pass },
+			owed: [{ seen }],
+		});
+
+		// It says nothing there from signing the registration on, and silence opens no door.
+		await silence(time);
+		expect(between.calls).toBe(0);
+		expect(mac.door).not.toBe("open");
+		expect(await phone.reach(mac)).not.toHaveProperty("visit");
+
+		// Started again it reaches that service, which holds the `seen` from before, and gives it the newest.
+		const again = restarted(mac);
+		const asked = again.start();
+		const call = await soon(between.call());
+		expect(call.pass).toBe(pass);
+		await keeper.serve(call);
+		expect(await soon(asked)).toBe("known");
+		expect(heldBy(keeper).print).toBe(item(again).print);
+		expect(item(again).owed).toEqual([]);
+	});
+
+	it("owes it nothing more once a first `seen` from it was accepted", async () => {
+		const { mac, between, keeper, back, leave, time } = await goingBack();
+		const moving = back();
+		await leave();
+		const call = await soon(between.call());
+		expect(item(mac).owed).toHaveLength(1);
+		expect(between.calls).toBe(0);
+		keeper.held = undefined;
+		await keeper.serve(call);
+		expect(await soon(moving)).toBe("known");
+		expect(item(mac).owed).toEqual([]);
+		await silence(time);
+		expect(between.calls).toBe(0);
+	});
+
+	it("lets another go for a fifth, and never that one", async () => {
+		const { mac, between } = await movedUnheard();
+		const { stamp, ...stored } = item(mac);
+		const [first] = stored.owed;
+		const more = [1, 2, 3].map((n) => ({ ...first, address: `https://n${n}.example.com` }));
+		mac.storage.write(stamp, { ...stored, owed: [first, ...more] as Item["owed"] });
+		expect(mac.letsGo(between)?.address).toBe("https://n1.example.com");
+		expect(mac.letsGo(new Between("https://n9.example.com"))?.address).toBe(between.address);
+	});
+});
+
+describe("a device that was shut out with another, and is then removed itself", () => {
+	it.each(["by the person here", "by an order"])("is never offered again: %s", async (how) => {
+		const { mac, phone, between, time, wire } = await macWithPhone();
+		const tablet = await newPhone(between, time, "Tablet");
+		await pair(phone, tablet, [await targetOf(phone, mac)]);
+		await mac.remove(entryOf(mac, phone.device).entry);
+		const [{ entry } = { entry: "" }] = mac.shutOut;
+		expect(mac.shutOut).toMatchObject([{ id: tablet.device.id }]);
+		const { number } = item(mac);
+
+		if (how === "by an order") {
+			const order = madeId();
+			await give(wire, { type: "removal", order, device: tablet.device.id });
+			const said = readFromMac(wire.said.at(-1) ?? "");
+			expect(said).toMatchObject({ type: "removed", order, out: [] });
+			expect(said.seen.number).toBe(number + 1);
+		} else {
+			expect(await mac.remove(entry)).toBe("removed");
+		}
+
+		expect(mac.shutOut).toEqual([]);
+		expect(item(mac).number).toBe(number + 1);
+	});
 });
 
 describe("a Mac whose clock is wrong", () => {
 	it("signs again at once by the service's, and goes on so", async () => {
 		const { between, time, mac, keeper } = await macAtHome();
-		const again = mac.restarted();
+		const again = restarted(mac);
 		time.setWrong(-86_400_000);
 		const starting = again.start();
 		const first = await between.call();
@@ -1630,7 +2910,7 @@ describe("a Mac whose clock is wrong", () => {
 
 	it("counts only a second such refusal as no answer", async () => {
 		const { between, time, mac } = await macAtHome();
-		const again = mac.restarted();
+		const again = restarted(mac);
 		const starting = again.start();
 		const now = new Date().toISOString();
 		(await between.call()).refuse(401, "signature.clock", now);
@@ -1676,6 +2956,37 @@ describe("an order that comes again", () => {
 		expect(keeper.orders).toEqual([]);
 		// Finished, so what it shut out isn't kept any longer.
 		expect(item(mac).answers).toEqual([]);
+	});
+
+	it("is another one by its number, where the same device is to go twice", async () => {
+		const { mac, phone, call, keeper } = await beingAsked();
+		const wire = call.take();
+		const device = phone.device.id;
+		const [first, second, last] = [madeId(), madeId(), madeId()];
+
+		const outOf = (order: string) =>
+			wire.said
+				.map((text) => readFromMac(text))
+				.flatMap((one) => (one.type === "removed" && one.order === order ? [one.out] : []));
+
+		const names = [{ id: device, name: "Phone" }];
+		await give(wire, { type: "seen", seen: heldBy(keeper), waiting: 3 });
+		await give(wire, { type: "removal", order: first, device });
+		await give(wire, { type: "removal", order: second, device });
+
+		// The first again is no third one, and is still answered with those it shut out.
+		await give(wire, { type: "removal", order: first, device });
+		expect([outOf(first), outOf(second)]).toEqual([[names, names], [[]]]);
+		expect(mac.door).toBe("waiting");
+		await give(wire, { type: "removal", order: last, device });
+		expect([mac.door, outOf(last)]).toEqual(["open", [[]]]);
+
+		// Each is finished by itself, so what came of the first is kept until then.
+		expect(item(mac).answers).toEqual([
+			{ order: first, out: names },
+			{ order: second, out: [] },
+			{ order: last, out: [] },
+		]);
 	});
 
 	it("is answered with 64 names at most, the newest", async () => {
@@ -1754,7 +3065,7 @@ describe("two copies of one Mac", () => {
 		await settle();
 		expect(between.calls).toBe(0);
 		expect(mac.storage.copy()).toBe(before);
-		const again = mac.restarted();
+		const again = restarted(mac);
 		void again.start();
 		expect((await between.call()).mac.id).toBe(mac.id);
 	});
@@ -1850,7 +3161,7 @@ describe("through the real service", () => {
 		// The phone's removal waits for the Mac, and goes when the Mac is removed.
 		await ada.remove({ device: phone.device.id });
 		await ada.remove({ device: mac.id });
-		const again = mac.restarted();
+		const again = restarted(mac);
 
 		expect(await again.start()).toBe("unknown");
 		expect([again.on, again.refused, again.door]).toEqual([true, true, "closed"]);
@@ -1875,7 +3186,7 @@ describe("through the real service", () => {
 		await pair(mac, phone, [mac]);
 		mac.stop();
 		await ada.remove({ device: phone.device.id });
-		const again = mac.restarted();
+		const again = restarted(mac);
 
 		expect(await again.start()).toBe("known");
 		expect([again.door, again.listed]).toEqual(["open", []]);
@@ -1891,7 +3202,7 @@ describe("through the real service", () => {
 		const { print } = item(mac);
 		await until(async () => JSON.stringify(await ada.everything()).includes(print));
 		mac.storage.putBack(old);
-		const again = mac.restarted();
+		const again = restarted(mac);
 		await again.start();
 		await until(async () => !again.on);
 
@@ -1918,7 +3229,7 @@ describe("through the real service", () => {
 		mac.stop();
 		const stranger = await newDevice("phone", "Never listed");
 		await ada.remove({ device: stranger.id });
-		const again = mac.restarted();
+		const again = restarted(mac);
 		await again.start();
 
 		await until(async () => (await ada.devices()).removals[0]?.answer !== undefined);
@@ -1941,9 +3252,65 @@ describe("through the real service", () => {
 		expect((await bob.devices()).devices.map(({ id }) => id)).toEqual([mac.id]);
 	});
 
+	it("a call held back until a newer one was made closes nothing, and is refused", async () => {
+		const { ada, back, mac, time } = await reallyHome();
+		const phone = await ada.add("phone", "Lost phone");
+		back.state.holds = true;
+		mac.reconnect();
+		await until(async () => back.held.length === 1);
+		back.state.holds = false;
+		time.pass(2000);
+		mac.reconnect();
+		await until(async () => mac.door === "open");
+
+		expect(await back.held[0]?.letThrough()).toEqual({
+			status: 503,
+			code: "retry_later",
+			now: undefined,
+		});
+		const before = mac.carriedOut.length;
+		await ada.remove({ device: phone.id });
+		await until(async () => mac.carriedOut.length === before + 1);
+		expect([mac.on, mac.door]).toEqual([true, "open"]);
+		expect(back.held).toHaveLength(1);
+	});
+
+	it("of two calls signed in the same second, the one that came later has the connection", async () => {
+		const { service, time, mac } = await reallyHome();
+		mac.stop();
+		const at = time.date();
+		const { pass = "" } = item(mac).passes ?? {};
+		const nonces = [1, 2].map(() => b64u(randomBytes(16)));
+
+		const [first, second] = [
+			await service.live(mac.device, at, nonces[0] ?? "", pass),
+			await service.live(mac.device, at, nonces[1] ?? "", pass),
+		];
+
+		if (!("line" in first) || !("line" in second)) {
+			throw new Error("It was refused.");
+		}
+
+		await first.line.next();
+		expect(await first.line.next()).toEqual({ closed: 4004, reason: nonces[1] });
+		expect(await second.line.next()).toHaveProperty("said");
+		second.line.close();
+	});
+
+	it("a Mac turned off and started again is told the service has its last `seen`", async () => {
+		const { mac, time } = await reallyHome();
+		await mac.turnOff();
+		expect(item(mac).owes).toBe(true);
+		const again = restarted(mac);
+		await again.start();
+		await nextTry(time);
+		await until(async () => !item(again).owes);
+		expect(again.on).toBe(false);
+	});
+
 	it("the older of two copies stops, and the newer goes on", async () => {
 		const { mac } = await reallyHome();
-		const copy = mac.copied();
+		const copy = copyOf(mac);
 
 		expect(await copy.start()).toBe("known");
 		await until(async () => !mac.on);
@@ -1966,7 +3333,7 @@ describe("through the real service", () => {
 	it("a Mac whose clock is a day out is answered all the same", async () => {
 		const { time, mac } = await reallyHome();
 		time.setWrong(86_400_000);
-		const again = mac.restarted();
+		const again = restarted(mac);
 
 		expect(await again.start()).toBe("known");
 		expect(again.door).toBe("open");

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Devices, Problem, Registered } from "../../src/contract/index.ts";
 import { newDevice } from "../devices/device.ts";
 import type { Device } from "../devices/device.ts";
-import { reallyHome, soon } from "../devices/household.ts";
+import { reallyHome, restarted, soon } from "../devices/household.ts";
 import { moveOn } from "./clock.ts";
 import { newPassKey, passFor } from "./passes.ts";
 import { fetchIt, listen, macOn, newPerson, refusal, send, signed, until } from "./service.ts";
@@ -295,12 +295,12 @@ describe("a Mac's pass", () => {
 		expect(shows()).toEqual({ pass: older, refused: false });
 
 		SECRET.key = `${key},${FIRST}`;
-		const second = mac.restarted();
+		const second = restarted(mac);
 		expect(await soon(second.start())).toBe("known");
 		expect(shows()).toEqual({ pass: older, newer: newest, refused: false });
 
 		SECRET.key = key;
-		const third = mac.restarted();
+		const third = restarted(mac);
 		expect(await soon(third.start())).toBe("known");
 		expect(shows()).toEqual({ pass: newest, refused: false });
 		expect(third.door).toBe("open");
@@ -309,7 +309,7 @@ describe("a Mac's pass", () => {
 	it("that a Mac missed the change of is told to its app, which reads the right one", async () => {
 		const { ada, mac } = await reallyHome();
 		SECRET.key = newPassKey();
-		const again = mac.restarted();
+		const again = restarted(mac);
 
 		expect(await soon(again.start())).toBe("another answer");
 		expect([again.on, again.refused, again.door]).toEqual([true, false, "waiting"]);

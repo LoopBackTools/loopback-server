@@ -126,6 +126,18 @@ export const readFromService = (
 	return Option.getOrUndefined(hadFirst ? laterFromService(text) : firstFromService(text));
 };
 
+const Waiting = Schema.fromJsonString(Schema.Struct({ waiting: Schema.Unknown }));
+
+/**
+ * Whether the first message on a connection, which couldn't be read, still says that a removal waits. It
+ * counts whatever is wrong with the rest of it, or with the number.
+ */
+export const saysOneWaits = (text: string): boolean =>
+	Option.match(Schema.decodeUnknownOption(Waiting)(text), {
+		onNone: () => false,
+		onSome: ({ waiting }) => waiting !== 0,
+	});
+
 const Pairing = Schema.Union([
 	Schema.Struct({ type: Schema.Literal("commit"), commit: Hash }),
 	Schema.Struct({

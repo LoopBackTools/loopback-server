@@ -1,4 +1,5 @@
 /** The real service, as the test devices reach it: every call crosses the Worker's own `fetch`. */
+import { Predicate } from "effect";
 import type { OtherMacs, Registered } from "../../src/contract/index.ts";
 import type { Person } from "../service/service.ts";
 import { fetchIt, signed } from "../service/service.ts";
@@ -20,7 +21,7 @@ const lineOver = (socket: WebSocket): Line => {
 	};
 
 	socket.addEventListener("message", ({ data }) => {
-		hear({ said: String(data) });
+		hear(Predicate.isString(data) ? { said: data } : { binary: true });
 	});
 	socket.addEventListener("close", ({ code, reason }) => {
 		hear({ closed: code, reason });
@@ -95,7 +96,7 @@ export const through = (person: Person): Service => ({
 
 		const { macs }: OtherMacs = await response.json();
 
-		return { macs: macs.map(({ id }) => id) };
+		return { macs: macs.map(({ id, registeredAt }) => ({ id, registeredAt })) };
 	},
 	openWindow: async (holder) => person.openWindow(holder),
 	joinWindow: async (window, seat) => calledBy(await person.join(window, seat)),

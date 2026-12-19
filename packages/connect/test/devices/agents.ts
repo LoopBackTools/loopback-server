@@ -61,6 +61,11 @@ export class AgentCalls {
 		};
 	}
 
+	/** Ends every call, as when Connect stops on this Mac. */
+	end(): void {
+		this.#open.clear();
+	}
+
 	/** Drops what was said so far, and every call with it. */
 	forget(): void {
 		this.#round = Symbol("round");

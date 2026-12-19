@@ -54,6 +54,9 @@ export interface TamperedWindow {
 	/** Sends a side something the other never said. */
 	readonly tell: (side: Side, message: PairingMessage) => Promise<void>;
 
+	/** Sends a side something in a binary frame. */
+	readonly tellBinary: (side: Side) => Promise<void>;
+
 	/** Closes both sides. */
 	readonly end: (code: number) => void;
 }
@@ -96,6 +99,9 @@ export class Between implements Service {
 	answerMacs: () => Called | OtherMacs = () => ({ macs: [] });
 	macsAsked = 0;
 
+	/** The pass each of those calls came with. */
+	readonly macsPasses: Array<string> = [];
+
 	/** What `GET /devices` gives: nothing for an answer that isn't good. */
 	listed: ReadonlyArray<Listed> | undefined;
 
@@ -110,8 +116,9 @@ export class Between implements Service {
 		this.address = address;
 	}
 
-	async macs() {
+	async macs(_mac: Device, _at: number, pass: string) {
 		this.macsAsked += 1;
+		this.macsPasses.push(pass);
 
 		return this.answerMacs();
 	}
@@ -243,6 +250,7 @@ export class Between implements Service {
 			sent,
 			wires,
 			tell: async (side, message) => wires[side].give({ said: JSON.stringify(message) }),
+			tellBinary: async (side) => wires[side].give({ binary: true }),
 			end: (code) => {
 				void wires.holder.give({ closed: code });
 				void wires.joiner.give({ closed: code });
@@ -250,3 +258,41 @@ export class Between implements Service {
 		};
 	}
 }
+
+/** A Mac's call that somebody holds back on its way to a service. */
+export interface Held {
+	/** Lets it through now, with what the service answers. The Mac hears that answer too. */
+	readonly letThrough: () => Promise<Called>;
+}
+
+/** Stands between a Mac and a service, and holds back each call for its connection while `holds` says so. */
+export const holdingBack = (service: Service) => {
+	const held: Array<Held> = [];
+	const state = { holds: false };
+
+	return {
+		held,
+		state,
+		service: {
+			...service,
+			live: async (...call: Parameters<Service["live"]>): Promise<Called> => {
+				if (!state.holds) {
+					return service.live(...call);
+				}
+
+				const { promise, resolve } = Promise.withResolvers<Called>();
+
+				held.push({
+					letThrough: async () => {
+						const answer = await service.live(...call);
+						resolve(answer);
+
+						return answer;
+					},
+				});
+
+				return promise;
+			},
+		} satisfies Service,
+	};
+};

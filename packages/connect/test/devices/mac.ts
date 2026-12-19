@@ -10,9 +10,11 @@ import { AgentCalls } from "./agents.ts";
 import type { AgentCall } from "./agents.ts";
 import { machineOf, registrationOf, signEach, statementOf } from "./device.ts";
 import type { Device } from "./device.ts";
+import { isBefore, readList } from "./allowed.ts";
+import type { Served, Shelf, SignedList } from "./allowed.ts";
 import { b64u, randomBytes } from "./keys.ts";
-import type { Called, Line, OtherMacs, Registered, Service, Time } from "./lines.ts";
-import { isSeen, isSignatures, isStatement, readFromService } from "./messages.ts";
+import type { Called, Heard, Line, OtherMacs, Registered, Service, Time } from "./lines.ts";
+import { isSeen, isSignatures, isStatement, readFromService, saysOneWaits } from "./messages.ts";
 import type { FromService, Removal } from "./messages.ts";
 import { joinWindow, Macs, openWindow } from "./pairing.ts";
 import type { Answered, Approval, Holding, Joining, Self, Target } from "./pairing.ts";
@@ -45,8 +47,16 @@ import {
 	withoutBranch,
 } from "./stored.ts";
 import type { Item, Owed, Passes, Stored, Where } from "./stored.ts";
+import { HELD, Waits } from "./waits.ts";
+import type { Ended } from "./waits.ts";
 
 const SECOND = 1000;
+
+/**
+ * How long after it started a daemon makes its first call. A call is newer by the second it was signed
+ * in, so one that somebody held back from the daemon before this one is never as new.
+ */
+export const FIRST_CALL = SECOND;
 
 const NUMBER_LASTS = 120 * SECOND;
 
@@ -55,9 +65,18 @@ const DOOR_WAITS = 10 * SECOND;
 /** How long a use on an open connection waits with the door. */
 const USE_WAITS = 15 * SECOND;
 
+/** How long a connection may wait for the next order the service said there is. */
+const ORDERS_WAIT = 60 * SECOND;
+
 const REFUSED_FOR = 3600 * SECOND;
 
-const LONGEST_WAIT = 300 * SECOND;
+/** How long a call for a connection may take before it is given up. */
+const CALL_TAKES = 60 * SECOND;
+
+/** How often a new signed list is asked for, and from when before its end the person is told. */
+const LIST_EVERY = 3600 * SECOND;
+
+const LIST_WARNS = 14 * 24 * LIST_EVERY;
 
 const PING_EVERY = 30 * SECOND;
 
@@ -71,16 +90,29 @@ const MOST_OWED = 4;
 
 const VERSION = "0.12.2";
 
+/** How often a `state` is said for the service to give its `seen` back, as it answers with the one before. */
+const TOLD_TWICE = 2;
+
 /** How many connections one device may have open. */
 const MOST_VISITS = 32;
 
 /** How far the two clocks part before the Mac has slept, and not merely read one after the other. */
 const SLEPT = SECOND;
 
+const PASS_INVALID = "pass.invalid";
+
+/** The codes after which only a first `seen` opens the door, and what the app says of each. */
+const FAULTS = new Map([
+	[4005, "The service couldn't read what this Mac said."],
+	[4009, "This Mac said too much to the service."],
+]);
+
 /** The service doesn't know this Mac: it was removed, or its store was lost or never made. */
 const UNKNOWN = new Set(["mac.unknown", "account.deleted", "not_found"]);
 
 const AGENTS: ReadonlyArray<Agents> = ["no", "list", "read"];
+
+type SeenMessage = Extract<FromService, { readonly type: "seen" }>;
 
 /** What asking the service came to. With no pass it isn't asked at all. */
 type Asked = "known" | "unknown" | "silence" | "another answer" | "no pass" | "over";
@@ -102,8 +134,33 @@ const ALREADY = "already listed";
 
 const BEHIND = "the list was an old one";
 
-/** The codes after which a Mac waits longer each time before it connects again. */
-const SLOWER = new Set([1011, 4005, 4009]);
+const NOT_CARRIED_OUT = "A removal couldn't be carried out on this Mac.";
+const NEVER_SIGNED = "The service gave something this Mac never signed.";
+const LOST = "The service lost what this Mac told it.";
+const TOOK_OVER = "Another copy of Loopback took over.";
+const REMOVED = "This Mac was removed.";
+
+/** What a signed list is whose number is below one this Mac took. */
+const AN_OLDER_ONE = "an older list";
+
+const AN_OLD_LIST = "The list on this Mac was an old one.";
+
+/** What one try at telling a service this Mac has left came to, and the code that ended it. */
+interface Told {
+	readonly hasHeard: boolean;
+	readonly code?: number;
+}
+
+type Beside =
+	| "answers"
+	| "expecting"
+	| "listNumber"
+	| "owed"
+	| "owes"
+	| "passes"
+	| "refused"
+	| "registeredAs"
+	| "waits";
 
 /** What a change to the list comes to: what it answers, and the list to write, if it changes. */
 interface Decided {
@@ -111,9 +168,7 @@ interface Decided {
 	readonly next?: Partial<Omit<Stored, "number" | "print" | "past">>;
 
 	/** What to write beside the list, which stays the version it is. */
-	readonly beside?: Partial<
-		Pick<Stored, "answers" | "expecting" | "owed" | "passes" | "refused" | "waits">
-	>;
+	readonly beside?: Partial<Pick<Stored, Beside>>;
 }
 
 /** The item as it is now, and whether it was an old one, which has been emptied by now. */
@@ -146,12 +201,15 @@ export interface Visit {
 }
 
 interface Connection {
+	/** The service it is to, and the run of the daemon that made it. */
+	readonly where: Where;
+	readonly run: symbol;
 	readonly line: Line;
 
-	/** The pass it was called for with. */
-	readonly pass: string;
+	/** Whether anything but a `pong` was read on it. */
+	hadFirst: boolean;
 
-	/** Whether its first `seen` has come. */
+	/** Whether its first `seen` has come, and was accepted. */
 	started: boolean;
 
 	/** How many removals the first `seen` said wait, if it did. */
@@ -160,11 +218,20 @@ interface Connection {
 	/** The orders carried out on it. */
 	readonly carried: Set<string>;
 
-	/** When it began, on the clock that stands still in sleep. */
-	readonly since: number;
+	/** The pass it was opened with. */
+	readonly pass: string;
 
-	/** Whether it ended in a way after which the next try waits longer. */
-	isSlower: boolean;
+	/** Which of this daemon's calls for a connection made it, counted from the first. */
+	readonly made: number;
+
+	/** The code it ended with, if it did. */
+	code: number | undefined;
+
+	/** Whether this Mac left it, as it couldn't open the door any more. */
+	isLeft: boolean;
+
+	/** Since when nothing has kept the door shut on it, on the clock that stands still in sleep. */
+	freeSince: number | undefined;
 
 	/** The `seen` the service last gave on it or kept: none if that was empty. */
 	holds: Pick<Seen, "number" | "print"> | undefined;
@@ -188,6 +255,9 @@ export interface MacSetup {
 	/** Every service that can be reached at its address. */
 	readonly reachable?: Array<Service>;
 	readonly time: Time;
+
+	/** Where the last signed list is kept. */
+	readonly shelf: Shelf;
 	readonly storage?: ProtectedStorage;
 	readonly macs?: Macs;
 }
@@ -223,16 +293,25 @@ export class Mac implements Target {
 	/** The last `seen` that service gave. */
 	#gave: Seen | undefined;
 
-	/** What this Mac shows that service, as storage last said it. */
-	#shows: Passes | undefined;
-
-	/** A pass from its app, which is stored only once a call with it was accepted. */
-	#fromApp: string | undefined;
-
 	/** Made anew when the daemon stops, so that what it was doing ends. */
 	#run = Symbol("run");
 
-	/** The services being told that this Mac has left them. */
+	/** Resolved, and made anew, when the waits between tries start from the beginning. */
+	#again = Promise.withResolvers<void>();
+
+	/** The passes the app said, until a call with each was accepted or refused, by service and store. */
+	readonly #said = new Map<string, string>();
+	readonly #shelf: Shelf;
+
+	/** The last good signed list, once it was read. */
+	#allowed: SignedList | undefined;
+	#reading: Promise<void> | undefined;
+	#isKeepingList = false;
+
+	/** Whether the last time a new list was asked for brought none. */
+	#noNewList = false;
+
+	/** The services this Mac has left that are being told so, by the print of what each is owed. */
 	readonly #telling = new Set<string>();
 	readonly #agents: AgentCalls;
 	#door: Door = "closed";
@@ -244,26 +323,49 @@ export class Mac implements Target {
 	readonly #visits = new Map<symbol, string>();
 	#connection: Connection | undefined;
 	#loop: symbol | undefined;
+
+	/** Whether this Mac connects only to tell its service that Connect is off here, with the door closed. */
+	#tells = false;
 	#asking: Asking | undefined;
 	#network = true;
 	#ahead = 0;
 	#refusedSince: number | undefined;
 	#slept = 0;
+
+	/** When this daemon started. */
+	readonly #since: number;
 	#tookOver = false;
 
+	// What keeps the door shut, once heard. Each is held by itself, and nothing but its own end ends it: not
+	// silence, a lost connection, a write that fails, or Connect being turned off and on.
+
 	/**
-	 * Whether a removal waits, from the moment this daemon hears it, or an order came that couldn't be
-	 * stored. Storage says the same, where it could be written.
+	 * Whether a removal waits, from the moment this daemon hears it. Storage says the same, where it could
+	 * be written. It ends with as many orders as were said to wait, a later `seen` that says none does, or
+	 * an emptied list.
 	 */
 	#waits = false;
 
-	/** Whether silence no longer opens the door, so that only a good first `seen` does. */
-	#needsSeen = false;
+	/** The version this Mac's list is behind, until the list could be emptied. No `seen` ends it. */
+	#behind: Pick<Seen, "number" | "print"> | undefined;
+	#isEmptying = false;
+
+	/**
+	 * Anything else, and how many connections this daemon had made when it heard it: only a first `seen`
+	 * accepted on a later one ends it.
+	 */
+	#shutFor: { readonly why: string; readonly made: number } | undefined;
+
+	/** How many calls for a connection this daemon has made. */
+	#made = 0;
+
+	/** The waits between the tries at the service it asks. */
+	readonly #tries: Waits;
 
 	/** One for each call this daemon made for a connection. */
 	readonly #nonces = new Set<string>();
 
-	constructor({ device, service, reachable, time, storage, macs }: MacSetup) {
+	constructor({ device, service, reachable, time, shelf, storage, macs }: MacSetup) {
 		this.device = device;
 		this.storage = storage ?? new ProtectedStorage();
 		this.macs = macs ?? new Macs();
@@ -271,8 +373,11 @@ export class Mac implements Target {
 		this.#reachable = reachable ?? [service];
 		this.#asks = service;
 		this.#time = time;
+		this.#tries = new Waits(time);
+		this.#shelf = shelf;
 		this.#agents = new AgentCalls(time, async () => this.#otherMacs());
 		this.#slept = time.always() - time.awake();
+		this.#since = time.awake();
 	}
 
 	/** What another daemon of this Mac would start with, but for its storage. */
@@ -282,6 +387,7 @@ export class Mac implements Target {
 			service: this.#builtIn,
 			reachable: this.#reachable,
 			time: this.#time,
+			shelf: this.#shelf,
 			macs: this.macs,
 		};
 	}
@@ -299,7 +405,7 @@ export class Mac implements Target {
 	}
 
 	get door(): Door {
-		return this.#door;
+		return this.#stopped === undefined ? this.#door : "closed";
 	}
 
 	/** Whether Connect is on, in this copy of the daemon. */
@@ -335,9 +441,17 @@ export class Mac implements Target {
 
 	/** The daemon starts. Done once the service has been asked, or hasn't answered. */
 	async start(): Promise<Asked> {
-		this.#tellAllLeft();
+		void this.#keepListNew();
+		this.#tellLeft();
 
-		return this.on ? this.#ask() : "over";
+		if (this.on) {
+			return this.#ask();
+		}
+
+		this.#tellIfOwed();
+		await this.#readKept();
+
+		return "over";
 	}
 
 	/** The daemon stops, as when the Mac loses power. */
@@ -397,6 +511,8 @@ export class Mac implements Target {
 			return "over";
 		}
 
+		await this.#readKept();
+		void this.#keepListNew();
 		const { item: now, wasBehind } = await this.#look();
 
 		if (wasBehind) {
@@ -407,38 +523,57 @@ export class Mac implements Target {
 			return this.#move(now, to, tellLater);
 		}
 
-		// It isn't registered if the service never accepted it, or last refused it or its pass.
-		if (
-			now === undefined ||
-			now.refused ||
-			now.expecting !== undefined ||
-			now.passes === undefined ||
-			now.passes.refused
-		) {
+		if (now === undefined || !this.#isRegistered(now)) {
 			return this.#register(to);
 		}
 
+		// The service will be told again what this Mac has, so it is no longer owed the rest.
 		await this.#change(async (item) =>
-			item?.on === false ? { answer: "on", next: { on: true } } : { answer: "on already" },
+			item?.on === false
+				? { answer: "on", next: { on: true, owes: false } }
+				: { answer: "on already" },
 		);
 
 		return this.#ask();
 	}
 
+	/**
+	 * Whether the service accepted this Mac with the machine key it has now, and hasn't refused it or its
+	 * pass since. Without a pass it can make no call, so it isn't registered either.
+	 */
+	#isRegistered(now: Item): boolean {
+		return (
+			!now.refused &&
+			now.registeredAs === this.id &&
+			(this.#said.has(whereIn(now)) || !isWanted(now.passes))
+		);
+	}
+
 	/** Turns Connect off, which takes nothing. The service is given that version before the connection ends. */
 	async turnOff(why?: string): Promise<string> {
+		const answer = await this.#off(why);
+		this.#tellIfOwed();
+
+		return answer;
+	}
+
+	async #off(why?: string): Promise<string> {
 		this.why = why;
 		this.#shut();
 
 		const answer = await this.#change(async (now) =>
-			now?.on === true ? { answer: "off", next: { on: false } } : { answer: "off already" },
+			now?.on === true
+				? { answer: "off", next: { on: false, owes: !now.refused } }
+				: { answer: "off already" },
 		);
 
 		if (answer === "off") {
 			await this.#tell();
 		}
 
-		this.#leave();
+		if (answer !== BEHIND) {
+			this.#leave();
+		}
 
 		return answer;
 	}
@@ -451,35 +586,27 @@ export class Mac implements Target {
 			this.#asking.seconds = undefined;
 		}
 
-		if (up && this.#loop !== undefined) {
-			void this.#ask();
+		if (up) {
+			this.#startOver();
 		}
-	}
-
-	/**
-	 * The person opens the app at this Mac, which reads the Mac's pass from the service and says it again.
-	 * Whether the Mac is listed there: one that isn't was removed, or never registered.
-	 */
-	async openApp(): Promise<boolean> {
-		const devices = await this.#service.devices();
-		const pass = devices?.find(({ id, leaving }) => id === this.id && !leaving)?.mac?.pass;
-		const { passes } = this.storage.read() ?? {};
-
-		// Taken only where this Mac has none, or the one it has was refused.
-		if (pass !== undefined && (passes === undefined || passes.refused)) {
-			this.#fromApp = pass;
-
-			if (this.on) {
-				void this.#ask();
-			}
-		}
-
-		return pass !== undefined;
 	}
 
 	/** A new connection, which this daemon opened itself. */
 	reconnect(): void {
 		void this.#ask();
+	}
+
+	/** It slept, or has a network again: every wait starts from the beginning, and it connects anew. */
+	#startOver(): void {
+		this.#tries.again();
+		this.#again.resolve();
+		this.#again = Promise.withResolvers();
+
+		if (this.#tells) {
+			this.#tellHere();
+		} else if (this.#loop !== undefined) {
+			void this.#ask();
+		}
 	}
 
 	/**
@@ -506,11 +633,11 @@ export class Mac implements Target {
 								expecting: (now?.number ?? 0) + 1,
 								on: true,
 								waits: false,
-								passes: undefined,
-								...(left !== undefined && {
-									answers: [],
-									owed: [...(now?.owed ?? []).filter((one) => !isSame(one, to)), ...left.owed],
-								}),
+								owes: false,
+								// The same Mac in the same store always has the same pass.
+								passes: now?.owed.find((one) => isSame(one, to))?.passes,
+								registeredAs: undefined,
+								...(left !== undefined && { answers: [], owed: left.owed }),
 							},
 						},
 			);
@@ -520,25 +647,28 @@ export class Mac implements Target {
 			}
 
 			this.#waits = false;
-			this.#fromApp = undefined;
 
 			if (left !== undefined) {
 				this.#refusedSince = undefined;
-				this.#needsSeen = false;
 				this.#gave = undefined;
 				this.#agents.forget();
-				this.#tellAllLeft();
+				this.#tellLeft();
 			}
+
+			this.#said.delete(whereIn(to));
 
 			this.#registration = await registrationOf(this.device, to.store);
-
-			// One that is still listed goes first, or the service would hold a `seen` from before.
-			if ((await to.devices())?.some(({ id, leaving }) => id === this.id && !leaving) === true) {
-				await to.remove(this.id);
-			}
 		}
 
 		const registration = this.#registration;
+
+		// Otherwise the service would still hold a `seen` from before, which the new, empty list is behind.
+		const devices = await to.devices();
+
+		if (devices?.some(({ id, leaving }) => id === this.id && !leaving) === true) {
+			await to.remove(this.id);
+		}
+
 		let answer = await to.register(registration);
 
 		// Whatever the service has under this id, it goes first.
@@ -561,10 +691,17 @@ export class Mac implements Target {
 			return "another answer";
 		}
 
-		this.#fromApp = answer.pass;
-		const accepted = await this.#mark({ refused: false });
+		if (answer.pass !== undefined) {
+			this.#said.set(whereIn(to), answer.pass);
+		}
 
-		return accepted ? this.#ask() : UNREADABLE;
+		const accepted = await this.#mark({ refused: false, registeredAs: this.id });
+
+		if (!accepted) {
+			return UNREADABLE;
+		}
+
+		return this.#ask();
 	}
 
 	// --- the service it asks --------------------------------------------------------------------------
@@ -583,20 +720,6 @@ export class Mac implements Target {
 		return this.#asks;
 	}
 
-	/**
-	 * The pass for the next call for a connection, if this Mac has one. While the item can't be read it is
-	 * what that said last.
-	 */
-	get #pass(): string | undefined {
-		const now = this.storage.read();
-
-		if (now !== undefined) {
-			this.#shows = now.passes;
-		}
-
-		return this.#fromApp ?? nextPass(this.#shows);
-	}
-
 	#at(where: Where): Service {
 		const there = this.#reachable.find((one) => isSame(one, where));
 
@@ -608,84 +731,141 @@ export class Mac implements Target {
 	}
 
 	/**
+	 * The service a move to `to` would give up telling, if the one this Mac uses now can't be told either.
+	 * The app names it before the person chooses to go on.
+	 */
+	letsGo(to: Where): Owed | undefined {
+		const now = this.storage.read();
+
+		return now === undefined ? undefined : goesWith(stillOwed(now), to);
+	}
+
+	/**
 	 * Moves to another service, or another person's store. Connect is turned off at the old one, and it
 	 * goes on once that one has given back the `seen` of it. Otherwise it stops there, with nothing moved,
-	 * unless the person said to go on all the same.
+	 * unless the person said to go on all the same. A fifth that is owed has the oldest of them let go.
 	 */
 	async #move(now: Item, to: Service, tellLater: boolean): Promise<string> {
-		if (now.owed.filter((one) => !isSame(one, to)).length >= MOST_OWED) {
-			return "too many services haven't heard yet";
-		}
+		const { address, store } = now;
+		const goes = this.letsGo(to);
+		const off = await this.#off("Connect is being moved.");
+		const before = await this.#current();
 
-		const { address, store } = this.#service;
-		const gave = this.#gave;
-		const off = await this.turnOff("Connect is being moved.");
-		const then = await this.#current();
-
-		if (off === BEHIND || then === undefined) {
+		if (off === BEHIND || before === undefined) {
 			return off === BEHIND ? BEHIND : UNREADABLE;
 		}
 
-		const owed: Owed = {
+		if (before.owes) {
+			const { mine } = this.#begin(true);
+			await Promise.race([this.#connect(mine), this.#time.wait(DOOR_WAITS)]);
+			this.#leave();
+		}
+
+		const then = await this.#current();
+
+		if (then === undefined) {
+			return UNREADABLE;
+		}
+
+		// What the service said there may have shown the list to be an old one.
+		if (then.print !== before.print && !then.refused) {
+			return BEHIND;
+		}
+
+		if (then.owes && !tellLater) {
+			this.why =
+				"The service this Mac uses now can't be told that Connect is off." +
+				(goes === undefined ? "" : ` The one at ${goes.address} would never be told either.`);
+
+			this.#tellIfOwed();
+
+			return "the old service hasn't heard";
+		}
+
+		const gave = this.#gave;
+
+		const left: Owed = {
 			address,
 			store,
 			...(gave !== undefined && { gave }),
 			seen: await this.#seenOf(then),
 			leftAt: new Date(this.#time.date()).toISOString(),
-			passes: then.passes,
+			passes: then.passes ?? then.owed.find((one) => isSame(one, then))?.passes,
 		};
 
-		const heard = await this.#tellLeft(owed);
+		const still = stillOwed(then);
+		const gone = goesWith(still, to);
 
-		if (!heard && !tellLater) {
-			this.why = "The service this Mac uses now can't be told.";
+		return this.#register(to, {
+			print: then.print,
+			owed: then.owes ? [...still.filter((one) => one !== gone), left] : still,
+		});
+	}
 
-			return "the old service hasn't heard";
+	/** Tells the service this Mac asks that Connect is off here, if it hasn't given that `seen` back. */
+	#tellIfOwed(): void {
+		if (this.storage.read()?.owes === true && !this.on && !this.#tookOver && !this.#tells) {
+			this.#tellHere(true);
 		}
+	}
 
-		return this.#register(to, { print: then.print, owed: heard ? [] : [owed] });
+	/**
+	 * Connects to the service this Mac asks, although Connect is off, until that has given its `seen` back.
+	 * What it says means the same as at any time, but the door stays closed, and no order is carried out.
+	 */
+	#tellHere(later = false): void {
+		this.#leave();
+		void this.#keepConnected(true, later);
 	}
 
 	/** Goes on telling each service this Mac has left. */
-	#tellAllLeft(): void {
-		for (const one of this.owed) {
-			void this.#keepTelling(one);
+	#tellLeft(): void {
+		for (const { seen } of this.storage.read()?.owed ?? []) {
+			void this.#keepTelling(seen.print);
 		}
 	}
 
 	/** Tells one until it has heard, waiting longer each time, for as long as it is owed that. */
-	async #keepTelling(one: Owed): Promise<void> {
+	async #keepTelling(print: string): Promise<void> {
 		const run = this.#run;
-		const { print } = one.seen;
 
 		if (this.#telling.has(print)) {
 			return;
 		}
 
 		this.#telling.add(print);
+		const waits = new Waits(this.#time);
 
-		for (let wait = SECOND; ; wait = Math.min(wait * 2, LONGEST_WAIT)) {
+		for (let code: number | undefined; ;) {
+			const { promise: again } = this.#again;
+
 			// oxlint-disable-next-line no-await-in-loop -- one try after another
-			await this.#time.wait(wait);
-			const now = this.storage.read();
+			const isOver = await Promise.race([
+				this.#time.wait(waits.next({ code })).then(() => true),
+				again.then(() => false),
+			]);
 
-			if (this.#run !== run || (now !== undefined && !isOwed(now, print))) {
+			this.#hasSlept();
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			const now = this.#run === run ? await this.#current() : undefined;
+			const left = now?.owed.find(({ seen }) => seen.print === print);
+
+			// One that can't be read now may be later. A copy that another took over from stays quiet.
+			if (this.#run !== run || this.#tookOver || (now !== undefined && left === undefined)) {
 				break;
 			}
 
-			const left = now?.owed.find(({ seen }) => seen.print === print) ?? one;
-
-			// oxlint-disable-next-line no-await-in-loop -- as above
-			if (await this.#tellLeft(left)) {
+			if (!isOver) {
+				waits.again();
+			} else if (now !== undefined && left !== undefined && !this.#isConnectingTo(now, left)) {
 				// oxlint-disable-next-line no-await-in-loop -- as above
-				await this.#change(async (item) =>
-					item === undefined
-						? { answer: UNREADABLE }
-						: {
-								answer: "heard",
-								beside: { owed: item.owed.filter(({ seen }) => seen.print !== print) },
-							},
-				);
+				const told = await this.#tellOff(left);
+				code = told.code;
+
+				if (told.hasHeard) {
+					// oxlint-disable-next-line no-await-in-loop -- as above
+					await this.#settle(({ seen }) => seen.print !== print);
+				}
 			}
 		}
 
@@ -693,23 +873,99 @@ export class Mac implements Target {
 	}
 
 	/**
-	 * Tells a service this Mac has left that Connect is off there. Whether it has that version, or a newer
-	 * one, or doesn't know this Mac. Nothing else it says counts: it opens no door, and changes no list. A
-	 * pass it doesn't take settles nothing either, as that may be good again later.
+	 * Whether a service this Mac left is the one it asks again, and has a connection from it or a
+	 * registration under way. It is told nothing beside that, and stays owed until it has accepted this Mac.
 	 */
-	async #tellLeft({ address, store, seen: owed, passes }: Owed): Promise<boolean> {
-		const service = this.#at({ address, store });
-		const pass = nextPass(passes);
+	#isConnectingTo(now: Item, left: Owed): boolean {
+		return isSame(now, left) && (this.#loop !== undefined || this.#registration !== undefined);
+	}
+
+	/** Keeps only those of the services that are owed word of which `stays` is true. */
+	async #settle(stays: (owed: Owed) => boolean): Promise<void> {
+		await this.#change(async (now) =>
+			now === undefined
+				? { answer: UNREADABLE }
+				: { answer: "heard", beside: { owed: now.owed.filter(stays) } },
+		);
+	}
+
+	/**
+	 * Tells a service this Mac has left that Connect is off there. It has heard once it gives that `seen`
+	 * back, or a newer one, or doesn't know this Mac. Nothing else it says counts: it opens no door, and
+	 * changes no list. One that refuses the pass hasn't heard, as that may be good again later.
+	 */
+	async #tellOff(left: Owed): Promise<Told> {
+		const pass = this.#passFor(left);
 
 		if (pass === undefined) {
-			return false;
+			return { hasHeard: false };
 		}
 
 		const over = this.#time.wait(DOOR_WAITS).then(() => undefined);
+		const called = await this.#open(this.#at(left), pass, over);
 
-		const calling = this.#call<never>(async (at) =>
-			service.live(this.device, at, b64u(randomBytes(16)), pass),
-		);
+		if (!("line" in called)) {
+			if ("code" in called && called.code === PASS_INVALID) {
+				await this.#passRefused(left, pass);
+			}
+
+			return { hasHeard: "code" in called && UNKNOWN.has(called.code) };
+		}
+
+		const { line } = called;
+
+		/** Says it once more, naming what the service holds. */
+		const say = (held: string | undefined): void => {
+			const state: StateMessage = {
+				type: "state",
+				doing: "awake",
+				version: VERSION,
+				seen: left.seen,
+				...(held !== undefined && { held }),
+			};
+
+			line.say(JSON.stringify(state));
+		};
+
+		try {
+			for (let n = 0; n <= TOLD_TWICE; n += 1) {
+				// oxlint-disable-next-line no-await-in-loop -- one message after another
+				const { seen, pass: newer, end } = await nextSeen(line, over, n > 0);
+
+				if (end !== undefined || (seen !== undefined && !(await this.#isOurs(seen)))) {
+					return { hasHeard: end?.code === 4006, ...end };
+				}
+
+				if (n === 0) {
+					// oxlint-disable-next-line no-await-in-loop -- as above
+					await this.#passAccepted(left, pass, newer);
+				}
+
+				if (seen !== undefined && isAtLeast(seen, left.seen)) {
+					return { hasHeard: true };
+				}
+
+				// It answers each with what it held before. So it is told twice, and then gives this one back.
+				if (n === 0) {
+					say(seen?.print);
+					say(left.seen.print);
+				}
+			}
+
+			return { hasHeard: false };
+		} finally {
+			line.close();
+		}
+	}
+
+	/** Calls a service for a connection, and gives it up when `over` comes first: a late one is closed. */
+	async #open(service: Service, pass: string, over: Promise<undefined>): Promise<Called> {
+		const calling = this.#call<never>(async (at) => {
+			const nonce = b64u(randomBytes(16));
+			this.#nonces.add(nonce);
+
+			return service.live(this.device, at, nonce, pass);
+		});
 
 		const called = await Promise.race([calling, over]);
 
@@ -719,78 +975,226 @@ export class Mac implements Target {
 					late.line.close();
 				}
 			});
-
-			return false;
 		}
 
-		if (!("line" in called)) {
-			if ("code" in called && called.code === "pass.invalid") {
-				await this.#keepOwedPasses(owed.print, passRefused(passes, pass));
-			}
+		return called ?? { silent: true };
+	}
 
-			return "code" in called && UNKNOWN.has(called.code);
+	// --- its pass at a service ------------------------------------------------------------------------
+
+	/** The services this Mac needs a pass for, which only its app can fetch. */
+	get needsPass(): ReadonlyArray<Where> {
+		const now = this.storage.read();
+
+		return now === undefined
+			? []
+			: [...(now.on || now.owes ? [now] : []), ...now.owed]
+					.filter((one) => isWanted(one.passes) && !this.#said.has(whereIn(one)))
+					.map(({ address, store }) => ({ address, store }));
+	}
+
+	/**
+	 * The app says that a service accepted this Mac, and the pass it gave. It is taken only where there is
+	 * none, or the one there is was refused, and is stored once a call with it was accepted.
+	 */
+	async registered(where: Where, pass: string): Promise<string> {
+		const now = await this.#current();
+
+		if (now === undefined) {
+			return UNREADABLE;
 		}
 
-		const { line } = called;
+		const here = isSame(now, where);
+		const there = here ? now : now.owed.find((one) => isSame(one, where));
 
-		try {
-			const first = await nextSeen(line, over, false);
+		if (there === undefined) {
+			return "not a service of this Mac's";
+		}
 
-			if (first === "unknown" || first === undefined) {
-				return first === "unknown";
-			}
+		if (!isWanted(there.passes)) {
+			return "it has one";
+		}
 
-			if (first.seen !== undefined) {
-				if (!(await this.#isOurs(first.seen))) {
-					return false;
-				}
+		// Nothing is said to a service from signing a registration until that was accepted.
+		if (here && this.#registration !== undefined) {
+			return "it is registering";
+		}
 
-				if (isAtLeast(first.seen, owed)) {
-					return true;
-				}
-			}
+		this.#said.set(whereIn(where), pass);
 
-			await this.#keepOwedPasses(owed.print, passAccepted(pass, first.pass));
+		if (!here) {
+			this.#again.resolve();
+			this.#again = Promise.withResolvers();
+		} else if (this.on) {
+			void this.#ask();
+		} else if (now.owes) {
+			this.#tellHere();
+		}
 
-			const held = first.seen?.print;
+		return "taken";
+	}
 
-			const state: StateMessage = {
-				type: "state",
-				doing: "awake",
-				version: VERSION,
-				seen: owed,
-				...(held !== undefined && { held }),
-			};
+	#passFor(where: Where): string | undefined {
+		return this.#said.get(whereIn(where)) ?? nextPass(passesAt(this.storage.read(), where));
+	}
 
-			line.say(JSON.stringify(state));
-			const then = await nextSeen(line, over, true);
+	/** A call to a service this Mac has left was accepted with `pass`, and may have brought a newer one. */
+	async #passAccepted(where: Where, pass: string, newer?: string): Promise<void> {
+		await this.#keepPasses(where, () => passAccepted(pass, newer));
+		this.#said.delete(whereIn(where));
+	}
 
-			if (then === "unknown" || then === undefined) {
-				return then === "unknown";
-			}
-
-			// It answers with what it held before. It keeps ours only if that is what we named.
-			return (
-				then.seen?.print === held ||
-				(then.seen !== undefined && (await this.#isOurs(then.seen)) && isAtLeast(then.seen, owed))
-			);
-		} finally {
-			line.close();
+	async #passRefused(where: Where, pass: string): Promise<void> {
+		if (this.#said.get(whereIn(where)) === pass) {
+			this.#said.delete(whereIn(where));
+		} else {
+			await this.#keepPasses(where, (kept) => passRefused(kept, pass));
 		}
 	}
 
-	/** Keeps what this Mac now shows a service it has left, which is owed the version with this print. */
-	async #keepOwedPasses(print: string, passes: Passes | undefined): Promise<void> {
+	async #keepPasses(
+		where: Where,
+		next: (kept: Passes | undefined) => Passes | undefined,
+	): Promise<void> {
 		await this.#change(async (now) => {
-			const left = now?.owed.find(({ seen }) => seen.print === print);
+			const kept = passesAt(now, where);
+			const passes = next(kept);
 
-			return now === undefined || left === undefined || isSamePasses(left.passes, passes)
-				? { answer: "as it was" }
-				: {
-						answer: "kept",
-						beside: { owed: now.owed.map((one) => (one === left ? { ...one, passes } : one)) },
-					};
+			if (now === undefined || isSamePasses(passes, kept)) {
+				return { answer: "as it was" };
+			}
+
+			return {
+				answer: "kept",
+				beside: isSame(now, where)
+					? { passes }
+					: { owed: now.owed.map((one) => (isSame(one, where) ? { ...one, passes } : one)) },
+			};
 		});
+	}
+
+	// --- the signed list ------------------------------------------------------------------------------
+
+	/**
+	 * Why Connect stops on this Mac, if it does: nobody is let in, nothing is paired, and no agent here
+	 * calls another Mac. Its connection to the service stays, as the service can only take access away.
+	 */
+	get #stopped(): string | undefined {
+		const list = this.#allowed;
+
+		if (list === undefined || list.number < (this.storage.read()?.listNumber ?? 0)) {
+			return "This Mac has no signed list yet.";
+		}
+
+		if (Date.parse(list.ends) <= this.#time.date()) {
+			return "The signed list on this Mac has ended.";
+		}
+
+		return isBefore(VERSION, list.lowest) ? "This Loopback is too old for Connect." : undefined;
+	}
+
+	/** Why Connect is stopped, as the app says it. It starts again by itself with a good list. */
+	get stopped(): string | undefined {
+		return this.#stopped;
+	}
+
+	/** Whether the person is told that the list ends soon, and that no new one came. */
+	get listEndsSoon(): boolean {
+		return (
+			this.#noNewList &&
+			this.#allowed !== undefined &&
+			Date.parse(this.#allowed.ends) - this.#time.date() <= LIST_WARNS
+		);
+	}
+
+	/** Ends every connection to a device or another Mac while Connect is stopped. Whether it is. */
+	#endIfStopped(): boolean {
+		if (this.#stopped === undefined) {
+			return false;
+		}
+
+		this.#visits.clear();
+		this.#agents.end();
+
+		return true;
+	}
+
+	/** Reads the list this Mac kept, once, and stores its number if that is above the one stored. */
+	async #readKept(): Promise<void> {
+		this.#reading ??= (async () => {
+			const { kept } = this.#shelf;
+			const list = kept && (await readList(kept, this.#shelf.keys));
+
+			if (list !== undefined && (this.storage.read()?.listNumber ?? list.number) < list.number) {
+				await this.#mark({ listNumber: list.number });
+			}
+
+			this.#allowed ??= list;
+		})();
+
+		await this.#reading;
+	}
+
+	/** Asks for a new list at once and then every hour, while the daemon runs. */
+	async #keepListNew(): Promise<void> {
+		if (this.#isKeepingList) {
+			return;
+		}
+
+		this.#isKeepingList = true;
+
+		const run = this.#run;
+		await this.#readKept();
+
+		while (this.#run === run) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			const served = await this.#shelf.ask();
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			this.#noNewList = served === undefined || (await this.takeList(served)) !== "taken";
+			this.#endIfStopped();
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			await this.#time.wait(LIST_EVERY);
+		}
+	}
+
+	/** Takes a signed list, whose number is stored before the list itself is. */
+	async takeList(served: Served): Promise<string> {
+		const list = await readList(served, this.#shelf.keys);
+
+		if (list === undefined) {
+			return "not a list of ours";
+		}
+
+		if (Date.parse(list.ends) <= this.#time.date()) {
+			return "it has ended";
+		}
+
+		const last = this.#allowed?.number ?? 0;
+
+		const answer = await this.#change(async (now) => {
+			if (list.number < Math.max(last, now?.listNumber ?? 0)) {
+				return { answer: AN_OLDER_ONE };
+			}
+
+			return now === undefined || now.listNumber === list.number
+				? { answer: "taken" }
+				: { answer: "taken", beside: { listNumber: list.number } };
+		});
+
+		// One whose number can't be stored counts from memory all the same, but doesn't take the other's place.
+		if (answer !== "taken") {
+			this.#allowed = answer === AN_OLDER_ONE ? this.#allowed : list;
+
+			return answer;
+		}
+
+		if (!this.#shelf.keep(served)) {
+			return "it can't be written";
+		}
+
+		this.#allowed = list;
+
+		return "taken";
 	}
 
 	// --- storage --------------------------------------------------------------------------------------
@@ -798,7 +1202,8 @@ export class Mac implements Target {
 	/**
 	 * The item as it is now, compared with the last print this daemon had in memory. One whose past
 	 * doesn't hold that print is an old one put back, and is emptied here. Nothing, when there is none or
-	 * it can't be read: the two look the same, and an old reading never stands in.
+	 * it can't be read: the two look the same, and an old reading never stands in. An old one that can't be
+	 * emptied is no item to go by either.
 	 */
 	async #look(): Promise<Look> {
 		let wasBehind = false;
@@ -810,15 +1215,64 @@ export class Mac implements Target {
 				return { item, wasBehind };
 			}
 
-			if (this.#memory === undefined || has(item, this.#memory.print)) {
+			if (this.#memory !== undefined && !has(item, this.#memory.print)) {
+				this.#isBehind(this.#memory);
+			}
+
+			const behind = this.#behind;
+
+			if (behind === undefined || isUpTo(item, behind)) {
 				this.#memory = { number: item.number, print: item.print };
+				this.#behind = undefined;
 
 				return { item, wasBehind };
 			}
 
+			wasBehind = true;
+
 			// oxlint-disable-next-line no-await-in-loop -- read again after each
-			wasBehind = (await this.#clearBehind(item)) || wasBehind;
+			if (!(await this.#clearBehind(item)) && this.storage.read()?.stamp === item.stamp) {
+				void this.#keepEmptying();
+
+				return { item: undefined, wasBehind };
+			}
 		}
+	}
+
+	/** This Mac's list is behind that version. The newest of those it has heard of is held. */
+	#isBehind(version: Pick<Seen, "number" | "print">): void {
+		this.why = AN_OLD_LIST;
+
+		if (this.#behind === undefined || version.number > this.#behind.number) {
+			this.#behind = version;
+		}
+
+		this.#notFree();
+		this.#shut();
+	}
+
+	/** Tries again to empty a list that is behind, waiting longer each time, until it could. */
+	async #keepEmptying(): Promise<void> {
+		if (this.#isEmptying) {
+			return;
+		}
+
+		this.#isEmptying = true;
+		const run = this.#run;
+		const waits = new Waits(this.#time);
+
+		while (this.#behind !== undefined && this.#run === run) {
+			// oxlint-disable-next-line no-await-in-loop -- one try after another
+			await this.#time.wait(waits.next());
+
+			if (this.#run === run) {
+				// oxlint-disable-next-line no-await-in-loop -- as above
+				await this.#look();
+			}
+		}
+
+		this.#isEmptying = false;
+		this.#openIfFree();
 	}
 
 	async #current(): Promise<Item | undefined> {
@@ -834,40 +1288,41 @@ export class Mac implements Target {
 	async #clearBehind(now: Item): Promise<boolean> {
 		const versions = new Map(this.#given);
 
-		if (this.#memory !== undefined) {
-			versions.set(this.#memory.print, this.#memory.number);
+		for (const known of [this.#memory, this.#behind]) {
+			if (known !== undefined) {
+				versions.set(known.print, known.number);
+			}
 		}
 
-		const number = Math.max(now.number, ...versions.values()) + 1;
+		const newest = Math.max(now.number, ...versions.values());
+		const number = newest + 1;
 		const print = await printOf(now.print, number, [], []);
 
 		const wrote = this.storage.write(now.stamp, {
+			...now,
 			number,
 			print,
 			past: [...new Set([...now.past, now.print, ...versions.keys()])],
 			listed: [],
 			shutOut: [],
-			answers: now.answers,
+			expecting: undefined,
 			on: false,
-			refused: now.refused,
+			owes: !now.refused,
 			waits: false,
-			address: now.address,
-			store: now.store,
-			passes: now.passes,
-			owed: now.owed,
+			listNumber: Math.max(now.listNumber, this.#allowed?.number ?? 0),
 		});
 
 		if (wrote) {
 			this.#memory = { number, print };
-			this.why = "The list on this Mac was an old one.";
+			this.#behind = undefined;
 			this.#waits = false;
-			this.#shut();
 
 			if (this.#connection !== undefined) {
 				await this.#sayState(this.#connection);
 			}
 
 			this.#leave();
+			this.#tellIfOwed();
 		}
 
 		return wrote;
@@ -909,42 +1364,41 @@ export class Mac implements Target {
 				return answer;
 			}
 
-			if (now === undefined && this.storage.read() === undefined) {
+			// Nothing else was written meanwhile, so it can't be.
+			if (this.storage.read()?.stamp === now?.stamp) {
 				return UNREADABLE;
 			}
 		}
 	}
 
 	async #writeVersion(now: Item | undefined, next: NonNullable<Decided["next"]>): Promise<boolean> {
-		const {
-			listed = [],
-			shutOut = [],
-			answers = [],
-			on = false,
-			refused = false,
-			waits = false,
-			owed = [],
-			address = this.#builtIn.address,
-			store = this.#builtIn.store,
-		} = {
+		const beside: Omit<Stored, "number" | "past" | "print"> = {
+			listed: [],
+			shutOut: [],
+			answers: [],
+			on: false,
+			refused: false,
+			waits: false,
+			address: this.#builtIn.address,
+			store: this.#builtIn.store,
+			owed: [],
+			owes: false,
+			listNumber: this.#allowed?.number ?? 0,
 			...now,
 			...next,
 		};
 
-		const expecting = "expecting" in next ? next.expecting : now?.expecting;
-		const passes = "passes" in next ? next.passes : now?.passes;
 		const number = (now?.number ?? 0) + 1;
 
 		const print = await printOf(
 			now?.print ?? "",
 			number,
-			listed,
-			shutOut.map(({ entry }) => entry),
+			beside.listed,
+			beside.shutOut.map(({ entry }) => entry),
 		);
 
 		const past = now === undefined ? [] : [...now.past, now.print];
-		const beside = { answers, expecting, on, refused, waits, address, store, passes, owed };
-		const stored = { number, print, past, listed, shutOut, ...beside };
+		const stored = { ...beside, number, print, past };
 
 		if (!this.storage.write(now?.stamp, stored)) {
 			return false;
@@ -993,15 +1447,12 @@ export class Mac implements Target {
 	async #isUpTo(seen: Seen): Promise<boolean> {
 		const now = await this.#current();
 
-		if (now === undefined) {
-			return false;
+		if (now === undefined || isUpTo(now, seen)) {
+			return now !== undefined;
 		}
 
-		if (now.number >= seen.number && has(now, seen.print)) {
-			return true;
-		}
-
-		await this.#clearBehind(now);
+		this.#isBehind(seen);
+		await this.#look();
 
 		return false;
 	}
@@ -1015,7 +1466,7 @@ export class Mac implements Target {
 	async #ask(): Promise<Asked> {
 		this.#leave();
 
-		if (this.#pass === undefined) {
+		if (this.#passFor(this.#service) === undefined) {
 			this.why = "This Mac has no pass. Its app has to be opened.";
 			this.#shut();
 
@@ -1023,7 +1474,7 @@ export class Mac implements Target {
 		}
 
 		const asked = this.#wait();
-		void this.#keepConnected();
+		void this.#keepConnected(false);
 
 		return asked;
 	}
@@ -1046,7 +1497,7 @@ export class Mac implements Target {
 
 	/**
 	 * 10 seconds with a network and no answer at all open the door, unless this Mac was last refused, a
-	 * removal waits, or only a good first `seen` may open it.
+	 * removal waits, or anything else is held that keeps the door shut.
 	 */
 	async #countSeconds(asking: Asking): Promise<void> {
 		if (!this.#network) {
@@ -1060,10 +1511,12 @@ export class Mac implements Target {
 		if (this.#asking === asking && asking.seconds === seconds && asking.answered === "no") {
 			this.#asking = undefined;
 
-			if (this.#removalWaits) {
-				this.why = "A device was removed, and the service can't be asked which.";
-			} else if (!this.#needsSeen) {
+			const held = this.#held;
+
+			if (held === undefined) {
 				this.#openDoor();
+			} else {
+				this.why = held;
 			}
 
 			asking.answer("silence");
@@ -1072,7 +1525,7 @@ export class Mac implements Target {
 
 	/** The connection to the service was lost, after its first `seen`. */
 	#lost(): void {
-		if (this.#loop !== undefined && this.#asking?.answered !== "no") {
+		if (this.#loop !== undefined && !this.#tells && this.#asking?.answered !== "no") {
 			void this.#wait();
 		}
 	}
@@ -1092,6 +1545,76 @@ export class Mac implements Target {
 		this.#door = door;
 		this.#turned.resolve();
 		this.#turned = Promise.withResolvers();
+	}
+
+	/** What keeps the door shut now, if anything does. */
+	get #held(): string | undefined {
+		if (this.#removalWaits) {
+			return "A device was removed, and the service can't be asked which.";
+		}
+
+		return this.#behind === undefined ? this.#shutFor?.why : AN_OLD_LIST;
+	}
+
+	/**
+	 * Something was heard that keeps the door shut until a first `seen` is accepted on a connection made
+	 * after now. The one there is can't be that, so it is left.
+	 */
+	#shutUntilSeen(why: string): void {
+		this.#holdUntilSeen(why);
+
+		if (this.#connection !== undefined) {
+			this.#leaveForNew(this.#connection);
+		}
+	}
+
+	#holdUntilSeen(why: string): void {
+		this.why = why;
+		this.#shutFor = { why, made: this.#made };
+		this.#notFree();
+		this.#waitAgain();
+	}
+
+	/** A removal waits. It is held in memory from here on, whatever comes of writing it down. */
+	#removalIsWaiting(): void {
+		this.#waits = true;
+		this.#notFree();
+		this.#waitAgain();
+	}
+
+	/** Something keeps the door shut from now on. A minute without that has the waits start over. */
+	#notFree(connection = this.#connection): void {
+		const { freeSince } = connection ?? {};
+
+		if (connection !== undefined) {
+			connection.freeSince = undefined;
+		}
+
+		if (freeSince !== undefined && this.#time.awake() - freeSince >= HELD) {
+			this.#tries.again();
+		}
+	}
+
+	/** Lets go of a connection that can't open the door any more, for a new one. With Connect off none can. */
+	#leaveForNew(connection: Connection): void {
+		if (this.#connection === connection) {
+			connection.isLeft = !this.#tells;
+			this.#answered("other", "another answer");
+			this.#drop(connection, connection.code);
+		}
+	}
+
+	/** Leaves a connection on which an order still waits and none has come for a minute. */
+	async #watchOrders(connection: Connection): Promise<void> {
+		for (let carried = -1; carried !== connection.carried.size;) {
+			carried = connection.carried.size;
+			// oxlint-disable-next-line no-await-in-loop -- looks again after each minute
+			await this.#time.wait(ORDERS_WAIT);
+		}
+
+		if (this.#removalWaits) {
+			this.#leaveForNew(connection);
+		}
 	}
 
 	/** Has an open door wait again, with every use of it. */
@@ -1117,36 +1640,56 @@ export class Mac implements Target {
 	#leave(): void {
 		const { line } = this.#connection ?? {};
 		this.#loop = undefined;
+		this.#tells = false;
 		this.#connection = undefined;
 		this.#asking?.answer("over");
 		this.#asking = undefined;
 		line?.close();
 	}
 
-	/** Connects, and again whenever the connection ends, waiting longer each time it got nowhere. */
-	async #keepConnected(): Promise<void> {
+	/** What this daemon now does at its service: asks it, or only tells it that Connect is off here. */
+	#begin(tells: boolean): { readonly mine: symbol } {
 		const mine = Symbol("connected");
 		this.#loop = mine;
+		this.#tells = tells;
 
-		for (let wait = SECOND; this.#loop === mine; wait = Math.min(wait * 2, LONGEST_WAIT)) {
+		return { mine };
+	}
+
+	/**
+	 * Connects, and again whenever the connection ends, waiting longer each time it got nowhere. With
+	 * `later` it waits before the first try too.
+	 */
+	async #keepConnected(tells: boolean, later = false): Promise<void> {
+		const { mine } = this.#begin(tells);
+
+		if (later) {
+			await this.#time.wait(this.#tries.next());
+		}
+
+		while (this.#loop === mine) {
 			// oxlint-disable-next-line no-await-in-loop -- one connection after another
-			if (await this.#connect(mine)) {
-				wait = SECOND;
-			}
+			const ended = await this.#connect(mine);
 
-			// oxlint-disable-next-line no-await-in-loop -- as above
-			await this.#time.wait(wait);
+			const wait = this.#loop === mine ? this.#tries.next(ended) : 0;
+
+			if (wait > 0) {
+				// oxlint-disable-next-line no-await-in-loop -- as above
+				await this.#time.wait(wait);
+			}
 		}
 	}
 
-	/** One connection, from opening to its end. Whether the service knew this Mac on it. */
-	async #connect(mine: symbol): Promise<boolean> {
-		const pass = this.#pass;
+	/** One connection, from opening to its end. */
+	async #connect(mine: symbol): Promise<Ended> {
+		const service = this.#service;
+		const pass = this.#passFor(service);
 
 		if (pass === undefined) {
+			this.why = "This Mac has no pass. Its app has to be opened.";
 			this.#answered("other", "no pass");
 
-			return false;
+			return {};
 		}
 
 		// After an answer such as a 429, a later try that gets none at all is silence like any other.
@@ -1155,35 +1698,44 @@ export class Mac implements Target {
 			void this.#countSeconds(this.#asking);
 		}
 
-		const called = await this.#call<never>(async (at) => {
-			const nonce = b64u(randomBytes(16));
-			this.#nonces.add(nonce);
+		await this.#mayCall();
 
-			return this.#service.live(this.device, at, nonce, pass);
-		});
+		if (this.#loop !== mine) {
+			return {};
+		}
+
+		this.#made += 1;
+		const made = this.#made;
+		const over = this.#time.wait(CALL_TAKES).then(() => undefined);
+		const called = await this.#open(service, pass, over);
 
 		if (!("line" in called)) {
 			if (this.#loop === mine) {
-				await this.#turnedAway(called, pass);
+				await this.#turnedAway(called, service, pass);
 			}
 
-			return false;
+			return {};
 		}
 
 		if (this.#loop !== mine) {
 			called.line.close();
 
-			return false;
+			return {};
 		}
 
 		const connection: Connection = {
+			where: service,
+			run: this.#run,
 			line: called.line,
-			pass,
+			hadFirst: false,
 			started: false,
 			waiting: undefined,
 			carried: new Set(),
-			since: this.#time.awake(),
-			isSlower: false,
+			pass,
+			made,
+			code: undefined,
+			isLeft: false,
+			freeSince: undefined,
 			holds: undefined,
 			unanswered: [],
 			pings: 0,
@@ -1197,21 +1749,37 @@ export class Mac implements Target {
 			const heard = await connection.line.next();
 
 			if (this.#connection === connection) {
-				if ("closed" in heard) {
+				if ("binary" in heard) {
+					// oxlint-disable-next-line no-await-in-loop -- as above
+					await this.#unreadable(connection);
+				} else if ("closed" in heard) {
 					// oxlint-disable-next-line no-await-in-loop -- as above
 					await this.#ended(connection, heard.closed, heard.reason);
 				} else {
 					// oxlint-disable-next-line no-await-in-loop -- as above
 					await this.#heard(connection, heard.said);
 				}
+			} else {
+				// oxlint-disable-next-line no-await-in-loop -- as above
+				await this.#heardLate(connection, heard);
 			}
 		}
 
 		connection.line.close();
+		await this.#hearRest(connection);
 
-		const lasted = this.#time.awake() - connection.since;
+		this.#notFree(connection);
 
-		return connection.started && (!connection.isSlower || lasted >= LONGEST_WAIT);
+		return { code: connection.code, isLeft: connection.isLeft };
+	}
+
+	/** Waits until this daemon has run for a second, before which it signs no call. */
+	async #mayCall(): Promise<void> {
+		const left = this.#since + FIRST_CALL - this.#time.awake();
+
+		if (left > 0) {
+			await this.#time.wait(left);
+		}
 	}
 
 	/**
@@ -1264,16 +1832,23 @@ export class Mac implements Target {
 		}
 	}
 
-	/** A call that came to no connection, made with this pass. */
-	async #turnedAway(called: Exclude<Called, { readonly line: Line }>, pass: string): Promise<void> {
+	/** A call that came to no connection. */
+	async #turnedAway(
+		called: Exclude<Called, { readonly line: Line }>,
+		where: Where,
+		pass: string,
+	): Promise<void> {
 		if (isSilence(called) || !("code" in called)) {
 			return;
 		}
 
 		if (UNKNOWN.has(called.code)) {
 			await this.#refuse("The service doesn't know this Mac.");
-		} else if (called.code === "pass.invalid") {
-			await this.#refusedPass(pass);
+		} else if (called.code === PASS_INVALID) {
+			// It says nothing of this Mac, which goes on trying. But it can't hear that a removal waits.
+			this.#shutUntilSeen("The service doesn't take this Mac's pass. Its app has to be opened.");
+			await this.#passRefused(where, pass);
+			this.#answered("other", "another answer");
 		} else {
 			this.why = `The service answered ${called.status}.`;
 			this.#answered("other", "another answer");
@@ -1281,34 +1856,11 @@ export class Mac implements Target {
 	}
 
 	/**
-	 * The service doesn't take this pass. That is no word on the Mac, which tries on. But it can't hear that a
-	 * removal waits, so an open door shuts, and from here on only a good first `seen` opens it.
-	 */
-	async #refusedPass(pass: string): Promise<void> {
-		this.why = "The service doesn't take this Mac's pass. Its app has to be opened.";
-		this.#needsSeen = true;
-		this.#waitAgain();
-
-		if (this.#fromApp === pass) {
-			this.#fromApp = undefined;
-		}
-
-		await this.#change(async (now) => {
-			const passes = passRefused(now?.passes, pass);
-
-			return now === undefined || isSamePasses(now.passes, passes)
-				? { answer: "as it was" }
-				: { answer: "refused", beside: { passes } };
-		});
-		this.#answered("other", "another answer");
-	}
-
-	/**
 	 * The service doesn't know this Mac: the door closes, and it is written down that it was refused. Told
 	 * that it was removed, or told the same for an hour, it also turns Connect off in that write.
 	 */
 	async #refuse(why: string, removed = false): Promise<void> {
-		this.why = why;
+		this.#holdUntilSeen(why);
 		this.#shut();
 		this.#refusedSince ??= this.#time.awake();
 		const off = removed || this.#time.awake() - this.#refusedSince >= REFUSED_FOR;
@@ -1318,17 +1870,22 @@ export class Mac implements Target {
 
 			return now === undefined || (now.refused && now.on === on)
 				? { answer: "refused already" }
-				: { answer: "refused", next: { refused: true, on } };
+				: { answer: "refused", next: { refused: true, on, ...(!on && { owes: false }) } };
 		});
 		this.#answered("other", "unknown");
 
-		if (off) {
+		// While Connect is off it has nothing more to tell a service that doesn't know this Mac.
+		if (off || this.#tells) {
 			this.#leave();
+		} else if (this.#connection !== undefined) {
+			this.#leaveForNew(this.#connection);
 		}
 	}
 
 	/** The service, or the network, closed the connection. */
 	async #ended(connection: Connection, code: number, reason = ""): Promise<void> {
+		connection.code = code;
+
 		if (code === 4004 && this.#nonces.has(reason)) {
 			// A late try of its own took this one's place, so it connects again. It isn't silence either.
 			if (!connection.started) {
@@ -1337,29 +1894,121 @@ export class Mac implements Target {
 
 			this.#drop(connection);
 		} else if (code === 4004) {
-			this.why = "Another copy of Loopback took over.";
+			this.why = TOOK_OVER;
 			this.#tookOver = true;
 			this.#leave();
+			this.#shutUntilSeen(TOOK_OVER);
 			this.#shut();
 		} else if (code === 4006) {
 			this.#connection = undefined;
-			await this.#refuse("This Mac was removed.", true);
+			await this.#refuse(REMOVED, true);
 		} else {
-			connection.isSlower = SLOWER.has(code);
+			const why = FAULTS.get(code);
 
-			if (code === 4009) {
-				this.why = "This Mac said too much to the service.";
-				this.#needsSeen = true;
-				this.#waitAgain();
+			if (why !== undefined) {
+				this.#shutUntilSeen(why);
 			}
 
 			this.#drop(connection);
 		}
 	}
 
+	/** Whether what came on a connection still says anything: not once the daemon stopped, or has moved. */
+	#stillCounts({ run, where }: Connection): boolean {
+		return this.#run === run && isSame(where, this.#service);
+	}
+
+	/** Reads what had still come on a connection this Mac let go of. */
+	async #hearRest(connection: Connection): Promise<void> {
+		for (;;) {
+			// oxlint-disable-next-line no-await-in-loop -- one message after another
+			const heard = await connection.line.next();
+
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			await this.#heardLate(connection, heard);
+
+			if ("closed" in heard) {
+				return;
+			}
+		}
+	}
+
+	/**
+	 * Something is read only once this Mac has let go of the connection it came on. It opens no door and
+	 * answers nothing, but what would keep the door shut still does.
+	 */
+	async #heardLate(connection: Connection, heard: Heard): Promise<void> {
+		if (!this.#stillCounts(connection)) {
+			return;
+		}
+
+		if ("closed" in heard) {
+			const { closed, reason = "" } = heard;
+			const why = closed === 4004 && !this.#nonces.has(reason) ? TOOK_OVER : FAULTS.get(closed);
+
+			if (closed === 4006) {
+				await this.#refuse(REMOVED, true);
+			} else if (why !== undefined) {
+				this.#shutUntilSeen(why);
+			}
+
+			return;
+		}
+
+		const said = "said" in heard ? heard.said : undefined;
+
+		if (said === "pong") {
+			return;
+		}
+
+		const isFirst = !connection.hadFirst;
+		connection.hadFirst = true;
+		const message = said === undefined ? undefined : readFromService(said, !isFirst);
+
+		if (message === undefined) {
+			await this.#unreadable(connection, isFirst ? said : undefined);
+		} else if (message !== "unknown" && message.type === "seen") {
+			await this.#seenLate(connection, message, isFirst);
+		} else if (message !== "unknown" && message.type === "removal") {
+			this.#shutUntilSeen(NOT_CARRIED_OUT);
+		}
+	}
+
+	async #seenLate(
+		connection: Connection,
+		{ seen, waiting }: SeenMessage,
+		isFirst: boolean,
+	): Promise<void> {
+		if (isFirst && waiting !== 0) {
+			this.#removalIsWaiting();
+			await this.#mark({ waits: true });
+		}
+
+		if (seen === undefined) {
+			const now = await this.#current();
+
+			if (now !== undefined && now.expecting === undefined) {
+				await this.#refuse(LOST);
+			}
+		} else if (await this.#isOurs(seen)) {
+			if (this.#stillCounts(connection)) {
+				await this.#isUpTo(seen);
+			}
+		} else {
+			this.#shutUntilSeen(NEVER_SIGNED);
+		}
+
+		// The first `seen` of the connection there is now may have come already, and ended none of it.
+		if (this.#held !== undefined && this.#connection !== undefined) {
+			this.#leaveForNew(this.#connection);
+		}
+	}
+
 	async #heard(connection: Connection, text: string): Promise<void> {
 		// What came on this connection may have been sent before a removal, if the Mac has slept since.
 		if (this.#hasSlept()) {
+			await this.#heardLate(connection, { said: text });
+
 			return;
 		}
 
@@ -1369,38 +2018,77 @@ export class Mac implements Target {
 			return;
 		}
 
-		const message = readFromService(text, connection.started);
+		const isFirst = !connection.hadFirst;
+		connection.hadFirst = true;
+		const message = readFromService(text, !isFirst);
 
-		if (message === undefined) {
-			// Something did come, so it is no silence.
-			connection.isSlower = true;
-			this.why = "This Mac couldn't read what the service said.";
-			this.#answered("other", "another answer");
-			this.#drop(connection, 4005);
+		// The first message is a `seen`, and anything else there is as badly formed.
+		if (message === undefined || (isFirst && !isSeenMessage(message))) {
+			await this.#unreadable(connection, isFirst ? text : undefined);
 		} else if (message === "unknown") {
 			return;
 		} else if (message.type === "seen") {
 			await this.#heardSeen(connection, message);
-		} else if (message.type === "removal" && connection.started) {
-			await this.#carryOut(connection, message);
+		} else if (message.type === "removal") {
+			await this.#heardRemoval(connection, message);
 		}
 	}
 
-	async #heardSeen(
-		connection: Connection,
-		{ seen, waiting, pass }: Extract<FromService, { readonly type: "seen" }>,
-	): Promise<void> {
+	/**
+	 * Something came that isn't in the contract's form, or not in a text frame. It may have been word of a
+	 * removal, so it's no silence. A first message that says so itself counts, whatever is wrong with it.
+	 */
+	async #unreadable(connection: Connection, first?: string): Promise<void> {
+		this.#holdUntilSeen("This Mac couldn't read what the service said.");
+
+		if (first !== undefined && saysOneWaits(first)) {
+			this.#removalIsWaiting();
+			await this.#mark({ waits: true });
+		}
+
+		connection.code = 4005;
+		this.#leaveForNew(this.#connection ?? connection);
+	}
+
+	/**
+	 * An order is carried out only while Connect is on, so until then one of those said to wait goes on
+	 * waiting. The door is shut from when it comes until it is stored: until then the list still holds
+	 * whoever it removes. One that can't be is heard again later.
+	 */
+	async #heardRemoval(connection: Connection, removal: Removal): Promise<void> {
+		this.#waitAgain();
+
+		if (this.#tells && this.#removalWaits) {
+			return;
+		}
+
+		if (this.#tells || !(await this.#carryOut(connection, removal))) {
+			this.#shutUntilSeen(NOT_CARRIED_OUT);
+		}
+
+		this.#openIfFree();
+	}
+
+	async #heardSeen(connection: Connection, message: SeenMessage): Promise<void> {
+		const { seen, waiting, pass } = message;
 		const isFirst = !connection.started;
 
 		// Held from here on, and an open door shuts, before anything else is looked at.
-		if (isFirst && waiting !== 0) {
-			this.#waits = true;
+		if (isFirst) {
 			this.#waitAgain();
+		}
+
+		if (isFirst && waiting !== 0) {
+			this.#removalIsWaiting();
 		}
 
 		const now = await this.#current();
 
 		if (this.#connection !== connection) {
+			if (this.#stillCounts(connection)) {
+				await this.#seenLate(connection, message, isFirst);
+			}
+
 			return;
 		}
 
@@ -1409,16 +2097,14 @@ export class Mac implements Target {
 			now === undefined ||
 			(isFirst && waiting !== 0 && !now.waits && !(await this.#mark({ waits: true })))
 		) {
-			this.#unstored(connection);
+			this.#leaveForNew(connection);
 
 			return;
 		}
 
 		if (seen === undefined) {
 			if (now.expecting === undefined) {
-				this.#connection = undefined;
-				connection.line.close();
-				await this.#refuse("The service lost what this Mac told it.");
+				await this.#refuse(LOST);
 
 				return;
 			}
@@ -1426,41 +2112,40 @@ export class Mac implements Target {
 			this.#gave = seen;
 			connection.holds = isFirst ? seen : connection.holds;
 
-			if (!(await this.#isUpTo(seen))) {
+			if (!this.#stillCounts(connection) || !(await this.#isUpTo(seen))) {
+				this.#leaveForNew(connection);
+
 				return;
 			}
 		} else {
-			if (isFirst) {
-				this.why = "The service gave something this Mac never signed.";
-				this.#needsSeen = true;
-				this.#waitAgain();
-			}
+			this.#shutUntilSeen(NEVER_SIGNED);
 
 			return;
 		}
 
+		const isExpecting = now.expecting !== undefined;
+
 		const isExpected =
 			seen !== undefined && now.expecting !== undefined && seen.number >= now.expecting;
 
-		const isOver = isFirst && waiting === 0 && now.waits;
-
-		// Stored at once, the one it was accepted with and a newer one beside it: held only in memory it would
-		// be lost at a restart, perhaps once the service has dropped the older key.
+		// All that an accepted one changes is one write, and it isn't accepted before that. The pass it came
+		// with is stored then, and a newer one beside it: held only in memory it would be lost at a restart,
+		// perhaps once the service has dropped the older key. A service owed word from before is owed none now.
 		const passes = isFirst ? passAccepted(connection.pass, pass) : now.passes;
-		const isNewPass = !isSamePasses(now.passes, passes);
+		const owed = isFirst ? now.owed.filter((one) => !isSame(one, now)) : now.owed;
 
-		if (isExpected || isOver || isNewPass) {
-			const marked = await this.#mark({
-				...(isExpected && { expecting: undefined }),
-				...(isOver && { waits: false }),
-				...(isNewPass && { passes }),
-			});
+		const accepted: Decided["beside"] = {
+			...(isExpected && { expecting: undefined }),
+			...(isFirst && waiting === 0 && now.waits && { waits: false }),
+			...(isFirst && now.refused && { refused: false }),
+			...(!isSamePasses(now.passes, passes) && { passes }),
+			...(owed.length < now.owed.length && { owed }),
+		};
 
-			if (!marked) {
-				this.#unstored(connection);
+		if (Object.keys(accepted).length > 0 && !(await this.#mark(accepted))) {
+			this.#leaveForNew(connection);
 
-				return;
-			}
+			return;
 		}
 
 		if (this.#connection !== connection) {
@@ -1470,23 +2155,43 @@ export class Mac implements Target {
 		if (isFirst) {
 			connection.started = true;
 			connection.waiting = waiting;
-			this.#fromApp = undefined;
-			this.#needsSeen = false;
+			this.#said.delete(whereIn(now));
 			this.#waits = waiting !== 0;
+			this.#refusedSince = undefined;
 			this.#answered("seen");
-			await this.#sayState(connection, seen === undefined ? 2 : 1);
-			await this.#openIfAsked(connection);
+
+			if (this.#shutFor !== undefined && connection.made > this.#shutFor.made) {
+				this.#shutFor = undefined;
+			}
+		}
+
+		if (this.#tells && seen?.print === now.print) {
+			await this.#isTold(seen);
+		} else if (isFirst) {
+			await this.#sayState(connection, isExpecting || this.#tells ? TOLD_TWICE : 1);
+			this.#openIfFree();
+
+			// One made before that was heard never ends it.
+			if (this.#shutFor !== undefined) {
+				this.#leaveForNew(connection);
+			} else if (this.#removalWaits) {
+				void this.#watchOrders(connection);
+			}
 		} else {
 			await this.#heardAnswer(connection, seen);
 		}
 	}
 
-	/** Something the service said couldn't be written down: a new connection brings it again, later. */
-	#unstored(connection: Connection): void {
-		if (this.#connection === connection) {
-			connection.isSlower = true;
-			this.#answered("other", "another answer");
-			this.#drop(connection);
+	/** The service has given the `seen` back that turned Connect off here, so it needn't be told again. */
+	async #isTold({ print }: Seen): Promise<void> {
+		const answer = await this.#change(async (now) =>
+			now?.print === print
+				? { answer: "told", beside: { owes: false } }
+				: { answer: "changed since" },
+		);
+
+		if (answer === "told") {
+			this.#leave();
 		}
 	}
 
@@ -1516,22 +2221,17 @@ export class Mac implements Target {
 		}
 	}
 
-	/** The door opens once as many orders have been carried out as the service said wait, and that is stored. */
-	async #openIfAsked(connection: Connection): Promise<void> {
-		if (this.#connection !== connection || !isAllCarriedOut(connection) || this.#removalWaits) {
+	/** The door opens once a first `seen` was accepted on the connection there is, and nothing is held. */
+	#openIfFree(): void {
+		const connection = this.#connection;
+
+		if (this.#tells || connection?.started !== true || this.#held !== undefined || this.refused) {
 			return;
 		}
 
-		this.#refusedSince = undefined;
-
-		if (this.refused && !(await this.#mark({ refused: false }))) {
-			return;
-		}
-
-		if (this.#connection === connection) {
-			this.#openDoor();
-			this.#answered("seen", "known");
-		}
+		connection.freeSince ??= this.#time.awake();
+		this.#openDoor();
+		this.#answered("seen", "known");
 	}
 
 	async #sayState(connection: Connection, times = 1): Promise<void> {
@@ -1580,9 +2280,14 @@ export class Mac implements Target {
 	/**
 	 * Carries out an order, each time it comes: what it names goes if it is on the list now. Then every
 	 * name it has shut out is signed with the `seen` as it is now, as a kept signature would name an old
-	 * one.
+	 * one. Whether it could be.
 	 */
-	async #carryOut(connection: Connection, { order, entry, device }: Removal): Promise<void> {
+	async #carryOut(connection: Connection, { order, entry, device }: Removal): Promise<boolean> {
+		// No agent here reaches for a Mac that was removed.
+		if (device !== undefined) {
+			this.macs.forget(device);
+		}
+
 		// The last of those that wait says in its own write that none does any more.
 		const ends = this.#removalWaits && isAllCarriedOut(connection, order);
 
@@ -1592,12 +2297,8 @@ export class Mac implements Target {
 			ends,
 		);
 
-		if (took === UNREADABLE) {
-			this.#waits = true;
-			this.#waitAgain();
-			this.#unstored(connection);
-
-			return;
+		if (took === UNREADABLE || took === BEHIND) {
+			return false;
 		}
 
 		if (ends) {
@@ -1608,7 +2309,7 @@ export class Mac implements Target {
 		const answer = now?.answers.find((one) => one.order === order);
 
 		if (now === undefined || answer === undefined || this.#connection !== connection) {
-			return;
+			return true;
 		}
 
 		const seen = await this.#seenOf(now);
@@ -1617,7 +2318,8 @@ export class Mac implements Target {
 		this.#say(connection, { type: "removed", order, out, seen, signature, ...heldIn(connection) });
 		connection.carried.add(order);
 		this.carriedOut.push(order);
-		await this.#openIfAsked(connection);
+
+		return true;
 	}
 
 	/** `ends` says that this is the last order of those that waited. */
@@ -1629,6 +2331,22 @@ export class Mac implements Target {
 			const before = now?.answers.find((one) => one.order === order);
 			const others = now?.answers.filter((one) => one !== before) ?? [];
 			gone = [];
+
+			// One that was shut out with another, and is now removed itself, is never offered again.
+			const left = now?.shutOut.filter((one) => !which(one.entry)) ?? [];
+
+			if (now !== undefined && first === undefined && left.length < now.shutOut.length) {
+				return {
+					answer: "removed",
+					next: {
+						shutOut: left,
+						...(ends && { waits: false }),
+						...(order !== undefined && {
+							answers: [...others, before ?? { order, out: [] }],
+						}),
+					},
+				};
+			}
 
 			if (now === undefined || first === undefined) {
 				const isNew = order !== undefined && before === undefined;
@@ -1645,7 +2363,7 @@ export class Mac implements Target {
 				};
 			}
 
-			const { out, listed, shutOut } = withoutBranch(now, first);
+			const { out, listed, shutOut } = withoutBranch({ ...now, shutOut: left }, first);
 			gone = out;
 			const names = out.map(({ id, name }) => ({ id, name }));
 			const earlier = (before?.out ?? []).filter(({ id }) => names.every((one) => one.id !== id));
@@ -1690,6 +2408,7 @@ export class Mac implements Target {
 
 		if (answer === "cleared") {
 			this.#waits = false;
+			this.#openIfFree();
 		}
 
 		this.#visits.clear();
@@ -1729,11 +2448,17 @@ export class Mac implements Target {
 			return "the service doesn't know this Mac";
 		}
 
+		if (this.#endIfStopped()) {
+			return "Connect is stopped";
+		}
+
 		return now.expecting === undefined ? undefined : "the service hasn't given our `seen` back";
 	}
 
 	/** Takes an approval of a new device, from this Mac's own app or a device on the list. */
 	async approve(asked: Approval): Promise<Answered> {
+		await this.#readKept();
+
 		if (!this.#use(asked.number)) {
 			return "its number";
 		}
@@ -1840,6 +2565,8 @@ export class Mac implements Target {
 
 	/** Takes a grant: `entry` as it will stand, signed by whoever it says set its `agents`. */
 	async grant(entry: Entry, number: string, signature: string): Promise<string> {
+		await this.#readKept();
+
 		if (!this.#use(number)) {
 			return "its number";
 		}
@@ -1957,10 +2684,7 @@ export class Mac implements Target {
 		}
 
 		this.#slept = apart;
-
-		if (this.#loop !== undefined) {
-			void this.#ask();
-		}
+		this.#startOver();
 
 		return true;
 	}
@@ -1970,7 +2694,12 @@ export class Mac implements Target {
 	 * that the key is on the list are read from storage each time.
 	 */
 	async #atTheDoor(key: string): Promise<{ readonly entry: string } | { readonly why: string }> {
+		await this.#readKept();
 		this.#hasSlept();
+
+		if (this.#endIfStopped()) {
+			return { why: "closed" };
+		}
 
 		if (this.#door !== "open") {
 			return { why: this.#door };
@@ -2083,7 +2812,7 @@ export class Mac implements Target {
 		return {
 			entry,
 			seen,
-			isOpen: () => this.#visits.has(visit),
+			isOpen: () => !this.#endIfStopped() && this.#visits.has(visit),
 			ask: async (answer) => (await barred()) ?? answer(),
 			send: async () => (await barred()) === undefined,
 		};
@@ -2100,40 +2829,70 @@ export class Mac implements Target {
 		}
 	}
 
+	/**
+	 * The person opens the app at this Mac, which reads the Mac's pass from the service and says it again.
+	 * Whether the Mac is listed there: one that isn't was removed, or never registered.
+	 */
+	async openApp(): Promise<boolean> {
+		const service = this.#service;
+		const devices = await service.devices();
+		const pass = devices?.find(({ id, leaving }) => id === this.id && !leaving)?.mac?.pass;
+
+		if (pass !== undefined) {
+			await this.registered(service, pass);
+		}
+
+		return pass !== undefined;
+	}
+
 	// --- its agents' calls to other Macs --------------------------------------------------------------
 
 	/** An agent here calls another Mac: one kept under the service this Mac asks now, and that isn't gone. */
 	async callFor(id: string): Promise<AgentCall | { readonly why: string }> {
-		return this.macs.get(id)?.store === this.#service.store
-			? this.#agents.call(id)
-			: { why: "not a Mac of this account" };
+		await this.#readKept();
+
+		if (this.#endIfStopped()) {
+			return { why: "Connect is stopped" };
+		}
+
+		if (this.macs.get(id)?.store !== this.#service.store) {
+			return { why: "not a Mac of this account" };
+		}
+
+		const call = await this.#agents.call(id);
+
+		return "why" in call
+			? call
+			: {
+					...call,
+					isOpen: () => this.macs.get(id) !== undefined && !this.#endIfStopped() && call.isOpen(),
+				};
 	}
 
 	/** The other Macs the service says there are, or nothing when it gave no good answer. */
 	async #otherMacs(): Promise<ReadonlyArray<string> | undefined> {
+		const run = this.#run;
+		await this.#mayCall();
 		const service = this.#service;
 		const { passes } = this.storage.read() ?? {};
 
 		// The answers to its calls for a connection alone say which pass is good, so it waits for one.
-		if (passes === undefined || passes.refused) {
+		if (this.#run !== run || passes === undefined || passes.refused) {
 			return undefined;
 		}
 
-		const called = await this.#call<OtherMacs>(async (at) =>
-			service.macs(this.device, at, passes.pass),
-		);
+		const { pass } = passes;
+		const called = await this.#call<OtherMacs>(async (at) => service.macs(this.device, at, pass));
 
 		if ("macs" in called) {
-			return called.macs;
+			return called.macs
+				.filter((one) => this.macs.isStill(service.store, one.id, one))
+				.map(({ id }) => id);
 		}
 
 		// Whatever call it makes, that answer says that this Mac was removed.
 		if ("code" in called && UNKNOWN.has(called.code) && isSame(service, this.#service)) {
 			await this.#refuse("The service doesn't know this Mac.");
-
-			if (this.#loop !== undefined) {
-				void this.#ask();
-			}
 		}
 
 		return undefined;
@@ -2163,11 +2922,23 @@ export class Mac implements Target {
 
 	/** Opens a window, to add a device to each of `targets`. At most 5 in an hour. */
 	async hold(targets: ReadonlyArray<Target> = [this], agents: Agents = "no"): Promise<Holding> {
+		await this.#readKept();
+
+		if (this.#endIfStopped()) {
+			throw new Error("Connect is stopped.");
+		}
+
 		return openWindow(this.self, this.#service, this.#time, this.#windows, targets, agents);
 	}
 
 	/** Joins a window that is open, as a Mac being added to others. */
 	async join(window: string): Promise<Joining> {
+		await this.#readKept();
+
+		if (this.#endIfStopped()) {
+			throw new Error("Connect is stopped.");
+		}
+
 		return joinWindow(this.self, this.#service, window);
 	}
 }
@@ -2190,41 +2961,76 @@ interface Left {
 	readonly owed: ReadonlyArray<Owed>;
 }
 
+/** A service and the store there, as one word. */
+const whereIn = ({ address, store }: Where) => `${address} ${store}`;
+
+/** What a Mac shows a service: the one it asks, or one it has left. */
+const passesAt = (now: Item | undefined, where: Where): Passes | undefined =>
+	now === undefined || isSame(now, where)
+		? now?.passes
+		: now.owed.find((one) => isSame(one, where))?.passes;
+
 /** Whether two are the same passes, so that there is nothing to write. */
 const isSamePasses = (one: Passes | undefined, other: Passes | undefined) =>
 	one?.pass === other?.pass && one?.newer === other?.newer && one?.refused === other?.refused;
 
-/** Whether some service is still owed the version with this print. */
-const isOwed = ({ owed }: Stored, print: string) => owed.some(({ seen }) => seen.print === print);
-
-/** Whether a `seen` of this Mac's is that version, or a newer one. */
-const isAtLeast = (seen: Seen, owed: Seen) =>
-	seen.print === owed.print || seen.number > owed.number;
+/** Whether one from the app is taken: only where this Mac has none, or the one it has was refused. */
+const isWanted = (passes: Passes | undefined): boolean => passes === undefined || passes.refused;
 
 /**
- * The next `seen` a service gives, passing over all else it says, or that it doesn't know this Mac.
- * Nothing when the connection ended, or `over` came first. `hadFirst` says whether one has come before.
+ * The services that are still owed word beside the one this Mac asks, oldest first. That one is told anew
+ * as this Mac leaves it.
  */
-const nextSeen = async (
-	line: Line,
-	over: Promise<undefined>,
-	hadFirst: boolean,
-): Promise<{ readonly seen?: Seen; readonly pass?: string } | "unknown" | undefined> => {
+const stillOwed = (now: Item) => now.owed.filter((one) => !isSame(one, now));
+
+/**
+ * The one that is let go if one more is owed word: the oldest, if there are as many as are kept. It is
+ * never the one this Mac moves back to, which stays owed until it has accepted this Mac again.
+ */
+const goesWith = (still: ReadonlyArray<Owed>, to: Where): Owed | undefined =>
+	still.length < MOST_OWED ? undefined : still.find((one) => !isSame(one, to));
+
+const isSeenMessage = (message: FromService | "unknown") =>
+	message !== "unknown" && message.type === "seen";
+
+/** Whether a list is at least that version: it isn't behind it, and that one is in its past. */
+const isUpTo = (now: Item, { number, print }: Pick<Seen, "number" | "print">) =>
+	now.number >= number && has(now, print);
+
+/**
+ * Whether a `seen` of this Mac's settles what a service is owed: it is that version or a newer one. Another
+ * version of the same number does too, as the service would never take the one it is owed then.
+ */
+const isAtLeast = (seen: Seen, owed: Seen) => seen.number >= owed.number;
+
+/** A `seen` a service gave, or that none came, and the code that ended the connection if one did. */
+type Next = Partial<SeenMessage> & { readonly end?: { readonly code?: number } };
+
+/**
+ * The next `seen` a service gives, passing over all else it says. Before the first has come on the
+ * connection, which `hadFirst` says, anything else is badly formed.
+ */
+const nextSeen = async (line: Line, over: Promise<undefined>, hadFirst: boolean): Promise<Next> => {
 	for (;;) {
 		// oxlint-disable-next-line no-await-in-loop -- one message after another
 		const heard = await Promise.race([line.next(), over]);
 
 		if (heard === undefined || "closed" in heard) {
-			return heard?.closed === 4006 ? "unknown" : undefined;
+			return { end: heard === undefined ? {} : { code: heard.closed } };
 		}
 
-		const message = heard.said === "pong" ? "unknown" : readFromService(heard.said, hadFirst);
+		const message =
+			"binary" in heard
+				? undefined
+				: heard.said === "pong"
+					? "pong"
+					: readFromService(heard.said, hadFirst);
 
-		if (message === undefined) {
-			return undefined;
+		if (message === undefined || (!hadFirst && message !== "pong" && !isSeenMessage(message))) {
+			return { end: { code: 4005 } };
 		}
 
-		if (message !== "unknown" && message.type === "seen") {
+		if (message !== "pong" && message !== "unknown" && message.type === "seen") {
 			return message;
 		}
 	}

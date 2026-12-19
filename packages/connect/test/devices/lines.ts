@@ -2,14 +2,17 @@
 import type { Device as Listed, Registration } from "../../src/contract/index.ts";
 import type { Device } from "./device.ts";
 
-/** What came on a WebSocket: a message, or the code it was closed with, and the reason if it gave one. */
+/** What came on a WebSocket: a message, something in a binary frame, or the code it was closed with, and the reason if it gave one. */
 export type Heard =
 	| { readonly said: string }
+	| { readonly binary: true }
 	| { readonly closed: number; readonly reason?: string };
 
 /** A device's end of a WebSocket. */
 export interface Line {
 	readonly say: (text: string) => void;
+
+	/** What came next. Once it is closed, that is first whatever had come by then, and then the close. */
 	readonly next: () => Promise<Heard>;
 	readonly close: (code?: number) => void;
 }
@@ -26,9 +29,9 @@ export interface Registered {
 	readonly pass?: string | undefined;
 }
 
-/** The other Macs the service says the person has. */
+/** The other Macs the service says the person has, and when each was registered. */
 export interface OtherMacs {
-	readonly macs: ReadonlyArray<string>;
+	readonly macs: ReadonlyArray<Pick<Listed, "id" | "registeredAt">>;
 }
 
 /** The service, as far as a device calls it. */
@@ -48,7 +51,7 @@ export interface Service {
 	/** Removes a device of the person's, as any of their apps can. */
 	readonly remove: (device: string) => Promise<void>;
 
-	/** `GET /macs`: the ids of the person's other Macs, for a call signed as `live` is. */
+	/** `GET /macs`: the person's other Macs, for a call signed as `live` is. */
 	readonly macs: (mac: Device, at: number, pass: string) => Promise<Called | OtherMacs>;
 
 	/** `GET /devices`: the devices, or nothing when it gave no good answer. */
@@ -63,6 +66,9 @@ export class Time {
 	#awake = 0;
 	#asleep = 0;
 	#wrong = 0;
+
+	/** Anything from 0 up to 1, for what the Mac varies a little. */
+	chance: () => number = Math.random;
 	#waiting: Array<{ readonly at: number; readonly go: () => void }> = [];
 
 	/** Milliseconds the Mac has been awake. */
@@ -133,6 +139,9 @@ export class Wire {
 	readonly #closed = Promise.withResolvers<number>();
 	#over = false;
 
+	/** Whether the device closed it. */
+	#isClosed = false;
+
 	/** The code the device closed with, once it has. */
 	readonly closed: Promise<number> = this.#closed.promise;
 
@@ -159,6 +168,10 @@ export class Wire {
 				this.#dealing = first.dealt;
 
 				return first.heard;
+			}
+
+			if (this.#isClosed) {
+				return { closed: 1000 };
 			}
 
 			const { promise, resolve } = Promise.withResolvers<Heard>();
@@ -217,12 +230,13 @@ export class Wire {
 
 	#finish(): void {
 		this.#over = true;
+		this.#isClosed = true;
 		this.#dealing?.();
 		this.#dealing = undefined;
 		this.#taker?.({ closed: 1000 });
 		this.#taker = undefined;
 
-		for (const { dealt } of this.#coming.splice(0)) {
+		for (const { dealt } of this.#coming) {
 			dealt();
 		}
 	}
