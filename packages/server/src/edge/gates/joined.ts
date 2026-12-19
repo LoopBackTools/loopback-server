@@ -1,5 +1,5 @@
 import { base64url, decodeProtectedHeader, errors, UnsecuredJWT } from "jose";
-import type { createRemoteJWKSet, JWTClaimVerificationOptions } from "jose";
+import type { createRemoteJWKSet, JWK, JWTClaimVerificationOptions } from "jose";
 import { Predicate } from "effect";
 import {
 	COMPOSITE_JOSE_ALG,
@@ -35,14 +35,30 @@ export const saysJoined = (token: string): boolean => {
 };
 
 /**
+ * Whether a key's marks let it check signatures, read as jose reads the marks of the keys it picks
+ * from: each may be left out, and one that's there has to be `sig` for `use`, operations named once
+ * each with `verify` among them for `key_ops`, and a boolean for `ext`.
+ */
+const checksSignatures = ({ use, key_ops: operations, ext }: JWK): boolean =>
+	(use === undefined || use === "sig") &&
+	(operations === undefined ||
+		(Array.isArray(operations) &&
+			operations.every(Predicate.isString) &&
+			new Set(operations).size === operations.length &&
+			operations.includes("verify"))) &&
+	(ext === undefined || Predicate.isBoolean(ext));
+
+/**
  * Checks joined tokens against a login's key set, the one the gate's other tokens are checked
  * against, so both kinds share what is fetched and how often.
  *
- * A token's key is the one the set holds under the token's `kid`, and it has to be a joined key,
- * whatever the token's header says. One that isn't, one of another length, and one whose `kid`
- * another key has too are no key. A `kid` is only a name here: the login publishes the whole set, and
- * the signature is checked with the key that was found, so a wrong name opens nothing, and the key's
- * thumbprint isn't asked of it.
+ * A token's key is the one joined key the set holds under the token's `kid` that may check
+ * signatures (`checksSignatures`), whatever the token's header says. Keys are told apart as jose
+ * tells them apart for every other token: one of another kind, or marked for something else, isn't
+ * looked at, though it has the same `kid`, and where two are left there is no key. Nor is there where
+ * the one that's left has another length. A `kid` is only a name here: the login publishes the whole
+ * set, and the signature is checked with the key that was found, so a wrong name opens nothing, and
+ * the key's thumbprint isn't asked of it.
  *
  * It fails with jose's own errors, so the gate answers each as it does for any other token: no such
  * key, a bad signature, a claim that doesn't hold, a key set out of reach. A runtime that can't check
@@ -53,9 +69,13 @@ export const joinedVerifier = (keys: KeySet) => {
 	let ready: { readonly pub: string; readonly key: CompositePublicKey } | undefined;
 
 	const under = (kid: string): CompositePublicJwk | undefined => {
-		const [jwk, ...others] = keys.jwks()?.keys.filter((key) => key.kid === kid) ?? [];
+		const [jwk, ...others] =
+			keys
+				.jwks()
+				?.keys.filter((key) => key.kid === kid && checksSignatures(key))
+				.filter(isCompositePublicJwk) ?? [];
 
-		return others.length === 0 && isCompositePublicJwk(jwk) ? jwk : undefined;
+		return others.length === 0 ? jwk : undefined;
 	};
 
 	/** The key under `kid`, fetching the set when jose would: once it's old, or lacks the key and wasn't fetched just now. */
