@@ -85,6 +85,11 @@ const WAYS: Record<keyof typeof DUE, Readonly<Record<string, Leaves>>> = {
 			CLOUD.down = true;
 			await of.mac.call("DELETE", "/tunnel");
 		},
+		"a tunnel to remove, as the account was stopped, with the tunnels down": async (of) => {
+			await up(of);
+			CLOUD.down = true;
+			await of.ada.stop();
+		},
 		"a tunnel to make, where each call dies": async ({ mac }) => {
 			CLOUD.broken = true;
 			await mac.call("POST", "/tunnel");
@@ -97,6 +102,12 @@ const WAYS: Record<keyof typeof DUE, Readonly<Record<string, Leaves>>> = {
 		"a deleted account, with a tunnel that can't be removed": async (of) => {
 			await up(of);
 			CLOUD.down = true;
+			await of.ada.erase();
+		},
+		"a deleted account that was stopped, with a tunnel that can't be removed": async (of) => {
+			await up(of);
+			CLOUD.down = true;
+			await of.ada.stop();
 			await of.ada.erase();
 		},
 	},

@@ -23,13 +23,13 @@ first device they register.
 
 ## The package
 
-| Import                                     | What it is                                                                            |
-| ------------------------------------------ | ------------------------------------------------------------------------------------- |
-| `@loopbacktools/connect/contract`          | The contract's types, its codes and its wire                                          |
-| `@loopbacktools/connect/contract/schema`   | An Effect schema for every message                                                    |
-| `@loopbacktools/connect/contract/document` | The OpenAPI document of each revision                                                 |
-| `@loopbacktools/connect/edge`              | `createConnect`, the fetch handler a deployment serves `/connect/*` with              |
-| `@loopbacktools/connect/store`             | `connectStore`, the Durable Object and the ports it takes, and `eraseFrom` an account |
+| Import                                     | What it is                                                                                           |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `@loopbacktools/connect/contract`          | The contract's types, its codes and its wire                                                         |
+| `@loopbacktools/connect/contract/schema`   | An Effect schema for every message                                                                   |
+| `@loopbacktools/connect/contract/document` | The OpenAPI document of each revision                                                                |
+| `@loopbacktools/connect/edge`              | `createConnect`, the fetch handler a deployment serves `/connect/*` with                             |
+| `@loopbacktools/connect/store`             | `connectStore`, the Durable Object and the ports it takes, `eraseFrom`, `stopAccount` and `liftStop` |
 
 `vectors/connect-v1.json` holds bytes, ids, digits, signatures, messages and a Mac's pass that every side must
 agree on, whatever it is written in.
@@ -149,7 +149,10 @@ away.
 ## What a deployment may give it
 
 - **`tunnels`** makes, rests and removes tunnels. Its names are the store's own and are never used twice. A
-  removal that can't be done is tried until it is, so no tunnel outlives its Mac.
+  removal that can't be done is tried until it is, so no tunnel outlives its Mac. Each try of one says in
+  `isStopped` whether the account is stopped then (below). Where all your tunnels share what may be asked of
+  Cloudflare, keep the last of it for the removals of accounts that aren't. Without a budget of your own,
+  ignore it.
 - **`phone`** tells a person's phones that something on a Mac needs them. It is given the sign-ins that
   registered their phones, the Mac's id, and an id the Mac made up. It never gets a name, or a word about
   what it is. Without it, nothing is told and nothing is kept.
@@ -233,6 +236,21 @@ to repeat, and is never served over HTTP. Everything goes at once but the names 
 still up, until they are gone too. The store refuses that person for ten minutes more, which must be longer
 than any token of theirs is good for. A token in `LOOPBACK_TOKENS` never runs out, so take the person out of
 there first, and then erase. Otherwise their next call after ten minutes begins a new, empty store.
+
+## Stopping one account
+
+`stopAccount(namespace, store, env)` turns your tunnels off for one account, as for one that takes them all.
+`liftStop(namespace, store, env)` takes that back. Both go by the store's name, which is the long one after
+`/stores/` in the address of a Mac's calls, and not by the person. Both are safe to repeat, and are never
+served over HTTP. A name that is no person's store fails with `StoreNotFound`, and makes none.
+
+- **Its tunnels are removed, and their addresses with them.** It gets no new tunnel and no new key. Each call
+  about a tunnel is answered with `tunnel.stopped`, but for the one that removes it.
+- **Nothing else changes.** Its devices are listed, paired and removed as before, and a removal still reaches
+  its Macs. An address of the person's own still works.
+- **It stays stopped when the account is deleted,** until its last tunnel is gone. You can also stop one that
+  was deleted already, while its tunnels are still being removed.
+- **Once you lift it,** a Mac that asks for a tunnel gets a new one, at a new address.
 
 ## If you put a store back to an earlier time
 

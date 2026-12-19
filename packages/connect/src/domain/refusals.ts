@@ -32,6 +32,7 @@ const REFUSALS = {
 	"tunnel.one_mac": [409, "Another of your Macs already uses Loopback's tunnel."],
 	"tunnel.not_found": [404, "This Mac has no tunnel of ours."],
 	"tunnel.unavailable": [409, "This server has no tunnels of its own. Use one of yours."],
+	"tunnel.stopped": [403, "Loopback has turned off its tunnels for this account."],
 	"rate.limited": [429, "Too many requests. Try again in a while."],
 	"account.deleted": [410, "The account has been deleted."],
 	retry_later: [503, "It couldn't be done just now. Try again."],

@@ -8,10 +8,12 @@ import { SqlClient } from "effect/sql";
 export const MIGRATIONS = {
 	"0001_connect": Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient;
-		// Whose store it is, written at the first registration, and when their account was deleted.
+		// Whose store it is, written at the first registration, when their account was deleted, and whether
+		// we stopped it. That is kept here, as erasing empties every other table (`erase`).
 		yield* sql`
 			CREATE TABLE person (
-				one INTEGER PRIMARY KEY CHECK (one = 1), id TEXT NOT NULL, erased_at INTEGER
+				one INTEGER PRIMARY KEY CHECK (one = 1), id TEXT NOT NULL, erased_at INTEGER,
+				stopped INTEGER NOT NULL DEFAULT 0
 			)
 		`;
 		// Each device. One that is leaving has been removed, and is listed until every Mac has answered.

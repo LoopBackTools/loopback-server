@@ -15,7 +15,7 @@ import type {
 	ToMac,
 	WindowOpened,
 } from "../../src/contract/index.ts";
-import { eraseFrom } from "../../src/store/index.ts";
+import { eraseFrom, liftStop, stopAccount } from "../../src/store/index.ts";
 import { machineOf, newDevice, registrationOf } from "../devices/device.ts";
 import type { Device } from "../devices/device.ts";
 import { b64u, fields, fromB64u, randomBytes } from "../devices/keys.ts";
@@ -97,6 +97,11 @@ export const newPerson = () => {
 		},
 		/** Their account was deleted. */
 		erase: async () => Effect.runPromise(eraseFrom(exports.ConnectStore, name, {})),
+		/** We stopped their account, by their store's name. */
+		stop: async () =>
+			Effect.runPromise(stopAccount(exports.ConnectStore, stub().id.toString(), {})),
+		/** We lifted that. */
+		lift: async () => Effect.runPromise(liftStop(exports.ConnectStore, stub().id.toString(), {})),
 		/** Runs the store's alarm now, if one is set. */
 		alarm: async () => runDurableObjectAlarm(stub()),
 		/** Breaks the store's tables, so that each call it takes from now on dies there. */

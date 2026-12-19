@@ -10,9 +10,9 @@ interface ByPerson {
 	readonly get: (id: DurableObjectId) => unknown;
 }
 
-/** The person's store couldn't be reached, so ask again: erased twice is as erased once. */
+/** The store couldn't be reached, so ask again: done twice is as done once. */
 export class StoreUnreachable extends Data.TaggedError("StoreUnreachable") {
-	static readonly [SafeMessage] = "A store couldn't be reached to erase it.";
+	static readonly [SafeMessage] = "A store couldn't be reached.";
 	override readonly message = StoreUnreachable[SafeMessage];
 }
 

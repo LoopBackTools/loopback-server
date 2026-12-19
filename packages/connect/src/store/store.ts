@@ -48,12 +48,14 @@ import { remove } from "./removals.ts";
 import { close, isClosedHere, macTag, Sockets, socketsOf } from "./sockets.ts";
 import { storedCall } from "./storage.ts";
 import {
+	lift,
 	moveTunnel,
 	OurTunnels,
 	removeTunnel,
 	replaceTunnelKey,
 	setAddress,
 	startTunnel,
+	stop,
 	tunnelOf,
 } from "./tunnels.ts";
 import { needsPerson, PersonsPhone, settled } from "./waiting.ts";
@@ -88,6 +90,8 @@ const ALARM_AGAIN_MS = 60_000;
 const EMPTY = { devices: [], windows: [], removals: [] };
 
 const NO_DEVICE = REFUSED(refuse("device.not_found"));
+
+const NO_STORE = REFUSED(refuse("not_found"));
 
 /**
  * A person's store: their devices and what is under way between them, in one Durable Object. It keeps no
@@ -198,22 +202,35 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 	}
 
 	/**
-	 * Answers one call: `effect`, or `nobody` where no device was ever registered. A call from newer code
-	 * runs nothing, and the store restarts onto that code.
+	 * Answers one call: `effect`, or `nobody` where the store was never made. A call from newer code runs
+	 * nothing, and the store restarts onto that code.
 	 */
+	async #ifMade<A, C extends ProblemCode>(
+		call: string,
+		calling: Calling,
+		nobody: Answer<A>,
+		effect: Effect.Effect<A, Refusal<C>, Services>,
+	): Promise<Answer<A>> {
+		if (this.#outdatedFor(calling)) {
+			return { outdated: true };
+		}
+
+		return this.#runtime === undefined ? nobody : this.#run(call, this.#runtime, effect);
+	}
+
+	/** Answers one call of the person's, or of a Mac's, as `#ifMade` does, unless they were deleted. */
 	async #serve<A, C extends ProblemCode>(
 		call: string,
 		calling: Calling,
 		nobody: Answer<A>,
 		effect: () => Effect.Effect<A, Refusal<C>, Services>,
 	): Promise<Answer<A>> {
-		if (this.#outdatedFor(calling)) {
-			return { outdated: true };
-		}
-
-		return this.#runtime === undefined
-			? nobody
-			: this.#run<A, C | "account.deleted">(call, this.#runtime, Effect.flatMap(notErased, effect));
+		return this.#ifMade<A, C | "account.deleted">(
+			call,
+			calling,
+			nobody,
+			Effect.flatMap(notErased, effect),
+		);
 	}
 
 	async devices(may: May, calling: Calling): Promise<Answer<Devices>> {
@@ -258,6 +275,15 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 		return this.#outdatedFor(calling)
 			? { outdated: true }
 			: this.#run("erase", await this.#made(), erase());
+	}
+
+	/** Stops the account, one that was deleted too: its tunnels may be waiting still. */
+	async stop(calling: Calling): Promise<Answer<void>> {
+		return this.#ifMade("stop", calling, NO_STORE, stop());
+	}
+
+	async lift(calling: Calling): Promise<Answer<void>> {
+		return this.#ifMade("lift", calling, NO_STORE, lift());
 	}
 
 	async remove(removal: RemovalRequest, may: May, calling: Calling): Promise<Answer<Removals>> {

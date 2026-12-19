@@ -73,7 +73,9 @@ describe("an account that is deleted", () => {
 				.toSorted(),
 		);
 		expect(Object.keys(after).toSorted()).toEqual(["person", "tunnels"]);
-		expect(after["person"]).toEqual([{ one: 1, id: "", erased_at: expect.any(Number) }]);
+		expect(after["person"]).toEqual([
+			{ one: 1, id: "", erased_at: expect.any(Number), stopped: 0 },
+		]);
 		expect(after["tunnels"]).toMatchObject([{ name, mac: "", address: null, wanted: "gone" }]);
 		expect(JSON.stringify(after)).not.toMatch(/Ada|mac\.|https/);
 	});

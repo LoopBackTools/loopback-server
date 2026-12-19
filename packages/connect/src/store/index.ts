@@ -5,6 +5,8 @@
  */
 export { eraseFrom, StoreUnreachable } from "./erase.ts";
 
+export { liftStop, stopAccount, StoreNotFound } from "./stop.ts";
+
 export { clockHook, ConnectStore, connectStore } from "./store.ts";
 
 export type { ConnectPorts } from "./store.ts";

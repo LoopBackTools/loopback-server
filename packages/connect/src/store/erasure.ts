@@ -29,7 +29,10 @@ export const notErased = Effect.gen(function* () {
 	return undefined;
 });
 
-/** Erases the person, in one change. Done twice, it is as done once. */
+/**
+ * Erases the person, in one change. Done twice, it is as done once. An account that was stopped stays so,
+ * as each removal of its tunnels that is still to be tried says whether it is.
+ */
 export const erase = Effect.fn("Connect.erase")(function* () {
 	const sockets = yield* Sockets;
 	const sql = yield* SqlClient.SqlClient;
