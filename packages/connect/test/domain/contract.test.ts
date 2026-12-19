@@ -87,6 +87,14 @@ describe("a reader", () => {
 		expect(toMac({ type: "tunnel", since: 1 })).toEqual({ type: "tunnel" });
 	});
 
+	it("takes an entry's id in lowercase alone, as every side signs it", () => {
+		const removal = { type: "removal", order: "0".repeat(32) };
+		const entry = "0f8fad5b-d9cb-469f-a165-70867728950e";
+
+		expect(toMac({ ...removal, entry })).toEqual({ ...removal, entry });
+		expect(() => toMac({ ...removal, entry: entry.toUpperCase() })).toThrow();
+	});
+
 	it("refuses one of a type it knows that is badly formed, never passing it over", () => {
 		expect(() => toMac({ type: "removal", order: "not an order" })).toThrow();
 		expect(() => fromMac({ type: "state", doing: "awake" })).toThrow();
