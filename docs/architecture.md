@@ -687,7 +687,18 @@ every time.
     says so. Given `website(claims)`, it says too whether the token was issued to a client whose
     code goes to a website (`Admitted.website`), which runs none of the plugin's hooks, so `/mcp`
     lists it none of the plugin's tools and answers a call to one as a call to a tool there is none
-    of; without it, no token is, and every token gate's caller keeps them. The caller's role is the one value the login signed in the `role` claim (`roleClaim`
+    of; without it, no token is, and every token gate's caller keeps them. `algorithms` names the
+    signatures a token may have, `EdDSA`, `ES256` and `RS256` unless it's given. With
+    `ML-DSA-87-ES384` among them it takes the joined signature of RFC 10073 too
+    (`@loopbacktools/server/composite`): alone, or beside the one a login is leaving while tokens
+    signed with that still live. Such a token names its key by `kid` in the same key set, which is
+    fetched once for both, and the key decides its kind, never the token's header. Once its
+    signature is checked, jose checks its claims as it does any other token's, and everything below
+    holds it just the same. The Worker needs the compatibility flag `webcrypto_modern_algorithms`.
+    Without it, a token of that kind that names one of the login's keys is answered as a fault of
+    the deployment, 500 `server.not_configured`, and never 401, at which a client may throw its
+    sign-in away. An empty list refuses the gate as it is made (`NotConfigured`). The caller's role
+    is the one value the login signed in the `role` claim (`roleClaim`
     names another), and `member` for anything else, a list of roles among it. Every token must carry
     an `exp` that is a finite time, which is when its admission runs out, and one without is
     refused. With `maxLifetimeSeconds`, every token must carry an `iat` too, and one issued to live

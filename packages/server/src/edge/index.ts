@@ -55,7 +55,7 @@ export {
 	tokensPeople,
 } from "./gates/tokens.ts";
 
-export { jwtGate, type JwtGateOptions } from "./gates/jwt.ts";
+export { jwtGate, type GateAlgorithm, type JwtGateOptions } from "./gates/jwt.ts";
 
 export {
 	type Budgets,

@@ -1,6 +1,7 @@
-import { Cause, Clock, Effect, Exit, Predicate } from "effect";
+import { Clock, Effect, Exit } from "effect";
 import type { JWTPayload } from "jose";
 import {
+	base64url,
 	CompactSign,
 	decodeJwt,
 	errors,
@@ -10,6 +11,7 @@ import {
 	UnsecuredJWT,
 } from "jose";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { COMPOSITE_JOSE_ALG } from "../../src/composite.ts";
 import { verifyDpopRequest } from "../../src/edge/gates/dpop.ts";
 import { jwtGate, roleOf } from "../../src/edge/gates/jwt.ts";
 import type { JwtGateOptions } from "../../src/edge/gates/jwt.ts";
@@ -17,6 +19,17 @@ import { Unauthorized } from "../../src/edge/ports.ts";
 import { NotConfigured, RetryLater } from "../../src/edge/problems.ts";
 import type { Admitted } from "../../src/edge/ports.ts";
 import { createDpopKey, dpopProof, keysOffP256, withoutCurve } from "./dpop.ts";
+import {
+	defectOf,
+	INVALID_PROOF,
+	INVALID_TOKEN,
+	KEYS_OUT_OF_REACH,
+	outcomeOf,
+	presenting,
+	refusal,
+	rfcKey,
+	WHOAMI,
+} from "./gate.ts";
 
 const ISSUER = "https://login.test";
 const AUDIENCE = "https://edge.test/mcp";
@@ -114,38 +127,6 @@ const admit = (bearer: string | null, options: JwtGateOptions = OPTIONS) =>
 			}),
 		),
 	);
-
-const refusal = (exit: Exit.Exit<unknown, unknown>) => {
-	if (Exit.isSuccess(exit)) {
-		throw new Error("expected a failure");
-	}
-
-	return Cause.squash(exit.cause);
-};
-
-/** What a caller is told while the login's key set is out of reach. */
-const KEYS_OUT_OF_REACH =
-	"This deployment's sign-in keys can't be read just now: try again in a moment.";
-
-/** What the gate died with, when its one failure is a defect, which `run` answers as a fault. */
-const defectOf = (exit: Exit.Exit<unknown, unknown>): Error => {
-	if (Exit.isSuccess(exit)) {
-		throw new Error("expected the gate to die");
-	}
-
-	const [reason, ...others] = exit.cause.reasons;
-	expect(others).toEqual([]);
-
-	if (reason === undefined || !Cause.isDieReason(reason) || !Predicate.isError(reason.defect)) {
-		throw new Error(`expected the gate to die with an error, not ${String(reason?._tag)}`);
-	}
-
-	return reason.defect;
-};
-
-/** What the gate did with a token: let it in until `expiresAt`, in ms, or refused it. */
-const outcomeOf = (exit: Exit.Exit<Admitted, unknown>) =>
-	Exit.isSuccess(exit) ? { admitted: exit.value.expiresAt } : { refused: refusal(exit) };
 
 /** What the gate did with a token: let it in, handing on until when its sign-in is fresh, or refused it. */
 const freshnessOf = (exit: Exit.Exit<Admitted, unknown>) =>
@@ -740,13 +721,43 @@ describe("a JWT gate", () => {
 		expect(globalThis.fetch).not.toHaveBeenCalled();
 		expect(fetched).toEqual([]);
 	});
+
+	it.each(["EdDSA", COMPOSITE_JOSE_ALG])(
+		"reads the key set again for a key it doesn't hold once in 30 s at most, and for any key after 10 minutes: %s",
+		async (alg) => {
+			// A token's key is looked for before anything is checked with it, so these signatures are no
+			// one's, and this holds on a Node without ML-DSA too: only the fetches are counted.
+			const naming = (kid: string) =>
+				[{ alg, kid }, {}].map((part) => base64url.encode(JSON.stringify(part))).join(".");
+
+			keySet = async () => Response.json({ keys: [...jwks.keys, rfcKey("composite-1")] });
+
+			const gate = jwtGate({ ...OPTIONS, algorithms: ["EdDSA", COMPOSITE_JOSE_ALG] });
+			const start = Date.now();
+			const clock = vi.spyOn(Date, "now");
+
+			/** How often the key set has been read once a token that names `kid` has come, `at` seconds on. */
+			const readsAt = async (at: number, kid: string) => {
+				clock.mockReturnValue(start + at * 1000);
+				const bearer = `${naming(kid)}.${base64url.encode(new Uint8Array(64))}`;
+				await Effect.runPromiseExit(gate.authenticate(presenting("Bearer", bearer, [])));
+
+				return fetched.length;
+			};
+
+			const held = alg === "EdDSA" ? "login-1" : "composite-1";
+
+			expect(await readsAt(0, "unheard-of")).toBe(1);
+			expect(await readsAt(29, "unheard-of")).toBe(1);
+			expect(await readsAt(31, "unheard-of")).toBe(2);
+			expect(await readsAt(60, "unheard-of")).toBe(2);
+			expect(await readsAt(62, held)).toBe(2);
+			expect(await readsAt(62, "unheard-of")).toBe(3);
+			expect(await readsAt(661, held)).toBe(3);
+			expect(await readsAt(663, held)).toBe(4);
+		},
+	);
 });
-
-/** The challenge a token presented as DPoP is refused with, and a bound one presented as Bearer. */
-const INVALID_TOKEN = 'DPoP error="invalid_token", algs="ES256"';
-
-/** The challenge a token's DPoP proof is refused with. */
-const INVALID_PROOF = 'DPoP error="invalid_dpop_proof", algs="ES256"';
 
 /** Why the gate refuses what it does of a token bound to a key, and of its proof. */
 const BOUND_AS_BEARER =
@@ -765,9 +776,6 @@ const PROOF_TOKEN = "The DPoP proof is for another token.";
 const PROOF_OLD = "The DPoP proof was made more than 60 seconds ago.";
 const PROOF_AHEAD = "The DPoP proof is dated more than 5 seconds ahead of this server's clock.";
 
-/** The URL the gate's requests are made to, as the gate sees it. */
-const WHOAMI = "https://edge.test/whoami";
-
 /**
  * RFC 9449 §7.1's example (Figure 13): its access token, the URL it is sent to, the proof that goes
  * with it and the proof's `iat`, and the key thumbprint §6.1 binds the token to, its proof's key's.
@@ -780,25 +788,6 @@ const RFC_PROOF =
 
 const RFC_IAT = 1_562_262_618;
 const RFC_JKT = "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I";
-
-/**
- * A request presenting `credential` under `scheme`, with each of `proofs` in a `DPoP` header of its
- * own.
- */
-const presenting = (
-	scheme: string,
-	credential: string,
-	proofs: ReadonlyArray<string>,
-	{ url = WHOAMI, method = "GET" }: { url?: string; method?: string } = {},
-) => {
-	const headers = new Headers({ Authorization: `${scheme} ${credential}` });
-
-	for (const proof of proofs) {
-		headers.append("DPoP", proof);
-	}
-
-	return new Request(url, { method, headers });
-};
 
 /** A clock that reads `at` (ms) as now, and sleeps as the system's does. */
 const clockAt = (at: number): Clock.Clock => {

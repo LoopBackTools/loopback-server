@@ -12,7 +12,8 @@ export default defineConfig({
 		name,
 		entrypoint,
 		compatibilityDate: "2026-10-19",
-		compatibilityFlags: ["nodejs_compat", "enable_request_signal"],
+		// The last is what a gate needs to check the joined signature (jwt-composite.test.ts).
+		compatibilityFlags: ["nodejs_compat", "enable_request_signal", "webcrypto_modern_algorithms"],
 		env: {
 			// The core's.
 			FILES: bindings.r2({ name }),

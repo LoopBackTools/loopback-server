@@ -128,8 +128,12 @@ export default {
 };
 `;
 
-/** A project for one of the joined signature's test files, in a Worker with these flags and nothing bound. */
-const compositeProject = (name: string, compatibilityFlags: Array<string>, file: string) => ({
+/** A project for tests of the joined signature, in a Worker with these flags and nothing bound. */
+const compositeProject = (
+	name: string,
+	compatibilityFlags: Array<string>,
+	include: Array<string>,
+) => ({
 	plugins: [
 		cloudflareTest({ miniflare: { compatibilityDate: "2026-10-19", compatibilityFlags } }),
 		aSlotForEveryFile,
@@ -137,9 +141,9 @@ const compositeProject = (name: string, compatibilityFlags: Array<string>, file:
 	],
 	test: {
 		name,
-		include: [`test/composite/${file}.test.ts`],
-		// With the log's: each is one file that asks nothing of a store. Vitest runs a group only where
-		// its projects all have one `maxWorkers`.
+		include,
+		// With the log's: none asks anything of a store. Vitest runs a group only where its projects all
+		// have one `maxWorkers`.
 		maxWorkers: 4,
 		sequence: { groupOrder: 3 },
 	},
@@ -189,6 +193,7 @@ export default defineConfig({
 						"test/edge/feedback.test.ts",
 						"test/edge/fresh-sign-in.test.ts",
 						"test/edge/http.test.ts",
+						"test/edge/jwt-composite.test.ts",
 						"test/edge/live-edge.test.ts",
 						"test/edge/mcp.test.ts",
 						"test/edge/mount.test.ts",
@@ -212,7 +217,7 @@ export default defineConfig({
 					],
 					setupFiles: ["./test/edge/setup.ts"],
 					// A slot for every file, in a group of its own, as the core's projects have.
-					maxWorkers: 34,
+					maxWorkers: 35,
 					sequence: { groupOrder: 0 },
 				},
 			},
@@ -237,6 +242,8 @@ export default defineConfig({
 						"test/edge/fresh-sign-in.test.ts",
 						"test/edge/gates.test.ts",
 						"test/edge/http.test.ts",
+						"test/edge/jwt-composite.test.ts",
+						"test/edge/jwt-unsupported.test.ts",
 						"test/edge/live-edge.test.ts",
 						"test/edge/mcp.test.ts",
 						"test/edge/mount.test.ts",
@@ -338,8 +345,17 @@ export default defineConfig({
 			// The joined signature's module, in the Workers runtime with the flag it needs, and on Node,
 			// where a deployment's own scripts sign. The same file runs in both, so one can't take what the
 			// other refuses. Node 22 has no ML-DSA, so there the module is held to saying so instead.
-			compositeProject("composite-workers", ["webcrypto_modern_algorithms"], "composite"),
-			compositeProject("composite-unsupported", [], "unsupported"),
+			compositeProject(
+				"composite-workers",
+				["webcrypto_modern_algorithms"],
+				["test/composite/composite.test.ts"],
+			),
+			// And without that flag: the module, and the gate that checks a token with it.
+			compositeProject(
+				"composite-unsupported",
+				[],
+				["test/composite/unsupported.test.ts", "test/edge/jwt-unsupported.test.ts"],
+			),
 			{
 				test: {
 					name: "composite",

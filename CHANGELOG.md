@@ -4,9 +4,15 @@
 
 - **`@loopbacktools/server/composite` is a new entry point: the joined signature of RFC 10073, ML-DSA-87 with
   ECDSA P-384.** It makes pairs, signs and checks, under a context where one is given, reads and writes compact
-  JWS, and joins halves that were made in two places. Nothing in the server uses it yet, so a deployment has
-  nothing to set. One that calls it needs the compatibility flag `webcrypto_modern_algorithms`, and a script
-  Node 24.7 or later. Without them it answers `"unsupported"`, and never that a signature is bad.
+  JWS, and joins halves that were made in two places. A Worker that calls it needs the compatibility flag
+  `webcrypto_modern_algorithms`, and a script Node 24.7 or later. Without them it answers `"unsupported"`, and
+  never that a signature is bad.
+- **`jwtGate` takes tokens signed with it, where a deployment says so.** The new option `algorithms` names the
+  signatures a token may have, and `ML-DSA-87-ES384` is the joined one, alone or beside the one a login is
+  leaving. Such a token is held to every check the others are, its claims, its lifetime and the key it's bound
+  to among them. Without the option nothing changes, and a deployment has nothing to set: the gate takes
+  `EdDSA`, `ES256` and `RS256`, as before. With it, the Worker needs that flag, and one without it answers such
+  a token with 500 `server.not_configured`, and never a 401.
 
 ## [0.12.2] - 2026-12-18
 
