@@ -111,11 +111,18 @@ with `tunnel.unavailable`, and everything else works.
 - **`phone`** tells a person's phones that something on a Mac needs them. It is given the sign-ins that
   registered their phones, the Mac's id, and an id the Mac made up. It never gets a name, or a word about
   what it is. Without it, nothing is told and nothing is kept.
-- **`limit`**, on `createConnect`, says whether a Mac's key may call again now. It is asked once the signature
-  is proved and before any store is reached. `live` and `calls` are to be counted apart, so that nothing
-  else a Mac asks can keep it from hearing of removals. **Without it nothing is limited:** anyone who knows a
-  store's address can make a key of their own and call it as often as they like. Each call is refused, and
-  each one wakes the store.
+- **`limit`**, on `createConnect`, says whether one more call may be made now. It is asked before any store is
+  reached, and is told what the call counts against:
+  - **a Mac's key**, once its signature is proved. Its one connection (`live`) and its other `calls` are to be
+    counted apart, so that nothing else a Mac asks can keep it from hearing of removals;
+  - **the store that a Mac's call names**, `live` and `calls` apart again. Anybody who knows a store's address
+    can make new keys without end, and each call wakes the store only to be refused. Set it far above what a
+    household makes, and below the thousand calls a second that one store can take. Set low, it would let a
+    stranger keep somebody's Macs from calling;
+  - **a person's sign-in**, or the person where their token names none, so that a stolen phone can't use up
+    what is needed to remove it.
+
+  **Without it nothing is limited.**
 
 ## What stands in front of it
 

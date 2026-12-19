@@ -723,7 +723,7 @@ interface Person {
 	/** The person's devices, open windows and removals. The web may ask too. */
 	@route("/devices")
 	@get
-	devices(): Devices | Unauthorized | Forbidden | Gone | Unavailable;
+	devices(): Devices | Unauthorized | Forbidden | Gone | TooManyRequests | Unavailable;
 
 	/**
 	 * Registers a device. Only ever adds: an id already registered with anything different is refused,
@@ -733,7 +733,7 @@ interface Person {
 	@post
 	register(
 		@body registration: Registration,
-	): Registered | BadRequest | Unauthorized | Forbidden | Conflict | Gone | Unavailable;
+	): Registered | BadRequest | Unauthorized | Forbidden | Conflict | Gone | TooManyRequests | Unavailable;
 
 	/**
 	 * Removes an entry from one Mac, or a device from every Mac. Removing a Mac forgets it here at once.
@@ -743,14 +743,14 @@ interface Person {
 	@post
 	remove(
 		@body removal: RemovalRequest,
-	): Removals | BadRequest | Unauthorized | Forbidden | NotFound | Conflict | Gone | Unavailable;
+	): Removals | BadRequest | Unauthorized | Forbidden | NotFound | Conflict | Gone | TooManyRequests | Unavailable;
 
 	/** Opens a pairing window, for 5 minutes and one try. */
 	@route("/windows")
 	@post
 	openWindow(
 		@body window: WindowRequest,
-	): WindowOpened | BadRequest | Unauthorized | Forbidden | NotFound | Conflict | Gone | Unavailable;
+	): WindowOpened | BadRequest | Unauthorized | Forbidden | NotFound | Conflict | Gone | TooManyRequests | Unavailable;
 
 	/**
 	 * A pairing window's WebSocket. With the seat you are its holder, and without it the first to come is
@@ -761,7 +761,7 @@ interface Person {
 	pair(
 		@path @pattern(idPattern) window: string,
 		@header("Loopback-Connect-Seat-Token") seat?: string,
-	): SwitchingProtocols | BadRequest | Unauthorized | Forbidden | NotFound | Conflict | Gone | UpgradeRequired | Unavailable;
+	): SwitchingProtocols | BadRequest | Unauthorized | Forbidden | NotFound | Conflict | Gone | UpgradeRequired | TooManyRequests | Unavailable;
 }
 
 /** By a Mac, signed with its machine key. */

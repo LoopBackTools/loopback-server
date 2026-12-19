@@ -66,3 +66,9 @@ export const TOLD_KEPT = 7 * DAY;
 
 /** How long an erased store refuses its person before nothing of it is left: past any token's life. */
 export const ERASED_KEPT = 10 * MINUTE;
+
+/**
+ * How long opening a Mac's connection may take, all of it. Well under the 10 seconds after which a Mac
+ * that has heard nothing takes the service to be out of reach, and goes by its own list.
+ */
+export const LIVE_WITHIN = 5 * SECOND;

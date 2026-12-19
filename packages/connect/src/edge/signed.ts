@@ -2,13 +2,28 @@ import { Clock, Effect } from "effect";
 import { Refusal, refuse, refuseFor } from "../domain/refusals.ts";
 import { readSigned } from "../domain/signature.ts";
 import type { Signed } from "../domain/signature.ts";
-import type { Limit } from "./caller.ts";
-
-/** How long a key that has called too often waits, in seconds. */
-const AGAIN_AFTER = 60;
+import type { Counted, Limit } from "./caller.ts";
 
 /** How long a caller waits, in seconds, when the deployment couldn't ask what it needed to. */
 export const AGAIN_SOON = 2;
+
+/** How long whoever has called too often waits, in seconds. */
+const AGAIN_AFTER = { key: 60, store: 10, "sign-in": 60 } as const satisfies Record<
+	Counted["per"],
+	number
+>;
+
+/** Counts one call, and refuses it where that is one too many. */
+export const counted = (
+	limit: Limit,
+	call: Counted,
+): Effect.Effect<void, Refusal<"rate.limited" | "retry_later">> =>
+	limit(call).pipe(
+		Effect.catchTag("CannotSay", () => Effect.fail(refuseFor("retry_later", AGAIN_SOON))),
+		Effect.flatMap((allowed) =>
+			allowed ? Effect.void : Effect.fail(refuseFor("rate.limited", AGAIN_AFTER[call.per])),
+		),
+	);
 
 /**
  * A Mac's call, checked as far as it can be without its store: the signature's form, its time, its
@@ -17,7 +32,7 @@ export const AGAIN_SOON = 2;
 export const signedCall = (
 	request: Request,
 	limit: Limit,
-	of: Parameters<Limit>[1],
+	of: "live" | "calls",
 ): Effect.Effect<
 	Signed,
 	Refusal<
@@ -35,9 +50,7 @@ export const signedCall = (
 			}),
 		);
 
-		const allowed = yield* limit(signed.key.id, of).pipe(
-			Effect.catchTag("CannotSay", () => Effect.fail(refuseFor("retry_later", AGAIN_SOON))),
-		);
+		yield* counted(limit, { per: "key", id: signed.key.id, of });
 
-		return allowed ? signed : yield* refuseFor("rate.limited", AGAIN_AFTER);
+		return signed;
 	});

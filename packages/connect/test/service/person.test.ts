@@ -4,6 +4,7 @@ import type { Devices } from "../../src/contract/index.ts";
 import { newDevice, registrationOf, statementOf } from "../devices/device.ts";
 import { newKey } from "../devices/keys.ts";
 import { macOn, newPerson, refusal, send } from "./service.ts";
+import { LIMITED, REACHED } from "./worker.ts";
 
 describe("a person's devices", () => {
 	it("are none before any is registered, and asking writes nothing", async () => {
@@ -252,6 +253,35 @@ describe("a sign-in", () => {
 				response.headers.get("Referrer-Policy"),
 			]).toEqual(["no-store", "nosniff", "no-referrer"]);
 		}
+	});
+
+	it("is limited by their sign-in, before their store, so a stolen phone's can't use up the web's", async () => {
+		const ada = newPerson();
+		const phone = await ada.add("phone", "Lost phone");
+		LIMITED.add("sign-in s8");
+		const before = REACHED.get(ada.store);
+
+		const asked = async (signIn: string, init: RequestInit = {}) =>
+			send("/devices", { ...init, headers: { Authorization: `Bearer ${ada.name}.${signIn}` } });
+
+		const refused = await asked("s8");
+		expect(refused.headers.get("Retry-After")).toBe("60");
+		expect(await refusal(refused)).toBe("429 rate.limited");
+
+		const window = await send(`/windows/${"a".repeat(32)}/live`, {
+			headers: { Authorization: `Bearer ${ada.name}.s8`, Upgrade: "websocket" },
+		});
+
+		expect(await refusal(window)).toBe("429 rate.limited");
+		expect(REACHED.get(ada.store)).toBe(before);
+
+		expect((await asked("s9")).status).toBe(200);
+		expect((await ada.ask("POST", "/removals", { device: phone.id }, "web")).status).toBe(200);
+
+		// The web's names no sign-in, so it is counted by the person.
+		LIMITED.add(`sign-in ${ada.name}`);
+		expect(await refusal(await asked("web"))).toBe("429 rate.limited");
+		expect((await asked("s9")).status).toBe(200);
 	});
 
 	it("is asked to try again while their sign-in can't be checked", async () => {

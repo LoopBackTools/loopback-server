@@ -3,8 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import type { MacDoing, Seen } from "../../src/contract/index.ts";
 import { newKey } from "../devices/keys.ts";
 import { moveOn } from "./clock.ts";
-import { fetchIt, listen, macOn, newPerson, signed, until } from "./service.ts";
+import { fetchIt, listen, macOn, newPerson, refusal, signed, until } from "./service.ts";
 import type { Person } from "./service.ts";
+import { HELD } from "./worker.ts";
 
 const state = (seen: Seen, held?: string, doing: MacDoing = "awake") => ({
 	type: "state",
@@ -176,6 +177,35 @@ describe("a Mac's connection", () => {
 		}
 
 		expect(await line.closed).toBe(4009);
+	});
+
+	it("that its store opens after the edge gave up doesn't cost the Mac a removal", async () => {
+		const ada = newPerson();
+		const mac = macOn(ada, await ada.add("mac", "Study Mac"));
+		const phone = await ada.add("phone", "Lost phone");
+		const held: Array<Request> = [];
+		HELD.set(ada.store, held);
+		expect(await refusal(await mac.open())).toBe("503 retry_later");
+		HELD.delete(ada.store);
+
+		const next = await mac.connect();
+		expect(await next.take()).toEqual({ type: "seen", waiting: 0 });
+
+		// The old call reaches the store now, so it's the newer one there. The edge hangs up on it.
+		const [old] = held;
+		const { webSocket } = await ada.stub().fetch(old ?? "https://store/");
+		webSocket?.accept();
+		webSocket?.close(1001, "This end stopped waiting.");
+		expect(await next.closed).toBe(4004);
+		const { orders } = await ada.remove({ device: phone.id });
+
+		const again = await mac.connect();
+		expect(await again.take()).toEqual({ type: "seen", waiting: 1 });
+		expect(await again.take()).toEqual({
+			type: "removal",
+			order: orders[0]?.id,
+			device: phone.id,
+		});
 	});
 
 	it("is one at a time: a newer one closes it with 4004, and its closing changes nothing", async () => {

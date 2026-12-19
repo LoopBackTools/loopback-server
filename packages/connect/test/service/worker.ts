@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import type { Clock } from "effect";
 import { CannotSay, createConnect, Unauthorized } from "../../src/edge/index.ts";
 import type { Callers, Stores } from "../../src/edge/index.ts";
+import type { StoreStub } from "../../src/store/calls.ts";
 import { clockHook, connectStore } from "../../src/store/index.ts";
 import { clockFor } from "./clock.ts";
 import { phone, PHONE } from "./phone.ts";
@@ -34,11 +35,17 @@ const callers: Callers = (request) => {
 /** How many times the edge reached a store, by the store's address. */
 export const REACHED = new Map<string, number>();
 
-/** What a test says has been asked too often: `live <key>` or `calls <key>`. */
+/** What has been asked too often: `live` or `calls`, with a key or a store's address, or `sign-in` with its id. */
 export const LIMITED = new Set<string>();
 
-/** The keys whose limiter can't be asked now. */
+/** What the limiter can't be asked about now: a key, a store's address or a sign-in. */
 export const UNASKED = new Set<string>();
+
+/**
+ * The stores that answer no connection now, by address, as where more is asked of one than it can do, and
+ * what each was asked meanwhile. A test hands it on late, as a request that has ended can't.
+ */
+export const HELD = new Map<string, Array<Request>>();
 
 /** The namespace, counting each store it hands out. */
 const counting = (stores: Stores): Stores => ({
@@ -47,15 +54,35 @@ const counting = (stores: Stores): Stores => ({
 	get: (id) => {
 		REACHED.set(id.toString(), (REACHED.get(id.toString()) ?? 0) + 1);
 
-		return stores.get(id);
+		// SAFETY: the namespace is of `ConnectStore` below, which is a `StoreStub`.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as above: the platform types a stub's calls through its own mapping
+		const store = stores.get(id) as StoreStub;
+		const held = HELD.get(id.toString());
+
+		return held === undefined
+			? store
+			: {
+					fetch: async (request: Request) => {
+						held.push(request);
+
+						// As where a store gives up on what it was too busy for, long after the edge has.
+						await scheduler.wait(6000);
+
+						throw new Error("The store is asked too much.");
+					},
+				};
 	},
 });
 
 const connect = createConnect<Env>({
 	store: (_env, ctx) => counting(ctx.exports.ConnectStore),
 	callers: () => callers,
-	limit: () => (key, of) =>
-		UNASKED.has(key) ? Effect.fail(new CannotSay()) : Effect.succeed(!LIMITED.has(`${of} ${key}`)),
+	limit: () => (counted) =>
+		UNASKED.has(counted.id)
+			? Effect.fail(new CannotSay())
+			: Effect.succeed(
+					!LIMITED.has(`${counted.per === "sign-in" ? counted.per : counted.of} ${counted.id}`),
+				),
 });
 
 export default {

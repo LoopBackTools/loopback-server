@@ -6,6 +6,7 @@ import { RegExpRouter } from "hono/router/reg-exp-router";
 import { API_PATH, PREFIX, REVISION_HEADER, SEAT_HEADER } from "../contract/index.ts";
 import { REVISION } from "../contract/schema.ts";
 import { readBody } from "../domain/body.ts";
+import { LIVE_WITHIN } from "../domain/limits.ts";
 import { refuse, refused, refuseFor } from "../domain/refusals.ts";
 import type { Refusal } from "../domain/refusals.ts";
 import { CONNECT, EVENTS } from "../log/index.ts";
@@ -16,7 +17,7 @@ import { registerRoutes } from "./generated/app.gen.ts";
 import type { AppEnv, RouteDeps } from "./generated/runtime.gen.ts";
 import { operations } from "./handlers.ts";
 import type { Call } from "./handlers.ts";
-import { AGAIN_SOON, signedCall } from "./signed.ts";
+import { AGAIN_SOON, counted, signedCall } from "./signed.ts";
 
 /**
  * Connect's fetch handler (`@loopbacktools/connect/edge`), in front of one store for each person. A
@@ -26,7 +27,7 @@ import { AGAIN_SOON, signedCall } from "./signed.ts";
 
 export { CannotSay, Unauthorized } from "./caller.ts";
 
-export type { Caller, Callers, Limit } from "./caller.ts";
+export type { Caller, Callers, Counted, Limit } from "./caller.ts";
 
 /** The paths a deployment that serves files too must send to its Worker before looking for a file. */
 export const WORKER_FIRST = ["/connect/*"] as const;
@@ -44,7 +45,7 @@ export interface ConnectOptions<Env> {
 	/** The namespace of the class `connectStore` answered. */
 	readonly store: (env: Env, ctx: ExecutionContext) => Stores;
 	readonly callers: (env: Env) => Callers;
-	/** Without one, a Mac's calls aren't limited here. */
+	/** Without one, no call is limited here. */
 	readonly limit?: (env: Env) => Limit;
 }
 
@@ -108,6 +109,7 @@ const withBody = (c: Context<AppEnv>, body: Uint8Array<ArrayBuffer>) => {
 const personCall = (c: Context<AppEnv>) =>
 	Effect.gen(function* () {
 		const caller = yield* c.env.callers(c.req.raw);
+		yield* counted(c.env.limit, { per: "sign-in", id: caller.signIn ?? caller.person });
 		withBody(c, yield* readBody(c.req.raw));
 
 		return { by: "person" as const, store: c.env.personStore(caller.person), caller };
@@ -119,21 +121,24 @@ const personCall = (c: Context<AppEnv>) =>
 					challenge === undefined ? {} : { "WWW-Authenticate": challenge },
 				),
 			CannotSay: () => turnAway(refuseFor("retry_later", AGAIN_SOON)),
+			Refusal: (refusal) => turnAway(refusal),
 			BodyTooLarge: () => turnAway(refuse("request.invalid", "The body is too large.")),
 			BodyLost: () => turnAway(refuse("request.invalid", "The body stopped arriving.")),
 		}),
 	);
 
 /** A Mac's call: its signature checked, and the store it names one of ours. */
-const macCall = (c: Context<AppEnv>, of: Parameters<Limit>[1]) =>
+const macCall = (c: Context<AppEnv>, of: "live" | "calls") =>
 	Effect.gen(function* () {
 		const signed = yield* signedCall(c.req.raw, c.env.limit, of);
-		const store = c.env.storeAt(c.req.param("store") ?? "");
+		const address = c.req.param("store") ?? "";
+		const store = c.env.storeAt(address);
 
 		if (store === undefined) {
 			return yield* refuse("not_found");
 		}
 
+		yield* counted(c.env.limit, { per: "store", id: address, of });
 		withBody(c, signed.body);
 
 		return { by: "mac" as const, store, signed: { key: signed.key.id, nonce: signed.nonce } };
@@ -200,6 +205,13 @@ app.get(`${API_PATH}/stores/:store/live`, async (c, next) =>
 		? answered(
 				Effect.flatMap(macCall(c, "live"), ({ store, signed }) =>
 					dialled(store, { to: "live", by: signed }),
+				).pipe(
+					// In time, whatever it waits for. A Mac that hears nothing takes us to be out of reach, and a
+					// store that is asked too much at once only keeps its callers waiting.
+					Effect.timeoutOrElse({
+						duration: LIVE_WITHIN,
+						orElse: () => turnAway(refuseFor("retry_later", AGAIN_SOON)),
+					}),
 				),
 			)
 		: next(),
@@ -255,9 +267,19 @@ export const createConnect = <Env extends object>(options: ConnectOptions<Env>):
 		fetch: async (request, env, ctx) => {
 			const stores = options.store(env, ctx);
 
-			// SAFETY: the namespace is of the class `connectStore` answers, which is a `StoreStub`.
-			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as above: the platform's own types for a stub can't be named here
-			const at = (id: DurableObjectId) => storeOf(() => stores.get(id) as StoreStub, env);
+			const stubOf = (id: DurableObjectId) =>
+				// SAFETY: the namespace is of the class `connectStore` answers, which is a `StoreStub`.
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as above: the platform's own types for a stub can't be named here
+				stores.get(id) as StoreStub;
+
+			const at = (id: DurableObjectId) =>
+				storeOf(
+					() => stubOf(id),
+					env,
+					(work) => {
+						ctx.waitUntil(work);
+					},
+				);
 
 			const response = await app.fetch(
 				request,

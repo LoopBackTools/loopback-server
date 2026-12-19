@@ -171,6 +171,8 @@ export const storeOf = (
 	stub: () => StoreStub,
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the deployment's env, read for its build alone
 	env: unknown,
+	/** Keeps the Worker going for what its request no longer waits for, which would end with it. */
+	seeOut: (work: Promise<unknown>) => void = () => {},
 ) => {
 	const build = buildOf(env);
 	const calling = { revision: REVISION, ...(build !== undefined && { build }) };
@@ -243,19 +245,45 @@ export const storeOf = (
 		settled: (by: SignedBy, id: string) =>
 			ask<void, MacRefuses>(async (store) => store.settled(by, id, calling), false),
 		erase: () => ask<void, never>(async (store) => store.erase(calling), true),
+		/** Opens a WebSocket. One that opens after its caller stopped waiting is hung up on at once. */
 		dial: (dial: Dial) =>
-			ask<Response, DialRefuses>(async (store) => {
-				const response = await store.fetch(
-					new Request("https://store/", {
-						headers: {
-							Upgrade: "websocket",
-							[DIAL_HEADER]: Schema.encodeSync(Dialling)({ dial, calling }),
-						},
-					}),
-				);
+			Effect.suspend(() => {
+				let isLate = false;
+				let opening: Promise<unknown> = Promise.resolve();
 
-				return response.webSocket === null ? response.json() : { value: response };
-			}, false),
+				const open = async (store: StoreStub): Promise<Answer<Response>> => {
+					const response = await store.fetch(
+						new Request("https://store/", {
+							headers: {
+								Upgrade: "websocket",
+								[DIAL_HEADER]: Schema.encodeSync(Dialling)({ dial, calling }),
+							},
+						}),
+					);
+
+					if (isLate) {
+						// Nobody is at this end of it, and the store would take the Mac for connected.
+						response.webSocket?.accept();
+						response.webSocket?.close(1001, "This end stopped waiting.");
+					}
+
+					return response.webSocket === null ? response.json() : { value: response };
+				};
+
+				return ask<Response, DialRefuses>(async (store) => {
+					const opened = open(store);
+					opening = opened;
+
+					return opened;
+				}, false).pipe(
+					Effect.onInterrupt(() =>
+						Effect.sync(() => {
+							isLate = true;
+							seeOut(Promise.allSettled([opening]));
+						}),
+					),
+				);
+			}),
 	};
 };
 
