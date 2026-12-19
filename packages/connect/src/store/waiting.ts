@@ -146,22 +146,24 @@ const phonesSignIns = Effect.map(
 /** Tells the phone what a row's stage asks, or finds that it can't be told now. */
 const told = (port: Phone | undefined, { mac, id, stage }: WaitingRow) =>
 	Effect.gen(function* () {
-		const [of] = yield* query<{ readonly person: string }>`
-			SELECT id AS person FROM person WHERE erased_at IS NULL
+		const [of] = yield* query<{ readonly person: string; readonly by: string | null }>`
+			SELECT id AS person, (SELECT sign_in FROM devices WHERE id = ${mac}) AS "by"
+			FROM person WHERE erased_at IS NULL
 		`;
 
 		if (port === undefined || of === undefined) {
 			return yield* new PhoneUnavailable();
 		}
 
-		const { person } = of;
+		const { person, by } = of;
 		const signIns = yield* phonesSignIns;
 
 		return yield* outside(
 			"phone",
-			stage === "settling"
+			// What waits on a Mac is settled as it is removed, so one that has gone has nothing to tell.
+			stage === "settling" || by === null
 				? port.settled({ person, mac, id })
-				: port.waiting({ person, signIns, mac, id }),
+				: port.waiting({ person, signIns, by, mac, id }),
 			() => new PhoneUnavailable(),
 		);
 	});

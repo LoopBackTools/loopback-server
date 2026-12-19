@@ -50,6 +50,12 @@ export interface Phone {
 		 * Connect hears no more, though it is signed in still. None of them is nobody to tell.
 		 */
 		readonly signIns: ReadonlyArray<string>;
+		/**
+		 * The sign-in that registered the Mac. Count by it how much may make a sound, and put the rest
+		 * together by it: whoever holds a stolen sign-in can register one Mac after another, and by a count
+		 * for each Mac, or for the person, they could flood the phone or use up what the person's own need.
+		 */
+		readonly by: string;
 		/** The Mac's own id. */
 		readonly mac: string;
 		readonly id: string;

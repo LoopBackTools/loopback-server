@@ -45,6 +45,7 @@ describe("something on a Mac that needs the person", () => {
 				what: "waiting",
 				person: expect.any(String),
 				signIns: [],
+				by: `${ada.name}-app`,
 				mac: device.id,
 				id: ID,
 			},
@@ -212,6 +213,26 @@ describe("something on a Mac that needs the person", () => {
 		expect(PHONE.calls).toMatchObject([
 			{ id: ID, signIns: ["s1", "s2"] },
 			{ id: idOf(8), signIns: ["s1"] },
+		]);
+	});
+
+	it("is told with the sign-in that registered its Mac, so that the phone can count by it", async () => {
+		const { ada, device, needs } = await withMac();
+		const another = await newDevice("mac", "Somebody's Mac");
+		await ada.register(device, "s1");
+		await ada.register(another, "s2");
+		await needs();
+		await ada.alarm();
+		await macOn(ada, another).call("POST", "/waiting", { id: idOf(8) });
+		await ada.alarm();
+		await ada.register(device, "s3");
+		await needs(idOf(9));
+		await ada.alarm();
+
+		expect(PHONE.calls).toMatchObject([
+			{ mac: device.id, by: "s1" },
+			{ mac: another.id, by: "s2" },
+			{ mac: device.id, by: "s3" },
 		]);
 	});
 
