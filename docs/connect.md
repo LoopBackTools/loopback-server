@@ -165,18 +165,43 @@ away.
 
 ## What stands in front of it
 
-Whatever refuses a call because too much was asked must answer **429, never a 5xx**. A Mac takes a 5xx for
-a service that isn't there, and lets the devices on its own list in after a while. A 429 keeps it waiting,
-so nobody on the same internet address can open that way for it by asking too often.
+A Mac opens its door without asking only where the service can't be reached at all. So it has to tell an
+answer of ours from silence: **a 5xx without the header `Loopback-Connect-Refusal` counts as silence,** and after
+some seconds of it a Mac that was accepted in the last 24 hours lets in the devices on the list it has. One
+that was removed meanwhile may still be on that list. Every refusal of Connect's own has the header. What
+stands in front of it has to keep to two things, or somebody could bring a silence about.
 
-nginx answers 503 for its own limits unless it is told otherwise
+**It answers 429, never a 5xx, where it refuses because too much was asked.** A 429 keeps a Mac waiting, so
+nobody on the same internet address can open it by asking too often.
+
+**Its own 502, 503 and 504 carry the header.** It gives those where Connect is there and is too busy to
+answer, which somebody may be able to cause.
+
+nginx does neither unless it is told to. Its limits
 ([`limit_req`](https://nginx.org/en/docs/http/ngx_http_limit_req_module.html),
-[`limit_conn`](https://nginx.org/en/docs/http/ngx_http_limit_conn_module.html)):
+[`limit_conn`](https://nginx.org/en/docs/http/ngx_http_limit_conn_module.html)) answer 503, and its other
+failures have no header:
 
 ```nginx
 limit_req_status 429;
 limit_conn_status 429;
+
+location /connect/ {
+	# Beside your own proxy_pass, and what a WebSocket needs.
+	error_page 502 503 504 =503 @connect_away;
+}
+
+location @connect_away {
+	default_type application/json;
+	add_header Loopback-Connect-Refusal retry_later always;
+	add_header Retry-After 2 always;
+	return 503 '{"code":"retry_later","message":"Connect is out of reach. Try again in a moment."}';
+}
 ```
+
+Leave `proxy_intercept_errors` off, as it is unless you turn it on, so that what Connect itself answers goes
+through as it is. While Connect is down, the Macs of everyone on your server then keep their doors shut where
+they lose their connection, wake or restart. If nginx is down too, they hear nothing, which is silence.
 
 ## Deleting an account
 

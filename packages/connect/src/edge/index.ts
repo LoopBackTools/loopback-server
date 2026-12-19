@@ -263,11 +263,14 @@ registerRoutes(app, () => operations, deps);
 
 app.notFound(() => answerRefusal(refuse("not_found")));
 
-app.onError((error) => {
-	write.error(EVENTS.callFailed, "A request failed, and was answered with fixed text", {}, error);
+/** Our own answer to a request that failed, whatever was thrown. */
+const failed = (cause: unknown): Response => {
+	write.error(EVENTS.callFailed, "A request failed, and was answered with fixed text", {}, cause);
 
 	return answerRefusal(refuse("server.defect"));
-});
+};
+
+app.onError(failed);
 
 const ALLOW_ALL: Limit = () => Effect.succeed(true);
 
@@ -311,51 +314,54 @@ export const createConnect = <Env extends ConnectBindings>(
 		return parts;
 	};
 
-	return {
-		fetch: async (request, env, ctx) => {
-			const { passKeys, ...parts } = partsOf(env);
+	const serve: Connect<Env>["fetch"] = async (request, env, ctx) => {
+		const { passKeys, ...parts } = partsOf(env);
 
-			if (passKeys === undefined) {
-				write.error(EVENTS.notConfigured, "The deployment has no CONNECT_KEY it can use");
+		if (passKeys === undefined) {
+			write.error(EVENTS.notConfigured, "The deployment has no CONNECT_KEY it can use");
 
-				return named(answerRefusal(refuse("server.not_configured", KEY_UNSET)));
-			}
+			return answerRefusal(refuse("server.not_configured", KEY_UNSET));
+		}
 
-			const stores = options.store(env, ctx);
+		const stores = options.store(env, ctx);
 
-			const stubOf = (id: DurableObjectId) =>
-				// SAFETY: the namespace is of the class `connectStore` answers, which is a `StoreStub`.
-				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as above: the platform's own types for a stub can't be named here
-				stores.get(id) as StoreStub;
+		const stubOf = (id: DurableObjectId) =>
+			// SAFETY: the namespace is of the class `connectStore` answers, which is a `StoreStub`.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as above: the platform's own types for a stub can't be named here
+			stores.get(id) as StoreStub;
 
-			const at = (id: DurableObjectId) =>
-				storeOf(
-					() => stubOf(id),
-					env,
-					(work) => {
-						ctx.waitUntil(work);
-					},
-				);
-
-			const response = await app.fetch(
-				request,
-				{
-					personStore: (person) => at(stores.idFromName(person)),
-					storeAt: (address) => {
-						try {
-							return at(stores.idFromString(address));
-						} catch {
-							return undefined;
-						}
-					},
-					...parts,
-					passKeys,
+		const at = (id: DurableObjectId) =>
+			storeOf(
+				() => stubOf(id),
+				env,
+				(work) => {
+					ctx.waitUntil(work);
 				},
-				ctx,
 			);
 
-			return named(response);
-		},
+		return app.fetch(
+			request,
+			{
+				personStore: (person) => at(stores.idFromName(person)),
+				storeAt: (address) => {
+					try {
+						return at(stores.idFromString(address));
+					} catch {
+						return undefined;
+					}
+				},
+				...parts,
+				passKeys,
+			},
+			ctx,
+		);
+	};
+
+	return {
+		// ⛔ Nothing gets out but as an answer of ours. Thrown, a failure would be answered by whatever is in
+		// front of this, with a 5xx that doesn't say it is ours. A Mac takes that for silence, by which it
+		// may open its door to a device that was removed.
+		fetch: async (request, env, ctx) => named(await serve(request, env, ctx).catch(failed)),
 		isConnectPath: (path) => path.startsWith(PREFIX),
 	};
 };
