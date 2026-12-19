@@ -138,8 +138,9 @@ const compositeProject = (name: string, compatibilityFlags: Array<string>, file:
 	test: {
 		name,
 		include: [`test/composite/${file}.test.ts`],
-		maxWorkers: 2,
-		// With the log's: each is one file that asks nothing of a store.
+		// With the log's: each is one file that asks nothing of a store. Vitest runs a group only where
+		// its projects all have one `maxWorkers`.
+		maxWorkers: 4,
 		sequence: { groupOrder: 3 },
 	},
 });
