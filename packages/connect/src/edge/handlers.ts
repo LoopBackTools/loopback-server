@@ -68,9 +68,6 @@ const fully = <A, C extends ProblemCode>(
 ): Effect.Effect<A, Refusal<C | "auth.not_allowed">> =>
 	caller.may === "everything" ? ask() : Effect.fail(refuse("auth.not_allowed"));
 
-/** What isn't built yet. */
-const later = () => refused(refuse("not_found"));
-
 export const operations: Operations<Call> = {
 	Person_devices: async (call) => {
 		const { store, caller } = person(call);
@@ -136,6 +133,14 @@ export const operations: Operations<Call> = {
 
 		return done(204, store.removeTunnel(signed));
 	},
-	Mac_waiting: later,
-	Mac_settled: later,
+	Mac_waiting: async (call, { id }) => {
+		const { store, signed } = mac(call);
+
+		return done(202, store.waiting(signed, id));
+	},
+	Mac_settled: async (call, { waiting }) => {
+		const { store, signed } = mac(call);
+
+		return done(204, store.settled(signed, waiting));
+	},
 };

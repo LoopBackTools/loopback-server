@@ -4,7 +4,7 @@ import { CLOSE } from "../contract/index.ts";
 import { FromMac } from "../contract/schema.ts";
 import { publicKey, verify } from "../domain/keys.ts";
 import { isNameLong, removedBytes, seenBytes } from "../domain/statement.ts";
-import { admitMac, keepSeen, seenOf } from "./macs.ts";
+import { admitMac, keepSeen, seenOf, stillTheirs } from "./macs.ts";
 import type { SignedBy } from "./macs.ts";
 import { answered, removalsAfresh } from "./removals.ts";
 import type { Removed } from "./removals.ts";
@@ -46,6 +46,7 @@ export const openLive = Effect.fn("Connect.live")(function* (by: SignedBy) {
 	return yield* change(
 		Effect.gen(function* () {
 			const now = yield* Clock.currentTimeMillis;
+			yield* stillTheirs(mac);
 			yield* query`UPDATE macs SET heard_at = ${now} WHERE device = ${mac}`;
 			yield* wakeTunnels(mac, now);
 

@@ -6,6 +6,7 @@ import { createConnect, Unauthorized } from "../../src/edge/index.ts";
 import type { Callers, Stores } from "../../src/edge/index.ts";
 import { clockHook, connectStore } from "../../src/store/index.ts";
 import { clockFor } from "./clock.ts";
+import { phone, PHONE } from "./phone.ts";
 import { CLOUD, tunnels } from "./tunnels.ts";
 
 /**
@@ -51,6 +52,7 @@ export default {
 /** The store, reading the clock a test holds for it. */
 export class ConnectStore extends connectStore<Env>({
 	tunnels: () => (CLOUD.deployed ? tunnels : undefined),
+	phone: () => (PHONE.deployed ? phone : undefined),
 }) {
 	protected override [clockHook](): Clock.Clock {
 		return clockFor(this.ctx.id.toString());

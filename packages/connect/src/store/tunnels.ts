@@ -10,6 +10,8 @@ import {
 import { refuse, refuseFor } from "../domain/refusals.ts";
 import type { Refusal } from "../domain/refusals.ts";
 import { EVENTS } from "../log/index.ts";
+import { stillTheirs } from "./macs.ts";
+import { outside, waitAfter } from "./outside.ts";
 import { TunnelsUnavailable } from "./ports.ts";
 import type { Tunnels, TunnelsFull } from "./ports.ts";
 import { Sockets } from "./sockets.ts";
@@ -38,17 +40,11 @@ const SECOND = 1000;
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-/** How long one call to `Tunnels` may take before it counts as unavailable. */
-const ANSWERS_WITHIN = 30 * SECOND;
-
 /** How long a Mac is told to wait, in seconds, while too many of its person's tunnels are still going. */
 const WHILE_GOING = 60;
 
 /** After how many tries a Mac is told that its tunnel failed, though it is still being tried. */
 const FAILED_AFTER = 3;
-
-/** How long to wait after a try that came to nothing: 1, 5 and 25 seconds, and on to an hour. */
-const waitAfter = (tries: number) => Math.min(SECOND * 5 ** Math.min(tries, 9), HOUR);
 
 interface TunnelRow {
 	readonly name: string;
@@ -144,6 +140,7 @@ export const startTunnel = (mac: string) =>
 		change(
 			Effect.gen(function* () {
 				const now = yield* Clock.currentTimeMillis;
+				yield* stillTheirs(mac);
 
 				const others = yield* query`
 					SELECT 1 FROM tunnels WHERE mac <> ${mac} AND wanted <> 'gone' LIMIT 1
@@ -243,23 +240,9 @@ export const tookUp = (mac: string, address: string, now: number) =>
 		yield* query`UPDATE tunnels SET part = 'now' WHERE name = ${next.name}`;
 	});
 
-/**
- * One call to `Tunnels`, which always comes to an answer. One that breaks or never ends counts as
- * unavailable, so one tunnel never holds up the rest of what the store has to do.
- */
+/** One call to `Tunnels`, which always comes to an answer. */
 const asked = <A, E>(call: Effect.Effect<A, E | TunnelsUnavailable>) =>
-	call.pipe(
-		Effect.timeoutOrElse({
-			duration: ANSWERS_WITHIN,
-			orElse: () => Effect.fail(new TunnelsUnavailable()),
-		}),
-		Effect.catchDefect((defect) =>
-			Effect.logError("A call to the tunnels died", defect).pipe(
-				Effect.annotateLogs({ event: EVENTS.tunnelDied }),
-				Effect.andThen(Effect.fail(new TunnelsUnavailable())),
-			),
-		),
-	);
+	outside("tunnels", call, () => new TunnelsUnavailable());
 
 /** What a try came to. */
 type Came =

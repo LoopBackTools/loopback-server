@@ -3,11 +3,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DUE } from "../../src/store/due.ts";
 import type { Device } from "../devices/device.ts";
 import { moveOn, timeOf } from "./clock.ts";
+import { PHONE, resetPhone } from "./phone.ts";
 import { macOn, newPerson } from "./service.ts";
 import type { Person } from "./service.ts";
 import { CLOUD, resetCloud } from "./tunnels.ts";
 
-beforeEach(resetCloud);
+beforeEach(() => {
+	resetCloud();
+	resetPhone();
+});
 
 interface With {
 	readonly ada: Person;
@@ -84,6 +88,26 @@ const WAYS: Record<keyof typeof DUE, Readonly<Record<string, Leaves>>> = {
 		"a tunnel to make, where each call dies": async ({ mac }) => {
 			CLOUD.broken = true;
 			await mac.call("POST", "/tunnel");
+		},
+	},
+	waiting: {
+		"something the phone was told of": async ({ mac }) => {
+			await mac.call("POST", "/waiting", { id: "a".repeat(32) });
+		},
+		"something the phone can't be told": async ({ mac }) => {
+			PHONE.down = true;
+			await mac.call("POST", "/waiting", { id: "a".repeat(32) });
+		},
+		"something to tell the phone, where each call dies": async ({ mac }) => {
+			PHONE.broken = true;
+			await mac.call("POST", "/waiting", { id: "a".repeat(32) });
+		},
+		"something settled, where the server can reach no phone now": async ({ ada, mac }) => {
+			await mac.call("POST", "/waiting", { id: "a".repeat(32) });
+			await expect.poll(() => PHONE.calls.length).toBe(1);
+			PHONE.deployed = false;
+			await evictDurableObject(ada.stub());
+			await mac.call("DELETE", `/waiting/${"a".repeat(32)}`);
 		},
 	},
 };

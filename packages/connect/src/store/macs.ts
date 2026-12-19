@@ -41,6 +41,21 @@ export const admitMac = ({ key, nonce }: SignedBy) =>
 		}),
 	);
 
+/**
+ * Holds a change to a Mac that is the person's still. Its call was admitted in a change of its own, and
+ * the Mac may have been removed since: nothing new may be begun for it then.
+ */
+export const stillTheirs = (mac: string) =>
+	Effect.gen(function* () {
+		const held = yield* query`SELECT 1 FROM macs WHERE device = ${mac}`;
+
+		if (held.length === 0) {
+			return yield* refuse("mac.unknown");
+		}
+
+		return undefined;
+	});
+
 interface SeenRow {
 	readonly number: number | null;
 	readonly print: string | null;

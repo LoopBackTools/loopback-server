@@ -1,0 +1,181 @@
+import { Clock, Context, Effect } from "effect";
+import { TELL_FOR, TOLD_KEPT, WAITING_MAX } from "../domain/limits.ts";
+import { refuseFor } from "../domain/refusals.ts";
+import { EVENTS } from "../log/index.ts";
+import { stillTheirs } from "./macs.ts";
+import { outside, waitAfter } from "./outside.ts";
+import { PhoneUnavailable } from "./ports.ts";
+import type { Phone } from "./ports.ts";
+import { change, query } from "./storage.ts";
+
+/**
+ * "Something needs you": what waits for the person on each of their Macs, by an id that only the Mac
+ * understands. Their phone is told once, and told again when it was settled. Nothing about what it is
+ * ever comes here, so nothing about it can leave.
+ */
+
+/** The deployment's way to the person's phone, if it has one. */
+export class PersonsPhone extends Context.Service<
+	PersonsPhone,
+	{ readonly port: Phone | undefined }
+>()("loopback/connect/PersonsPhone") {}
+
+/** How long a Mac is told to wait, in seconds, when too much waits for the person already. */
+const WHILE_FULL = 60;
+
+interface WaitingRow {
+	readonly mac: string;
+	readonly id: string;
+	readonly stage: "telling" | "told" | "settling";
+	/** Whether the phone may have heard of it. */
+	readonly begun: number;
+	/** Goes up with every change of `stage`, so what came of an earlier one is known. */
+	readonly turn: number;
+	readonly tries: number;
+	readonly until: number;
+}
+
+/** Puts one at another stage, to be seen to from now. */
+const put = (mac: string, id: string, stage: WaitingRow["stage"], now: number) =>
+	query`
+		UPDATE waiting SET stage = ${stage}, turn = turn + 1, due_at = ${now}, tries = 0,
+			until = ${now + TELL_FOR}
+		WHERE mac = ${mac} AND id = ${id}
+	`;
+
+/** Something on a Mac needs the person. Said twice, it is the same thing. */
+export const needsPerson = (mac: string, id: string) =>
+	Effect.gen(function* () {
+		const { port } = yield* PersonsPhone;
+
+		if (port === undefined) {
+			return;
+		}
+
+		yield* change(
+			Effect.gen(function* () {
+				const now = yield* Clock.currentTimeMillis;
+				yield* stillTheirs(mac);
+
+				const held = yield* query<Pick<WaitingRow, "id" | "stage">>`
+					SELECT id, stage FROM waiting WHERE mac = ${mac}
+				`;
+
+				const same = held.find((row) => row.id === id);
+
+				if (same?.stage === "settling") {
+					yield* put(mac, id, "telling", now);
+				}
+
+				if (same !== undefined) {
+					return;
+				}
+
+				if (held.length >= WAITING_MAX) {
+					yield* refuseFor("rate.limited", WHILE_FULL);
+				}
+
+				yield* query`
+					INSERT INTO waiting (mac, id, stage, due_at, until)
+					VALUES (${mac}, ${id}, 'telling', ${now}, ${now + TELL_FOR})
+				`;
+			}),
+		);
+	});
+
+/** Settles what waits on a Mac, of one id or of every one. What no phone heard of is only dropped. */
+const settling = (mac: string, id: string | undefined, now: number) =>
+	Effect.gen(function* () {
+		yield* query`
+			DELETE FROM waiting WHERE mac = ${mac} AND id = COALESCE(${id ?? null}, id) AND begun = 0
+		`;
+
+		const told = yield* query<Pick<WaitingRow, "id">>`
+			SELECT id FROM waiting
+			WHERE mac = ${mac} AND id = COALESCE(${id ?? null}, id) AND stage <> 'settling'
+		`;
+
+		for (const row of told) {
+			yield* put(mac, row.id, "settling", now);
+		}
+	});
+
+/** It no longer needs them. */
+export const settled = (mac: string, id: string) =>
+	change(Effect.flatMap(Clock.currentTimeMillis, (now) => settling(mac, id, now)));
+
+/** Settles everything that waits on a Mac, which is going. */
+export const settleAll = (mac: string, now: number) => settling(mac, undefined, now);
+
+/** Tells the phone what a row's stage asks, or finds that it can't be told now. */
+const told = (port: Phone | undefined, { mac, id, stage }: WaitingRow) =>
+	Effect.gen(function* () {
+		const [of] = yield* query<{ readonly person: string; readonly name: string | null }>`
+			SELECT id AS person, (SELECT name FROM devices WHERE id = ${mac}) AS name FROM person
+		`;
+
+		if (port === undefined || of === undefined) {
+			return yield* new PhoneUnavailable();
+		}
+
+		const { person, name } = of;
+
+		return yield* outside(
+			"phone",
+			stage === "settling"
+				? port.settled({ person, id })
+				: port.waiting({ person, mac: { id: mac, name: name ?? "" }, id }),
+			() => new PhoneUnavailable(),
+		);
+	});
+
+/** Writes down what came of telling the phone, if nothing else was asked of the row meanwhile. */
+const written = ({ mac, id, stage, turn, tries, until }: WaitingRow, done: boolean) =>
+	Effect.gen(function* () {
+		const now = yield* Clock.currentTimeMillis;
+		const next = now + waitAfter(tries);
+		const over = done ? stage === "settling" : next > until;
+
+		if (!over) {
+			yield* query`
+				UPDATE waiting SET stage = ${done ? "told" : stage}, tries = ${done ? 0 : tries + 1},
+					due_at = ${done ? now + TOLD_KEPT : next}
+				WHERE mac = ${mac} AND id = ${id} AND turn = ${turn}
+			`;
+
+			return;
+		}
+
+		const dropped = yield* query`
+			DELETE FROM waiting WHERE mac = ${mac} AND id = ${id} AND turn = ${turn} RETURNING id
+		`;
+
+		if (!done && dropped.length > 0) {
+			yield* Effect.logError("The person's phone couldn't be told something for an hour").pipe(
+				Effect.annotateLogs({ event: EVENTS.phoneUntold }),
+			);
+		}
+	});
+
+/** Tells the phone everything that is due. */
+export const runWaiting = Effect.fn("Connect.waiting")(function* (now: number) {
+	const { port } = yield* PersonsPhone;
+	yield* query`DELETE FROM waiting WHERE stage = 'told' AND due_at <= ${now}`;
+
+	// Written before the phone is asked, so one it may have heard of is never only dropped.
+	const due = yield* query<WaitingRow>`
+		UPDATE waiting SET begun = 1 WHERE due_at <= ${now}
+		RETURNING mac, id, stage, begun, turn, tries, until
+	`;
+
+	yield* Effect.forEach(
+		due,
+		(row) =>
+			told(port, row).pipe(
+				Effect.as(true),
+				Effect.catchTag("PhoneUnavailable", () => Effect.succeed(false)),
+				Effect.flatMap((done) => written(row, done)),
+			),
+		{ concurrency: "unbounded", discard: true },
+	);
+});

@@ -5,11 +5,13 @@ import type { Sockets } from "./sockets.ts";
 import { query } from "./storage.ts";
 import { runTunnels } from "./tunnels.ts";
 import type { OurTunnels } from "./tunnels.ts";
+import { runWaiting } from "./waiting.ts";
+import type { PersonsPhone } from "./waiting.ts";
 import { endWindows } from "./windows.ts";
 
 /** What the store does by itself, all on its one alarm, set for the earliest of it. */
 
-type Needs = SqlClient.SqlClient | Sockets | OurTunnels;
+type Needs = SqlClient.SqlClient | Sockets | OurTunnels | PersonsPhone;
 
 /** When something is next to be done, if ever, in milliseconds. */
 type Next = Effect.Effect<
@@ -46,6 +48,10 @@ export const DUE = {
 			)
 		`,
 		run: runTunnels,
+	},
+	waiting: {
+		next: query`SELECT MIN(due_at) AS at FROM waiting`,
+		run: runWaiting,
 	},
 } as const satisfies Record<string, Work>;
 

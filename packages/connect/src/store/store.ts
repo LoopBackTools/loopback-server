@@ -55,6 +55,7 @@ import {
 	startTunnel,
 	tunnelOf,
 } from "./tunnels.ts";
+import { needsPerson, PersonsPhone, settled } from "./waiting.ts";
 import { leftWindow, openWindow, pair, passOn } from "./windows.ts";
 
 /** What a deployment gives the store, each read from its environment once, or nothing where it has none. */
@@ -75,7 +76,7 @@ interface Ports {
 /** Where the class a deployment makes gives the store its ports. */
 const portsHook: unique symbol = Symbol("loopback/connect/ports");
 
-type Services = SqlClient.SqlClient | Sockets | OurTunnels;
+type Services = SqlClient.SqlClient | Sockets | OurTunnels | PersonsPhone;
 
 const NO_MAC = REFUSED(refuse("mac.unknown"));
 
@@ -131,6 +132,7 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 				Layer.merge(
 					Layer.succeed(OurTunnels, { port: this[portsHook]().tunnels, changing: new Map() }),
 				),
+				Layer.merge(Layer.succeed(PersonsPhone, { port: this[portsHook]().phone })),
 				Layer.merge(loggerLayer(CONNECT)),
 				Layer.orDie,
 			),
@@ -284,6 +286,14 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 
 	async removeTunnel(by: SignedBy, calling: Calling): Promise<Answer<void>> {
 		return this.#serveMac("removeTunnel", calling, by, removeTunnel);
+	}
+
+	async waiting(by: SignedBy, id: string, calling: Calling): Promise<Answer<void>> {
+		return this.#serveMac("waiting", calling, by, (mac) => needsPerson(mac, id));
+	}
+
+	async settled(by: SignedBy, id: string, calling: Calling): Promise<Answer<void>> {
+		return this.#serveMac("settled", calling, by, (mac) => settled(mac, id));
 	}
 
 	/** Opens a WebSocket: the only request a store is ever sent, and only by the edge (`storeOf`). */

@@ -11,6 +11,7 @@ import { keepSeen, seenOf } from "./macs.ts";
 import { close, macTag, Sockets } from "./sockets.ts";
 import { change, query } from "./storage.ts";
 import { letTunnelsGo } from "./tunnels.ts";
+import { settleAll } from "./waiting.ts";
 import { closeWindowsOf } from "./windows.ts";
 
 /**
@@ -205,6 +206,7 @@ const removeDevice = (device: string, macs: ReadonlyArray<string>, may: May, now
 		yield* query`DELETE FROM macs WHERE device = ${device}`;
 		yield* query`DELETE FROM orders WHERE mac = ${device} AND answered_at IS NULL`;
 		yield* letTunnelsGo(device, now);
+		yield* settleAll(device, now);
 
 		const orders = yield* Effect.forEach(
 			macs.filter((mac) => mac !== device),

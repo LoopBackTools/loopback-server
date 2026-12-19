@@ -20,6 +20,10 @@ export const EVENTS = {
 	tunnelStuck: "connect.tunnel_stuck",
 	/** A call to the tunnels died, and is tried again as one that was unavailable: an error. */
 	tunnelDied: "connect.tunnel_died",
+	/** A call to the person's phone died, and is tried again as one that was unavailable: an error. */
+	phoneDied: "connect.phone_died",
+	/** The person's phone couldn't be told something for an hour, and won't be: an error. */
+	phoneUntold: "connect.phone_untold",
 } as const;
 
 /** One of Connect's events. */

@@ -51,9 +51,13 @@ export const TUNNELS_GOING_MAX = 5;
 export const KEY_CHANGES_AN_HOUR = 10;
 export const TUNNEL_RESTS_AFTER = 30 * DAY;
 
-/** What may wait for the person at once on one Mac, and how long telling them is tried. */
+/**
+ * What may wait for the person at once on one Mac, how long telling them is tried, and how long one they
+ * were told of is remembered, should its Mac never say that it was settled.
+ */
 export const WAITING_MAX = 50;
 export const TELL_FOR = 60 * MINUTE;
+export const TOLD_KEPT = 7 * DAY;
 
 /** How long an erased store refuses its person before nothing of it is left: past any token's life. */
 export const ERASED_KEPT = 10 * MINUTE;
