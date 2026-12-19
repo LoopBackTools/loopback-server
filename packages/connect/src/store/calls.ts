@@ -17,7 +17,6 @@ import type {
 import { REVISION } from "../contract/schema.ts";
 import type { May } from "../domain/may.ts";
 import { Refusal, refuseFor } from "../domain/refusals.ts";
-import type { Registrar } from "./devices.ts";
 import type { SignedBy } from "./macs.ts";
 
 /**
@@ -32,6 +31,12 @@ import type { SignedBy } from "./macs.ts";
 export const Called = Schema.Struct({ signed: Schema.Number, taken: Schema.Number });
 
 export type Called = typeof Called.Type;
+
+/** Who registers a device: the person, and by which of their sign-ins, where the deployment says. */
+export interface Registrar {
+	readonly person: string;
+	readonly signIn?: string;
+}
 
 /** Everything the store opens a WebSocket for. */
 const DialTo = Schema.Union([

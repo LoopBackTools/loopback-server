@@ -110,6 +110,8 @@ const DOCS = import.meta.glob("../../../../docs/**/*.md", {
  * the subject of each of them.
  */
 const NOT_THE_SHARED_PACKAGES = {
+	"docs/connect.md":
+		"Connect's design: a service each deployment composes in, in a package of its own",
 	"docs/messages.md":
 		"Messages' design: a feature each deployment composes in, in a package of its own",
 } satisfies Readonly<Record<string, string>>;

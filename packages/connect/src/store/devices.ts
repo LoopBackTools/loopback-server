@@ -16,6 +16,7 @@ import type { May } from "../domain/may.ts";
 import { refuse, refuseFor } from "../domain/refusals.ts";
 import { readStatement, registering } from "../domain/statement.ts";
 import type { Stated } from "../domain/statement.ts";
+import type { Registrar } from "./calls.ts";
 import { notErased } from "./erasure.ts";
 import { presenceOf } from "./presence.ts";
 import { removalsListed } from "./removals.ts";
@@ -92,12 +93,6 @@ export const checked = (store: string, { statement, signatures }: Registration) 
 			? device
 			: yield* refuse("signature.invalid");
 	});
-
-/** Who registers a device: the person, and by which of their sign-ins, where the deployment says. */
-export interface Registrar {
-	readonly person: string;
-	readonly signIn?: string;
-}
 
 /**
  * Counts one more Mac registered by a sign-in, which is refused where that had its day's worth already. It

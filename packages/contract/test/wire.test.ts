@@ -84,6 +84,8 @@ interface Sanctioned {
 }
 
 const SANCTIONED: Sanctioned = {
+	"connect/src/domain/limits.ts = 50":
+		"three of Connect's own limits, on removed devices, removals and requests that wait, none of them a page of a list",
 	'messages/src/edge/generated/app.gen.ts "/messages/v1"':
 		"the generated server mounts Messages' operations under its server, `@server`, which Messages' contract declares as API_PATH",
 	'messages/src/edge/generated/schemas.gen.ts "Loopback-Messages-Label"':
@@ -231,7 +233,10 @@ describe("the wire", () => {
 	});
 
 	it("is written outside the contract only where each exception says, and each is still there", () => {
-		expect(hits.filter((hit) => hit in SANCTIONED)).toEqual(Object.keys(SANCTIONED));
+		// One file may write the same thing more than once, for the one reason.
+		const written = new Set(hits.filter((hit) => hit in SANCTIONED));
+
+		expect([...written]).toEqual(Object.keys(SANCTIONED));
 	});
 });
 
