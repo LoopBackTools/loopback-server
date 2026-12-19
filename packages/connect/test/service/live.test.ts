@@ -384,6 +384,15 @@ describe("whether a Mac can be reached", () => {
 		expect((await macIn(ada, device.id))?.presence).toBe("online");
 	});
 
+	it("is online while it does something we don't know, as a newer app may say, and stays connected", async () => {
+		const { ada, device, mac, line } = await connected();
+		const said = state(await mac.seen(1));
+		line.say({ ...said, doing: "dreaming" });
+		expect(await line.take()).toEqual({ type: "seen" });
+
+		expect((await macIn(ada, device.id))?.presence).toBe("online");
+	});
+
 	it("is asleep once it says so", async () => {
 		const { ada, device, mac, line } = await connected();
 		line.say(state(await mac.seen(1), undefined, "asleep"));

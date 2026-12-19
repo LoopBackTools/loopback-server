@@ -40,6 +40,7 @@ const GROWABLE: Growable = {
 	Presence: { member: 'unknownAs("unknown")', type: '"unknown"' },
 	Way: { member: 'unknownAs("unknown")', type: '"unknown"' },
 	TunnelStatus: { member: 'unknownAs("making")' },
+	MacDoing: { member: 'unknownAs("awake")' },
 };
 
 /** What an import from `../unknown.ts` has to name for a member, or for a type that isn't written out. */

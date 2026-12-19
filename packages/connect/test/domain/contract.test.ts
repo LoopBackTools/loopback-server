@@ -208,6 +208,14 @@ describe("a reader", () => {
 		}
 	});
 
+	it("takes a Mac doing something it doesn't know for one that is awake, as a newer app may say", () => {
+		const said = vectors.messages.fromMac.find(({ message }) => message.type === "state");
+		const newer = JSON.stringify(said?.message).replace('"awake"', '"dreaming"');
+
+		expect(newer).toContain("dreaming");
+		expect(fromMac(JSON.parse(newer))).toEqual(said?.message);
+	});
+
 	it("refuses one of a type it knows that is badly formed, never passing it over", () => {
 		expect(() => toMac({ type: "removal", order: "not an order" })).toThrow();
 		expect(() => fromMac({ type: "state", doing: "awake" })).toThrow();

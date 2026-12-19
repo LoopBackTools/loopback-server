@@ -409,7 +409,7 @@ model WaitingRequest {
 
 // --- a Mac's socket -------------------------------------------------------------------------------
 
-/** What a Mac is doing. */
+/** What a Mac is doing. The service takes one it doesn't know for `awake`, and stays connected. */
 enum MacDoing {
 	awake,
 	asleep,
