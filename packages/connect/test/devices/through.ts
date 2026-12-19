@@ -1,0 +1,108 @@
+/** The real service, as the test devices reach it: every call crosses the Worker's own `fetch`. */
+import type { OtherMacs } from "../../src/contract/index.ts";
+import type { Person } from "../service/service.ts";
+import { fetchIt, signed } from "../service/service.ts";
+import type { Called, Heard, Line, Service } from "./lines.ts";
+
+/** A device's end of a real WebSocket. */
+const lineOver = (socket: WebSocket): Line => {
+	const came: Array<Heard> = [];
+	let taker: ((heard: Heard) => void) | undefined;
+
+	const hear = (heard: Heard) => {
+		if (taker === undefined) {
+			came.push(heard);
+		} else {
+			const take = taker;
+			taker = undefined;
+			take(heard);
+		}
+	};
+
+	socket.addEventListener("message", ({ data }) => {
+		hear({ said: String(data) });
+	});
+	socket.addEventListener("close", ({ code, reason }) => {
+		hear({ closed: code, reason });
+	});
+	socket.accept();
+
+	return {
+		say: (text) => {
+			socket.send(text);
+		},
+		next: async () => {
+			const first = came.shift();
+
+			if (first !== undefined) {
+				return first;
+			}
+
+			const { promise, resolve } = Promise.withResolvers<Heard>();
+			taker = resolve;
+
+			return promise;
+		},
+		close: (code = 1000) => {
+			socket.close(code);
+			hear({ closed: code });
+		},
+	};
+};
+
+const calledBy = (response: Response): Called => {
+	if (response.webSocket !== null) {
+		return { line: lineOver(response.webSocket) };
+	}
+
+	// From the headers and never the body, which a client may not be given. What stands in front of the
+	// service refuses with neither.
+	const { status, headers } = response;
+
+	return {
+		status,
+		code: headers.get("Loopback-Connect-Refusal") ?? "",
+		now: headers.get("Loopback-Connect-Now") ?? undefined,
+	};
+};
+
+export const through = (person: Person): Service => ({
+	address: "https://app.loopback.tools",
+	store: person.store,
+	register: async (registration) => {
+		const response = await person.ask("POST", "/devices", registration);
+
+		return response.ok ? { done: true } : calledBy(response);
+	},
+	live: async (mac, at, nonce) =>
+		calledBy(
+			await fetchIt(
+				await signed(mac, `/stores/${person.store}/live`, { upgrade: true, at, nonce }),
+			),
+		),
+	macs: async (mac, at) => {
+		const response = await fetchIt(await signed(mac, `/stores/${person.store}/macs`, { at }));
+
+		if (!response.ok) {
+			return calledBy(response);
+		}
+
+		const { macs }: OtherMacs = await response.json();
+
+		return { macs: macs.map(({ id }) => id) };
+	},
+	openWindow: async (holder) => person.openWindow(holder),
+	joinWindow: async (window, seat) => calledBy(await person.join(window, seat)),
+	remove: async (device) => {
+		await person.remove({ device });
+	},
+	devices: async () => {
+		const response = await person.ask("GET", "/devices");
+
+		if (!response.ok) {
+			return undefined;
+		}
+
+		return (await person.devices()).devices;
+	},
+});

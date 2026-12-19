@@ -1,0 +1,162 @@
+/**
+ * What a device takes from the service and from another device, read as strictly as the contract says:
+ * bytes in base64url only in their one exact form, a field it doesn't know passed over, and everything
+ * else refused. Written from the contract, apart from the schemas the package generates.
+ */
+import { Option, Schema } from "effect";
+import type { PairingMessage, Seen } from "../../src/contract/index.ts";
+import { b64u, fromB64u } from "./keys.ts";
+
+/** Bytes in base64url, or nothing unless it is their one exact form. */
+export const exactly = (text: string, length: number): Uint8Array<ArrayBuffer> | undefined => {
+	if (!/^[A-Za-z0-9_-]*$/.test(text) || text.length % 4 === 1) {
+		return undefined;
+	}
+
+	const bytes = fromB64u(text);
+
+	return bytes.length === length && b64u(bytes) === text ? bytes : undefined;
+};
+
+const bytesOf = (length: number) =>
+	Schema.String.check(Schema.makeFilter((text) => exactly(text, length) !== undefined));
+
+const written = (pattern: RegExp) =>
+	Schema.String.check(Schema.makeFilter((text) => pattern.test(text)));
+
+const Hash = bytesOf(32);
+
+const Signature = bytesOf(64);
+
+const PublicKey = bytesOf(65);
+
+const Made = written(/^[0-9a-f]{32}$/);
+
+const EntryId = written(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+
+const Count = Schema.Number.check(
+	Schema.makeFilter((number) => Number.isSafeInteger(number) && number >= 0),
+);
+
+const AnySeen = Schema.Struct({ number: Count, print: Hash, sig: Signature });
+
+const Signatures = Schema.Struct({
+	person: Signature,
+	approval: Signature,
+	machine: Schema.optionalKey(Signature),
+});
+
+const AnyStatement = Schema.Struct({
+	side: Schema.Literals(["holder", "joiner", "device"]),
+	id: Hash,
+	kind: Schema.Literals(["mac", "phone"]),
+	name: Schema.String,
+	keys: Schema.Struct({
+		person: PublicKey,
+		approval: PublicKey,
+		machine: Schema.optionalKey(PublicKey),
+	}),
+});
+
+const Typed = Schema.fromJsonString(Schema.Struct({ type: Schema.String }));
+
+const typeOf = (text: string) =>
+	Option.getOrUndefined(Schema.decodeUnknownOption(Typed)(text))?.type;
+
+/** The last `seen` the service holds, or none. With the first on a connection, how many removals wait. */
+const SeenMessage = Schema.Struct({
+	type: Schema.Literal("seen"),
+	seen: Schema.optionalKey(AnySeen),
+	waiting: Schema.optionalKey(Count),
+});
+
+/** One of the two is named, and never both. */
+const RemovalMessage = Schema.Struct({
+	type: Schema.Literal("removal"),
+	order: Made,
+	entry: Schema.optionalKey(EntryId),
+	device: Schema.optionalKey(Hash),
+}).check(
+	Schema.makeFilter(({ entry, device }) => (entry === undefined) !== (device === undefined)),
+);
+
+const TunnelMessage = Schema.Struct({ type: Schema.Literal("tunnel") });
+
+const ToMac = Schema.Union([SeenMessage, RemovalMessage, TunnelMessage]);
+
+export type FromService = typeof ToMac.Type;
+
+export type Removal = typeof RemovalMessage.Type;
+
+const fromService = Schema.decodeUnknownOption(Schema.fromJsonString(ToMac));
+
+/**
+ * What the service said: a message, `unknown` for a type from a later revision, which is passed over,
+ * or nothing for one that is badly formed, which closes the connection.
+ */
+export const readFromService = (text: string): FromService | "unknown" | undefined => {
+	const type = typeOf(text);
+
+	return type !== undefined && !["seen", "removal", "tunnel"].includes(type)
+		? "unknown"
+		: Option.getOrUndefined(fromService(text));
+};
+
+const Pairing = Schema.Union([
+	Schema.Struct({ type: Schema.Literal("commit"), commit: Hash }),
+	Schema.Struct({
+		type: Schema.Literal("reveal"),
+		statement: AnyStatement,
+		random: bytesOf(16),
+	}),
+	Schema.Struct({ type: Schema.Literal("proof"), signatures: Signatures, scanned: Schema.Boolean }),
+	Schema.Struct({
+		type: Schema.Literal("approved"),
+		signatures: Signatures,
+		macs: Schema.Array(Schema.Struct({ id: Hash, name: Schema.String, machine: PublicKey })),
+		signature: Signature,
+	}),
+	Schema.Struct({ type: Schema.Literal("kept") }),
+	Schema.Struct({ type: Schema.Literal("refused") }),
+]);
+
+export type Said = typeof Pairing.Type;
+
+export type SaidOf<Type extends PairingMessage["type"]> = Extract<Said, { readonly type: Type }>;
+
+const pairing = Schema.decodeUnknownOption(Schema.fromJsonString(Pairing));
+
+/** What the other side of a window said, or nothing for anything the contract doesn't have there. */
+export const readPairing = (text: string): Said | undefined =>
+	new TextEncoder().encode(text).length > 8192 ? undefined : Option.getOrUndefined(pairing(text));
+
+/** Whether a statement handed over on this Mac is in the contract's form. */
+export const isStatement = Schema.is(AnyStatement);
+
+export const isSignatures = Schema.is(Signatures);
+
+export const isSeen = Schema.is(AnySeen);
+
+/** A `seen` as the wire writes it. */
+export type SeenSaid = Readonly<Seen>;
+
+const FromMac = Schema.Union([
+	Schema.Struct({
+		type: Schema.Literal("state"),
+		doing: Schema.Literals(["awake", "asleep", "updating"]),
+		version: Schema.String,
+		seen: AnySeen,
+		held: Schema.optionalKey(Hash),
+	}),
+	Schema.Struct({
+		type: Schema.Literal("removed"),
+		order: Made,
+		out: Schema.Array(Schema.Struct({ id: Hash, name: Schema.String })),
+		seen: AnySeen,
+		held: Schema.optionalKey(Hash),
+		signature: Signature,
+	}),
+]);
+
+/** What a Mac said to the service, which the tester reads as the service would. */
+export const readFromMac = Schema.decodeUnknownSync(Schema.fromJsonString(FromMac));
