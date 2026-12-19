@@ -299,7 +299,9 @@ const grantOf = (entry: Entry, approverName: string) =>
 
 const grantedByThisMac: Entry = { ...phoneEntry, agents: "list" };
 
-const on = fields("loopback-connect/on/1", idOf(mac), number);
+// It names the service and the store too, so nobody turns it on at a service of their own.
+const service = "https://app.loopback.tools";
+const on = fields("loopback-connect/on/1", idOf(mac), number, service, store);
 
 /** The node id that every other Mac gives this one, worked out from its key: a version 8 UUID. */
 const nodeOf = (device: Device) => {
@@ -413,7 +415,7 @@ const vectors = {
 			...made(mac.approval, grantOf(grantedByThisMac, "")),
 		},
 	},
-	on: { mac: idOf(mac), number: b64u(number), ...made(mac.approval, on) },
+	on: { mac: idOf(mac), number: b64u(number), service, store, ...made(mac.approval, on) },
 	nodes: [mac, other].map((each) => ({ id: idOf(each), node: nodeOf(each) })),
 	register: {
 		statement: statementJson("device", phone),
