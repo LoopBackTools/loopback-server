@@ -94,6 +94,9 @@ export const checked = (store: string, { statement, signatures }: Registration) 
 			: yield* refuse("signature.invalid");
 	});
 
+/** Forgets what is counted no more: the Macs registered a day ago. */
+export const forgetOldMacs = (now: number) => query`DELETE FROM macs_new WHERE at <= ${now - DAY}`;
+
 /**
  * Counts one more Mac registered by a sign-in, which is refused where that had its day's worth already. It
  * is counted by sign-in, as somebody with a stolen phone could otherwise use up what the person needs to
@@ -101,7 +104,7 @@ export const checked = (store: string, { statement, signatures }: Registration) 
  */
 const countMac = (signIn: string, mac: string, now: number) =>
 	Effect.gen(function* () {
-		yield* query`DELETE FROM macs_new WHERE at <= ${now - DAY}`;
+		yield* forgetOldMacs(now);
 
 		const others = yield* query<{ readonly at: number }>`
 			SELECT at FROM macs_new WHERE sign_in = ${signIn} AND mac <> ${mac} ORDER BY at

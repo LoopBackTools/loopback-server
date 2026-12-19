@@ -45,10 +45,14 @@ const put = (mac: string, id: string, stage: WaitingRow["stage"], now: number) =
 		WHERE mac = ${mac} AND id = ${id}
 	`;
 
+/** Forgets what is counted no more: what was new an hour ago. */
+export const forgetOldNews = (now: number) =>
+	query`DELETE FROM waiting_new WHERE at <= ${now - HOUR}`;
+
 /** Counts one more new thing of a Mac's, which is refused where it had its hour's worth already. */
 const countNew = (mac: string, now: number) =>
 	Effect.gen(function* () {
-		yield* query`DELETE FROM waiting_new WHERE at <= ${now - HOUR}`;
+		yield* forgetOldNews(now);
 
 		const made = yield* query<{ readonly at: number }>`
 			SELECT at FROM waiting_new WHERE mac = ${mac} ORDER BY at

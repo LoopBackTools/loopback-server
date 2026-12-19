@@ -492,6 +492,10 @@ const shown = <C extends "mac.unknown" | "rate.limited" | "retry_later", R>(
 /** How a Mac's tunnel is coming along, and its address and key once it is ready. */
 export const tunnelOf = (mac: string) => shown(mac, (port, name) => fetched(port.make({ name })));
 
+/** Forgets what is counted no more: the changes of key, and the tries at one, of an hour ago. */
+export const forgetOldChanges = (now: number) =>
+	query`DELETE FROM key_changes WHERE at <= ${now - HOUR}`;
+
 /**
  * Runs `effect` as one of the changes of key a Mac may have in an hour. One that came to nothing doesn't
  * count as a change, so a Mac can try again while the tunnels are out of reach, but it does as a try:
@@ -503,7 +507,7 @@ const counted = <A, E, R>(mac: string, effect: Effect.Effect<A, E, R>) =>
 			Effect.gen(function* () {
 				const now = yield* Clock.currentTimeMillis;
 				yield* stillTheirs(mac);
-				yield* query`DELETE FROM key_changes WHERE at <= ${now - HOUR}`;
+				yield* forgetOldChanges(now);
 
 				const tries = yield* query<{ readonly at: number; readonly changed: number }>`
 					SELECT at, changed FROM key_changes WHERE mac = ${mac} ORDER BY at

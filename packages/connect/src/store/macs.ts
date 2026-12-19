@@ -11,6 +11,9 @@ export interface SignedBy {
 	readonly nonce: string;
 }
 
+/** Forgets the numbers of calls that are too old to be taken again. */
+export const forgetOldNonces = (now: number) => query`DELETE FROM nonces WHERE until <= ${now}`;
+
 /**
  * The Mac whose call this is: one of the person's, by the key that signed it, and its number never
  * used before. A key it doesn't know leaves nothing written. A signature is known by its number, not
@@ -30,7 +33,7 @@ export const admitMac = ({ key, nonce }: SignedBy) =>
 				return yield* refuse("mac.unknown");
 			}
 
-			yield* query`DELETE FROM nonces WHERE until <= ${now}`;
+			yield* forgetOldNonces(now);
 
 			const taken = yield* query`
 				INSERT INTO nonces (key, nonce, until) VALUES (${key}, ${nonce}, ${now + NONCE_KEPT})

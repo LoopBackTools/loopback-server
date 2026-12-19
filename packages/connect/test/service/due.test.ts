@@ -143,6 +143,51 @@ describe("what is owed", () => {
 	});
 });
 
+describe("a Mac that was removed", () => {
+	it("is named nowhere in the store once its removal is forgotten, whatever was counted of it", async () => {
+		const ada = newPerson();
+		const gone = await ada.add("mac", "Study Mac");
+		const left = macOn(ada, await ada.add("mac", "Laptop"));
+		const mac = macOn(ada, gone);
+		await up({ ada, device: gone, mac });
+
+		expect((await mac.call("POST", "/tunnel/replace")).status).toBe(200);
+		expect((await mac.call("POST", "/waiting", { id: "a".repeat(32) })).status).toBe(202);
+
+		const tablesNaming = async () =>
+			(await ada.everything())
+				.filter(({ rows }) => JSON.stringify(rows).includes(gone.id))
+				.map(({ table }) => table);
+
+		expect(await tablesNaming()).toEqual(
+			expect.arrayContaining(["key_changes", "macs_new", "nonces", "waiting_new"]),
+		);
+
+		const line = await left.connect();
+		await line.take();
+		const { orders } = await ada.remove({ device: gone.id });
+		const order = orders[0]?.id ?? "";
+		const seen = await left.seen(1);
+		const signature = await left.removed(order, [], seen);
+		line.say({ type: "removed", order, out: [], seen, signature });
+		await line.take();
+		expect(await line.take()).toEqual({ type: "seen" });
+		line.socket.close();
+
+		await expect
+			.poll(
+				async () => {
+					moveOn(ada.store, 86_400_000);
+					await ada.alarm();
+
+					return tablesNaming();
+				},
+				{ interval: 1 },
+			)
+			.toEqual([]);
+	});
+});
+
 describe("an alarm that fails", () => {
 	it("is set again, for a minute on", async () => {
 		const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);

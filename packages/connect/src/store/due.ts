@@ -1,12 +1,14 @@
 import { Clock, Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { REMOVAL_KEPT, TUNNEL_RESTS_AFTER } from "../domain/limits.ts";
+import { forgetOldMacs } from "./devices.ts";
 import { spentAt } from "./erasure.ts";
+import { forgetOldNonces } from "./macs.ts";
 import type { Sockets } from "./sockets.ts";
 import { query } from "./storage.ts";
-import { runTunnels } from "./tunnels.ts";
+import { forgetOldChanges, runTunnels } from "./tunnels.ts";
 import type { OurTunnels } from "./tunnels.ts";
-import { runWaiting } from "./waiting.ts";
+import { forgetOldNews, runWaiting } from "./waiting.ts";
 import type { PersonsPhone } from "./waiting.ts";
 import { endWindows } from "./windows.ts";
 
@@ -74,11 +76,21 @@ export const nextDue = () =>
 		},
 	);
 
+/**
+ * Forgets what is kept of calls for a while alone, as limits are counted from it and no call is taken
+ * twice. It names the Macs that made them, and one that was removed stays in none of it. Whatever reads
+ * it forgets what is too old first, so nothing waits for this, and it has no time of its own: it goes
+ * with whatever is done next.
+ */
+const forgetOldCalls = (now: number) =>
+	Effect.all([forgetOldNews(now), forgetOldMacs(now), forgetOldChanges(now), forgetOldNonces(now)]);
+
 /** Does everything whose time has come. Each kind goes at its own pace, and holds up no other. */
 export const runDue = () =>
 	Effect.gen(function* () {
 		const now = yield* Clock.currentTimeMillis;
 
+		yield* forgetOldCalls(now);
 		yield* Effect.forEach(ALL, ({ run }) => run(now), {
 			concurrency: "unbounded",
 			discard: true,
