@@ -23,13 +23,13 @@ first device they register.
 
 ## The package
 
-| Import                                     | What it is                                                                            |
-| ------------------------------------------ | ------------------------------------------------------------------------------------- |
-| `@loopbacktools/connect/contract`          | The contract's types, its codes and its wire                                          |
-| `@loopbacktools/connect/contract/schema`   | An Effect schema for every message                                                    |
-| `@loopbacktools/connect/contract/document` | The OpenAPI document of each revision                                                 |
-| `@loopbacktools/connect/edge`              | `createConnect`, the fetch handler a deployment serves `/connect/*` with              |
-| `@loopbacktools/connect/store`             | `connectStore`, the Durable Object and the ports it takes, and `eraseFrom` an account |
+| Import                                     | What it is                                                                                                        |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `@loopbacktools/connect/contract`          | The contract's types, its codes and its wire                                                                      |
+| `@loopbacktools/connect/contract/schema`   | An Effect schema for every message                                                                                |
+| `@loopbacktools/connect/contract/document` | The OpenAPI document of each revision                                                                             |
+| `@loopbacktools/connect/edge`              | `createConnect`, the fetch handler a deployment serves `/connect/*` with                                          |
+| `@loopbacktools/connect/store`             | `connectStore`, the Durable Object and the ports it takes, `eraseFrom`, `endSignIn`, `stopAccount` and `liftStop` |
 
 `vectors/connect-v1.json` holds bytes, ids, digits, signatures, messages and a Mac's pass that every side must
 agree on, whatever it is written in.
@@ -161,7 +161,10 @@ away.
 ## What a deployment may give it
 
 - **`tunnels`** makes, rests and removes tunnels. Its names are the store's own and are never used twice. A
-  removal that can't be done is tried until it is, so no tunnel outlives its Mac.
+  removal that can't be done is tried until it is, so no tunnel outlives its Mac. Each try of one says in
+  `isStopped` whether the account is stopped then (below). Where all your tunnels share what may be asked of
+  Cloudflare, keep the last of it for the removals of accounts that aren't. Without a budget of your own,
+  ignore it.
 - **`phone`** tells a person's phones that something on a Mac needs them. It is given the sign-ins that
   registered their phones, the Mac's id, and an id the Mac made up. It never gets a name, or a word about
   what it is. Without it, nothing is told and nothing is kept.
@@ -247,9 +250,47 @@ gives unless you say otherwise.
 
 `eraseFrom(namespace, person, env)` erases a person's store. Call it when their account is deleted. It is safe
 to repeat, and is never served over HTTP. Everything goes at once but the names of tunnels that are
-still up, until they are gone too. The store refuses that person for ten minutes more, which must be longer
-than any token of theirs is good for. A token in `LOOPBACK_TOKENS` never runs out, so take the person out of
-there first, and then erase. Otherwise their next call after ten minutes begins a new, empty store.
+still up, until they are gone too, and the ids of sign-ins that ended in the last ten minutes (below). The
+store refuses that person for ten minutes more, which must be longer than any token of theirs is good for. A
+token in `LOOPBACK_TOKENS` never runs out, so take the person out of there first, and then erase. Otherwise
+their next call after ten minutes begins a new, empty store.
+
+## Ending a sign-in
+
+`endSignIn(namespace, person, signIn, env)` tells Connect that one of a person's sign-ins was ended, as when
+they lost a phone. `signIn` is the id your `callers` names it by. A token that was given out before may be good
+for some minutes yet, and whoever has the phone could register a Mac of their own with it. So end the sign-in
+first, where it gets its tokens, and call this straight after. It is safe to repeat, and is never served over
+HTTP. Where it fails with `StoreUnreachable`, Connect may not have been told: call it again.
+
+- **For ten minutes, nothing is taken from that sign-in.** Each call is answered with `auth.unauthorized`, as
+  for any token that isn't good. Ten minutes, `ENDED_KEPT`, must be longer than a token lasts. Told twice, they
+  count from the later. A token in `LOOPBACK_TOKENS` never runs out, so take it out of there first.
+- **Its pairing windows close,** those it opened and those it took a place in.
+- **Nothing else changes.** The devices it registered stay, as do their Macs' calls and the person's other
+  sign-ins. `GET /devices` says which sign-in registered each device, so the person can remove those that
+  should go. Ask them only once Connect was told, or another could still be registered meanwhile.
+- **It holds for somebody who never used Connect too.** After the ten minutes nothing is left of it.
+
+## Stopping one account
+
+`stopAccount(namespace, { store, saidAt }, env)` turns your tunnels off for one account, as for one that takes
+them all. `liftStop(namespace, { store, saidAt }, env)` takes that back. Both go by the store's name, which is
+the long one after `/stores/` in the address of a Mac's calls, and not by the person. Both are safe to repeat,
+and are never served over HTTP. A name that is no person's store fails with `StoreNotFound`, and makes none.
+
+`saidAt` is when you said it, in milliseconds since 1970, by one clock for every call. **What was said before
+the last that the store was told changes nothing,** so a stop that a queue brings late, or twice, doesn't undo
+a lift that came after it. Give the time of the command, and not of each try. Each answers `stands`, or
+`late` where a newer word was there already. If you know of no newer one, a clock was wrong.
+
+- **Its tunnels are removed, and their addresses with them.** It gets no new tunnel and no new key. Each call
+  about a tunnel is answered with `tunnel.stopped`, but for the one that removes it.
+- **Nothing else changes.** Its devices are listed, paired and removed as before, and a removal still reaches
+  its Macs. An address of the person's own still works.
+- **It stays stopped when the account is deleted,** until its last tunnel is gone. You can also stop one that
+  was deleted already, while its tunnels are still being removed.
+- **Once you lift it,** a Mac that asks for a tunnel gets a new one, at a new address.
 
 ## If you put a store back to an earlier time
 

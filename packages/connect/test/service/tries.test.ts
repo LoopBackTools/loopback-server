@@ -8,7 +8,7 @@ import { Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
 import { createConnect } from "../../src/edge/index.ts";
 import type { Stores } from "../../src/edge/index.ts";
-import { eraseFrom } from "../../src/store/index.ts";
+import { endSignIn, eraseFrom, liftStop, stopAccount } from "../../src/store/index.ts";
 import { newDevice } from "../devices/device.ts";
 import { signCall } from "../devices/request.ts";
 import { passFor } from "./passes.ts";
@@ -35,6 +35,9 @@ const stores = () => {
 				removal: unreachable,
 				macs: unreachable,
 				erase: unreachable,
+				endSignIn: unreachable,
+				stop: unreachable,
+				lift: unreachable,
 			};
 		},
 	};
@@ -86,12 +89,23 @@ describe("how often the platform may try a call again", () => {
 			made: [{ retry: { maxRetries: 0 } }],
 		});
 
-		const { made, namespace } = stores();
+		const ours = [
+			(to: Stores) => eraseFrom(to, "Ada", env),
+			(to: Stores) => endSignIn(to, "Ada", "a sign-in", env),
+			(to: Stores) => stopAccount(to, { store: STORE, saidAt: 1 }, env),
+			(to: Stores) => liftStop(to, { store: STORE, saidAt: 1 }, env),
+		];
 
-		expect(Exit.isFailure(await Effect.runPromiseExit(eraseFrom(namespace, "Ada", env)))).toBe(
-			true,
+		const each = await Promise.all(
+			ours.map(async (ask) => {
+				const { made, namespace } = stores();
+				const ended = await Effect.runPromiseExit(ask(namespace));
+
+				return { failed: Exit.isFailure(ended), made };
+			}),
 		);
-		expect(made).toEqual([{ retry: { maxRetries: 0 } }]);
+
+		expect(each).toEqual(ours.map(() => ({ failed: true, made: [{ retry: { maxRetries: 0 } }] })));
 	});
 
 	it("is as the platform has it, where we ask once only: a call that arrived is never run again", async () => {

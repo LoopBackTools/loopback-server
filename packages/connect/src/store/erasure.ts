@@ -9,14 +9,15 @@ import { everyTunnelGoes } from "./tunnels.ts";
 
 /**
  * A person's account was deleted. Everything of theirs goes at once but the names of tunnels that are
- * still up, as nothing else knows what is left to remove. The store then refuses every call, for longer
- * than any token is good for, and once the last tunnel has gone too there is nothing left of it.
+ * still up, as nothing else knows what is left to remove, and the sign-ins that were ended lately, as
+ * their time may run on after this is over. The store then refuses every call, for longer than any token
+ * is good for, and once the last of both has gone too there is nothing left of it.
  */
 
 const GONE = "This account was deleted.";
 
 /** The tables that aren't emptied: each is seen to by itself. Any other is, one added later too. */
-const KEPT = new Set(["person", "tunnels", "effect_sql_migrations"]);
+const KEPT = new Set(["person", "tunnels", "ended_sign_ins", "effect_sql_migrations"]);
 
 /** Refuses a person whose account was deleted. */
 export const notErased = Effect.gen(function* () {
@@ -29,7 +30,10 @@ export const notErased = Effect.gen(function* () {
 	return undefined;
 });
 
-/** Erases the person, in one change. Done twice, it is as done once. */
+/**
+ * Erases the person, in one change. Done twice, it is as done once. An account that was stopped stays so,
+ * as each removal of its tunnels that is still to be tried says whether it is.
+ */
 export const erase = Effect.fn("Connect.erase")(function* () {
 	const sockets = yield* Sockets;
 	const sql = yield* SqlClient.SqlClient;
@@ -63,16 +67,20 @@ export const erase = Effect.fn("Connect.erase")(function* () {
 	}
 });
 
-/** When nothing of an erased store is needed any more, if that is known yet. */
+/**
+ * When nothing of the store is needed any more, if that is known yet: of one that was erased, or of one
+ * that nobody ever registered in, which holds only sign-ins that were ended.
+ */
 export const spentAt = query<{ readonly at: number | null }>`
 	SELECT erased_at + ${ERASED_KEPT} AS at FROM person
 	WHERE erased_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM tunnels)
+		AND NOT EXISTS (SELECT 1 FROM ended_sign_ins)
+	UNION ALL SELECT MAX(until) FROM ended_sign_ins WHERE NOT EXISTS (SELECT 1 FROM person)
 `;
 
 /** Whether nothing of the store is needed any more. */
 export const isSpent = Effect.gen(function* () {
 	const now = yield* Clock.currentTimeMillis;
-	const [row] = yield* spentAt;
 
-	return row !== undefined && row.at !== null && row.at <= now;
+	return (yield* spentAt).some(({ at }) => at !== null && at <= now);
 });

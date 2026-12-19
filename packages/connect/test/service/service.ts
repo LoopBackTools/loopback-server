@@ -16,7 +16,7 @@ import type {
 	ToMac,
 	WindowOpened,
 } from "../../src/contract/index.ts";
-import { eraseFrom } from "../../src/store/index.ts";
+import { endSignIn, eraseFrom, liftStop, stopAccount } from "../../src/store/index.ts";
 import { madeId } from "../devices/between.ts";
 import { machineOf, newDevice, registrationOf } from "../devices/device.ts";
 import type { Device } from "../devices/device.ts";
@@ -40,6 +40,11 @@ export type Sent =
 	| { readonly [name: string]: Schema.Json | Seen | undefined };
 
 let people = 0;
+
+let sayings = 0;
+
+/** When a stop, or its lifting, was said: each after the last. */
+const nextSaying = (): number => (sayings += 1);
 
 /** A person no other test knows. `as` says how they call: in an app, or on the web. */
 export const newPerson = () => {
@@ -74,11 +79,11 @@ export const newPerson = () => {
 			(await ask("POST", "/removals", { ask: madeId(), ...body })).json(),
 		openWindow: async (holder: Device): Promise<WindowOpened> =>
 			(await ask("POST", "/windows", { holder: holder.id })).json(),
-		/** One window's WebSocket, or the refusal in its place. */
-		join: async (window: string, seat?: string) =>
+		/** One window's WebSocket, or the refusal in its place, by one of their sign-ins if it matters which. */
+		join: async (window: string, seat?: string, signIn?: string) =>
 			send(`/windows/${window}/live`, {
 				headers: {
-					Authorization: `Bearer ${name}`,
+					Authorization: `Bearer ${name}${signIn === undefined ? "" : `.${signIn}`}`,
 					Upgrade: "websocket",
 					...(seat !== undefined && { "Loopback-Connect-Seat-Token": seat }),
 				},
@@ -101,6 +106,19 @@ export const newPerson = () => {
 		},
 		/** Their account was deleted. */
 		erase: async () => Effect.runPromise(eraseFrom(exports.ConnectStore, name, {})),
+		/** One of their sign-ins was ended. */
+		endSignIn: async (signIn: string) =>
+			Effect.runPromise(endSignIn(exports.ConnectStore, name, signIn, {})),
+		/** We stopped their account, by their store's name. */
+		stop: async (saidAt = nextSaying()) =>
+			Effect.runPromise(
+				stopAccount(exports.ConnectStore, { store: stub().id.toString(), saidAt }, {}),
+			),
+		/** We lifted that. */
+		lift: async (saidAt = nextSaying()) =>
+			Effect.runPromise(
+				liftStop(exports.ConnectStore, { store: stub().id.toString(), saidAt }, {}),
+			),
 		/** Runs the store's alarm now, if one is set. */
 		alarm: async () => runDurableObjectAlarm(stub()),
 		/** Breaks the store's tables, so that each call it takes from now on dies there. */
@@ -138,6 +156,28 @@ export const answerTo = async (who: Person, order: string | undefined): Promise<
 
 	return response.json();
 };
+
+/** The rows of each table of a person's store that has any, but for its record of migrations. */
+export const rowsOf = async (person: Pick<Person, "everything">) =>
+	Object.fromEntries(
+		(await person.everything())
+			.filter((of) => of.rows.length > 0 && of.table !== "effect_sql_migrations")
+			.map((of) => [of.table, of.rows]),
+	);
+
+/** What is in a person's storage, its alarm included. */
+export const left = async ({ stub }: Pick<Person, "stub">) =>
+	runInDurableObject(stub(), async (_store, { storage }) => ({
+		tables: storage.sql
+			.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")
+			.toArray()
+			.map(({ name }) => name)
+			.filter((name) => !name.startsWith("_cf_")),
+		alarm: await storage.getAlarm(),
+	}));
+
+/** What is left in a store that was never made: nothing at all. */
+export const NOTHING = { tables: [], alarm: null };
 
 /** The code a response refuses with, which its headers must say as its body does. */
 export const refusal = async (response: Response): Promise<string> => {

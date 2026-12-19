@@ -2,6 +2,7 @@ import { Clock, Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { REMOVAL_KEPT, TUNNEL_RESTS_AFTER } from "../domain/limits.ts";
 import { forgetOldMacs } from "./devices.ts";
+import { endedNext, forgetEnded } from "./ended.ts";
 import { spentAt } from "./erasure.ts";
 import { forgetOldNonces } from "./macs.ts";
 import { letSignersGo } from "./removals.ts";
@@ -60,6 +61,10 @@ export const DUE = {
 	waiting: {
 		next: query`SELECT MIN(due_at) AS at FROM waiting`,
 		run: runWaiting,
+	},
+	signIns: {
+		next: endedNext,
+		run: forgetEnded,
 	},
 	erasure: {
 		next: spentAt,

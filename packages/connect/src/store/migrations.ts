@@ -8,10 +8,12 @@ import { SqlClient } from "effect/sql";
 export const MIGRATIONS = {
 	"0001_connect": Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient;
-		// Whose store it is, written at the first registration, and when their account was deleted.
+		// Whose store it is, written at the first registration, when their account was deleted, and whether
+		// we stopped it. That is kept here, as erasing empties every other table (`erase`).
 		yield* sql`
 			CREATE TABLE person (
-				one INTEGER PRIMARY KEY CHECK (one = 1), id TEXT NOT NULL, erased_at INTEGER
+				one INTEGER PRIMARY KEY CHECK (one = 1), id TEXT NOT NULL, erased_at INTEGER,
+				stopped INTEGER NOT NULL DEFAULT 0, stopped_said_at INTEGER
 			)
 		`;
 		// Each device, and what kind its keys are, which may be one that newer code took. One that is leaving has
@@ -29,6 +31,9 @@ export const MIGRATIONS = {
 				UNIQUE (device, role)
 			)
 		`;
+		// Each sign-in that was ended, and until when what comes by it is refused. It may be all there is, in
+		// the store of a person who never registered a device.
+		yield* sql`CREATE TABLE ended_sign_ins (sign_in TEXT PRIMARY KEY, until INTEGER NOT NULL)`;
 		// When each sign-in last registered each Mac in the last day, to limit how many.
 		yield* sql`
 			CREATE TABLE macs_new (
@@ -61,11 +66,12 @@ export const MIGRATIONS = {
 		yield* sql`
 			CREATE TABLE signers (mac TEXT PRIMARY KEY, alg TEXT NOT NULL, machine TEXT NOT NULL)
 		`;
-		// Each pairing window that is open, and the holder's seat as its SHA-256.
+		// Each pairing window that is open, the holder's seat as its SHA-256, and the sign-ins that opened it
+		// and that took each place in it, if it is taken.
 		yield* sql`
 			CREATE TABLE windows (
 				id TEXT PRIMARY KEY, holder TEXT NOT NULL, seat TEXT NOT NULL, closes_at INTEGER NOT NULL,
-				held INTEGER NOT NULL DEFAULT 0, joined INTEGER NOT NULL DEFAULT 0, waiting TEXT
+				opened_by TEXT NOT NULL, held_by TEXT, joined_by TEXT, waiting TEXT
 			)
 		`;
 		// What is wanted of each tunnel of ours, how far that has come, and never its key. One is wanted

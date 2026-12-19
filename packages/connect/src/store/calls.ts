@@ -19,6 +19,7 @@ import { REVISION } from "../contract/schema.ts";
 import type { May } from "../domain/may.ts";
 import { Refusal, refuseFor } from "../domain/refusals.ts";
 import type { SignedBy } from "./macs.ts";
+import type { StopWord } from "./tunnels.ts";
 
 /**
  * How the edge and the store call each other, inside the one Worker that serves both. Everything that
@@ -43,6 +44,7 @@ export interface Registrar {
 const DialTo = Schema.Union([
 	Schema.Struct({
 		to: Schema.Literal("window"),
+		signIn: Schema.String,
 		window: Schema.String,
 		seat: Schema.optionalKey(Schema.String),
 	}),
@@ -70,14 +72,21 @@ export const Dialling = Schema.fromJsonString(
 
 /** The refusals a WebSocket may be answered with. */
 export type DialRefuses =
+	| "auth.unauthorized"
 	| "not_found"
 	| "window.closed"
 	| "mac.unknown"
 	| "signature.used"
 	| "account.deleted";
 
+/** The refusals any call of the person's may be answered with. */
+type PersonRefuses = "auth.unauthorized" | "account.deleted";
+
 /** The refusals any call of a Mac's may be answered with. */
 type MacRefuses = "mac.unknown" | "signature.used" | "account.deleted";
+
+/** The refusals any call about a tunnel of ours may be answered with, but the one that lets it go. */
+type TunnelRefuses = MacRefuses | "tunnel.unavailable" | "tunnel.stopped";
 
 /** A refusal, as it crosses. */
 interface Refusing {
@@ -116,21 +125,34 @@ export interface Listed extends Devices {
 	readonly machines: Readonly<Record<string, string>>;
 }
 
-/** The store as the edge reaches it. Each call names the code that makes it. */
+/**
+ * The store as the edge reaches it. Each call names the code that makes it, and each of the person's the
+ * sign-in it comes by.
+ */
 export interface StoreStub {
-	readonly devices: (may: May, calling: Calling) => Promise<Answer<Listed>>;
+	readonly devices: (signIn: string, may: May, calling: Calling) => Promise<Answer<Listed>>;
 	readonly register: (
 		by: Registrar,
 		registration: Registration,
 		calling: Calling,
 	) => Promise<Answer<Registered>>;
 	readonly remove: (
+		signIn: string,
 		removal: RemovalRequest,
 		may: May,
 		calling: Calling,
 	) => Promise<Answer<Removals>>;
-	readonly removal: (order: string, may: May, calling: Calling) => Promise<Answer<RemovalAnswer>>;
-	readonly openWindow: (holder: string, calling: Calling) => Promise<Answer<WindowOpened>>;
+	readonly removal: (
+		signIn: string,
+		order: string,
+		may: May,
+		calling: Calling,
+	) => Promise<Answer<RemovalAnswer>>;
+	readonly openWindow: (
+		signIn: string,
+		holder: string,
+		calling: Calling,
+	) => Promise<Answer<WindowOpened>>;
 	readonly setAddress: (
 		by: SignedBy,
 		address: AddressRequest,
@@ -145,6 +167,9 @@ export interface StoreStub {
 	readonly waiting: (by: SignedBy, id: string, calling: Calling) => Promise<Answer<void>>;
 	readonly settled: (by: SignedBy, id: string, calling: Calling) => Promise<Answer<void>>;
 	readonly erase: (calling: Calling) => Promise<Answer<void>>;
+	readonly endSignIn: (signIn: string, calling: Calling) => Promise<Answer<void>>;
+	readonly stop: (saidAt: number, calling: Calling) => Promise<Answer<StopWord>>;
+	readonly lift: (saidAt: number, calling: Calling) => Promise<Answer<StopWord>>;
 	/** Opens a WebSocket (`Dialling`). */
 	readonly fetch: (request: Request) => Promise<Response>;
 }
@@ -227,8 +252,8 @@ export const storeOf = (
 		later(answer(async () => send(stub(options)), safeTwice, exitOf<A, C>));
 
 	return {
-		devices: (may: May) =>
-			ask<Listed, "account.deleted">(async (store) => store.devices(may, calling), true),
+		devices: (signIn: string, may: May) =>
+			ask<Listed, PersonRefuses>(async (store) => store.devices(signIn, may, calling), true),
 		register: (by: Registrar, registration: Registration) =>
 			ask<
 				Registered,
@@ -238,26 +263,25 @@ export const storeOf = (
 				| "device.exists"
 				| "devices.full"
 				| "rate.limited"
-				| "account.deleted"
+				| PersonRefuses
 			>(async (store) => store.register(by, registration, calling), true),
-		remove: (removal: RemovalRequest, may: May) =>
+		remove: (signIn: string, removal: RemovalRequest, may: May) =>
 			ask<
 				Removals,
 				| "request.invalid"
 				| "auth.not_allowed"
 				| "device.not_found"
 				| "removals.full"
-				| "removal.ask_used"
-				| "account.deleted"
-			>(async (store) => store.remove(removal, may, calling), true),
-		removal: (order: string, may: May) =>
-			ask<RemovalAnswer, "removal.not_found" | "account.deleted">(
-				async (store) => store.removal(order, may, calling),
+				| PersonRefuses
+			>(async (store) => store.remove(signIn, removal, may, calling), true),
+		removal: (signIn: string, order: string, may: May) =>
+			ask<RemovalAnswer, "removal.not_found" | PersonRefuses>(
+				async (store) => store.removal(signIn, order, may, calling),
 				true,
 			),
-		openWindow: (holder: string) =>
-			ask<WindowOpened, "device.not_found" | "windows.full" | "account.deleted">(
-				async (store) => store.openWindow(holder, calling),
+		openWindow: (signIn: string, holder: string) =>
+			ask<WindowOpened, "device.not_found" | "windows.full" | PersonRefuses>(
+				async (store) => store.openWindow(signIn, holder, calling),
 				false,
 			),
 		// A Mac's call carries a number that is taken once, so none of them is ever asked twice.
@@ -266,22 +290,22 @@ export const storeOf = (
 		macs: (by: SignedBy) =>
 			ask<OtherMacs, MacRefuses>(async (store) => store.macs(by, calling), false),
 		makeTunnel: (by: SignedBy) =>
-			ask<void, MacRefuses | "tunnel.one_mac" | "tunnel.unavailable" | "rate.limited">(
+			ask<void, TunnelRefuses | "tunnel.one_mac" | "rate.limited">(
 				async (store) => store.makeTunnel(by, calling),
 				false,
 			),
 		tunnel: (by: SignedBy) =>
-			ask<Tunnel, MacRefuses | "tunnel.not_found" | "tunnel.unavailable">(
+			ask<Tunnel, TunnelRefuses | "tunnel.not_found">(
 				async (store) => store.tunnel(by, calling),
 				false,
 			),
 		replaceTunnelKey: (by: SignedBy) =>
-			ask<Tunnel, MacRefuses | "tunnel.not_found" | "tunnel.unavailable" | "rate.limited">(
+			ask<Tunnel, TunnelRefuses | "tunnel.not_found" | "rate.limited">(
 				async (store) => store.replaceTunnelKey(by, calling),
 				false,
 			),
 		moveTunnel: (by: SignedBy) =>
-			ask<void, MacRefuses | "tunnel.not_found" | "tunnel.unavailable" | "rate.limited">(
+			ask<void, TunnelRefuses | "tunnel.not_found" | "rate.limited">(
 				async (store) => store.moveTunnel(by, calling),
 				false,
 			),
@@ -295,6 +319,12 @@ export const storeOf = (
 		settled: (by: SignedBy, id: string) =>
 			ask<void, MacRefuses>(async (store) => store.settled(by, id, calling), false),
 		erase: () => ask<void, never>(async (store) => store.erase(calling), true),
+		endSignIn: (signIn: string) =>
+			ask<void, never>(async (store) => store.endSignIn(signIn, calling), true),
+		stop: (saidAt: number) =>
+			ask<StopWord, "not_found">(async (store) => store.stop(saidAt, calling), true),
+		lift: (saidAt: number) =>
+			ask<StopWord, "not_found">(async (store) => store.lift(saidAt, calling), true),
 		/** Opens a WebSocket. One that opens after its caller stopped waiting is hung up on at once. */
 		dial: (dial: Dial) =>
 			Effect.suspend(() => {

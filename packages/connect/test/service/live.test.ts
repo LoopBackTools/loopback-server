@@ -77,6 +77,8 @@ describe("a Mac's connection", () => {
 		const { ada, device, mac, line } = await connected();
 		const first = await mac.seen(1);
 		const second = await mac.seen(2);
+		const address = { way: "your-address", address: "https://old.example.com" };
+		expect((await mac.call("PUT", "/address", address)).status).toBe(204);
 
 		line.say(state(first));
 		expect(await line.take()).toEqual({ type: "seen" });

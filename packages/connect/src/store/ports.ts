@@ -31,7 +31,15 @@ export interface Tunnels {
 	/** Lets go of the tunnel and keeps its address, until `make`. */
 	readonly rest: (of: { readonly name: string }) => Effect.Effect<void, TunnelsUnavailable>;
 	/** Removes both. Removing one that isn't there succeeds. */
-	readonly remove: (of: { readonly name: string }) => Effect.Effect<void, TunnelsUnavailable>;
+	readonly remove: (of: {
+		readonly name: string;
+		/**
+		 * Whether the person's account is stopped as this is asked (`stopAccount`). A removal that is tried
+		 * again says it afresh, and the newest counts. Where all removals share what may be asked at once,
+		 * those of a stopped account are to leave the last of it to everybody else's.
+		 */
+		readonly isStopped: boolean;
+	}) => Effect.Effect<void, TunnelsUnavailable>;
 }
 
 /** The phone couldn't be told now. */

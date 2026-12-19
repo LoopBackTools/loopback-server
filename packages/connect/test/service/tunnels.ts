@@ -22,6 +22,8 @@ export const CLOUD = {
 	calls: new Array<string>(),
 	made: new Map<string, Made>(),
 	removed: new Set<string>(),
+	/** What each call to remove one said, whatever came of it. */
+	removals: new Array<Parameters<Tunnels["remove"]>[0]>(),
 };
 
 export const resetCloud = () => {
@@ -31,6 +33,7 @@ export const resetCloud = () => {
 	CLOUD.broken = false;
 	CLOUD.until = Promise.resolve();
 	CLOUD.calls = [];
+	CLOUD.removals = [];
 };
 
 /** The key a tunnel is run with: a test looks for `very-secret` where no key may be. */
@@ -93,8 +96,9 @@ export const tunnels: Tunnels = {
 				made.up = false;
 			}
 		}),
-	remove: ({ name }) =>
+	remove: ({ name, isStopped }) =>
 		Effect.gen(function* () {
+			CLOUD.removals.push({ name, isStopped });
 			yield* called("remove", name);
 			CLOUD.made.delete(name);
 			CLOUD.removed.add(name);

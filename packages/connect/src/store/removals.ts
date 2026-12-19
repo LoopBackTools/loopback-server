@@ -21,6 +21,7 @@ import { refuse } from "../domain/refusals.ts";
 import { targetOf } from "../domain/statement.ts";
 import type { Target as Named } from "../domain/statement.ts";
 import { EVENTS } from "../log/index.ts";
+import { notEnded } from "./ended.ts";
 import { keepSeen, seenOf } from "./macs.ts";
 import { close, macTag, Sockets } from "./sockets.ts";
 import { change, query } from "./storage.ts";
@@ -105,7 +106,13 @@ export const removalsListed = () =>
 	);
 
 /** What a Mac answered one removal with, as a sign-in that `may` sees it. */
-export const removalAnswer = Effect.fn("Connect.removal")(function* (order: string, may: May) {
+export const removalAnswer = Effect.fn("Connect.removal")(function* (
+	signIn: string,
+	order: string,
+	may: May,
+) {
+	yield* notEnded(signIn);
+
 	const [row] = yield* query<AnsweredRow>`
 		SELECT orders.id, orders.mac, ask, entry, device, answered_at AS answeredAt, shut_out AS shutOut,
 			seen_number AS number, seen_print AS print, seen_sig AS sig, signature, alg, machine
@@ -340,6 +347,7 @@ const madeBefore = (ask: string, named: Named, mac: string | undefined) =>
 
 /** Removes an entry from one Mac, or a device from every Mac, and answers an order for each. */
 export const remove = Effect.fn("Connect.remove")(function* (
+	signIn: string,
 	{ ask, mac, entry, device }: RemovalRequest,
 	may: May,
 ) {
@@ -347,6 +355,7 @@ export const remove = Effect.fn("Connect.remove")(function* (
 
 	const { before, orders } = yield* change(
 		Effect.gen(function* () {
+			yield* notEnded(signIn);
 			const now = yield* Clock.currentTimeMillis;
 			const named = targetOf({ device, entry });
 

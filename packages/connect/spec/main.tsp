@@ -726,6 +726,12 @@ enum ProblemCode {
 	/** This deployment has no tunnels of its own. The other two ways work. */
 	tunnelUnavailable: "tunnel.unavailable",
 
+	/**
+	 * We turned our tunnels off for this account, and the ones it had are gone. It is no refusal of the
+	 * Mac: everything else goes on, and the other two ways work.
+	 */
+	tunnelStopped: "tunnel.stopped",
+
 	/** Too many of these. `retryAfterSeconds` says when to ask again. */
 	rateLimited: "rate.limited",
 
@@ -952,21 +958,21 @@ interface Mac {
 	@post
 	makeTunnel(
 		@path @pattern(storePattern) store: string,
-	): Taken | BadRequest | Unauthorized | NotFound | Conflict | Gone | TooManyRequests | NotConfigured | Unavailable;
+	): Taken | BadRequest | Unauthorized | Forbidden | NotFound | Conflict | Gone | TooManyRequests | NotConfigured | Unavailable;
 
 	/** How the tunnel is coming along, and its address and key when it is ready. */
 	@route("/tunnel")
 	@get
 	tunnel(
 		@path @pattern(storePattern) store: string,
-	): Tunnel | BadRequest | Unauthorized | NotFound | Conflict | Gone | TooManyRequests | NotConfigured | Unavailable;
+	): Tunnel | BadRequest | Unauthorized | Forbidden | NotFound | Conflict | Gone | TooManyRequests | NotConfigured | Unavailable;
 
 	/** Replaces the tunnel's key, and cuts off whoever held the old one. */
 	@route("/tunnel/replace")
 	@post
 	replaceTunnelKey(
 		@path @pattern(storePattern) store: string,
-	): Tunnel | BadRequest | Unauthorized | NotFound | Conflict | Gone | TooManyRequests | NotConfigured | Unavailable;
+	): Tunnel | BadRequest | Unauthorized | Forbidden | NotFound | Conflict | Gone | TooManyRequests | NotConfigured | Unavailable;
 
 	/**
 	 * Moves the Mac to a new address, after it removed a device. The new tunnel is made first, and the
@@ -976,7 +982,7 @@ interface Mac {
 	@post
 	moveTunnel(
 		@path @pattern(storePattern) store: string,
-	): Taken | BadRequest | Unauthorized | NotFound | Conflict | Gone | TooManyRequests | NotConfigured | Unavailable;
+	): Taken | BadRequest | Unauthorized | Forbidden | NotFound | Conflict | Gone | TooManyRequests | NotConfigured | Unavailable;
 
 	/** Removes the tunnel. */
 	@route("/tunnel")

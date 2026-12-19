@@ -4,6 +4,7 @@ import { CLOSE } from "../contract/index.ts";
 import { hex, randomHex, sha256 } from "../domain/bytes.ts";
 import { MESSAGE_MAX, MESSAGES_EACH, WINDOW_OPEN, WINDOWS_MAX } from "../domain/limits.ts";
 import { refuse } from "../domain/refusals.ts";
+import { notEnded } from "./ended.ts";
 import { close, send, Sockets } from "./sockets.ts";
 import { change, query } from "./storage.ts";
 
@@ -45,7 +46,7 @@ export const windowsListed = () =>
 			readonly closesAt: number;
 			readonly joined: number;
 		}>`
-			SELECT id, holder, closes_at AS closesAt, joined FROM windows
+			SELECT id, holder, closes_at AS closesAt, joined_by IS NOT NULL AS joined FROM windows
 			WHERE closes_at > ${now} ORDER BY closes_at, id
 		`;
 
@@ -57,14 +58,21 @@ export const windowsListed = () =>
 		}));
 	});
 
-/** Opens a window for one of the person's devices, and answers the seat only its holder is given. */
-export const openWindow = Effect.fn("Connect.openWindow")(function* (holder: string) {
+/**
+ * Opens a window for one of the person's devices, by one of their sign-ins, and answers the seat only its
+ * holder is given.
+ */
+export const openWindow = Effect.fn("Connect.openWindow")(function* (
+	signIn: string,
+	holder: string,
+) {
 	const id = randomHex(16);
 	const seat = randomHex(32);
 	const hash = yield* seatHash(seat);
 
 	return yield* change(
 		Effect.gen(function* () {
+			yield* notEnded(signIn);
 			const closesAt = (yield* Clock.currentTimeMillis) + WINDOW_OPEN;
 
 			const [held] = yield* query`SELECT 1 FROM devices WHERE id = ${holder} AND leaving = 0`;
@@ -78,8 +86,8 @@ export const openWindow = Effect.fn("Connect.openWindow")(function* (holder: str
 			}
 
 			yield* query`
-				INSERT INTO windows (id, holder, seat, closes_at)
-				VALUES (${id}, ${holder}, ${hash}, ${closesAt})
+				INSERT INTO windows (id, holder, seat, closes_at, opened_by)
+				VALUES (${id}, ${holder}, ${hash}, ${closesAt}, ${signIn})
 			`;
 
 			return { id, seat, closesAt: new Date(closesAt).toISOString() } satisfies WindowOpened;
@@ -87,19 +95,33 @@ export const openWindow = Effect.fn("Connect.openWindow")(function* (holder: str
 	);
 });
 
-/** Ends a window for good: it is forgotten, and whoever is still in it is told why. */
-const end = (window: string, code: number, reason: string) =>
-	Effect.gen(function* () {
-		const sockets = yield* Sockets;
-
-		yield* query`DELETE FROM windows WHERE id = ${window}`;
-
+/** Hangs up on whoever is still in a window that is over, and tells them why. */
+const hangUp = (window: string, code: number, reason: string) =>
+	Effect.map(Sockets, (sockets) => {
 		for (const seat of ["holder", "joiner"] as const) {
 			for (const socket of sockets.under(tagFor(window, seat))) {
 				close(socket, code, reason);
 			}
 		}
 	});
+
+/** Ends a window for good: it is forgotten, and whoever is still in it is told why. */
+const end = (window: string, code: number, reason: string) =>
+	Effect.andThen(query`DELETE FROM windows WHERE id = ${window}`, hangUp(window, code, reason));
+
+/**
+ * Forgets each window that a sign-in opened or took a place in, and answers them. Once that is written,
+ * whoever is in one is to be hung up on (`hangUpOn`).
+ */
+export const forgetWindowsBy = (signIn: string) => query<{ readonly id: string }>`
+	DELETE FROM windows
+	WHERE opened_by = ${signIn} OR held_by = ${signIn} OR joined_by = ${signIn}
+	RETURNING id
+`;
+
+/** Hangs up on both sides of windows that were forgotten. */
+export const hangUpOn = (windows: ReadonlyArray<{ readonly id: string }>) =>
+	Effect.forEach(windows, ({ id }) => hangUp(id, CLOSE.left, LEFT), { discard: true });
 
 /** Closes a removed device's windows. */
 export const closeWindowsOf = (holder: string) =>
@@ -122,15 +144,21 @@ export const endWindows = (now: number) =>
 	});
 
 /**
- * Takes one side's place in a window, and answers its socket. With the seat it is the holder, once;
- * without it, the joiner, once. Nobody is told which of the two was taken.
+ * Takes one side's place in a window, by one of the person's sign-ins, and answers its socket. With the
+ * seat it is the holder, once; without it, the joiner, once. Nobody is told which of the two was taken.
  */
-export const pair = Effect.fn("Connect.pair")(function* (window: string, seat: string | undefined) {
+export const pair = Effect.fn("Connect.pair")(function* (
+	signIn: string,
+	window: string,
+	seat: string | undefined,
+) {
 	const sockets = yield* Sockets;
 	const hash = seat === undefined ? undefined : yield* seatHash(seat);
 
 	return yield* change(
 		Effect.gen(function* () {
+			yield* notEnded(signIn);
+
 			const [row] = yield* query<{
 				readonly seat: string;
 				readonly closesAt: number;
@@ -138,7 +166,9 @@ export const pair = Effect.fn("Connect.pair")(function* (window: string, seat: s
 				readonly joined: number;
 				readonly waiting: string | null;
 			}>`
-				SELECT seat, closes_at AS closesAt, held, joined, waiting FROM windows WHERE id = ${window}
+				SELECT seat, closes_at AS closesAt, held_by IS NOT NULL AS held,
+					joined_by IS NOT NULL AS joined, waiting
+				FROM windows WHERE id = ${window}
 			`;
 
 			if (row === undefined) {
@@ -153,8 +183,8 @@ export const pair = Effect.fn("Connect.pair")(function* (window: string, seat: s
 			}
 
 			yield* side === "holder"
-				? query`UPDATE windows SET held = 1, waiting = NULL WHERE id = ${window}`
-				: query`UPDATE windows SET joined = 1, waiting = NULL WHERE id = ${window}`;
+				? query`UPDATE windows SET held_by = ${signIn}, waiting = NULL WHERE id = ${window}`
+				: query`UPDATE windows SET joined_by = ${signIn}, waiting = NULL WHERE id = ${window}`;
 
 			const { client, ours } = sockets.accept(tagFor(window, side));
 			ours.serializeAttachment(0);

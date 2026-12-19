@@ -121,9 +121,11 @@ const state = (mac: string, message: State, seenIsGood: boolean) =>
 				yield* keepSeen(mac, message.seen, message.held);
 			}
 
+			// A Mac that is reached no way has no address: what it says may be the one that a stop just took.
 			yield* query`
 				UPDATE macs SET doing = ${message.doing}, version = ${message.version},
-					address = COALESCE(${message.address ?? null}, address), said_at = ${now}, heard_at = ${now}
+					address = IIF(way IS NULL, address, COALESCE(${message.address ?? null}, address)),
+					said_at = ${now}, heard_at = ${now}
 				WHERE device = ${mac}
 			`;
 

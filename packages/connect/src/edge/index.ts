@@ -251,7 +251,12 @@ app.get(`${API_PATH}/windows/:window/live`, async (c, next) => {
 		? answered(
 				Effect.flatMap(personCall(c), ({ caller, store }) =>
 					caller.may === "everything"
-						? dialled(store, { to: "window", window, ...(seat !== undefined && { seat }) })
+						? dialled(store, {
+								to: "window",
+								signIn: caller.signIn,
+								window,
+								...(seat !== undefined && { seat }),
+							})
 						: turnAway(refuse("auth.not_allowed")),
 				),
 			)
