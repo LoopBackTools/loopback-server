@@ -1,11 +1,10 @@
-import { evictDurableObject, runInDurableObject } from "cloudflare:test";
+import { evictDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Tunnel } from "../../src/contract/index.ts";
 import { newDevice } from "../devices/device.ts";
 import { moveOn } from "./clock.ts";
 import { PHONE, resetPhone } from "./phone.ts";
-import { listen, macOn, newPerson, refusal } from "./service.ts";
-import type { Person } from "./service.ts";
+import { left, listen, macOn, newPerson, NOTHING, refusal, rowsOf } from "./service.ts";
 import { CLOUD, resetCloud } from "./tunnels.ts";
 
 beforeEach(() => {
@@ -14,27 +13,6 @@ beforeEach(() => {
 });
 
 const MINUTE = 60_000;
-
-/** What is in the store's storage, its alarm included: nothing at all for one that was never made. */
-const left = async (person: Person) =>
-	runInDurableObject(person.stub(), async (_store, { storage }) => ({
-		tables: storage.sql
-			.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")
-			.toArray()
-			.map(({ name }) => name)
-			.filter((name) => !name.startsWith("_cf_")),
-		alarm: await storage.getAlarm(),
-	}));
-
-const NOTHING = { tables: [], alarm: null };
-
-/** The rows of each of the store's tables that has any, but for its record of migrations. */
-const rows = async (person: Person) =>
-	Object.fromEntries(
-		(await person.everything())
-			.filter((of) => of.rows.length > 0 && of.table !== "effect_sql_migrations")
-			.map((of) => [of.table, of.rows]),
-	);
 
 /** Ada, with something in every part of her store. Her store's time is moved on, so a test runs its alarm. */
 const withEverything = async () => {
@@ -54,16 +32,17 @@ const withEverything = async () => {
 	const { id: window, seat } = await ada.openWindow(phone);
 	const tunnel: Tunnel = await (await mac.call("GET", "/tunnel")).json();
 	const name = new URL(tunnel.address ?? "").hostname.replace(".mac.test", "");
+	await ada.endSignIn("s9");
 
 	return { ada, study, mac, window, seat, name, isUp: () => CLOUD.made.has(name) };
 };
 
 describe("an account that is deleted", () => {
-	it("leaves nothing but the names of its tunnels, from the moment that is answered", async () => {
+	it("leaves nothing but the names of its tunnels and the sign-ins that ended lately, from the moment that is answered", async () => {
 		const { ada, name } = await withEverything();
-		const before = await rows(ada);
+		const before = await rowsOf(ada);
 		await ada.erase();
-		const after = await rows(ada);
+		const after = await rowsOf(ada);
 
 		// Otherwise the test would pass with a table that nothing had ever been put in.
 		expect(Object.keys(before).toSorted()).toEqual(
@@ -72,7 +51,8 @@ describe("an account that is deleted", () => {
 				.filter((table) => table !== "effect_sql_migrations")
 				.toSorted(),
 		);
-		expect(Object.keys(after).toSorted()).toEqual(["person", "tunnels"]);
+		expect(Object.keys(after).toSorted()).toEqual(["ended_sign_ins", "person", "tunnels"]);
+		expect(after["ended_sign_ins"]).toEqual([{ sign_in: "s9", until: expect.any(Number) }]);
 		expect(after["person"]).toEqual([
 			{ one: 1, id: "", erased_at: expect.any(Number), stopped: 0 },
 		]);
@@ -122,7 +102,7 @@ describe("an account that is deleted", () => {
 			);
 		}
 
-		expect(Object.keys(await rows(ada))).toEqual(["person"]);
+		expect(Object.keys(await rowsOf(ada)).toSorted()).toEqual(["ended_sign_ins", "person"]);
 	});
 
 	it("leaves nothing at all ten minutes later, and no alarm", async () => {
@@ -153,7 +133,7 @@ describe("an account that is deleted", () => {
 		}
 
 		expect(isUp()).toBe(true);
-		expect(Object.keys(await rows(ada)).toSorted()).toEqual(["person", "tunnels"]);
+		expect(Object.keys(await rowsOf(ada)).toSorted()).toEqual(["person", "tunnels"]);
 		expect(await refusal(await ada.ask("GET", "/devices"))).toBe("410 account.deleted");
 		CLOUD.down = false;
 		moveOn(ada.store, 60 * MINUTE);
@@ -167,10 +147,10 @@ describe("an account that is deleted", () => {
 	it("deleted twice is as deleted once: the ten minutes don't begin again", async () => {
 		const { ada } = await withEverything();
 		await ada.erase();
-		const once = await rows(ada);
+		const once = await rowsOf(ada);
 		moveOn(ada.store, 9 * MINUTE);
 		await ada.erase();
-		expect((await rows(ada))["person"]).toEqual(once["person"]);
+		expect((await rowsOf(ada))["person"]).toEqual(once["person"]);
 		await ada.alarm();
 		moveOn(ada.store, MINUTE);
 		await ada.alarm();
@@ -202,9 +182,9 @@ describe("an account that is deleted", () => {
 
 	it("is nobody else's: another person's store is as it was", async () => {
 		const [{ ada }, { ada: bo }] = [await withEverything(), await withEverything()];
-		const before = await rows(bo);
+		const before = await rowsOf(bo);
 		await ada.erase();
 
-		expect(await rows(bo)).toEqual(before);
+		expect(await rowsOf(bo)).toEqual(before);
 	});
 });

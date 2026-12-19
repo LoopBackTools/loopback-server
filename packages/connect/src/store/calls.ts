@@ -42,6 +42,7 @@ export interface Registrar {
 const DialTo = Schema.Union([
 	Schema.Struct({
 		to: Schema.Literal("window"),
+		signIn: Schema.String,
 		window: Schema.String,
 		seat: Schema.optionalKey(Schema.String),
 	}),
@@ -69,11 +70,15 @@ export const Dialling = Schema.fromJsonString(
 
 /** The refusals a WebSocket may be answered with. */
 export type DialRefuses =
+	| "auth.unauthorized"
 	| "not_found"
 	| "window.closed"
 	| "mac.unknown"
 	| "signature.used"
 	| "account.deleted";
+
+/** The refusals any call of the person's may be answered with. */
+type PersonRefuses = "auth.unauthorized" | "account.deleted";
 
 /** The refusals any call of a Mac's may be answered with. */
 type MacRefuses = "mac.unknown" | "signature.used" | "account.deleted";
@@ -112,20 +117,28 @@ export const DIAL_HEADER = "Loopback-Connect-Dial-Token";
 /** What a store that has been called by newer code restarts with. */
 export const RESTART_REASON = restartReason("store");
 
-/** The store as the edge reaches it. Each call names the code that makes it. */
+/**
+ * The store as the edge reaches it. Each call names the code that makes it, and each of the person's the
+ * sign-in it comes by.
+ */
 export interface StoreStub {
-	readonly devices: (may: May, calling: Calling) => Promise<Answer<Devices>>;
+	readonly devices: (signIn: string, may: May, calling: Calling) => Promise<Answer<Devices>>;
 	readonly register: (
 		by: Registrar,
 		registration: Registration,
 		calling: Calling,
 	) => Promise<Answer<Registered>>;
 	readonly remove: (
+		signIn: string,
 		removal: RemovalRequest,
 		may: May,
 		calling: Calling,
 	) => Promise<Answer<Removals>>;
-	readonly openWindow: (holder: string, calling: Calling) => Promise<Answer<WindowOpened>>;
+	readonly openWindow: (
+		signIn: string,
+		holder: string,
+		calling: Calling,
+	) => Promise<Answer<WindowOpened>>;
 	readonly setAddress: (
 		by: SignedBy,
 		address: AddressRequest,
@@ -140,6 +153,7 @@ export interface StoreStub {
 	readonly waiting: (by: SignedBy, id: string, calling: Calling) => Promise<Answer<void>>;
 	readonly settled: (by: SignedBy, id: string, calling: Calling) => Promise<Answer<void>>;
 	readonly erase: (calling: Calling) => Promise<Answer<void>>;
+	readonly endSignIn: (signIn: string, calling: Calling) => Promise<Answer<void>>;
 	readonly stop: (calling: Calling) => Promise<Answer<void>>;
 	readonly lift: (calling: Calling) => Promise<Answer<void>>;
 	/** Opens a WebSocket (`Dialling`). */
@@ -206,8 +220,8 @@ export const storeOf = (
 		later(answer(async () => send(stub()), safeTwice, exitOf<A, C>));
 
 	return {
-		devices: (may: May) =>
-			ask<Devices, "account.deleted">(async (store) => store.devices(may, calling), true),
+		devices: (signIn: string, may: May) =>
+			ask<Devices, PersonRefuses>(async (store) => store.devices(signIn, may, calling), true),
 		register: (by: Registrar, registration: Registration) =>
 			ask<
 				Registered,
@@ -216,20 +230,20 @@ export const storeOf = (
 				| "device.exists"
 				| "devices.full"
 				| "rate.limited"
-				| "account.deleted"
+				| PersonRefuses
 			>(async (store) => store.register(by, registration, calling), true),
-		remove: (removal: RemovalRequest, may: May) =>
+		remove: (signIn: string, removal: RemovalRequest, may: May) =>
 			ask<
 				Removals,
 				| "request.invalid"
 				| "auth.not_allowed"
 				| "device.not_found"
 				| "removals.full"
-				| "account.deleted"
-			>(async (store) => store.remove(removal, may, calling), true),
-		openWindow: (holder: string) =>
-			ask<WindowOpened, "device.not_found" | "windows.full" | "account.deleted">(
-				async (store) => store.openWindow(holder, calling),
+				| PersonRefuses
+			>(async (store) => store.remove(signIn, removal, may, calling), true),
+		openWindow: (signIn: string, holder: string) =>
+			ask<WindowOpened, "device.not_found" | "windows.full" | PersonRefuses>(
+				async (store) => store.openWindow(signIn, holder, calling),
 				false,
 			),
 		// A Mac's call carries a number that is taken once, so none of them is ever asked twice.
@@ -267,6 +281,8 @@ export const storeOf = (
 		settled: (by: SignedBy, id: string) =>
 			ask<void, MacRefuses>(async (store) => store.settled(by, id, calling), false),
 		erase: () => ask<void, never>(async (store) => store.erase(calling), true),
+		endSignIn: (signIn: string) =>
+			ask<void, never>(async (store) => store.endSignIn(signIn, calling), true),
 		stop: () => ask<void, "not_found">(async (store) => store.stop(calling), true),
 		lift: () => ask<void, "not_found">(async (store) => store.lift(calling), true),
 		/** Opens a WebSocket. One that opens after its caller stopped waiting is hung up on at once. */

@@ -45,6 +45,7 @@ import type { SignedBy } from "./macs.ts";
 import { MIGRATIONS } from "./migrations.ts";
 import type { Phone, Tunnels } from "./ports.ts";
 import { remove } from "./removals.ts";
+import { endSignIn } from "./sign-ins.ts";
 import { close, isClosedHere, macTag, Sockets, socketsOf } from "./sockets.ts";
 import { storedCall } from "./storage.ts";
 import {
@@ -95,14 +96,20 @@ const NO_STORE = REFUSED(refuse("not_found"));
 
 /**
  * A person's store: their devices and what is under way between them, in one Durable Object. It keeps no
- * permission to anything. It is made by the first device that registers, and until then holds nothing,
- * so asking about a person who never used Connect leaves nothing behind.
+ * permission to anything. It is made by the first device that registers, or for a while by the end of an
+ * account or of a sign-in, and until then holds nothing, so asking about a person who never used Connect
+ * leaves nothing behind.
  */
 export class ConnectStore<Env = unknown> extends DurableObject<Env> implements StoreStub {
 	#runtime: ManagedRuntime.ManagedRuntime<Services, never> | undefined;
 	readonly #outdatedFor: (caller: Calling | undefined) => boolean;
 	/** Messages are taken one at a time, in the order they came. */
 	readonly #inOrder = Semaphore.makeUnsafe(1);
+	/**
+	 * How many calls and alarms are under way. An alarm empties the store only where it is the one thing that
+	 * is, as anything else may be writing in it.
+	 */
+	#underWay = 0;
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
@@ -160,30 +167,54 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 		);
 	}
 
-	/** Leaves nothing at all. The store is then as one that was never made. */
-	async #empty(): Promise<void> {
-		await this.ctx.storage.deleteAlarm();
-		await this.ctx.storage.deleteAll();
+	/**
+	 * Leaves nothing at all, if nothing is needed any more. The store is then as one that was never made.
+	 * Nothing is waited for between looking and emptying, as somebody may be registering in a store that
+	 * is nobody's yet. Where a call is under way too, the alarm is still due, and comes to it again.
+	 */
+	async #emptyIfSpent(runtime: ManagedRuntime.ManagedRuntime<Services, never>): Promise<void> {
+		if (
+			this.#underWay > 1 ||
+			!runtime.runSync(isSpent.pipe(Effect.provideService(Clock.Clock, this[clockHook]())))
+		) {
+			return;
+		}
+
 		this.#runtime = undefined;
+		await Promise.all([this.ctx.storage.deleteAlarm(), this.ctx.storage.deleteAll()]);
+		await runtime.dispose();
 	}
 
-	/** Runs `effect`, sets the alarm for what it left to do, and answers what it came to. */
+	/**
+	 * Runs `effect` in the store, which may still be being made, sets the alarm for what it left to do, and
+	 * answers what it came to.
+	 */
 	async #run<A, C extends ProblemCode>(
 		call: string,
-		runtime: ManagedRuntime.ManagedRuntime<Services, never>,
+		made:
+			| ManagedRuntime.ManagedRuntime<Services, never>
+			| Promise<ManagedRuntime.ManagedRuntime<Services, never>>,
 		effect: Effect.Effect<A, Refusal<C>, Services>,
 	): Promise<Answer<A>> {
-		const exit = await runtime.runPromiseExit(
-			effect.pipe(
-				Effect.tap(() => this.#setAlarm()),
-				Effect.provideService(Clock.Clock, this[clockHook]()),
-				Effect.map((value) => ({ value })),
-				Effect.catchTag("Refusal", (refusal) => Effect.succeed(REFUSED(refusal))),
-				Effect.catchCause((cause) => failed(call, cause)),
-			),
-		);
+		this.#underWay += 1;
 
-		return Exit.isSuccess(exit) ? exit.value : REFUSED(refuse("server.defect"));
+		try {
+			const runtime = await made;
+
+			const exit = await runtime.runPromiseExit(
+				effect.pipe(
+					Effect.tap(() => this.#setAlarm()),
+					Effect.provideService(Clock.Clock, this[clockHook]()),
+					Effect.map((value) => ({ value })),
+					Effect.catchTag("Refusal", (refusal) => Effect.succeed(REFUSED(refusal))),
+					Effect.catchCause((cause) => failed(call, cause)),
+				),
+			);
+
+			return Exit.isSuccess(exit) ? exit.value : REFUSED(refuse("server.defect"));
+		} finally {
+			this.#underWay -= 1;
+		}
 	}
 
 	#setAlarm(): Effect.Effect<void, never, Services> {
@@ -233,11 +264,11 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 		);
 	}
 
-	async devices(may: May, calling: Calling): Promise<Answer<Devices>> {
+	async devices(signIn: string, may: May, calling: Calling): Promise<Answer<Devices>> {
 		const store = this.ctx.id.toString();
 
 		return this.#serve("devices", calling, { value: { store, ...EMPTY } }, () =>
-			listed(store, may),
+			listed(store, signIn, may),
 		);
 	}
 
@@ -264,7 +295,7 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 			return read;
 		}
 
-		return this.#run("register", await this.#made(), register(store, by, read.device));
+		return this.#run("register", this.#made(), register(store, by, read.device));
 	}
 
 	/**
@@ -274,7 +305,17 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 	async erase(calling: Calling): Promise<Answer<void>> {
 		return this.#outdatedFor(calling)
 			? { outdated: true }
-			: this.#run("erase", await this.#made(), erase());
+			: this.#run("erase", this.#made(), erase());
+	}
+
+	/**
+	 * Ends one of the person's sign-ins. One who never used Connect has that written down too, or a token
+	 * it still has could register a device.
+	 */
+	async endSignIn(signIn: string, calling: Calling): Promise<Answer<void>> {
+		return this.#outdatedFor(calling)
+			? { outdated: true }
+			: this.#run("endSignIn", this.#made(), endSignIn(signIn));
 	}
 
 	/** Stops the account, one that was deleted too: its tunnels may be waiting still. */
@@ -286,15 +327,24 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 		return this.#ifMade("lift", calling, NO_STORE, lift());
 	}
 
-	async remove(removal: RemovalRequest, may: May, calling: Calling): Promise<Answer<Removals>> {
+	async remove(
+		signIn: string,
+		removal: RemovalRequest,
+		may: May,
+		calling: Calling,
+	): Promise<Answer<Removals>> {
 		const noEntry = may === "everything" ? NO_DEVICE : REFUSED(refuse("auth.not_allowed"));
 		const nobody = removal.device === undefined ? noEntry : { value: { orders: [] } };
 
-		return this.#serve("remove", calling, nobody, () => remove(removal, may));
+		return this.#serve("remove", calling, nobody, () => remove(signIn, removal, may));
 	}
 
-	async openWindow(holder: string, calling: Calling): Promise<Answer<WindowOpened>> {
-		return this.#serve("openWindow", calling, NO_DEVICE, () => openWindow(holder));
+	async openWindow(
+		signIn: string,
+		holder: string,
+		calling: Calling,
+	): Promise<Answer<WindowOpened>> {
+		return this.#serve("openWindow", calling, NO_DEVICE, () => openWindow(signIn, holder));
 	}
 
 	/** Answers one call of a Mac's, which it signed: `effect`, of the Mac whose key that was. */
@@ -352,7 +402,7 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 		const answer =
 			dial.to === "window"
 				? await this.#serve("pair", calling, REFUSED(refuse("not_found")), () =>
-						pair(dial.window, dial.seat),
+						pair(dial.signIn, dial.window, dial.seat),
 					)
 				: await this.#serveMac("live", calling, dial.by, (mac) =>
 						openLive(mac, dial.by.nonce, dial.called, dial.pass),
@@ -417,25 +467,28 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 			return;
 		}
 
-		const exit = await runtime.runPromiseExit(
-			runDue().pipe(
-				Effect.andThen(isSpent),
-				Effect.flatMap((spent) =>
-					spent ? storedCall(async () => this.#empty()) : this.#setAlarm(),
-				),
-				Effect.provideService(Clock.Clock, this[clockHook]()),
-				Effect.tapCause((cause) =>
-					Effect.logError("A store's alarm failed, and is set again", cause).pipe(
-						Effect.annotateLogs({ event: EVENTS.alarmFailed }),
+		this.#underWay += 1;
+
+		try {
+			const exit = await runtime.runPromiseExit(
+				runDue().pipe(
+					Effect.andThen(this.#setAlarm()),
+					Effect.provideService(Clock.Clock, this[clockHook]()),
+					Effect.tapCause((cause) =>
+						Effect.logError("A store's alarm failed, and is set again", cause).pipe(
+							Effect.annotateLogs({ event: EVENTS.alarmFailed }),
+						),
 					),
 				),
-			),
-		);
+			);
 
-		if (Exit.isFailure(exit)) {
-			await this.ctx.storage.setAlarm(Date.now() + ALARM_AGAIN_MS);
-		} else if (this.#runtime !== runtime) {
-			await runtime.dispose();
+			if (Exit.isFailure(exit)) {
+				await this.ctx.storage.setAlarm(Date.now() + ALARM_AGAIN_MS);
+			} else {
+				await this.#emptyIfSpent(runtime);
+			}
+		} finally {
+			this.#underWay -= 1;
 		}
 	}
 }

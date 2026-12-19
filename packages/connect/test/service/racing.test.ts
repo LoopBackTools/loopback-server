@@ -93,11 +93,11 @@ const STEPS = {
 	"a connection that ended": ({ study }) => leftLive(macTag(study.id), Date.now()),
 	"something waiting": ({ study }) => needsPerson(study.id, "b".repeat(32)),
 	"something settled": ({ study }) => settled(study.id, WAITING),
-	"a window": ({ iPhone }) => openWindow(iPhone.id),
-	"a place in a window": ({ window }) => pair(window.id, undefined),
+	"a window": ({ iPhone }) => openWindow("another", iPhone.id),
+	"a place in a window": ({ window }) => pair("another", window.id, undefined),
 	"a word in a window": ({ window }) => passOn(deafSocket(), `window:${window.id}:joiner`, "hello"),
 	"a window left": ({ window }) => leftWindow(`window:${window.id}:holder`),
-	"a removal": ({ study }) => remove({ device: study.id }, "everything"),
+	"a removal": ({ study }) => remove("another", { device: study.id }, "everything"),
 } satisfies Record<string, (scene: Scene) => Promise<Step> | Step>;
 
 /** The one that changes nothing in this scene whether or not the account goes. */

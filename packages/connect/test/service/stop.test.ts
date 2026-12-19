@@ -11,7 +11,7 @@ import { moveTunnel, replaceTunnelKey, startTunnel, stop } from "../../src/store
 import { newDevice } from "../devices/device.ts";
 import { moveOn } from "./clock.ts";
 import { PHONE, resetPhone } from "./phone.ts";
-import { macOn, newPerson, refusal } from "./service.ts";
+import { left, macOn, newPerson, NOTHING, refusal, rowsOf } from "./service.ts";
 import type { Person } from "./service.ts";
 import { inside } from "./steps.ts";
 import type { Services } from "./steps.ts";
@@ -109,32 +109,11 @@ const withTunnel = async () => {
 	return { ...of, ...(await tunnelUp(of.mac)) };
 };
 
-/** The rows of each of a person's tables that has any, but for its record of migrations. */
-const rows = async (person: Person) =>
-	Object.fromEntries(
-		(await person.everything())
-			.filter((of) => of.rows.length > 0 && of.table !== "effect_sql_migrations")
-			.map((of) => [of.table, of.rows]),
-	);
-
 /** The tunnels a person's store still has to do with, as it wrote them down. */
-const tunnelsOf = async (person: Person) => (await rows(person))["tunnels"] ?? [];
+const tunnelsOf = async (person: Person) => (await rowsOf(person))["tunnels"] ?? [];
 
 const namesOf = async (person: Person) =>
 	(await tunnelsOf(person)).flatMap(({ name }) => (Predicate.isString(name) ? [name] : []));
-
-/** What is in a person's storage, its alarm included: nothing at all for a store that was never made. */
-const left = async ({ stub }: Person) =>
-	runInDurableObject(stub(), async (_store, { storage }) => ({
-		tables: storage.sql
-			.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")
-			.toArray()
-			.map(({ name }) => name)
-			.filter((name) => !name.startsWith("_cf_")),
-		alarm: await storage.getAlarm(),
-	}));
-
-const NOTHING = { tables: [], alarm: null };
 
 /** What the calls to remove this tunnel said of the account, in turn. */
 const saidOf = (name: string) =>
@@ -342,18 +321,18 @@ describe("an account that we stopped", () => {
 		await expect.poll(async () => tunnelsOf(ada)).toMatchObject([{ tries: 1 }]);
 		moveOn(ada.store, HOUR);
 		await comesTo(ada, () => saidOf(name), [true, true]);
-		const once = await rows(ada);
+		const once = await rowsOf(ada);
 		await ada.stop();
 
-		expect(await rows(ada)).toEqual(once);
+		expect(await rowsOf(ada)).toEqual(once);
 	});
 
 	it("is nobody else: another person's tunnel is as it was", async () => {
 		const [{ ada }, { ada: bo, mac, tunnel }] = [await withTunnel(), await withTunnel()];
-		const before = await rows(bo);
+		const before = await rowsOf(bo);
 		await ada.stop();
 
-		expect(await rows(bo)).toEqual(before);
+		expect(await rowsOf(bo)).toEqual(before);
 		expect(await tunnelOf(mac)).toEqual(tunnel);
 	});
 });
@@ -374,16 +353,16 @@ describe("a stop that was lifted", () => {
 
 	it("twice is as once, and changes nothing of an account that never was stopped", async () => {
 		const { ada, mac, tunnel } = await withTunnel();
-		const before = await rows(ada);
+		const before = await rowsOf(ada);
 		await ada.lift();
-		expect(await rows(ada)).toEqual(before);
+		expect(await rowsOf(ada)).toEqual(before);
 		expect(await tunnelOf(mac)).toEqual(tunnel);
 
 		await ada.stop();
 		await ada.lift();
-		const once = await rows(ada);
+		const once = await rowsOf(ada);
 		await ada.lift();
-		expect((await rows(ada))["person"]).toEqual(once["person"]);
+		expect((await rowsOf(ada))["person"]).toEqual(once["person"]);
 		expect((await mac.call("POST", "/tunnel")).status).toBe(202);
 	});
 });
@@ -636,10 +615,10 @@ describe("a store that is nobody's", () => {
 			await runInDurableObject(ada.stub(), (_store, { storage }) => {
 				storage.sql.exec("DELETE FROM person");
 			});
-			const before = await rows(ada);
+			const before = await rowsOf(ada);
 
 			expect(await doneTo(doing, ada.store)).toBe("StoreNotFound");
-			expect(await rows(ada)).toEqual(before);
+			expect(await rowsOf(ada)).toEqual(before);
 		},
 	);
 

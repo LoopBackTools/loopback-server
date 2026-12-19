@@ -23,13 +23,13 @@ first device they register.
 
 ## The package
 
-| Import                                     | What it is                                                                                           |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
-| `@loopbacktools/connect/contract`          | The contract's types, its codes and its wire                                                         |
-| `@loopbacktools/connect/contract/schema`   | An Effect schema for every message                                                                   |
-| `@loopbacktools/connect/contract/document` | The OpenAPI document of each revision                                                                |
-| `@loopbacktools/connect/edge`              | `createConnect`, the fetch handler a deployment serves `/connect/*` with                             |
-| `@loopbacktools/connect/store`             | `connectStore`, the Durable Object and the ports it takes, `eraseFrom`, `stopAccount` and `liftStop` |
+| Import                                     | What it is                                                                                                        |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `@loopbacktools/connect/contract`          | The contract's types, its codes and its wire                                                                      |
+| `@loopbacktools/connect/contract/schema`   | An Effect schema for every message                                                                                |
+| `@loopbacktools/connect/contract/document` | The OpenAPI document of each revision                                                                             |
+| `@loopbacktools/connect/edge`              | `createConnect`, the fetch handler a deployment serves `/connect/*` with                                          |
+| `@loopbacktools/connect/store`             | `connectStore`, the Durable Object and the ports it takes, `eraseFrom`, `endSignIn`, `stopAccount` and `liftStop` |
 
 `vectors/connect-v1.json` holds bytes, ids, digits, signatures, messages and a Mac's pass that every side must
 agree on, whatever it is written in.
@@ -233,9 +233,27 @@ http {
 
 `eraseFrom(namespace, person, env)` erases a person's store. Call it when their account is deleted. It is safe
 to repeat, and is never served over HTTP. Everything goes at once but the names of tunnels that are
-still up, until they are gone too. The store refuses that person for ten minutes more, which must be longer
-than any token of theirs is good for. A token in `LOOPBACK_TOKENS` never runs out, so take the person out of
-there first, and then erase. Otherwise their next call after ten minutes begins a new, empty store.
+still up, until they are gone too, and the ids of sign-ins that ended in the last ten minutes (below). The
+store refuses that person for ten minutes more, which must be longer than any token of theirs is good for. A
+token in `LOOPBACK_TOKENS` never runs out, so take the person out of there first, and then erase. Otherwise
+their next call after ten minutes begins a new, empty store.
+
+## Ending a sign-in
+
+`endSignIn(namespace, person, signIn, env)` tells Connect that one of a person's sign-ins was ended, as when
+they lost a phone. `signIn` is the id your `callers` names it by. A token that was given out before may be good
+for some minutes yet, and whoever has the phone could register a Mac of their own with it. So end the sign-in
+first, where it gets its tokens, and call this straight after. It is safe to repeat, and is never served over
+HTTP. Where it fails with `StoreUnreachable`, Connect may not have been told: call it again.
+
+- **For ten minutes, nothing is taken from that sign-in.** Each call is answered with `auth.unauthorized`, as
+  for any token that isn't good. Ten minutes, `ENDED_KEPT`, must be longer than a token lasts. Told twice, they
+  count from the later. A token in `LOOPBACK_TOKENS` never runs out, so take it out of there first.
+- **Its pairing windows close,** those it opened and those it took a place in.
+- **Nothing else changes.** The devices it registered stay, as do their Macs' calls and the person's other
+  sign-ins. `GET /devices` says which sign-in registered each device, so the person can remove those that
+  should go. Ask them only once Connect was told, or another could still be registered meanwhile.
+- **It holds for somebody who never used Connect too.** After the ten minutes nothing is left of it.
 
 ## Stopping one account
 

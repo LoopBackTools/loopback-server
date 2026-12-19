@@ -15,7 +15,7 @@ import type {
 	ToMac,
 	WindowOpened,
 } from "../../src/contract/index.ts";
-import { eraseFrom, liftStop, stopAccount } from "../../src/store/index.ts";
+import { endSignIn, eraseFrom, liftStop, stopAccount } from "../../src/store/index.ts";
 import { machineOf, newDevice, registrationOf } from "../devices/device.ts";
 import type { Device } from "../devices/device.ts";
 import { b64u, fields, fromB64u, randomBytes } from "../devices/keys.ts";
@@ -70,11 +70,11 @@ export const newPerson = () => {
 		remove: async (body: Sent): Promise<Removals> => (await ask("POST", "/removals", body)).json(),
 		openWindow: async (holder: Device): Promise<WindowOpened> =>
 			(await ask("POST", "/windows", { holder: holder.id })).json(),
-		/** One window's WebSocket, or the refusal in its place. */
-		join: async (window: string, seat?: string) =>
+		/** One window's WebSocket, or the refusal in its place, by one of their sign-ins if it matters which. */
+		join: async (window: string, seat?: string, signIn?: string) =>
 			send(`/windows/${window}/live`, {
 				headers: {
-					Authorization: `Bearer ${name}`,
+					Authorization: `Bearer ${name}${signIn === undefined ? "" : `.${signIn}`}`,
 					Upgrade: "websocket",
 					...(seat !== undefined && { "Loopback-Connect-Seat-Token": seat }),
 				},
@@ -97,6 +97,9 @@ export const newPerson = () => {
 		},
 		/** Their account was deleted. */
 		erase: async () => Effect.runPromise(eraseFrom(exports.ConnectStore, name, {})),
+		/** One of their sign-ins was ended. */
+		endSignIn: async (signIn: string) =>
+			Effect.runPromise(endSignIn(exports.ConnectStore, name, signIn, {})),
 		/** We stopped their account, by their store's name. */
 		stop: async () =>
 			Effect.runPromise(stopAccount(exports.ConnectStore, stub().id.toString(), {})),
@@ -128,6 +131,28 @@ export const newPerson = () => {
 };
 
 export type Person = ReturnType<typeof newPerson>;
+
+/** The rows of each table of a person's store that has any, but for its record of migrations. */
+export const rowsOf = async (person: Pick<Person, "everything">) =>
+	Object.fromEntries(
+		(await person.everything())
+			.filter((of) => of.rows.length > 0 && of.table !== "effect_sql_migrations")
+			.map((of) => [of.table, of.rows]),
+	);
+
+/** What is in a person's storage, its alarm included. */
+export const left = async ({ stub }: Pick<Person, "stub">) =>
+	runInDurableObject(stub(), async (_store, { storage }) => ({
+		tables: storage.sql
+			.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")
+			.toArray()
+			.map(({ name }) => name)
+			.filter((name) => !name.startsWith("_cf_")),
+		alarm: await storage.getAlarm(),
+	}));
+
+/** What is left in a store that was never made: nothing at all. */
+export const NOTHING = { tables: [], alarm: null };
 
 /** The code a response refuses with, which its headers must say as its body does. */
 export const refusal = async (response: Response): Promise<string> => {

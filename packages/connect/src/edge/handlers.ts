@@ -88,7 +88,7 @@ const withPass = (passKeys: PassKeys, store: string, machine: string | undefined
 export const operations: Operations<Call> = {
 	Person_devices: async (call) => {
 		const { store, caller, passKeys } = person(call);
-		const listed = store.devices(caller.may);
+		const listed = store.devices(caller.signIn, caller.may);
 
 		// The store has no key to make a pass with, so each Mac's is put in here.
 		const withPasses = Effect.flatMap(listed, (answer) =>
@@ -128,14 +128,14 @@ export const operations: Operations<Call> = {
 	Person_remove: async (call, removal) => {
 		const { store, caller } = person(call);
 
-		return settle(200, store.remove(removal, caller.may));
+		return settle(200, store.remove(caller.signIn, removal, caller.may));
 	},
 	Person_openWindow: async (call, { holder }) => {
 		const by = person(call);
 
 		return settle(
 			200,
-			fully(by, () => by.store.openWindow(holder)),
+			fully(by, () => by.store.openWindow(by.caller.signIn, holder)),
 		);
 	},
 	// A WebSocket is opened before the generated routes (index.ts): one that comes this far isn't one.

@@ -13,6 +13,7 @@ import {
 import type { May } from "../domain/may.ts";
 import { refuse } from "../domain/refusals.ts";
 import { EVENTS } from "../log/index.ts";
+import { notEnded } from "./ended.ts";
 import { keepSeen, seenOf } from "./macs.ts";
 import { close, macTag, Sockets } from "./sockets.ts";
 import { change, query } from "./storage.ts";
@@ -276,6 +277,7 @@ const removeDevice = (device: string, macs: ReadonlyArray<string>, may: May, now
 
 /** Removes an entry from one Mac, or a device from every Mac, and answers an order for each. */
 export const remove = Effect.fn("Connect.remove")(function* (
+	signIn: string,
 	{ mac, entry, device }: RemovalRequest,
 	may: May,
 ) {
@@ -283,6 +285,7 @@ export const remove = Effect.fn("Connect.remove")(function* (
 
 	const orders = yield* change(
 		Effect.gen(function* () {
+			yield* notEnded(signIn);
 			const now = yield* Clock.currentTimeMillis;
 
 			const macs = (yield* query<{ readonly id: string }>`

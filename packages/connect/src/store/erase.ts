@@ -16,6 +16,13 @@ export class StoreUnreachable extends Data.TaggedError("StoreUnreachable") {
 	override readonly message = StoreUnreachable[SafeMessage];
 }
 
+/** The store of `person`, for a Worker whose environment is `env`. */
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the deployment's env, read for its build alone
+const of = (stores: ByPerson, person: string, env: unknown) =>
+	// SAFETY: the namespace is of the class `connectStore` answers, which is a `StoreStub`.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as above: the platform's own types for a stub can't be named here
+	storeOf(() => stores.get(stores.idFromName(person)) as StoreStub, env);
+
 /**
  * Erases all that Connect has of a person whose account was deleted, from the namespace of the class
  * `connectStore` answered, for a Worker whose environment is `env`. It is never served over HTTP.
@@ -23,11 +30,22 @@ export class StoreUnreachable extends Data.TaggedError("StoreUnreachable") {
 export const eraseFrom = (
 	stores: ByPerson,
 	person: string,
-	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the deployment's env, read for its build alone
+	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- as in `of`
 	env: unknown,
 ): Effect.Effect<void, StoreUnreachable> =>
-	// SAFETY: the namespace is of the class `connectStore` answers, which is a `StoreStub`.
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as above: the platform's own types for a stub can't be named here
-	storeOf(() => stores.get(stores.idFromName(person)) as StoreStub, env)
-		.erase()
-		.pipe(Effect.mapError(() => new StoreUnreachable()));
+	Effect.mapError(of(stores, person, env).erase(), () => new StoreUnreachable());
+
+/**
+ * Tells Connect that one of a person's sign-ins was ended, called as `eraseFrom` is. `signIn` is the one
+ * that `callers` names it by. For ten minutes nothing is taken that comes by it, so end it first, and
+ * then no token of it outlives that. Its pairing windows close. What it registered stays, for the person
+ * to remove. It holds for a person who never used Connect too, and is never served over HTTP.
+ */
+export const endSignIn = (
+	stores: ByPerson,
+	person: string,
+	signIn: string,
+	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- as in `of`
+	env: unknown,
+): Effect.Effect<void, StoreUnreachable> =>
+	Effect.mapError(of(stores, person, env).endSignIn(signIn), () => new StoreUnreachable());

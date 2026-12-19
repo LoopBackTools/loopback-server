@@ -17,6 +17,7 @@ import { refuse, refuseFor } from "../domain/refusals.ts";
 import { readStatement, registering } from "../domain/statement.ts";
 import type { Stated } from "../domain/statement.ts";
 import type { Registrar } from "./calls.ts";
+import { notEnded } from "./ended.ts";
 import { notErased } from "./erasure.ts";
 import { presenceOf } from "./presence.ts";
 import { removalsListed } from "./removals.ts";
@@ -136,6 +137,7 @@ export const register = Effect.fn("Connect.register")(function* (
 	yield* change(
 		Effect.gen(function* () {
 			yield* notErased;
+			yield* notEnded(signIn);
 			const now = yield* Clock.currentTimeMillis;
 			const every = yield* rows();
 			const held = every.find(({ id }) => id === device.id);
@@ -242,8 +244,13 @@ export const otherMacs = Effect.fn("Connect.macs")(function* (mac: string) {
 	return { macs } satisfies OtherMacs;
 });
 
-/** The person's devices, and all that is under way between them, as a sign-in that `may` sees them. */
-export const listed = Effect.fn("Connect.devices")(function* (store: string, may: May) {
+/** The person's devices, and all that is under way between them, as this sign-in, that `may`, sees them. */
+export const listed = Effect.fn("Connect.devices")(function* (
+	store: string,
+	signIn: string,
+	may: May,
+) {
+	yield* notEnded(signIn);
 	const now = yield* Clock.currentTimeMillis;
 	const sockets = yield* Sockets;
 
