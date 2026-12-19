@@ -1,31 +1,74 @@
 import { Clock, Effect } from "effect";
+import type { SqlClient } from "effect/sql";
 import { REMOVAL_KEPT, TUNNEL_RESTS_AFTER } from "../domain/limits.ts";
+import type { Sockets } from "./sockets.ts";
 import { query } from "./storage.ts";
 import { runTunnels } from "./tunnels.ts";
+import type { OurTunnels } from "./tunnels.ts";
 import { endWindows } from "./windows.ts";
 
 /** What the store does by itself, all on its one alarm, set for the earliest of it. */
 
-/** When the store next has something to do, if ever, in milliseconds. */
-export const nextDue = () =>
-	Effect.map(
-		query<{ readonly at: number | null }>`
+type Needs = SqlClient.SqlClient | Sockets | OurTunnels;
+
+/** When something is next to be done, if ever, in milliseconds. */
+type Next = Effect.Effect<
+	ReadonlyArray<{ readonly at: number | null }>,
+	never,
+	SqlClient.SqlClient
+>;
+
+/** One kind of thing to do. */
+interface Work {
+	readonly next: Next;
+	/**
+	 * Does all of it whose time had come by `now`. Nothing it leaves may still be due then, or the alarm
+	 * would run again at once, and go on so: what couldn't be done is put off.
+	 */
+	readonly run: (now: number) => Effect.Effect<unknown, never, Needs>;
+}
+
+/** Every kind there is. A test runs each (`due.test.ts`), and a new one can't be added without its own. */
+export const DUE = {
+	windows: {
+		next: query`SELECT MIN(closes_at) AS at FROM windows`,
+		run: endWindows,
+	},
+	removals: {
+		next: query`SELECT MIN(answered_at) + ${REMOVAL_KEPT} AS at FROM orders`,
+		run: (now) => query`DELETE FROM orders WHERE answered_at <= ${now - REMOVAL_KEPT}`,
+	},
+	tunnels: {
+		next: query`
 			SELECT MIN(at) AS at FROM (
-				SELECT MIN(closes_at) AS at FROM windows
-				UNION ALL SELECT MIN(answered_at) + ${REMOVAL_KEPT} FROM orders
-				UNION ALL SELECT MIN(due_at) FROM tunnels
+				SELECT MIN(due_at) AS at FROM tunnels
 				UNION ALL SELECT MIN(used_at) + ${TUNNEL_RESTS_AFTER} FROM tunnels WHERE wanted = 'up'
 			)
 		`,
-		([row]) => row?.at ?? undefined,
+		run: runTunnels,
+	},
+} as const satisfies Record<string, Work>;
+
+const ALL: ReadonlyArray<Work> = Object.values(DUE);
+
+/** When the store next has something to do, if ever, in milliseconds. */
+export const nextDue = () =>
+	Effect.map(
+		Effect.forEach(ALL, ({ next }) => next),
+		(found) => {
+			const times = found.flat().flatMap(({ at }) => at ?? []);
+
+			return times.length === 0 ? undefined : Math.min(...times);
+		},
 	);
 
-/** Does everything whose time has come. */
+/** Does everything whose time has come. Each kind goes at its own pace, and holds up no other. */
 export const runDue = () =>
 	Effect.gen(function* () {
 		const now = yield* Clock.currentTimeMillis;
 
-		yield* endWindows(now);
-		yield* query`DELETE FROM orders WHERE answered_at <= ${now - REMOVAL_KEPT}`;
-		yield* runTunnels;
+		yield* Effect.forEach(ALL, ({ run }) => run(now), {
+			concurrency: "unbounded",
+			discard: true,
+		});
 	});

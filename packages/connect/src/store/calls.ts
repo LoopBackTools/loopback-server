@@ -5,6 +5,7 @@ import { Data, Effect, Exit, Schema } from "effect";
 import type {
 	AddressRequest,
 	Devices,
+	OtherMacs,
 	ProblemCode,
 	Registered,
 	Registration,
@@ -93,7 +94,7 @@ export const RESTART_REASON = restartReason("store");
 
 /** The store as the edge reaches it. Each call names the code that makes it. */
 export interface StoreStub {
-	readonly devices: (calling: Calling) => Promise<Answer<Devices>>;
+	readonly devices: (may: May, calling: Calling) => Promise<Answer<Devices>>;
 	readonly register: (
 		person: string,
 		registration: Registration,
@@ -110,6 +111,7 @@ export interface StoreStub {
 		address: AddressRequest,
 		calling: Calling,
 	) => Promise<Answer<void>>;
+	readonly macs: (by: SignedBy, calling: Calling) => Promise<Answer<OtherMacs>>;
 	readonly makeTunnel: (by: SignedBy, calling: Calling) => Promise<Answer<void>>;
 	readonly tunnel: (by: SignedBy, calling: Calling) => Promise<Answer<Tunnel>>;
 	readonly replaceTunnelKey: (by: SignedBy, calling: Calling) => Promise<Answer<Tunnel>>;
@@ -177,7 +179,8 @@ export const storeOf = (
 		later(answer(async () => send(stub()), safeTwice, exitOf<A, C>));
 
 	return {
-		devices: () => ask<Devices, "account.deleted">(async (store) => store.devices(calling), true),
+		devices: (may: May) =>
+			ask<Devices, "account.deleted">(async (store) => store.devices(may, calling), true),
 		register: (person: string, registration: Registration) =>
 			ask<
 				Registered,
@@ -204,6 +207,8 @@ export const storeOf = (
 		// A Mac's call carries a number that is taken once, so none of them is ever asked twice.
 		setAddress: (by: SignedBy, address: AddressRequest) =>
 			ask<void, MacRefuses>(async (store) => store.setAddress(by, address, calling), false),
+		macs: (by: SignedBy) =>
+			ask<OtherMacs, MacRefuses>(async (store) => store.macs(by, calling), false),
 		makeTunnel: (by: SignedBy) =>
 			ask<void, MacRefuses | "tunnel.one_mac" | "tunnel.unavailable" | "rate.limited">(
 				async (store) => store.makeTunnel(by, calling),
@@ -215,7 +220,7 @@ export const storeOf = (
 				false,
 			),
 		replaceTunnelKey: (by: SignedBy) =>
-			ask<Tunnel, MacRefuses | "tunnel.not_found" | "tunnel.unavailable">(
+			ask<Tunnel, MacRefuses | "tunnel.not_found" | "tunnel.unavailable" | "rate.limited">(
 				async (store) => store.replaceTunnelKey(by, calling),
 				false,
 			),

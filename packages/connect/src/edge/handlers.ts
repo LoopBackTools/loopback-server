@@ -72,7 +72,11 @@ const fully = <A, C extends ProblemCode>(
 const later = () => refused(refuse("not_found"));
 
 export const operations: Operations<Call> = {
-	Person_devices: async (call) => settle(200, call.store.devices()),
+	Person_devices: async (call) => {
+		const { store, caller } = person(call);
+
+		return settle(200, store.devices(caller.may));
+	},
 	Person_register: async (call, registration) => {
 		const by = person(call);
 
@@ -97,6 +101,11 @@ export const operations: Operations<Call> = {
 	// A WebSocket is opened before the generated routes (index.ts): one that comes this far isn't one.
 	Person_pair: () => refused(refuse("live.upgrade_required")),
 	Mac_live: () => refused(refuse("live.upgrade_required")),
+	Mac_macs: async (call) => {
+		const { store, signed } = mac(call);
+
+		return settle(200, store.macs(signed));
+	},
 	Mac_setAddress: async (call, { way, address }) => {
 		const { store, signed } = mac(call);
 

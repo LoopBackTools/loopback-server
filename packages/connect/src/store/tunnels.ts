@@ -1,11 +1,17 @@
-import { Clock, Context, Effect } from "effect";
+import { Clock, Context, Deferred, Effect } from "effect";
 import type { AddressRequest, Tunnel, TunnelStatus } from "../contract/index.ts";
 import { randomHex } from "../domain/bytes.ts";
-import { TUNNEL_RESTS_AFTER, TUNNELS_AN_HOUR } from "../domain/limits.ts";
+import {
+	KEY_CHANGES_AN_HOUR,
+	TUNNEL_RESTS_AFTER,
+	TUNNELS_AN_HOUR,
+	TUNNELS_GOING_MAX,
+} from "../domain/limits.ts";
 import { refuse, refuseFor } from "../domain/refusals.ts";
+import type { Refusal } from "../domain/refusals.ts";
 import { EVENTS } from "../log/index.ts";
 import { TunnelsUnavailable } from "./ports.ts";
-import type { Tunnels } from "./ports.ts";
+import type { Tunnels, TunnelsFull } from "./ports.ts";
 import { Sockets } from "./sockets.ts";
 import { change, query } from "./storage.ts";
 
@@ -16,10 +22,16 @@ import { change, query } from "./storage.ts";
  * tunnel made again, which answers the one there is.
  */
 
-/** The deployment's tunnels, if it has any. */
+/** What changing a key comes to. */
+type Changing = Deferred.Deferred<
+	{ readonly key: string },
+	Refusal<"rate.limited" | "retry_later">
+>;
+
+/** The deployment's tunnels, if it has any, and each key being changed now, by its tunnel's name. */
 export class OurTunnels extends Context.Service<
 	OurTunnels,
-	{ readonly port: Tunnels | undefined }
+	{ readonly port: Tunnels | undefined; readonly changing: Map<string, Changing> }
 >()("loopback/connect/OurTunnels") {}
 
 const SECOND = 1000;
@@ -28,6 +40,9 @@ const DAY = 24 * HOUR;
 
 /** How long one call to `Tunnels` may take before it counts as unavailable. */
 const ANSWERS_WITHIN = 30 * SECOND;
+
+/** How long a Mac is told to wait, in seconds, while too many of its person's tunnels are still going. */
+const WHILE_GOING = 60;
 
 /** After how many tries a Mac is told that its tunnel failed, though it is still being tried. */
 const FAILED_AFTER = 3;
@@ -87,6 +102,12 @@ export const wakeTunnels = (mac: string, now: number) =>
 /** Wants a new tunnel, under a name never used before. */
 const anew = (mac: string, part: TunnelRow["part"], now: number) =>
 	Effect.gen(function* () {
+		const going = yield* query`SELECT 1 FROM tunnels WHERE wanted = 'gone'`;
+
+		if (going.length >= TUNNELS_GOING_MAX) {
+			return yield* refuseFor("rate.limited", WHILE_GOING);
+		}
+
 		yield* query`DELETE FROM tunnel_names WHERE made_at <= ${now - HOUR}`;
 
 		const made = yield* query<{ readonly at: number }>`
@@ -334,11 +355,15 @@ const still = (name: string, turn: number) =>
 		([row]) => row,
 	);
 
-/** Tries what is wanted of one tunnel, and writes what came of it if it is wanted still. */
-const work = (port: Tunnels, row: TunnelRow) =>
+/**
+ * Tries what is wanted of one tunnel, and writes what came of it if it is wanted still. Where the
+ * deployment has no tunnels any more, that is a try like any other that came to nothing: it is made
+ * again, ever further apart, until it has them back.
+ */
+const work = (port: Tunnels | undefined, row: TunnelRow) =>
 	Effect.gen(function* () {
 		const sockets = yield* Sockets;
-		const came = yield* tried(port, row);
+		const came = yield* port === undefined ? unavailable() : tried(port, row);
 
 		const news = yield* change(
 			Effect.gen(function* () {
@@ -394,15 +419,10 @@ const restUnused = (now: number) =>
 	});
 
 /** Does everything that is due for every tunnel. */
-export const runTunnels = Effect.gen(function* () {
+export const runTunnels = Effect.fn("Connect.tunnels")(function* (now: number) {
 	const { port } = yield* OurTunnels;
-	const now = yield* Clock.currentTimeMillis;
 
 	yield* change(restUnused(now));
-
-	if (port === undefined) {
-		return;
-	}
 
 	const due = yield* query<TunnelRow>`
 		SELECT name, mac, part, wanted, turn, status, address, tries, failing_since AS failingSince, logged
@@ -428,10 +448,14 @@ const standing = (mac: string) =>
 		return { row, moving: move === undefined ? {} : { move } };
 	});
 
+/** A key asked for while a Mac waits: it asks again soon if that can't be done now. */
+const fetched = (call: Effect.Effect<{ readonly key: string }, TunnelsFull | TunnelsUnavailable>) =>
+	asked(call).pipe(Effect.mapError(() => refuseFor("retry_later", 5)));
+
 /** Asks how a Mac's tunnel is, with its key, which `key` gets, once it is ready. */
-const shown = (
+const shown = <C extends "rate.limited" | "retry_later", R>(
 	mac: string,
-	key: (port: Tunnels, name: string) => Effect.Effect<{ readonly key: string }, unknown>,
+	key: (port: Tunnels, name: string) => Effect.Effect<{ readonly key: string }, Refusal<C>, R>,
 ) =>
 	Effect.gen(function* () {
 		const port = yield* ours;
@@ -449,9 +473,7 @@ const shown = (
 			return { status: row.status, ...moving } satisfies Tunnel;
 		}
 
-		const answer = yield* asked(key(port, row.name)).pipe(
-			Effect.mapError(() => refuseFor("retry_later", 5)),
-		);
+		const answer = yield* key(port, row.name);
 
 		// The tunnel may have been let go while its key was fetched. Then the key opens nothing.
 		if ((yield* still(row.name, row.turn)) === undefined) {
@@ -467,8 +489,64 @@ const shown = (
 	});
 
 /** How a Mac's tunnel is coming along, and its address and key once it is ready. */
-export const tunnelOf = (mac: string) => shown(mac, (port, name) => port.make({ name }));
+export const tunnelOf = (mac: string) => shown(mac, (port, name) => fetched(port.make({ name })));
 
-/** Gives a Mac's tunnel another key, and cuts off whoever held the old one. */
+/**
+ * Runs `effect` as one of the changes of key a Mac may have in an hour. One that came to nothing isn't
+ * counted, so a Mac can go on trying while the tunnels are out of reach.
+ */
+const counted = <A, E, R>(mac: string, effect: Effect.Effect<A, E, R>) =>
+	Effect.gen(function* () {
+		const taken = yield* change(
+			Effect.gen(function* () {
+				const now = yield* Clock.currentTimeMillis;
+				yield* query`DELETE FROM key_changes WHERE at <= ${now - HOUR}`;
+
+				const [first, ...rest] = yield* query<{ readonly at: number }>`
+					SELECT at FROM key_changes WHERE mac = ${mac} ORDER BY at
+				`;
+
+				if (first !== undefined && rest.length + 1 >= KEY_CHANGES_AN_HOUR) {
+					return yield* refuseFor("rate.limited", (first.at + HOUR - now) / SECOND);
+				}
+
+				const [row] = yield* query<{ readonly id: number }>`
+					INSERT INTO key_changes (mac, at) VALUES (${mac}, ${now}) RETURNING rowid AS id
+				`;
+
+				return row?.id ?? null;
+			}),
+		);
+
+		return yield* Effect.tapError(
+			effect,
+			() => query`DELETE FROM key_changes WHERE rowid = ${taken}`,
+		);
+	});
+
+/**
+ * Gives a Mac's tunnel another key, and cuts off whoever held the old one. It happens once at a time:
+ * a Mac that asks again meanwhile gets the key the first change came to.
+ */
 export const replaceTunnelKey = (mac: string) =>
-	shown(mac, (port, name) => port.replaceKey({ name }));
+	shown(mac, (port, name) =>
+		Effect.gen(function* () {
+			const { changing } = yield* OurTunnels;
+			const under = changing.get(name);
+
+			if (under !== undefined) {
+				return yield* Deferred.await(under);
+			}
+
+			const mine: Changing = Deferred.makeUnsafe();
+			changing.set(name, mine);
+
+			return yield* counted(mac, fetched(port.replaceKey({ name }))).pipe(
+				Effect.onExit((exit) =>
+					Effect.sync(() => {
+						changing.delete(name);
+					}).pipe(Effect.andThen(Deferred.done(mine, exit))),
+				),
+			);
+		}),
+	);

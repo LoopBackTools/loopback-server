@@ -117,6 +117,7 @@ describe("a Mac's call", () => {
 
 		for (const [method, path, body] of [
 			["GET", "/live", undefined],
+			["GET", "/macs", undefined],
 			["PUT", "/address", { way: "your-address", address: "https://a.example.com" }],
 			["POST", "/tunnel", undefined],
 			["GET", "/tunnel", undefined],

@@ -20,6 +20,7 @@ import { PING, PONG } from "../contract/index.ts";
 import type {
 	AddressRequest,
 	Devices,
+	OtherMacs,
 	ProblemCode,
 	Registered,
 	Registration,
@@ -35,7 +36,7 @@ import type { Refusal } from "../domain/refusals.ts";
 import { CONNECT, EVENTS } from "../log/index.ts";
 import { DIAL_HEADER, Dialling, REFUSED, RESTART_REASON } from "./calls.ts";
 import type { Answer, StoreStub } from "./calls.ts";
-import { checked, listed, register } from "./devices.ts";
+import { checked, listed, otherMacs, register } from "./devices.ts";
 import { nextDue, runDue } from "./due.ts";
 import { hear, leftLive, openLive } from "./live.ts";
 import { admitMac } from "./macs.ts";
@@ -127,7 +128,9 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 			SqliteMigrator.layer({ loader: Migrator.fromRecord(MIGRATIONS) }).pipe(
 				Layer.provideMerge(SqliteClient.layer({ storage: this.ctx.storage })),
 				Layer.merge(Layer.succeed(Sockets, socketsOf(this.ctx))),
-				Layer.merge(Layer.succeed(OurTunnels, { port: this[portsHook]().tunnels })),
+				Layer.merge(
+					Layer.succeed(OurTunnels, { port: this[portsHook]().tunnels, changing: new Map() }),
+				),
 				Layer.merge(loggerLayer(CONNECT)),
 				Layer.orDie,
 			),
@@ -190,10 +193,12 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 		return this.#runtime === undefined ? nobody : this.#run(call, this.#runtime, effect());
 	}
 
-	async devices(calling: Calling): Promise<Answer<Devices>> {
+	async devices(may: May, calling: Calling): Promise<Answer<Devices>> {
 		const store = this.ctx.id.toString();
 
-		return this.#serve("devices", calling, { value: { store, ...EMPTY } }, () => listed(store));
+		return this.#serve("devices", calling, { value: { store, ...EMPTY } }, () =>
+			listed(store, may),
+		);
 	}
 
 	/** Registers a device. The first whose signatures are good makes the store. */
@@ -255,6 +260,10 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 
 	async setAddress(by: SignedBy, address: AddressRequest, calling: Calling): Promise<Answer<void>> {
 		return this.#serveMac("setAddress", calling, by, (mac) => setAddress(mac, address));
+	}
+
+	async macs(by: SignedBy, calling: Calling): Promise<Answer<OtherMacs>> {
+		return this.#serveMac("macs", calling, by, otherMacs);
 	}
 
 	async makeTunnel(by: SignedBy, calling: Calling): Promise<Answer<void>> {

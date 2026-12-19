@@ -67,6 +67,8 @@ export const MIGRATIONS = {
 		`;
 		// Each name made in the last hour, to limit how many are.
 		yield* sql`CREATE TABLE tunnel_names (name TEXT PRIMARY KEY, made_at INTEGER NOT NULL)`;
+		// Each change of a Mac's tunnel key in the last hour, to limit how many are.
+		yield* sql`CREATE TABLE key_changes (mac TEXT NOT NULL, at INTEGER NOT NULL)`;
 		// The number of each signed call lately taken, so none is taken twice.
 		yield* sql`
 			CREATE TABLE nonces (

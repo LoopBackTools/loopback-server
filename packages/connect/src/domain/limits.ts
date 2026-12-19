@@ -42,8 +42,13 @@ export const AGAIN_MAX = 5;
 /** The finished removals that are kept, newest first. One that waits is never dropped. */
 export const FINISHED_MAX = 100;
 
-/** Tunnels of ours: new ones an hour, and how long one goes unused before it rests. */
+/**
+ * Tunnels of ours: new ones an hour, how many may still be going before another is made, how often a
+ * Mac's key changes in an hour, and how long one goes unused before it rests.
+ */
 export const TUNNELS_AN_HOUR = 5;
+export const TUNNELS_GOING_MAX = 5;
+export const KEY_CHANGES_AN_HOUR = 10;
 export const TUNNEL_RESTS_AFTER = 30 * DAY;
 
 /** What may wait for the person at once on one Mac, and how long telling them is tried. */

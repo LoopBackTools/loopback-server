@@ -217,6 +217,75 @@ describe("a tunnel of ours", () => {
 		expect(await tunnelOf(mac)).toEqual(replaced);
 	});
 
+	it("changes its key once at a time: a Mac that asks twice at once gets the same one", async () => {
+		const { mac, name } = await withTunnel();
+		const { promise, resolve } = Promise.withResolvers<void>();
+		CLOUD.until = promise;
+		const first = mac.call("POST", "/tunnel/replace");
+		await expect.poll(() => callsOf(name)).toContain(`replaceKey ${name}`);
+		const second = mac.call("POST", "/tunnel/replace");
+		// Long enough for the second to have reached the tunnels, if it were going to.
+		await scheduler.wait(200);
+		resolve();
+
+		const [one, two]: ReadonlyArray<Tunnel> = await Promise.all(
+			[first, second].map(async (asked) => (await asked).json()),
+		);
+
+		expect(one).toMatchObject({ status: "ready", key: keyOf(name) });
+		expect(two).toEqual(one);
+		expect(callsOf(name).filter((call) => call.startsWith("replaceKey "))).toHaveLength(1);
+	});
+
+	it("changes its key 10 times an hour at most, and a change that came to nothing isn't counted", async () => {
+		const { ada, mac, name } = await withTunnel();
+		const replace = async () => mac.call("POST", "/tunnel/replace");
+		CLOUD.down = true;
+
+		for (let n = 0; n < 12; n += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			expect(await refusal(await replace())).toBe("503 retry_later");
+		}
+
+		CLOUD.down = false;
+		CLOUD.calls = [];
+
+		for (let n = 0; n < 10; n += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			expect((await replace()).status).toBe(200);
+		}
+
+		const refused = await replace();
+
+		expect(Number(refused.headers.get("Retry-After"))).toBeGreaterThan(3500);
+		expect(await refusal(refused)).toBe("429 rate.limited");
+		expect(callsOf(name)).toHaveLength(10);
+		expect(await tunnelOf(mac)).toMatchObject({ status: "ready", key: keyOf(name) });
+		moveOn(ada.store, 3_601_000);
+		expect((await replace()).status).toBe(200);
+	});
+
+	it("isn't made while 5 of the person's are still going, and letting one go is never refused", async () => {
+		const { ada, mac } = await withMac();
+		CLOUD.down = true;
+
+		for (let n = 0; n < 5; n += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			expect((await mac.call("POST", "/tunnel")).status).toBe(202);
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			expect((await mac.call("DELETE", "/tunnel")).status).toBe(204);
+		}
+
+		// Past the hour in which 5 may be made, so it is only that they are still here.
+		moveOn(ada.store, 3_601_000);
+		expect(await refusal(await mac.call("POST", "/tunnel"))).toBe("429 rate.limited");
+		expect((await mac.call("DELETE", "/tunnel")).status).toBe(204);
+		CLOUD.down = false;
+		moveOn(ada.store, 3_601_000);
+		await ada.alarm();
+		expect((await mac.call("POST", "/tunnel")).status).toBe(202);
+	});
+
 	it("is there still when its key can't be had just now", async () => {
 		const { mac } = await withTunnel();
 		CLOUD.down = true;
@@ -430,6 +499,32 @@ describe("what is wanted of a tunnel", () => {
 		expect(lines.filter((line) => line.includes("connect.tunnel_stuck"))).toHaveLength(1);
 		expect(lines.join("\n")).not.toContain(name);
 		CLOUD.down = false;
+		moveOn(ada.store, 3_601_000);
+		await ada.alarm();
+		expect(CLOUD.removed.has(name)).toBe(true);
+	});
+
+	it("is tried no more than once an hour while the server has no tunnels, with one error, and then done", async () => {
+		const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+		const { ada, mac, name } = await withTunnel();
+		CLOUD.deployed = false;
+		await evictDurableObject(ada.stub());
+		expect((await mac.call("DELETE", "/tunnel")).status).toBe(204);
+
+		for (let hours = 0; hours < 40; hours += 1) {
+			moveOn(ada.store, 3_601_000);
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			await ada.alarm();
+		}
+
+		const lines = errors.mock.calls.map((line) => JSON.stringify(line));
+		errors.mockRestore();
+
+		expect(lines.filter((line) => line.includes("connect.tunnel_stuck"))).toHaveLength(1);
+		expect(await alarmIn(ada)).toBeGreaterThan(Date.now() + 3_000_000);
+		expect(CLOUD.made.has(name)).toBe(true);
+		CLOUD.deployed = true;
+		await evictDurableObject(ada.stub());
 		moveOn(ada.store, 3_601_000);
 		await ada.alarm();
 		expect(CLOUD.removed.has(name)).toBe(true);

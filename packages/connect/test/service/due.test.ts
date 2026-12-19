@@ -1,0 +1,124 @@
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { DUE } from "../../src/store/due.ts";
+import type { Device } from "../devices/device.ts";
+import { moveOn, timeOf } from "./clock.ts";
+import { macOn, newPerson } from "./service.ts";
+import type { Person } from "./service.ts";
+import { CLOUD, resetCloud } from "./tunnels.ts";
+
+beforeEach(resetCloud);
+
+interface With {
+	readonly ada: Person;
+	readonly device: Device;
+	readonly mac: ReturnType<typeof macOn>;
+}
+
+type Leaves = (of: With) => Promise<void>;
+
+/** Ada's Mac, with a tunnel that is up. */
+const up: Leaves = async ({ mac }) => {
+	await mac.call("POST", "/tunnel");
+	await expect
+		.poll(async () => (await mac.call("GET", "/tunnel")).json())
+		.toMatchObject({ status: "ready" });
+};
+
+/** The store started again, as the server it runs on is now. */
+const without = async (ada: Person) => {
+	CLOUD.deployed = false;
+	await evictDurableObject(ada.stub());
+};
+
+/** Ways to leave something due of every kind there is. */
+const WAYS: Record<keyof typeof DUE, Readonly<Record<string, Leaves>>> = {
+	windows: {
+		"a window that has run out": async ({ ada, device }) => {
+			await ada.openWindow(device);
+		},
+	},
+	removals: {
+		"a removal finished long ago": async ({ ada, device, mac }) => {
+			const line = await mac.connect();
+			await line.take();
+			const { orders } = await ada.remove({ mac: device.id, entry: crypto.randomUUID() });
+			const seen = await mac.seen(1);
+			const order = orders[0]?.id ?? "";
+			line.say({
+				type: "removed",
+				order,
+				out: [],
+				seen,
+				signature: await mac.removed(order, [], seen),
+			});
+			await line.take();
+			await line.take();
+		},
+	},
+	tunnels: {
+		"a tunnel nobody uses": up,
+		"a tunnel nobody uses, where the server has none now": async (of) => {
+			await up(of);
+			await without(of.ada);
+		},
+		"a tunnel to remove, where the server has none now": async (of) => {
+			await up(of);
+			await without(of.ada);
+			await of.mac.call("DELETE", "/tunnel");
+		},
+		"a tunnel to make, where the server has none now": async ({ ada, mac }) => {
+			CLOUD.down = true;
+			await mac.call("POST", "/tunnel");
+			await without(ada);
+		},
+		"a tunnel to make, with no room": async ({ mac }) => {
+			CLOUD.full = true;
+			await mac.call("POST", "/tunnel");
+		},
+		"a tunnel to remove, with the tunnels down": async (of) => {
+			await up(of);
+			CLOUD.down = true;
+			await of.mac.call("DELETE", "/tunnel");
+		},
+		"a tunnel to make, where each call dies": async ({ mac }) => {
+			CLOUD.broken = true;
+			await mac.call("POST", "/tunnel");
+		},
+	},
+};
+
+describe("after an alarm has run, the next is never set for a time already past", () => {
+	const ways = Object.values(WAYS).flatMap((kind) => Object.entries(kind));
+
+	it.each(ways)("with %s", async (_what, leaves) => {
+		const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+		const ada = newPerson();
+		const device = await ada.add("mac", "Study Mac");
+		await leaves({ ada, device, mac: macOn(ada, device) });
+		let due = 0;
+
+		for (const days of [0, 31, 0, 0, 1, 31]) {
+			moveOn(ada.store, days * 86_400_000 + 1000);
+
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			const { before, after, now } = await runInDurableObject(
+				ada.stub(),
+				async (store, { storage }) => {
+					const set = await storage.getAlarm();
+					await store.alarm();
+
+					return { before: set, after: await storage.getAlarm(), now: timeOf(ada.store) };
+				},
+			);
+
+			due += before === null && after === null ? 0 : 1;
+
+			expect(after ?? Infinity, `after ${days} days`).toBeGreaterThan(now);
+		}
+
+		// Each way did leave something to do: otherwise this would hold of an empty store.
+		expect(due).toBeGreaterThan(0);
+		errors.mockRestore();
+	});
+});

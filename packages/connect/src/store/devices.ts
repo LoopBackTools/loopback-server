@@ -5,12 +5,14 @@ import type {
 	Kind,
 	MacDoing,
 	MacState,
+	OtherMacs,
 	Registered,
 	Registration,
 	Way,
 } from "../contract/index.ts";
 import { verify } from "../domain/keys.ts";
 import { LEAVING_MAX, MACS_MAX, OTHERS_MAX } from "../domain/limits.ts";
+import type { May } from "../domain/may.ts";
 import { refuse } from "../domain/refusals.ts";
 import { readStatement, registering } from "../domain/statement.ts";
 import type { Stated } from "../domain/statement.ts";
@@ -162,16 +164,39 @@ export const register = Effect.fn("Connect.register")(function* (
 	return { store, id: device.id } satisfies Registered;
 });
 
-const macOf = (row: DeviceRow, heardAt: number | null, now: number): MacState => ({
+/** Where a Mac is and whether it can be reached, when it was last heard from at `heardAt`. */
+const reached = (row: DeviceRow, heardAt: number | null, now: number) => ({
 	presence: presenceOf({ ...row, heardAt }, now),
 	...(heardAt !== null && { lastSeen: iso(heardAt) }),
-	...(row.version !== null && { version: row.version }),
-	...(row.way !== null && { way: row.way }),
 	...(row.address !== null && { address: row.address }),
 });
 
-/** The person's devices, and all that is under way between them. */
-export const listed = Effect.fn("Connect.devices")(function* (store: string) {
+const macOf = (row: DeviceRow, heardAt: number | null, may: May, now: number): MacState => {
+	const { address, ...rest } = reached(row, heardAt, now);
+
+	return {
+		...rest,
+		...(row.version !== null && { version: row.version }),
+		...(row.way !== null && { way: row.way }),
+		// The web has no use for it, as only a device that was paired can reach a Mac.
+		...(may === "everything" && address !== undefined && { address }),
+	};
+};
+
+/** Where the person's other Macs are, for `mac`, which asks. */
+export const otherMacs = Effect.fn("Connect.macs")(function* (mac: string) {
+	const now = yield* Clock.currentTimeMillis;
+	const sockets = yield* Sockets;
+
+	const macs = (yield* rows())
+		.filter(({ id, kind, leaving }) => kind === "mac" && leaving === 0 && id !== mac)
+		.map((row) => ({ id: row.id, ...reached(row, sockets.heard(row.id, row.heardAt), now) }));
+
+	return { macs } satisfies OtherMacs;
+});
+
+/** The person's devices, and all that is under way between them, as a sign-in that `may` sees them. */
+export const listed = Effect.fn("Connect.devices")(function* (store: string, may: May) {
 	const now = yield* Clock.currentTimeMillis;
 	const sockets = yield* Sockets;
 
@@ -189,7 +214,7 @@ export const listed = Effect.fn("Connect.devices")(function* (store: string) {
 			},
 			registeredAt: iso(row.registeredAt),
 			leaving: row.leaving !== 0,
-			...(row.kind === "mac" && { mac: macOf(row, heardAt, now) }),
+			...(row.kind === "mac" && { mac: macOf(row, heardAt, may, now) }),
 		};
 	});
 

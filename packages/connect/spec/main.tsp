@@ -172,7 +172,7 @@ model MacState {
 
 	way?: Way;
 
-	/** Where its door is. */
+	/** Where its door is. The web isn't told. */
 	address?: string;
 }
 
@@ -192,6 +192,25 @@ model Device {
 
 	/** On a Mac. */
 	mac?: MacState;
+}
+
+/** Another Mac of the same person's, as a Mac is told of it: where it is, and whether it can be reached. */
+model OtherMac {
+	/** Worked out from its keys, so it is how a Mac is known, and nothing it says of itself is. */
+	id: DeviceId;
+
+	presence: Presence;
+
+	/** When it was last heard from, if it ever was. */
+	lastSeen?: utcDateTime;
+
+	/** Where it is reached, if it is. */
+	address?: string;
+}
+
+/** A person's Macs, but for the one that asks. Nothing here names one, or says anything of a phone. */
+model OtherMacs {
+	macs: OtherMac[];
 }
 
 /** A pairing window that is open. */
@@ -725,6 +744,13 @@ interface Mac {
 	live(
 		@path @pattern(storePattern) store: string,
 	): SwitchingProtocols | BadRequest | Unauthorized | NotFound | Gone | UpgradeRequired | TooManyRequests | Unavailable;
+
+	/** Where the person's other Macs are, for agents' calls between them. */
+	@route("/macs")
+	@get
+	macs(
+		@path @pattern(storePattern) store: string,
+	): OtherMacs | BadRequest | Unauthorized | NotFound | Gone | TooManyRequests | Unavailable;
 
 	/** Sets an address of the person's own. A tunnel of ours for this Mac is then removed. */
 	@route("/address")
