@@ -264,7 +264,8 @@ and are never served over HTTP. A name that is no person's store fails with `Sto
 
 `saidAt` is when you said it, in milliseconds since 1970, by one clock for every call. **What was said before
 the last that the store was told changes nothing,** so a stop that a queue brings late, or twice, doesn't undo
-a lift that came after it. Give the time of the command, and not of each try.
+a lift that came after it. Give the time of the command, and not of each try. Each answers `stands`, or
+`late` where a newer word was there already. If you know of no newer one, a clock was wrong.
 
 - **Its tunnels are removed, and their addresses with them.** It gets no new tunnel and no new key. Each call
   about a tunnel is answered with `tunnel.stopped`, but for the one that removes it.

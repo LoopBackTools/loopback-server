@@ -239,9 +239,14 @@ export const removeTunnel = (mac: string) =>
 	change(Effect.flatMap(Clock.currentTimeMillis, (now) => loseTunnel(mac, now)));
 
 /**
- * Writes down that the account is stopped or isn't, as was said at `saidAt`, and answers whether that
- * changed it. What was said before the last that was written down comes late, and changes nothing. It
- * refuses a store that is nobody's.
+ * What became of a word that stops an account, or lifts its stop: it stands, or it came too late, as
+ * another was said after it. One that stands already stands again.
+ */
+export type StopWord = "stands" | "late";
+
+/**
+ * Writes down that the account is stopped or isn't, as was said at `saidAt`, and answers what became of
+ * that and whether it changed anything. It refuses a store that is nobody's.
  */
 const sayStopped = (isNow: boolean, saidAt: number) =>
 	Effect.gen(function* () {
@@ -254,12 +259,12 @@ const sayStopped = (isNow: boolean, saidAt: number) =>
 		}
 
 		if (person.said !== null && saidAt < person.said) {
-			return false;
+			return { word: "late" as const, isNews: false };
 		}
 
 		yield* query`UPDATE person SET stopped = ${isNow ? 1 : 0}, stopped_said_at = ${saidAt}`;
 
-		return isNow !== (person.stopped === 1);
+		return { word: "stands" as const, isNews: isNow !== (person.stopped === 1) };
 	});
 
 /**
@@ -269,10 +274,12 @@ const sayStopped = (isNow: boolean, saidAt: number) =>
 export const stop = Effect.fn("Connect.stop")(function* (saidAt: number) {
 	const sockets = yield* Sockets;
 
-	const macs = yield* change(
+	const { word, macs } = yield* change(
 		Effect.gen(function* () {
-			if (!(yield* sayStopped(true, saidAt))) {
-				return [];
+			const told = yield* sayStopped(true, saidAt);
+
+			if (!told.isNews) {
+				return { word: told.word, macs: [] };
 			}
 
 			const now = yield* Clock.currentTimeMillis;
@@ -288,18 +295,22 @@ export const stop = Effect.fn("Connect.stop")(function* (saidAt: number) {
 				yield* loseTunnel(mac, now);
 			}
 
-			return held.map(({ mac }) => mac);
+			return { word: told.word, macs: held.map(({ mac }) => mac) };
 		}),
 	);
 
 	for (const mac of macs) {
 		sockets.tell(mac, { type: "tunnel" });
 	}
+
+	return word;
 });
 
 /** Lifts the stop. A Mac may then ask for a tunnel, and gets a new one. */
 export const lift = Effect.fn("Connect.lift")(function* (saidAt: number) {
-	yield* change(sayStopped(false, saidAt));
+	const { word } = yield* change(sayStopped(false, saidAt));
+
+	return word;
 });
 
 /** Sets an address of the person's own, in place of any tunnel of ours. */

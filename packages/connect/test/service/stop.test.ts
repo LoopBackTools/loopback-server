@@ -37,7 +37,7 @@ const doneTo = async (
 	Effect.runPromise(
 		Effect.match(doing(stores, { store, saidAt: 1 }, {}), {
 			onFailure: ({ _tag }) => _tag,
-			onSuccess: () => "done",
+			onSuccess: (word) => word,
 		}),
 	);
 
@@ -346,16 +346,17 @@ describe("an account that we stopped", () => {
 describe("what was said of an account, where it comes late", () => {
 	it("doesn't stop one again whose stop was lifted since, nor lift a stop said since", async () => {
 		const { ada, mac } = await withTunnel();
-		await ada.stop(100);
-		await ada.lift(200);
+		expect(await ada.stop(100)).toBe("stands");
+		expect(await ada.stop(100)).toBe("stands");
+		expect(await ada.lift(200)).toBe("stands");
 		await tunnelUp(mac);
 
 		// The queue brings the first stop once more.
-		await ada.stop(100);
+		expect(await ada.stop(100)).toBe("late");
 		expect(await tunnelOf(mac)).toMatchObject({ status: "ready" });
 
-		await ada.stop(300);
-		await ada.lift(200);
+		expect(await ada.stop(300)).toBe("stands");
+		expect(await ada.lift(200)).toBe("late");
 		expect(await refusal(await mac.call("POST", "/tunnel"))).toBe("403 tunnel.stopped");
 	});
 
@@ -501,7 +502,7 @@ describe("a stopped account that is deleted", () => {
 		CLOUD.down = true;
 		await ada.erase();
 		await expect.poll(() => saidOf(name)).toEqual([false]);
-		expect(await doneTo(stopAccount, ada.store)).toBe("done");
+		expect(await doneTo(stopAccount, ada.store)).toBe("stands");
 		await expect.poll(() => saidOf(name)).toEqual([false, true]);
 		expect(await refusal(await ada.ask("GET", "/devices"))).toBe("410 account.deleted");
 		await ada.lift();

@@ -59,6 +59,7 @@ import {
 	stop,
 	tunnelOf,
 } from "./tunnels.ts";
+import type { StopWord } from "./tunnels.ts";
 import { needsPerson, PersonsPhone, settled } from "./waiting.ts";
 import { leftWindow, openWindow, pair, passOn } from "./windows.ts";
 
@@ -319,11 +320,11 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 	}
 
 	/** Stops the account, one that was deleted too: its tunnels may be waiting still. */
-	async stop(saidAt: number, calling: Calling): Promise<Answer<void>> {
+	async stop(saidAt: number, calling: Calling): Promise<Answer<StopWord>> {
 		return this.#ifMade("stop", calling, NO_STORE, stop(saidAt));
 	}
 
-	async lift(saidAt: number, calling: Calling): Promise<Answer<void>> {
+	async lift(saidAt: number, calling: Calling): Promise<Answer<StopWord>> {
 		return this.#ifMade("lift", calling, NO_STORE, lift(saidAt));
 	}
 

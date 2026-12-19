@@ -18,6 +18,7 @@ import { REVISION } from "../contract/schema.ts";
 import type { May } from "../domain/may.ts";
 import { Refusal, refuseFor } from "../domain/refusals.ts";
 import type { SignedBy } from "./macs.ts";
+import type { StopWord } from "./tunnels.ts";
 
 /**
  * How the edge and the store call each other, inside the one Worker that serves both. Everything that
@@ -154,8 +155,8 @@ export interface StoreStub {
 	readonly settled: (by: SignedBy, id: string, calling: Calling) => Promise<Answer<void>>;
 	readonly erase: (calling: Calling) => Promise<Answer<void>>;
 	readonly endSignIn: (signIn: string, calling: Calling) => Promise<Answer<void>>;
-	readonly stop: (saidAt: number, calling: Calling) => Promise<Answer<void>>;
-	readonly lift: (saidAt: number, calling: Calling) => Promise<Answer<void>>;
+	readonly stop: (saidAt: number, calling: Calling) => Promise<Answer<StopWord>>;
+	readonly lift: (saidAt: number, calling: Calling) => Promise<Answer<StopWord>>;
 	/** Opens a WebSocket (`Dialling`). */
 	readonly fetch: (request: Request) => Promise<Response>;
 }
@@ -284,9 +285,9 @@ export const storeOf = (
 		endSignIn: (signIn: string) =>
 			ask<void, never>(async (store) => store.endSignIn(signIn, calling), true),
 		stop: (saidAt: number) =>
-			ask<void, "not_found">(async (store) => store.stop(saidAt, calling), true),
+			ask<StopWord, "not_found">(async (store) => store.stop(saidAt, calling), true),
 		lift: (saidAt: number) =>
-			ask<void, "not_found">(async (store) => store.lift(saidAt, calling), true),
+			ask<StopWord, "not_found">(async (store) => store.lift(saidAt, calling), true),
 		/** Opens a WebSocket. One that opens after its caller stopped waiting is hung up on at once. */
 		dial: (dial: Dial) =>
 			Effect.suspend(() => {
