@@ -4,11 +4,11 @@
  * the joiner then keeps nothing.
  */
 import { Data, Predicate } from "effect";
-import type { ApprovedMac, Device as Listed, Seen, Signatures } from "../../src/contract/index.ts";
+import type { ApprovedMac, Seen, Signatures } from "../../src/contract/index.ts";
 import { statementOf } from "./device.ts";
 import type { Device } from "./device.ts";
 import { ALG, b64u, fromB64u, randomBytes } from "./keys.ts";
-import type { Heard, Line, Service, Time } from "./lines.ts";
+import type { Listed, Heard, Line, Service, Time } from "./lines.ts";
 import { readPairing } from "./messages.ts";
 import type { Said, SaidOf } from "./messages.ts";
 import {

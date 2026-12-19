@@ -130,12 +130,14 @@ export const isBefore = (version: string, other: string) =>
 
 /** Whoever signs the lists, and a shelf for a Mac that believes them, with one that ends in 90 days. */
 export const newSigner = async () => {
-	// SAFETY: an Ed25519 key is always a pair, which the platform's types can't tell.
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as above
-	const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
+	const made: unknown = await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
 		"sign",
 		"verify",
-	])) as Pair;
+	]);
+
+	// SAFETY: an Ed25519 key is always a pair, which the platform's types can't tell.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as above
+	const pair = made as Pair;
 
 	const sign = async (
 		number: number,

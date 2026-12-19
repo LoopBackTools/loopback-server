@@ -1,6 +1,10 @@
 /** How the test devices reach a service, whichever one it is, and the time they go by. */
-import type { Device as Listed, Registration } from "../../src/contract/index.ts";
+import type { Registration } from "../../src/contract/index.ts";
+import type { Device as AnyListed } from "../../src/contract/schema.ts";
 import type { Device } from "./device.ts";
+
+/** A device as a reader takes it, whatever a later revision added to it. */
+export type Listed = typeof AnyListed.Type;
 
 /** What came on a WebSocket: a message, something in a binary frame, or the code it was closed with, and the reason if it gave one. */
 export type Heard =
