@@ -10,10 +10,12 @@ export interface Caller {
 	readonly person: string;
 	readonly may: May;
 	/**
-	 * Which sign-in this is, by an id that stays the same as its tokens are renewed. It is kept with each
-	 * device it registers, so whoever ends it can be told what it added. It opens nothing.
+	 * Which sign-in this is, by an id that stays the same as its tokens are renewed, such as its session's,
+	 * and never a token. Each has its own limits, so that whoever holds a stolen phone can't use up what the
+	 * person needs to remove it. It is kept with each device it registers, so whoever ends it can be told
+	 * what it added. It opens nothing.
 	 */
-	readonly signIn?: string;
+	readonly signIn: string;
 }
 
 /** No sign-in, or one the deployment doesn't take. `challenge` is for `WWW-Authenticate`. */
@@ -32,13 +34,14 @@ export type Callers = (request: Request) => Effect.Effect<Caller, Unauthorized |
 
 /**
  * What a call counts against. `live` is a Mac's one connection, where it hears of removals, and is to be
- * counted apart from its other `calls`: nothing else a Mac asks may use up what that has.
+ * counted apart from its other `calls`: nothing else a Mac asks may use up what that has. So are a
+ * sign-in's `removals` from its other `calls`.
  */
 export type Counted =
 	/** One Mac's key, which has proved itself. */
 	| { readonly per: "key"; readonly id: string; readonly of: "live" | "calls" }
-	/** One sign-in of a person's, or the person, where their token names none. */
-	| { readonly per: "sign-in"; readonly id: string };
+	/** One sign-in of a person's. */
+	| { readonly per: "sign-in"; readonly id: string; readonly of: "removals" | "calls" };
 
 /** Whether one more may be made now. It is asked before any store is reached. */
 export type Limit = (counted: Counted) => Effect.Effect<boolean, CannotSay>;

@@ -4,6 +4,7 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { Effect } from "effect";
 import type { Schema } from "effect";
+import { vi } from "vitest";
 import { API_PATH } from "../../src/contract/index.ts";
 import type {
 	Devices,
@@ -276,6 +277,44 @@ export const macOn = (person: Person, device: Device) => {
 			};
 		},
 	};
+};
+
+/**
+ * Does `act` while the statement a person's store runs `at`th from now fails, and answers that statement,
+ * or nothing where fewer were run. No other store may be asked anything meanwhile.
+ */
+export const failingAt = async (
+	{ stub }: Pick<Person, "stub">,
+	at: number,
+	act: () => Promise<void>,
+): Promise<string | undefined> => {
+	const spy = await runInDurableObject(stub(), (_store, { storage }) => {
+		// Every store's SQL is of the one class, which is all there is to take hold of here.
+		// oxlint-disable-next-line typescript/no-unsafe-assignment -- the platform's types leave a prototype as any
+		const kind: SqlStorage = Object.getPrototypeOf(storage.sql);
+		// oxlint-disable-next-line typescript/unbound-method -- it is only ever called on the SQL it was asked of
+		const { exec } = kind;
+		const all = vi.spyOn(kind, "exec");
+
+		return {
+			all: all.mockImplementation(function asked(this: SqlStorage, sql, ...values) {
+				if (all.mock.calls.length === at) {
+					throw new Error("The statement failed.");
+				}
+
+				// oxlint-disable-next-line typescript/no-unsafe-argument -- the platform takes a statement's values as any
+				return exec.call(this, sql, ...values);
+			}),
+		};
+	});
+
+	try {
+		await act();
+
+		return spy.all.mock.calls[at - 1]?.[0].trim().replaceAll(/\s+/g, " ");
+	} finally {
+		spy.all.mockRestore();
+	}
 };
 
 /** Waits until `check` holds, for what a test has no answer to wait on. */

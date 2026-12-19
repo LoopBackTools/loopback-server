@@ -138,7 +138,7 @@ export const settleAll = (mac: string, now: number) => settling(mac, undefined, 
 const phonesSignIns = Effect.map(
 	query<{ readonly signIn: string }>`
 		SELECT DISTINCT sign_in AS signIn FROM devices
-		WHERE kind <> 'mac' AND leaving = 0 AND sign_in IS NOT NULL ORDER BY sign_in
+		WHERE kind <> 'mac' AND leaving = 0 ORDER BY sign_in
 	`,
 	(rows) => rows.map(({ signIn }) => signIn),
 );

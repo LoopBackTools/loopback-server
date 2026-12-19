@@ -6,9 +6,9 @@ import { DIAL_HEADER, Dialling } from "../../src/store/calls.ts";
 import type { Called } from "../../src/store/calls.ts";
 import { machineOf } from "../devices/device.ts";
 import type { Device } from "../devices/device.ts";
-import { newKey } from "../devices/keys.ts";
+import { b64u, newKey, randomBytes } from "../devices/keys.ts";
 import { moveOn } from "./clock.ts";
-import { fetchIt, listen, macOn, newPerson, refusal, signed, until } from "./service.ts";
+import { failingAt, fetchIt, listen, macOn, newPerson, refusal, signed, until } from "./service.ts";
 import type { Person } from "./service.ts";
 import { HELD } from "./worker.ts";
 
@@ -197,6 +197,101 @@ describe("a Mac's connection", () => {
 		}
 
 		expect(await line.closed).toBe(4009);
+	});
+
+	it("takes an answer for each time it was sent one removal, however often that was pressed", async () => {
+		const { ada, mac, line } = await connected();
+		const phone = await ada.add("phone", "Stolen phone");
+		const seen = await mac.seen(1);
+		line.say(state(seen));
+		await line.take();
+
+		// 130 in a minute, as somebody who holds the phone might, where a Mac may say 120 unasked.
+		for (let n = 0; n < 130; n += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			await ada.remove({ device: phone.id });
+		}
+
+		for (let n = 0; n < 130; n += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			const message = await line.take();
+
+			if (message.type !== "removal") {
+				throw new Error(`Not a removal: ${message.type}`);
+			}
+
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			const signature = await mac.removed(message.order, [], seen);
+			const { order } = message;
+			line.say({ type: "removed", order, out: [], seen, held: seen.print, signature });
+		}
+
+		line.say(state(seen, seen.print));
+
+		for (let n = 0; n < 131; n += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- each answer in turn
+			expect(await line.take()).toEqual({ type: "seen", seen });
+		}
+	});
+
+	it("is closed by an answer whose `seen` isn't signed, though the answer over it is", async () => {
+		const { ada, mac, line } = await connected();
+		const phone = await ada.add("phone", "Phone");
+		await ada.remove({ device: phone.id });
+		const message = await line.take();
+		const seen = { ...(await mac.seen(1)), sig: b64u(randomBytes(64)) };
+		const order = message.type === "removal" ? message.order : "";
+		const signature = await mac.removed(order, [], seen);
+		line.say({ type: "removed", order, out: [], seen, signature });
+
+		expect(await line.closed).toBe(4005);
+		expect((await ada.devices()).removals[0]?.answer).toBeUndefined();
+		expect(await (await mac.connect()).take()).toEqual({ type: "seen", waiting: 1 });
+	});
+
+	it("is closed where the store fails on what it said, so that its Mac says it again", async () => {
+		const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+		const ended = new Set<string>();
+		let isWhole = false;
+
+		for (let at = 1; !isWhole; at += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- one statement at a time
+			const { ada, mac, line } = await connected();
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			const phone = await ada.add("phone", "Phone");
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			await ada.remove({ device: phone.id });
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			const message = await line.take();
+			const order = message.type === "removal" ? message.order : "";
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			const seen = await mac.seen(1);
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			const signature = await mac.removed(order, [], seen);
+
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			const failed = await failingAt(ada, at, async () => {
+				line.say({ type: "removed", order, out: [], seen, signature });
+				// Whatever it is told first, the store has then taken the answer or failed at it.
+				line.socket.send("ping");
+				await Promise.race([line.closed, line.next()]);
+				await scheduler.wait(20);
+			});
+
+			isWhole = failed === undefined;
+
+			if (!isWhole) {
+				// oxlint-disable-next-line no-await-in-loop -- as above
+				const { removals } = await ada.devices();
+				// oxlint-disable-next-line no-await-in-loop -- as above
+				const code = await Promise.race([line.closed, scheduler.wait(200)]);
+				ended.add(`${code ?? "open"}, ${removals[0]?.answer === undefined ? "waits" : "finished"}`);
+			}
+		}
+
+		errors.mockRestore();
+		// What fails after the answer was written, as setting the alarm may, finds the order finished.
+		expect([...ended].toSorted()).toEqual(["1011, finished", "1011, waits"]);
 	});
 
 	it("stays when a call the edge gave up on reaches the store late, which changes nothing", async () => {

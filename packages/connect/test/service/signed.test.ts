@@ -1,9 +1,15 @@
+import { createExecutionContext } from "cloudflare:test";
+import { env, exports } from "cloudflare:workers";
+import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+import { API_PATH } from "../../src/contract/index.ts";
 import type { Problem } from "../../src/contract/index.ts";
+import { createConnect } from "../../src/edge/index.ts";
 import { newDevice } from "../devices/device.ts";
+import { signCall } from "../devices/request.ts";
 import { moveOn } from "./clock.ts";
 import { passFor } from "./passes.ts";
-import { fetchIt, listen, macOn, newPerson, refusal, send, signed } from "./service.ts";
+import { fetchIt, listen, macOn, newPerson, ORIGIN, refusal, send, signed } from "./service.ts";
 import { LIMITED, REACHED, UNASKED } from "./worker.ts";
 
 const live = (store: string) => `/stores/${store}/live`;
@@ -268,5 +274,38 @@ describe("a Mac's call", () => {
 		moveOn(ada.store, 2000);
 		await macOn(ada, mac).open();
 		expect(await numbers()).toBe(2);
+	});
+});
+
+/** A GET with a body, as the runtime hands one over that came by a socket. Nobody can make one there, or pass it on. */
+const getWithBody = (url: string, headers: Readonly<Record<string, string>>, body: string) =>
+	Object.defineProperty(new Request(url, { method: "POST", headers, body }), "method", {
+		value: "GET",
+	});
+
+describe("a GET that comes with a body", () => {
+	it("is refused as any other mistake in a call is, whoever sends it", async () => {
+		const ada = newPerson();
+		const mac = await ada.add("mac", "Study Mac");
+
+		const connect = createConnect<Env>({
+			store: () => exports.ConnectStore,
+			callers: () => () =>
+				Effect.succeed({ person: ada.name, may: "everything", signIn: "an app" } as const),
+		});
+
+		const body = "{}";
+		const pass = await passFor(ada.store, mac);
+		const call = await signCall(ORIGIN, mac, `/stores/${ada.store}/macs`, { body, pass });
+
+		for (const request of [
+			getWithBody(`${ORIGIN}${API_PATH}/devices`, {}, body),
+			getWithBody(call.url, call.headers, body),
+		]) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			const response = await connect.fetch(request, env, createExecutionContext());
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			expect(await refusal(response)).toBe("400 request.invalid");
+		}
 	});
 });

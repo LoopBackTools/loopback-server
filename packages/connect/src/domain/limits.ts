@@ -3,7 +3,7 @@ const SECOND = 1000;
 export const MINUTE = 60 * SECOND;
 export const DAY = 24 * 60 * MINUTE;
 
-/** A name's length, in Unicode code points after NFC. */
+/** A name's length, in Unicode code points, as it came. */
 export const NAME_MAX = 64;
 
 /** A request's body, in bytes. */
@@ -41,15 +41,27 @@ export const SAID_A_MINUTE = 120;
 /** How long a Mac may be updating before it counts as offline. */
 export const UPDATING_FOR = 5 * MINUTE;
 
-/** How long a finished removal is listed, and how many may wait for devices that aren't registered. */
+/**
+ * How long a finished removal is listed, how many may wait for devices that aren't registered, or for
+ * entries on one Mac, and how many orders for one of those, or for one device, may wait for a Mac.
+ */
 export const REMOVAL_KEPT = 30 * DAY;
 export const STRANGERS_MAX = 50;
+export const ORDERS_EACH_MAX = 8;
 
 /** How often one removal is sent again on one connection, when the Mac's answer doesn't finish it. */
 export const AGAIN_MAX = 5;
 
-/** The finished removals that are kept, newest first. One that waits is never dropped. */
+/**
+ * The finished removals that are kept, newest first: so many that shut somebody out, as many that shut out
+ * nobody, and the last few that shut somebody out for each Mac the person still has. One that waits is
+ * never dropped.
+ *
+ * Anybody can make up what to remove, but then it shuts out nobody, and a Mac of a thief's can make up whom
+ * it shut out, but for itself alone. All that are kept go out in one answer, and each may be some 20 KB.
+ */
 export const FINISHED_MAX = 100;
+export const FINISHED_EACH_MAC = 10;
 
 /**
  * Tunnels of ours: new ones an hour, how many may still be going before another is made, how often a

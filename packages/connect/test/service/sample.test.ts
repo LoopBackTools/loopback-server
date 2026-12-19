@@ -1,4 +1,4 @@
-import { RetryLater, Unauthorized as NotSignedIn } from "@loopbacktools/server/edge";
+import { RetryLater, tokensGate, Unauthorized as NotSignedIn } from "@loopbacktools/server/edge";
 import { Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
 import { callersOf } from "../../dev/callers.ts";
@@ -13,6 +13,23 @@ const said = async (answer: Effect.Effect<never, NotSignedIn>) =>
 	);
 
 describe("who a self-hosted call is from", () => {
+	it("is a person by the one token of their own, which is their sign-in, and never their agents", async () => {
+		const inbox = "ada-inbox-0123456789abcdef0123456789abcdef01";
+		const agents = "ada-agents-0123456789abcdef0123456789abcdef01";
+
+		const by = async (token: string) =>
+			Effect.runPromiseExit(
+				callersOf(tokensGate(JSON.stringify({ ada: { inbox, agents } })))(
+					new Request(request, { headers: { Authorization: `Bearer ${token}` } }),
+				),
+			);
+
+		expect(await by(inbox)).toEqual(
+			Exit.succeed({ person: "ada", may: "everything", signIn: "ada" }),
+		);
+		expect(await by(agents)).toEqual(Exit.fail(new Unauthorized({})));
+	});
+
 	it("is asked to try again where the gate's sign-in is out of reach, and is let in by nothing else", async () => {
 		expect(await said(Effect.die(new RetryLater()))).toEqual(Exit.fail(new CannotSay()));
 		expect(

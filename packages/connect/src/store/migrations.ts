@@ -18,7 +18,7 @@ export const MIGRATIONS = {
 		yield* sql`
 			CREATE TABLE devices (
 				id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL,
-				registered_at INTEGER NOT NULL, leaving INTEGER NOT NULL DEFAULT 0, sign_in TEXT
+				registered_at INTEGER NOT NULL, leaving INTEGER NOT NULL DEFAULT 0, sign_in TEXT NOT NULL
 			)
 		`;
 		// Each device's keys, by their own ids, so no key is ever held twice.
@@ -28,32 +28,32 @@ export const MIGRATIONS = {
 				UNIQUE (device, role)
 			)
 		`;
-		// When each sign-in last registered each Mac in the last day, to limit how many. Where the deployment
-		// names no sign-in it is empty, and counted as the person's.
+		// When each sign-in last registered each Mac in the last day, to limit how many.
 		yield* sql`
 			CREATE TABLE macs_new (
 				sign_in TEXT NOT NULL, mac TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (sign_in, mac)
 			)
 		`;
-		// What each Mac last said of itself, when it was last heard from, and the `seen` it last gave.
+		// What each Mac last said of itself, when it was last heard from, the `seen` it last gave, and how many
+		// answers it owes for the removals it was sent on the connection it has.
 		yield* sql`
 			CREATE TABLE macs (
 				device TEXT PRIMARY KEY, way TEXT, address TEXT, version TEXT, doing TEXT,
-				said_at INTEGER, heard_at INTEGER, seen_number INTEGER, seen_print TEXT, seen_sig TEXT
+				said_at INTEGER, heard_at INTEGER, seen_number INTEGER, seen_print TEXT, seen_sig TEXT,
+				owed INTEGER NOT NULL DEFAULT 0
 			)
 		`;
-		// Each removal for one Mac, of an entry or of a device, how often it was sent again on the Mac's
-		// connection, and what the Mac answered.
+		// Each removal for one Mac, of an entry or of a device, whether the Mac was ever sent it, how often it
+		// was sent again on the Mac's connection, and what the Mac answered.
 		yield* sql`
 			CREATE TABLE orders (
 				id TEXT PRIMARY KEY, mac TEXT NOT NULL, entry TEXT, device TEXT, asked_at INTEGER NOT NULL,
-				again INTEGER NOT NULL DEFAULT 0, answered_at INTEGER, shut_out TEXT, seen_number INTEGER, seen_print TEXT, seen_sig TEXT,
+				sent INTEGER NOT NULL DEFAULT 0, again INTEGER NOT NULL DEFAULT 0, answered_at INTEGER, shut_out TEXT, seen_number INTEGER, seen_print TEXT, seen_sig TEXT,
 				signature TEXT
 			)
 		`;
 		yield* sql`
-			CREATE UNIQUE INDEX orders_waiting ON orders (mac, COALESCE(entry, ''), COALESCE(device, ''))
-			WHERE answered_at IS NULL
+			CREATE INDEX orders_waiting ON orders (mac) WHERE answered_at IS NULL
 		`;
 		// Each pairing window that is open, and the holder's seat as its SHA-256.
 		yield* sql`

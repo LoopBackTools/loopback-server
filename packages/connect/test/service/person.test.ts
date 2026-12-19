@@ -30,7 +30,7 @@ describe("a person's devices", () => {
 	it("are registered with a statement and a signature from each key", async () => {
 		const ada = newPerson();
 		const mac = await ada.add("mac", "Study Mac");
-		const phone = await ada.add("phone", "Zoe\u0301\u2019s iPhone");
+		const phone = await ada.add("phone", "Zo\u00e9\u2019s iPhone");
 		const { devices } = await ada.devices();
 
 		expect(devices.map(({ id, kind, name }) => ({ id, kind, name }))).toEqual(
@@ -48,6 +48,42 @@ describe("a person's devices", () => {
 			mac: { presence: "offline" },
 		});
 	});
+
+	it.each([
+		["a letter and its accent apart", "Zoe\u0301", "Zo\u00e9"],
+		["letters that macOS composes and this runtime may not", "\u{105D2}\u0307", "\u{105C9}"],
+		["the same, composed", "\u{105C9}", "\u{105D2}\u0307"],
+	])(
+		"keep a name exactly as it came, whoever would write it otherwise: %s",
+		async (_what, name, other) => {
+			const ada = newPerson();
+			const device = await ada.add("mac", name);
+			const mac = macOn(ada, device);
+			const phone = await ada.add("phone", "Phone");
+			await ada.remove({ device: phone.id });
+			const line = await mac.connect();
+			await line.take();
+			const message = await line.take();
+
+			if (message.type !== "removal") {
+				throw new Error(`Not a removal: ${message.type}`);
+			}
+
+			const out = [{ id: phone.id, name }];
+			const seen = await mac.seen(1);
+			const signature = await mac.removed(message.order, out, seen);
+			line.say({ type: "removed", order: message.order, out, seen, signature });
+			expect(await line.take()).toEqual({ type: "seen" });
+			const { devices, removals } = await ada.devices();
+
+			expect(devices[0]?.name).toBe(name);
+			expect(removals[0]?.answer).toMatchObject({ out, signature });
+			// The same device again, under another way to write that name, is another statement.
+			expect(await refusal(await ada.register({ ...device, name: other }))).toBe(
+				"409 device.exists",
+			);
+		},
+	);
 
 	it("are refused with a signature missing or wrong from any one key, and leave nothing", async () => {
 		const ada = newPerson();
@@ -219,7 +255,11 @@ describe("a sign-in", () => {
 		await ada.register(phone, "s1");
 		await ada.register(old);
 
-		expect(await signIns()).toEqual({ [mac.id]: "s1", [phone.id]: "s1", [old.id]: undefined });
+		expect(await signIns()).toEqual({
+			[mac.id]: "s1",
+			[phone.id]: "s1",
+			[old.id]: `${ada.name}-app`,
+		});
 		await ada.register(phone, "s2");
 		await ada.register(old, "s3");
 
@@ -263,7 +303,7 @@ describe("a sign-in", () => {
 	it("is limited by their sign-in, before their store, so a stolen phone's can't use up the web's", async () => {
 		const ada = newPerson();
 		const phone = await ada.add("phone", "Lost phone");
-		LIMITED.add("sign-in s8");
+		LIMITED.add("calls s8");
 		const before = REACHED.get(ada.store);
 
 		const asked = async (signIn: string, init: RequestInit = {}) =>
@@ -282,11 +322,36 @@ describe("a sign-in", () => {
 
 		expect((await asked("s9")).status).toBe(200);
 		expect((await ada.ask("POST", "/removals", { device: phone.id }, "web")).status).toBe(200);
+	});
 
-		// The web's names no sign-in, so it is counted by the person.
-		LIMITED.add(`sign-in ${ada.name}`);
-		expect(await refusal(await asked("web"))).toBe("429 rate.limited");
-		expect((await asked("s9")).status).toBe(200);
+	it("is counted for each sign-in on the web too, so a thief's browser can't use up the person's", async () => {
+		const ada = newPerson();
+		const phone = await ada.add("phone", "Stolen phone");
+		LIMITED.add("calls w1").add("removals w1");
+
+		expect(await refusal(await ada.ask("GET", "/devices", undefined, "w1"))).toBe(
+			"429 rate.limited",
+		);
+		expect((await ada.ask("GET", "/devices", undefined, "w2")).status).toBe(200);
+		expect((await ada.ask("POST", "/removals", { device: phone.id }, "w2")).status).toBe(200);
+	});
+
+	it("has a count of its own for removals, which nothing else it asks can use up", async () => {
+		const ada = newPerson();
+		const phone = await ada.add("phone", "Lost phone");
+		LIMITED.add("calls s6").add("removals s7");
+
+		expect(await refusal(await ada.ask("GET", "/devices", undefined, "s6"))).toBe(
+			"429 rate.limited",
+		);
+		expect((await ada.ask("POST", "/removals", { device: phone.id }, "s6")).status).toBe(200);
+
+		const before = REACHED.get(ada.store);
+		expect(await refusal(await ada.ask("POST", "/removals", { device: phone.id }, "s7"))).toBe(
+			"429 rate.limited",
+		);
+		expect(REACHED.get(ada.store)).toBe(before);
+		expect((await ada.ask("GET", "/devices", undefined, "s7")).status).toBe(200);
 	});
 
 	it("is asked to try again while their sign-in can't be checked", async () => {

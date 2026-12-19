@@ -79,7 +79,7 @@ const STEPS = {
 	},
 	"the same Mac again": async ({ ada, study }) =>
 		Effect.flatMap(checked(ada.store, await registrationOf(study, ada.store)), (device) =>
-			register(ada.store, { person: ada.name }, device),
+			register(ada.store, { person: ada.name, signIn: `${ada.name}-app` }, device),
 		),
 	"a Mac let in": ({ study }) => admitMac({ key: machineOf(study).id, nonce: "n" }),
 	"a tunnel": ({ study }) => startTunnel(study.id),

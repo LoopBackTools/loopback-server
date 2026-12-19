@@ -143,6 +143,29 @@ describe("what is owed", () => {
 	});
 });
 
+describe("an alarm that fails", () => {
+	it("is set again, for a minute on", async () => {
+		const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+		const ada = newPerson();
+		const mac = await ada.add("mac", "Study Mac");
+		await ada.openWindow(mac);
+		await runInDurableObject(ada.stub(), (_store, { storage }) => {
+			storage.sql.exec("ALTER TABLE windows RENAME TO windows_gone");
+		});
+		const before = Date.now();
+		await ada.alarm();
+
+		const next = await runInDurableObject(ada.stub(), async (_store, { storage }) =>
+			storage.getAlarm(),
+		);
+
+		errors.mockRestore();
+
+		expect(next).toBeGreaterThanOrEqual(before + 60_000);
+		expect(next).toBeLessThanOrEqual(Date.now() + 60_000);
+	});
+});
+
 describe("after an alarm has run, the next is never set for a time already past", () => {
 	const ways = Object.values(WAYS).flatMap((kind) => Object.entries(kind));
 

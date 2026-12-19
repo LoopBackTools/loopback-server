@@ -3,7 +3,13 @@ import { CLOSE } from "../contract/index.ts";
 import type { Order, Removal, RemovalMessage, RemovalRequest } from "../contract/index.ts";
 import type { FromMac } from "../contract/schema.ts";
 import { randomHex } from "../domain/bytes.ts";
-import { AGAIN_MAX, FINISHED_MAX, STRANGERS_MAX } from "../domain/limits.ts";
+import {
+	AGAIN_MAX,
+	FINISHED_EACH_MAC,
+	FINISHED_MAX,
+	ORDERS_EACH_MAX,
+	STRANGERS_MAX,
+} from "../domain/limits.ts";
 import type { May } from "../domain/may.ts";
 import { refuse } from "../domain/refusals.ts";
 import { EVENTS } from "../log/index.ts";
@@ -53,7 +59,7 @@ export const removalsListed = () =>
 		const rows = yield* query<OrderRow>`
 			SELECT id, mac, entry, device, asked_at AS askedAt, answered_at AS answeredAt,
 				shut_out AS shutOut, seen_number AS number, seen_print AS print, seen_sig AS sig, signature
-			FROM orders ORDER BY asked_at, id
+			FROM orders ORDER BY asked_at, rowid
 		`;
 
 		return yield* Effect.forEach(rows, (row) =>
@@ -96,18 +102,34 @@ type Target = Pick<OrderRow, "id" | "entry" | "device">;
 /** A removal as a Mac is sent it. */
 const sent = (row: Target): RemovalMessage => ({ type: "removal", order: row.id, ...target(row) });
 
-/** The removals a Mac hasn't answered, oldest first, for a connection it has just opened. */
+/** The removals a Mac hasn't answered, oldest first, to send on a connection it has just opened. */
 export const removalsAfresh = (mac: string) =>
 	Effect.gen(function* () {
-		yield* query`UPDATE orders SET again = 0 WHERE mac = ${mac} AND answered_at IS NULL`;
+		yield* query`UPDATE orders SET sent = 1, again = 0 WHERE mac = ${mac} AND answered_at IS NULL`;
 
 		const rows = yield* query<Target>`
 			SELECT id, entry, device FROM orders WHERE mac = ${mac} AND answered_at IS NULL
-			ORDER BY asked_at, id
+			ORDER BY asked_at, rowid
 		`;
+
+		yield* query`UPDATE macs SET owed = ${rows.length} WHERE device = ${mac}`;
 
 		return rows.map(sent);
 	});
+
+/** A removal is about to be sent on the connection a Mac has: one more answer it owes. */
+const owing = (mac: string) => query`UPDATE macs SET owed = owed + 1 WHERE device = ${mac}`;
+
+/**
+ * Whether a Mac still owed an answer, which it now gave: one for each time it was sent a removal on the
+ * connection it has, whichever that was and whatever became of it since. So a Mac that repeats one answer
+ * for ever owes nothing soon.
+ */
+export const takeOwed = (mac: string) =>
+	Effect.map(
+		query`UPDATE macs SET owed = owed - 1 WHERE device = ${mac} AND owed > 0 RETURNING owed`,
+		(rows) => rows.length > 0,
+	);
 
 /**
  * An order whose answer didn't finish it, to send again: up to a few times on one connection, and then
@@ -130,36 +152,55 @@ const onceMore = (mac: string, order: string) =>
 			return undefined;
 		}
 
+		yield* owing(mac);
+
 		return sent(row);
 	});
 
-/**
- * Whether a Mac owes an answer to this order: one for each time it was sent on the connection it has,
- * which is once as that opened or as it was asked for, and once more for each answer that didn't finish
- * it. So a Mac that repeats one answer for ever owes nothing soon.
- */
-export const isOwed = (mac: string, order: string) =>
-	Effect.map(
-		query`
-			SELECT 1 FROM orders
-			WHERE id = ${order} AND mac = ${mac} AND answered_at IS NULL AND again <= ${AGAIN_MAX}
-		`,
-		(rows) => rows.length > 0,
-	);
+/** An order for one Mac, and whether to send it now, on the connection the Mac has. */
+interface Ordered extends Order {
+	readonly isSent: boolean;
+}
 
-/** One order for one Mac: the one already waiting for the same thing, or a new one. */
+/**
+ * One order for one Mac. The one that already waits for the same thing serves, if the Mac was never sent
+ * it. Otherwise it is a new one, with a number of its own, and the other waits on: the Mac may have
+ * answered that, and the device been added back since, and that answer, as it comes late, must finish
+ * nothing that was asked after it. It can't take the other's place either, as whom that shut out is kept
+ * under its number. Where too many wait already, the newest goes for it.
+ */
 const orderFor = (mac: string, entry: string | null, device: string | null, now: number) =>
 	Effect.gen(function* () {
-		yield* query`
-			INSERT INTO orders (id, mac, entry, device, asked_at)
-			VALUES (${randomHex(16)}, ${mac}, ${entry}, ${device}, ${now})
-			ON CONFLICT DO NOTHING
+		const sockets = yield* Sockets;
+		const isSent = sockets.under(macTag(mac)).length > 0;
+
+		const waiting = yield* query<{ readonly id: string; readonly sent: number }>`
+			SELECT id, sent FROM orders
+			WHERE mac = ${mac} AND entry IS ${entry} AND device IS ${device} AND answered_at IS NULL
+			ORDER BY rowid DESC
 		`;
 
-		return yield* query<Order>`
-			SELECT id, mac FROM orders
-			WHERE mac = ${mac} AND entry IS ${entry} AND device IS ${device} AND answered_at IS NULL
-		`;
+		const [newest] = waiting;
+		const unsent = waiting.find((order) => order.sent === 0);
+		const id = unsent?.id ?? randomHex(16);
+
+		if (unsent === undefined) {
+			if (newest !== undefined && waiting.length >= ORDERS_EACH_MAX) {
+				yield* query`DELETE FROM orders WHERE id = ${newest.id}`;
+			}
+
+			yield* query`
+				INSERT INTO orders (id, mac, entry, device, asked_at)
+				VALUES (${id}, ${mac}, ${entry}, ${device}, ${now})
+			`;
+		}
+
+		if (isSent) {
+			yield* query`UPDATE orders SET sent = 1 WHERE id = ${id}`;
+			yield* owing(mac);
+		}
+
+		return { id, mac, isSent } satisfies Ordered;
 	});
 
 /** Lets go of each device that is leaving and that no Mac has still to answer for. */
@@ -180,12 +221,12 @@ const letGo = () =>
 const removeEntry = (mac: string, entry: string, now: number) =>
 	Effect.gen(function* () {
 		const waiting = yield* query<{ readonly entry: string }>`
-			SELECT entry FROM orders WHERE mac = ${mac} AND entry IS NOT NULL AND answered_at IS NULL
+			SELECT DISTINCT entry FROM orders WHERE mac = ${mac} AND entry IS NOT NULL AND answered_at IS NULL
 		`;
 
 		return waiting.length >= STRANGERS_MAX && !waiting.some((each) => each.entry === entry)
 			? yield* refuse("removals.full")
-			: yield* orderFor(mac, entry, null, now);
+			: [yield* orderFor(mac, entry, null, now)];
 	});
 
 const removeDevice = (device: string, macs: ReadonlyArray<string>, may: May, now: number) =>
@@ -230,7 +271,7 @@ const removeDevice = (device: string, macs: ReadonlyArray<string>, may: May, now
 
 		yield* letGo();
 
-		return orders.flat();
+		return orders;
 	});
 
 /** Removes an entry from one Mac, or a device from every Mac, and answers an order for each. */
@@ -266,24 +307,27 @@ export const remove = Effect.fn("Connect.remove")(function* (
 		}),
 	);
 
-	if (device !== undefined) {
-		yield* closeWindowsOf(device);
-
-		for (const socket of sockets.under(macTag(device))) {
-			close(socket, CLOSE.removed, REMOVED);
+	// It is written, and nothing after this may fail before every Mac that is connected was told.
+	for (const { id, mac: at, isSent } of orders) {
+		if (isSent) {
+			sockets.tell(at, {
+				type: "removal",
+				order: id,
+				...(entry !== undefined && { entry }),
+				...(device !== undefined && { device }),
+			});
 		}
 	}
 
-	for (const { id, mac: at } of orders) {
-		sockets.tell(at, {
-			type: "removal",
-			order: id,
-			...(entry !== undefined && { entry }),
-			...(device !== undefined && { device }),
-		});
+	if (device !== undefined) {
+		for (const socket of sockets.under(macTag(device))) {
+			close(socket, CLOSE.removed, REMOVED);
+		}
+
+		yield* closeWindowsOf(device);
 	}
 
-	return { orders: Array.from(orders) };
+	return { orders: orders.map(({ id, mac: at }) => ({ id, mac: at })) };
 });
 
 /**
@@ -310,9 +354,19 @@ export const answered = (mac: string, message: Removed) =>
 				WHERE id = ${message.order} AND mac = ${mac} AND answered_at IS NULL
 			`;
 			yield* query`
-				DELETE FROM orders WHERE answered_at IS NOT NULL AND id NOT IN (
-					SELECT id FROM orders WHERE answered_at IS NOT NULL
-					ORDER BY answered_at DESC, id LIMIT ${FINISHED_MAX}
+				DELETE FROM orders WHERE id IN (
+					SELECT id FROM (
+						SELECT id, shut_out <> '[]' AS named,
+							EXISTS (SELECT 1 FROM devices WHERE devices.id = mac AND leaving = 0) AS theirs,
+							ROW_NUMBER() OVER (
+								PARTITION BY shut_out <> '[]' ORDER BY answered_at DESC, rowid DESC
+							) AS place,
+							ROW_NUMBER() OVER (
+								PARTITION BY shut_out <> '[]', mac ORDER BY answered_at DESC, rowid DESC
+							) AS among
+						FROM orders WHERE answered_at IS NOT NULL
+					)
+					WHERE place > ${FINISHED_MAX} AND NOT (named AND theirs AND among <= ${FINISHED_EACH_MAC})
 				)
 			`;
 			yield* letGo();

@@ -28,7 +28,7 @@ import { change, query } from "./storage.ts";
 /** What changing a key comes to. */
 type Changing = Deferred.Deferred<
 	{ readonly key: string },
-	Refusal<"rate.limited" | "retry_later">
+	Refusal<"mac.unknown" | "rate.limited" | "retry_later">
 >;
 
 /** The deployment's tunnels, if it has any, and each key being changed now, by its tunnel's name. */
@@ -454,7 +454,7 @@ const fetched = (call: Effect.Effect<{ readonly key: string }, TunnelsFull | Tun
 	asked(call).pipe(Effect.mapError(() => refuseFor("retry_later", KEY_AGAIN)));
 
 /** Asks how a Mac's tunnel is, with its key, which `key` gets, once it is ready. */
-const shown = <C extends "rate.limited" | "retry_later", R>(
+const shown = <C extends "mac.unknown" | "rate.limited" | "retry_later", R>(
 	mac: string,
 	key: (port: Tunnels, name: string) => Effect.Effect<{ readonly key: string }, Refusal<C>, R>,
 ) =>
@@ -502,6 +502,7 @@ const counted = <A, E, R>(mac: string, effect: Effect.Effect<A, E, R>) =>
 		const taken = yield* change(
 			Effect.gen(function* () {
 				const now = yield* Clock.currentTimeMillis;
+				yield* stillTheirs(mac);
 				yield* query`DELETE FROM key_changes WHERE at <= ${now - HOUR}`;
 
 				const tries = yield* query<{ readonly at: number; readonly changed: number }>`

@@ -143,7 +143,7 @@ model Statement {
 	id: DeviceId;
 	kind: Kind;
 
-	/** Its name, 1 to 64 Unicode code points after NFC. */
+	/** Its name, 1 to 64 Unicode code points. Whoever makes it writes it in NFC, and every reader takes it as it came. */
 	name: string;
 
 	keys: Keys;
@@ -222,6 +222,9 @@ model Device {
 model OtherMac {
 	/** Worked out from its keys, so it is how a Mac is known, and nothing it says of itself is. */
 	id: DeviceId;
+
+	/** One with another time than it had was removed since, and registered again: it counts as gone. */
+	registeredAt: utcDateTime;
 
 	presence: Presence;
 

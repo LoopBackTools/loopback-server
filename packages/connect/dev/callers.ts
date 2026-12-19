@@ -24,5 +24,10 @@ export const callersOf =
 				({ access }) => access.as === "person",
 				() => new Unauthorized({}),
 			),
-			Effect.map(({ access }) => ({ person: access.actor.id, may: "everything" as const })),
+			// The token gate gives a person one token of their own, so theirs is one sign-in, called as they are.
+			Effect.map(({ access: { actor } }) => ({
+				person: actor.id,
+				may: "everything" as const,
+				signIn: actor.id,
+			})),
 		);

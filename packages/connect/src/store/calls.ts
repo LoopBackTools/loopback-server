@@ -32,10 +32,10 @@ export const Called = Schema.Struct({ signed: Schema.Number, taken: Schema.Numbe
 
 export type Called = typeof Called.Type;
 
-/** Who registers a device: the person, and by which of their sign-ins, where the deployment says. */
+/** Who registers a device: the person, and by which of their sign-ins. */
 export interface Registrar {
 	readonly person: string;
-	readonly signIn?: string;
+	readonly signIn: string;
 }
 
 /** Everything the store opens a WebSocket for. */

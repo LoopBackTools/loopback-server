@@ -116,10 +116,7 @@ export const operations: Operations<Call> = {
 			200,
 			fully(by, () =>
 				Effect.gen(function* () {
-					const registered = yield* by.store.register(
-						{ person: id, ...(signIn !== undefined && { signIn }) },
-						registration,
-					);
+					const registered = yield* by.store.register({ person: id, signIn }, registration);
 
 					const { machine } = registration.statement.keys;
 

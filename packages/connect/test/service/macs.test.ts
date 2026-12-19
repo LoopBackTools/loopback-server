@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OtherMacs } from "../../src/contract/index.ts";
+import { moveOn } from "./clock.ts";
 import { macOn, newPerson, refusal } from "./service.ts";
 
 /** Ada, with a phone and two Macs, the second of which has an address and is awake. */
@@ -27,7 +28,13 @@ describe("a Mac that asks where the others are", () => {
 		const { macs }: OtherMacs = await response.json();
 
 		expect(macs).toEqual([
-			{ id: work.id, presence: "online", address, lastSeen: expect.any(String) },
+			{
+				id: work.id,
+				presence: "online",
+				address,
+				registeredAt: expect.any(String),
+				lastSeen: expect.any(String),
+			},
 		]);
 
 		for (const hidden of [phone.id, phone.name, work.name, study.id, "1.2.3"]) {
@@ -36,7 +43,7 @@ describe("a Mac that asks where the others are", () => {
 
 		// The other way round, the first has no address and was never heard from.
 		expect(await (await macOn(ada, work).call("GET", "/macs")).json()).toEqual({
-			macs: [{ id: study.id, presence: "offline" }],
+			macs: [{ id: study.id, presence: "offline", registeredAt: expect.any(String) }],
 		});
 	});
 
@@ -60,9 +67,40 @@ describe("a Mac that asks where the others are", () => {
 
 		expect((await ada.devices()).devices.find(({ id }) => id === work.id)?.leaving).toBe(true);
 		expect(await (await macOn(ada, study).call("GET", "/macs")).json()).toEqual({
-			macs: [{ id: third.id, presence: "offline" }],
+			macs: [{ id: third.id, presence: "offline", registeredAt: expect.any(String) }],
 		});
 		expect(await refusal(await macOn(ada, work).call("GET", "/macs"))).toBe("401 mac.unknown");
+	});
+});
+
+describe("a Mac that was removed and registered again at once", () => {
+	it("is told of as registered since, to the others' Macs as to the person", async () => {
+		const { ada, study, work } = await household();
+
+		const told = async () => {
+			const { macs }: OtherMacs = await (await macOn(ada, study).call("GET", "/macs")).json();
+			const { devices } = await ada.devices();
+
+			return [
+				macs.find(({ id }) => id === work.id)?.registeredAt,
+				devices.find(({ id }) => id === work.id)?.registeredAt,
+			];
+		};
+
+		const [before] = await told();
+		expect(before).toBeDefined();
+		moveOn(ada.store, 1000);
+		// Once more as it is, it's the same Mac, and nothing about it has changed.
+		await ada.register(work);
+		expect(await told()).toEqual([before, before]);
+
+		await ada.remove({ device: work.id });
+		moveOn(ada.store, 1000);
+		expect((await ada.register(work)).status).toBe(200);
+		const [macs, devices] = await told();
+
+		expect(macs).toBe(devices);
+		expect(Date.parse(macs ?? "")).toBeGreaterThanOrEqual(Date.parse(before ?? "") + 2000);
 	});
 });
 

@@ -100,14 +100,27 @@ class Answered extends Data.TaggedError("Answered")<{ readonly response: Respons
 const turnAway = (refusal: Refusal, headers?: Record<string, string>) =>
 	Effect.fail(new Answered({ response: answerRefusal(refusal, headers) }));
 
-/** Hands a request on with the body that was read off it. */
-const withBody = (c: Context<AppEnv>, body: Uint8Array<ArrayBuffer>) => {
-	const { raw } = c.req;
+/** Hands a request on with the body that was read off it. None of ours that reads anything has one. */
+const withBody = (c: Context<AppEnv>, body: Uint8Array<ArrayBuffer>) =>
+	Effect.suspend(() => {
+		const { raw } = c.req;
 
-	if (body.length > 0) {
+		if (body.length === 0) {
+			return Effect.void;
+		}
+
+		// The platform lets one in with a body, and lets nobody make another like it.
+		if (raw.method === "GET" || raw.method === "HEAD") {
+			return Effect.fail(refuse("request.invalid", `A ${raw.method} has no body.`));
+		}
+
 		c.req.raw = new Request(raw.url, { method: raw.method, headers: raw.headers, body });
-	}
-};
+
+		return Effect.void;
+	});
+
+/** Where removals are asked for, which is the one thing there. */
+const REMOVALS = `${API_PATH}/removals`;
 
 /**
  * A person's call: who the deployment says they are. The body is read here, so none is ever read past
@@ -116,8 +129,9 @@ const withBody = (c: Context<AppEnv>, body: Uint8Array<ArrayBuffer>) => {
 const personCall = (c: Context<AppEnv>) =>
 	Effect.gen(function* () {
 		const caller = yield* c.env.callers(c.req.raw);
-		yield* counted(c.env.limit, { per: "sign-in", id: caller.signIn ?? caller.person });
-		withBody(c, yield* readBody(c.req.raw));
+		const of = c.req.path === REMOVALS ? "removals" : "calls";
+		yield* counted(c.env.limit, { per: "sign-in", id: caller.signIn, of });
+		yield* withBody(c, yield* readBody(c.req.raw));
 
 		return {
 			by: "person" as const,
@@ -150,7 +164,7 @@ const macCall = (c: Context<AppEnv>, of: "live" | "calls") =>
 			return yield* refuse("not_found");
 		}
 
-		withBody(c, signed.body);
+		yield* withBody(c, signed.body);
 
 		return {
 			by: "mac" as const,

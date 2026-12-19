@@ -2,9 +2,12 @@ import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { Predicate } from "effect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Tunnel } from "../../src/contract/index.ts";
+import { remove } from "../../src/store/removals.ts";
+import { replaceTunnelKey } from "../../src/store/tunnels.ts";
 import { moveOn } from "./clock.ts";
 import { macOn, newPerson, refusal, until } from "./service.ts";
 import type { Person } from "./service.ts";
+import { inside } from "./steps.ts";
 import { CLOUD, keyOf, resetCloud } from "./tunnels.ts";
 
 type Mac = ReturnType<typeof macOn>;
@@ -284,6 +287,21 @@ describe("a tunnel of ours", () => {
 		CLOUD.down = false;
 		moveOn(ada.store, 3_601_000);
 		expect((await replace()).status).toBe(200);
+	});
+
+	it("leaves nothing of a try to change its key by a Mac that was removed as it asked", async () => {
+		const { ada, device } = await withTunnel();
+
+		const changes = await inside(ada, async ({ take, rows }) => {
+			await Promise.all([
+				take(replaceTunnelKey(device.id)),
+				take(remove({ device: device.id }, "everything")),
+			]);
+
+			return rows()["key_changes"];
+		});
+
+		expect(changes).toBeUndefined();
 	});
 
 	it("isn't made while 5 of the person's are still going, and letting one go is never refused", async () => {

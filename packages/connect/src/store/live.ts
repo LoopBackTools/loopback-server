@@ -8,7 +8,7 @@ import { isNameLong, removedBytes, seenBytes } from "../domain/statement.ts";
 import { EVENTS } from "../log/index.ts";
 import type { Called } from "./calls.ts";
 import { keepSeen, seenOf, stillTheirs } from "./macs.ts";
-import { answered, isOwed, removalsAfresh } from "./removals.ts";
+import { answered, removalsAfresh, takeOwed } from "./removals.ts";
 import type { Removed } from "./removals.ts";
 import { close, isNewer, macTag, send, Sockets } from "./sockets.ts";
 import { change, query } from "./storage.ts";
@@ -167,7 +167,7 @@ export const hear = (socket: WebSocket, tag: string, text: string | ArrayBuffer)
 		const sockets = yield* Sockets;
 
 		// One that was away may have any number of removals to answer, so those aren't counted.
-		const isCounted = message.type !== "removed" || !(yield* isOwed(mac, message.order));
+		const isCounted = message.type !== "removed" || !(yield* takeOwed(mac));
 
 		if (isCounted && sockets.isTooMuch(tag, yield* Clock.currentTimeMillis)) {
 			yield* Effect.logWarning(

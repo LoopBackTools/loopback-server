@@ -73,9 +73,19 @@ const callersOf =
 				({ access }) => access.as === "person",
 				() => new Unauthorized({}),
 			),
-			Effect.map(({ access }) => ({ person: access.actor.id, may: "everything" as const })),
+			Effect.map(({ access: { actor } }) => ({
+				person: actor.id,
+				may: "everything" as const,
+				signIn: actor.id,
+			})),
 		);
 ```
+
+**Every caller names its sign-in,** by an id that stays the same as its tokens are renewed, and never by a
+token. Each sign-in has limits of its own. So whoever holds a stolen phone can't use up what the person
+needs to remove it from somewhere else. The token gate gives each person one token of their own, so above
+that is their one sign-in. With a login that keeps a session for each device, name the session, as a JWT's
+`sid` does. A login that can't say which sign-in a token is from isn't one for Connect.
 
 A sign-in that isn't tied to one device, as a website's isn't, gets `may: "list-and-remove"`. It can then
 list devices and remove them, and nothing else.
@@ -147,8 +157,8 @@ away.
   reached, and is told what the call counts against:
   - **a Mac's key**, once its pass and its signature are proved. Its one connection (`live`) and its other `calls` are to be
     counted apart, so that nothing else a Mac asks can keep it from hearing of removals;
-  - **a person's sign-in**, or the person where their token names none, so that a stolen phone can't use up
-    what is needed to remove it.
+  - **a person's sign-in**, so that a stolen phone can't use up what is needed to remove it. Its `removals` and
+    its other `calls` are to be counted apart too.
 
   **Without it nothing is limited** but what the store counts by itself: a person's devices and windows, what
   waits for them, and the Macs one sign-in registers, 20 in a day at most.

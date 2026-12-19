@@ -13,8 +13,8 @@ import { CLOUD, tunnels } from "./tunnels.ts";
 
 /**
  * Who a test's request is from: `Bearer ada` is Ada, in an app of theirs, `Bearer ada.s2` is in an app
- * by the sign-in `s2`, and `Bearer ada.web` is on the web. `Bearer unreachable`
- * is one whose sign-in can't be checked now.
+ * by the sign-in `s2`, `Bearer ada.web` is on the web, and `Bearer ada.w2` is there by the session `w2`.
+ * `Bearer unreachable` is one whose sign-in can't be checked now.
  */
 const callers: Callers = (request) => {
 	if (request.headers.get("Authorization") === "Bearer unreachable") {
@@ -22,21 +22,22 @@ const callers: Callers = (request) => {
 	}
 
 	const [, person, signIn] =
-		/^Bearer ([a-z0-9-]+)(?:\.(web|s\d))?$/.exec(request.headers.get("Authorization") ?? "") ?? [];
+		/^Bearer ([a-z0-9-]+)(?:\.(web|[sw]\d))?$/.exec(request.headers.get("Authorization") ?? "") ??
+		[];
 
 	return person === undefined
 		? Effect.fail(new Unauthorized({}))
 		: Effect.succeed({
 				person,
-				may: signIn === "web" ? "list-and-remove" : "everything",
-				...(signIn !== undefined && signIn !== "web" && { signIn }),
+				may: signIn?.startsWith("w") === true ? "list-and-remove" : "everything",
+				signIn: signIn === undefined || signIn === "web" ? `${person}-${signIn ?? "app"}` : signIn,
 			});
 };
 
 /** How many times the edge reached a store, by the store's address. */
 export const REACHED = new Map<string, number>();
 
-/** What has been asked too often: `live` or `calls` with a key, or `sign-in` with its id. */
+/** What has been asked too often: `live` or `calls` with a key, or `calls` or `removals` with a sign-in. */
 export const LIMITED = new Set<string>();
 
 /** What the limiter can't be asked about now: a key or a sign-in. */
@@ -88,9 +89,7 @@ const connect = createConnect<Omit<Env, "CONNECT_KEY"> & { readonly CONNECT_KEY:
 	limit: () => (counted) =>
 		UNASKED.has(counted.id)
 			? Effect.fail(new CannotSay())
-			: Effect.succeed(
-					!LIMITED.has(`${counted.per === "sign-in" ? counted.per : counted.of} ${counted.id}`),
-				),
+			: Effect.succeed(!LIMITED.has(`${counted.of} ${counted.id}`)),
 });
 
 export default {

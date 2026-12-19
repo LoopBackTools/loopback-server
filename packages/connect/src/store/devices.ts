@@ -32,7 +32,7 @@ interface DeviceRow {
 	readonly name: string;
 	readonly registeredAt: number;
 	readonly leaving: number;
-	readonly signIn: string | null;
+	readonly signIn: string;
 	readonly person: string;
 	readonly approval: string;
 	readonly machine: string | null;
@@ -146,7 +146,7 @@ export const register = Effect.fn("Connect.register")(function* (
 
 			if (same && held.leaving === 0) {
 				yield* query`
-					UPDATE devices SET sign_in = COALESCE(${signIn ?? null}, sign_in) WHERE id = ${device.id}
+					UPDATE devices SET sign_in = ${signIn} WHERE id = ${device.id}
 				`;
 
 				return;
@@ -175,13 +175,13 @@ export const register = Effect.fn("Connect.register")(function* (
 			}
 
 			if (device.kind === "mac") {
-				yield* countMac(signIn ?? "", device.id, now);
+				yield* countMac(signIn, device.id, now);
 			}
 
 			yield* query`INSERT INTO person (one, id) VALUES (1, ${person}) ON CONFLICT DO NOTHING`;
 			yield* query`
 				INSERT INTO devices (id, kind, name, registered_at, sign_in)
-				VALUES (${device.id}, ${device.kind}, ${device.name}, ${now}, ${signIn ?? null})
+				VALUES (${device.id}, ${device.kind}, ${device.name}, ${now}, ${signIn})
 				ON CONFLICT (id) DO UPDATE SET
 					kind = excluded.kind, name = excluded.name, registered_at = excluded.registered_at, leaving = 0,
 					sign_in = excluded.sign_in
@@ -230,7 +230,11 @@ export const otherMacs = Effect.fn("Connect.macs")(function* (mac: string) {
 
 	const macs = (yield* rows())
 		.filter(({ id, kind, leaving }) => kind === "mac" && leaving === 0 && id !== mac)
-		.map((row) => ({ id: row.id, ...reached(row, sockets.heard(row.id, row.heardAt), now) }));
+		.map((row) => ({
+			id: row.id,
+			registeredAt: iso(row.registeredAt),
+			...reached(row, sockets.heard(row.id, row.heardAt), now),
+		}));
 
 	return { macs } satisfies OtherMacs;
 });
@@ -254,7 +258,7 @@ export const listed = Effect.fn("Connect.devices")(function* (store: string, may
 			},
 			registeredAt: iso(row.registeredAt),
 			leaving: row.leaving !== 0,
-			...(row.signIn !== null && { signIn: row.signIn }),
+			signIn: row.signIn,
 			...(row.kind === "mac" && { mac: macOf(row, heardAt, may, now) }),
 		};
 	});

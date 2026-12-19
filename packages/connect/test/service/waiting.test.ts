@@ -194,15 +194,13 @@ describe("something on a Mac that needs the person", () => {
 	it("is told to the phones in Connect by their sign-ins, and to none that was removed", async () => {
 		const { ada, device, needs } = await withMac();
 
-		const [kept, removed, unknown] = await Promise.all([
+		const [kept, removed] = await Promise.all([
 			newDevice("phone", "Phone"),
 			newDevice("phone", "Old phone"),
-			newDevice("phone", "Phone of a server that doesn't say"),
 		]);
 
 		await ada.register(kept, "s1");
 		await ada.register(removed, "s2");
-		await ada.register(unknown);
 		await ada.register(device, "s3");
 		await needs();
 		await ada.alarm();
