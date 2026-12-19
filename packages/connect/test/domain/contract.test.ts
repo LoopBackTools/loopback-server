@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { API_PATH, PREFIX, SEAT_HEADER } from "../../src/contract/index.ts";
 import { FromMac, ToMac } from "../../src/contract/schema.ts";
+import { unknownMessage } from "../../src/contract/unknown.ts";
 
 /** The routes the contract every part shares names, and no other. */
 const ROUTES = [
@@ -94,6 +95,18 @@ describe("a reader", () => {
 
 		expect(toMac({ ...removal, entry })).toEqual({ ...removal, entry });
 		expect(() => toMac({ ...removal, entry: entry.toUpperCase() })).toThrow();
+	});
+
+	it("knows every type of this revision, so none of them is ever passed over", () => {
+		const types = [...ToMac.members, ...FromMac.members].flatMap((member) =>
+			"fields" in member ? [member.fields.type.literal] : [],
+		);
+
+		expect(types).toHaveLength(5);
+
+		for (const type of types) {
+			expect(Option.isNone(Schema.decodeUnknownOption(unknownMessage)({ type }))).toBe(true);
+		}
 	});
 
 	it("refuses one of a type it knows that is badly formed, never passing it over", () => {

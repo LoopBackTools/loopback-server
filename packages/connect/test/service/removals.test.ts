@@ -1,6 +1,7 @@
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
 import type { RemovalMessage, Seen, ToMac } from "../../src/contract/index.ts";
+import { close } from "../../src/store/sockets.ts";
 import { newDevice } from "../devices/device.ts";
 import type { Device } from "../devices/device.ts";
 import { newKey } from "../devices/keys.ts";
@@ -370,7 +371,7 @@ describe("a Mac that was removed and comes back", () => {
 				throw new Error("The Mac isn't connected.");
 			}
 
-			socket.close(4006);
+			close(socket, 4006, "This Mac was removed.");
 			await store.webSocketMessage(socket, JSON.stringify(late));
 		});
 
@@ -425,6 +426,43 @@ describe("a removal", () => {
 		expect((await ada.remove({ device: phone.id })).orders).toMatchObject([{ mac: device.id }]);
 	});
 
+	it("leaves room for 50 devices on their way out, and then no other is registered until one has gone", async () => {
+		const { ada } = await household();
+
+		for (let n = 0; n < 50; n += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another: ten at most are registered at once
+			const { id } = await ada.add("phone", `Phone ${n}`);
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			await ada.remove({ device: id });
+		}
+
+		expect(await refusal(await ada.register(await newDevice("phone", "One more")))).toBe(
+			"409 devices.full",
+		);
+	});
+
+	it("leaves nothing of what a device was: one that comes back as a Mac is a Mac", async () => {
+		const { ada } = await household();
+		const phone = await ada.add("phone", "Phone");
+		await ada.remove({ device: phone.id });
+
+		const asMac: Device = {
+			...(await newDevice("mac", "Laptop")),
+			machine: phone.person,
+			id: phone.id,
+		};
+
+		expect((await ada.register(asMac)).status).toBe(200);
+		expect((await ada.devices()).devices.find(({ id }) => id === phone.id)).toMatchObject({
+			kind: "mac",
+			name: "Laptop",
+		});
+
+		const other = await ada.add("phone", "Another phone");
+		const { orders } = await ada.remove({ device: other.id });
+		expect(orders.map(({ mac }) => mac)).toContain(phone.id);
+	});
+
 	it("is one of the newest 100 finished ones that are kept, and one that waits is never dropped", async () => {
 		const { ada, device, mac } = await household();
 		const off = await ada.add("mac", "A Mac that is off");
@@ -460,10 +498,13 @@ describe("a removal", () => {
 		expect(removals.filter(({ answer }) => answer === undefined)).toMatchObject([{ mac: off.id }]);
 	});
 
-	it("can't be answered with a name longer than a name may be", async () => {
+	it.each([
+		["of signs outside the first plane", "\u{1F511}"],
+		["of letters and their accents written apart", "e\u0301"],
+	])("can't be answered with a name longer than a name may be: %s", async (_what, letter) => {
 		const { ada, phone, mac } = await household();
 		await ada.remove({ device: phone.id });
-		const longest = { ...phone, name: "\u{1F511}".repeat(64) };
+		const longest = { ...phone, name: letter.repeat(64) };
 
 		for (const [named, closes] of [
 			[{ ...phone, name: `${longest.name}a` }, true],

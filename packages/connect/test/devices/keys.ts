@@ -46,13 +46,19 @@ export interface Key {
 	readonly sign: (bytes: Uint8Array<ArrayBuffer>) => Promise<string>;
 }
 
+/** A pair as the platform makes one, by its own words: Node's types and the Workers' name it differently. */
+interface Pair {
+	readonly publicKey: Parameters<typeof crypto.subtle.exportKey>[1];
+	readonly privateKey: Parameters<typeof crypto.subtle.sign>[1];
+}
+
 export const newKey = async (): Promise<Key> => {
 	// SAFETY: an ECDSA key is always a pair, which the platform's types can't tell.
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as above
 	const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [
 		"sign",
 		"verify",
-	])) as CryptoKeyPair;
+	])) as Pair;
 
 	// SAFETY: a key exported raw is bytes.
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as above

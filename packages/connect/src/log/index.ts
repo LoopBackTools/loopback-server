@@ -16,6 +16,8 @@ export const EVENTS = {
 	alarmFailed: "connect.alarm_failed",
 	/** A Mac's answers to a removal don't finish it, so it waits for the Mac's next connection: an error. */
 	removalStuck: "connect.removal_stuck",
+	/** A Mac said too much in a minute, as one caught in a loop would, so it was cut off: a warning. */
+	saidTooMuch: "connect.said_too_much",
 	/** A tunnel hasn't become what it should for a day, and is still being tried: an error, once. */
 	tunnelStuck: "connect.tunnel_stuck",
 	/** A call to the tunnels died, and is tried again as one that was unavailable: an error. */

@@ -1,6 +1,6 @@
 /** Connect's limits, each in one place. Times are in milliseconds. */
 const SECOND = 1000;
-const MINUTE = 60 * SECOND;
+export const MINUTE = 60 * SECOND;
 const DAY = 24 * 60 * MINUTE;
 
 /** A name's length, in Unicode code points after NFC. */
@@ -28,6 +28,9 @@ export const MESSAGES_EACH = 4;
 
 /** A Mac says `ping` every 30 seconds, and is online while heard from in the last 75. */
 export const HEARD_WITHIN = 75 * SECOND;
+
+/** What a Mac may say in a minute on its connection, beside its answers to removals and its `ping`s. */
+export const SAID_A_MINUTE = 120;
 
 /** How long a Mac may be updating before it counts as offline. */
 export const UPDATING_FOR = 5 * MINUTE;

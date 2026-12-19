@@ -46,7 +46,7 @@ import type { SignedBy } from "./macs.ts";
 import { MIGRATIONS } from "./migrations.ts";
 import type { Phone, Tunnels } from "./ports.ts";
 import { remove } from "./removals.ts";
-import { macTag, Sockets, socketsOf } from "./sockets.ts";
+import { close, isClosedHere, macTag, Sockets, socketsOf } from "./sockets.ts";
 import { storedCall } from "./storage.ts";
 import {
 	moveTunnel,
@@ -140,7 +140,11 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 			),
 		);
 
-		await runtime.runPromise(Effect.void);
+		// What is owed is due again even where the last instance stopped before it set its alarm, or where
+		// this code finds work in an old store that the code before it never had.
+		await runtime.runPromise(
+			this.#setAlarm().pipe(Effect.provideService(Clock.Clock, this[clockHook]())),
+		);
 		this.#runtime = runtime;
 
 		return runtime;
@@ -258,14 +262,10 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 	}
 
 	async remove(removal: RemovalRequest, may: May, calling: Calling): Promise<Answer<Removals>> {
-		const none = removal.device === undefined ? NO_DEVICE : { value: { orders: [] } };
+		const noEntry = may === "everything" ? NO_DEVICE : REFUSED(refuse("auth.not_allowed"));
+		const nobody = removal.device === undefined ? noEntry : { value: { orders: [] } };
 
-		return this.#serve(
-			"remove",
-			calling,
-			may === "everything" ? none : REFUSED(refuse("auth.not_allowed")),
-			() => remove(removal, may),
-		);
+		return this.#serve("remove", calling, nobody, () => remove(removal, may));
 	}
 
 	async openWindow(holder: string, calling: Calling): Promise<Answer<WindowOpened>> {
@@ -340,7 +340,7 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 		const tag = this.ctx.getTags(socket)[0];
 
 		// One closed here already, as when its Mac was removed, has nothing more to say.
-		if (this.#runtime === undefined || tag === undefined || socket.readyState !== WebSocket.OPEN) {
+		if (this.#runtime === undefined || tag === undefined || isClosedHere(socket)) {
 			return;
 		}
 
@@ -354,7 +354,7 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 
 		// It failed here, not there: the Mac connects again and says it again.
 		if ("refused" in answer) {
-			socket.close(1011, "Something went wrong here. Connect again.");
+			close(socket, 1011, "Something went wrong here. Connect again.");
 		}
 	}
 

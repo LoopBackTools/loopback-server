@@ -135,9 +135,9 @@ jobs:
 
       # **The pin is for this tag and this commit, and for every tarball.** Its manifest is the
       # sha256 of the `release.json` the server's tarball carries, and that holds the sha256 of every
-      # file of each package: each tarball must hold exactly those files, with nothing added. Messages'
-      # is checked too, though it isn't published below: its first version is published by hand, from
-      # this run's artifact, so this is the check that it holds what the pin names.
+      # file of each package: each tarball must hold exactly those files, with nothing added. A package's
+      # first version is published by hand, from this run's artifact, so this is the check that it holds
+      # what the pin names.
       - name: Check the pin against the tag, the commit and every tarball
         env:
           PACKAGES: contract server messages connect client
@@ -201,7 +201,9 @@ jobs:
 
       # The contract first, then what depends on it: Messages and Connect last, as they depend on the server
       # at exactly this version. Each package publishes through its trusted publisher (Messages has had
-      # one since its first version, which npm made us publish by hand). **A re-run
+      # one since its first version, which npm made us publish by hand). ⚠️ Connect's first version needs
+      # the same, as npm gives a publisher only to a package it has: until then its step here fails,
+      # last, with every other package published. **A re-run
       # finishes a partial publish**: a version npm already holds is skipped, but only when npm holds
       # these very bytes, and a version npm holds as anything else fails the run. Each tarball is
       # named from `./`: npm reads `release/<file>.tgz` as a GitHub repository, `release`'s.

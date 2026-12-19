@@ -157,7 +157,7 @@ export const register = Effect.fn("Connect.register")(function* (
 				INSERT INTO devices (id, kind, name, registered_at, sign_in)
 				VALUES (${device.id}, ${device.kind}, ${device.name}, ${now}, ${signIn ?? null})
 				ON CONFLICT (id) DO UPDATE SET
-					name = excluded.name, registered_at = excluded.registered_at, leaving = 0,
+					kind = excluded.kind, name = excluded.name, registered_at = excluded.registered_at, leaving = 0,
 					sign_in = excluded.sign_in
 			`;
 			yield* query`DELETE FROM keys WHERE device = ${device.id}`;

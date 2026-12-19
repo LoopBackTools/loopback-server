@@ -31,6 +31,15 @@ describe("a pairing window", () => {
 		expect(await holder.next()).toBe("back");
 	});
 
+	it("passes on the last thing a side says before it leaves, and then closes", async () => {
+		const { holder, joiner } = await paired();
+		joiner.socket.send("the last word");
+		joiner.socket.close(1000);
+
+		expect(await holder.next()).toBe("the last word");
+		expect(await holder.closed).toBe(4002);
+	});
+
 	it("keeps the first message for a side that hasn't come yet", async () => {
 		const { ada, window } = await opened();
 		const holder = listen(await ada.join(window.id, window.seat));
@@ -132,6 +141,14 @@ describe("a pairing window", () => {
 
 		expect([await holder.closed, await joiner.closed]).toEqual([4003, 4003]);
 		expect(joiner.heard).toEqual([]);
+	});
+
+	it("takes nobody once its time is up, though the alarm is late", async () => {
+		const { ada, window } = await opened();
+		moveOn(ada.store, 301_000);
+
+		expect(await refusal(await ada.join(window.id))).toBe("409 window.closed");
+		expect(await refusal(await ada.join(window.id, window.seat))).toBe("409 window.closed");
 	});
 
 	it("is one of at most 10, of a device the person has, and theirs alone", async () => {

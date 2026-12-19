@@ -218,7 +218,10 @@ app.onError((error) => {
 
 const ALLOW_ALL: Limit = () => Effect.succeed(true);
 
-/** Names the latest revision this code speaks on an answer. A socket's 101 goes as it is. */
+/**
+ * An answer as it leaves: it names the latest revision this code speaks, and nobody keeps a copy, as it
+ * may hold a tunnel's key or say where a person's Macs are. A socket's 101 goes as it is.
+ */
 const named = (response: Response): Response => {
 	if (response.webSocket !== null) {
 		return response;
@@ -226,6 +229,9 @@ const named = (response: Response): Response => {
 
 	const headers = new Headers(response.headers);
 	headers.set(REVISION_HEADER, String(REVISION));
+	headers.set("Cache-Control", "no-store");
+	headers.set("X-Content-Type-Options", "nosniff");
+	headers.set("Referrer-Policy", "no-referrer");
 
 	return new Response(response.body, { status: response.status, headers });
 };

@@ -144,13 +144,13 @@ describe("something on a Mac that needs the person", () => {
 		PHONE.down = true;
 		await needs();
 
-		for (const seconds of [0, 1, 5, 25, 125, 625]) {
+		// The waits grow, and what is left of the hour is the last: 781 seconds have gone by then.
+		for (const [tried, seconds] of [0, 1, 5, 25, 125, 625, 3600 - 781].entries()) {
 			moveOn(ada.store, seconds * 1000);
 			// oxlint-disable-next-line no-await-in-loop -- one after another
 			await ada.alarm();
+			expect(said()).toHaveLength(tried + 1);
 		}
-
-		expect(said()).toHaveLength(6);
 
 		for (let n = 0; n < 5; n += 1) {
 			moveOn(ada.store, 60 * MINUTE);
@@ -161,7 +161,7 @@ describe("something on a Mac that needs the person", () => {
 		const lines = errors.mock.calls.map((line) => JSON.stringify(line));
 		errors.mockRestore();
 
-		expect(said()).toHaveLength(6);
+		expect(said()).toHaveLength(7);
 		expect(lines.filter((line) => line.includes("connect.phone_untold"))).toHaveLength(1);
 		expect(lines.join("\n")).not.toMatch(/Study|0{20}/);
 		expect(await ada.everything()).toContainEqual({ table: "waiting", rows: [] });
@@ -170,7 +170,7 @@ describe("something on a Mac that needs the person", () => {
 		PHONE.down = false;
 		await needs();
 		await ada.alarm();
-		expect(said()).toHaveLength(7);
+		expect(said()).toHaveLength(8);
 	});
 
 	it("goes with its Mac: everything the phone was told of is settled when the Mac is removed", async () => {

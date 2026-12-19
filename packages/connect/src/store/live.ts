@@ -4,8 +4,9 @@ import { CLOSE } from "../contract/index.ts";
 import { FromMac } from "../contract/schema.ts";
 import { publicKey, verify } from "../domain/keys.ts";
 import { isNameLong, removedBytes, seenBytes } from "../domain/statement.ts";
+import { EVENTS } from "../log/index.ts";
 import { keepSeen, seenOf, stillTheirs } from "./macs.ts";
-import { answered, removalsAfresh } from "./removals.ts";
+import { answered, isOwed, removalsAfresh } from "./removals.ts";
 import type { Removed } from "./removals.ts";
 import { close, macTag, send, Sockets } from "./sockets.ts";
 import { change, query } from "./storage.ts";
@@ -20,6 +21,7 @@ import { hasTunnelNews, tookUp, wakeTunnels } from "./tunnels.ts";
 type State = Extract<typeof FromMac.Type, { readonly type: "state" }>;
 
 const UNREADABLE = "That message couldn't be read.";
+const TOO_MUCH = "This Mac said too much. Wait longer before each new try.";
 
 /** The most one message from a Mac may be, in characters: 64 devices shut out, each with a long name. */
 const LONGEST = 64 * 1024;
@@ -135,6 +137,20 @@ export const hear = (socket: WebSocket, tag: string, text: string | ArrayBuffer)
 
 		if (key === undefined || message === undefined) {
 			close(socket, CLOSE.unreadable, UNREADABLE);
+
+			return;
+		}
+
+		const sockets = yield* Sockets;
+
+		// One that was away may have any number of removals to answer, so those aren't counted.
+		const isCounted = message.type !== "removed" || !(yield* isOwed(mac, message.order));
+
+		if (isCounted && sockets.isTooMuch(tag, yield* Clock.currentTimeMillis)) {
+			yield* Effect.logWarning(
+				"A Mac said too much in a minute, so its connection was closed",
+			).pipe(Effect.annotateLogs({ event: EVENTS.saidTooMuch }));
+			close(socket, CLOSE.tooMuch, TOO_MUCH);
 
 			return;
 		}

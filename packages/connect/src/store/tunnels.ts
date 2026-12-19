@@ -44,7 +44,7 @@ const DAY = 24 * HOUR;
 /** How long a Mac is told to wait, in seconds, while too many of its person's tunnels are still going. */
 const WHILE_GOING = 60;
 
-/** After how many tries a Mac is told that its tunnel failed, though it is still being tried. */
+/** How often a tunnel is tried again before its Mac is told that it failed. It is tried still after that. */
 const FAILED_AFTER = 3;
 
 interface TunnelRow {

@@ -170,8 +170,9 @@ const told = (port: Phone | undefined, { mac, id, stage }: WaitingRow) =>
 const written = ({ mac, id, stage, turn, tries, until }: WaitingRow, done: boolean) =>
 	Effect.gen(function* () {
 		const now = yield* Clock.currentTimeMillis;
-		const next = now + waitAfter(tries);
-		const over = done ? stage === "settling" : next > until;
+		// The last try is as the time is up, however long the wait before it would have been.
+		const next = Math.min(now + waitAfter(tries), until);
+		const over = done ? stage === "settling" : now >= until;
 
 		if (!over) {
 			yield* query`

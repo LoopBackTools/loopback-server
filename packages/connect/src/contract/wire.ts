@@ -31,6 +31,8 @@ export const CLOSE = {
 	unreadable: 4005,
 	/** This Mac was removed: don't connect again until the person adds it back. */
 	removed: 4006,
+	/** This Mac said too much in a minute. Connect again, waiting longer each time. */
+	tooMuch: 4009,
 } as const;
 
 /** What a Mac sends every 30 seconds, and is answered, without waking its store. */

@@ -32,8 +32,10 @@ using OpenAPI;
  * left the pairing window, and 4003 when its time is up, so start again with a new window; 4004 when a
  * newer connection from the same Mac took over, with the `nonce` of the call that opened it as the
  * reason, so don't connect again by yourself unless it was your own; 4005 when a
- * message couldn't be read, so connect again, waiting longer each time; and 4006 when this Mac was
- * removed, so don't connect again until the person adds it back.
+ * message couldn't be read, so connect again, waiting longer each time; 4006 when this Mac was
+ * removed, so don't connect again until the person adds it back; and 4009 when this Mac said more than
+ * 120 messages in a minute, so connect again, waiting longer each time. Its answers to removals it was
+ * sent, and its `ping`s, aren't counted.
  */
 @versioned(Revisions)
 @service(#{ title: "Loopback Connect" })
@@ -503,7 +505,7 @@ model ApprovedMac {
 model Approved {
 	type: "approved";
 	proof: Signatures;
-	@maxItems(10) macs: ApprovedMac[];
+	@maxItems(16) macs: ApprovedMac[];
 
 	/** The holder's approval key over `loopback-connect/macs/1`, the transcript, each Mac in turn. */
 	signature: Signature;
@@ -805,7 +807,7 @@ interface Mac {
 		@path @pattern(storePattern) store: string,
 	): Done | BadRequest | Unauthorized | NotFound | Gone | TooManyRequests | Unavailable;
 
-	/** Something on this Mac needs the person. They are told only the Mac's name. */
+	/** Something on this Mac needs the person. Their phone is told which Mac by its id, and nothing more. */
 	@route("/waiting")
 	@post
 	waiting(

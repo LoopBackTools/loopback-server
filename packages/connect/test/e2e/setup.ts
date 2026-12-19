@@ -13,6 +13,10 @@ const PEOPLE = {
 		inbox: "ada-inbox-0123456789abcdef0123456789abcdef01",
 		agents: "ada-agents-0123456789abcdef0123456789abcdef01",
 	},
+	cy: {
+		inbox: "cy-inbox-0123456789abcdef0123456789abcdef0123",
+		agents: "cy-agents-0123456789abcdef0123456789abcdef012",
+	},
 	bo: {
 		inbox: "bo-inbox-0123456789abcdef0123456789abcdef0123",
 		agents: "bo-agents-0123456789abcdef0123456789abcdef012",

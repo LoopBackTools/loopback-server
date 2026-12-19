@@ -133,6 +133,20 @@ const onceMore = (mac: string, order: string) =>
 		return sent(row);
 	});
 
+/**
+ * Whether a Mac owes an answer to this order: one for each time it was sent on the connection it has,
+ * which is once as that opened or as it was asked for, and once more for each answer that didn't finish
+ * it. So a Mac that repeats one answer for ever owes nothing soon.
+ */
+export const isOwed = (mac: string, order: string) =>
+	Effect.map(
+		query`
+			SELECT 1 FROM orders
+			WHERE id = ${order} AND mac = ${mac} AND answered_at IS NULL AND again <= ${AGAIN_MAX}
+		`,
+		(rows) => rows.length > 0,
+	);
+
 /** One order for one Mac: the one already waiting for the same thing, or a new one. */
 const orderFor = (mac: string, entry: string | null, device: string | null, now: number) =>
 	Effect.gen(function* () {
@@ -179,9 +193,10 @@ const removeDevice = (device: string, macs: ReadonlyArray<string>, may: May, now
 		const [held] = yield* query`SELECT 1 FROM devices WHERE id = ${device}`;
 
 		if (held === undefined) {
-			// Only a Mac's own list names these, and the web never sees one.
+			// Only a Mac's own list names one that was never registered, and the web never sees a list. So from
+			// there it is one that has gone, as on a second press, and nothing is asked of anybody.
 			if (may !== "everything") {
-				return yield* refuse("auth.not_allowed");
+				return [];
 			}
 
 			// A device that was never registered, as one read off a Mac's own list. These are counted, so

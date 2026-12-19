@@ -1,5 +1,6 @@
 import { Context } from "effect";
 import type { ToMac } from "../contract/index.ts";
+import { MINUTE, SAID_A_MINUTE } from "../domain/limits.ts";
 
 /**
  * The store's open WebSockets, which the platform keeps while the store sleeps. Each carries a tag
@@ -16,6 +17,12 @@ export interface OpenSockets {
 	readonly tagOf: (socket: WebSocket) => string | undefined;
 	/** When a Mac was last heard from: `stored`, or its last `ping`, which wakes nothing. */
 	readonly heard: (mac: string, stored: number | null) => number | null;
+	/**
+	 * Counts one message on the connection under `tag`, and answers whether it is past what may be said
+	 * in a minute. It is counted in memory, as a write for each is what the limit is there to save: a
+	 * store that stopped has lost the count, and one whose Mac never stops talking never stops.
+	 */
+	readonly isTooMuch: (tag: string, now: number) => boolean;
 	/** Sends a Mac messages, in order. One that isn't connected misses them. */
 	readonly tell: (mac: string, ...messages: ReadonlyArray<ToMac>) => void;
 }
@@ -25,9 +32,20 @@ export class Sockets extends Context.Service<Sockets, OpenSockets>()("loopback/c
 /** A Mac's own tag. */
 export const macTag = (mac: string): string => `mac:${mac}`;
 
+/** What a socket carries once it was closed here. */
+const CLOSED_HERE = "closed here";
+
+/**
+ * Whether a socket was closed here. What comes on it after that is too late to count. One that the other
+ * end closed is another matter: what it said first still counts, and may be heard only as it closes.
+ */
+export const isClosedHere = (socket: WebSocket): boolean =>
+	socket.deserializeAttachment() === CLOSED_HERE;
+
 /** Closes a socket, which may be closing already. */
 export const close = (socket: WebSocket, code: number, reason: string): void => {
 	try {
+		socket.serializeAttachment(CLOSED_HERE);
 		socket.close(code, reason);
 	} catch {
 		// Closing already.
@@ -48,11 +66,13 @@ export const socketsOf = (ctx: DurableObjectState): OpenSockets => {
 		ctx.getWebSockets(tag).filter(({ readyState }) => readyState === WebSocket.OPEN);
 
 	const under = (tag: string) => open(tag);
+	const said = new Map<string, { readonly since: number; readonly times: number }>();
 
 	return {
 		accept: (tag) => {
 			const { 0: client, 1: ours } = new WebSocketPair();
 			ctx.acceptWebSocket(ours, [tag]);
+			said.delete(tag);
 
 			return { client, ours };
 		},
@@ -65,6 +85,14 @@ export const socketsOf = (ctx: DurableObjectState): OpenSockets => {
 			);
 
 			return pings.length === 0 ? stored : Math.max(...pings, stored ?? 0);
+		},
+		isTooMuch: (tag, now) => {
+			const before = said.get(tag);
+			const isNew = before === undefined || now - before.since >= MINUTE;
+			const { since, times } = isNew ? { since: now, times: 0 } : before;
+			said.set(tag, { since, times: times + 1 });
+
+			return times >= SAID_A_MINUTE;
 		},
 		tell: (mac, ...messages) => {
 			for (const socket of under(macTag(mac))) {

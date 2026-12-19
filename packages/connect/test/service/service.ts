@@ -17,12 +17,12 @@ import type {
 import { eraseFrom } from "../../src/store/index.ts";
 import { machineOf, newDevice, registrationOf } from "../devices/device.ts";
 import type { Device } from "../devices/device.ts";
-import { b64u, fields, fromB64u, randomBytes, sha256 } from "../devices/keys.ts";
+import { b64u, fields, fromB64u, randomBytes } from "../devices/keys.ts";
+import { signCall } from "../devices/request.ts";
+import type { Signing } from "../devices/request.ts";
 import { timeOf } from "./clock.ts";
 
 export const ORIGIN = "https://connect.test";
-
-const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
 
 /** Sends a request to Connect. */
 export const send = async (path: string, init: RequestInit = {}) =>
@@ -122,54 +122,19 @@ export const refusal = async (response: Response): Promise<string> => {
 	return `${response.status} ${body.code}`;
 };
 
-export interface Signing {
-	readonly method?: string;
-	readonly body?: string;
-	readonly at?: number;
-	readonly nonce?: string;
-	readonly upgrade?: boolean;
-}
-
 /** A request signed as a Mac signs one. */
 export const signed = async (
-	device: Pick<Device, "machine" | "kind" | "name" | "id" | "person" | "approval">,
+	device: Parameters<typeof signCall>[1],
 	path: string,
-	{ method = "GET", body, at, nonce = b64u(randomBytes(16)), upgrade = false }: Signing = {},
+	{ upgrade = false, ...signing }: Signing & { readonly upgrade?: boolean } = {},
 ): Promise<Request> => {
-	const key = machineOf(device);
-	const url = `${ORIGIN}${API_PATH}${path}`;
-	const created = Math.floor((at ?? Date.now()) / 1000);
-
-	const digest =
-		body === undefined
-			? undefined
-			: `sha-256=:${base64(await sha256(new Uint8Array(new TextEncoder().encode(body))))}:`;
-
-	const parameters =
-		`("@method" "@target-uri"${digest === undefined ? "" : ' "content-digest"'});created=${created}` +
-		`;nonce="${nonce}";keyid="${key.public}";alg="ecdsa-p256-sha256";tag="loopback-connect-1"`;
-
-	const base = [
-		`"@method": ${method}`,
-		`"@target-uri": ${url}`,
-		...(digest === undefined ? [] : [`"content-digest": ${digest}`]),
-		`"@signature-params": ${parameters}`,
-	].join("\n");
-
-	const signature = await key.sign(new Uint8Array(new TextEncoder().encode(base)));
+	const { url, headers } = await signCall(ORIGIN, device, path, signing);
+	const { method, body } = signing;
 
 	return new Request(url, {
-		method,
+		...(method !== undefined && { method }),
 		...(body !== undefined && { body }),
-		headers: {
-			"Signature-Input": `connect=${parameters}`,
-			Signature: `connect=:${base64(fromB64u(signature))}:`,
-			...(digest !== undefined && {
-				"Content-Digest": digest,
-				"Content-Type": "application/json",
-			}),
-			...(upgrade && { Upgrade: "websocket" }),
-		},
+		headers: { ...headers, ...(upgrade && { Upgrade: "websocket" }) },
 	});
 };
 

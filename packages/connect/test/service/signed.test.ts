@@ -78,7 +78,7 @@ describe("a Mac's call", () => {
 
 		expect(await late.json()).toMatchObject({
 			code: "signature.clock",
-			now: expect.stringMatching(/^\d{4}-/),
+			now: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/),
 		});
 		expect(REACHED.get(ada.store)).toBe(before);
 	});

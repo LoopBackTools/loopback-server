@@ -1,5 +1,5 @@
 import { evictDurableObject } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { MacDoing, Seen } from "../../src/contract/index.ts";
 import { newKey } from "../devices/keys.ts";
 import { moveOn } from "./clock.ts";
@@ -93,6 +93,89 @@ describe("a Mac's connection", () => {
 
 		expect(await again.take()).toEqual({ type: "seen", seen: real, waiting: 0 });
 		expect(JSON.stringify(await ada.everything())).not.toContain(strayed.print);
+	});
+
+	it("is heard to its end: a `state` said just before the Mac closes it is kept", async () => {
+		const { ada, mac, line } = await connected();
+		const last = await mac.seen(3);
+		line.say(state(last));
+		line.socket.close(1000);
+
+		await expect.poll(async () => JSON.stringify(await ada.everything())).toContain(last.print);
+	});
+
+	it("takes 120 messages a minute, and is then closed with 4009 until it is opened again", async () => {
+		const warnings = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+		const { ada, mac, line } = await connected();
+		const seen = await mac.seen(1);
+
+		for (let n = 0; n < 120; n += 1) {
+			line.say(state(seen));
+		}
+
+		for (let n = 0; n < 120; n += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- each answer in turn
+			expect(await line.take()).toMatchObject({ type: "seen" });
+		}
+
+		// A minute on, it may say as many again.
+		moveOn(ada.store, 60_000);
+
+		for (let n = 0; n < 121; n += 1) {
+			line.say(state(seen));
+		}
+
+		expect(await line.closed).toBe(4009);
+		const lines = warnings.mock.calls.map((each) => JSON.stringify(each)).join("\n");
+		warnings.mockRestore();
+		expect(lines).toContain("connect.said_too_much");
+		expect(lines).not.toContain("Study Mac");
+
+		const again = await mac.connect();
+		await again.take();
+		again.say(state(seen));
+		expect(await again.take()).toMatchObject({ type: "seen" });
+	});
+
+	it("takes any number of answers to the removals it was sent, and counts one said again", async () => {
+		const { ada, device, mac, line } = await connected();
+		let held: Seen | undefined;
+		let last = {};
+
+		const asked = async () => {
+			await ada.remove({ mac: device.id, entry: crypto.randomUUID() });
+			const message = await line.take();
+
+			return message.type === "removal" ? message.order : "";
+		};
+
+		for (let n = 0; n < 130; n += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another: 50 may wait at once
+			const order = await asked();
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			const seen = await mac.seen(n);
+
+			last = {
+				type: "removed",
+				order,
+				out: [],
+				seen,
+				...(held !== undefined && { held: held.print }),
+				// oxlint-disable-next-line no-await-in-loop -- as above
+				signature: await mac.removed(order, [], seen),
+			};
+			line.say(last);
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			expect(await line.take()).toMatchObject({ type: "seen" });
+			held = seen;
+		}
+
+		// As one caught in a loop would: the answer to an order it has already finished.
+		for (let n = 0; n < 121; n += 1) {
+			line.say(last);
+		}
+
+		expect(await line.closed).toBe(4009);
 	});
 
 	it("is one at a time: a newer one closes it with 4004, and its closing changes nothing", async () => {

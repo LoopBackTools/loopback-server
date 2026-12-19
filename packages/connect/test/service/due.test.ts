@@ -122,6 +122,27 @@ const WAYS: Record<keyof typeof DUE, Readonly<Record<string, Leaves>>> = {
 	},
 };
 
+describe("what is owed", () => {
+	it("is due again as a store starts, where the last one stopped before it set its alarm", async () => {
+		const ada = newPerson();
+		await ada.openWindow(await ada.add("mac", "Study Mac"));
+
+		const set = await runInDurableObject(ada.stub(), async (_store, { storage }) => {
+			const was = await storage.getAlarm();
+			await storage.deleteAlarm();
+
+			return was;
+		});
+
+		await evictDurableObject(ada.stub());
+
+		expect(set).not.toBeNull();
+		expect(await runInDurableObject(ada.stub(), (_store, { storage }) => storage.getAlarm())).toBe(
+			set,
+		);
+	});
+});
+
 describe("after an alarm has run, the next is never set for a time already past", () => {
 	const ways = Object.values(WAYS).flatMap((kind) => Object.entries(kind));
 

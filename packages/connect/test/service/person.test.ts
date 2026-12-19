@@ -164,18 +164,24 @@ describe("a sign-in", () => {
 		const stranger = { device: (await newDevice("phone", "Nobody's")).id };
 		const entry = { mac: mac.id, entry: "0f8fad5b-d9cb-469f-a165-70867728950e" };
 
-		for (const removal of [stranger, entry]) {
+		expect(await refusal(await ada.ask("POST", "/removals", entry, true))).toBe(
+			"403 auth.not_allowed",
+		);
+
+		// One that isn't registered, as on a second press once it has gone, is asked of no Mac.
+		const gone = await ada.add("phone", "Gone");
+
+		for (const person of [ada, newPerson()]) {
 			// oxlint-disable-next-line no-await-in-loop -- one after another
-			expect(await refusal(await ada.ask("POST", "/removals", removal, true))).toBe(
-				"403 auth.not_allowed",
-			);
+			const response = await person.ask("POST", "/removals", stranger, true);
 			// oxlint-disable-next-line no-await-in-loop -- as above
-			expect(await refusal(await newPerson().ask("POST", "/removals", removal, true))).toBe(
-				"403 auth.not_allowed",
-			);
-			// oxlint-disable-next-line no-await-in-loop -- as above
-			expect((await ada.ask("POST", "/removals", removal)).status).toBe(200);
+			expect([response.status, await response.json()]).toEqual([200, { orders: [] }]);
 		}
+
+		expect((await ada.devices()).removals.map(({ device }) => device)).toEqual([phone.id]);
+		expect((await ada.remove(stranger)).orders).toHaveLength(1);
+		expect((await ada.ask("POST", "/removals", entry)).status).toBe(200);
+		expect((await ada.remove({ device: gone.id })).orders).toHaveLength(1);
 
 		const more = await newDevice("phone", "Another");
 
@@ -226,6 +232,26 @@ describe("a sign-in", () => {
 
 		expect(response.headers.get("Loopback-Connect-Revision")).toBe("1");
 		expect(await refusal(response)).toBe("401 auth.unauthorized");
+	});
+
+	it("gets answers nobody keeps a copy of, a tunnel's key among them", async () => {
+		const ada = newPerson();
+		const mac = macOn(ada, await ada.add("mac", "Study Mac"));
+		await mac.call("POST", "/tunnel");
+
+		for (const response of [
+			await ada.ask("GET", "/devices"),
+			await mac.call("GET", "/tunnel"),
+			await mac.call("DELETE", "/tunnel"),
+			await send("/devices"),
+			await send("/nowhere"),
+		]) {
+			expect([
+				response.headers.get("Cache-Control"),
+				response.headers.get("X-Content-Type-Options"),
+				response.headers.get("Referrer-Policy"),
+			]).toEqual(["no-store", "nosniff", "no-referrer"]);
+		}
 	});
 
 	it("is asked to try again while their sign-in can't be checked", async () => {

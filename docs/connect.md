@@ -66,6 +66,9 @@ const callersOf =
 	(request) =>
 		gate.authenticate(request).pipe(
 			Effect.mapError(() => new Unauthorized({})),
+			Effect.catchDefect((defect) =>
+				defect instanceof RetryLater ? Effect.fail(new CannotSay()) : Effect.die(defect),
+			),
 			Effect.filterOrFail(
 				({ access }) => access.as === "person",
 				() => new Unauthorized({}),
@@ -77,8 +80,9 @@ const callersOf =
 A sign-in that isn't tied to one device, as a website's isn't, gets `may: "list-and-remove"`. It can then
 list devices and remove them, and nothing else.
 
-Where the sign-in can't be checked just now, as when its keys are out of reach, fail with `CannotSay`. The
-caller is told to try again, and isn't let in. A `limit` may do the same.
+Where the sign-in can't be checked just now, fail with `CannotSay`. The caller is told to try again, and
+isn't let in. `jwtGate` says so by dying with the server's `RetryLater`, when its keys are out of reach. A
+`limit` may fail with `CannotSay` too.
 
 **3. The configuration** declares the store as a SQLite Durable Object, beside the inbox's:
 
@@ -109,14 +113,17 @@ with `tunnel.unavailable`, and everything else works.
   what it is. Without it, nothing is told and nothing is kept.
 - **`limit`**, on `createConnect`, says whether a Mac's key may call again now. It is asked once the signature
   is proved and before any store is reached. `live` and `calls` are to be counted apart, so that nothing
-  else a Mac asks can keep it from hearing of removals.
+  else a Mac asks can keep it from hearing of removals. **Without it nothing is limited:** anyone who knows a
+  store's address can make a key of their own and call it as often as they like. Each call is refused, and
+  each one wakes the store.
 
 ## Deleting an account
 
 `eraseFrom(namespace, person, env)` erases a person's store. Call it when their account is deleted. It is safe
 to repeat, and is never served over HTTP. Everything goes at once but the names of tunnels that are
 still up, until they are gone too. The store refuses that person for ten minutes more, which must be longer
-than any token of theirs is good for.
+than any token of theirs is good for. A token in `LOOPBACK_TOKENS` never runs out, so take the person out of
+there first, and then erase. Otherwise their next call after ten minutes begins a new, empty store.
 
 ## What is logged
 
