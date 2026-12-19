@@ -1,0 +1,20 @@
+import type { Service } from "@loopbacktools/server/log";
+import { VERSION } from "./generated/version.gen.ts";
+
+/**
+ * What Connect writes in Loopback's one log line (`@loopbacktools/server/log`): its service, and its
+ * own events. Every line goes through the server's helpers. No line names a person, a device, a store,
+ * an address or a tunnel, and none holds a message.
+ */
+export const CONNECT: Service = { name: "loopback-connect", version: VERSION };
+
+/** The name of every event Connect logs, each written once, where it's handled, in fixed words. */
+export const EVENTS = {
+	/** A store's alarm failed, and is set again for a while later: an error. */
+	alarmFailed: "connect.alarm_failed",
+	/** A tunnel hasn't become what it should for a day, and is still being tried: an error, once. */
+	tunnelStuck: "connect.tunnel_stuck",
+} as const;
+
+/** One of Connect's events. */
+export type Event = (typeof EVENTS)[keyof typeof EVENTS];

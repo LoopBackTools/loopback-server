@@ -1,0 +1,11 @@
+{
+	"extends": "../../tsconfig.base.json",
+	"compilerOptions": {
+		"lib": ["ES2024", "ES2026.TypedArrays"],
+		"types": ["@cloudflare/workers-types"],
+		// The generated content-type switches of the edge's routes end in a throw TypeScript can prove
+		// unreachable; oxlint's `no-unreachable` still refuses it in the code written here.
+		"allowUnreachableCode": null
+	},
+	"include": ["src"]
+}

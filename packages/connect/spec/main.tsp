@@ -1,0 +1,768 @@
+import "@typespec/http";
+import "@typespec/openapi";
+import "@typespec/versioning";
+
+using Http;
+using Versioning;
+using OpenAPI;
+
+// Loopback Connect's contract. Everything its HTTP API takes and answers, and every message on its two
+// WebSockets, is declared here, and only here. It imports nothing of Loopback's own contract or of
+// Messages'.
+
+/**
+ * Loopback Connect: how a person's devices find their Macs, pair with them, and are removed.
+ *
+ * The service can take access away, and never give it. Who may reach a Mac is a list inside that Mac,
+ * and no message here can add to it: an approval is signed by a device already on the list, over the
+ * new device's keys, and the Mac checks it itself. What passes between two devices while they pair is
+ * passed on unread.
+ *
+ * Two kinds of caller. A person calls with a Connect token from their sign-in, and a Mac signs each of
+ * its calls with its machine key, as an HTTP Message Signature (RFC 9421) labelled `connect` over
+ * `@method`, `@target-uri` and, with a body, `content-digest`, with `created`, `nonce`, `keyid` (the
+ * public key itself), `alg="ecdsa-p256-sha256"` and `tag="loopback-connect-1"`.
+ *
+ * A refusal is a `Problem`. Every response names the latest revision of this contract the server
+ * knows in `Loopback-Connect-Revision`. A revision only ever adds, and every released one stays served,
+ * since an installed app can't reload as a page can. A reader passes over a field or a message it
+ * doesn't know.
+ *
+ * The WebSockets close with 4001 when the Mac is updating, so connect again; 4002 when the other side
+ * left the pairing window, and 4003 when its time is up, so start again with a new window; 4004 when a
+ * newer connection from the same Mac took over, so don't connect again by yourself; and 4005 when a
+ * message couldn't be read, so connect again, waiting longer each time.
+ */
+@versioned(Revisions)
+@service(#{ title: "Loopback Connect" })
+@server("/connect/v1", "Loopback Connect API")
+namespace LoopbackConnect;
+
+/**
+ * The contract's revisions, oldest first. A change is a new revision, marked with `@added`, and only
+ * ever adds. The latest may be open, being built (`OPEN_REVISION` in scripts/open-revision.ts), and
+ * changes until it is released. A released one is frozen in `revisions/`.
+ */
+enum Revisions {
+	/** The first revision. */
+	r1,
+}
+
+// --- bytes ----------------------------------------------------------------------------------------
+
+/** A P-256 public key: its 65-byte X9.63 form, as base64url without padding. */
+@pattern("^B[A-P][A-Za-z0-9_-]{84}[AEIMQUYcgkosw048]$")
+scalar PublicKey extends string;
+
+/** An ECDSA signature with SHA-256 on P-256: its raw 64 bytes, as base64url without padding. */
+@pattern("^[A-Za-z0-9_-]{85}[AQgw]$")
+scalar Signature extends string;
+
+/** A SHA-256, as base64url without padding: a print of a list, a commitment. */
+@pattern("^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$")
+scalar Hash extends string;
+
+/** A device's id: the RFC 7638 thumbprint of a Mac's machine key, or of a phone's person's key. */
+@pattern("^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$")
+scalar DeviceId extends string;
+
+/** An entry in a Mac's list: a random UUID, in lowercase, made by that Mac at each approval. */
+@pattern("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+scalar EntryId extends string;
+
+/** The address of a person's store. It opens nothing. */
+const storePattern = "^[0-9a-f]{64}$";
+
+/** An id this service made: a pairing window, an order. */
+const idPattern = "^[0-9a-f]{32}$";
+
+/** An id a Mac made, of something waiting for the person. */
+const waitingPattern = "^[0-9a-f]{32,64}$";
+
+@pattern(idPattern)
+scalar MadeId extends string;
+
+// --- devices --------------------------------------------------------------------------------------
+
+/** What a device is. */
+enum Kind {
+	mac,
+	phone,
+}
+
+/** A device's public keys. A Mac has all three and a phone has no machine key. */
+model Keys {
+	/** Says it is the person's own app calling. A phone's id is this key's. */
+	person: PublicKey;
+
+	/** Approves a new device, with a face, a finger or a password. */
+	approval: PublicKey;
+
+	/** Says it is this Mac. A Mac's id is this key's. */
+	machine?: PublicKey;
+}
+
+/** One signature from each of a device's keys, over the same bytes. */
+model Signatures {
+	person: Signature;
+	approval: Signature;
+	machine?: Signature;
+}
+
+/** Which side of a pairing a statement speaks for, or neither, when a device is registered. */
+enum Side {
+	/** It opened the window. */
+	holder,
+
+	/** It is being added. */
+	joiner,
+
+	/** It is being registered with the service. */
+	device,
+}
+
+/** What a device says it is. Signed as one field, itself a list of fields (vectors/connect-v1.json). */
+model Statement {
+	side: Side;
+	id: DeviceId;
+	kind: Kind;
+
+	/** Its name, 1 to 64 Unicode code points after NFC. */
+	name: string;
+
+	keys: Keys;
+}
+
+/** How a Mac is reached. */
+enum Way {
+	/** Through Loopback's own tunnel. */
+	ours: "ours",
+
+	/** Through a tunnel in the person's own Cloudflare account. */
+	yourAccount: "your-account",
+
+	/** At an address the person set up themselves. */
+	yourAddress: "your-address",
+}
+
+/** Whether a Mac can be reached now. A reader takes one it doesn't know as unknown. */
+enum Presence {
+	online,
+
+	/** It said it was going to sleep. */
+	asleep,
+
+	/** It is installing an update, for at most 5 minutes. */
+	updating,
+
+	/** Not heard from in the last 75 seconds. */
+	offline,
+}
+
+/** What the service knows of a Mac, as the Mac last said. */
+model MacState {
+	presence: Presence;
+
+	/** When it was last heard from, if it ever was. */
+	lastSeen?: utcDateTime;
+
+	/** The version of its daemon. */
+	version?: string;
+
+	way?: Way;
+
+	/** Where its door is. */
+	address?: string;
+}
+
+/** A registered device. */
+model Device {
+	id: DeviceId;
+	kind: Kind;
+	name: string;
+
+	/** The keys it registered. Never take a Mac's keys from here: pairing gives its true ones. */
+	keys: Keys;
+
+	registeredAt: utcDateTime;
+
+	/** True while a removal of it waits for a Mac. */
+	leaving: boolean;
+
+	/** On a Mac. */
+	mac?: MacState;
+}
+
+/** A pairing window that is open. */
+model Window {
+	id: MadeId;
+
+	/** The device that opened it. */
+	holder: DeviceId;
+
+	closesAt: utcDateTime;
+
+	/** Whether somebody has joined, so nobody else can. */
+	joined: boolean;
+}
+
+/** Which version of its list a Mac last named, signed by its machine key. */
+model Seen {
+	@minValue(0) number: safeint;
+	print: Hash;
+	sig: Signature;
+}
+
+/** A device shut out by a removal. */
+model ShutOut {
+	id: DeviceId;
+	name: string;
+}
+
+/** What a Mac answered a removal with, so a device that knows the Mac's true key can check it. */
+model RemovalAnswer {
+	at: utcDateTime;
+
+	/** Every device it shut out: the one removed, and those it had approved, and those they had. */
+	out: ShutOut[];
+
+	seen: Seen;
+
+	/** The Mac's machine key over `loopback-connect/removed/1`, the order, `out` and `seen`. */
+	signature: Signature;
+}
+
+/** A removal on its way to one Mac, or answered by it. */
+model Removal {
+	id: MadeId;
+	mac: DeviceId;
+
+	/** The entry to take out, or the device, whatever entry it holds there. One of the two. */
+	entry?: EntryId;
+
+	device?: DeviceId;
+	askedAt: utcDateTime;
+
+	/** Absent until the Mac has answered. */
+	answer?: RemovalAnswer;
+}
+
+/** A person's devices, and all that is under way between them. */
+model Devices {
+	/** The address of the person's store. A device signs it when it registers. It opens nothing. */
+	@pattern(storePattern) store: string;
+
+	devices: Device[];
+	windows: Window[];
+	removals: Removal[];
+}
+
+/** A device to register: its statement, and each of its keys over it. */
+model Registration {
+	statement: Statement;
+
+	/** Over `loopback-connect/register/1`, the store's address, the statement. */
+	signatures: Signatures;
+}
+
+/** A device registered. Registering it again exactly as it was answers the same. */
+model Registered {
+	@pattern(storePattern) store: string;
+	id: DeviceId;
+}
+
+/**
+ * What to remove: one `entry` on one `mac`, or a `device` on every Mac the person has. Any other mix is
+ * refused.
+ */
+model RemovalRequest {
+	mac?: DeviceId;
+	entry?: EntryId;
+	device?: DeviceId;
+}
+
+/** An order for one Mac. */
+model Order {
+	id: MadeId;
+	mac: DeviceId;
+}
+
+model Removals {
+	orders: Order[];
+}
+
+/** Opens a pairing window for a device the person already has. */
+model WindowRequest {
+	holder: DeviceId;
+}
+
+/** A pairing window, and the seat only its holder is given. */
+model WindowOpened {
+	id: MadeId;
+
+	/** Works once, in `Loopback-Connect-Seat-Token`: whoever sends it is the holder. */
+	@pattern("^[0-9a-f]{64}$") seat: string;
+
+	closesAt: utcDateTime;
+}
+
+// --- a Mac's own calls ----------------------------------------------------------------------------
+
+/** How a Mac is reached when it isn't through our tunnel. */
+enum OwnWay {
+	yourAccount: "your-account",
+	yourAddress: "your-address",
+}
+
+model AddressRequest {
+	way: OwnWay;
+
+	/** An `https://` address, with nothing after the host but a port. */
+	@maxLength(255)
+	@pattern("^https://[a-z0-9.-]+(?::[0-9]{1,5})?$")
+	address: string;
+}
+
+/** How our tunnel for a Mac is coming along. A reader takes one it doesn't know as `making`. */
+enum TunnelStatus {
+	making,
+	ready,
+
+	/** Our tunnels are full. */
+	full,
+
+	/** It couldn't be made, and is still being tried now and then. */
+	failed,
+}
+
+/** The Mac's tunnel through us. */
+model Tunnel {
+	status: TunnelStatus;
+
+	/** When ready: where it is. */
+	address?: string;
+
+	/** When ready: what `cloudflared` runs it with. */
+	key?: string;
+
+	/**
+	 * While a new address is being made to move to, or couldn't be: how that is coming along. The
+	 * address and key above are then still the old ones.
+	 */
+	move?: TunnelStatus;
+}
+
+/** Something on the Mac that needs the person, by an id only the Mac understands. */
+model WaitingRequest {
+	@pattern(waitingPattern) id: string;
+}
+
+// --- a Mac's socket -------------------------------------------------------------------------------
+
+/** What a Mac is doing. */
+enum MacDoing {
+	awake,
+	asleep,
+	updating,
+}
+
+/**
+ * The last `seen` we hold for this Mac, or none. Always the first message on the socket, before which
+ * the Mac does nothing, and the answer to each `state` and `removed`: what we held before it.
+ */
+model SeenMessage {
+	type: "seen";
+	seen?: Seen;
+}
+
+/** Take a device out of the list, and all it approved. Sent until a `removed` finishes it. */
+model RemovalMessage {
+	type: "removal";
+	order: MadeId;
+	entry?: EntryId;
+	device?: DeviceId;
+}
+
+/** The Mac's tunnel changed: ask for it again. */
+model TunnelMessage {
+	type: "tunnel";
+}
+
+/** What the service sends a Mac. A Mac passes over a type it doesn't know. */
+union ToMac {
+	seen: SeenMessage,
+	removal: RemovalMessage,
+	tunnel: TunnelMessage,
+}
+
+/** What a Mac says of itself: on connecting, once it has read our `seen`, and whenever any of it changes. */
+model StateMessage {
+	type: "state";
+	doing: MacDoing;
+	@minLength(1) @maxLength(64) version: string;
+
+	/** The address its door is reached at now. */
+	@maxLength(255) address?: string;
+
+	seen: Seen;
+
+	/** The print of the `seen` we last gave or kept, or absent when we gave an empty one. */
+	held?: Hash;
+}
+
+/** A removal carried out. */
+model RemovedMessage {
+	type: "removed";
+	order: MadeId;
+	@maxItems(64) out: ShutOut[];
+	seen: Seen;
+
+	/** As in `state`. */
+	held?: Hash;
+
+	/** The machine key over `loopback-connect/removed/1`, the order, each id and name in `out`, `seen`. */
+	signature: Signature;
+}
+
+/** What a Mac sends the service. A text `ping` is answered `pong`, and isn't one of these. */
+union FromMac {
+	state: StateMessage,
+	removed: RemovedMessage,
+}
+
+// --- pairing --------------------------------------------------------------------------------------
+
+/** First from each side: SHA-256 over `loopback-connect/commit/1`, its statement, its random bytes. */
+model Commit {
+	type: "commit";
+	commit: Hash;
+}
+
+/** What a side committed to, sent only once it holds the other's `commit`. */
+model Reveal {
+	type: "reveal";
+	statement: Statement;
+
+	/** 16 random bytes, as base64url without padding. */
+	@pattern("^[A-Za-z0-9_-]{21}[AQgw]$") random: string;
+}
+
+/** The joiner's keys over `loopback-connect/proof/1`, the side, the transcript. */
+model Proof {
+	type: "proof";
+	proof: Signatures;
+}
+
+/** A Mac that added the joiner, with its true key. */
+model ApprovedMac {
+	id: DeviceId;
+	name: string;
+	machine: PublicKey;
+}
+
+/** The holder's answer: its own proof, and the Macs the joiner may now reach. */
+model Approved {
+	type: "approved";
+	proof: Signatures;
+	@maxItems(10) macs: ApprovedMac[];
+
+	/** The holder's approval key over `loopback-connect/macs/1`, the transcript, each Mac in turn. */
+	signature: Signature;
+}
+
+/** The joiner kept it. */
+model Kept {
+	type: "kept";
+}
+
+/** Either side said no. */
+model Refused {
+	type: "refused";
+}
+
+/**
+ * What two devices send each other through a window, at most 8 KB each and 4 from each side. The
+ * service passes them on as they came and doesn't read them.
+ */
+union PairingMessage {
+	commit: Commit,
+	reveal: Reveal,
+	proof: Proof,
+	approved: Approved,
+	kept: Kept,
+	refused: Refused,
+}
+
+// --- errors ---------------------------------------------------------------------------------------
+
+/** Every reason Connect refuses a request with. A reader takes one it doesn't know as a refusal. */
+enum ProblemCode {
+	/** A request the contract doesn't take. */
+	requestInvalid: "request.invalid",
+
+	/** A path no route serves, or a store, window or device that isn't there. */
+	notFound: "not_found",
+
+	/** No sign-in, or one the deployment doesn't take. */
+	authUnauthorized: "auth.unauthorized",
+
+	/** A sign-in on the web, which lists and removes and nothing else. */
+	authNotAllowed: "auth.not_allowed",
+
+	/** A signature that is missing, badly formed or wrong, or by a key that isn't one of the person's Macs. */
+	signatureInvalid: "signature.invalid",
+
+	/** A signature made over 60 seconds from our time, which `now` gives. */
+	signatureClock: "signature.clock",
+
+	/** A signature already used. */
+	signatureUsed: "signature.used",
+
+	/** The id is registered with another name or other keys, or a key is another device's. */
+	deviceExists: "device.exists",
+
+	/** 10 Macs, or 10 other devices, are registered. */
+	devicesFull: "devices.full",
+
+	/** No such device of the person's. */
+	deviceNotFound: "device.not_found",
+
+	/** Too many removals are waiting for Macs already. */
+	removalsFull: "removals.full",
+
+	/** The window has closed, or has both its sides. */
+	windowClosed: "window.closed",
+
+	/** 10 windows are open. */
+	windowsFull: "windows.full",
+
+	/** A request to a WebSocket that isn't an upgrade. */
+	liveUpgradeRequired: "live.upgrade_required",
+
+	/** Another of the person's Macs is on our tunnels, and one may be. */
+	tunnelOneMac: "tunnel.one_mac",
+
+	/** This Mac has no tunnel of ours. */
+	tunnelNotFound: "tunnel.not_found",
+
+	/** This deployment has no tunnels of its own. The other two ways work. */
+	tunnelUnavailable: "tunnel.unavailable",
+
+	/** Too many of these. `retryAfterSeconds` says when to ask again. */
+	rateLimited: "rate.limited",
+
+	/** The account has been deleted. */
+	accountDeleted: "account.deleted",
+
+	/** It couldn't be done just now, and is safe to ask again after `retryAfterSeconds`. */
+	retryLater: "retry_later",
+
+	/** A setting the deployment lacks. */
+	serverNotConfigured: "server.not_configured",
+
+	/** It failed in Connect itself. */
+	serverDefect: "server.defect",
+}
+
+/** Why a request was refused. */
+model Problem {
+	/** One of `ProblemCode`, or a later revision's. */
+	code: ProblemCode | string;
+
+	/** What happened, in words. It names no person, device or address. */
+	message: string;
+
+	/** With `rate.limited` or `retry_later`. */
+	@minValue(1) retryAfterSeconds?: int32;
+
+	/** With `signature.clock`: our time, so the Mac can correct for its own. */
+	now?: utcDateTime;
+}
+
+@error
+model BadRequest {
+	@statusCode statusCode: 400;
+	@body body: Problem;
+}
+
+@error
+model Unauthorized {
+	@statusCode statusCode: 401;
+	@body body: Problem;
+}
+
+@error
+model Forbidden {
+	@statusCode statusCode: 403;
+	@body body: Problem;
+}
+
+@error
+model NotFound {
+	@statusCode statusCode: 404;
+	@body body: Problem;
+}
+
+@error
+model Conflict {
+	@statusCode statusCode: 409;
+	@body body: Problem;
+}
+
+@error
+model Gone {
+	@statusCode statusCode: 410;
+	@body body: Problem;
+}
+
+@error
+model UpgradeRequired {
+	@statusCode statusCode: 426;
+	@body body: Problem;
+}
+
+@error
+model TooManyRequests {
+	@statusCode statusCode: 429;
+	@header("Retry-After") retryAfter: int32;
+	@body body: Problem;
+}
+
+@error
+model Unavailable {
+	@statusCode statusCode: 503;
+	@header("Retry-After") retryAfter: int32;
+	@body body: Problem;
+}
+
+model SwitchingProtocols {
+	@statusCode statusCode: 101;
+}
+
+model Done {
+	@statusCode statusCode: 204;
+}
+
+model Taken {
+	@statusCode statusCode: 202;
+}
+
+// --- operations -----------------------------------------------------------------------------------
+
+/** By the person, with their Connect token. One from the web lists and removes, and nothing else. */
+@useAuth(BearerAuth)
+interface Person {
+	/** The person's devices, open windows and removals. The web may ask too. */
+	@route("/devices")
+	@get
+	devices(): Devices | Unauthorized | Forbidden | Gone | Unavailable;
+
+	/**
+	 * Registers a device. Only ever adds: an id already registered with anything different is refused,
+	 * and the same device again gets the same answer.
+	 */
+	@route("/devices")
+	@post
+	register(
+		@body registration: Registration,
+	): Registered | BadRequest | Unauthorized | Forbidden | Conflict | Gone | Unavailable;
+
+	/** Removes an entry from one Mac, or a device from every Mac. The web may ask too. */
+	@route("/removals")
+	@post
+	remove(
+		@body removal: RemovalRequest,
+	): Removals | BadRequest | Unauthorized | Forbidden | NotFound | Conflict | Gone | Unavailable;
+
+	/** Opens a pairing window, for 5 minutes and one try. */
+	@route("/windows")
+	@post
+	openWindow(
+		@body window: WindowRequest,
+	): WindowOpened | BadRequest | Unauthorized | Forbidden | NotFound | Conflict | Gone | Unavailable;
+
+	/**
+	 * A pairing window's WebSocket. With the seat you are its holder, and without it the first to come is
+	 * the joiner and nobody else can be. Each message is passed to the other side as it came.
+	 */
+	@route("/windows/{window}/live")
+	@get
+	pair(
+		@path @pattern(idPattern) window: string,
+		@header("Loopback-Connect-Seat-Token") seat?: string,
+	): SwitchingProtocols | BadRequest | Unauthorized | Forbidden | NotFound | Conflict | Gone | UpgradeRequired | Unavailable;
+}
+
+/** By a Mac, signed with its machine key. */
+@route("/stores/{store}")
+@useAuth(ApiKeyAuth<ApiKeyLocation.header, "Signature">)
+interface Mac {
+	/** The Mac's one WebSocket. It sends `FromMac` and is sent `ToMac`, the last `seen` always first. */
+	@route("/live")
+	@get
+	live(
+		@path @pattern(storePattern) store: string,
+	): SwitchingProtocols | BadRequest | Unauthorized | NotFound | Gone | UpgradeRequired | TooManyRequests | Unavailable;
+
+	/** Sets an address of the person's own. A tunnel of ours for this Mac is then removed. */
+	@route("/address")
+	@put
+	setAddress(
+		@path @pattern(storePattern) store: string,
+		@body address: AddressRequest,
+	): Done | BadRequest | Unauthorized | NotFound | Gone | TooManyRequests | Unavailable;
+
+	/** Starts making a tunnel of ours for this Mac. */
+	@route("/tunnel")
+	@post
+	makeTunnel(
+		@path @pattern(storePattern) store: string,
+	): Taken | BadRequest | Unauthorized | NotFound | Conflict | Gone | TooManyRequests | Unavailable;
+
+	/** How the tunnel is coming along, and its address and key when it is ready. */
+	@route("/tunnel")
+	@get
+	tunnel(
+		@path @pattern(storePattern) store: string,
+	): Tunnel | BadRequest | Unauthorized | NotFound | Conflict | Gone | TooManyRequests | Unavailable;
+
+	/** Replaces the tunnel's key, and cuts off whoever held the old one. */
+	@route("/tunnel/replace")
+	@post
+	replaceTunnelKey(
+		@path @pattern(storePattern) store: string,
+	): Tunnel | BadRequest | Unauthorized | NotFound | Conflict | Gone | TooManyRequests | Unavailable;
+
+	/**
+	 * Moves the Mac to a new address, after it removed a device. The new tunnel is made first, and the
+	 * old one goes once the Mac's `state` names the new address.
+	 */
+	@route("/tunnel/move")
+	@post
+	moveTunnel(
+		@path @pattern(storePattern) store: string,
+	): Taken | BadRequest | Unauthorized | NotFound | Conflict | Gone | TooManyRequests | Unavailable;
+
+	/** Removes the tunnel. */
+	@route("/tunnel")
+	@delete
+	removeTunnel(
+		@path @pattern(storePattern) store: string,
+	): Done | BadRequest | Unauthorized | NotFound | Gone | TooManyRequests | Unavailable;
+
+	/** Something on this Mac needs the person. They are told only the Mac's name. */
+	@route("/waiting")
+	@post
+	waiting(
+		@path @pattern(storePattern) store: string,
+		@body waiting: WaitingRequest,
+	): Taken | BadRequest | Unauthorized | NotFound | Gone | TooManyRequests | Unavailable;
+
+	/** It no longer does. */
+	@route("/waiting/{waiting}")
+	@delete
+	settled(
+		@path @pattern(storePattern) store: string,
+		@path @pattern(waitingPattern) waiting: string,
+	): Done | BadRequest | Unauthorized | NotFound | Gone | TooManyRequests | Unavailable;
+}

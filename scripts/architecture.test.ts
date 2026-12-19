@@ -23,6 +23,15 @@ import type { Import } from "../tools/architecture/imports.ts";
  *     messages/edge      →  server/log, server/edge
  *     messages/client    →  nothing of the workspace outside Messages
  *     messages/dev       →  server/core, server/edge: the development edge's composition root
+ *     connect/contract   →  nothing of the workspace outside Connect
+ *     connect/domain     →  nothing of the workspace outside Connect
+ *     connect/log        →  server/log
+ *     connect/store      →  server/log, server/restart
+ *     connect/edge       →  server/log
+ *
+ * Connect belongs to a person and not a workspace, so it is behind no gate of the inbox's and shares
+ * only the server's line and how a store meets newer code. Which of its own parts each may reach is
+ * held inside it, in packages/connect/test/arch.
  *
  * Messages is a product of its own, released in the server line, so it builds on the server only
  * through what the server publishes: the log line its core and its edge write, the server's RPC's
@@ -124,6 +133,11 @@ const ALLOWED: Reach = {
 	"packages/messages/src/core": ["@loopbacktools/server/log", "@loopbacktools/server/restart"],
 	"packages/messages/src/edge": ["@loopbacktools/server/log", "@loopbacktools/server/edge"],
 	"packages/messages/src/client": [],
+	"packages/connect/src/contract": [],
+	"packages/connect/src/domain": [],
+	"packages/connect/src/log": ["@loopbacktools/server/log"],
+	"packages/connect/src/store": ["@loopbacktools/server/log", "@loopbacktools/server/restart"],
+	"packages/connect/src/edge": ["@loopbacktools/server/log"],
 	// The development edge composes a deployment from the parts: the inbox's core and edge, beside
 	// Messages' own, which it reaches inside its package.
 	"packages/messages/dev": ["@loopbacktools/server/core", "@loopbacktools/server/edge"],
@@ -214,6 +228,9 @@ const ACYCLIC: Reach = {
 	[MESSAGES_SRC]: MESSAGES_PARTS,
 	"packages/contract/src": ["packages/contract/src"],
 	"packages/client/src": ["packages/client/src"],
+	"packages/connect/src": ["contract", "domain", "store", "edge", "log"].map(
+		(part) => `packages/connect/src/${part}`,
+	),
 };
 
 /** How a file names a module, for a rule's finding: the module, or that only the running code names it. */
@@ -238,7 +255,13 @@ const strays = async (folder: string, allowed: ReadonlyArray<string>) => {
 };
 
 /** The workspace's packages, by the folder each is in. */
-const PACKAGES = ["packages/contract", "packages/client", "packages/server", "packages/messages"];
+const PACKAGES = [
+	"packages/contract",
+	"packages/client",
+	"packages/server",
+	"packages/messages",
+	"packages/connect",
+];
 
 /**
  * Every specifier one of our packages may be named by: its name, and its name with each subpath its
@@ -292,6 +315,8 @@ const OUTSIDE: Reach = {
 	"packages/messages/src/contract": ["effect"],
 	"packages/messages/src/domain": ["effect"],
 	"packages/messages/src/client": ["effect"],
+	"packages/connect/src/contract": ["effect"],
+	"packages/connect/src/domain": ["effect"],
 };
 
 /** Every package from outside the workspace a part imports that `allowed` refuses, as `"<file>:<line> imports <module>"`. */
@@ -461,6 +486,7 @@ const WIRE_SOURCES = [
 	"packages/server/src",
 	"packages/messages/src",
 	"packages/messages/dev",
+	"packages/connect/src",
 ];
 
 /** Every import of a wire by a module its rule doesn't name, as `"<file>:<line> imports <wire>"`. */

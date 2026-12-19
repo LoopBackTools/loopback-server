@@ -1,0 +1,26 @@
+linter:
+  extends:
+    - "typespec-hono/recommended"
+emit:
+  - typespec-http-zod
+  - "@typespec/openapi3"
+  - typespec-openapi-document
+  - typespec-hono
+options:
+  # Objects aren't sealed, unlike Messages': an installed app can be newer than the server, as after a
+  # rollback, and what it adds to a message is passed over, never a reason to refuse the rest.
+  typespec-http-zod:
+    emitter-output-dir: "{project-root}/node_modules/.cache/typespec-http-zod"
+    contracts-output-dir: "{project-root}/src/contract/generated"
+    regenerate-hint: "pnpm generate"
+  "@typespec/openapi3":
+    emitter-output-dir: "{project-root}/openapi"
+    file-type: json
+    openapi-versions:
+      - "3.1.0"
+    enum-strategy: annotated
+  typespec-openapi-document:
+    emitter-output-dir: "{project-root}/src/contract/generated"
+  typespec-hono:
+    emitter-output-dir: "{project-root}/src/edge/generated"
+    regenerate-hint: "pnpm generate"

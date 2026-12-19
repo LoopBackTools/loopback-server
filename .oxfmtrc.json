@@ -12,6 +12,7 @@
 		"**/openapi/openapi.*.json",
 		"packages/contract/revisions",
 		"packages/messages/revisions",
+		"packages/connect/revisions",
 		"tools/oxlint/anti-slop"
 	]
 }

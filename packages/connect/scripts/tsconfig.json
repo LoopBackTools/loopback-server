@@ -1,0 +1,9 @@
+{
+	"extends": "../../../tsconfig.base.json",
+	"compilerOptions": {
+		"lib": ["ES2024"],
+		"types": ["node"]
+	},
+	// The package's scripts run on Node, at build time, so they are checked with Node's types.
+	"include": ["."]
+}

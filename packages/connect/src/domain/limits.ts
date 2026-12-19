@@ -1,0 +1,45 @@
+/** Connect's limits, each in one place. Times are in milliseconds. */
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+const DAY = 24 * 60 * MINUTE;
+
+/** A name's length, in Unicode code points after NFC. */
+export const NAME_MAX = 64;
+
+/** A request's body, in bytes. */
+export const BODY_MAX = 16 * 1024;
+
+/** How far a signature's time may be from ours, and how long its number is refused again. */
+export const SIGNED_WITHIN = 60 * SECOND;
+export const NONCE_KEPT = 5 * MINUTE;
+
+/** Devices a person may register. */
+export const MACS_MAX = 10;
+export const OTHERS_MAX = 10;
+
+/** A pairing window: how long it is open, how many are open at once, and what passes through one. */
+export const WINDOW_OPEN = 5 * MINUTE;
+export const WINDOWS_MAX = 10;
+export const MESSAGE_MAX = 8 * 1024;
+export const MESSAGES_EACH = 4;
+
+/** A Mac says `ping` every 30 seconds, and is online while heard from in the last 75. */
+export const HEARD_WITHIN = 75 * SECOND;
+
+/** How long a Mac may be updating before it counts as offline. */
+export const UPDATING_FOR = 5 * MINUTE;
+
+/** How long a finished removal is listed, and how many may wait for devices that aren't registered. */
+export const REMOVAL_KEPT = 30 * DAY;
+export const STRANGERS_MAX = 50;
+
+/** Tunnels of ours: new ones an hour, and how long one goes unused before it rests. */
+export const TUNNELS_AN_HOUR = 5;
+export const TUNNEL_RESTS_AFTER = 30 * DAY;
+
+/** What may wait for the person at once on one Mac, and how long telling them is tried. */
+export const WAITING_MAX = 50;
+export const TELL_FOR = 60 * MINUTE;
+
+/** How long an erased store refuses its person before nothing of it is left: past any token's life. */
+export const ERASED_KEPT = 10 * MINUTE;

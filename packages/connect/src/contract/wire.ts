@@ -1,0 +1,36 @@
+/**
+ * The wire of Connect's edge, declared once, here. It imports nothing, so it loads in any runtime.
+ */
+
+/** Where every route is: the paths it answers, `/connect/*`. */
+export const PREFIX = "/connect/";
+
+/** Where the HTTP API is: the contract's server (spec/main.tsp). */
+export const API_PATH = "/connect/v1";
+
+/** The header every response names the server's latest revision of Connect's contract in. */
+export const REVISION_HEADER = "Loopback-Connect-Revision";
+
+/**
+ * The header the holder of a pairing window says it is with. Its name has `token` in it, so a request
+ * log hides its value.
+ */
+export const SEAT_HEADER = "Loopback-Connect-Seat-Token";
+
+/** Why one of our WebSockets was closed (spec/main.tsp says what to do on each). */
+export const CLOSE = {
+	/** The Mac is updating. The Mac sends this one; the service never does. */
+	updating: 4001,
+	/** The other side left the pairing window. */
+	left: 4002,
+	/** The pairing window's time is up. */
+	ended: 4003,
+	/** A newer connection from the same Mac took over. */
+	replaced: 4004,
+	/** A message couldn't be read. */
+	unreadable: 4005,
+} as const;
+
+/** What a Mac sends every 30 seconds, and is answered, without waking its store. */
+export const PING = "ping";
+export const PONG = "pong";
