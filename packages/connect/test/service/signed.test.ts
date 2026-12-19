@@ -170,6 +170,26 @@ describe("a Mac's call", () => {
 		expect(REACHED.get(nowhere)).toBeUndefined();
 	});
 
+	it("to an address in capitals reaches no store, which would be counted apart from the same one's own", async () => {
+		const ada = newPerson();
+		const mac = await ada.add("mac", "Study Mac");
+		const shouted = ada.store.toUpperCase();
+		const before = REACHED.get(ada.store);
+
+		for (const good of [
+			await signed(mac, live(shouted), { upgrade: true }),
+			await signed(mac, `/stores/${shouted}/waiting`, {
+				method: "POST",
+				body: JSON.stringify({ id: "a".repeat(32) }),
+			}),
+		]) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			expect(await refusal(await fetchIt(good)), good.url).toBe("400 request.invalid");
+		}
+
+		expect(REACHED.get(ada.store)).toBe(before);
+	});
+
 	it("is refused at once when the Mac has been removed", async () => {
 		const ada = newPerson();
 		const mac = await ada.add("mac", "Study Mac");

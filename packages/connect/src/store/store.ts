@@ -329,7 +329,9 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 				? await this.#serve("pair", calling, REFUSED(refuse("not_found")), () =>
 						pair(dial.window, dial.seat),
 					)
-				: await this.#serveMac("live", calling, dial.by, (mac) => openLive(mac, dial.by.nonce));
+				: await this.#serveMac("live", calling, dial.by, (mac) =>
+						openLive(mac, dial.by.nonce, dial.called),
+					);
 
 		return "value" in answer
 			? new Response(null, { status: 101, webSocket: answer.value })

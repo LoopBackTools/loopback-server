@@ -1,6 +1,11 @@
-import { evictDurableObject } from "cloudflare:test";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
+import { Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import type { MacDoing, Seen } from "../../src/contract/index.ts";
+import { DIAL_HEADER, Dialling } from "../../src/store/calls.ts";
+import type { Called } from "../../src/store/calls.ts";
+import { machineOf } from "../devices/device.ts";
+import type { Device } from "../devices/device.ts";
 import { newKey } from "../devices/keys.ts";
 import { moveOn } from "./clock.ts";
 import { fetchIt, listen, macOn, newPerson, refusal, signed, until } from "./service.ts";
@@ -31,6 +36,20 @@ const connected = async () => {
 
 	return { ada, device, mac, line };
 };
+
+/** Opens a Mac's connection at the store itself, by a call made when `called` says. */
+const openedBy = async (person: Person, mac: Device, called: Called, nonce: string) =>
+	person.stub().fetch(
+		new Request("https://store/", {
+			headers: {
+				Upgrade: "websocket",
+				[DIAL_HEADER]: Schema.encodeSync(Dialling)({
+					dial: { to: "live", by: { key: machineOf(mac).id, nonce }, called },
+					calling: {},
+				}),
+			},
+		}),
+	);
 
 describe("a Mac's connection", () => {
 	it("starts with the last `seen`, and `state` is kept and answered with the one before it", async () => {
@@ -110,22 +129,23 @@ describe("a Mac's connection", () => {
 		const { ada, mac, line } = await connected();
 		const seen = await mac.seen(1);
 
-		for (let n = 0; n < 120; n += 1) {
-			line.say(state(seen));
-		}
+		const says120 = async () => {
+			for (let n = 0; n < 120; n += 1) {
+				line.say(state(seen));
+			}
 
-		for (let n = 0; n < 120; n += 1) {
-			// oxlint-disable-next-line no-await-in-loop -- each answer in turn
-			expect(await line.take()).toMatchObject({ type: "seen" });
-		}
+			for (let n = 0; n < 120; n += 1) {
+				// oxlint-disable-next-line no-await-in-loop -- each answer in turn
+				expect(await line.take()).toMatchObject({ type: "seen" });
+			}
+		};
 
+		await says120();
 		// A minute on, it may say as many again.
 		moveOn(ada.store, 60_000);
+		await says120();
 
-		for (let n = 0; n < 121; n += 1) {
-			line.say(state(seen));
-		}
-
+		line.say(state(seen));
 		expect(await line.closed).toBe(4009);
 		const lines = warnings.mock.calls.map((each) => JSON.stringify(each)).join("\n");
 		warnings.mockRestore();
@@ -179,33 +199,87 @@ describe("a Mac's connection", () => {
 		expect(await line.closed).toBe(4009);
 	});
 
-	it("that its store opens after the edge gave up doesn't cost the Mac a removal", async () => {
+	it("stays when a call the edge gave up on reaches the store late, which changes nothing", async () => {
 		const ada = newPerson();
 		const mac = macOn(ada, await ada.add("mac", "Study Mac"));
-		const phone = await ada.add("phone", "Lost phone");
+		const lost = await ada.add("phone", "Lost phone");
+		const sold = await ada.add("phone", "Sold phone");
+		await mac.call("POST", "/tunnel");
+		await expect
+			.poll(async () => (await mac.call("GET", "/tunnel")).json())
+			.toMatchObject({ status: "ready" });
+		await ada.remove({ device: lost.id });
 		const held: Array<Request> = [];
 		HELD.set(ada.store, held);
 		expect(await refusal(await mac.open())).toBe("503 retry_later");
 		HELD.delete(ada.store);
 
 		const next = await mac.connect();
-		expect(await next.take()).toEqual({ type: "seen", waiting: 0 });
+		expect(await next.take()).toEqual({ type: "seen", waiting: 1 });
+		expect(await next.take()).toMatchObject({ type: "removal", device: lost.id });
 
-		// The old call reaches the store now, so it's the newer one there. The edge hangs up on it.
-		const [old] = held;
-		const { webSocket } = await ada.stub().fetch(old ?? "https://store/");
-		webSocket?.accept();
-		webSocket?.close(1001, "This end stopped waiting.");
-		expect(await next.closed).toBe(4004);
-		const { orders } = await ada.remove({ device: phone.id });
+		// All but the number of the late call itself, which is used up.
+		const kept = async () => (await ada.everything()).filter(({ table }) => table !== "nonces");
 
-		const again = await mac.connect();
-		expect(await again.take()).toEqual({ type: "seen", waiting: 1 });
-		expect(await again.take()).toEqual({
-			type: "removal",
-			order: orders[0]?.id,
-			device: phone.id,
+		// As after an answer that didn't finish the removal, so a connection that begins would count afresh.
+		await runInDurableObject(ada.stub(), (_, { storage }) => {
+			storage.sql.exec("UPDATE orders SET again = 2");
 		});
+		const before = await kept();
+		moveOn(ada.store, 1000);
+
+		const [old] = held;
+		const late = await ada.stub().fetch(old ?? "https://store/");
+		expect(late.webSocket).toBeNull();
+		expect(await late.json()).toMatchObject({ refused: { code: "retry_later" } });
+		expect(await kept()).toEqual(before);
+
+		await ada.remove({ device: sold.id });
+		expect(await next.take()).toMatchObject({ type: "removal", device: sold.id });
+		expect(next.socket.readyState).toBe(WebSocket.OPEN);
+	});
+
+	it("stays when a call signed earlier was held back, and is let through after it", async () => {
+		const { ada, device, line } = await connected();
+		const phone = await ada.add("phone", "Lost phone");
+
+		const held = await signed(device, `/stores/${ada.store}/live`, {
+			upgrade: true,
+			at: Date.now() - 30_000,
+		});
+
+		expect(await refusal(await fetchIt(held))).toBe("503 retry_later");
+		await ada.remove({ device: phone.id });
+		expect(await line.take()).toMatchObject({ type: "removal", device: phone.id });
+		expect(line.socket.readyState).toBe(WebSocket.OPEN);
+	});
+
+	it("is replaced by a call signed later, or in the same second and taken no earlier, after a sleep too", async () => {
+		const { ada, device, line } = await connected();
+		const soon = Date.now() + 60_000;
+		const by = async (called: Called, nonce: string) => openedBy(ada, device, called, nonce);
+
+		const first = listen(await by({ signed: soon, taken: soon }, "first"));
+		expect(await line.closed).toBe(4004);
+		const second = listen(await by({ signed: soon, taken: soon }, "second"));
+		expect(await first.closed).toBe(4004);
+		expect(await first.why).toBe("second");
+
+		await evictDurableObject(ada.stub());
+
+		for (const older of [
+			{ signed: soon, taken: soon - 1 },
+			{ signed: soon - 1000, taken: soon + 1 },
+		]) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			expect((await by(older, `older ${older.taken}`)).webSocket).toBeNull();
+		}
+
+		expect(second.socket.readyState).toBe(WebSocket.OPEN);
+		const last = listen(await by({ signed: soon + 1000, taken: soon - 1 }, "last"));
+		expect(await second.closed).toBe(4004);
+		expect(await second.why).toBe("last");
+		last.socket.close();
 	});
 
 	it("is one at a time: a newer one closes it with 4004, and its closing changes nothing", async () => {
@@ -256,6 +330,23 @@ describe("a Mac's connection", () => {
 });
 
 describe("whether a Mac can be reached", () => {
+	it("isn't said by a call that its store opens long after it was made", async () => {
+		const { ada, device, mac, line } = await connected();
+		line.say(state(await mac.seen(1)));
+		await line.take();
+		line.socket.close();
+		moveOn(ada.store, 77_000);
+		expect(await macIn(ada, device.id)).toMatchObject({ presence: "offline" });
+
+		// The Mac gave up on it, and went to sleep without a word. The edge hangs up on it.
+		const late = listen(
+			await openedBy(ada, device, { signed: Date.now(), taken: Date.now() }, "late"),
+		);
+
+		late.socket.close(1001, "This end stopped waiting.");
+		expect(await macIn(ada, device.id)).toMatchObject({ presence: "offline" });
+	});
+
 	it("is no longer once it hasn't been heard from for 76 seconds, and it was last seen then", async () => {
 		const { ada, device, mac, line } = await connected();
 		line.say(state(await mac.seen(1)));

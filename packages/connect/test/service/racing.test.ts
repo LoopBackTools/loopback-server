@@ -89,7 +89,7 @@ const STEPS = {
 	"a tunnel removed": ({ study }) => removeTunnel(study.id),
 	"an address": ({ study }) =>
 		setAddress(study.id, { way: "your-address", address: "https://mine.example" }),
-	"a connection": ({ study }) => openLive(study.id, "n"),
+	"a connection": ({ study }) => openLive(study.id, "n", { signed: Date.now(), taken: Date.now() }),
 	"a connection that ended": ({ study }) => leftLive(macTag(study.id), Date.now()),
 	"something waiting": ({ study }) => needsPerson(study.id, "b".repeat(32)),
 	"something settled": ({ study }) => settled(study.id, WAITING),

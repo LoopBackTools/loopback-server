@@ -1,14 +1,18 @@
-import { Context } from "effect";
+import { Context, Option, Schema } from "effect";
 import type { ToMac } from "../contract/index.ts";
 import { MINUTE, SAID_A_MINUTE } from "../domain/limits.ts";
+import { Called } from "./calls.ts";
 
 /**
  * The store's open WebSockets, which the platform keeps while the store sleeps. Each carries a tag
  * saying whose it is: a Mac's one connection, or one side of a pairing window.
  */
 export interface OpenSockets {
-	/** Takes a new socket under `tag`, and answers the caller's end of it. */
-	readonly accept: (tag: string) => { readonly client: WebSocket; readonly ours: WebSocket };
+	/** Takes a new socket under `tag`, opened by a Mac's call or another's, and answers the caller's end. */
+	readonly accept: (
+		tag: string,
+		called?: Called,
+	) => { readonly client: WebSocket; readonly ours: WebSocket };
 	/** The open sockets under `tag`. */
 	readonly under: (tag: string) => ReadonlyArray<WebSocket>;
 	/** Every open socket. */
@@ -42,6 +46,19 @@ const CLOSED_HERE = "closed here";
 export const isClosedHere = (socket: WebSocket): boolean =>
 	socket.deserializeAttachment() === CLOSED_HERE;
 
+const openedBy = Schema.decodeUnknownOption(Called);
+
+/**
+ * Whether a Mac's open connection was opened by a newer call than this one: one signed later, or, where
+ * both were signed in the same second, taken later. When a call is taken isn't enough, as somebody on the
+ * Mac's network can hold one back.
+ */
+export const isNewer = (socket: WebSocket, { signed, taken }: Called): boolean =>
+	Option.match(openedBy(socket.deserializeAttachment()), {
+		onNone: () => false,
+		onSome: (by) => by.signed > signed || (by.signed === signed && by.taken > taken),
+	});
+
 /** Closes a socket, which may be closing already. */
 export const close = (socket: WebSocket, code: number, reason: string): void => {
 	try {
@@ -69,9 +86,14 @@ export const socketsOf = (ctx: DurableObjectState): OpenSockets => {
 	const said = new Map<string, { readonly since: number; readonly times: number }>();
 
 	return {
-		accept: (tag) => {
+		accept: (tag, called) => {
 			const { 0: client, 1: ours } = new WebSocketPair();
 			ctx.acceptWebSocket(ours, [tag]);
+
+			if (called !== undefined) {
+				ours.serializeAttachment(called);
+			}
+
 			said.delete(tag);
 
 			return { client, ours };

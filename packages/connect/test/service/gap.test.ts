@@ -25,7 +25,8 @@ beforeEach(() => {
 /** What a Mac's call may begin, once the Mac was let in. */
 const BEGINS = {
 	"a tunnel": (mac) => startTunnel(mac),
-	"a connection": (mac) => Effect.asVoid(openLive(mac, "n")),
+	"a connection": (mac) =>
+		Effect.asVoid(openLive(mac, "n", { signed: Date.now(), taken: Date.now() })),
 	"something that needs the person": (mac) => needsPerson(mac, "7".padStart(32, "0")),
 } satisfies Record<string, (mac: string) => Effect.Effect<void, Refusal<ProblemCode>, Services>>;
 
@@ -57,7 +58,7 @@ describe("a Mac removed after its call was let in, and before what it asked was 
 
 		const admitted = await inStore(admitMac({ key: machineOf(mac).id, nonce: "n" }));
 		await ada.remove({ device: mac.id });
-		const begun = await inStore(begins(mac.id));
+		const begun = await inStore<void, Refusal<ProblemCode>>(begins(mac.id));
 
 		expect(admitted).toBe("done");
 		expect(begun).toMatchObject({ refused: { code: "mac.unknown" } });

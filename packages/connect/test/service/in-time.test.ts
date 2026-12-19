@@ -104,13 +104,16 @@ describe("a Mac's connection, where what it waits for doesn't answer", () => {
 
 	it("is hung up on if its store opens it after all, or the store would take the Mac for connected", async () => {
 		const { dial, open, closed, fetch, context } = beforeStore();
+		const waitUntil = vi.spyOn(context, "waitUntil");
 		const asked = dial();
 		await comes(() => fetch.mock.calls.length === 1);
 		await vi.advanceTimersByTimeAsync(5000);
 		expect(await refusal(await asked)).toBe("503 retry_later");
 
+		// Once it has answered, a Worker goes on only with what it was told to wait for. Nothing here ends
+		// with its request, so a hang-up nobody waited for would look as good.
+		expect(waitUntil).toHaveBeenCalledTimes(1);
 		open();
-		// What a request still waits for as it ends is all that the Worker goes on with.
 		await waitOnExecutionContext(context);
 		expect(await closed).toBe(1001);
 	});

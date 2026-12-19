@@ -25,6 +25,14 @@ import type { SignedBy } from "./macs.ts";
  * crosses is plain data: the store answers a value or a refusal, and never throws.
  */
 
+/**
+ * When a Mac's call was made, in milliseconds: when the Mac signed it, and when the edge took it. Two may
+ * reach a store in another order, and by these it knows the newer.
+ */
+export const Called = Schema.Struct({ signed: Schema.Number, taken: Schema.Number });
+
+export type Called = typeof Called.Type;
+
 /** Everything the store opens a WebSocket for. */
 const DialTo = Schema.Union([
 	Schema.Struct({
@@ -35,6 +43,7 @@ const DialTo = Schema.Union([
 	Schema.Struct({
 		to: Schema.Literal("live"),
 		by: Schema.Struct({ key: Schema.String, nonce: Schema.String }),
+		called: Called,
 	}),
 ]);
 

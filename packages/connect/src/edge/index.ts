@@ -1,5 +1,5 @@
 import { log } from "@loopbacktools/server/log";
-import { Data, Effect } from "effect";
+import { Clock, Data, Effect } from "effect";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { RegExpRouter } from "hono/router/reg-exp-router";
@@ -141,7 +141,12 @@ const macCall = (c: Context<AppEnv>, of: "live" | "calls") =>
 		yield* counted(c.env.limit, { per: "store", id: address, of });
 		withBody(c, signed.body);
 
-		return { by: "mac" as const, store, signed: { key: signed.key.id, nonce: signed.nonce } };
+		return {
+			by: "mac" as const,
+			store,
+			signed: { key: signed.key.id, nonce: signed.nonce },
+			created: signed.created,
+		};
 	}).pipe(Effect.catchTag("Refusal", (refusal) => turnAway(refusal)));
 
 const deps: RouteDeps<AppEnv, Call> = {
@@ -203,9 +208,16 @@ app.get(`${API_PATH}/windows/:window/live`, async (c, next) => {
 app.get(`${API_PATH}/stores/:store/live`, async (c, next) =>
 	isUpgrade(c.req.raw) && /^[0-9a-f]{64}$/.test(c.req.param("store"))
 		? answered(
-				Effect.flatMap(macCall(c, "live"), ({ store, signed }) =>
-					dialled(store, { to: "live", by: signed }),
-				).pipe(
+				Effect.gen(function* () {
+					const taken = yield* Clock.currentTimeMillis;
+					const { store, signed, created } = yield* macCall(c, "live");
+
+					return yield* dialled(store, {
+						to: "live",
+						by: signed,
+						called: { signed: created, taken },
+					});
+				}).pipe(
 					// In time, whatever it waits for. A Mac that hears nothing takes us to be out of reach, and a
 					// store that is asked too much at once only keeps its callers waiting.
 					Effect.timeoutOrElse({

@@ -3,12 +3,14 @@ import type { SeenMessage, ToMac } from "../contract/index.ts";
 import { CLOSE } from "../contract/index.ts";
 import { FromMac } from "../contract/schema.ts";
 import { publicKey, verify } from "../domain/keys.ts";
+import { refuseFor } from "../domain/refusals.ts";
 import { isNameLong, removedBytes, seenBytes } from "../domain/statement.ts";
 import { EVENTS } from "../log/index.ts";
+import type { Called } from "./calls.ts";
 import { keepSeen, seenOf, stillTheirs } from "./macs.ts";
 import { answered, isOwed, removalsAfresh } from "./removals.ts";
 import type { Removed } from "./removals.ts";
-import { close, macTag, send, Sockets } from "./sockets.ts";
+import { close, isNewer, macTag, send, Sockets } from "./sockets.ts";
 import { change, query } from "./storage.ts";
 import { hasTunnelNews, tookUp, wakeTunnels } from "./tunnels.ts";
 
@@ -34,27 +36,45 @@ const seenMessage = (seen: SeenMessage["seen"], waiting?: number) =>
 	} satisfies SeenMessage);
 
 /**
- * Opens a Mac's connection, by the call with this `nonce`, closing the one it had, and answers the caller's end of it. The first thing
- * it is told is the `seen` we hold and how many removals wait, and then those, oldest first: its door
- * stays closed until it has carried them out. They are read, and sent, in one step with the socket's
- * opening, so a removal asked for meanwhile is either counted or sent after, and never lost.
+ * Opens a Mac's connection, by the call with this `nonce`, made when `called` says, closing the one it
+ * had, and answers the caller's end of it. The first thing it is told is the `seen` we hold and how many
+ * removals wait, and then those, oldest first: its door stays closed until it has carried them out. They
+ * are read, and sent, in one step with the socket's opening, so a removal asked for meanwhile is either
+ * counted or sent after, and never lost.
+ *
+ * Two calls may reach the store in another order than the Mac made them, as where the first was kept
+ * waiting until the Mac gave up on it, or was held back on its way. So one that is older than the call
+ * behind the connection the Mac has changes nothing.
  */
-export const openLive = Effect.fn("Connect.live")(function* (mac: string, nonce: string) {
+export const openLive = Effect.fn("Connect.live")(function* (
+	mac: string,
+	nonce: string,
+	called: Called,
+) {
 	const sockets = yield* Sockets;
 
 	return yield* change(
 		Effect.gen(function* () {
 			const now = yield* Clock.currentTimeMillis;
 			yield* stillTheirs(mac);
-			yield* query`UPDATE macs SET heard_at = ${now} WHERE device = ${mac}`;
+
+			const before = sockets.under(macTag(mac));
+
+			if (before.some((socket) => isNewer(socket, called))) {
+				return yield* refuseFor("retry_later", 1);
+			}
+
+			// When it called, and not when that was got to: it may have given up and gone to sleep since.
+			yield* query`
+				UPDATE macs SET heard_at = MAX(COALESCE(heard_at, 0), ${Math.min(called.taken, now)}) WHERE device = ${mac}
+			`;
 			yield* wakeTunnels(mac, now);
 
 			const seen = yield* seenOf(mac);
 			const removals = yield* removalsAfresh(mac);
 			const tunnel = yield* hasTunnelNews(mac);
 
-			const before = sockets.under(macTag(mac));
-			const { client, ours } = sockets.accept(macTag(mac));
+			const { client, ours } = sockets.accept(macTag(mac), called);
 
 			for (const socket of before) {
 				// Its reason is the number of the call that opened the newer one, by which a Mac knows its own.
