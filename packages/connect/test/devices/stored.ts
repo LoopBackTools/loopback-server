@@ -97,14 +97,20 @@ export interface Stored extends Where {
 	/** Whether the service last said it doesn't know this Mac. */
 	readonly refused: boolean;
 
-	/** Whether the service said that a removal waits, and it isn't carried out yet. */
-	readonly waits: boolean;
-
 	/** What this Mac shows the service it asks: none from a registration until a call was accepted. */
 	readonly passes?: Passes | undefined;
 
-	/** The services this Mac has left that haven't heard so. */
+	/** The services this Mac has left that haven't heard so, the one it left first before the others. */
 	readonly owed: ReadonlyArray<Owed>;
+
+	/** Whether the service this Mac asks hasn't given back the `seen` that turned Connect off here. */
+	readonly owes: boolean;
+
+	/** The id the service last accepted a registration under: none until it has. */
+	readonly registeredAs?: string | undefined;
+
+	/** The number of the last signed list this Mac took, which nothing lowers. */
+	readonly listNumber: number;
 }
 
 export interface Item extends Stored {
@@ -117,6 +123,9 @@ export class ProtectedStorage {
 
 	/** Whether it can be read. When it can't, it looks the same as if nothing were there. */
 	readable = true;
+
+	/** Whether it can be written. When it can't, it is still read as it was. */
+	writable = true;
 	#item: string | undefined;
 
 	constructor(item?: string) {
@@ -133,7 +142,7 @@ export class ProtectedStorage {
 	 * there now. The check and the write are one step.
 	 */
 	write(stamp: string | undefined, next: Stored): boolean {
-		if (!this.readable || this.read()?.stamp !== stamp) {
+		if (!this.readable || !this.writable || this.read()?.stamp !== stamp) {
 			return false;
 		}
 

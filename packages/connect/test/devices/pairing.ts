@@ -72,6 +72,9 @@ export interface Self {
 /** A Mac a device may reach, and the store of the person it belongs to. */
 export interface KeptMac extends Readonly<ApprovedMac> {
 	readonly store: string;
+
+	/** When the service says it was registered, from its first good answer. */
+	readonly registeredAt?: string | undefined;
 }
 
 /** The Macs a device may reach, with their true keys, and the last `seen` each gave it. */
@@ -109,14 +112,41 @@ export class Macs {
 	 */
 	forgetGone(store: string, devices: ReadonlyArray<Listed>): void {
 		for (const mac of this.all) {
-			if (
-				mac.store === store &&
-				!devices.some(({ id, kind, leaving }) => id === mac.id && kind === "mac" && !leaving)
-			) {
-				this.#kept.delete(mac.id);
-				this.#seen.delete(mac.id);
+			const isThere = devices.some(
+				(one) => one.kind === "mac" && !one.leaving && this.isStill(store, mac.id, one),
+			);
+
+			if (mac.store === store && !isThere) {
+				this.forget(mac.id);
 			}
 		}
+	}
+
+	/**
+	 * Whether `said`, from that store, is the Mac that is kept under this id. One that was registered at
+	 * another time was removed in between, so it counts as gone. One kept without a time takes the first.
+	 */
+	isStill(
+		store: string,
+		id: string,
+		said: { readonly id: string; readonly registeredAt: string },
+	): boolean {
+		const mac = this.#kept.get(id);
+
+		if (mac === undefined || mac.store !== store || said.id !== id) {
+			return false;
+		}
+
+		if (mac.registeredAt === undefined) {
+			this.#kept.set(id, { ...mac, registeredAt: said.registeredAt });
+		}
+
+		return (mac.registeredAt ?? said.registeredAt) === said.registeredAt;
+	}
+
+	forget(id: string): void {
+		this.#kept.delete(id);
+		this.#seen.delete(id);
 	}
 
 	known(): ReadonlyArray<Known> {
@@ -196,7 +226,7 @@ const oneOf = <Type extends Said["type"]>(
 		throw new Ended({ why: `closed with ${heard.closed}` });
 	}
 
-	const said = readPairing(heard.said);
+	const said = "binary" in heard ? undefined : readPairing(heard.said);
 
 	const expected = (one: Said | undefined): one is SaidOf<Type> =>
 		one !== undefined && types.some((type) => type === one.type);

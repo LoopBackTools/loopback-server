@@ -1,18 +1,22 @@
 /** A person's devices, set up for a test against a service in its hands. */
 import type { Seen } from "../../src/contract/index.ts";
 import { newPerson, until } from "../service/service.ts";
-import { Between } from "./between.ts";
+import { newSigner } from "./allowed.ts";
+import { Between, holdingBack } from "./between.ts";
 import type { Call } from "./between.ts";
-import { newDevice } from "./device.ts";
+import { newDevice, statementOf } from "./device.ts";
 import type { Device } from "./device.ts";
 import { Time } from "./lines.ts";
 import type { Service, Wire } from "./lines.ts";
-import { Mac } from "./mac.ts";
+import { FIRST_CALL, Mac } from "./mac.ts";
+import type { MacSetup } from "./mac.ts";
 import { readFromMac } from "./messages.ts";
 import type { Removal } from "./messages.ts";
 import { typeBoth } from "./pairing.ts";
-import type { Target } from "./pairing.ts";
+import type { Approval, Target } from "./pairing.ts";
 import { Phone } from "./phone.ts";
+import { approveBytes, transcriptOf } from "./signed.ts";
+import type { Both } from "./signed.ts";
 import { through } from "./through.ts";
 
 /** How often the service sends one order again on one connection. */
@@ -82,17 +86,51 @@ export class Keeper {
 	}
 }
 
+/** A Mac whose daemon has run for a second, so that it may call its service. */
+const running = (setup: MacSetup): Mac => {
+	const mac = new Mac(setup);
+	setup.time.pass(FIRST_CALL);
+
+	return mac;
+};
+
+/** The same Mac, its daemon started anew, and that second over. */
+export const restarted = (mac: Mac): Mac => {
+	const again = mac.restarted();
+	again.setup.time.pass(FIRST_CALL);
+
+	return again;
+};
+
+/** Another copy of a Mac, as `copied` gives it, and that second over. */
+export const copyOf = (mac: Mac): Mac => {
+	const copy = mac.copied();
+	copy.setup.time.pass(FIRST_CALL);
+
+	return copy;
+};
+
+/** A new Mac at a service, whose daemon may call it, with a signed list that is good. */
+export const macAt = async (service: Service, time: Time, name = "Study Mac") => {
+	const { sign, shelf } = await newSigner();
+	const mac = running({ device: await newDevice("mac", name), service, time, shelf });
+
+	return { mac, sign, shelf };
+};
+
 /** A Mac that is registered and on, with a service in the tester's hands that has been honest so far. */
 export const macAtHome = async (name = "Study Mac") => {
 	const between = new Between();
 	const time = new Time();
+	// So that a test can say exactly when the Mac tries again.
+	time.chance = () => 0;
 	const keeper = new Keeper();
-	const mac = new Mac({ device: await newDevice("mac", name), service: between, time });
+	const { mac, sign, shelf } = await macAt(between, time, name);
 	const on = mac.turnOn();
 	const wire = await keeper.serve(await between.call());
 	await on;
 
-	return { between, time, keeper, mac, wire };
+	return { between, time, keeper, mac, wire, sign, shelf };
 };
 
 export const newPhone = async (service: Service, time: Time, name = "Phone") =>
@@ -163,12 +201,37 @@ export const soon = async <Came>(coming: Promise<Came>): Promise<Came> =>
 /** Ada, with a Mac of hers that is registered with the real service and has its door open. */
 export const reallyHome = async () => {
 	const ada = newPerson();
-	const service = through(ada);
+	const back = holdingBack(through(ada));
+	const { service } = back;
 	const time = new Time();
-	const mac = new Mac({ device: await newDevice("mac", "Study Mac"), service, time });
-
+	const { mac, shelf } = await macAt(service, time);
 	await mac.turnOn();
 	await until(async () => mac.storage.read()?.expecting === undefined);
 
-	return { ada, service, time, mac };
+	return { ada, service, back, time, mac, shelf };
+};
+
+/** An approval of `joiner` for `target`, signed by `holder` as a holder signs one. */
+export const approvalOf = async (
+	holder: Phone | Mac,
+	joiner: Phone | Mac,
+	target: Pick<Target, "id">,
+	number: string,
+): Promise<Approval> => {
+	const random = "AAAAAAAAAAAAAAAAAAAAAA";
+
+	const sides: Both = {
+		holder: { statement: statementOf(holder.device, "holder"), random },
+		joiner: { statement: statementOf(joiner.device, "joiner"), random },
+	};
+
+	const over = await transcriptOf(sides);
+
+	return {
+		both: sides,
+		proof: await joiner.self.prove("joiner", sides),
+		agents: "no",
+		number,
+		signature: await holder.device.approval.sign(approveBytes(over, target.id, number, "no")),
+	};
 };

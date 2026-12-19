@@ -5,7 +5,7 @@
 import { registrationOf, signEach } from "./device.ts";
 import type { Device } from "./device.ts";
 import type { Service, Time } from "./lines.ts";
-import type { Mac, Visit } from "./mac.ts";
+import type { Barred, Mac, Visit } from "./mac.ts";
 import { joinWindow, Macs, openWindow } from "./pairing.ts";
 import type { Holding, Joining, Self, Target } from "./pairing.ts";
 import {
@@ -32,7 +32,7 @@ export const reach = async (
 	device: Device,
 	macs: Macs,
 	mac: Mac,
-): Promise<Reached | { readonly why: string }> => {
+): Promise<Reached | Pick<Barred, "why" | "since">> => {
 	const kept = macs.get(mac.id);
 
 	if (kept?.machine !== mac.machine) {
@@ -42,7 +42,7 @@ export const reach = async (
 	const visit = await mac.knock(device.person.public, macs.seenOf(mac.id));
 
 	if ("why" in visit) {
-		const { why, seen: theirs } = visit;
+		const { why, since, seen: theirs } = visit;
 		const last = macs.seenOf(mac.id);
 
 		// The one it has is never replaced by this one.
@@ -53,7 +53,10 @@ export const reach = async (
 			(theirs.number < last.number ||
 				(theirs.number === last.number && theirs.print !== last.print));
 
-		return { why: isOld ? "it uses an old list" : why };
+		return {
+			why: isOld ? "it uses an old list" : why,
+			...(since !== undefined && { since }),
+		};
 	}
 
 	const { number, print, sig } = visit.seen;
@@ -132,7 +135,7 @@ export class Phone {
 		return openWindow(this.self, this.#service, this.#time, this.#windows, targets, agents);
 	}
 
-	async reach(mac: Mac): Promise<Reached | { readonly why: string }> {
+	async reach(mac: Mac): Promise<Reached | Pick<Barred, "why" | "since">> {
 		return reach(this.device, this.macs, mac);
 	}
 

@@ -14,6 +14,8 @@ import {
 	macWithPhone,
 	newPhone,
 	pair,
+	reallyHome,
+	restarted,
 	targetOf,
 	soon,
 } from "../devices/household.ts";
@@ -573,6 +575,40 @@ describe("a service in the middle of a pairing", () => {
 	});
 });
 
+describe("a binary frame in a window", () => {
+	it.each(["holder", "joiner"] as const)("ends it when the %s is sent one", async (side) => {
+		const { between, time, mac } = await macAtHome();
+		const phone = await newPhone(between, time);
+		const holding = await mac.hold();
+		const joining = await phone.join(holding.window);
+		await joining.shows;
+		await between.window(holding.window).tellBinary(side);
+
+		expect(await (side === "holder" ? holding : joining).done).toMatchObject({
+			kept: false,
+			why: "out of turn",
+		});
+		expect(await soon(holding.done)).toMatchObject({ kept: false, added: [] });
+		expect(await soon(joining.done)).toMatchObject({ kept: false });
+		expect(mac.listed).toEqual([]);
+	});
+
+	it("ends it for both sides at the real service", async () => {
+		const { ada, mac } = await reallyHome();
+		const holding = await mac.hold();
+		const { webSocket } = await ada.join(holding.window);
+		const closed = Promise.withResolvers<number>();
+		webSocket?.addEventListener("close", ({ code }) => {
+			closed.resolve(code);
+		});
+		webSocket?.accept();
+		webSocket?.send(new Uint8Array([1]));
+
+		expect(await soon(closed.promise)).toBe(4005);
+		expect(await soon(holding.done)).toMatchObject({ kept: false, why: "closed with 4002" });
+	});
+});
+
 describe("a scanned code", () => {
 	it("whose `commit` isn't the holder's, even in its last byte, has the phone leave and keep nothing", async () => {
 		const { between, time, mac } = await macAtHome();
@@ -821,7 +857,7 @@ describe("an old `seen` in place of the last", () => {
 		const last = phone.macs.seenOf(mac.id);
 		const before = mac.storage.copy();
 
-		const again = mac.restarted();
+		const again = restarted(mac);
 		const starting = again.start();
 		keeper.held = old;
 		await keeper.serve(await between.call());
@@ -832,7 +868,7 @@ describe("an old `seen` in place of the last", () => {
 
 		// The list from before the tablet, with a service that says no more than that.
 		again.storage.putBack(stored);
-		const restored = again.restarted();
+		const restored = restarted(again);
 		const back = restored.start();
 		keeper.held = old;
 		await keeper.serve(await between.call());
@@ -1005,6 +1041,9 @@ describe("nothing the service can say", () => {
 			const one = new Mac({ ...mac.setup, storage });
 			const before = one.listed;
 			void one.start();
+
+			// A daemon makes its first call after a second.
+			time.pass(1000);
 			// oxlint-disable-next-line no-await-in-loop -- one Mac after another
 			const wire = (await between.call()).take();
 

@@ -1,4 +1,5 @@
 /** The real service, as the test devices reach it: every call crosses the Worker's own `fetch`. */
+import { Predicate } from "effect";
 import type { OtherMacs, Registered } from "../../src/contract/index.ts";
 import type { Person } from "../service/service.ts";
 import { fetchIt, signed } from "../service/service.ts";
@@ -20,7 +21,7 @@ const lineOver = (socket: WebSocket): Line => {
 	};
 
 	socket.addEventListener("message", ({ data }) => {
-		hear({ said: String(data) });
+		hear(Predicate.isString(data) ? { said: data } : { binary: true });
 	});
 	socket.addEventListener("close", ({ code, reason }) => {
 		hear({ closed: code, reason });
@@ -50,7 +51,8 @@ const lineOver = (socket: WebSocket): Line => {
 	};
 };
 
-const calledBy = (response: Response): Called => {
+/** What a call came to, if it opened no connection or did. */
+export const calledBy = (response: Response): Called => {
 	if (response.webSocket !== null) {
 		return { line: lineOver(response.webSocket) };
 	}
@@ -58,10 +60,12 @@ const calledBy = (response: Response): Called => {
 	// From the headers and never the body, which a client may not be given. What stands in front of the
 	// service refuses with neither.
 	const { status, headers } = response;
+	const refusal = headers.get("Loopback-Connect-Refusal");
 
 	return {
 		status,
-		code: headers.get("Loopback-Connect-Refusal") ?? "",
+		// One that is there and says nothing is still the service's own.
+		code: refusal === "" ? "unreadable" : (refusal ?? ""),
 		now: headers.get("Loopback-Connect-Now") ?? undefined,
 	};
 };
@@ -95,7 +99,7 @@ export const through = (person: Person): Service => ({
 
 		const { macs }: OtherMacs = await response.json();
 
-		return { macs: macs.map(({ id }) => id) };
+		return { macs: macs.map(({ id, registeredAt }) => ({ id, registeredAt })) };
 	},
 	openWindow: async (holder) => person.openWindow(holder),
 	joinWindow: async (window, seat) => calledBy(await person.join(window, seat)),
