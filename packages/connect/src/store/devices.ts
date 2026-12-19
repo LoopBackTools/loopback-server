@@ -1,0 +1,204 @@
+import { Clock, Effect } from "effect";
+import type {
+	Device,
+	Devices,
+	Kind,
+	MacDoing,
+	MacState,
+	Registered,
+	Registration,
+	Way,
+} from "../contract/index.ts";
+import { verify } from "../domain/keys.ts";
+import { LEAVING_MAX, MACS_MAX, OTHERS_MAX } from "../domain/limits.ts";
+import { refuse } from "../domain/refusals.ts";
+import { readStatement, registering } from "../domain/statement.ts";
+import type { Stated } from "../domain/statement.ts";
+import { presenceOf } from "./presence.ts";
+import { removalsListed } from "./removals.ts";
+import { Sockets } from "./sockets.ts";
+import { change, query } from "./storage.ts";
+import { windowsListed } from "./windows.ts";
+
+/** The person's devices: registering one, and the list. */
+
+interface DeviceRow {
+	readonly id: string;
+	readonly kind: Kind;
+	readonly name: string;
+	readonly registeredAt: number;
+	readonly leaving: number;
+	readonly person: string;
+	readonly approval: string;
+	readonly machine: string | null;
+	readonly way: Way | null;
+	readonly address: string | null;
+	readonly version: string | null;
+	readonly doing: MacDoing | null;
+	readonly saidAt: number | null;
+	readonly heardAt: number | null;
+}
+
+const iso = (at: number) => new Date(at).toISOString();
+
+const roles = (device: Stated) =>
+	(["person", "approval", "machine"] as const).flatMap((role) => {
+		const key = device.keys[role];
+
+		return key === undefined ? [] : [{ role, key }];
+	});
+
+/** Whether each of a device's keys signed `over`, and nothing else did. */
+const signedByEach = (
+	device: Stated,
+	signatures: Registration["signatures"],
+	over: Uint8Array<ArrayBuffer>,
+) =>
+	(signatures.machine === undefined) !== (device.keys.machine === undefined)
+		? Effect.succeed(false)
+		: Effect.map(
+				Effect.forEach(roles(device), ({ role, key }) => verify(key, signatures[role] ?? "", over)),
+				(each) => each.every(Boolean),
+			);
+
+/** Every device, with its keys, and what a Mac last said. */
+const rows = () => query<DeviceRow>`
+	SELECT d.id, d.kind, d.name, d.registered_at AS registeredAt, d.leaving,
+		p.text AS person, a.text AS approval, m.text AS machine,
+		s.way, s.address, s.version, s.doing, s.said_at AS saidAt, s.heard_at AS heardAt
+	FROM devices d
+	JOIN keys p ON p.device = d.id AND p.role = 'person'
+	JOIN keys a ON a.device = d.id AND a.role = 'approval'
+	LEFT JOIN keys m ON m.device = d.id AND m.role = 'machine'
+	LEFT JOIN macs s ON s.device = d.id
+	ORDER BY d.registered_at, d.id
+`;
+
+/**
+ * Reads a registration for the store at `store`: a statement that holds, signed by each of the device's
+ * own keys for this store. It asks nothing of the store, so one that is refused leaves nothing there.
+ */
+export const checked = (store: string, { statement, signatures }: Registration) =>
+	Effect.gen(function* () {
+		const device = yield* readStatement(statement, "device").pipe(
+			Effect.mapError(({ message }) => refuse("request.invalid", message)),
+		);
+
+		return (yield* signedByEach(device, signatures, registering(store, device)))
+			? device
+			: yield* refuse("signature.invalid");
+	});
+
+/**
+ * Registers a device whose registration was checked, in the store at `store`, for `person`. Only ever
+ * adds. The one it would replace is one the person has removed.
+ */
+export const register = Effect.fn("Connect.register")(function* (
+	store: string,
+	person: string,
+	device: Stated,
+) {
+	yield* change(
+		Effect.gen(function* () {
+			const now = yield* Clock.currentTimeMillis;
+			const every = yield* rows();
+			const held = every.find(({ id }) => id === device.id);
+			const keys = roles(device);
+
+			const same =
+				held !== undefined &&
+				held.kind === device.kind &&
+				held.name === device.name &&
+				keys.every(({ role, key }) => held[role] === key.text);
+
+			if (same && held.leaving === 0) {
+				return;
+			}
+
+			if (held !== undefined && held.leaving === 0) {
+				return yield* refuse("device.exists");
+			}
+
+			const ids = new Set(keys.map(({ key }) => key.id));
+
+			const elsewhere = yield* query<{ readonly id: string }>`
+				SELECT id FROM keys WHERE device <> ${device.id}
+			`;
+
+			if (elsewhere.some(({ id }) => ids.has(id))) {
+				return yield* refuse("device.exists");
+			}
+
+			const staying = every.filter(({ leaving }) => leaving === 0);
+			const macs = staying.filter(({ kind }) => kind === "mac").length;
+			const full = device.kind === "mac" ? macs >= MACS_MAX : staying.length - macs >= OTHERS_MAX;
+
+			if (full || every.length - staying.length >= LEAVING_MAX) {
+				return yield* refuse("devices.full");
+			}
+
+			yield* query`INSERT INTO person (one, id) VALUES (1, ${person}) ON CONFLICT DO NOTHING`;
+			yield* query`
+				INSERT INTO devices (id, kind, name, registered_at)
+				VALUES (${device.id}, ${device.kind}, ${device.name}, ${now})
+				ON CONFLICT (id) DO UPDATE SET
+					name = excluded.name, registered_at = excluded.registered_at, leaving = 0
+			`;
+			yield* query`DELETE FROM keys WHERE device = ${device.id}`;
+
+			for (const { role, key } of keys) {
+				yield* query`
+					INSERT INTO keys (id, device, role, text)
+					VALUES (${key.id}, ${device.id}, ${role}, ${key.text})
+				`;
+			}
+
+			if (device.kind === "mac") {
+				yield* query`INSERT INTO macs (device) VALUES (${device.id}) ON CONFLICT DO NOTHING`;
+			}
+		}),
+	);
+
+	return { store, id: device.id } satisfies Registered;
+});
+
+const macOf = (row: DeviceRow, heardAt: number | null, now: number): MacState => ({
+	presence: presenceOf({ ...row, heardAt }, now),
+	...(heardAt !== null && { lastSeen: iso(heardAt) }),
+	...(row.version !== null && { version: row.version }),
+	...(row.way !== null && { way: row.way }),
+	...(row.address !== null && { address: row.address }),
+});
+
+/** The person's devices, and all that is under way between them. */
+export const listed = Effect.fn("Connect.devices")(function* (store: string) {
+	const now = yield* Clock.currentTimeMillis;
+	const sockets = yield* Sockets;
+
+	const devices = (yield* rows()).map((row): Device => {
+		const heardAt = sockets.heard(row.id, row.heardAt);
+
+		return {
+			id: row.id,
+			kind: row.kind,
+			name: row.name,
+			keys: {
+				person: row.person,
+				approval: row.approval,
+				...(row.machine !== null && { machine: row.machine }),
+			},
+			registeredAt: iso(row.registeredAt),
+			leaving: row.leaving !== 0,
+			...(row.kind === "mac" && { mac: macOf(row, heardAt, now) }),
+		};
+	});
+
+	const answer: Devices = {
+		store,
+		devices,
+		windows: yield* windowsListed(),
+		removals: yield* removalsListed(),
+	};
+
+	return answer;
+});

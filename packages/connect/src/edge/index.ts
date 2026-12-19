@@ -1,0 +1,261 @@
+import { log } from "@loopbacktools/server/log";
+import { Data, Effect } from "effect";
+import { Hono } from "hono";
+import type { Context } from "hono";
+import { RegExpRouter } from "hono/router/reg-exp-router";
+import { API_PATH, PREFIX, REVISION_HEADER, SEAT_HEADER } from "../contract/index.ts";
+import { REVISION } from "../contract/schema.ts";
+import { readBody } from "../domain/body.ts";
+import { refuse, refused } from "../domain/refusals.ts";
+import type { Refusal } from "../domain/refusals.ts";
+import { CONNECT, EVENTS } from "../log/index.ts";
+import { storeOf } from "../store/calls.ts";
+import type { Dial, Store, StoreStub } from "../store/calls.ts";
+import type { Callers, Limit } from "./caller.ts";
+import { registerRoutes } from "./generated/app.gen.ts";
+import type { AppEnv, RouteDeps } from "./generated/runtime.gen.ts";
+import { operations } from "./handlers.ts";
+import type { Call } from "./handlers.ts";
+import { signedCall } from "./signed.ts";
+
+/**
+ * Connect's fetch handler (`@loopbacktools/connect/edge`), in front of one store for each person. A
+ * deployment says who a person's request is from (`Callers`); a Mac's says so itself, by its signature,
+ * which is checked here, so a request that isn't one of either reaches no store.
+ */
+
+export { Unauthorized } from "./caller.ts";
+
+export type { Caller, Callers, Limit } from "./caller.ts";
+
+/** The stores, as a Durable Object's namespace gives them. */
+export interface Stores {
+	readonly idFromName: (name: string) => DurableObjectId;
+	readonly idFromString: (id: string) => DurableObjectId;
+	// oxlint-disable-next-line anti-slop/no-unknown-returns, quality/no-unknown-returns -- the platform types a stub's calls through its own RPC mapping, which no interface of ours can name; `storeOf` takes it as the calls the class declares
+	readonly get: (id: DurableObjectId) => unknown;
+}
+
+/** What a deployment makes Connect of. */
+export interface ConnectOptions<Env> {
+	/** The namespace of the class `connectStore` answered. */
+	readonly store: (env: Env, ctx: ExecutionContext) => Stores;
+	readonly callers: (env: Env) => Callers;
+	/** Without one, a Mac's calls aren't limited here. */
+	readonly limit?: (env: Env) => Limit;
+}
+
+/** Connect, as a deployment serves it. */
+export interface Connect<Env> {
+	readonly fetch: (request: Request, env: Env, ctx: ExecutionContext) => Promise<Response>;
+	/** Whether a path is Connect's. */
+	readonly isConnectPath: (path: string) => boolean;
+	/** The paths a deployment that serves files too must send to its Worker first. */
+	readonly workerFirst: readonly ["/connect/*"];
+}
+
+/** What one request is served with. */
+interface Serving {
+	readonly personStore: (person: string) => Store;
+	/** The store at an address, if it is one of this deployment's. */
+	readonly storeAt: (address: string) => Store | undefined;
+	readonly callers: Callers;
+	readonly limit: Limit;
+}
+
+declare module "./generated/runtime.gen.ts" {
+	interface AppEnv {
+		readonly Bindings: Serving;
+		readonly Variables: { call: Call };
+	}
+}
+
+const write = log(CONNECT);
+
+/** Answers a refusal as a response. */
+const answerRefusal = (refusal: Refusal, headers: Record<string, string> = {}): Response => {
+	const { status, body } = refused(refusal);
+
+	return Response.json(body, {
+		status,
+		headers: {
+			...headers,
+			...(refusal.retryAfter !== undefined && { "Retry-After": String(refusal.retryAfter) }),
+		},
+	});
+};
+
+/** A request answered already, before its route: it was refused. */
+class Answered extends Data.TaggedError("Answered")<{ readonly response: Response }> {}
+
+/** Ends a request with a refusal. */
+const turnAway = (refusal: Refusal, headers?: Record<string, string>) =>
+	Effect.fail(new Answered({ response: answerRefusal(refusal, headers) }));
+
+/** Hands a request on with the body that was read off it. */
+const withBody = (c: Context<AppEnv>, body: Uint8Array<ArrayBuffer>) => {
+	const { raw } = c.req;
+
+	if (body.length > 0) {
+		c.req.raw = new Request(raw.url, { method: raw.method, headers: raw.headers, body });
+	}
+};
+
+/**
+ * A person's call: who the deployment says they are. The body is read here, so none is ever read past
+ * the most one may be.
+ */
+const personCall = (c: Context<AppEnv>) =>
+	Effect.gen(function* () {
+		const caller = yield* c.env.callers(c.req.raw);
+		withBody(c, yield* readBody(c.req.raw));
+
+		return { by: "person" as const, store: c.env.personStore(caller.person), caller };
+	}).pipe(
+		Effect.catchTags({
+			Unauthorized: ({ challenge }) =>
+				turnAway(
+					refuse("auth.unauthorized"),
+					challenge === undefined ? {} : { "WWW-Authenticate": challenge },
+				),
+			BodyTooLarge: () => turnAway(refuse("request.invalid", "The body is too large.")),
+			BodyLost: () => turnAway(refuse("request.invalid", "The body stopped arriving.")),
+		}),
+	);
+
+/** A Mac's call: its signature checked, and the store it names one of ours. */
+const macCall = (c: Context<AppEnv>) =>
+	Effect.gen(function* () {
+		const signed = yield* signedCall(c.req.raw, c.env.limit);
+		const store = c.env.storeAt(c.req.param("store") ?? "");
+
+		if (store === undefined) {
+			return yield* refuse("not_found");
+		}
+
+		withBody(c, signed.body);
+
+		return { by: "mac" as const, store, signed: { key: signed.key.id, nonce: signed.nonce } };
+	}).pipe(Effect.catchTag("Refusal", (refusal) => turnAway(refusal)));
+
+const deps: RouteDeps<AppEnv, Call> = {
+	authorize: (requirements) => {
+		const byPerson = requirements.some((requirement) => "BearerAuth" in requirement);
+
+		return async (c, next) =>
+			Effect.runPromise(
+				Effect.gen(function* () {
+					c.set("call", yield* byPerson ? personCall(c) : macCall(c));
+					yield* Effect.promise(next);
+
+					return undefined;
+				}).pipe(Effect.catchTag("Answered", ({ response }) => Effect.succeed(response))),
+			);
+	},
+	context: (c) => c.get("call"),
+	noContext: () => answerRefusal(refuse("auth.unauthorized")),
+	notAcceptable: (_c, offered) =>
+		answerRefusal(refuse("request.invalid", `This answers with ${offered.join(", ")}.`)),
+	invalid: (result) => (result.success ? undefined : answerRefusal(refuse("request.invalid"))),
+};
+
+const app = new Hono<AppEnv>({ router: new RegExpRouter() });
+
+const isUpgrade = (request: Request) =>
+	request.headers.get("Upgrade")?.toLowerCase() === "websocket";
+
+/** Opens a socket to a store, answering the caller's end of it. */
+const dialled = (store: Store, dial: Dial) =>
+	store.dial(dial).pipe(
+		// Made afresh: what a store answers is for the edge, and its headers are too.
+		Effect.map(({ webSocket }) => new Response(null, { status: 101, webSocket })),
+		Effect.catchTag("Refusal", (refusal) => turnAway(refusal)),
+	);
+
+const answered = async (opening: Effect.Effect<Response, Answered>): Promise<Response> =>
+	Effect.runPromise(
+		Effect.catchTag(opening, "Answered", ({ response }) => Effect.succeed(response)),
+	);
+
+// The two WebSockets, before the generated routes, which can't hand a socket back. A request that isn't
+// an upgrade, or whose id isn't one, goes on to them, and is refused as the contract says.
+app.get(`${API_PATH}/windows/:window/live`, async (c, next) => {
+	const window = c.req.param("window");
+	const seat = c.req.header(SEAT_HEADER);
+
+	return isUpgrade(c.req.raw) && /^[0-9a-f]{32}$/.test(window)
+		? answered(
+				Effect.flatMap(personCall(c), ({ caller, store }) =>
+					caller.may === "everything"
+						? dialled(store, { to: "window", window, ...(seat !== undefined && { seat }) })
+						: turnAway(refuse("auth.not_allowed")),
+				),
+			)
+		: next();
+});
+
+app.get(`${API_PATH}/stores/:store/live`, async (c, next) =>
+	isUpgrade(c.req.raw) && /^[0-9a-f]{64}$/.test(c.req.param("store"))
+		? answered(
+				Effect.flatMap(macCall(c), ({ store, signed }) =>
+					dialled(store, { to: "live", by: signed }),
+				),
+			)
+		: next(),
+);
+
+registerRoutes(app, () => operations, deps);
+
+app.notFound(() => answerRefusal(refuse("not_found")));
+
+app.onError((error) => {
+	write.error(EVENTS.callFailed, "A request failed, and was answered with fixed text", {}, error);
+
+	return answerRefusal(refuse("server.defect"));
+});
+
+const ALLOW_ALL: Limit = () => Effect.succeed(true);
+
+/** Names the latest revision this code speaks on an answer. A socket's 101 goes as it is. */
+const named = (response: Response): Response => {
+	if (response.webSocket !== null) {
+		return response;
+	}
+
+	const headers = new Headers(response.headers);
+	headers.set(REVISION_HEADER, String(REVISION));
+
+	return new Response(response.body, { status: response.status, headers });
+};
+
+/** Makes Connect of a deployment's parts. */
+export const createConnect = <Env>(options: ConnectOptions<Env>): Connect<Env> => ({
+	fetch: async (request, env, ctx) => {
+		const stores = options.store(env, ctx);
+
+		// SAFETY: the namespace is of the class `connectStore` answers, which is a `StoreStub`.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as above: the platform's own types for a stub can't be named here
+		const at = (id: DurableObjectId) => storeOf(() => stores.get(id) as StoreStub, env);
+
+		const response = await app.fetch(
+			request,
+			{
+				personStore: (person) => at(stores.idFromName(person)),
+				storeAt: (address) => {
+					try {
+						return at(stores.idFromString(address));
+					} catch {
+						return undefined;
+					}
+				},
+				callers: options.callers(env),
+				limit: options.limit?.(env) ?? ALLOW_ALL,
+			},
+			ctx,
+		);
+
+		return named(response);
+	},
+	isConnectPath: (path) => path.startsWith(PREFIX),
+	workerFirst: ["/connect/*"],
+});

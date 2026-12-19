@@ -314,13 +314,14 @@ enum OwnWay {
 	yourAddress: "your-address",
 }
 
+/** Where a Mac's door is: an `https://` address, with nothing after the host but a port. */
+@maxLength(255)
+@pattern("^https://[a-z0-9.-]+(?::[0-9]{1,5})?$")
+scalar Address extends string;
+
 model AddressRequest {
 	way: OwnWay;
-
-	/** An `https://` address, with nothing after the host but a port. */
-	@maxLength(255)
-	@pattern("^https://[a-z0-9.-]+(?::[0-9]{1,5})?$")
-	address: string;
+	address: Address;
 }
 
 /** How our tunnel for a Mac is coming along. A reader takes one it doesn't know as `making`. */
@@ -402,7 +403,7 @@ model StateMessage {
 	@minLength(1) @maxLength(64) version: string;
 
 	/** The address its door is reached at now. */
-	@maxLength(255) address?: string;
+	address?: Address;
 
 	seen: Seen;
 

@@ -10,6 +10,8 @@ export const CONNECT: Service = { name: "loopback-connect", version: VERSION };
 
 /** The name of every event Connect logs, each written once, where it's handled, in fixed words. */
 export const EVENTS = {
+	/** A call died, and was answered with fixed text: an error. */
+	callFailed: "connect.call_failed",
 	/** A store's alarm failed, and is set again for a while later: an error. */
 	alarmFailed: "connect.alarm_failed",
 	/** A tunnel hasn't become what it should for a day, and is still being tried: an error, once. */

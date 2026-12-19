@@ -17,6 +17,9 @@ export const NONCE_KEPT = 5 * MINUTE;
 export const MACS_MAX = 10;
 export const OTHERS_MAX = 10;
 
+/** Removed devices still listed, waiting for a Mac to answer, before another may be registered. */
+export const LEAVING_MAX = 50;
+
 /** A pairing window: how long it is open, how many are open at once, and what passes through one. */
 export const WINDOW_OPEN = 5 * MINUTE;
 export const WINDOWS_MAX = 10;

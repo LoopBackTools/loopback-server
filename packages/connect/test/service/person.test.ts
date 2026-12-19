@@ -1,0 +1,199 @@
+import { describe, expect, it } from "vitest";
+import { runInDurableObject } from "cloudflare:test";
+import { newDevice, registrationOf, statementOf } from "../devices/device.ts";
+import { newKey } from "../devices/keys.ts";
+import { newPerson, refusal, send } from "./service.ts";
+
+describe("a person's devices", () => {
+	it("are none before any is registered, and asking writes nothing", async () => {
+		const ada = newPerson();
+
+		expect(await ada.devices()).toEqual({
+			store: ada.store,
+			devices: [],
+			windows: [],
+			removals: [],
+		});
+		expect(await ada.remove({ device: (await newDevice("phone", "Phone")).id })).toEqual({
+			orders: [],
+		});
+		expect(
+			await runInDurableObject(ada.stub(), (_store, { storage }) =>
+				storage.sql.exec("SELECT name FROM sqlite_master").toArray(),
+			),
+		).toEqual([]);
+	});
+
+	it("are registered with a statement and a signature from each key", async () => {
+		const ada = newPerson();
+		const mac = await ada.add("mac", "Study Mac");
+		const phone = await ada.add("phone", "Zoe\u0301\u2019s iPhone");
+		const { devices } = await ada.devices();
+
+		expect(devices.map(({ id, kind, name }) => ({ id, kind, name }))).toEqual(
+			[
+				{ id: mac.id, kind: "mac", name: "Study Mac" },
+				{ id: phone.id, kind: "phone", name: "Zo\u00e9\u2019s iPhone" },
+			].toSorted(
+				(a, b) =>
+					devices.findIndex(({ id }) => id === a.id) - devices.findIndex(({ id }) => id === b.id),
+			),
+		);
+		expect(devices.find(({ id }) => id === mac.id)).toMatchObject({
+			keys: statementOf(mac, "device").keys,
+			leaving: false,
+			mac: { presence: "offline" },
+		});
+	});
+
+	it("are refused with a signature missing or wrong from any one key, and leave nothing", async () => {
+		const ada = newPerson();
+		const mac = await newDevice("mac", "Study Mac");
+		const good = await registrationOf(mac, ada.store);
+		const { machine: _, ...two } = good.signatures;
+		const stranger = await newKey();
+		const another = await stranger.sign(new Uint8Array(8));
+
+		for (const role of ["person", "approval", "machine"] as const) {
+			const wrong = { ...good, signatures: { ...good.signatures, [role]: another } };
+
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			expect(await refusal(await ada.ask("POST", "/devices", wrong)), role).toBe(
+				"401 signature.invalid",
+			);
+		}
+
+		expect(await refusal(await ada.ask("POST", "/devices", { ...good, signatures: two }))).toBe(
+			"401 signature.invalid",
+		);
+		expect(await ada.everything()).toEqual([]);
+	});
+
+	it("are refused when signed for another person's store", async () => {
+		const ada = newPerson();
+		const bo = newPerson();
+		const mac = await newDevice("mac", "Study Mac");
+
+		expect(
+			await refusal(await ada.ask("POST", "/devices", await registrationOf(mac, bo.store))),
+		).toBe("401 signature.invalid");
+	});
+
+	it("are refused with a statement made for a pairing, or the wrong keys for their kind", async () => {
+		const ada = newPerson();
+		const mac = await newDevice("mac", "Study Mac");
+		const phone = await newDevice("phone", "Phone");
+
+		for (const wrong of [
+			await registrationOf(mac, ada.store, "holder"),
+			await registrationOf(phone, ada.store, "joiner"),
+			await registrationOf({ ...mac, machine: undefined }, ada.store),
+			await registrationOf({ ...phone, machine: mac.machine }, ada.store),
+			await registrationOf({ ...phone, approval: phone.person }, ada.store),
+		]) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			expect(await refusal(await ada.ask("POST", "/devices", wrong))).toBe("400 request.invalid");
+		}
+	});
+
+	it("get the same answer when registered again, and are never replaced", async () => {
+		const ada = newPerson();
+		const mac = await ada.add("mac", "Study Mac");
+		const again = await ada.register(mac);
+
+		expect(again.status).toBe(200);
+		expect(await again.json()).toEqual({ store: ada.store, id: mac.id });
+		expect(await refusal(await ada.register({ ...mac, name: "Other Mac" }))).toBe(
+			"409 device.exists",
+		);
+		expect(await refusal(await ada.register({ ...mac, approval: await newKey() }))).toBe(
+			"409 device.exists",
+		);
+		expect((await ada.devices()).devices).toMatchObject([
+			{ name: "Study Mac", keys: statementOf(mac, "device").keys },
+		]);
+	});
+
+	it("are refused with a key another device holds", async () => {
+		const ada = newPerson();
+		const mac = await ada.add("mac", "Study Mac");
+		const phone = await newDevice("phone", "Phone");
+
+		expect(await refusal(await ada.register({ ...phone, approval: mac.approval }))).toBe(
+			"409 device.exists",
+		);
+	});
+
+	it("are at most 10 Macs and 10 others", async () => {
+		const ada = newPerson();
+
+		await Promise.all(Array.from({ length: 10 }, async (_, n) => ada.add("mac", `Mac ${n}`)));
+		expect(await refusal(await ada.register(await newDevice("mac", "Mac 11")))).toBe(
+			"409 devices.full",
+		);
+		await Promise.all(Array.from({ length: 10 }, async (_, n) => ada.add("phone", `Phone ${n}`)));
+		expect(await refusal(await ada.register(await newDevice("phone", "Phone 11")))).toBe(
+			"409 devices.full",
+		);
+	});
+
+	it("are never another person's", async () => {
+		const ada = newPerson();
+		const bo = newPerson();
+		const mac = await ada.add("mac", "Study Mac");
+
+		expect((await bo.devices()).devices).toEqual([]);
+		expect(await refusal(await bo.ask("POST", "/windows", { holder: mac.id }))).toBe(
+			"404 device.not_found",
+		);
+	});
+});
+
+describe("a sign-in", () => {
+	it("on the web lists and removes, and nothing else", async () => {
+		const ada = newPerson();
+		const mac = await ada.add("mac", "Study Mac");
+		const phone = await ada.add("phone", "Phone");
+		const window = await ada.openWindow(mac);
+
+		expect((await ada.ask("GET", "/devices", undefined, true)).status).toBe(200);
+		expect((await ada.ask("POST", "/removals", { device: phone.id }, true)).status).toBe(200);
+
+		const more = await newDevice("phone", "Another");
+
+		for (const response of [
+			await ada.ask("POST", "/devices", await registrationOf(more, ada.store), true),
+			await ada.ask("POST", "/windows", { holder: mac.id }, true),
+			await send(`/windows/${window.id}/live`, {
+				headers: { Authorization: `Bearer ${ada.name}.web`, Upgrade: "websocket" },
+			}),
+		]) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			expect(await refusal(response)).toBe("403 auth.not_allowed");
+		}
+	});
+
+	it("is needed, and every answer names the contract's revision", async () => {
+		const response = await send("/devices");
+
+		expect(response.headers.get("Loopback-Connect-Revision")).toBe("1");
+		expect(await refusal(response)).toBe("401 auth.unauthorized");
+	});
+
+	it("can't send a body over 16 KB, or one that isn't the contract's", async () => {
+		const ada = newPerson();
+
+		expect(await refusal(await ada.ask("POST", "/windows", { holder: "a".repeat(17_000) }))).toBe(
+			"400 request.invalid",
+		);
+		expect(await refusal(await ada.ask("POST", "/windows", { holder: "me" }))).toBe(
+			"400 request.invalid",
+		);
+	});
+});
+
+describe("any other address", () => {
+	it("is not found", async () => {
+		expect(await refusal(await send("/nothing"))).toBe("404 not_found");
+	});
+});

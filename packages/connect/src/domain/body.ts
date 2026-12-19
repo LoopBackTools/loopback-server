@@ -24,6 +24,7 @@ export const readBody = (
 			return all.slice(0, 0);
 		}
 
+		// oxlint-disable-next-line typescript/no-unsafe-assignment -- a request's body is bytes, which the platform's types leave as any
 		const stream: ReadableStream<Uint8Array> = request.body;
 		const reader = stream.getReader();
 
