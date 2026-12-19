@@ -81,7 +81,11 @@ export const operations: Operations<Call> = {
 			fully(by, () => by.store.register(by.caller.person, registration)),
 		);
 	},
-	Person_remove: async (call, removal) => settle(200, call.store.remove(removal)),
+	Person_remove: async (call, removal) => {
+		const { store, caller } = person(call);
+
+		return settle(200, store.remove(removal, caller.may));
+	},
 	Person_openWindow: async (call, { holder }) => {
 		const by = person(call);
 

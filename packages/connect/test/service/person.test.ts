@@ -159,6 +159,23 @@ describe("a sign-in", () => {
 		expect((await ada.ask("GET", "/devices", undefined, true)).status).toBe(200);
 		expect((await ada.ask("POST", "/removals", { device: phone.id }, true)).status).toBe(200);
 
+		// A registered device is all the web may remove: it never sees a Mac's own list.
+		const stranger = { device: (await newDevice("phone", "Nobody's")).id };
+		const entry = { mac: mac.id, entry: "0f8fad5b-d9cb-469f-a165-70867728950e" };
+
+		for (const removal of [stranger, entry]) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			expect(await refusal(await ada.ask("POST", "/removals", removal, true))).toBe(
+				"403 auth.not_allowed",
+			);
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			expect(await refusal(await newPerson().ask("POST", "/removals", removal, true))).toBe(
+				"403 auth.not_allowed",
+			);
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			expect((await ada.ask("POST", "/removals", removal)).status).toBe(200);
+		}
+
 		const more = await newDevice("phone", "Another");
 
 		for (const response of [

@@ -1,4 +1,5 @@
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
+import { Predicate } from "effect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Tunnel } from "../../src/contract/index.ts";
 import { moveOn } from "./clock.ts";
@@ -58,6 +59,12 @@ const says = async (mac: Mac, address: string) => {
 };
 
 const callsOf = (name: string) => CLOUD.calls.filter((call) => call.endsWith(name));
+
+/** The names of a person's tunnels, whatever other tests' stores are still doing. */
+const namesOf = async (person: Person) =>
+	(await person.everything())
+		.filter(({ table }) => table === "tunnels")
+		.flatMap(({ rows }) => rows.flatMap(({ name }) => (Predicate.isString(name) ? [name] : [])));
 
 const alarmIn = async (person: Person) =>
 	runInDurableObject(person.stub(), async (_store, { storage }) => storage.getAlarm());
@@ -128,7 +135,8 @@ describe("a tunnel of ours", () => {
 		const { ada, mac } = await withMac();
 		CLOUD.down = true;
 		await mac.call("POST", "/tunnel");
-		await expect.poll(() => CLOUD.calls.length).toBe(1);
+		const [name = ""] = await namesOf(ada);
+		await expect.poll(() => callsOf(name).length).toBe(1);
 
 		for (const [seconds, status] of [
 			[1, "making"],
@@ -140,15 +148,15 @@ describe("a tunnel of ours", () => {
 			[3600, "failed"],
 			[3600, "failed"],
 		] as const) {
-			const before = CLOUD.calls.length;
+			const before = callsOf(name).length;
 			moveOn(ada.store, seconds * 1000 - 900);
 			// oxlint-disable-next-line no-await-in-loop -- one after another
 			await ada.alarm();
-			expect(CLOUD.calls, `${seconds} seconds, too soon`).toHaveLength(before);
+			expect(callsOf(name), `${seconds} seconds, too soon`).toHaveLength(before);
 			moveOn(ada.store, 900);
 			// oxlint-disable-next-line no-await-in-loop -- as above
 			await ada.alarm();
-			expect(CLOUD.calls, `${seconds} seconds`).toHaveLength(before + 1);
+			expect(callsOf(name), `${seconds} seconds`).toHaveLength(before + 1);
 			// oxlint-disable-next-line no-await-in-loop -- as above
 			expect(await tunnelOf(mac)).toEqual({ status });
 		}
@@ -368,8 +376,8 @@ describe("what is wanted of a tunnel", () => {
 			const { promise, resolve } = Promise.withResolvers<void>();
 			CLOUD.until = promise;
 			await mac.call("POST", "/tunnel");
-			await expect.poll(() => CLOUD.calls.length).toBe(1);
-			const name = CLOUD.calls[0]?.slice(5) ?? "";
+			const [name = ""] = await namesOf(ada);
+			await expect.poll(() => callsOf(name).length).toBe(1);
 			await ada.remove({ device: device.id });
 			CLOUD.down = late === "unavailable";
 			resolve();
@@ -399,7 +407,7 @@ describe("what is wanted of a tunnel", () => {
 		CLOUD.down = false;
 		await mac.connect();
 		await ada.alarm();
-		expect(CLOUD.calls.at(-1)).toBe(`make ${name}`);
+		expect(callsOf(name).at(-1)).toBe(`make ${name}`);
 		expect(await tunnelOf(mac)).toMatchObject({ status: "ready" });
 	});
 
@@ -432,7 +440,8 @@ describe("what is wanted of a tunnel", () => {
 		const { promise, resolve } = Promise.withResolvers<void>();
 		CLOUD.until = promise;
 		await mac.call("POST", "/tunnel");
-		await expect.poll(() => CLOUD.calls.length).toBe(1);
+		const [name = ""] = await namesOf(ada);
+		await expect.poll(() => callsOf(name).length).toBe(1);
 		await runInDurableObject(ada.stub(), (_store, ctx) => {
 			ctx.abort("The test stopped it.");
 		}).catch(() => undefined);
@@ -448,7 +457,8 @@ describe("what is wanted of a tunnel", () => {
 		const { ada, device, mac } = await withMac();
 		CLOUD.broken = true;
 		await mac.call("POST", "/tunnel");
-		await expect.poll(() => CLOUD.calls.length).toBe(1);
+		const [name = ""] = await namesOf(ada);
+		await expect.poll(() => callsOf(name).length).toBe(1);
 		await ada.openWindow(device);
 		moveOn(ada.store, 301_000);
 		await ada.alarm();

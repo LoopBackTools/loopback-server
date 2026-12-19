@@ -35,11 +35,12 @@ export const MIGRATIONS = {
 				said_at INTEGER, heard_at INTEGER, seen_number INTEGER, seen_print TEXT, seen_sig TEXT
 			)
 		`;
-		// Each removal for one Mac, of an entry or of a device, and what the Mac answered.
+		// Each removal for one Mac, of an entry or of a device, how often it was sent again on the Mac's
+		// connection, and what the Mac answered.
 		yield* sql`
 			CREATE TABLE orders (
 				id TEXT PRIMARY KEY, mac TEXT NOT NULL, entry TEXT, device TEXT, asked_at INTEGER NOT NULL,
-				answered_at INTEGER, shut_out TEXT, seen_number INTEGER, seen_print TEXT, seen_sig TEXT,
+				again INTEGER NOT NULL DEFAULT 0, answered_at INTEGER, shut_out TEXT, seen_number INTEGER, seen_print TEXT, seen_sig TEXT,
 				signature TEXT
 			)
 		`;

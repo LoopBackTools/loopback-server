@@ -3,10 +3,10 @@ import type { SeenMessage, ToMac } from "../contract/index.ts";
 import { CLOSE } from "../contract/index.ts";
 import { FromMac } from "../contract/schema.ts";
 import { publicKey, verify } from "../domain/keys.ts";
-import { removedBytes, seenBytes } from "../domain/statement.ts";
+import { isNameLong, removedBytes, seenBytes } from "../domain/statement.ts";
 import { admitMac, keepSeen, seenOf } from "./macs.ts";
 import type { SignedBy } from "./macs.ts";
-import { answered, removalsFor } from "./removals.ts";
+import { answered, removalsAfresh } from "./removals.ts";
 import type { Removed } from "./removals.ts";
 import { close, macTag, send, Sockets } from "./sockets.ts";
 import { change, query } from "./storage.ts";
@@ -26,36 +26,53 @@ const UNREADABLE = "That message couldn't be read.";
 /** The most one message from a Mac may be, in characters: 64 devices shut out, each with a long name. */
 const LONGEST = 64 * 1024;
 
-const seenMessage = (seen: SeenMessage["seen"]) =>
-	JSON.stringify({ type: "seen", ...(seen !== undefined && { seen }) } satisfies SeenMessage);
+const seenMessage = (seen: SeenMessage["seen"], waiting?: number) =>
+	JSON.stringify({
+		type: "seen",
+		...(seen !== undefined && { seen }),
+		...(waiting !== undefined && { waiting }),
+	} satisfies SeenMessage);
 
-/** Opens a Mac's connection, closing the one it had, and answers the caller's end of it. */
+/**
+ * Opens a Mac's connection, closing the one it had, and answers the caller's end of it. The first thing
+ * it is told is the `seen` we hold and how many removals wait, and then those, oldest first: its door
+ * stays closed until it has carried them out. They are read, and sent, in one step with the socket's
+ * opening, so a removal asked for meanwhile is either counted or sent after, and never lost.
+ */
 export const openLive = Effect.fn("Connect.live")(function* (by: SignedBy) {
 	const sockets = yield* Sockets;
 	const mac = yield* admitMac(by);
-	const now = yield* Clock.currentTimeMillis;
 
-	yield* query`UPDATE macs SET heard_at = ${now} WHERE device = ${mac}`;
-	yield* change(wakeTunnels(mac, now));
+	return yield* change(
+		Effect.gen(function* () {
+			const now = yield* Clock.currentTimeMillis;
+			yield* query`UPDATE macs SET heard_at = ${now} WHERE device = ${mac}`;
+			yield* wakeTunnels(mac, now);
 
-	const before = sockets.under(macTag(mac));
-	const { client, ours } = sockets.accept(macTag(mac));
+			const seen = yield* seenOf(mac);
+			const removals = yield* removalsAfresh(mac);
+			const tunnel = yield* hasTunnelNews(mac);
 
-	for (const socket of before) {
-		close(socket, CLOSE.replaced, REPLACED);
-	}
+			const before = sockets.under(macTag(mac));
+			const { client, ours } = sockets.accept(macTag(mac));
 
-	send(ours, seenMessage(yield* seenOf(mac)));
+			for (const socket of before) {
+				close(socket, CLOSE.replaced, REPLACED);
+			}
 
-	for (const removal of yield* removalsFor(mac)) {
-		send(ours, JSON.stringify(removal));
-	}
+			send(ours, seenMessage(seen, removals.length));
 
-	if (yield* hasTunnelNews(mac)) {
-		send(ours, JSON.stringify({ type: "tunnel" } satisfies ToMac));
-	}
+			for (const removal of removals) {
+				send(ours, JSON.stringify(removal));
+			}
 
-	return client;
+			if (tunnel) {
+				send(ours, JSON.stringify({ type: "tunnel" } satisfies ToMac));
+			}
+
+			return client;
+		}),
+	);
 });
 
 /** A Mac's own machine key. */
@@ -132,7 +149,10 @@ export const hear = (socket: WebSocket, tag: string, text: string | ArrayBuffer)
 			}
 
 			case "removed": {
-				if (!(yield* removedIsGood(key, message))) {
+				if (
+					message.out.some(({ name }) => isNameLong(name)) ||
+					!(yield* removedIsGood(key, message))
+				) {
 					close(socket, CLOSE.unreadable, UNREADABLE);
 
 					return;
@@ -141,12 +161,8 @@ export const hear = (socket: WebSocket, tag: string, text: string | ArrayBuffer)
 				const { before, again } = yield* answered(mac, message);
 				send(socket, seenMessage(before));
 
-				if (again) {
-					const waiting = yield* removalsFor(mac);
-
-					for (const removal of waiting.filter(({ order }) => order === message.order)) {
-						send(socket, JSON.stringify(removal));
-					}
+				if (again !== undefined) {
+					send(socket, JSON.stringify(again));
 				}
 
 				return;

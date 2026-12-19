@@ -14,6 +14,8 @@ export const EVENTS = {
 	callFailed: "connect.call_failed",
 	/** A store's alarm failed, and is set again for a while later: an error. */
 	alarmFailed: "connect.alarm_failed",
+	/** A Mac's answers to a removal don't finish it, so it waits for the Mac's next connection: an error. */
+	removalStuck: "connect.removal_stuck",
 	/** A tunnel hasn't become what it should for a day, and is still being tried: an error, once. */
 	tunnelStuck: "connect.tunnel_stuck",
 	/** A call to the tunnels died, and is tried again as one that was unavailable: an error. */

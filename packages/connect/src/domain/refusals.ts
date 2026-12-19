@@ -10,8 +10,12 @@ const REFUSALS = {
 	"request.invalid": [400, "The request doesn't match the contract."],
 	not_found: [404, "There is nothing here."],
 	"auth.unauthorized": [401, "Sign in first."],
-	"auth.not_allowed": [403, "The web can list devices and remove them, and nothing else."],
+	"auth.not_allowed": [
+		403,
+		"The web can list devices and remove registered ones, and nothing else.",
+	],
 	"signature.invalid": [401, "The signature is missing or wrong."],
+	"mac.unknown": [401, "This Mac isn't registered here. It was removed, or never was."],
 	"signature.clock": [401, "The signature's time is over 60 seconds from ours. Check the clock."],
 	"signature.used": [401, "The signature was already used. Sign each request afresh."],
 	"device.exists": [409, "That id or key is registered already, with something different."],

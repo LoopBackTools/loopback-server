@@ -36,6 +36,12 @@ export const UPDATING_FOR = 5 * MINUTE;
 export const REMOVAL_KEPT = 30 * DAY;
 export const STRANGERS_MAX = 50;
 
+/** How often one removal is sent again on one connection, when the Mac's answer doesn't finish it. */
+export const AGAIN_MAX = 5;
+
+/** The finished removals that are kept, newest first. One that waits is never dropped. */
+export const FINISHED_MAX = 100;
+
 /** Tunnels of ours: new ones an hour, and how long one goes unused before it rests. */
 export const TUNNELS_AN_HOUR = 5;
 export const TUNNEL_RESTS_AFTER = 30 * DAY;

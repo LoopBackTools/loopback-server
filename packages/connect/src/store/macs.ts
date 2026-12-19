@@ -27,7 +27,7 @@ export const admitMac = ({ key, nonce }: SignedBy) =>
 			`;
 
 			if (mac === undefined) {
-				return yield* refuse("signature.invalid");
+				return yield* refuse("mac.unknown");
 			}
 
 			yield* query`DELETE FROM nonces WHERE until <= ${now}`;

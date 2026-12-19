@@ -3,8 +3,10 @@ import { CLOSE } from "../contract/index.ts";
 import type { Order, Removal, RemovalMessage, RemovalRequest } from "../contract/index.ts";
 import type { FromMac } from "../contract/schema.ts";
 import { randomHex } from "../domain/bytes.ts";
-import { STRANGERS_MAX } from "../domain/limits.ts";
+import { AGAIN_MAX, FINISHED_MAX, STRANGERS_MAX } from "../domain/limits.ts";
+import type { May } from "../domain/may.ts";
 import { refuse } from "../domain/refusals.ts";
+import { EVENTS } from "../log/index.ts";
 import { keepSeen, seenOf } from "./macs.ts";
 import { close, macTag, Sockets } from "./sockets.ts";
 import { change, query } from "./storage.ts";
@@ -88,16 +90,47 @@ export const removalsListed = () =>
 		);
 	});
 
-/** The removals a Mac hasn't answered, as it is sent them. */
-export const removalsFor = (mac: string) =>
-	Effect.map(
-		query<Pick<OrderRow, "id" | "entry" | "device">>`
+type Target = Pick<OrderRow, "id" | "entry" | "device">;
+
+/** A removal as a Mac is sent it. */
+const sent = (row: Target): RemovalMessage => ({ type: "removal", order: row.id, ...target(row) });
+
+/** The removals a Mac hasn't answered, oldest first, for a connection it has just opened. */
+export const removalsAfresh = (mac: string) =>
+	Effect.gen(function* () {
+		yield* query`UPDATE orders SET again = 0 WHERE mac = ${mac} AND answered_at IS NULL`;
+
+		const rows = yield* query<Target>`
 			SELECT id, entry, device FROM orders WHERE mac = ${mac} AND answered_at IS NULL
 			ORDER BY asked_at, id
-		`,
-		(rows) =>
-			rows.map((row): RemovalMessage => ({ type: "removal", order: row.id, ...target(row) })),
-	);
+		`;
+
+		return rows.map(sent);
+	});
+
+/**
+ * An order whose answer didn't finish it, to send again: up to a few times on one connection, and then
+ * not until the next, so a Mac that always answers wrongly can't keep this going without end.
+ */
+const onceMore = (mac: string, order: string) =>
+	Effect.gen(function* () {
+		const [row] = yield* query<Target & { readonly again: number }>`
+			UPDATE orders SET again = again + 1 WHERE id = ${order} AND mac = ${mac} AND answered_at IS NULL
+			RETURNING id, entry, device, again
+		`;
+
+		if (row === undefined || row.again > AGAIN_MAX) {
+			if (row?.again === AGAIN_MAX + 1) {
+				yield* Effect.logError("A Mac's answers don't finish a removal").pipe(
+					Effect.annotateLogs({ event: EVENTS.removalStuck }),
+				);
+			}
+
+			return undefined;
+		}
+
+		return sent(row);
+	});
 
 /** One order for one Mac: the one already waiting for the same thing, or a new one. */
 const orderFor = (mac: string, entry: string | null, device: string | null, now: number) =>
@@ -126,7 +159,6 @@ const letGo = () =>
 
 		for (const { id } of gone) {
 			yield* query`DELETE FROM keys WHERE device = ${id}`;
-			yield* query`DELETE FROM macs WHERE device = ${id}`;
 		}
 	});
 
@@ -141,11 +173,16 @@ const removeEntry = (mac: string, entry: string, now: number) =>
 			: yield* orderFor(mac, entry, null, now);
 	});
 
-const removeDevice = (device: string, macs: ReadonlyArray<string>, now: number) =>
+const removeDevice = (device: string, macs: ReadonlyArray<string>, may: May, now: number) =>
 	Effect.gen(function* () {
 		const [held] = yield* query`SELECT 1 FROM devices WHERE id = ${device}`;
 
 		if (held === undefined) {
+			// Only a Mac's own list names these, and the web never sees one.
+			if (may !== "everything") {
+				return yield* refuse("auth.not_allowed");
+			}
+
 			// A device that was never registered, as one read off a Mac's own list. These are counted, so
 			// nobody can fill the store with them. A registered device's removal never is.
 			const strangers = yield* query<{ readonly device: string }>`
@@ -162,7 +199,10 @@ const removeDevice = (device: string, macs: ReadonlyArray<string>, now: number) 
 		}
 
 		yield* query`UPDATE devices SET leaving = 1 WHERE id = ${device}`;
-		// Nothing will answer for a Mac that is going.
+		// A Mac is forgotten here and now, whatever any other Mac has still to answer. Its list is safe
+		// with it: it finds out that it was removed when it next calls, and comes back only with an empty
+		// one. A `seen` kept here would tell it that all was well.
+		yield* query`DELETE FROM macs WHERE device = ${device}`;
 		yield* query`DELETE FROM orders WHERE mac = ${device} AND answered_at IS NULL`;
 		yield* letTunnelsGo(device, now);
 
@@ -177,11 +217,10 @@ const removeDevice = (device: string, macs: ReadonlyArray<string>, now: number) 
 	});
 
 /** Removes an entry from one Mac, or a device from every Mac, and answers an order for each. */
-export const remove = Effect.fn("Connect.remove")(function* ({
-	mac,
-	entry,
-	device,
-}: RemovalRequest) {
+export const remove = Effect.fn("Connect.remove")(function* (
+	{ mac, entry, device }: RemovalRequest,
+	may: May,
+) {
 	const sockets = yield* Sockets;
 
 	const orders = yield* change(
@@ -193,11 +232,15 @@ export const remove = Effect.fn("Connect.remove")(function* ({
 			`).map(({ id }) => id);
 
 			if (device !== undefined && mac === undefined && entry === undefined) {
-				return yield* removeDevice(device, macs, now);
+				return yield* removeDevice(device, macs, may, now);
 			}
 
 			if (device !== undefined || mac === undefined || entry === undefined) {
 				return yield* refuse("request.invalid", "Name a device, or a Mac and an entry on it.");
+			}
+
+			if (may !== "everything") {
+				return yield* refuse("auth.not_allowed");
 			}
 
 			return macs.includes(mac)
@@ -229,7 +272,7 @@ export const remove = Effect.fn("Connect.remove")(function* ({
 /**
  * A Mac's answer to a removal, whose signatures were checked. It finishes the order only when the `seen`
  * beside it stands as ours, so an old list put back can never be taken for one with the device gone.
- * Answers the `seen` we held before, and whether the Mac must answer again.
+ * Answers the `seen` we held before, and the order again if the Mac must answer once more.
  */
 export const answered = (mac: string, message: Removed) =>
 	change(
@@ -237,7 +280,7 @@ export const answered = (mac: string, message: Removed) =>
 			const before = yield* seenOf(mac);
 
 			if (!(yield* keepSeen(mac, message.seen, message.held))) {
-				return { before, again: true };
+				return { before, again: yield* onceMore(mac, message.order) };
 			}
 
 			const { number, print, sig } = message.seen;
@@ -249,8 +292,14 @@ export const answered = (mac: string, message: Removed) =>
 					signature = ${message.signature}
 				WHERE id = ${message.order} AND mac = ${mac} AND answered_at IS NULL
 			`;
+			yield* query`
+				DELETE FROM orders WHERE answered_at IS NOT NULL AND id NOT IN (
+					SELECT id FROM orders WHERE answered_at IS NOT NULL
+					ORDER BY answered_at DESC, id LIMIT ${FINISHED_MAX}
+				)
+			`;
 			yield* letGo();
 
-			return { before, again: false };
+			return { before, again: undefined };
 		}),
 	);

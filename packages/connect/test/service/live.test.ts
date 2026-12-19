@@ -26,7 +26,7 @@ const connected = async () => {
 	const mac = macOn(ada, device);
 	const line = await mac.connect();
 
-	expect(await line.take()).toEqual({ type: "seen" });
+	expect(await line.take()).toEqual({ type: "seen", waiting: 0 });
 
 	return { ada, device, mac, line };
 };
@@ -50,7 +50,7 @@ describe("a Mac's connection", () => {
 
 		const again = await mac.connect();
 
-		expect(await again.take()).toEqual({ type: "seen", seen: second });
+		expect(await again.take()).toEqual({ type: "seen", seen: second, waiting: 0 });
 	});
 
 	it("keeps no `seen` that is lower, not the Mac's own, or that doesn't name the one held", async () => {
@@ -75,7 +75,7 @@ describe("a Mac's connection", () => {
 
 		const again = await mac.connect();
 
-		expect(await again.take()).toEqual({ type: "seen", seen: ours });
+		expect(await again.take()).toEqual({ type: "seen", seen: ours, waiting: 0 });
 	});
 
 	it("still starts with a `seen` the Mac never accounted for, when the answer to it was lost", async () => {
@@ -91,7 +91,7 @@ describe("a Mac's connection", () => {
 
 		const again = await mac.connect();
 
-		expect(await again.take()).toEqual({ type: "seen", seen: real });
+		expect(await again.take()).toEqual({ type: "seen", seen: real, waiting: 0 });
 		expect(JSON.stringify(await ada.everything())).not.toContain(strayed.print);
 	});
 

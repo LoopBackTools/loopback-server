@@ -14,6 +14,7 @@ import type {
 	WindowOpened,
 } from "../contract/index.ts";
 import { REVISION } from "../contract/schema.ts";
+import type { May } from "../domain/may.ts";
 import { Refusal, refuseFor } from "../domain/refusals.ts";
 import type { SignedBy } from "./macs.ts";
 
@@ -52,12 +53,12 @@ export const Dialling = Schema.fromJsonString(
 export type DialRefuses =
 	| "not_found"
 	| "window.closed"
-	| "signature.invalid"
+	| "mac.unknown"
 	| "signature.used"
 	| "account.deleted";
 
 /** The refusals any call of a Mac's may be answered with. */
-type MacRefuses = "signature.invalid" | "signature.used" | "account.deleted";
+type MacRefuses = "mac.unknown" | "signature.used" | "account.deleted";
 
 /** A refusal, as it crosses. */
 interface Refusing {
@@ -98,7 +99,11 @@ export interface StoreStub {
 		registration: Registration,
 		calling: Calling,
 	) => Promise<Answer<Registered>>;
-	readonly remove: (removal: RemovalRequest, calling: Calling) => Promise<Answer<Removals>>;
+	readonly remove: (
+		removal: RemovalRequest,
+		may: May,
+		calling: Calling,
+	) => Promise<Answer<Removals>>;
 	readonly openWindow: (holder: string, calling: Calling) => Promise<Answer<WindowOpened>>;
 	readonly setAddress: (
 		by: SignedBy,
@@ -182,11 +187,15 @@ export const storeOf = (
 				| "devices.full"
 				| "account.deleted"
 			>(async (store) => store.register(person, registration, calling), true),
-		remove: (removal: RemovalRequest) =>
-			ask<Removals, "request.invalid" | "device.not_found" | "removals.full" | "account.deleted">(
-				async (store) => store.remove(removal, calling),
-				true,
-			),
+		remove: (removal: RemovalRequest, may: May) =>
+			ask<
+				Removals,
+				| "request.invalid"
+				| "auth.not_allowed"
+				| "device.not_found"
+				| "removals.full"
+				| "account.deleted"
+			>(async (store) => store.remove(removal, may, calling), true),
 		openWindow: (holder: string) =>
 			ask<WindowOpened, "device.not_found" | "windows.full" | "account.deleted">(
 				async (store) => store.openWindow(holder, calling),

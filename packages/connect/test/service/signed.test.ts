@@ -45,7 +45,7 @@ describe("a Mac's call", () => {
 		const signature = request.headers.get("Signature") ?? "";
 		const line = listen(await fetchIt(request.clone()));
 
-		expect(JSON.parse(await line.next())).toEqual({ type: "seen" });
+		expect(JSON.parse(await line.next())).toEqual({ type: "seen", waiting: 0 });
 		expect(await refusal(await fetchIt(request.clone()))).toBe("401 signature.used");
 		expect(
 			await refusal(await fetchIt(withHeaders(request, { Signature: flipped(signature) }))),
@@ -99,12 +99,55 @@ describe("a Mac's call", () => {
 			await signed(mac, live(newPerson().store), { upgrade: true }),
 		]) {
 			// oxlint-disable-next-line no-await-in-loop -- one after another
-			expect(await refusal(await fetchIt(request))).toBe("401 signature.invalid");
+			expect(await refusal(await fetchIt(request))).toBe("401 mac.unknown");
 		}
 
 		const nonces = (await ada.everything()).find(({ table }) => table === "nonces");
 
 		expect(nonces?.rows).toEqual([]);
+	});
+
+	it("that is good but unknown is told apart from one that is bad, on every call, and writes nothing", async () => {
+		const ada = newPerson();
+		const mac = await ada.add("mac", "Study Mac");
+		const removed = await ada.add("mac", "Old Mac");
+		await ada.remove({ device: removed.id });
+		const nobodys = newPerson();
+		const before = JSON.stringify(await ada.everything());
+
+		for (const [method, path, body] of [
+			["GET", "/live", undefined],
+			["PUT", "/address", { way: "your-address", address: "https://a.example.com" }],
+			["POST", "/tunnel", undefined],
+			["GET", "/tunnel", undefined],
+			["DELETE", "/tunnel", undefined],
+			["POST", "/tunnel/replace", undefined],
+			["POST", "/tunnel/move", undefined],
+		] as const) {
+			const how = {
+				method,
+				upgrade: path === "/live",
+				...(body !== undefined && { body: JSON.stringify(body) }),
+			};
+
+			for (const { store } of [ada, nobodys]) {
+				// oxlint-disable-next-line no-await-in-loop -- one after another
+				const good = await signed(removed, `/stores/${store}${path}`, how);
+				// oxlint-disable-next-line no-await-in-loop -- as above
+				expect(await refusal(await fetchIt(good)), `${method} ${path}`).toBe("401 mac.unknown");
+			}
+
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			const claimed = await signed(mac, `/stores/${ada.store}${path}`, how);
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			const other = await signed(removed, `/stores/${ada.store}${path}`, how);
+			const bad = withHeaders(claimed, { Signature: other.headers.get("Signature") ?? undefined });
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			expect(await refusal(await fetchIt(bad)), `${method} ${path}`).toBe("401 signature.invalid");
+		}
+
+		expect(JSON.stringify(await ada.everything())).toBe(before);
+		expect(await nobodys.everything()).toEqual([]);
 	});
 
 	it("to an address that isn't one of ours is not found, and wakes nothing", async () => {
@@ -124,7 +167,7 @@ describe("a Mac's call", () => {
 		await ada.add("mac", "Work Mac");
 		await ada.remove({ device: mac.id });
 
-		expect(await refusal(await macOn(ada, mac).open())).toBe("401 signature.invalid");
+		expect(await refusal(await macOn(ada, mac).open())).toBe("401 mac.unknown");
 	});
 
 	it("is limited by the key that proved itself, before the store", async () => {

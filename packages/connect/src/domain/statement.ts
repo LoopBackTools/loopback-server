@@ -45,6 +45,9 @@ const nameOf = (name: string): Effect.Effect<string, StatementInvalid> => {
 		: Effect.succeed(written);
 };
 
+/** Whether a name is longer than any statement's may be. */
+export const isNameLong = (name: string): boolean => Array.from(name).length > NAME_MAX;
+
 const keyOf = (text: string) =>
 	publicKey(text).pipe(Effect.mapError(() => refuse("A key isn't a P-256 public key.")));
 

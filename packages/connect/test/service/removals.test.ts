@@ -1,5 +1,5 @@
-import { evictDurableObject } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
+import { describe, expect, it, vi } from "vitest";
 import type { RemovalMessage, Seen, ToMac } from "../../src/contract/index.ts";
 import { newDevice } from "../devices/device.ts";
 import type { Device } from "../devices/device.ts";
@@ -46,6 +46,24 @@ const removedFor = async (
 	};
 };
 
+/** Answers each of these orders, with nothing shut out. */
+const finish = async (
+	mac: Mac,
+	line: Awaited<ReturnType<Mac["connect"]>>,
+	orders: ReadonlyArray<string>,
+) => {
+	const seen = await mac.seen(1, "A".repeat(43));
+	let held: Seen | undefined;
+
+	for (const order of new Set(orders)) {
+		// oxlint-disable-next-line no-await-in-loop -- one after another, on one connection
+		line.say(await removedFor(mac, order, [], seen, held));
+		held = seen;
+	}
+
+	line.socket.close();
+};
+
 describe("removing a device", () => {
 	it("makes an order for every Mac, sent each time it connects until it answers", async () => {
 		const { ada, device, phone, mac } = await household();
@@ -64,6 +82,58 @@ describe("removing a device", () => {
 		const second = await mac.connect();
 		await second.take();
 		expect(await second.take()).toEqual(expected);
+	});
+
+	it("is counted in the first message of a connection, and those that wait follow, oldest first", async () => {
+		const { ada, device, phone, mac } = await household();
+
+		const first = await ada.remove({
+			mac: device.id,
+			entry: "ffffffff-d9cb-469f-a165-70867728950e",
+		});
+
+		moveOn(ada.store, 1000);
+		const second = await ada.remove({ device: phone.id });
+		const line = await mac.connect();
+
+		expect(await line.take()).toEqual({ type: "seen", waiting: 2 });
+		expect(removalIn(await line.take()).order).toBe(first.orders[0]?.id);
+		expect(removalIn(await line.take()).order).toBe(second.orders[0]?.id);
+	});
+
+	it("asked for while a Mac connects is counted or sent after, and never lost", async () => {
+		const { ada, device, mac } = await household();
+
+		for (let round = 0; round < 10; round += 1) {
+			const entries = Array.from({ length: 4 }, () => crypto.randomUUID());
+
+			// oxlint-disable-next-line no-await-in-loop -- a round at a time
+			const [line, ...asked] = await Promise.all([
+				mac.connect(),
+				...entries.map(async (entry) => ada.remove({ mac: device.id, entry })),
+			]);
+
+			const ours = new Set(asked.flatMap(({ orders }) => orders.map(({ id }) => id)));
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			const first = await line.take();
+
+			expect(first.type).toBe("seen");
+
+			const heard: Array<string> = [];
+
+			while (ours.size > 0) {
+				// oxlint-disable-next-line no-await-in-loop -- as above
+				const { order } = removalIn(await line.take());
+				heard.push(order);
+				ours.delete(order);
+			}
+
+			// Those that were counted came first, each once.
+			const counted = heard.slice(0, "waiting" in first ? first.waiting : 0);
+			expect(new Set(counted).size).toBe(counted.length);
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			await finish(mac, line, heard);
+		}
 	});
 
 	it("pressed twice makes one order, sent to a Mac that is connected", async () => {
@@ -174,6 +244,46 @@ describe("removing a device", () => {
 		expect((await ada.devices()).removals[0]?.answer).toBeDefined();
 	});
 
+	it("is sent again 5 times on one connection, with one error, and then not until the next", async () => {
+		const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+		const { ada, phone, mac } = await household();
+		const line = await mac.connect();
+		await line.take();
+		line.say({ type: "state", doing: "awake", version: "1", seen: await mac.seen(5) });
+		await line.take();
+		await ada.remove({ device: phone.id });
+		const removal = removalIn(await line.take());
+		const late = await removedFor(mac, removal.order, [phone], await mac.seen(4));
+		const heard: Array<string> = [];
+
+		for (let n = 0; n < 8; n += 1) {
+			line.say(late);
+		}
+
+		line.socket.send("ping");
+
+		// A `pong` needs no store, so it may come at any time: what counts is each answer's own `seen`.
+		while (heard.filter((type) => type === "seen").length < 8) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another, on one connection
+			const text = await line.next();
+			heard.push(text === "pong" ? text : (/"type":"(\w+)"/.exec(text)?.[1] ?? ""));
+		}
+
+		const again = await mac.connect();
+		expect(await line.closed).toBe(4004);
+		const lines = errors.mock.calls.map((each) => JSON.stringify(each));
+		errors.mockRestore();
+
+		expect(heard.filter((type) => type === "removal")).toHaveLength(5);
+		expect(lines.filter((each) => each.includes("connect.removal_stuck"))).toHaveLength(1);
+		expect(lines.join("\n")).not.toContain(phone.id);
+		expect(await again.take()).toMatchObject({ type: "seen", waiting: 1 });
+		expect(await again.take()).toEqual(removal);
+		again.say(late);
+		await again.take();
+		expect(await again.take()).toEqual(removal);
+	});
+
 	it("still waits when the device is registered again", async () => {
 		const { ada, phone } = await household();
 		await ada.remove({ device: phone.id });
@@ -229,6 +339,48 @@ describe("removing a Mac", () => {
 	});
 });
 
+describe("a Mac that was removed and comes back", () => {
+	it("is given an empty `seen`, though another Mac has still to answer for it", async () => {
+		const { ada, device, phone, mac } = await household();
+		await ada.add("mac", "A Mac that is off");
+		const first = await mac.connect();
+		await first.take();
+		first.say({ type: "state", doing: "awake", version: "1", seen: await mac.seen(7) });
+		await first.take();
+		await ada.remove({ device: phone.id });
+		await ada.remove({ device: device.id });
+
+		// Its old registration again, as anybody who kept it could send.
+		expect((await ada.register(device)).status).toBe(200);
+
+		const again = await mac.connect();
+
+		expect(await again.take()).toEqual({ type: "seen", waiting: 0 });
+	});
+
+	it("isn't heard on a connection that was closed when it was removed", async () => {
+		const { ada, device, mac } = await household();
+		const line = await mac.connect();
+		await line.take();
+		const late = { type: "state", doing: "awake", version: "late", seen: await mac.seen(9) };
+		await runInDurableObject(ada.stub(), async (store, ctx) => {
+			const [socket] = ctx.getWebSockets(`mac:${device.id}`);
+
+			if (socket === undefined) {
+				throw new Error("The Mac isn't connected.");
+			}
+
+			socket.close(4006);
+			await store.webSocketMessage(socket, JSON.stringify(late));
+		});
+
+		expect(
+			(await ada.devices()).devices.find(({ id }) => id === device.id)?.mac,
+		).not.toHaveProperty("version");
+		expect(JSON.stringify(await ada.everything())).not.toContain(late.seen.print);
+	});
+});
+
 describe("a removal", () => {
 	it("may be of an entry on one Mac", async () => {
 		const { ada, device, mac } = await household();
@@ -271,6 +423,69 @@ describe("a removal", () => {
 		expect(await refusal(await ada.ask("POST", "/removals", more))).toBe("409 removals.full");
 		expect((await ada.remove({ device: strangers[0]?.id })).orders).toHaveLength(1);
 		expect((await ada.remove({ device: phone.id })).orders).toMatchObject([{ mac: device.id }]);
+	});
+
+	it("is one of the newest 100 finished ones that are kept, and one that waits is never dropped", async () => {
+		const { ada, device, mac } = await household();
+		const off = await ada.add("mac", "A Mac that is off");
+		const line = await mac.connect();
+		await line.take();
+		const seen = await mac.seen(1);
+		const finished: Array<string> = [];
+
+		for (let n = 0; n < 102; n += 1) {
+			moveOn(ada.store, 1000);
+			// The other Mac never answers, and what waits for it is capped: so each is an entry of this one's.
+			const entry = crypto.randomUUID();
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			await ada.remove({ mac: device.id, entry });
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			const { order } = removalIn(await line.take());
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			line.say(await removedFor(mac, order, [], seen, n === 0 ? undefined : seen));
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			await line.take();
+			finished.push(order);
+
+			if (n === 0) {
+				// oxlint-disable-next-line no-await-in-loop -- as above
+				await ada.remove({ mac: off.id, entry });
+			}
+		}
+
+		const { removals } = await ada.devices();
+		const answered = removals.filter(({ answer }) => answer !== undefined).map(({ id }) => id);
+
+		expect(answered.toSorted()).toEqual(finished.slice(2).toSorted());
+		expect(removals.filter(({ answer }) => answer === undefined)).toMatchObject([{ mac: off.id }]);
+	});
+
+	it("can't be answered with a name longer than a name may be", async () => {
+		const { ada, phone, mac } = await household();
+		await ada.remove({ device: phone.id });
+		const longest = { ...phone, name: "\u{1F511}".repeat(64) };
+
+		for (const [named, closes] of [
+			[{ ...phone, name: `${longest.name}a` }, true],
+			[longest, false],
+		] as const) {
+			// oxlint-disable-next-line no-await-in-loop -- each on a connection of its own
+			const line = await mac.connect();
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			await line.take();
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			const { order } = removalIn(await line.take());
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			line.say(await removedFor(mac, order, [named], await mac.seen(1)));
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			expect(closes ? await line.closed : await line.take()).toEqual(
+				closes ? 4005 : { type: "seen" },
+			);
+		}
+
+		expect((await ada.devices()).removals[0]?.answer?.out).toEqual([
+			{ id: phone.id, name: longest.name },
+		]);
 	});
 
 	it("is listed for 30 days once it is finished", async () => {

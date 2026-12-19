@@ -217,6 +217,8 @@ model Seen {
 /** A device shut out by a removal. */
 model ShutOut {
 	id: DeviceId;
+
+	/** 1 to 64 characters, as its statement had it. */
 	name: string;
 }
 
@@ -375,6 +377,12 @@ enum MacDoing {
 model SeenMessage {
 	type: "seen";
 	seen?: Seen;
+
+	/**
+	 * In the first message on a socket, and no other: how many removals wait for this Mac. They follow
+	 * at once, oldest first, and the Mac's door stays closed until it has carried them all out.
+	 */
+	@minValue(0) waiting?: int32;
 }
 
 /** Take a device out of the list, and all it approved. Sent until a `removed` finishes it. */
@@ -511,11 +519,17 @@ enum ProblemCode {
 	/** No sign-in, or one the deployment doesn't take. */
 	authUnauthorized: "auth.unauthorized",
 
-	/** A sign-in on the web, which lists and removes and nothing else. */
+	/** A sign-in on the web, which lists devices and removes registered ones, and nothing else. */
 	authNotAllowed: "auth.not_allowed",
 
-	/** A signature that is missing, badly formed or wrong, or by a key that isn't one of the person's Macs. */
+	/** A signature that is missing, badly formed or wrong. */
 	signatureInvalid: "signature.invalid",
+
+	/**
+	 * A good signature, from a Mac that isn't one of the person's: it was removed, or never registered
+	 * here. The Mac closes its door until a later call is taken.
+	 */
+	macUnknown: "mac.unknown",
 
 	/** A signature made over 60 seconds from our time, which `now` gives. */
 	signatureClock: "signature.clock",
@@ -672,7 +686,10 @@ interface Person {
 		@body registration: Registration,
 	): Registered | BadRequest | Unauthorized | Forbidden | Conflict | Gone | Unavailable;
 
-	/** Removes an entry from one Mac, or a device from every Mac. The web may ask too. */
+	/**
+	 * Removes an entry from one Mac, or a device from every Mac. Removing a Mac forgets it here at once.
+	 * The web may remove a registered device, and nothing else.
+	 */
 	@route("/removals")
 	@post
 	remove(

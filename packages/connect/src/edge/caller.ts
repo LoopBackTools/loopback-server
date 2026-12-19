@@ -1,5 +1,6 @@
 import { Data } from "effect";
 import type { Effect } from "effect";
+import type { May } from "../domain/may.ts";
 
 /** Who calls by a token: a person, as the deployment says. */
 
@@ -7,8 +8,7 @@ import type { Effect } from "effect";
 export interface Caller {
 	/** The person, by an id that is theirs for good. Their store is worked out from it. */
 	readonly person: string;
-	/** `list-and-remove` for a sign-in bound to no key, as the web's is. */
-	readonly may: "everything" | "list-and-remove";
+	readonly may: May;
 }
 
 /** No sign-in, or one the deployment doesn't take. `challenge` is for `WWW-Authenticate`. */

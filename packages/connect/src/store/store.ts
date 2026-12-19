@@ -29,6 +29,7 @@ import type {
 	WindowOpened,
 } from "../contract/index.ts";
 import { REVISION } from "../contract/schema.ts";
+import type { May } from "../domain/may.ts";
 import { refuse, refuseFor } from "../domain/refusals.ts";
 import type { Refusal } from "../domain/refusals.ts";
 import { CONNECT, EVENTS } from "../log/index.ts";
@@ -75,7 +76,7 @@ const portsHook: unique symbol = Symbol("loopback/connect/ports");
 
 type Services = SqlClient.SqlClient | Sockets | OurTunnels;
 
-const NOT_THEIRS = REFUSED(refuse("signature.invalid"));
+const NO_MAC = REFUSED(refuse("mac.unknown"));
 
 /** How long after a failed alarm the store tries again. */
 const ALARM_AGAIN_MS = 60_000;
@@ -225,12 +226,14 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 		return this.#run("register", runtime, register(store, person, read.device));
 	}
 
-	async remove(removal: RemovalRequest, calling: Calling): Promise<Answer<Removals>> {
+	async remove(removal: RemovalRequest, may: May, calling: Calling): Promise<Answer<Removals>> {
+		const none = removal.device === undefined ? NO_DEVICE : { value: { orders: [] } };
+
 		return this.#serve(
 			"remove",
 			calling,
-			removal.device === undefined ? NO_DEVICE : { value: { orders: [] } },
-			() => remove(removal),
+			may === "everything" ? none : REFUSED(refuse("auth.not_allowed")),
+			() => remove(removal, may),
 		);
 	}
 
@@ -245,11 +248,8 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 		by: SignedBy,
 		effect: (mac: string) => Effect.Effect<A, Refusal<C>, Services>,
 	): Promise<Answer<A>> {
-		return this.#serve<A, C | "signature.invalid" | "signature.used">(
-			call,
-			calling,
-			NOT_THEIRS,
-			() => Effect.flatMap(admitMac(by), effect),
+		return this.#serve<A, C | "mac.unknown" | "signature.used">(call, calling, NO_MAC, () =>
+			Effect.flatMap(admitMac(by), effect),
 		);
 	}
 
@@ -286,7 +286,7 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 				? await this.#serve("pair", calling, REFUSED(refuse("not_found")), () =>
 						pair(dial.window, dial.seat),
 					)
-				: await this.#serve("live", calling, NOT_THEIRS, () => openLive(dial.by));
+				: await this.#serve("live", calling, NO_MAC, () => openLive(dial.by));
 
 		return "value" in answer
 			? new Response(null, { status: 101, webSocket: answer.value })
@@ -296,7 +296,8 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 	override async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
 		const tag = this.ctx.getTags(socket)[0];
 
-		if (this.#runtime === undefined || tag === undefined) {
+		// One closed here already, as when its Mac was removed, has nothing more to say.
+		if (this.#runtime === undefined || tag === undefined || socket.readyState !== WebSocket.OPEN) {
 			return;
 		}
 
