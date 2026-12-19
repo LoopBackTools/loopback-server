@@ -3,12 +3,15 @@
  * the OpenAPI document `tsp compile` emits for each, as Loopback's contract generates its own
  * (packages/contract/scripts/schemas.ts). Run by `pnpm generate`, after the compile.
  *
- * Two things are done on the way, each because readers need it:
+ * Three things are done on the way, each because readers need it:
  *
  * - Every schema in the contract is generated, both sockets' messages included, not only those an
  *   HTTP route reaches.
  * - What a Mac and the service send each other can grow a type, so each of those unions ends in a
  *   member that reads what this revision can't (`src/contract/unknown.ts`), and a reader passes over it.
+ * - What the service says of a device can grow a value, so each of those enums ends in one that takes any
+ *   other, as the spec says a reader does. Otherwise one device of a new kind would cost an app the whole
+ *   list. This is for readers alone: the edge checks what it is sent by the contract itself.
  */
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -23,17 +26,24 @@ const ROOT = "LoopbackConnectRoot";
 
 /** The unions a release can grow, by name. */
 interface Growable {
-	readonly [union: string]: { readonly member: string; readonly type: string };
+	readonly [union: string]: { readonly member: string; readonly type?: string };
 }
 
 /**
- * Each union a release can grow: the member that reads what it can't, and that member's type. Each
- * must match exactly once, so a union renamed in the spec fails loudly.
+ * Each union a release can grow: the member that reads what it can't, and that member's type, where the
+ * union hasn't got it already. Each must match exactly once, so a union renamed in the spec fails loudly.
  */
 const GROWABLE: Growable = {
 	FromMac: { member: "unknownMessage", type: "UnknownMessage" },
 	ToMac: { member: "unknownMessage", type: "UnknownMessage" },
+	Kind: { member: 'unknownAs("unknown")', type: '"unknown"' },
+	Presence: { member: 'unknownAs("unknown")', type: '"unknown"' },
+	Way: { member: 'unknownAs("unknown")', type: '"unknown"' },
+	TunnelStatus: { member: 'unknownAs("making")' },
 };
+
+/** What an import from `../unknown.ts` has to name for a member, or for a type that isn't written out. */
+const importedName = (code: string) => /^[\w$]+/.exec(code)?.[0];
 
 /** Whether a JSON value is an object, not an array, a string, a number, a boolean or null. */
 const isJsonObject = (value: Schema.Json): value is Schema.JsonObject => Predicate.isObject(value);
@@ -148,15 +158,19 @@ export const generateSchemas = (root: string, declared: ReadonlyArray<string>) =
 		let code = definitions;
 
 		for (const [name, { member, type }] of Object.entries(GROWABLE)) {
-			code = replaceOnce(
-				code,
-				new RegExp(`^(export type ${name} = .*)$`, "m"),
-				`$1 | ${type}`,
-				`type ${name}`,
-			);
+			if (type !== undefined) {
+				code = replaceOnce(
+					code,
+					new RegExp(`^(export type ${name} = .*)$`, "m"),
+					`$1 | ${type}`,
+					`type ${name}`,
+				);
+			}
 
+			// An enum is written as one of its values and no other. It ends in a member that takes any text,
+			// so it is read as the first that fits.
 			const union = new RegExp(
-				`^(export const ${name} = Schema\\.Union\\(\\[)([^\\]]*)(\\]\\))`,
+				`^(export const ${name} = Schema\\.Union\\(\\[)([^\\]]*)(\\])(?:, \\{ mode: "oneOf" \\})?(\\))`,
 				"m",
 			);
 
@@ -168,7 +182,7 @@ export const generateSchemas = (root: string, declared: ReadonlyArray<string>) =
 			);
 
 			code = union.test(code)
-				? replaceOnce(code, union, `$1$2, ${member}$3`, `union ${name}`)
+				? replaceOnce(code, union, `$1$2, ${member}$3$4`, `union ${name}`)
 				: replaceOnce(
 						code,
 						single,
@@ -178,7 +192,16 @@ export const generateSchemas = (root: string, declared: ReadonlyArray<string>) =
 		}
 
 		const imports = [
-			...new Set(Object.values(GROWABLE).flatMap(({ member, type }) => [`type ${type}`, member])),
+			...new Set(
+				Object.values(GROWABLE).flatMap(({ member, type = "" }) => {
+					const typed = importedName(type);
+
+					return [
+						importedName(member) ?? member,
+						...(typed === undefined ? [] : [`type ${typed}`]),
+					];
+				}),
+			),
 		].toSorted();
 
 		writeFileSync(

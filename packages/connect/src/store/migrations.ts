@@ -28,6 +28,13 @@ export const MIGRATIONS = {
 				UNIQUE (device, role)
 			)
 		`;
+		// When each sign-in last registered each Mac in the last day, to limit how many. Where the deployment
+		// names no sign-in it is empty, and counted as the person's.
+		yield* sql`
+			CREATE TABLE macs_new (
+				sign_in TEXT NOT NULL, mac TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (sign_in, mac)
+			)
+		`;
 		// What each Mac last said of itself, when it was last heard from, and the `seen` it last gave.
 		yield* sql`
 			CREATE TABLE macs (

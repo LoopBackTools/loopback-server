@@ -21,5 +21,5 @@ tunnels of its own and no phone to tell, and both are ports a deployment may giv
 [`docs/connect.md`](https://github.com/LoopBackTools/loopback-server/blob/main/docs/connect.md) says how
 to add it to a deployment of your own. `dev/` is one, for local runs and the end-to-end tests.
 
-`spec/main.tsp` is the one definition of the contract. `vectors/connect-v1.json` holds bytes, ids, digits
-and signatures that every side must agree on, whatever it is written in.
+`spec/main.tsp` is the one definition of the contract. `vectors/connect-v1.json` holds bytes, ids, digits,
+signatures, messages and a Mac's pass that every side must agree on, whatever it is written in.

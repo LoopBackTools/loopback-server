@@ -1,7 +1,7 @@
 /** Connect's limits, each in one place. Times are in milliseconds. */
 const SECOND = 1000;
 export const MINUTE = 60 * SECOND;
-const DAY = 24 * 60 * MINUTE;
+export const DAY = 24 * 60 * MINUTE;
 
 /** A name's length, in Unicode code points after NFC. */
 export const NAME_MAX = 64;
@@ -16,6 +16,12 @@ export const NONCE_KEPT = 5 * MINUTE;
 /** Devices a person may register. */
 export const MACS_MAX = 10;
 export const OTHERS_MAX = 10;
+
+/**
+ * Macs one sign-in may register in a day. Each gets a pass, and a pass outlives its Mac, so somebody with
+ * an unlocked phone could otherwise collect any number of them.
+ */
+export const MACS_A_DAY = 20;
 
 /** Removed devices still listed, waiting for a Mac to answer, before another may be registered. */
 export const LEAVING_MAX = 50;

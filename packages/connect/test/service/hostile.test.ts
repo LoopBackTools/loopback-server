@@ -871,7 +871,8 @@ describe("nothing the service can say", () => {
 		const guest = await newPhone(between, time, "Guest");
 		const stranger = await newDevice("mac", "Stranger");
 		const first = keeper.held;
-		const fresh = new ProtectedStorage(mac.storage.written[0]);
+		// From its first accepted call on: before it, a Mac started again has no pass, and makes no call.
+		const fresh = new ProtectedStorage(mac.storage.written.find((one) => one.includes('"passes"')));
 		// The list: a phone, a tablet it approved, and a guest shut out with a device that is gone.
 		const gone = await newPhone(between, time, "Gone");
 		await pair(mac, gone, [mac]);

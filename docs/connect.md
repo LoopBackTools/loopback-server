@@ -31,8 +31,8 @@ first device they register.
 | `@loopbacktools/connect/edge`              | `createConnect`, the fetch handler a deployment serves `/connect/*` with              |
 | `@loopbacktools/connect/store`             | `connectStore`, the Durable Object and the ports it takes, and `eraseFrom` an account |
 
-`vectors/connect-v1.json` holds bytes, ids, digits and signatures that every side must agree on, whatever it
-is written in.
+`vectors/connect-v1.json` holds bytes, ids, digits, signatures, messages and a Mac's pass that every side must
+agree on, whatever it is written in.
 
 ## Adding it to a deployment of your own
 
@@ -90,6 +90,15 @@ isn't let in. `jwtGate` says so by dying with the server's `RetryLater`, when it
 ConnectStore: exports.durableObject({ storage: "sqlite" }),
 ```
 
+It also declares a secret, `CONNECT_KEY`:
+
+```ts
+CONNECT_KEY: bindings.secret(),
+```
+
+Set it to the base64 of 32 random bytes, such as `openssl rand -base64 32` makes. Every Mac's pass is made
+with it (below). Without one it can use, Connect answers every call with `server.not_configured`.
+
 A deployment that serves the inbox as its assets also adds Connect's `WORKER_FIRST` to the paths that go to
 the Worker before a file is looked for.
 
@@ -104,6 +113,29 @@ the Worker before a file is looked for.
 The Mac says its own address in the last two. A deployment without `tunnels` answers a Mac that asks for one
 with `tunnel.unavailable`, and everything else works.
 
+## A Mac's pass
+
+Every call a Mac makes carries a pass, beside its signature. The edge checks it first, and refuses a call
+without a good one with `pass.invalid`. Otherwise anybody who knows a store's address could sign with new
+keys without end, and each of those calls would wake the store.
+
+A pass is an HMAC-SHA-256 over the store's address and the Mac's machine key, by `CONNECT_KEY`. A Mac gets
+it through its app, which reads it from the answer to a registration or from the list of devices. A sign-in
+that may only list and remove is never given one. It isn't a secret: it does nothing without the machine key
+it is for.
+
+**To change the key, deploy three times.** `CONNECT_KEY` takes two keys with a comma between. Both are
+taken, and the first makes new passes:
+
+1. `<old>,<new>`. Passes are still made with the old key. Let every Worker with the old key alone be gone
+   before you go on, or one of them would refuse a pass made with the new key.
+2. `<new>,<old>`. A Mac that connects with a pass of the old key is given its new one.
+3. `<new>`, once the Macs have had time to connect. One that hasn't is refused until the person opens the
+   app at it, which reads its new pass.
+
+A key that was lost or replaced at once does the same to every Mac as the third step does to one that was
+away.
+
 ## What a deployment may give it
 
 - **`tunnels`** makes, rests and removes tunnels. Its names are the store's own and are never used twice. A
@@ -113,16 +145,13 @@ with `tunnel.unavailable`, and everything else works.
   what it is. Without it, nothing is told and nothing is kept.
 - **`limit`**, on `createConnect`, says whether one more call may be made now. It is asked before any store is
   reached, and is told what the call counts against:
-  - **a Mac's key**, once its signature is proved. Its one connection (`live`) and its other `calls` are to be
+  - **a Mac's key**, once its pass and its signature are proved. Its one connection (`live`) and its other `calls` are to be
     counted apart, so that nothing else a Mac asks can keep it from hearing of removals;
-  - **the store that a Mac's call names**, `live` and `calls` apart again. Anybody who knows a store's address
-    can make new keys without end, and each call wakes the store only to be refused. Set it far above what a
-    household makes, and below the thousand calls a second that one store can take. Set low, it would let a
-    stranger keep somebody's Macs from calling;
   - **a person's sign-in**, or the person where their token names none, so that a stolen phone can't use up
     what is needed to remove it.
 
-  **Without it nothing is limited.**
+  **Without it nothing is limited** but what the store counts by itself: a person's devices and windows, what
+  waits for them, and the Macs one sign-in registers, 20 in a day at most.
 
 ## What stands in front of it
 
@@ -150,4 +179,5 @@ there first, and then erase. Otherwise their next call after ten minutes begins 
 ## What is logged
 
 Connect writes in the server's one log line, as `loopback-connect`. No line names a person, a device, a store,
-an address or a tunnel, and none holds a message. The events are in `packages/connect/src/log/index.ts`.
+an address or a tunnel, and none holds a message, a pass or `CONNECT_KEY`. The events are in
+`packages/connect/src/log/index.ts`.

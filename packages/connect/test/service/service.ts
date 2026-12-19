@@ -21,6 +21,7 @@ import { b64u, fields, fromB64u, randomBytes } from "../devices/keys.ts";
 import { signCall } from "../devices/request.ts";
 import type { Signing } from "../devices/request.ts";
 import { timeOf } from "./clock.ts";
+import { passFor } from "./passes.ts";
 
 export const ORIGIN = "https://connect.test";
 
@@ -97,6 +98,13 @@ export const newPerson = () => {
 		erase: async () => Effect.runPromise(eraseFrom(exports.ConnectStore, name, {})),
 		/** Runs the store's alarm now, if one is set. */
 		alarm: async () => runDurableObjectAlarm(stub()),
+		/** Breaks the store's tables, so that each call it takes from now on dies there. */
+		breakStore: async () =>
+			runInDurableObject(stub(), (_store, { storage }) => {
+				storage.sql.exec("DROP TABLE person");
+
+				return { storage: "broken" };
+			}),
 		/** Every row of every table of the store, as text. */
 		everything: async () =>
 			runInDurableObject(stub(), (_store, { storage }) =>
@@ -127,13 +135,26 @@ export const refusal = async (response: Response): Promise<string> => {
 	return `${response.status} ${body.code}`;
 };
 
-/** A request signed as a Mac signs one. */
+interface SignedCall extends Omit<Signing, "pass"> {
+	readonly upgrade?: boolean;
+
+	/** The pass it carries, or `false` for none. Left out, it is the one this key has in that store. */
+	readonly pass?: string | false;
+}
+
+/** A request signed as a Mac signs one, with its pass. */
 export const signed = async (
 	device: Parameters<typeof signCall>[1],
 	path: string,
-	{ upgrade = false, ...signing }: Signing & { readonly upgrade?: boolean } = {},
+	{ upgrade = false, pass, ...signing }: SignedCall = {},
 ): Promise<Request> => {
-	const { url, headers } = await signCall(ORIGIN, device, path, signing);
+	const [, , store = ""] = path.split("/");
+
+	const { url, headers } = await signCall(ORIGIN, device, path, {
+		...signing,
+		pass: pass === false ? undefined : (pass ?? (await passFor(store, device))),
+	});
+
 	const { method, body } = signing;
 
 	return new Request(url, {

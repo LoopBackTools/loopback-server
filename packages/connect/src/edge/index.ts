@@ -7,6 +7,8 @@ import { API_PATH, PREFIX, REVISION_HEADER, SEAT_HEADER } from "../contract/inde
 import { REVISION } from "../contract/schema.ts";
 import { readBody } from "../domain/body.ts";
 import { LIVE_WITHIN } from "../domain/limits.ts";
+import { passOf } from "../domain/pass.ts";
+import type { PassKeys } from "../domain/pass.ts";
 import { refuse, refused, refuseFor } from "../domain/refusals.ts";
 import type { Refusal } from "../domain/refusals.ts";
 import { CONNECT, EVENTS } from "../log/index.ts";
@@ -17,17 +19,21 @@ import { registerRoutes } from "./generated/app.gen.ts";
 import type { AppEnv, RouteDeps } from "./generated/runtime.gen.ts";
 import { operations } from "./handlers.ts";
 import type { Call } from "./handlers.ts";
+import { KEY_UNSET, passKeysOf } from "./passes.ts";
+import type { ConnectBindings } from "./passes.ts";
 import { AGAIN_SOON, counted, signedCall } from "./signed.ts";
 
 /**
  * Connect's fetch handler (`@loopbacktools/connect/edge`), in front of one store for each person. A
- * deployment says who a person's request is from (`Callers`); a Mac's says so itself, by its signature,
- * which is checked here, so a request that isn't one of either reaches no store.
+ * deployment says who a person's request is from (`Callers`); a Mac's says so itself, by its pass and its
+ * signature, which are checked here, so a request that isn't one of either reaches no store.
  */
 
 export { CannotSay, Unauthorized } from "./caller.ts";
 
 export type { Caller, Callers, Counted, Limit } from "./caller.ts";
+
+export type { ConnectBindings } from "./passes.ts";
 
 /** The paths a deployment that serves files too must send to its Worker before looking for a file. */
 export const WORKER_FIRST = ["/connect/*"] as const;
@@ -63,6 +69,7 @@ interface Serving {
 	readonly storeAt: (address: string) => Store | undefined;
 	readonly callers: Callers;
 	readonly limit: Limit;
+	readonly passKeys: PassKeys;
 }
 
 declare module "./generated/runtime.gen.ts" {
@@ -112,7 +119,12 @@ const personCall = (c: Context<AppEnv>) =>
 		yield* counted(c.env.limit, { per: "sign-in", id: caller.signIn ?? caller.person });
 		withBody(c, yield* readBody(c.req.raw));
 
-		return { by: "person" as const, store: c.env.personStore(caller.person), caller };
+		return {
+			by: "person" as const,
+			store: c.env.personStore(caller.person),
+			caller,
+			passKeys: c.env.passKeys,
+		};
 	}).pipe(
 		Effect.catchTags({
 			Unauthorized: ({ challenge }) =>
@@ -127,18 +139,17 @@ const personCall = (c: Context<AppEnv>) =>
 		}),
 	);
 
-/** A Mac's call: its signature checked, and the store it names one of ours. */
+/** A Mac's call: its pass and its signature checked, and the store it names one of ours. */
 const macCall = (c: Context<AppEnv>, of: "live" | "calls") =>
 	Effect.gen(function* () {
-		const signed = yield* signedCall(c.req.raw, c.env.limit, of);
 		const address = c.req.param("store") ?? "";
+		const signed = yield* signedCall(c.req.raw, c.env, address, of);
 		const store = c.env.storeAt(address);
 
 		if (store === undefined) {
 			return yield* refuse("not_found");
 		}
 
-		yield* counted(c.env.limit, { per: "store", id: address, of });
 		withBody(c, signed.body);
 
 		return {
@@ -146,6 +157,10 @@ const macCall = (c: Context<AppEnv>, of: "live" | "calls") =>
 			store,
 			signed: { key: signed.key.id, nonce: signed.nonce },
 			created: signed.created,
+			// Its new one, for the first `seen` to carry, where the key has changed since it was given the last.
+			pass: signed.hasOlderPass
+				? yield* passOf(c.env.passKeys, { store: address, machine: signed.key.bytes })
+				: undefined,
 		};
 	}).pipe(Effect.catchTag("Refusal", (refusal) => turnAway(refusal)));
 
@@ -210,12 +225,13 @@ app.get(`${API_PATH}/stores/:store/live`, async (c, next) =>
 		? answered(
 				Effect.gen(function* () {
 					const taken = yield* Clock.currentTimeMillis;
-					const { store, signed, created } = yield* macCall(c, "live");
+					const { store, signed, created, pass } = yield* macCall(c, "live");
 
 					return yield* dialled(store, {
 						to: "live",
 						by: signed,
 						called: { signed: created, taken },
+						...(pass !== undefined && { pass }),
 					});
 				}).pipe(
 					// In time, whatever it waits for. A Mac that hears nothing takes us to be out of reach, and a
@@ -260,14 +276,20 @@ const named = (response: Response): Response => {
 };
 
 /** Makes Connect of a deployment's parts. */
-export const createConnect = <Env extends object>(options: ConnectOptions<Env>): Connect<Env> => {
+export const createConnect = <Env extends ConnectBindings>(
+	options: ConnectOptions<Env>,
+): Connect<Env> => {
 	// One environment's are made once, as a gate reads its settings when it is made.
-	const made = new WeakMap<Env, Pick<Serving, "callers" | "limit">>();
+	const made = new WeakMap<
+		Env,
+		Pick<Serving, "callers" | "limit"> & { readonly passKeys: PassKeys | undefined }
+	>();
 
 	const partsOf = (env: Env) => {
 		const parts = made.get(env) ?? {
 			callers: options.callers(env),
 			limit: options.limit?.(env) ?? ALLOW_ALL,
+			passKeys: passKeysOf(env),
 		};
 
 		made.set(env, parts);
@@ -277,6 +299,14 @@ export const createConnect = <Env extends object>(options: ConnectOptions<Env>):
 
 	return {
 		fetch: async (request, env, ctx) => {
+			const { passKeys, ...parts } = partsOf(env);
+
+			if (passKeys === undefined) {
+				write.error(EVENTS.notConfigured, "The deployment has no CONNECT_KEY it can use");
+
+				return named(answerRefusal(refuse("server.not_configured", KEY_UNSET)));
+			}
+
 			const stores = options.store(env, ctx);
 
 			const stubOf = (id: DurableObjectId) =>
@@ -304,7 +334,8 @@ export const createConnect = <Env extends object>(options: ConnectOptions<Env>):
 							return undefined;
 						}
 					},
-					...partsOf(env),
+					...parts,
+					passKeys,
 				},
 				ctx,
 			);

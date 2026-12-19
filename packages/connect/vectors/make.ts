@@ -1,6 +1,7 @@
 /**
- * Writes `connect-v1.json`: bytes, ids, digits and signatures that every side of Connect must agree on,
- * whatever it is written in. Run it by hand, with `node vectors/make.ts`, only when the contract changes.
+ * Writes `connect-v1.json`: bytes, ids, digits, signatures, messages and a Mac's pass that every side of
+ * Connect must agree on, whatever it is written in. Run it by hand, with `node vectors/make.ts`, only when
+ * the contract changes.
  *
  * It is written from the contract with Node's `crypto`, and imports nothing of the package, so the
  * package's own code (WebCrypto) is checked against a second writing of the same rules.
@@ -9,7 +10,7 @@
  * for tests and open nothing. ECDSA signatures differ at each run, so a reader verifies the ones here
  * and never expects to make the same.
  */
-import { createECDH, createHash, createPrivateKey, sign } from "node:crypto";
+import { createECDH, createHash, createHmac, createPrivateKey, sign } from "node:crypto";
 import type { KeyObject } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -315,6 +316,20 @@ const nodeOf = (device: Device) => {
 	return hex(bytes).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
 };
 
+// --- a Mac's pass ---
+
+const passKey = sha256("loopback-connect test: pass key");
+const passed = fields("loopback-connect/pass/1", store, machineOf(mac).bytes);
+
+const pass = {
+	header: "Loopback-Connect-Pass",
+	key: b64u(passKey),
+	store,
+	machine: machineOf(mac).public,
+	bytes: hex(passed),
+	pass: b64u(createHmac("sha256", passKey).update(passed).digest()),
+};
+
 // --- a signed request ---
 
 const url = `https://app.loopback.tools/connect/v1/stores/${store}/address`;
@@ -344,9 +359,85 @@ const made = (key: Key, bytes: Uint8Array) => ({
 const keysOf = (device: Device) =>
 	eachKey(device, (key) => ({ phrase: key.phrase, public: key.public, id: key.id }));
 
+// --- the messages of a Mac's WebSocket ---
+
+const shutOut = { order, out, seen: after, ...made(machineOf(mac), removed) };
+const byEntry = { entry: otherEntry.entry };
+const byDevice = { device: idOf(other) };
+const state = { type: "state", doing: "awake", version: "0.12.2" };
+
+/**
+ * Each message, and for one to the Mac whether it is the first on its connection, which says how it has to
+ * be read. In the last list is what a Mac closes the connection at: passed over, a removal would be lost.
+ */
+const messages = {
+	toMac: [
+		{ about: "the first, with none held", first: true, message: { type: "seen", waiting: 0 } },
+		{
+			about: "the first, with the one held, and two removals to come",
+			first: true,
+			message: { type: "seen", seen, waiting: 2 },
+		},
+		{
+			about: "the first, with a new pass",
+			first: true,
+			message: { type: "seen", seen, waiting: 0, pass: pass.pass },
+		},
+		{ about: "an answer, with none held before", first: false, message: { type: "seen" } },
+		{
+			about: "an answer, with the one held before",
+			first: false,
+			message: { type: "seen", seen },
+		},
+		{ about: "a removal by entry", first: false, message: { type: "removal", order, ...byEntry } },
+		{
+			about: "a removal by device",
+			first: false,
+			message: { type: "removal", order, ...byDevice },
+		},
+		{ about: "the Mac's tunnel changed", first: false, message: { type: "tunnel" } },
+	],
+	fromMac: [
+		{ about: "its state, where the service held none", message: { ...state, seen } },
+		{
+			about: "its state, naming the one held, with its address",
+			message: {
+				...state,
+				address: "https://mac.example.com",
+				seen: after,
+				held: seen.print,
+			},
+		},
+		{
+			about: "a removal carried out",
+			message: {
+				type: "removed",
+				order,
+				out,
+				seen: after,
+				held: seen.print,
+				signature: shutOut.signature,
+			},
+		},
+	],
+	badlyFormed: [
+		{
+			about: "a removal with both names",
+			first: false,
+			message: { type: "removal", order, ...byEntry, ...byDevice },
+		},
+		{ about: "a removal with neither", first: false, message: { type: "removal", order } },
+		{
+			about: "a first that doesn't say how many wait",
+			first: true,
+			message: { type: "seen", seen },
+		},
+	],
+};
+
 const vectors = {
 	about:
-		"Loopback Connect's shared test values. A key's private half is the SHA-256 of its phrase. `bytes` is hex, and everything else in bytes is base64url without padding. Signatures are ECDSA P-256 with SHA-256 over `bytes`, so check them and never expect to make the same.",
+		"Loopback Connect's shared test values. A key's private half is the SHA-256 of its phrase. `bytes` is hex, and everything else in bytes is base64url without padding. Signatures are ECDSA P-256 with SHA-256 over `bytes`, so check them and never expect to make the same. A pass is an HMAC-SHA-256 over its `bytes`, always the same. A message in `badlyFormed` closes the connection.",
 	keys: { mac: keysOf(mac), phone: keysOf(phone), other: keysOf(other) },
 	fields: [
 		{
@@ -422,7 +513,9 @@ const vectors = {
 		bytes: hex(register),
 		signatures: signatures(phone, register),
 	},
-	removed: { order, out, seen: after, ...made(machineOf(mac), removed) },
+	removed: shutOut,
+	pass,
+	messages,
 	request: {
 		method: "PUT",
 		url,

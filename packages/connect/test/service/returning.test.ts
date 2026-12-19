@@ -1,7 +1,7 @@
 // A Mac that comes back: started again, asleep, restored from a backup, removed, registered again, or
 // told something its service shouldn't say. Its door opens only once it can't have missed a removal.
 import { describe, expect, it } from "vitest";
-import type { Seen } from "../../src/contract/index.ts";
+import type { Device as Listed, Seen } from "../../src/contract/index.ts";
 import { Between, madeId } from "../devices/between.ts";
 import { machineOf, newDevice, statementOf } from "../devices/device.ts";
 import {
@@ -16,7 +16,8 @@ import {
 	targetOf,
 } from "../devices/household.ts";
 import { b64u, newKey, randomBytes } from "../devices/keys.ts";
-import type { Time, Wire } from "../devices/lines.ts";
+import { Time } from "../devices/lines.ts";
+import type { Wire } from "../devices/lines.ts";
 import { Mac } from "../devices/mac.ts";
 import { signGrant } from "../devices/phone.ts";
 import type { Phone } from "../devices/phone.ts";
@@ -25,6 +26,7 @@ import { readFromMac } from "../devices/messages.ts";
 import type { FromService } from "../devices/messages.ts";
 import { onBytes, removedBytes, seenBytes, verified } from "../devices/signed.ts";
 import type { Entry } from "../devices/signed.ts";
+import { ProtectedStorage } from "../devices/stored.ts";
 import type { Item } from "../devices/stored.ts";
 import { through } from "../devices/through.ts";
 import { newPerson, until } from "./service.ts";
@@ -40,6 +42,17 @@ const heldBy = ({ held }: Keeper): Seen => {
 
 	return held;
 };
+
+/** A Mac as the service lists it to its own app. */
+const listing = ({ id, name, device }: Mac, pass: string): Listed => ({
+	id,
+	name,
+	kind: "mac",
+	keys: statementOf(device, "holder").keys,
+	registeredAt: new Date(0).toISOString(),
+	leaving: false,
+	mac: { presence: "offline", pass },
+});
 
 /** Every item the Mac wrote since `from` items were written. */
 const writtenSince = ({ storage }: Mac, from: number): ReadonlyArray<Item> =>
@@ -138,7 +151,7 @@ describe("registering", () => {
 			asked.resolve();
 			await answer.promise;
 
-			return { done: true };
+			return { done: true, pass: between.pass };
 		};
 
 		const on = mac.turnOn();
@@ -157,7 +170,9 @@ describe("registering", () => {
 		await wire.give({ closed: 4006 });
 		keeper.held = undefined;
 		between.answerRegistration = () =>
-			between.removed.length === 0 ? { status: 409, code: "device.exists" } : { done: true };
+			between.removed.length === 0
+				? { status: 409, code: "device.exists" }
+				: { done: true, pass: between.pass };
 		const on = mac.turnOn();
 		await keeper.serve(await soon(between.call()));
 
@@ -616,10 +631,13 @@ describe("the door", () => {
 
 	it("stays closed when the first `seen` doesn't say how many wait", async () => {
 		const { mac, phone, call, keeper, time } = await beingAsked();
-		await give(call.take(), { type: "seen", seen: heldBy(keeper) });
+		const wire = call.take();
+		await give(wire, { type: "seen", seen: heldBy(keeper) });
+		expect(wire.over).toBe(true);
 		time.pass(10_000);
 		await settle();
 
+		// It is badly formed, and still an answer, so it is no silence either.
 		expect(mac.door).toBe("waiting");
 		expect(await phone.reach(mac)).toEqual({ why: "waiting" });
 	});
@@ -1404,6 +1422,188 @@ describe("a Mac that moves to another service", () => {
 
 		expect(await soon(mac.turnOnWith(number, signature, next, true))).toBe("not approved");
 		expect(mac.storage.copy()).toBe(before);
+	});
+});
+
+/** A pass such as a service gives. */
+const newPass = () => b64u(randomBytes(32));
+
+describe("a Mac's pass", () => {
+	it("is stored once a call with it was accepted, and lost at a restart before that", async () => {
+		const between = new Between();
+		const device = await newDevice("mac", "Study Mac");
+		const mac = new Mac({ device, service: between, time: new Time() });
+		void mac.turnOn();
+		const call = await between.call();
+
+		expect(call.pass).toBe(between.pass);
+		expect(item(mac).passes).toBeUndefined();
+
+		// Started again now it has none, and its app has to say it again.
+		const early = mac.restarted();
+		expect(await soon(early.start())).toBe("no pass");
+
+		const keeper = new Keeper();
+		await keeper.serve(call);
+		expect(item(early).passes).toBeUndefined();
+		between.listed = [listing(mac, between.pass)];
+		expect(await early.openApp()).toBe(true);
+		const next = await soon(between.call());
+		expect([next.pass, item(early).passes]).toEqual([between.pass, undefined]);
+		await keeper.serve(next);
+		expect(item(early).passes).toEqual({ pass: between.pass, refused: false });
+	});
+
+	it("is needed for any call: without one the Mac makes none, and silence opens no door", async () => {
+		const { mac, between, time } = await macAtHome();
+		const bare = mac.storage.written.find((one) => !one.includes('"passes"'));
+		mac.stop();
+		const none = new Mac({ ...mac.setup, storage: new ProtectedStorage(bare) });
+
+		expect(await soon(none.start())).toBe("no pass");
+		time.pass(300_000);
+		await settle();
+		expect([none.on, none.refused, none.door, between.calls]).toEqual([true, false, "closed", 0]);
+		expect(none.why).toContain("no pass");
+	});
+
+	it("that is refused shuts a door that silence opened, and only a good first `seen` opens it", async () => {
+		const { mac, phone, call, time, between, keeper } = await beingAsked();
+		time.pass(10_000);
+		await expect.poll(() => mac.door).toBe("open");
+		call.refuse(401, "pass.invalid");
+		await expect.poll(() => mac.door).toBe("waiting");
+		expect(await phone.reach(mac)).toEqual({ why: "waiting" });
+		expect(mac.why).toContain("pass");
+
+		// It is no refusal of the Mac, which tries on with the one it has. Silence opens nothing from here on.
+		expect([mac.on, mac.refused, item(mac).passes?.refused]).toEqual([true, false, true]);
+		await nextTry(time);
+		const next = await soon(between.call());
+		expect(next.pass).toBe(between.pass);
+		time.pass(10_000);
+		await settle();
+		mac.networkIs(false);
+		mac.networkIs(true);
+		const last = await soon(between.call());
+		time.pass(10_000);
+		await settle();
+		expect(mac.door).toBe("waiting");
+		next.refuse(503, "");
+		await keeper.serve(last);
+		expect(mac.door).toBe("open");
+		expect(item(mac).passes).toEqual({ pass: between.pass, refused: false });
+	});
+
+	it("that is newer is stored at once and tried first, and the older goes once it was accepted", async () => {
+		const { mac, between, wire, time, keeper } = await macAtHome();
+		const { pass } = between;
+		const newer = newPass();
+		keeper.pass = newer;
+		await wire.give({ closed: 1011 });
+		await nextTry(time);
+		const first = await soon(between.call());
+		expect(first.pass).toBe(pass);
+		await keeper.serve(first);
+		expect(item(mac).passes).toEqual({ pass, newer, refused: false });
+
+		// Started again it still has it, perhaps after the service has dropped the older key.
+		keeper.pass = undefined;
+		const again = mac.restarted();
+		void again.start();
+		const next = await soon(between.call());
+		expect(next.pass).toBe(newer);
+		await keeper.serve(next);
+		expect(item(again).passes).toEqual({ pass: newer, refused: false });
+	});
+
+	it("that is newer goes when it is refused, and the Mac goes on with the one it had", async () => {
+		const { mac, between, wire, time, keeper } = await macAtHome();
+		const { pass } = between;
+		keeper.pass = newPass();
+		await wire.give({ closed: 1011 });
+		await nextTry(time);
+		const second = await keeper.serve(await soon(between.call()));
+		keeper.pass = undefined;
+		await second.give({ closed: 1011 });
+		await nextTry(time, 2000);
+		(await soon(between.call())).refuse(401, "pass.invalid");
+		await until(async () => item(mac).passes?.newer === undefined);
+		expect(item(mac).passes).toEqual({ pass, refused: false });
+
+		await nextTry(time, 4000);
+		const last = await soon(between.call());
+		expect(last.pass).toBe(pass);
+		await keeper.serve(last);
+		expect(mac.door).toBe("open");
+	});
+
+	it("is taken from the app only where the Mac has none, or the one it has was refused", async () => {
+		const { mac, between, wire, time, keeper } = await macAtHome();
+		const { pass } = between;
+		const other = newPass();
+		between.listed = [listing(mac, other)];
+		expect(await mac.openApp()).toBe(true);
+		await settle();
+		expect([between.calls, item(mac).passes]).toEqual([0, { pass, refused: false }]);
+
+		await wire.give({ closed: 1011 });
+		await nextTry(time);
+		(await soon(between.call())).refuse(401, "pass.invalid");
+		await until(async () => item(mac).passes?.refused === true);
+		await mac.openApp();
+		const next = await soon(between.call());
+		expect([next.pass, item(mac).passes]).toEqual([other, { pass, refused: true }]);
+		await keeper.serve(next);
+		expect(item(mac).passes).toEqual({ pass: other, refused: false });
+
+		// One the service doesn't list was removed, or never registered, and has none to take.
+		between.listed = [];
+		expect(await mac.openApp()).toBe(false);
+	});
+
+	it("that is refused has the person's finger register the Mac anew, removed first", async () => {
+		const { mac, between, wire, time, keeper } = await macWithPhone();
+		await wire.give({ closed: 1011 });
+		await nextTry(time);
+		(await soon(between.call())).refuse(401, "pass.invalid");
+		await until(async () => item(mac).passes?.refused === true);
+		between.listed = [listing(mac, between.pass)];
+		between.registrations.length = 0;
+
+		between.answerRegistration = () => {
+			expect(between.removed).toEqual([mac.id]);
+
+			return { done: true, pass: between.pass };
+		};
+
+		const on = mac.turnOn();
+		keeper.held = undefined;
+		await keeper.serve(await soon(between.call()));
+		expect(await soon(on)).toBe("known");
+		expect([between.registrations.length, mac.listed]).toEqual([1, []]);
+	});
+
+	it("for a service it left is kept with what that is owed, and its refusal settles nothing", async () => {
+		const { mac, between, next, time, keeper } = await movedUnheard();
+		const { pass } = between;
+		expect([item(mac).owed[0]?.passes, item(mac).passes]).toEqual([
+			{ pass, refused: false },
+			{ pass: next.pass, refused: false },
+		]);
+
+		await nextTry(time);
+		const call = await soon(between.call());
+		expect(call.pass).toBe(pass);
+		call.refuse(401, "pass.invalid");
+		await until(async () => item(mac).owed[0]?.passes?.refused === true);
+		expect([mac.on, mac.door, item(mac).passes?.refused]).toEqual([true, "open", false]);
+
+		await nextTry(time, 2000);
+		const last = await soon(between.call());
+		expect(last.pass).toBe(pass);
+		await keeper.serve(last);
+		await until(async () => item(mac).owed.length === 0);
 	});
 });
 

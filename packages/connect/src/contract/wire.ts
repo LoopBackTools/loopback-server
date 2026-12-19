@@ -19,6 +19,12 @@ export const REFUSAL_HEADER = "Loopback-Connect-Refusal";
 export const NOW_HEADER = "Loopback-Connect-Now";
 
 /**
+ * The header a Mac's pass is in, on every call it makes. It isn't a secret, so its name doesn't hide it
+ * from a request log.
+ */
+export const PASS_HEADER = "Loopback-Connect-Pass";
+
+/**
  * The header the holder of a pairing window says it is with. Its name has `token` in it, so a request
  * log hides its value.
  */

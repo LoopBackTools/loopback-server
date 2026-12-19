@@ -330,7 +330,7 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 						pair(dial.window, dial.seat),
 					)
 				: await this.#serveMac("live", calling, dial.by, (mac) =>
-						openLive(mac, dial.by.nonce, dial.called),
+						openLive(mac, dial.by.nonce, dial.called, dial.pass),
 					);
 
 		return "value" in answer

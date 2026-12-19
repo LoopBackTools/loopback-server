@@ -20,6 +20,37 @@ export interface Answer {
 	readonly out: ReadonlyArray<{ readonly id: string; readonly name: string }>;
 }
 
+/** What this Mac shows one service with every call, as that service gave it. */
+export interface Passes {
+	/** The one a connection was last accepted with. */
+	readonly pass: string;
+
+	/** One that came with a first `seen` since, of a newer key. It is tried first, and that says which goes. */
+	readonly newer?: string;
+
+	/** Whether `pass` was last refused. It is tried on, until the app gives another. */
+	readonly refused: boolean;
+}
+
+/** The pass for the next call for a connection. */
+export const nextPass = (passes: Passes | undefined) => passes?.newer ?? passes?.pass;
+
+/** What is kept once a connection with the pass `used` was accepted, and brought a newer one if it did. */
+export const passAccepted = (used: string, newer: string | undefined): Passes => ({
+	pass: used,
+	...(newer !== undefined && newer !== used && { newer }),
+	refused: false,
+});
+
+/** What is kept once the pass `used` was refused. */
+export const passRefused = (passes: Passes | undefined, used: string): Passes | undefined => {
+	if (passes?.newer === used) {
+		return { pass: passes.pass, refused: passes.refused };
+	}
+
+	return passes?.pass === used ? { ...passes, refused: true } : passes;
+};
+
 /** Where a service is, and the store of the person's there. */
 export interface Where {
 	readonly address: string;
@@ -39,6 +70,9 @@ export interface Owed extends Where {
 
 	/** When the Mac left, by its own clock, and only to be shown. */
 	readonly leftAt: string;
+
+	/** What this Mac shows that service. */
+	readonly passes?: Passes | undefined;
 }
 
 /** The service this Mac asks is part of it, and is read from nowhere else. */
@@ -65,6 +99,9 @@ export interface Stored extends Where {
 
 	/** Whether the service said that a removal waits, and it isn't carried out yet. */
 	readonly waits: boolean;
+
+	/** What this Mac shows the service it asks: none from a registration until a call was accepted. */
+	readonly passes?: Passes | undefined;
 
 	/** The services this Mac has left that haven't heard so. */
 	readonly owed: ReadonlyArray<Owed>;

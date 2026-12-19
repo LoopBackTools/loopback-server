@@ -1,5 +1,6 @@
 // The Worker the service's tests run against: the edge and the store as a deployment composes them, in
 // one Worker, so every request a test sends crosses the handler, a real binding and a real store.
+import { env as deployed } from "cloudflare:workers";
 import { Effect } from "effect";
 import type { Clock } from "effect";
 import { CannotSay, createConnect, Unauthorized } from "../../src/edge/index.ts";
@@ -35,10 +36,10 @@ const callers: Callers = (request) => {
 /** How many times the edge reached a store, by the store's address. */
 export const REACHED = new Map<string, number>();
 
-/** What has been asked too often: `live` or `calls`, with a key or a store's address, or `sign-in` with its id. */
+/** What has been asked too often: `live` or `calls` with a key, or `sign-in` with its id. */
 export const LIMITED = new Set<string>();
 
-/** What the limiter can't be asked about now: a key, a store's address or a sign-in. */
+/** What the limiter can't be asked about now: a key or a sign-in. */
 export const UNASKED = new Set<string>();
 
 /**
@@ -46,6 +47,13 @@ export const UNASKED = new Set<string>();
  * what each was asked meanwhile. A test hands it on late, as a request that has ended can't.
  */
 export const HELD = new Map<string, Array<Request>>();
+
+interface Secret {
+	key: string | undefined;
+}
+
+/** The deployment's secret as it is set now, or not at all. A test sets another, as a deploy would. */
+export const SECRET: Secret = { key: deployed.CONNECT_KEY };
 
 /** The namespace, counting each store it hands out. */
 const counting = (stores: Stores): Stores => ({
@@ -74,7 +82,7 @@ const counting = (stores: Stores): Stores => ({
 	},
 });
 
-const connect = createConnect<Env>({
+const connect = createConnect<Omit<Env, "CONNECT_KEY"> & { readonly CONNECT_KEY: string }>({
 	store: (_env, ctx) => counting(ctx.exports.ConnectStore),
 	callers: () => callers,
 	limit: () => (counted) =>
@@ -86,7 +94,10 @@ const connect = createConnect<Env>({
 });
 
 export default {
-	fetch: async (request, env, ctx) => connect.fetch(request, env, ctx),
+	fetch: async (request, env, ctx) =>
+		// SAFETY: a deployment that never set the secret is served as any other, and has nothing there.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as above
+		connect.fetch(request, { ...env, CONNECT_KEY: SECRET.key as string }, ctx),
 } satisfies ExportedHandler<Env>;
 
 /** The store, reading the clock a test holds for it. */

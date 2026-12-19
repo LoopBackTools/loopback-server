@@ -3,6 +3,7 @@ import { runInDurableObject } from "cloudflare:test";
 import type { Devices } from "../../src/contract/index.ts";
 import { newDevice, registrationOf, statementOf } from "../devices/device.ts";
 import { newKey } from "../devices/keys.ts";
+import { passFor } from "./passes.ts";
 import { macOn, newPerson, refusal, send } from "./service.ts";
 import { LIMITED, REACHED } from "./worker.ts";
 
@@ -104,7 +105,11 @@ describe("a person's devices", () => {
 		const again = await ada.register(mac);
 
 		expect(again.status).toBe(200);
-		expect(await again.json()).toEqual({ store: ada.store, id: mac.id });
+		expect(await again.json()).toEqual({
+			store: ada.store,
+			id: mac.id,
+			pass: await passFor(ada.store, mac),
+		});
 		expect(await refusal(await ada.register({ ...mac, name: "Other Mac" }))).toBe(
 			"409 device.exists",
 		);
@@ -291,6 +296,28 @@ describe("a sign-in", () => {
 
 		expect(response.headers.get("Retry-After")).toBe("2");
 		expect(await refusal(response)).toBe("503 retry_later");
+	});
+
+	it("can't register a device of a kind this release doesn't know, though a reader takes one", async () => {
+		const ada = newPerson();
+
+		const { statement, signatures } = await registrationOf(
+			await newDevice("phone", "Phone"),
+			ada.store,
+		);
+
+		const watch = {
+			statement: { ...statement, keys: { ...statement.keys }, kind: "watch" },
+			signatures: { ...signatures },
+		};
+
+		expect(await refusal(await ada.ask("POST", "/devices", watch))).toBe("400 request.invalid");
+
+		const mac = await ada.add("mac", "Study Mac");
+		const address = { way: "by-balloon", address: "https://mac.example.com" };
+		expect(await refusal(await macOn(ada, mac).call("PUT", "/address", address))).toBe(
+			"400 request.invalid",
+		);
 	});
 
 	it("can't send a body over 16 KB, or one that isn't the contract's", async () => {

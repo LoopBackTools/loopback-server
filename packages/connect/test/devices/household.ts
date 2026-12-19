@@ -26,6 +26,9 @@ export class Keeper {
 	/** The orders that wait for the Mac, oldest first. */
 	orders: Array<Removal> = [];
 
+	/** A newer pass for the Mac, which each first `seen` then brings. */
+	pass: string | undefined;
+
 	/** Takes a Mac's call, and tells it what is first on a connection. */
 	async serve(call: Call): Promise<Wire> {
 		const wire = call.take();
@@ -36,7 +39,12 @@ export class Keeper {
 			this.#answer(wire, text, again);
 		});
 		await wire.give({
-			said: JSON.stringify({ type: "seen", seen: this.held, waiting: orders.length }),
+			said: JSON.stringify({
+				type: "seen",
+				seen: this.held,
+				waiting: orders.length,
+				pass: this.pass,
+			}),
 		});
 
 		for (const order of orders) {

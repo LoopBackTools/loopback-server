@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Schema } from "effect";
 import type { Statement } from "../../src/contract/index.ts";
 
 interface Key {
@@ -17,6 +18,17 @@ interface Signed {
 	readonly person: string;
 	readonly approval: string;
 	readonly machine?: string;
+}
+
+/** A message of the Mac's WebSocket. */
+interface Example {
+	readonly about: string;
+	readonly message: Schema.JsonObject & { readonly type: string };
+}
+
+interface ToMacExample extends Example {
+	/** Whether it is the first on its connection. */
+	readonly first: boolean;
 }
 
 /** The parts of `vectors/connect-v1.json` the package's own code is held to. */
@@ -47,6 +59,19 @@ interface Vectors {
 	};
 	readonly list: {
 		readonly seen: { readonly number: number; readonly print: string; readonly sig: string };
+	};
+	readonly pass: {
+		readonly header: string;
+		readonly key: string;
+		readonly store: string;
+		readonly machine: string;
+		readonly bytes: string;
+		readonly pass: string;
+	};
+	readonly messages: {
+		readonly toMac: ReadonlyArray<ToMacExample>;
+		readonly fromMac: ReadonlyArray<Example>;
+		readonly badlyFormed: ReadonlyArray<ToMacExample>;
 	};
 	readonly request: {
 		readonly method: string;

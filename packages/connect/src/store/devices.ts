@@ -11,9 +11,9 @@ import type {
 	Way,
 } from "../contract/index.ts";
 import { verify } from "../domain/keys.ts";
-import { LEAVING_MAX, MACS_MAX, OTHERS_MAX } from "../domain/limits.ts";
+import { DAY, LEAVING_MAX, MACS_A_DAY, MACS_MAX, OTHERS_MAX } from "../domain/limits.ts";
 import type { May } from "../domain/may.ts";
-import { refuse } from "../domain/refusals.ts";
+import { refuse, refuseFor } from "../domain/refusals.ts";
 import { readStatement, registering } from "../domain/statement.ts";
 import type { Stated } from "../domain/statement.ts";
 import { notErased } from "./erasure.ts";
@@ -100,6 +100,33 @@ export interface Registrar {
 }
 
 /**
+ * Counts one more Mac registered by a sign-in, which is refused where that had its day's worth already. It
+ * is counted by sign-in, as somebody with a stolen phone could otherwise use up what the person needs to
+ * add a Mac of their own. One that is registered again is still the one Mac, with the one pass.
+ */
+const countMac = (signIn: string, mac: string, now: number) =>
+	Effect.gen(function* () {
+		yield* query`DELETE FROM macs_new WHERE at <= ${now - DAY}`;
+
+		const others = yield* query<{ readonly at: number }>`
+			SELECT at FROM macs_new WHERE sign_in = ${signIn} AND mac <> ${mac} ORDER BY at
+		`;
+
+		const [first] = others;
+
+		if (first !== undefined && others.length >= MACS_A_DAY) {
+			return yield* refuseFor("rate.limited", (first.at + DAY - now) / 1000);
+		}
+
+		yield* query`
+			INSERT INTO macs_new (sign_in, mac, at) VALUES (${signIn}, ${mac}, ${now})
+			ON CONFLICT (sign_in, mac) DO UPDATE SET at = excluded.at
+		`;
+
+		return undefined;
+	});
+
+/**
  * Registers a device whose registration was checked, in the store at `store`, for its person. Only ever
  * adds. The one it would replace is one the person has removed.
  */
@@ -150,6 +177,10 @@ export const register = Effect.fn("Connect.register")(function* (
 
 			if (full || every.length - staying.length >= LEAVING_MAX) {
 				return yield* refuse("devices.full");
+			}
+
+			if (device.kind === "mac") {
+				yield* countMac(signIn ?? "", device.id, now);
 			}
 
 			yield* query`INSERT INTO person (one, id) VALUES (1, ${person}) ON CONFLICT DO NOTHING`;

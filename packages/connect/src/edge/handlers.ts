@@ -1,5 +1,8 @@
 import { Effect } from "effect";
 import type { ProblemCode } from "../contract/index.ts";
+import { fromBase64url } from "../domain/bytes.ts";
+import { passOf } from "../domain/pass.ts";
+import type { PassKeys } from "../domain/pass.ts";
 import { refused, refuse } from "../domain/refusals.ts";
 import type { Refusal, Refused } from "../domain/refusals.ts";
 import type { Store } from "../store/calls.ts";
@@ -10,7 +13,12 @@ import type { Caller } from "./caller.ts";
 
 /** A call let in as far as the edge can: a person's, or a Mac's by the key that signed it. */
 export type Call =
-	| { readonly by: "person"; readonly store: Store; readonly caller: Caller }
+	| {
+			readonly by: "person";
+			readonly store: Store;
+			readonly caller: Caller;
+			readonly passKeys: PassKeys;
+	  }
 	| {
 			readonly by: "mac";
 			readonly store: Store;
@@ -68,11 +76,37 @@ const fully = <A, C extends ProblemCode>(
 ): Effect.Effect<A, Refusal<C | "auth.not_allowed">> =>
 	caller.may === "everything" ? ask() : Effect.fail(refuse("auth.not_allowed"));
 
+/** The pass of the Mac with this machine key in a store, as a field to answer with; none for a phone. */
+const withPass = (passKeys: PassKeys, store: string, machine: string | undefined) => {
+	const bytes = machine === undefined ? undefined : fromBase64url(machine);
+
+	return bytes === undefined
+		? Effect.succeed({})
+		: Effect.map(passOf(passKeys, { store, machine: bytes }), (pass) => ({ pass }));
+};
+
 export const operations: Operations<Call> = {
 	Person_devices: async (call) => {
-		const { store, caller } = person(call);
+		const { store, caller, passKeys } = person(call);
+		const listed = store.devices(caller.may);
 
-		return settle(200, store.devices(caller.may));
+		// The store has no key to make a pass with, so each Mac's is put in here.
+		const withPasses = Effect.flatMap(listed, (answer) =>
+			Effect.map(
+				Effect.forEach(answer.devices, ({ mac: state, ...device }) =>
+					state === undefined
+						? Effect.succeed(device)
+						: Effect.map(withPass(passKeys, answer.store, device.keys.machine), (pass) => ({
+								...device,
+								mac: { ...state, ...pass },
+							})),
+				),
+				(devices) => ({ ...answer, devices }),
+			),
+		);
+
+		// The web has no Mac to hand one to.
+		return settle(200, caller.may === "everything" ? withPasses : listed);
 	},
 	Person_register: async (call, registration) => {
 		const by = person(call);
@@ -81,7 +115,16 @@ export const operations: Operations<Call> = {
 		return settle(
 			200,
 			fully(by, () =>
-				by.store.register({ person: id, ...(signIn !== undefined && { signIn }) }, registration),
+				Effect.gen(function* () {
+					const registered = yield* by.store.register(
+						{ person: id, ...(signIn !== undefined && { signIn }) },
+						registration,
+					);
+
+					const { machine } = registration.statement.keys;
+
+					return { ...registered, ...(yield* withPass(by.passKeys, registered.store, machine)) };
+				}),
 			),
 		);
 	},

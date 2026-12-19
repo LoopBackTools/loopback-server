@@ -10,6 +10,8 @@ export const CONNECT: Service = { name: "loopback-connect", version: VERSION };
 
 /** The name of every event Connect logs, each written once, where it's handled, in fixed words. */
 export const EVENTS = {
+	/** The deployment has no `CONNECT_KEY` it can use, and answers every call so: an error. */
+	notConfigured: "connect.not_configured",
 	/** A call died, and was answered with fixed text: an error. */
 	callFailed: "connect.call_failed",
 	/** A store's alarm failed, and is set again for a while later: an error. */

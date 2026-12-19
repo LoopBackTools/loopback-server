@@ -23,7 +23,7 @@ export const newDevice = async (kind: Kind, name: string): Promise<Device> => {
 };
 
 /** A Mac's machine key. */
-export const machineOf = (device: Device): Key => {
+export const machineOf = (device: Pick<Device, "machine">): Key => {
 	if (device.machine === undefined) {
 		throw new Error("Only a Mac has a machine key.");
 	}

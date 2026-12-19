@@ -1,5 +1,5 @@
 {
-	"about": "Loopback Connect's shared test values. A key's private half is the SHA-256 of its phrase. `bytes` is hex, and everything else in bytes is base64url without padding. Signatures are ECDSA P-256 with SHA-256 over `bytes`, so check them and never expect to make the same.",
+	"about": "Loopback Connect's shared test values. A key's private half is the SHA-256 of its phrase. `bytes` is hex, and everything else in bytes is base64url without padding. Signatures are ECDSA P-256 with SHA-256 over `bytes`, so check them and never expect to make the same. A pass is an HMAC-SHA-256 over its `bytes`, always the same. A message in `badlyFormed` closes the connection.",
 	"keys": {
 		"mac": {
 			"person": {
@@ -83,9 +83,9 @@
 			"proof": {
 				"bytes": "000000186c6f6f706261636b2d636f6e6e6563742f70726f6f662f3100000006686f6c646572000000204d3296c57d9e6c737727f29c59b3557c8a43ba0c936f2e7b483dbbedcaeaf2cf",
 				"signatures": {
-					"person": "Q3fPLs2P1LVeF1tNv1AP8TemEhQpYZQkdw_za7z9vrraCylr_GA3P4b_WJGZ6UIq4F9l_PwcsT5SoxeKoR98JA",
-					"approval": "xjL1CQ_dVM_82KCRHQUPrk29pJ_2qGLnWmSeLDsOOcdTpYDg3DGepzKTHL4MyWkcy10BCpZ9fqPi0RwXq1NzHA",
-					"machine": "ihOZJ2KrlMSGQHvxMqGPdP0Q1LEENTacj4gaFjeUC-lWUvY-fgxiy5rg0uXA63-LhHTzIjnhUDXVENQZ0gkHxA"
+					"person": "uIywktGrD_ku9P4qmnrzhRM69AC-54vPvM2bZXuKLRQ0LFrZvvaGEiMwVULOiCJxg19PYvCD2HxL7_zzpGETiQ",
+					"approval": "ZVmJubIZlgrTchVFFsG4VdkhNjctsOvdQGBlGKZJ0L4SRPmpwItKj9elpAi_wNgttEr8v0jeBpOLeRnaeDbd0g",
+					"machine": "aMKNgpGeFS5L9gZpsho0lV46fObcVWzjPG_OIkulBbw_eZqCW5KraNK0JRQLMyB6xryAsIcNmVLk1uCQ0PBEpA"
 				}
 			}
 		},
@@ -106,8 +106,8 @@
 			"proof": {
 				"bytes": "000000186c6f6f706261636b2d636f6e6e6563742f70726f6f662f31000000066a6f696e6572000000204d3296c57d9e6c737727f29c59b3557c8a43ba0c936f2e7b483dbbedcaeaf2cf",
 				"signatures": {
-					"person": "p_xRxcsk1a13myzpgiLQOKVbfO6eK0vhXKiTy13g99Ao0a-I1vqZM7Vch9QmAgX9wl44qR8OeYnES8xN4cDnRQ",
-					"approval": "8WCMjALnFgtAGZyzmck4cNnqe_jmlQbh_5zjsIawiPCPHpu-OsoX7HGSslYGj16js9IUKbJfjTosuIAz5kOxLQ"
+					"person": "F-_BcK4EhxySERttsR3Y5Ua_MEUZ2JXujTmwLCN9HN2PMFyjd73G84hcjWcrsgZiW_9DFXnlNcRKgpKit9opgA",
+					"approval": "yWOLTwsvLmhx5YS5mUqnZbS_dAVc7jbTaTLTfKZuhp0B6O8pcmXnFsMOi0IP4YKrC-Hw7vftNZFIo-TO0t-vvQ"
 				}
 			}
 		},
@@ -120,7 +120,7 @@
 			"number": "_6tqylPmhz3fnLZoOONNXP2xHgTKwhI-Mjg8bE9zcGU",
 			"agents": "no",
 			"bytes": "0000001a6c6f6f706261636b2d636f6e6e6563742f617070726f76652f31000000204d3296c57d9e6c737727f29c59b3557c8a43ba0c936f2e7b483dbbedcaeaf2cf0000002b36466a727336703265686e68566f6f41614f51366e304c6d4b37426a4949356277306e4a4b475155476d5100000020ffab6aca53e6873ddf9cb66838e34d5cfdb11e04cac2123e32383c6c4f737065000000026e6f",
-			"signature": "Ajd7ic6bUQJzut78jgaL_qm1GGZXf9u19EZdBVO0fXF6hpfV3K1EBYFSXWh_0084NmdeHOsIB2IA4nO9sx0BRA"
+			"signature": "NG7pMPmHyMN4lGAPw0l7SOx-wtpA6NrEzzni4FUEKAFfuL6P-cEH_sMUvIi5gPkB7KyEqLohG9He1lzSsnds2Q"
 		},
 		"macs": {
 			"macs": [
@@ -136,7 +136,7 @@
 				}
 			],
 			"bytes": "000000176c6f6f706261636b2d636f6e6e6563742f6d6163732f31000000204d3296c57d9e6c737727f29c59b3557c8a43ba0c936f2e7b483dbbedcaeaf2cf0000002b36466a727336703265686e68566f6f41614f51366e304c6d4b37426a4949356277306e4a4b475155476d51000000095374756479204d616300000041042364cb5d93b312f98c22b29dddcd85aceac59c2af1dc49ff8fb6f8d43d5443198b981c2e3ddc7191fec252cb90e48aea7f87ad44e3f630799276cd567c9079ea0000002b5337657379557531433734694c6d634f456a3932584a77517762354b52334d34745a7674542d32646d546b00000008576f726b204d61630000004104ce4f1797d44ce4c4091663b9cee3e5aead313e62ccf73a2a1e8175d5fa09054d265c8c2a9001539a43c4cc321a3b8397a29054658d85bfb03bf59fa0f5296dd9",
-			"signature": "PCcNb2hiddQH5iMwj7-F4jFXJCSjOzLCVCpagXaYGlyBMaV-IIbReimcI4DenLfeD-fBfbDq5sALJzcJjiptuQ"
+			"signature": "FUexutdxmrGmO7FSD4HOHT01PZhy7WDy7_V3ibITJH1vBrKTjpByo4w1oVU29_VFv2IKGMG-je8SR0QAFDnsVg"
 		}
 	},
 	"list": {
@@ -206,7 +206,7 @@
 		"seen": {
 			"number": 2,
 			"print": "hCAe9KWb54dCZ-ZNReLm3f2wBkBklfevTfHulLwM5HA",
-			"sig": "4CkbyGBRHf6FNVATtazTamluNW6_u8AuVLWnk655JZPwwsCSa6buMnv3dSMmQL8nn4WSFDo2a_VORlGmhTsTaw"
+			"sig": "0KAS_qI2SaQ4bE9p4I0LjU3VAVoCyYEm--cAGsYz7TMEfmn-X2AC74Zr88ITpzTQzAQSVsrVGA63fZs8xzkusg"
 		},
 		"grant": {
 			"mac": "6Fjrs6p2ehnhVooAaOQ6n0LmK7BjII5bw0nJKGQUGmQ",
@@ -228,7 +228,7 @@
 			},
 			"approverName": "Zoé’s iPhone",
 			"bytes": "000000186c6f6f706261636b2d636f6e6e6563742f6772616e742f310000002b36466a727336703265686e68566f6f41614f51366e304c6d4b37426a4949356277306e4a4b475155476d5100000020ffab6aca53e6873ddf9cb66838e34d5cfdb11e04cac2123e32383c6c4f737065000001c9000000186c6f6f706261636b2d636f6e6e6563742f656e7472792f310000002437633965363637392d373432352d343064652d393434622d6530376663316639306165370000002b5337657379557531433734694c6d634f456a3932584a77517762354b52334d34745a7674542d32646d546b000000036d616300000008576f726b204d61630000004104ce4f1797d44ce4c4091663b9cee3e5aead313e62ccf73a2a1e8175d5fa09054d265c8c2a9001539a43c4cc321a3b8397a29054658d85bfb03bf59fa0f5296dd90000004104c6b0ae94e7bd91f48988748850554c07d692fb33459e511dd1941c01315b3040cc187cdd8a55ecfea435f9fdf25702705f9e4789f9f7a93ce0a3cfbf3d95979a0000004104e4380ddb681be90809bcea6b7f4713103d95e3c6c49a381df6d19c08b505d0ffbb0b6e65d7ae17ded19af275b379e6eedba1116faef32fea609e4d23af36fbc500000018323032362d31322d31395431303a30353a30302e3030305a0000002430663866616435622d643963622d343639662d613136352d37303836373732383935306500000004726561640000002430663866616435622d643963622d343639662d613136352d3730383637373238393530650000000f5a6fc3a9e2809973206950686f6e65",
-			"signature": "K2VVsGrzB98tyklkpwSRzlp8E_xSgEYo-cBSeqVKGmtccw4lfczXAjPL5c190mnI7vJu3L4FTIQTm5PIJrO-XQ"
+			"signature": "9Sb2FcUQb1jRdl24oGTH4gccnGBxA1bUrpKhbCAU7KiJI0vgR8YlUpVvpCjoLJmALPJ3UHvPV4CI7Y1eW3z2pw"
 		},
 		"grantByThisMac": {
 			"mac": "6Fjrs6p2ehnhVooAaOQ6n0LmK7BjII5bw0nJKGQUGmQ",
@@ -249,7 +249,7 @@
 			},
 			"approverName": "",
 			"bytes": "000000186c6f6f706261636b2d636f6e6e6563742f6772616e742f310000002b36466a727336703265686e68566f6f41614f51366e304c6d4b37426a4949356277306e4a4b475155476d5100000020ffab6aca53e6873ddf9cb66838e34d5cfdb11e04cac2123e32383c6c4f73706500000159000000186c6f6f706261636b2d636f6e6e6563742f656e7472792f310000002430663866616435622d643963622d343639662d613136352d3730383637373238393530650000002b75777845342d64595943685776485367506a6f6879384877764a5a3233787477735f4e4738546f464d6a4d0000000570686f6e650000000f5a6fc3a9e2809973206950686f6e6500000000000000410405c4865786943d52ff5c207ea947a725e87abe4ffac0bbe85683c9b643c44cfb1e1cce5b10962a091c41cf2c5c8bff92fb76e0d2f433bd048f7bffda00f85a280000004104ace262ea319379a68143d4844214ddca2781ac3e05b0fdce3c4d98740ff395ce677df6d825f5a9556df5c956c24c4caa85fcfcfd1852c07b7825ad1c6adafb4f00000018323032362d31322d31395431303a30303a30302e3030305a00000008746869732d6d6163000000046c69737400000008746869732d6d616300000000",
-			"signature": "KTL_ZXU51PTbDeVWENedGXWsAtYgPDL7gi7w_CXIqnmspkgOtXavuoGNUgq4DiMOJQEUb63Nb5eisDZjbtLf7Q"
+			"signature": "Nibf7Cpdq0NvNRfq8jJTaq6l_uXYJEUp19jUU3eShyKO8MYsY0Ig4cHtjzH_aZEkatlK7FThManAbcmQ1nf0XQ"
 		}
 	},
 	"on": {
@@ -258,7 +258,7 @@
 		"service": "https://app.loopback.tools",
 		"store": "f732491999396d1375395c465e6b2b399da68cb2c55f8d73eebd376301c983fc",
 		"bytes": "000000156c6f6f706261636b2d636f6e6e6563742f6f6e2f310000002b36466a727336703265686e68566f6f41614f51366e304c6d4b37426a4949356277306e4a4b475155476d5100000020ffab6aca53e6873ddf9cb66838e34d5cfdb11e04cac2123e32383c6c4f7370650000001a68747470733a2f2f6170702e6c6f6f706261636b2e746f6f6c730000004066373332343931393939333936643133373533393563343635653662326233393964613638636232633535663864373365656264333736333031633938336663",
-		"signature": "MNF5oMWvyQcMVUw9hNqM6KYf1hXgs3CmFS97DdCzTpOVUlBaYnLHd6Ql7_yOFBKroa2grD65GO6s4pi8QidYvw"
+		"signature": "_ofdm-Zpdmh8ktDrGxXpP1c7m71V94u-EOT-S2swZX9IH2KG1D8h7OhTSign6eVs5o5x4nMYHAzfcy953Pp_wQ"
 	},
 	"nodes": [
 		{
@@ -283,8 +283,8 @@
 		},
 		"bytes": "0000001b6c6f6f706261636b2d636f6e6e6563742f72656769737465722f310000004066373332343931393939333936643133373533393563343635653662326233393964613638636232633535663864373365656264333736333031633938336663000001030000001c6c6f6f706261636b2d636f6e6e6563742f73746174656d656e742f31000000066465766963650000002b75777845342d64595943685776485367506a6f6879384877764a5a3233787477735f4e4738546f464d6a4d0000000570686f6e650000000f5a6fc3a9e2809973206950686f6e6500000000000000410405c4865786943d52ff5c207ea947a725e87abe4ffac0bbe85683c9b643c44cfb1e1cce5b10962a091c41cf2c5c8bff92fb76e0d2f433bd048f7bffda00f85a280000004104ace262ea319379a68143d4844214ddca2781ac3e05b0fdce3c4d98740ff395ce677df6d825f5a9556df5c956c24c4caa85fcfcfd1852c07b7825ad1c6adafb4f",
 		"signatures": {
-			"person": "3dQALk-Xhfg3GjNCNZvs4EuZIEBy9HWHwib4bfpvuhUdCw9BZX6etn9QBRUVEfqrvSNI2GJWcDgNaN32YMRV8g",
-			"approval": "LO-yOa2HYDM8dk-nEMn2hI2eMWT1GkmXeKAigqt2KD3SViC1FPGLF_dRH4WfKGeYfwA34bi0Nyrn_TJY526d4g"
+			"person": "apAJi1Mc-dkwoy7_ObErusUiArMkvPK1YdUTGOpClvq0V3Ww-YOW1ppi1B9UQ_mhQ1xjmOaOFuR7muKoXmxkGA",
+			"approval": "a53OLRFu9uuN4RY15IBQlTbFg-rgObP1e-tAzw1yP5SNmIvWQ0JmT8nSm773u-7iACv3LcxgGBDI1aXmaDnP2A"
 		}
 	},
 	"removed": {
@@ -298,10 +298,183 @@
 		"seen": {
 			"number": 3,
 			"print": "Fk549R-LWobYpV9T27-ON20A9sUH6ztRvKVv8wJ8Mxs",
-			"sig": "4d95yyeEpGQvVwDNg7XTvEXPuZ-pUMePhUZqR0HOZqzP8uM3KKRd3ctOSi0LBzNsNaeHfzJrf2lnoLzF04QRRw"
+			"sig": "36_MOhGKX39rTpghhZzH93X6ISlIiYQluj4YArcckFSq93MsKhGAjp9273p9xTk8nJXnCVdcTUzGUi5MaxFaLg"
 		},
-		"bytes": "0000001a6c6f6f706261636b2d636f6e6e6563742f72656d6f7665642f310000002034613137343631633633313337653266643733343339323136366530343365350000002b5337657379557531433734694c6d634f456a3932584a77517762354b52334d34745a7674542d32646d546b00000008576f726b204d6163000000013300000020164e78f51f8b5a86d8a55f53dbbf8e376d00f6c507eb3b51bca56ff3027c331b00000040e1df79cb2784a4642f5700cd83b5d3bc45cfb99fa950c78f85466a4741ce66accff2e33728a45dddcb4e4a2d0b07336c35a7877f326b7f6967a0bcc5d3841147",
-		"signature": "s4lA6Ity-SrRF6TgUPGlvyhwzhnjZ6bgLDRp_1WC430d1dgaZ3JVhhYSCOasxIfTVbm97XbDHqdaGAgATjYUVg"
+		"bytes": "0000001a6c6f6f706261636b2d636f6e6e6563742f72656d6f7665642f310000002034613137343631633633313337653266643733343339323136366530343365350000002b5337657379557531433734694c6d634f456a3932584a77517762354b52334d34745a7674542d32646d546b00000008576f726b204d6163000000013300000020164e78f51f8b5a86d8a55f53dbbf8e376d00f6c507eb3b51bca56ff3027c331b00000040dfafcc3a118a5f7f6b4e9821859cc7f775fa212948898425ba3e1802b71c9054aaf7732c2a11808e9f76ef7a7dc5393c9c95e709575c4d4cc6522e4c6b115a2e",
+		"signature": "7RYMep6G5eEyh-82usp7jqGGrXpSREAVCtCEi0-ryTwD2q-72uki8UrbbxaKhcTfRyM2R9xiFN2KoXgopJ3wsA"
+	},
+	"pass": {
+		"header": "Loopback-Connect-Pass",
+		"key": "0tOrBndldGb3JsAsoTBBBJQae0umM7axblYBd2HR1i0",
+		"store": "f732491999396d1375395c465e6b2b399da68cb2c55f8d73eebd376301c983fc",
+		"machine": "BCNky12TsxL5jCKynd3NhazqxZwq8dxJ_4-2-NQ9VEMZi5gcLj3ccZH-wlLLkOSK6n-HrUTj9jB5knbNVnyQeeo",
+		"bytes": "000000176c6f6f706261636b2d636f6e6e6563742f706173732f31000000406637333234393139393933393664313337353339356334363565366232623339396461363863623263353566386437336565626433373633303163393833666300000041042364cb5d93b312f98c22b29dddcd85aceac59c2af1dc49ff8fb6f8d43d5443198b981c2e3ddc7191fec252cb90e48aea7f87ad44e3f630799276cd567c9079ea",
+		"pass": "lTz7W2O_M8Y6-FTyRdSIad7b7_4CapTlvulJDc_btdc"
+	},
+	"messages": {
+		"toMac": [
+			{
+				"about": "the first, with none held",
+				"first": true,
+				"message": {
+					"type": "seen",
+					"waiting": 0
+				}
+			},
+			{
+				"about": "the first, with the one held, and two removals to come",
+				"first": true,
+				"message": {
+					"type": "seen",
+					"seen": {
+						"number": 2,
+						"print": "hCAe9KWb54dCZ-ZNReLm3f2wBkBklfevTfHulLwM5HA",
+						"sig": "0KAS_qI2SaQ4bE9p4I0LjU3VAVoCyYEm--cAGsYz7TMEfmn-X2AC74Zr88ITpzTQzAQSVsrVGA63fZs8xzkusg"
+					},
+					"waiting": 2
+				}
+			},
+			{
+				"about": "the first, with a new pass",
+				"first": true,
+				"message": {
+					"type": "seen",
+					"seen": {
+						"number": 2,
+						"print": "hCAe9KWb54dCZ-ZNReLm3f2wBkBklfevTfHulLwM5HA",
+						"sig": "0KAS_qI2SaQ4bE9p4I0LjU3VAVoCyYEm--cAGsYz7TMEfmn-X2AC74Zr88ITpzTQzAQSVsrVGA63fZs8xzkusg"
+					},
+					"waiting": 0,
+					"pass": "lTz7W2O_M8Y6-FTyRdSIad7b7_4CapTlvulJDc_btdc"
+				}
+			},
+			{
+				"about": "an answer, with none held before",
+				"first": false,
+				"message": {
+					"type": "seen"
+				}
+			},
+			{
+				"about": "an answer, with the one held before",
+				"first": false,
+				"message": {
+					"type": "seen",
+					"seen": {
+						"number": 2,
+						"print": "hCAe9KWb54dCZ-ZNReLm3f2wBkBklfevTfHulLwM5HA",
+						"sig": "0KAS_qI2SaQ4bE9p4I0LjU3VAVoCyYEm--cAGsYz7TMEfmn-X2AC74Zr88ITpzTQzAQSVsrVGA63fZs8xzkusg"
+					}
+				}
+			},
+			{
+				"about": "a removal by entry",
+				"first": false,
+				"message": {
+					"type": "removal",
+					"order": "4a17461c63137e2fd734392166e043e5",
+					"entry": "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+				}
+			},
+			{
+				"about": "a removal by device",
+				"first": false,
+				"message": {
+					"type": "removal",
+					"order": "4a17461c63137e2fd734392166e043e5",
+					"device": "S7esyUu1C74iLmcOEj92XJwQwb5KR3M4tZvtT-2dmTk"
+				}
+			},
+			{
+				"about": "the Mac's tunnel changed",
+				"first": false,
+				"message": {
+					"type": "tunnel"
+				}
+			}
+		],
+		"fromMac": [
+			{
+				"about": "its state, where the service held none",
+				"message": {
+					"type": "state",
+					"doing": "awake",
+					"version": "0.12.2",
+					"seen": {
+						"number": 2,
+						"print": "hCAe9KWb54dCZ-ZNReLm3f2wBkBklfevTfHulLwM5HA",
+						"sig": "0KAS_qI2SaQ4bE9p4I0LjU3VAVoCyYEm--cAGsYz7TMEfmn-X2AC74Zr88ITpzTQzAQSVsrVGA63fZs8xzkusg"
+					}
+				}
+			},
+			{
+				"about": "its state, naming the one held, with its address",
+				"message": {
+					"type": "state",
+					"doing": "awake",
+					"version": "0.12.2",
+					"address": "https://mac.example.com",
+					"seen": {
+						"number": 3,
+						"print": "Fk549R-LWobYpV9T27-ON20A9sUH6ztRvKVv8wJ8Mxs",
+						"sig": "36_MOhGKX39rTpghhZzH93X6ISlIiYQluj4YArcckFSq93MsKhGAjp9273p9xTk8nJXnCVdcTUzGUi5MaxFaLg"
+					},
+					"held": "hCAe9KWb54dCZ-ZNReLm3f2wBkBklfevTfHulLwM5HA"
+				}
+			},
+			{
+				"about": "a removal carried out",
+				"message": {
+					"type": "removed",
+					"order": "4a17461c63137e2fd734392166e043e5",
+					"out": [
+						{
+							"id": "S7esyUu1C74iLmcOEj92XJwQwb5KR3M4tZvtT-2dmTk",
+							"name": "Work Mac"
+						}
+					],
+					"seen": {
+						"number": 3,
+						"print": "Fk549R-LWobYpV9T27-ON20A9sUH6ztRvKVv8wJ8Mxs",
+						"sig": "36_MOhGKX39rTpghhZzH93X6ISlIiYQluj4YArcckFSq93MsKhGAjp9273p9xTk8nJXnCVdcTUzGUi5MaxFaLg"
+					},
+					"held": "hCAe9KWb54dCZ-ZNReLm3f2wBkBklfevTfHulLwM5HA",
+					"signature": "7RYMep6G5eEyh-82usp7jqGGrXpSREAVCtCEi0-ryTwD2q-72uki8UrbbxaKhcTfRyM2R9xiFN2KoXgopJ3wsA"
+				}
+			}
+		],
+		"badlyFormed": [
+			{
+				"about": "a removal with both names",
+				"first": false,
+				"message": {
+					"type": "removal",
+					"order": "4a17461c63137e2fd734392166e043e5",
+					"entry": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+					"device": "S7esyUu1C74iLmcOEj92XJwQwb5KR3M4tZvtT-2dmTk"
+				}
+			},
+			{
+				"about": "a removal with neither",
+				"first": false,
+				"message": {
+					"type": "removal",
+					"order": "4a17461c63137e2fd734392166e043e5"
+				}
+			},
+			{
+				"about": "a first that doesn't say how many wait",
+				"first": true,
+				"message": {
+					"type": "seen",
+					"seen": {
+						"number": 2,
+						"print": "hCAe9KWb54dCZ-ZNReLm3f2wBkBklfevTfHulLwM5HA",
+						"sig": "0KAS_qI2SaQ4bE9p4I0LjU3VAVoCyYEm--cAGsYz7TMEfmn-X2AC74Zr88ITpzTQzAQSVsrVGA63fZs8xzkusg"
+					}
+				}
+			}
+		]
 	},
 	"request": {
 		"method": "PUT",
@@ -310,7 +483,7 @@
 		"headers": {
 			"Content-Digest": "sha-256=:0GfuDUDFHJ0FhS8DaxFpHQX9BZt2kg86NGaY3pfH9kc=:",
 			"Signature-Input": "connect=(\"@method\" \"@target-uri\" \"content-digest\");created=1797674400;nonce=\"VWbZ3WZV8WiQwEtiixSPHQ\";keyid=\"BCNky12TsxL5jCKynd3NhazqxZwq8dxJ_4-2-NQ9VEMZi5gcLj3ccZH-wlLLkOSK6n-HrUTj9jB5knbNVnyQeeo\";alg=\"ecdsa-p256-sha256\";tag=\"loopback-connect-1\"",
-			"Signature": "connect=:k7+cCD4wLq7JzNoeVV3kdMa5mrsAXiYxCZmNLgXI2/LLhaxcyYrEDAutl6VuXILJEIqAJDg4XYPwcR5xaNvIXw==:"
+			"Signature": "connect=:xdPKyP+BizVbs35PLDZoLPwJ0ofoR97rh1PBslAnJX5FAWqyTfZLRahvtYrECBTuvqnjEoGmWbpWMXWmN5IbsA==:"
 		},
 		"base": "\"@method\": PUT\n\"@target-uri\": https://app.loopback.tools/connect/v1/stores/f732491999396d1375395c465e6b2b399da68cb2c55f8d73eebd376301c983fc/address\n\"content-digest\": sha-256=:0GfuDUDFHJ0FhS8DaxFpHQX9BZt2kg86NGaY3pfH9kc=:\n\"@signature-params\": (\"@method\" \"@target-uri\" \"content-digest\");created=1797674400;nonce=\"VWbZ3WZV8WiQwEtiixSPHQ\";keyid=\"BCNky12TsxL5jCKynd3NhazqxZwq8dxJ_4-2-NQ9VEMZi5gcLj3ccZH-wlLLkOSK6n-HrUTj9jB5knbNVnyQeeo\";alg=\"ecdsa-p256-sha256\";tag=\"loopback-connect-1\""
 	}

@@ -37,12 +37,6 @@ export type Callers = (request: Request) => Effect.Effect<Caller, Unauthorized |
 export type Counted =
 	/** One Mac's key, which has proved itself. */
 	| { readonly per: "key"; readonly id: string; readonly of: "live" | "calls" }
-	/**
-	 * The store a Mac's call names, whatever its key. Anybody can sign with new keys without end, and only
-	 * the store can say that it doesn't know one, so this protects the store. Set it far above what any
-	 * household makes: set low, it would let a stranger who knows the address keep its Macs from calling.
-	 */
-	| { readonly per: "store"; readonly id: string; readonly of: "live" | "calls" }
 	/** One sign-in of a person's, or the person, where their token names none. */
 	| { readonly per: "sign-in"; readonly id: string };
 

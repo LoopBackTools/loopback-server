@@ -23,6 +23,9 @@ const PEOPLE = {
 	},
 } as const;
 
+/** The key the Worker makes passes with, for these tests alone. */
+const CONNECT_KEY = "vQ4uCzXkQf1o2cS0qkV8m5b7yWZr3t6JHnE9dLxPaGs=";
+
 declare module "vitest" {
 	export interface ProvidedContext {
 		/** Where the Worker is served: `http://127.0.0.1:<port>`. */
@@ -35,13 +38,14 @@ declare module "vitest" {
 export default async (project: TestProject) => {
 	if (existsSync(join(DEV, ".dev.vars"))) {
 		throw new Error(
-			"packages/connect/dev/.dev.vars would replace these tests' own tokens. Move it away first.",
+			"packages/connect/dev/.dev.vars would replace these tests' own secrets. Move it away first.",
 		);
 	}
 
 	process.env["NO_UPDATE_NOTIFIER"] = "1";
 	process.env["WRANGLER_SEND_METRICS"] = "false";
 	process.env["LOOPBACK_TOKENS"] = JSON.stringify(PEOPLE);
+	process.env["CONNECT_KEY"] = CONNECT_KEY;
 
 	const server = await createServer({
 		configFile: join(DEV, "vite.config.ts"),

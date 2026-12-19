@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Problem } from "../../src/contract/index.ts";
 import { newDevice } from "../devices/device.ts";
 import { moveOn } from "./clock.ts";
+import { passFor } from "./passes.ts";
 import { fetchIt, listen, macOn, newPerson, refusal, send, signed } from "./service.ts";
 import { LIMITED, REACHED, UNASKED } from "./worker.ts";
 
@@ -61,9 +62,13 @@ describe("a Mac's call", () => {
 		const other = await signed(mac, path, { upgrade: true });
 		const before = REACHED.get(ada.store);
 
-		expect(await refusal(await send(path, { headers: { Upgrade: "websocket" } }))).toBe(
-			"401 signature.invalid",
-		);
+		const pass = await passFor(ada.store, mac);
+
+		expect(
+			await refusal(
+				await send(path, { headers: { Upgrade: "websocket", "Loopback-Connect-Pass": pass } }),
+			),
+		).toBe("401 signature.invalid");
 		expect(
 			await refusal(await fetchIt(withHeaders(good, { "Signature-Input": "connect=()" }))),
 		).toBe("401 signature.invalid");
@@ -170,7 +175,7 @@ describe("a Mac's call", () => {
 		expect(REACHED.get(nowhere)).toBeUndefined();
 	});
 
-	it("to an address in capitals reaches no store, which would be counted apart from the same one's own", async () => {
+	it("to an address in capitals reaches no store, with the Mac's pass or one made for the capitals", async () => {
 		const ada = newPerson();
 		const mac = await ada.add("mac", "Study Mac");
 		const shouted = ada.store.toUpperCase();
@@ -186,6 +191,13 @@ describe("a Mac's call", () => {
 			// oxlint-disable-next-line no-await-in-loop -- one after another
 			expect(await refusal(await fetchIt(good)), good.url).toBe("400 request.invalid");
 		}
+
+		const own = await signed(mac, live(shouted), {
+			upgrade: true,
+			pass: await passFor(ada.store, mac),
+		});
+
+		expect(await refusal(await fetchIt(own))).toBe("401 pass.invalid");
 
 		expect(REACHED.get(ada.store)).toBe(before);
 	});
@@ -232,33 +244,6 @@ describe("a Mac's call", () => {
 		expect(await refusal(await mac.call("GET", "/macs"))).toBe("429 rate.limited");
 		expect((await mac.open()).status).toBe(101);
 	});
-
-	it.each(["live", "calls"] as const)(
-		"is limited by the store it names, before that is asked, whatever its key: %s",
-		async (of) => {
-			const ada = newPerson();
-			const mac = macOn(ada, await ada.add("mac", "Study Mac"));
-			LIMITED.add(`${of} ${ada.store}`);
-			const before = REACHED.get(ada.store);
-
-			// A key nobody registered, as anybody can make without end.
-			const stranger = macOn(ada, await newDevice("mac", "Nobody's Mac"));
-
-			for (const each of [mac, stranger]) {
-				// oxlint-disable-next-line no-await-in-loop -- one after another
-				const response = await (of === "live" ? each.open() : each.call("GET", "/macs"));
-				expect(response.headers.get("Retry-After")).toBe("10");
-				// oxlint-disable-next-line no-await-in-loop -- as above
-				expect(await refusal(response)).toBe("429 rate.limited");
-			}
-
-			expect(REACHED.get(ada.store)).toBe(before);
-			// The other is counted apart.
-			expect((await (of === "live" ? mac.call("GET", "/macs") : mac.open())).status).toBe(
-				of === "live" ? 200 : 101,
-			);
-		},
-	);
 
 	it("that isn't an upgrade is told to be one", async () => {
 		const ada = newPerson();

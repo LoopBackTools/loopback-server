@@ -1,11 +1,12 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
-import { exports } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createConnect } from "../../src/edge/index.ts";
 import type { Limit } from "../../src/edge/index.ts";
 import { newDevice } from "../devices/device.ts";
 import { signCall } from "../devices/request.ts";
+import { passFor } from "./passes.ts";
 import { refusal } from "./service.ts";
 
 const STORE = exports.ConnectStore.idFromName("a store that keeps its callers waiting");
@@ -49,11 +50,12 @@ const beforeStore = (limit: Limit = () => Effect.succeed(true)) => {
 				"https://loopback.test",
 				mac,
 				`/stores/${STORE.toString()}/live`,
+				{ pass: await passFor(STORE.toString(), mac) },
 			);
 
 			return connect.fetch(
 				new Request(url, { headers: { ...headers, Upgrade: "websocket" } }),
-				{},
+				env,
 				context,
 			);
 		},

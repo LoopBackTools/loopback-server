@@ -44,6 +44,8 @@ const DialTo = Schema.Union([
 		to: Schema.Literal("live"),
 		by: Schema.Struct({ key: Schema.String, nonce: Schema.String }),
 		called: Called,
+		/** The Mac's new pass, where the one it called with is of an older key. */
+		pass: Schema.optionalKey(Schema.String),
 	}),
 ]);
 
@@ -203,6 +205,7 @@ export const storeOf = (
 				| "signature.invalid"
 				| "device.exists"
 				| "devices.full"
+				| "rate.limited"
 				| "account.deleted"
 			>(async (store) => store.register(by, registration, calling), true),
 		remove: (removal: RemovalRequest, may: May) =>

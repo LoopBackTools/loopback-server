@@ -13,6 +13,8 @@ export default defineConfig({
 		env: {
 			// Who may use it: each person's two tokens, as self-hosted Loopback takes them.
 			LOOPBACK_TOKENS: bindings.secret(),
+			// The key Macs' passes are made with: the base64 of 32 random bytes.
+			CONNECT_KEY: bindings.secret(),
 			// The inbox's uploads.
 			FILES: bindings.r2({ name: "loopback-connect-dev" }),
 			CF_VERSION_METADATA: bindings.versionMetadata(),

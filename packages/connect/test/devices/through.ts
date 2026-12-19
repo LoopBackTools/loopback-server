@@ -1,5 +1,5 @@
 /** The real service, as the test devices reach it: every call crosses the Worker's own `fetch`. */
-import type { OtherMacs } from "../../src/contract/index.ts";
+import type { OtherMacs, Registered } from "../../src/contract/index.ts";
 import type { Person } from "../service/service.ts";
 import { fetchIt, signed } from "../service/service.ts";
 import type { Called, Heard, Line, Service } from "./lines.ts";
@@ -72,16 +72,22 @@ export const through = (person: Person): Service => ({
 	register: async (registration) => {
 		const response = await person.ask("POST", "/devices", registration);
 
-		return response.ok ? { done: true } : calledBy(response);
+		if (!response.ok) {
+			return calledBy(response);
+		}
+
+		const { pass }: Registered = await response.json();
+
+		return { done: true, pass };
 	},
-	live: async (mac, at, nonce) =>
+	live: async (mac, at, nonce, pass) =>
 		calledBy(
 			await fetchIt(
-				await signed(mac, `/stores/${person.store}/live`, { upgrade: true, at, nonce }),
+				await signed(mac, `/stores/${person.store}/live`, { upgrade: true, at, nonce, pass }),
 			),
 		),
-	macs: async (mac, at) => {
-		const response = await fetchIt(await signed(mac, `/stores/${person.store}/macs`, { at }));
+	macs: async (mac, at, pass) => {
+		const response = await fetchIt(await signed(mac, `/stores/${person.store}/macs`, { at, pass }));
 
 		if (!response.ok) {
 			return calledBy(response);

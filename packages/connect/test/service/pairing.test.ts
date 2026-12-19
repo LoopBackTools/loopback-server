@@ -564,6 +564,16 @@ const withAnother = async () => {
 };
 
 describe("an agent's call to another Mac", () => {
+	it("isn't made where the service refuses this Mac's pass for it, which changes nothing at its door", async () => {
+		const { mac, between, other } = await withAnother();
+		const before = [mac.door, mac.refused, mac.storage.copy()];
+		between.answerMacs = () => ({ status: 401, code: "pass.invalid" });
+
+		expect(await mac.callFor(other.id)).toHaveProperty("why");
+		expect(between.macsAsked).toBe(1);
+		expect([mac.door, mac.refused, mac.storage.copy()]).toEqual(before);
+	});
+
 	it("isn't made until the service has said which Macs there are", async () => {
 		const { mac, between, other, time } = await withAnother();
 		between.answerMacs = () => ({ status: 503, code: "" });

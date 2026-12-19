@@ -63,11 +63,21 @@ const Typed = Schema.fromJsonString(Schema.Struct({ type: Schema.String }));
 const typeOf = (text: string) =>
 	Option.getOrUndefined(Schema.decodeUnknownOption(Typed)(text))?.type;
 
-/** The last `seen` the service holds, or none. With the first on a connection, how many removals wait. */
-const SeenMessage = Schema.Struct({
+/**
+ * The first `seen` on a connection: the last one the service holds, or none, how many removals wait, and a
+ * newer pass where there is one to take.
+ */
+const FirstSeen = Schema.Struct({
 	type: Schema.Literal("seen"),
 	seen: Schema.optionalKey(AnySeen),
-	waiting: Schema.optionalKey(Count),
+	waiting: Count,
+	pass: Schema.optionalKey(Hash),
+});
+
+/** A later one. What only the first may say is passed over. */
+const LaterSeen = Schema.Struct({
+	type: Schema.Literal("seen"),
+	seen: Schema.optionalKey(AnySeen),
 });
 
 /** One of the two is named, and never both. */
@@ -82,24 +92,38 @@ const RemovalMessage = Schema.Struct({
 
 const TunnelMessage = Schema.Struct({ type: Schema.Literal("tunnel") });
 
-const ToMac = Schema.Union([SeenMessage, RemovalMessage, TunnelMessage]);
+const FirstToMac = Schema.Union([FirstSeen, RemovalMessage, TunnelMessage]);
 
-export type FromService = typeof ToMac.Type;
+const LaterToMac = Schema.Union([LaterSeen, RemovalMessage, TunnelMessage]);
+
+/** What the service says, with all that only a first `seen` may say. */
+export type FromService =
+	| Removal
+	| typeof TunnelMessage.Type
+	| (typeof LaterSeen.Type & Partial<Pick<typeof FirstSeen.Type, "waiting" | "pass">>);
 
 export type Removal = typeof RemovalMessage.Type;
 
-const fromService = Schema.decodeUnknownOption(Schema.fromJsonString(ToMac));
+const firstFromService = Schema.decodeUnknownOption(Schema.fromJsonString(FirstToMac));
+
+const laterFromService = Schema.decodeUnknownOption(Schema.fromJsonString(LaterToMac));
 
 /**
  * What the service said: a message, `unknown` for a type from a later revision, which is passed over,
- * or nothing for one that is badly formed, which closes the connection.
+ * or nothing for one that is badly formed, which closes the connection. Until the first `seen` has come on
+ * it, a `seen` has to be one.
  */
-export const readFromService = (text: string): FromService | "unknown" | undefined => {
+export const readFromService = (
+	text: string,
+	hadFirst: boolean,
+): FromService | "unknown" | undefined => {
 	const type = typeOf(text);
 
-	return type !== undefined && !["seen", "removal", "tunnel"].includes(type)
-		? "unknown"
-		: Option.getOrUndefined(fromService(text));
+	if (type !== undefined && !["seen", "removal", "tunnel"].includes(type)) {
+		return "unknown";
+	}
+
+	return Option.getOrUndefined(hadFirst ? laterFromService(text) : firstFromService(text));
 };
 
 const Pairing = Schema.Union([

@@ -20,6 +20,12 @@ export type Called =
 	| { readonly status: number; readonly code: string; readonly now?: string | undefined }
 	| { readonly silent: true };
 
+/** The service took a registration, and gave a Mac its pass. */
+export interface Registered {
+	readonly done: true;
+	readonly pass?: string | undefined;
+}
+
 /** The other Macs the service says the person has. */
 export interface OtherMacs {
 	readonly macs: ReadonlyArray<string>;
@@ -32,10 +38,10 @@ export interface Service {
 
 	/** The address of the person's store, which a device signs when it registers. */
 	readonly store: string;
-	readonly register: (registration: Registration) => Promise<Called | { readonly done: true }>;
+	readonly register: (registration: Registration) => Promise<Called | Registered>;
 
 	/** A Mac's one connection, signed at the time `at`, with a `nonce` used for that call alone. */
-	readonly live: (mac: Device, at: number, nonce: string) => Promise<Called>;
+	readonly live: (mac: Device, at: number, nonce: string, pass: string) => Promise<Called>;
 	readonly openWindow: (holder: Device) => Promise<{ readonly id: string; readonly seat: string }>;
 	readonly joinWindow: (window: string, seat?: string) => Promise<Called>;
 
@@ -43,7 +49,7 @@ export interface Service {
 	readonly remove: (device: string) => Promise<void>;
 
 	/** `GET /macs`: the ids of the person's other Macs, for a call signed as `live` is. */
-	readonly macs: (mac: Device, at: number) => Promise<Called | OtherMacs>;
+	readonly macs: (mac: Device, at: number, pass: string) => Promise<Called | OtherMacs>;
 
 	/** `GET /devices`: the devices, or nothing when it gave no good answer. */
 	readonly devices: () => Promise<ReadonlyArray<Listed> | undefined>;

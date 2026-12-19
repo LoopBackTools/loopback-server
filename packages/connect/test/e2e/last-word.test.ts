@@ -2,13 +2,14 @@ import { Schema } from "effect";
 import { expect, inject, it } from "vitest";
 import { API_PATH } from "../../src/contract/index.ts";
 import type { Seen } from "../../src/contract/index.ts";
-import { Devices, WindowOpened } from "../../src/contract/schema.ts";
+import { Devices, Registered, WindowOpened } from "../../src/contract/schema.ts";
 import { machineOf, newDevice, registrationOf } from "../devices/device.ts";
 import type { Device } from "../devices/device.ts";
 import { b64u, fields, fromB64u, randomBytes } from "../devices/keys.ts";
 import { signCall } from "../devices/request.ts";
 
 const readDevices = Schema.decodeUnknownSync(Devices);
+const readRegistered = Schema.decodeUnknownSync(Registered);
 const readWindow = Schema.decodeUnknownSync(WindowOpened);
 
 const origin = inject("origin");
@@ -53,14 +54,14 @@ const registered = async (kind: Device["kind"], name: string) => {
 	const response = await ask("POST", "/devices", await registrationOf(device, store));
 	expect(response.status).toBe(200);
 
-	return { device, store };
+	return { device, store, pass: readRegistered(await response.json()).pass };
 };
 
 it("keeps what a Mac says as it hangs up", async () => {
-	const { device, store } = await registered("mac", "Study Mac");
+	const { device, store, pass } = await registered("mac", "Study Mac");
 
 	const live = async () => {
-		const { url, headers } = await signCall(origin, device, `/stores/${store}/live`);
+		const { url, headers } = await signCall(origin, device, `/stores/${store}/live`, { pass });
 
 		return open(url, headers);
 	};

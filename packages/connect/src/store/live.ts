@@ -28,11 +28,13 @@ const TOO_MUCH = "This Mac said too much. Wait longer before each new try.";
 /** The most one message from a Mac may be, in characters: 64 devices shut out, each with a long name. */
 const LONGEST = 64 * 1024;
 
-const seenMessage = (seen: SeenMessage["seen"], waiting?: number) =>
+/** A `seen`. The first on a connection also says how many removals wait, and may bring a new pass. */
+const seenMessage = (seen: SeenMessage["seen"], waiting?: number, pass?: string) =>
 	JSON.stringify({
 		type: "seen",
 		...(seen !== undefined && { seen }),
 		...(waiting !== undefined && { waiting }),
+		...(pass !== undefined && { pass }),
 	} satisfies SeenMessage);
 
 /**
@@ -40,7 +42,7 @@ const seenMessage = (seen: SeenMessage["seen"], waiting?: number) =>
  * had, and answers the caller's end of it. The first thing it is told is the `seen` we hold and how many
  * removals wait, and then those, oldest first: its door stays closed until it has carried them out. They
  * are read, and sent, in one step with the socket's opening, so a removal asked for meanwhile is either
- * counted or sent after, and never lost.
+ * counted or sent after, and never lost. With that `seen` goes its new `pass`, if the edge made one.
  *
  * Two calls may reach the store in another order than the Mac made them, as where the first was kept
  * waiting until the Mac gave up on it, or was held back on its way. So one that is older than the call
@@ -50,6 +52,7 @@ export const openLive = Effect.fn("Connect.live")(function* (
 	mac: string,
 	nonce: string,
 	called: Called,
+	pass?: string,
 ) {
 	const sockets = yield* Sockets;
 
@@ -81,7 +84,7 @@ export const openLive = Effect.fn("Connect.live")(function* (
 				close(socket, CLOSE.replaced, nonce);
 			}
 
-			send(ours, seenMessage(seen, removals.length));
+			send(ours, seenMessage(seen, removals.length, pass));
 
 			for (const removal of removals) {
 				send(ours, JSON.stringify(removal));

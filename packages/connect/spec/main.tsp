@@ -21,7 +21,8 @@ using OpenAPI;
  * Two kinds of caller. A person calls with a Connect token from their sign-in, and a Mac signs each of
  * its calls with its machine key, as an HTTP Message Signature (RFC 9421) labelled `connect` over
  * `@method`, `@target-uri` and, with a body, `content-digest`, with `created`, `nonce`, `keyid` (the
- * public key itself), `alg="ecdsa-p256-sha256"` and `tag="loopback-connect-1"`.
+ * public key itself), `alg="ecdsa-p256-sha256"` and `tag="loopback-connect-1"`. Beside it goes the Mac's
+ * pass, in `Loopback-Connect-Pass`. It is checked first, and without a good one the call goes no further.
  *
  * A refusal is a `Problem`, with its code in `Loopback-Connect-Refusal` too. Every response names the
  * latest revision of this contract the server knows in `Loopback-Connect-Revision`. A revision only
@@ -66,6 +67,14 @@ scalar Signature extends string;
 @pattern("^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$")
 scalar Hash extends string;
 
+/**
+ * A Mac's pass, as base64url without padding: an HMAC-SHA-256 over `loopback-connect/pass/1`, the store's
+ * address and the Mac's machine key, by a key only the service has. It isn't a secret, as it does nothing
+ * without the machine key it was made for.
+ */
+@pattern("^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$")
+scalar Pass extends string;
+
 /** A device's id: the RFC 7638 thumbprint of a Mac's machine key, or of a phone's person's key. */
 @pattern("^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$")
 scalar DeviceId extends string;
@@ -88,7 +97,10 @@ scalar MadeId extends string;
 
 // --- devices --------------------------------------------------------------------------------------
 
-/** What a device is. */
+/**
+ * What a device is. A reader shows a device of a kind it doesn't know by its name, offers to remove it,
+ * and does nothing else with it.
+ */
 enum Kind {
 	mac,
 	phone,
@@ -137,7 +149,7 @@ model Statement {
 	keys: Keys;
 }
 
-/** How a Mac is reached. */
+/** How a Mac is reached. A reader takes one it doesn't know as unknown. */
 enum Way {
 	/** Through Loopback's own tunnel. */
 	ours: "ours",
@@ -177,6 +189,9 @@ model MacState {
 
 	/** Where its door is. The web isn't told. */
 	address?: string;
+
+	/** What it shows with every call, for its own app to hand it. The web isn't told. */
+	pass?: Pass;
 }
 
 /** A registered device. */
@@ -300,6 +315,9 @@ model Registration {
 model Registered {
 	@pattern(storePattern) store: string;
 	id: DeviceId;
+
+	/** On a Mac: what it shows with every call. With none it makes no call. */
+	pass?: Pass;
 }
 
 /**
@@ -347,7 +365,7 @@ enum OwnWay {
 
 /** Where a Mac's door is: an `https://` address, with nothing after the host but a port. */
 @maxLength(255)
-@pattern("^https://[a-z0-9.-]+(?::[0-9]{1,5})?$")
+@pattern("^https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*(?::(?!443$)(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?$")
 scalar Address extends string;
 
 model AddressRequest {
@@ -408,12 +426,20 @@ model SeenMessage {
 
 	/**
 	 * In the first message on a socket, and no other: how many removals wait for this Mac. They follow
-	 * at once, oldest first, and the Mac's door stays closed until it has carried them all out.
+	 * at once, oldest first, and the Mac's door stays closed until it has carried them all out. A first one
+	 * without it is badly formed. In a later one it is passed over.
 	 */
 	@minValue(0) waiting?: int32;
+
+	/** In the first message alone, where the Mac called with a pass of an older key: its new one. */
+	pass?: Pass;
 }
 
-/** Take a device out of the list, and all it approved. Sent until a `removed` finishes it. */
+/**
+ * Take a device out of the list, and all it approved. Sent until a `removed` finishes it. It names
+ * exactly one of `entry` and `device`. With both, or neither, it is badly formed, and the Mac closes the
+ * connection.
+ */
 model RemovalMessage {
 	type: "removal";
 	order: MadeId;
@@ -550,6 +576,12 @@ enum ProblemCode {
 	/** A sign-in on the web, which lists devices and removes registered ones, and nothing else. */
 	authNotAllowed: "auth.not_allowed",
 
+	/**
+	 * A Mac's call with no pass, or one that isn't for this Mac in this store. Nothing else of the call was
+	 * looked at. The Mac's app reads the right one from `GET /devices`.
+	 */
+	passInvalid: "pass.invalid",
+
 	/** A signature that is missing, badly formed or wrong. */
 	signatureInvalid: "signature.invalid",
 
@@ -614,7 +646,7 @@ enum ProblemCode {
 /** Why a request was refused. */
 model Problem {
 	/** One of `ProblemCode`, or a later revision's. */
-	code: ProblemCode | string;
+	code: string;
 
 	/** What happened, in words. It names no person, device or address. */
 	message: string;
@@ -630,10 +662,10 @@ model Problem {
  * What every refusal says in its headers too, for a client that is never given the body of a WebSocket
  * it was refused, as Apple's isn't.
  */
-model Refuses {
+alias Refuses = {
 	/** The body's `code`. */
 	@header("Loopback-Connect-Refusal") refusal: string;
-}
+};
 
 @error
 model BadRequest {
@@ -719,6 +751,7 @@ model Taken {
 
 /** By the person, with their Connect token. One from the web lists and removes, and nothing else. */
 @useAuth(BearerAuth)
+@tag("Person")
 interface Person {
 	/** The person's devices, open windows and removals. The web may ask too. */
 	@route("/devices")
@@ -727,7 +760,7 @@ interface Person {
 
 	/**
 	 * Registers a device. Only ever adds: an id already registered with anything different is refused,
-	 * and the same device again gets the same answer.
+	 * and the same device again gets the same answer. One sign-in registers 20 Macs a day at most.
 	 */
 	@route("/devices")
 	@post
@@ -764,9 +797,13 @@ interface Person {
 	): SwitchingProtocols | BadRequest | Unauthorized | Forbidden | NotFound | Conflict | Gone | UpgradeRequired | TooManyRequests | Unavailable;
 }
 
-/** By a Mac, signed with its machine key. */
+/** What a Mac shows beside its signature (`Pass`). */
+model PassAuth is ApiKeyAuth<ApiKeyLocation.header, "Loopback-Connect-Pass">;
+
+/** By a Mac, with its pass, signed with its machine key. */
 @route("/stores/{store}")
-@useAuth(ApiKeyAuth<ApiKeyLocation.header, "Signature">)
+@useAuth([ApiKeyAuth<ApiKeyLocation.header, "Signature">, PassAuth])
+@tag("Mac")
 interface Mac {
 	/** The Mac's one WebSocket. It sends `FromMac` and is sent `ToMac`, the last `seen` always first. */
 	@route("/live")

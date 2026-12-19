@@ -1,6 +1,9 @@
 import { Clock, Effect } from "effect";
+import { PASS_HEADER } from "../contract/index.ts";
+import { readPass } from "../domain/pass.ts";
+import type { PassKeys } from "../domain/pass.ts";
 import { Refusal, refuse, refuseFor } from "../domain/refusals.ts";
-import { readSigned } from "../domain/signature.ts";
+import { readClaimed, readSigned } from "../domain/signature.ts";
 import type { Signed } from "../domain/signature.ts";
 import type { Counted, Limit } from "./caller.ts";
 
@@ -8,10 +11,7 @@ import type { Counted, Limit } from "./caller.ts";
 export const AGAIN_SOON = 2;
 
 /** How long whoever has called too often waits, in seconds. */
-const AGAIN_AFTER = { key: 60, store: 10, "sign-in": 60 } as const satisfies Record<
-	Counted["per"],
-	number
->;
+const AGAIN_AFTER = 60;
 
 /** Counts one call, and refuses it where that is one too many. */
 export const counted = (
@@ -21,26 +21,63 @@ export const counted = (
 	limit(call).pipe(
 		Effect.catchTag("CannotSay", () => Effect.fail(refuseFor("retry_later", AGAIN_SOON))),
 		Effect.flatMap((allowed) =>
-			allowed ? Effect.void : Effect.fail(refuseFor("rate.limited", AGAIN_AFTER[call.per])),
+			allowed ? Effect.void : Effect.fail(refuseFor("rate.limited", AGAIN_AFTER)),
 		),
 	);
 
+/** A Mac's call that may go to its store. */
+export interface Passed extends Signed {
+	/** Whether its pass was made with the key that no longer makes new ones. */
+	readonly hasOlderPass: boolean;
+}
+
+/** What a Mac's call is checked with. */
+interface Checks {
+	readonly passKeys: PassKeys;
+	readonly limit: Limit;
+}
+
 /**
- * A Mac's call, checked as far as it can be without its store: the signature's form, its time, its
- * digest and the signature itself, then how often the key calls. So nobody without a key wakes a store.
+ * A Mac's call to the store at `store`, checked as far as it can be without that store: its pass, then the
+ * signature's time, its digest and the signature itself, then how often the key calls. Anybody can sign
+ * with new keys without end, and only the pass tells those from a Mac's: so it is first, and nobody
+ * without one wakes a store, or has us check a signature.
  */
 export const signedCall = (
 	request: Request,
-	limit: Limit,
+	{ passKeys, limit }: Checks,
+	store: string,
 	of: "live" | "calls",
 ): Effect.Effect<
-	Signed,
+	Passed,
 	Refusal<
-		"signature.invalid" | "signature.clock" | "request.invalid" | "rate.limited" | "retry_later"
+		| "pass.invalid"
+		| "signature.invalid"
+		| "signature.clock"
+		| "request.invalid"
+		| "rate.limited"
+		| "retry_later"
 	>
 > =>
 	Effect.gen(function* () {
-		const signed = yield* readSigned(request, yield* Clock.currentTimeMillis).pipe(
+		const pass = request.headers.get(PASS_HEADER);
+
+		if (pass === null) {
+			return yield* refuse("pass.invalid");
+		}
+
+		// Which key the pass has to be for is only what the call says. The signature proves it, below.
+		const claimed = yield* readClaimed(request).pipe(
+			Effect.mapError(() => refuse("signature.invalid")),
+		);
+
+		const shown = yield* readPass(passKeys, { store, machine: claimed.machine }, pass);
+
+		if (shown === "nothing") {
+			return yield* refuse("pass.invalid");
+		}
+
+		const signed = yield* readSigned(request, claimed, yield* Clock.currentTimeMillis).pipe(
 			Effect.catchTags({
 				SignatureInvalid: () => Effect.fail(refuse("signature.invalid")),
 				SignatureClock: ({ now }) =>
@@ -52,5 +89,5 @@ export const signedCall = (
 
 		yield* counted(limit, { per: "key", id: signed.key.id, of });
 
-		return signed;
+		return { ...signed, hasOlderPass: shown === "older" };
 	});

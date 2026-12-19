@@ -10,6 +10,9 @@ export interface Signing {
 	readonly body?: string;
 	readonly at?: number;
 	readonly nonce?: string;
+
+	/** The Mac's pass. Left out, the call carries none. */
+	readonly pass?: string | undefined;
 }
 
 /** What a signed request says besides its method and body. */
@@ -23,7 +26,7 @@ export const signCall = async (
 	origin: string,
 	device: Parameters<typeof machineOf>[0],
 	path: string,
-	{ method = "GET", body, at, nonce = b64u(randomBytes(16)) }: Signing = {},
+	{ method = "GET", body, at, nonce = b64u(randomBytes(16)), pass }: Signing = {},
 ): Promise<SignedCall> => {
 	const key = machineOf(device);
 	const url = `${origin}${API_PATH}${path}`;
@@ -50,6 +53,7 @@ export const signCall = async (
 	return {
 		url,
 		headers: {
+			...(pass !== undefined && { "Loopback-Connect-Pass": pass }),
 			"Signature-Input": `connect=${parameters}`,
 			Signature: `connect=:${base64(fromB64u(signature))}:`,
 			...(digest !== undefined && {

@@ -18,6 +18,21 @@ export class SignatureInvalid extends Data.TaggedError("SignatureInvalid") {}
 /** A request signed too long ago, or too far ahead. `now` is our own time, in milliseconds. */
 export class SignatureClock extends Data.TaggedError("SignatureClock")<{ readonly now: number }> {}
 
+/** What a request's signature claims, in the one form there is. Nothing of it is checked yet. */
+export interface Claimed {
+	/** The public key it says signed it, as written and as bytes. */
+	readonly keyid: string;
+	readonly machine: Uint8Array;
+	readonly nonce: string;
+	/** When it says it was signed, in milliseconds. */
+	readonly created: number;
+	/** Whether it covers a digest of the body. */
+	readonly hasDigest: boolean;
+	readonly parameters: string;
+	/** The signature itself, in base64. */
+	readonly signature: string;
+}
+
 /** A request whose signature is good. */
 export interface Signed {
 	readonly key: PublicKey;
@@ -36,33 +51,44 @@ const SIGNATURE = /^connect=:([A-Za-z0-9+/]{86}==):$/;
 const digestOf = async (body: Uint8Array<ArrayBuffer>) =>
 	`sha-256=:${(await sha256(body)).toBase64()}:`;
 
+/** Reads what a request's signature claims. It costs next to nothing, and proves as much. */
+export const readClaimed = ({ headers }: Request): Effect.Effect<Claimed, SignatureInvalid> => {
+	const [, parameters, withDigest, seconds, nonce, keyid] =
+		INPUT.exec(headers.get("Signature-Input") ?? "") ?? [];
+
+	const [, signature] = SIGNATURE.exec(headers.get("Signature") ?? "") ?? [];
+	const machine = keyid === undefined ? undefined : fromBase64url(keyid);
+
+	return parameters === undefined ||
+		seconds === undefined ||
+		nonce === undefined ||
+		keyid === undefined ||
+		machine === undefined ||
+		signature === undefined ||
+		fromBase64url(nonce) === undefined
+		? Effect.fail(new SignatureInvalid())
+		: Effect.succeed({
+				keyid,
+				machine,
+				nonce,
+				created: Number(seconds) * 1000,
+				hasDigest: withDigest !== undefined,
+				parameters,
+				signature,
+			});
+};
+
 /**
- * Reads a request's signature, at `now`. What costs least is asked first, so a request with no signature
- * has none of its body read. The signature was checked with the key it names when this succeeds.
+ * Checks a request's signature as it was `claimed`, at `now`. What costs least is asked first, so one
+ * signed at another time has none of its body read. The signature was checked with the key it names when
+ * this succeeds.
  */
 export const readSigned = (
 	request: Request,
+	{ keyid, nonce, created, hasDigest, parameters, signature }: Claimed,
 	now: number,
 ): Effect.Effect<Signed, SignatureInvalid | SignatureClock | BodyTooLarge | BodyLost> =>
 	Effect.gen(function* () {
-		const [, parameters, withDigest, seconds, nonce, keyid] =
-			INPUT.exec(request.headers.get("Signature-Input") ?? "") ?? [];
-
-		const [, encoded] = SIGNATURE.exec(request.headers.get("Signature") ?? "") ?? [];
-
-		if (
-			parameters === undefined ||
-			seconds === undefined ||
-			nonce === undefined ||
-			keyid === undefined ||
-			encoded === undefined ||
-			fromBase64url(nonce) === undefined
-		) {
-			return yield* new SignatureInvalid();
-		}
-
-		const created = Number(seconds) * 1000;
-
 		if (Math.abs(now - created) > SIGNED_WITHIN) {
 			return yield* new SignatureClock({ now });
 		}
@@ -72,7 +98,7 @@ export const readSigned = (
 		const digest = request.headers.get("Content-Digest");
 		const hasBody = body.length > 0;
 
-		if (hasBody !== (withDigest !== undefined)) {
+		if (hasBody !== hasDigest) {
 			return yield* new SignatureInvalid();
 		}
 
@@ -89,7 +115,7 @@ export const readSigned = (
 
 		const good = yield* verify(
 			key,
-			base64url(Uint8Array.fromBase64(encoded)),
+			base64url(Uint8Array.fromBase64(signature)),
 			new Uint8Array(new TextEncoder().encode(base)),
 		);
 

@@ -1,7 +1,7 @@
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { Effect, Exit, Cause } from "effect";
 import { describe, expect, it } from "vitest";
-import { readSigned } from "../../src/domain/signature.ts";
+import { readClaimed, readSigned } from "../../src/domain/signature.ts";
 import { BODY_MAX } from "../../src/domain/limits.ts";
 import { vectors } from "./vectors.ts";
 
@@ -24,9 +24,16 @@ const requestOf = ({ body: sent, ...parts }: Parts) =>
 		...(sent === undefined ? undefined : { body: sent }),
 	});
 
+/** Reads a request's signature whole: what it claims, and then whether that holds. */
+const reading = (parts: Parts, now = NOW) => {
+	const request = requestOf(parts);
+
+	return Effect.flatMap(readClaimed(request), (claimed) => readSigned(request, claimed, now));
+};
+
 /** What reading a request came to: `ok`, or the tag of its refusal. */
 const read = async (parts: Parts, now = NOW): Promise<string> => {
-	const exit = await Effect.runPromiseExit(readSigned(requestOf(parts), now));
+	const exit = await Effect.runPromiseExit(reading(parts, now));
 
 	if (Exit.isSuccess(exit)) {
 		return "ok";
@@ -95,7 +102,7 @@ const NO_BODY = '"@method" "@target-uri"';
 
 describe("a Mac's signed request", () => {
 	it("passes as the shared values have it, and says who signed it", async () => {
-		const signed = await Effect.runPromise(readSigned(requestOf(shared), NOW));
+		const signed = await Effect.runPromise(reading(shared));
 
 		expect(signed.key.id).toBe(vectors.keys.mac.machine.id);
 		expect(new TextDecoder().decode(signed.body)).toBe(body);
@@ -133,9 +140,7 @@ describe("a Mac's signed request", () => {
 		expect(await read(shared, NOW + 61_000)).toBe("SignatureClock");
 		expect(await read(shared, NOW - 61_000)).toBe("SignatureClock");
 
-		const refusal = await Effect.runPromise(
-			Effect.flip(readSigned(requestOf(shared), NOW + 61_000)),
-		);
+		const refusal = await Effect.runPromise(Effect.flip(reading(shared, NOW + 61_000)));
 
 		expect(refusal).toMatchObject({ now: NOW + 61_000 });
 	});

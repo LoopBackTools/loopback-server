@@ -4,9 +4,9 @@
  */
 import type { Device as Listed, PairingMessage, Registration } from "../../src/contract/index.ts";
 import type { Device } from "./device.ts";
-import { randomBytes } from "./keys.ts";
+import { b64u, randomBytes } from "./keys.ts";
 import { Wire } from "./lines.ts";
-import type { Called, OtherMacs, Service } from "./lines.ts";
+import type { Called, OtherMacs, Registered, Service } from "./lines.ts";
 import { readPairing } from "./messages.ts";
 
 const hex = (length: number) =>
@@ -22,11 +22,12 @@ export interface Call {
 	/** The time it was signed at. */
 	readonly at: number;
 	readonly nonce: string;
+
+	/** The pass it came with. */
+	readonly pass: string;
 	readonly take: () => Wire;
 	readonly refuse: (status: number, code: string, now?: string) => void;
 }
-
-type Registered = Called | { readonly done: true };
 
 /** What the tester does with a message from one side: what the other side is sent in its place. */
 export type Tamper = (
@@ -79,8 +80,14 @@ export class Between implements Service {
 	/** Every registration it was sent. */
 	readonly registrations: Array<Registration> = [];
 
+	/** The pass it gives a Mac it registers. */
+	pass = b64u(randomBytes(32));
+
 	/** How it answers a registration. */
-	answerRegistration: () => Registered | Promise<Registered> = () => ({ done: true });
+	answerRegistration: () => Called | Registered | Promise<Called | Registered> = () => ({
+		done: true,
+		pass: this.pass,
+	});
 
 	/** Every device it was asked to remove. */
 	readonly removed: Array<string> = [];
@@ -123,13 +130,14 @@ export class Between implements Service {
 		return this.listed;
 	}
 
-	async live(mac: Device, at: number, nonce: string): Promise<Called> {
+	async live(mac: Device, at: number, nonce: string, pass: string): Promise<Called> {
 		const { promise, resolve } = Promise.withResolvers<Called>();
 
 		const call: Call = {
 			mac,
 			at,
 			nonce,
+			pass,
 			take: () => {
 				const wire = new Wire();
 				resolve({ line: wire.end });

@@ -14,6 +14,10 @@ const REFUSALS = {
 		403,
 		"The web can list devices and remove registered ones, and nothing else.",
 	],
+	"pass.invalid": [
+		401,
+		"The pass is missing, or isn't this Mac's here. Its app can read the right one.",
+	],
 	"signature.invalid": [401, "The signature is missing or wrong."],
 	"mac.unknown": [401, "This Mac isn't registered here. It was removed, or never was."],
 	"signature.clock": [401, "The signature's time is over 60 seconds from ours. Check the clock."],

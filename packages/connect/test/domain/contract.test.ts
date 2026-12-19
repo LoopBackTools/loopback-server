@@ -2,9 +2,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Option, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { API_PATH, PREFIX, SEAT_HEADER } from "../../src/contract/index.ts";
-import { FromMac, ToMac } from "../../src/contract/schema.ts";
+import { API_PATH, PASS_HEADER, PREFIX, SEAT_HEADER } from "../../src/contract/index.ts";
+import { Address, Devices, FromMac, Problem, ToMac, Tunnel } from "../../src/contract/schema.ts";
 import { unknownMessage } from "../../src/contract/unknown.ts";
+import { vectors } from "./vectors.ts";
 
 /** The routes the contract every part shares names, and no other. */
 const ROUTES = [
@@ -34,11 +35,17 @@ interface Parameter {
 interface Operation {
 	readonly tags?: ReadonlyArray<string>;
 	readonly parameters?: ReadonlyArray<Parameter>;
+	readonly security?: ReadonlyArray<Readonly<Record<string, ReadonlyArray<string>>>>;
 }
 
 interface Document {
 	readonly servers: ReadonlyArray<{ readonly url: string }>;
 	readonly paths: Readonly<Record<string, Readonly<Record<string, Operation>>>>;
+	readonly components: {
+		readonly securitySchemes: Readonly<
+			Record<string, { readonly in?: string; readonly name?: string }>
+		>;
+	};
 }
 
 const document: Document = JSON.parse(
@@ -59,8 +66,20 @@ describe("the contract", () => {
 		expect(API_PATH.startsWith(PREFIX)).toBe(true);
 	});
 
-	it("gives an agent nothing to call", () => {
-		expect(operations.flatMap(({ operation }) => operation.tags ?? [])).toEqual([]);
+	it("says of every call whether a person's app makes it or a Mac does, and what it has to show", () => {
+		const { securitySchemes } = document.components;
+
+		for (const { route, operation } of operations) {
+			const isMacs = route.includes("/stores/");
+			expect(operation.tags, route).toEqual([isMacs ? "Mac" : "Person"]);
+
+			// A Mac shows its pass and its signature, both of them.
+			const shown = (operation.security ?? []).map((one) =>
+				Object.keys(one).map((name) => securitySchemes[name]?.name ?? name),
+			);
+
+			expect(shown, route).toEqual([isMacs ? ["Signature", PASS_HEADER] : ["BearerAuth"]]);
+		}
 	});
 
 	// Cloudflare's request logs hide a run of 32 or more hex characters in an address, and the value of
@@ -106,6 +125,86 @@ describe("a reader", () => {
 
 		for (const type of types) {
 			expect(Option.isNone(Schema.decodeUnknownOption(unknownMessage)({ type }))).toBe(true);
+		}
+	});
+
+	it("takes a device of a kind it doesn't know, in a state it doesn't know, and still has the rest", () => {
+		const mac = {
+			id: vectors.keys.mac.machine.id,
+			name: "Study Mac",
+			kind: "mac",
+			keys: {
+				person: vectors.keys.mac.person.public,
+				approval: vectors.keys.mac.approval.public,
+				machine: vectors.keys.mac.machine.public,
+			},
+			registeredAt: "2026-12-19T00:00:00Z",
+			leaving: false,
+			mac: { presence: "online", way: "ours" },
+		};
+
+		const watch = { ...mac, kind: "watch", mac: { presence: "dreaming", way: "by-balloon" } };
+		const later = { store: "0".repeat(64), windows: [], removals: [], devices: [watch, mac] };
+		const { devices } = Schema.decodeUnknownSync(Devices)(later);
+
+		expect(devices.map(({ name, kind }) => [name, kind])).toEqual([
+			["Study Mac", "unknown"],
+			["Study Mac", "mac"],
+		]);
+		expect(devices.map((device) => device.mac)).toEqual([
+			{ presence: "unknown", way: "unknown" },
+			{ presence: "online", way: "ours" },
+		]);
+	});
+
+	it("takes a tunnel in a state it doesn't know for one still being made", () => {
+		const tunnel = Schema.decodeUnknownSync(Tunnel);
+
+		for (const status of ["making", "ready", "full", "failed"]) {
+			expect(tunnel({ status })).toEqual({ status });
+		}
+
+		expect(tunnel({ status: "thinking" })).toEqual({ status: "making" });
+	});
+
+	it("takes a problem with a code it doesn't know, and keeps the code", () => {
+		const problem = { code: "tea.only", message: "There is only tea." };
+
+		expect(Schema.decodeUnknownSync(Problem)(problem)).toEqual(problem);
+	});
+
+	it("takes a Mac's address written in the one way there is, and no other", () => {
+		const isAddress = Schema.is(Address);
+
+		for (const address of [
+			"https://mac.example.com",
+			"https://mac.example.com:8443",
+			"https://mac.example.com:65535",
+			"https://mac",
+		]) {
+			expect(isAddress(address), address).toBe(true);
+		}
+
+		for (const address of [
+			"http://mac.example.com",
+			"https://mac.example.com/",
+			"https://MAC.example.com",
+			"https://me@mac.example.com",
+			"https://mac.example.com?a",
+			"https://",
+			// A port it has anyway, or that there isn't, or with a 0 before it.
+			"https://mac.example.com:443",
+			"https://mac.example.com:0",
+			"https://mac.example.com:08443",
+			"https://mac.example.com:65536",
+			// A host no name can be.
+			"https://mac..example.com",
+			"https://-mac.example.com",
+			"https://mac-.example.com",
+			"https://mac.example.com.",
+			`https://${"a".repeat(64)}.example.com`,
+		]) {
+			expect(isAddress(address), address).toBe(false);
 		}
 	});
 
