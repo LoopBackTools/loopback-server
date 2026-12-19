@@ -141,6 +141,20 @@ export interface StoreStub {
 	readonly fetch: (request: Request) => Promise<Response>;
 }
 
+/**
+ * What a stub is made with: how often the platform itself may try a call again that never reached the store,
+ * and until when, in ms from its start. It runs nothing twice. Without it, that is 4 times in 10 seconds.
+ */
+export interface StubOptions extends DurableObjectNamespaceGetDurableObjectOptions {
+	readonly retry: { readonly maxRetries: number; readonly timeoutMs?: number };
+}
+
+/** Never, as we try again ourselves: each of our tries would otherwise be up to five. */
+const OURS: StubOptions = { retry: { maxRetries: 0 } };
+
+/** Once, and soon: a Mac is told within 5 seconds that its store can't be reached. */
+const DIALLING: StubOptions = { retry: { maxRetries: 1, timeoutMs: 2000 } };
+
 /** The store never answered: it was reset, overloaded or restarting, each time it was asked. */
 export class StoreUnanswered extends Data.TaggedError("StoreUnanswered")<{
 	readonly cause: unknown;
@@ -182,9 +196,12 @@ const later = <A, E>(call: Effect.Effect<A, E>) =>
 			: Effect.die(defect),
 	);
 
-/** One person's store, as the edge calls it. `stub` makes a fresh one each time, as a reset spoils one. */
+/**
+ * One person's store, as the edge calls it. `stub` makes a fresh one each time, as a reset spoils one, made
+ * with `options`.
+ */
 export const storeOf = (
-	stub: () => StoreStub,
+	stub: (options?: StubOptions) => StoreStub,
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the deployment's env, read for its build alone
 	env: unknown,
 	/** Keeps the Worker going for what its request no longer waits for, which would end with it. */
@@ -197,8 +214,9 @@ export const storeOf = (
 	const ask = <A, C extends ProblemCode>(
 		send: (store: StoreStub) => Promise<Answer<A>>,
 		safeTwice: boolean,
+		options = safeTwice ? OURS : undefined,
 	): Effect.Effect<A, Refusal<C | "retry_later">> =>
-		later(answer(async () => send(stub()), safeTwice, exitOf<A, C>));
+		later(answer(async () => send(stub(options)), safeTwice, exitOf<A, C>));
 
 	return {
 		devices: (may: May) =>
@@ -287,12 +305,16 @@ export const storeOf = (
 					return response.webSocket === null ? response.json() : { value: response };
 				};
 
-				return ask<Response, DialRefuses>(async (store) => {
-					const opened = open(store);
-					opening = opened;
+				return ask<Response, DialRefuses>(
+					async (store) => {
+						const opened = open(store);
+						opening = opened;
 
-					return opened;
-				}, false).pipe(
+						return opened;
+					},
+					false,
+					DIALLING,
+				).pipe(
 					Effect.onInterrupt(() =>
 						Effect.sync(() => {
 							isLate = true;

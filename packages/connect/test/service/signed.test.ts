@@ -72,7 +72,9 @@ describe("a Mac's call", () => {
 
 		expect(
 			await refusal(
-				await send(path, { headers: { Upgrade: "websocket", "Loopback-Connect-Pass": pass } }),
+				await send(path, {
+					headers: { Upgrade: "websocket", "Loopback-Connect-Pass-Token": pass },
+				}),
 			),
 		).toBe("401 signature.invalid");
 		expect(

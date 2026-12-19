@@ -13,7 +13,7 @@ import { refuse, refused, refuseFor } from "../domain/refusals.ts";
 import type { Refusal } from "../domain/refusals.ts";
 import { CONNECT, EVENTS } from "../log/index.ts";
 import { storeOf } from "../store/calls.ts";
-import type { Dial, Store, StoreStub } from "../store/calls.ts";
+import type { Dial, Store, StoreStub, StubOptions } from "../store/calls.ts";
 import type { Callers, Limit } from "./caller.ts";
 import { registerRoutes } from "./generated/app.gen.ts";
 import type { AppEnv, RouteDeps } from "./generated/runtime.gen.ts";
@@ -43,7 +43,7 @@ export interface Stores {
 	readonly idFromName: (name: string) => DurableObjectId;
 	readonly idFromString: (id: string) => DurableObjectId;
 	// oxlint-disable-next-line anti-slop/no-unknown-returns, quality/no-unknown-returns -- the platform types a stub's calls through its own RPC mapping, which no interface of ours can name; `storeOf` takes it as the calls the class declares
-	readonly get: (id: DurableObjectId) => unknown;
+	readonly get: (id: DurableObjectId, options?: StubOptions) => unknown;
 }
 
 /** What a deployment makes Connect of. */
@@ -325,14 +325,14 @@ export const createConnect = <Env extends ConnectBindings>(
 
 		const stores = options.store(env, ctx);
 
-		const stubOf = (id: DurableObjectId) =>
+		const stubOf = (id: DurableObjectId, stubOptions?: StubOptions) =>
 			// SAFETY: the namespace is of the class `connectStore` answers, which is a `StoreStub`.
 			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as above: the platform's own types for a stub can't be named here
-			stores.get(id) as StoreStub;
+			stores.get(id, stubOptions) as StoreStub;
 
 		const at = (id: DurableObjectId) =>
 			storeOf(
-				() => stubOf(id),
+				(stubOptions) => stubOf(id, stubOptions),
 				env,
 				(work) => {
 					ctx.waitUntil(work);

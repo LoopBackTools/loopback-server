@@ -53,7 +53,7 @@ export const signCall = async (
 	return {
 		url,
 		headers: {
-			...(pass !== undefined && { "Loopback-Connect-Pass": pass }),
+			...(pass !== undefined && { "Loopback-Connect-Pass-Token": pass }),
 			"Signature-Input": `connect=${parameters}`,
 			Signature: `connect=:${base64(fromB64u(signature))}:`,
 			...(digest !== undefined && {

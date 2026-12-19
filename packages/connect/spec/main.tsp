@@ -22,7 +22,7 @@ using OpenAPI;
  * its calls with its machine key, as an HTTP Message Signature (RFC 9421) labelled `connect` over
  * `@method`, `@target-uri` and, with a body, `content-digest`, with `created`, `nonce`, `keyid` (the
  * public key itself), `alg="ecdsa-p256-sha256"` and `tag="loopback-connect-1"`. Beside it goes the Mac's
- * pass, in `Loopback-Connect-Pass`. It is checked first, and without a good one the call goes no further.
+ * pass, in `Loopback-Connect-Pass-Token`. It is checked first, and without a good one the call goes no further.
  *
  * A refusal is a `Problem`, with its code in `Loopback-Connect-Refusal` too. Every response names the
  * latest revision of this contract the server knows in `Loopback-Connect-Revision`. A revision only
@@ -801,7 +801,7 @@ interface Person {
 }
 
 /** What a Mac shows beside its signature (`Pass`). */
-model PassAuth is ApiKeyAuth<ApiKeyLocation.header, "Loopback-Connect-Pass">;
+model PassAuth is ApiKeyAuth<ApiKeyLocation.header, "Loopback-Connect-Pass-Token">;
 
 /** By a Mac, with its pass, signed with its machine key. */
 @route("/stores/{store}")

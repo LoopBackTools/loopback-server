@@ -160,9 +160,9 @@ export const platformRetryable = (cause: unknown): boolean => {
 class Refused extends Data.TaggedError("Refused")<{ readonly cause: unknown }> {}
 
 /**
- * A deploy resets every store, and a store restarts itself once newer code calls it; either way its
- * new instance is up within moments, and a retry on a fresh stub reaches it: five more tries, from
- * 100 ms, doubling, with jitter.
+ * A store restarts itself once newer code calls it, and a deploy resets one that is still awake on the
+ * old code minutes later; either way its new instance is up within moments, and a retry on a fresh stub
+ * reaches it: five more tries, from 100 ms, doubling, with jitter.
  */
 const RETRY = {
 	schedule: Schedule.exponential("100 millis").pipe(Schedule.jittered),

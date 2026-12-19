@@ -319,7 +319,7 @@ const passKey = sha256("loopback-connect test: pass key");
 const passed = fields("loopback-connect/pass/1", store, machineOf(mac).bytes);
 
 const pass = {
-	header: "Loopback-Connect-Pass",
+	header: "Loopback-Connect-Pass-Token",
 	key: b64u(passKey),
 	store,
 	machine: machineOf(mac).public,

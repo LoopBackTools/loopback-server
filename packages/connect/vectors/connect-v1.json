@@ -304,7 +304,7 @@
 		"signature": "7RYMep6G5eEyh-82usp7jqGGrXpSREAVCtCEi0-ryTwD2q-72uki8UrbbxaKhcTfRyM2R9xiFN2KoXgopJ3wsA"
 	},
 	"pass": {
-		"header": "Loopback-Connect-Pass",
+		"header": "Loopback-Connect-Pass-Token",
 		"key": "0tOrBndldGb3JsAsoTBBBJQae0umM7axblYBd2HR1i0",
 		"store": "f732491999396d1375395c465e6b2b399da68cb2c55f8d73eebd376301c983fc",
 		"machine": "BCNky12TsxL5jCKynd3NhazqxZwq8dxJ_4-2-NQ9VEMZi5gcLj3ccZH-wlLLkOSK6n-HrUTj9jB5knbNVnyQeeo",
