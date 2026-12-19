@@ -77,6 +77,8 @@ describe("the server line, as pnpm pack:release packs it", () => {
 			"@loopbacktools/server": [
 				"dist/src/edge/generated/",
 				"dist/src/log/generated/",
+				"dist/src/composite.d.ts",
+				"dist/src/composite.js",
 				"dist/src/core/index.d.ts",
 				"dist/src/core/index.js",
 				"dist/src/edge/index.d.ts",

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- **`@loopbacktools/server/composite` is a new entry point: the joined signature of RFC 10073, ML-DSA-87 with
+  ECDSA P-384.** It makes pairs, signs and checks, under a context where one is given, reads and writes compact
+  JWS, and joins halves that were made in two places. Nothing in the server uses it yet, so a deployment has
+  nothing to set. One that calls it needs the compatibility flag `webcrypto_modern_algorithms`, and a script
+  Node 24.7 or later. Without them it answers `"unsupported"`, and never that a signature is bad.
+
 ## [0.12.2] - 2026-12-18
 
 Loopback's contract is unchanged, at revision 6, Messages' at revision 2, and the cores' RPC at revision 2.

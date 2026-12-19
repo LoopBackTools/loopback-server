@@ -128,6 +128,22 @@ export default {
 };
 `;
 
+/** A project for one of the joined signature's test files, in a Worker with these flags and nothing bound. */
+const compositeProject = (name: string, compatibilityFlags: Array<string>, file: string) => ({
+	plugins: [
+		cloudflareTest({ miniflare: { compatibilityDate: "2026-10-19", compatibilityFlags } }),
+		aSlotForEveryFile,
+		consoleOffTheChannel,
+	],
+	test: {
+		name,
+		include: [`test/composite/${file}.test.ts`],
+		maxWorkers: 2,
+		// With the log's: each is one file that asks nothing of a store.
+		sequence: { groupOrder: 3 },
+	},
+});
+
 export default defineConfig({
 	test: {
 		disableConsoleIntercept: true,
@@ -313,6 +329,24 @@ export default defineConfig({
 					include: ["test/log/**/*.test.ts"],
 					// The boundaries' tests run in a Workers project of theirs.
 					exclude: ["test/log/boundaries.test.ts"],
+					environment: "node",
+					// With the edge's Node tests: both take the default number of workers.
+					sequence: { groupOrder: 5 },
+				},
+			},
+			// The joined signature's module, in the Workers runtime with the flag it needs, and on Node,
+			// where a deployment's own scripts sign. The same file runs in both, so one can't take what the
+			// other refuses. Node 22 has no ML-DSA, so there the module is held to saying so instead.
+			compositeProject("composite-workers", ["webcrypto_modern_algorithms"], "composite"),
+			compositeProject("composite-unsupported", [], "unsupported"),
+			{
+				test: {
+					name: "composite",
+					include: [
+						process.versions.node.startsWith("22.")
+							? "test/composite/unsupported.test.ts"
+							: "test/composite/composite.test.ts",
+					],
 					environment: "node",
 					// With the edge's Node tests: both take the default number of workers.
 					sequence: { groupOrder: 5 },

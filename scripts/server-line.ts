@@ -21,8 +21,8 @@ export const serverLine = (root: string): PackOptions => ({
 	// The code generated from a contract is not committed, nor is a package's version, generated into
 	// src/log, so a change to what a package ships could leave either behind without anything failing.
 	// A deployment imports each of the server's subpaths by name, and each of Messages', so every one
-	// ships its types and its code, as publishConfig.exports names them: the server's /core, /edge,
-	// /log, /names, /release, /restart, /rpc and /wire, and Messages' /client, /contract,
+	// ships its types and its code, as publishConfig.exports names them: the server's /composite,
+	// /core, /edge, /log, /names, /release, /restart, /rpc and /wire, and Messages' /client, /contract,
 	// /contract/document, /contract/schema, /core, /edge, /rpc and /wire. Messages' contract document
 	// imports the OpenAPI document of each of its revisions, which its build copies into dist/openapi.
 	mustShip: {
@@ -30,6 +30,8 @@ export const serverLine = (root: string): PackOptions => ({
 		"@loopbacktools/server": [
 			"dist/src/edge/generated/",
 			"dist/src/log/generated/",
+			"dist/src/composite.d.ts",
+			"dist/src/composite.js",
 			"dist/src/core/index.d.ts",
 			"dist/src/core/index.js",
 			"dist/src/edge/index.d.ts",

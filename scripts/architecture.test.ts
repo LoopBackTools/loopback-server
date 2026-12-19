@@ -13,6 +13,7 @@ import type { Import } from "../tools/architecture/imports.ts";
  *     server/log         →  nothing of the workspace
  *     server/names.ts    →  nothing at all
  *     server/restart.ts  →  nothing of the workspace
+ *     server/composite.ts →  nothing at all
  *     server/release     →  Node's own modules, and semver once it has verified it
  *     client             →  contract
  *     messages/domain    →  nothing of the workspace outside Messages
@@ -87,9 +88,10 @@ const LOG = `${SERVER_SRC}/log`;
 const RELEASE = `${SERVER_SRC}/release`;
 const NAMES = `${SERVER_SRC}/names.ts`;
 const RESTART = `${SERVER_SRC}/restart.ts`;
+const COMPOSITE = `${SERVER_SRC}/composite.ts`;
 
 /** The server's parts, by the folder or file each one's source is in. Every module is in one. */
-const SERVER_PARTS = [CORE, RPC, EDGE, LOG, RELEASE, NAMES, RESTART];
+const SERVER_PARTS = [CORE, RPC, EDGE, LOG, RELEASE, NAMES, RESTART, COMPOSITE];
 
 const MESSAGES_SRC = "packages/messages/src";
 
@@ -111,6 +113,7 @@ const ALLOWED: Reach = {
 	[LOG]: [],
 	[NAMES]: [],
 	[RESTART]: [],
+	[COMPOSITE]: [],
 	"packages/client/src": ["@loopbacktools/contract"],
 	// Messages reaches the server only by what the server publishes: its core and its log write the
 	// server's line, and answer as its treaty says; its RPC publishes the server's RPC's answers'
@@ -185,13 +188,15 @@ const ALLOWED_REACH: Reach = {
 	[RELEASE]: [],
 	[NAMES]: [],
 	[RESTART]: [],
+	[COMPOSITE]: [],
 };
 
 /**
  * The parts that import nothing at all, not even a package or a type: what a login imports to hold
- * its names to the gate's rule costs it no more than the rule.
+ * its names to the gate's rule costs it no more than the rule, and a script that imports the joined
+ * signature to sign with brings none of the server.
  */
-const NOTHING = [NAMES];
+const NOTHING = [NAMES, COMPOSITE];
 
 /**
  * The parts that import nothing but Node's own modules (`node:*`) and their own files, and the
