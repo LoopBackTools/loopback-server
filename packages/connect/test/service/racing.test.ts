@@ -33,14 +33,16 @@ beforeEach(() => {
 
 const WAITING = "a".repeat(32);
 
+/**
+ * The far ends of the sockets made here, kept for as long as this file runs: an end that nothing holds is
+ * collected as garbage sooner or later, which closes the other one too.
+ */
+const farEnds: Array<WebSocket> = [];
+
 /** A socket that only keeps what it was told. */
 const deafSocket = (): WebSocket => {
-	const [socket] = Object.values(new WebSocketPair());
-
-	if (socket === undefined) {
-		throw new Error("The platform made no socket.");
-	}
-
+	const { 0: socket, 1: far } = new WebSocketPair();
+	farEnds.push(far);
 	socket.accept();
 
 	return socket;
