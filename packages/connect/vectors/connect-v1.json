@@ -1,0 +1,277 @@
+{
+	"about": "Loopback Connect's shared test values. A key's private half is the SHA-256 of its phrase. `bytes` is hex, and everything else in bytes is base64url without padding. Signatures are ECDSA P-256 with SHA-256 over `bytes`, so check them and never expect to make the same.",
+	"keys": {
+		"mac": {
+			"person": {
+				"phrase": "loopback-connect test: mac person",
+				"public": "BJWL1tkV-vvzSiUrnK7FyTnxCC2LSJAkYLA3npbzfh9IyTlkRPncPm09Q4ccc0Rv6GxP1Ejti-WabdKJBxe8Rk8",
+				"id": "iM2JzfoovePjjl6mc3YMlddmZQ1xHaVbSdDKqCBhzPI"
+			},
+			"approval": {
+				"phrase": "loopback-connect test: mac approval",
+				"public": "BNdkeMkDjK551TQ9OzWFIK4Sgf2ex_hvRolwQGhXXhq8NV4-UKabiRZrE9z0p3xQukwQhzlfmL3FLnVRHjADGxQ",
+				"id": "NJE7Y4iuJ91NvjMjrc3iyTdjvNBZknyVNKdmBUfuh8k"
+			},
+			"machine": {
+				"phrase": "loopback-connect test: mac machine",
+				"public": "BCNky12TsxL5jCKynd3NhazqxZwq8dxJ_4-2-NQ9VEMZi5gcLj3ccZH-wlLLkOSK6n-HrUTj9jB5knbNVnyQeeo",
+				"id": "6Fjrs6p2ehnhVooAaOQ6n0LmK7BjII5bw0nJKGQUGmQ"
+			}
+		},
+		"phone": {
+			"person": {
+				"phrase": "loopback-connect test: phone person",
+				"public": "BAXEhleGlD1S_1wgfqlHpyXoer5P-sC76FaDybZDxEz7HhzOWxCWKgkcQc8sXIv_kvt24NL0M70Ej3v_2gD4Wig",
+				"id": "uwxE4-dYYChWvHSgPjohy8HwvJZ23xtws_NG8ToFMjM"
+			},
+			"approval": {
+				"phrase": "loopback-connect test: phone approval",
+				"public": "BKziYuoxk3mmgUPUhEIU3congaw-BbD9zjxNmHQP85XOZ3322CX1qVVt9clWwkxMqoX8_P0YUsB7eCWtHGra-08",
+				"id": "CRw_wBYCvcJdjoZ0hDBdLCbgjewHDDPYr-DYYUHyI3s"
+			}
+		},
+		"other": {
+			"person": {
+				"phrase": "loopback-connect test: other person",
+				"public": "BMawrpTnvZH0iYh0iFBVTAfWkvszRZ5RHdGUHAExWzBAzBh83YpV7P6kNfn98lcCcF-eR4n596k84KPPvz2Vl5o",
+				"id": "5lzFqgZVikhlUdAtZ3T918QA9Tty_lUw-QLa97DtIx8"
+			},
+			"approval": {
+				"phrase": "loopback-connect test: other approval",
+				"public": "BOQ4DdtoG-kICbzqa39HExA9lePGxJo4HfbRnAi1BdD_uwtuZdeuF97RmvJ1s3nm7tuhEW-u8y_qYJ5NI682-8U",
+				"id": "EN1hY0P92nG9NfxiSEooODWHlCSWJW2IelVIUxYpDoc"
+			},
+			"machine": {
+				"phrase": "loopback-connect test: other machine",
+				"public": "BM5PF5fUTOTECRZjuc7j5a6tMT5izPc6Kh6BddX6CQVNJlyMKpABU5pDxMwyGjuDl6KQVGWNhb-wO_WfoPUpbdk",
+				"id": "S7esyUu1C74iLmcOEj92XJwQwb5KR3M4tZvtT-2dmTk"
+			}
+		}
+	},
+	"fields": [
+		{
+			"values": ["loopback-connect/example/1", "ab", "c"],
+			"bytes": "0000001a6c6f6f706261636b2d636f6e6e6563742f6578616d706c652f310000000261620000000163"
+		},
+		{
+			"values": ["loopback-connect/example/1", "a", "bc"],
+			"bytes": "0000001a6c6f6f706261636b2d636f6e6e6563742f6578616d706c652f310000000161000000026263"
+		},
+		{
+			"values": ["loopback-connect/example/1", null, "Zoé"],
+			"bytes": "0000001a6c6f6f706261636b2d636f6e6e6563742f6578616d706c652f3100000000000000045a6fc3a9"
+		}
+	],
+	"store": "f732491999396d1375395c465e6b2b399da68cb2c55f8d73eebd376301c983fc",
+	"pairing": {
+		"window": "86b55801a0890ea0cb8e63eaf86f0412",
+		"holder": {
+			"statement": {
+				"side": "holder",
+				"id": "6Fjrs6p2ehnhVooAaOQ6n0LmK7BjII5bw0nJKGQUGmQ",
+				"kind": "mac",
+				"name": "Study Mac",
+				"keys": {
+					"person": "BJWL1tkV-vvzSiUrnK7FyTnxCC2LSJAkYLA3npbzfh9IyTlkRPncPm09Q4ccc0Rv6GxP1Ejti-WabdKJBxe8Rk8",
+					"approval": "BNdkeMkDjK551TQ9OzWFIK4Sgf2ex_hvRolwQGhXXhq8NV4-UKabiRZrE9z0p3xQukwQhzlfmL3FLnVRHjADGxQ",
+					"machine": "BCNky12TsxL5jCKynd3NhazqxZwq8dxJ_4-2-NQ9VEMZi5gcLj3ccZH-wlLLkOSK6n-HrUTj9jB5knbNVnyQeeo"
+				}
+			},
+			"bytes": "0000001c6c6f6f706261636b2d636f6e6e6563742f73746174656d656e742f3100000006686f6c6465720000002b36466a727336703265686e68566f6f41614f51366e304c6d4b37426a4949356277306e4a4b475155476d51000000036d6163000000095374756479204d616300000041042364cb5d93b312f98c22b29dddcd85aceac59c2af1dc49ff8fb6f8d43d5443198b981c2e3ddc7191fec252cb90e48aea7f87ad44e3f630799276cd567c9079ea0000004104958bd6d915fafbf34a252b9caec5c939f1082d8b48902460b0379e96f37e1f48c9396444f9dc3e6d3d43871c73446fe86c4fd448ed8be59a6dd2890717bc464f0000004104d76478c9038cae79d5343d3b358520ae1281fd9ec7f86f4689704068575e1abc355e3e50a69b89166b13dcf4a77c50ba4c1087395f98bdc52e75511e30031b14",
+			"random": "jUfPNJnZS9UOT-r2g64Oxw",
+			"commit": "Vf06jntSyKUJ3vP9aTfSKil2Hu9X6GkI6MqIr_bcZOc",
+			"proof": {
+				"bytes": "000000186c6f6f706261636b2d636f6e6e6563742f70726f6f662f3100000006686f6c646572000000204d3296c57d9e6c737727f29c59b3557c8a43ba0c936f2e7b483dbbedcaeaf2cf",
+				"signatures": {
+					"person": "dH3SpFZtgNdV_V234SymOa-esK1hXkFDMEoi2BtdPDlTOhv4pFKInlmXmrLXX2MK-_WxqJvVd6URfDWU2gf6zw",
+					"approval": "SBfji2YfI37Kwucp9yvfODkWnUvUkQyI34zia4eT6BDW73b_Z2l9QAr-jfh83GtB3x0ElBjW_R462gHnhQYh6g",
+					"machine": "KADyzhNkGHptkUIS_Lsc1ri66QcF2ZVgYfWFEF9okC519ScevIs84Q_1y2xVMz0-sDHDI_d8wEDYBx0stgHM0A"
+				}
+			}
+		},
+		"joiner": {
+			"statement": {
+				"side": "joiner",
+				"id": "uwxE4-dYYChWvHSgPjohy8HwvJZ23xtws_NG8ToFMjM",
+				"kind": "phone",
+				"name": "Zoé’s iPhone",
+				"keys": {
+					"person": "BAXEhleGlD1S_1wgfqlHpyXoer5P-sC76FaDybZDxEz7HhzOWxCWKgkcQc8sXIv_kvt24NL0M70Ej3v_2gD4Wig",
+					"approval": "BKziYuoxk3mmgUPUhEIU3congaw-BbD9zjxNmHQP85XOZ3322CX1qVVt9clWwkxMqoX8_P0YUsB7eCWtHGra-08"
+				}
+			},
+			"bytes": "0000001c6c6f6f706261636b2d636f6e6e6563742f73746174656d656e742f31000000066a6f696e65720000002b75777845342d64595943685776485367506a6f6879384877764a5a3233787477735f4e4738546f464d6a4d0000000570686f6e650000000f5a6fc3a9e2809973206950686f6e6500000000000000410405c4865786943d52ff5c207ea947a725e87abe4ffac0bbe85683c9b643c44cfb1e1cce5b10962a091c41cf2c5c8bff92fb76e0d2f433bd048f7bffda00f85a280000004104ace262ea319379a68143d4844214ddca2781ac3e05b0fdce3c4d98740ff395ce677df6d825f5a9556df5c956c24c4caa85fcfcfd1852c07b7825ad1c6adafb4f",
+			"random": "xlGIEa59FVNjXKCheg3Jfw",
+			"commit": "-AYdR-8AAu0AyClLcufkqCh1Xh41LmANY8FR6qJup_A",
+			"proof": {
+				"bytes": "000000186c6f6f706261636b2d636f6e6e6563742f70726f6f662f31000000066a6f696e6572000000204d3296c57d9e6c737727f29c59b3557c8a43ba0c936f2e7b483dbbedcaeaf2cf",
+				"signatures": {
+					"person": "ITJjk8p4cUcdO-K2DgPoCV7HSPPwkM94FbRrii8DSgOtrn7MM0T9x5S9TLg0QiciWY8WZ9BhB97rGqpDP0_Svg",
+					"approval": "6yjZqV5WanOMHdUNsKYduJdr8CPxt_uwrgYgEAcoxsfbxL8k4hij32qhkwolf5P-PY4Z2G5kpRmC25cB-ZCOlA"
+				}
+			}
+		},
+		"scan": "loopback-connect/scan/1 86b55801a0890ea0cb8e63eaf86f0412 Vf06jntSyKUJ3vP9aTfSKil2Hu9X6GkI6MqIr_bcZOc",
+		"transcript": "TTKWxX2ebHN3J_KcWbNVfIpDugyTby57SD277crq8s8",
+		"digits": "921066",
+		"digitsBack": "041",
+		"approve": {
+			"mac": "6Fjrs6p2ehnhVooAaOQ6n0LmK7BjII5bw0nJKGQUGmQ",
+			"number": "_6tqylPmhz3fnLZoOONNXP2xHgTKwhI-Mjg8bE9zcGU",
+			"agents": "no",
+			"bytes": "0000001a6c6f6f706261636b2d636f6e6e6563742f617070726f76652f31000000204d3296c57d9e6c737727f29c59b3557c8a43ba0c936f2e7b483dbbedcaeaf2cf0000002b36466a727336703265686e68566f6f41614f51366e304c6d4b37426a4949356277306e4a4b475155476d5100000020ffab6aca53e6873ddf9cb66838e34d5cfdb11e04cac2123e32383c6c4f737065000000026e6f",
+			"signature": "KjLS5yzi4LpWzQujTnaadfKcPEERr1QdLXu_apXbpHQv_sX_aHFEUNfWc_IG4i71EkCE15KS92RPJ1iKXKJzYA"
+		},
+		"macs": {
+			"macs": [
+				{
+					"id": "6Fjrs6p2ehnhVooAaOQ6n0LmK7BjII5bw0nJKGQUGmQ",
+					"name": "Study Mac",
+					"machine": "BCNky12TsxL5jCKynd3NhazqxZwq8dxJ_4-2-NQ9VEMZi5gcLj3ccZH-wlLLkOSK6n-HrUTj9jB5knbNVnyQeeo"
+				},
+				{
+					"id": "S7esyUu1C74iLmcOEj92XJwQwb5KR3M4tZvtT-2dmTk",
+					"name": "Work Mac",
+					"machine": "BM5PF5fUTOTECRZjuc7j5a6tMT5izPc6Kh6BddX6CQVNJlyMKpABU5pDxMwyGjuDl6KQVGWNhb-wO_WfoPUpbdk"
+				}
+			],
+			"bytes": "000000176c6f6f706261636b2d636f6e6e6563742f6d6163732f31000000204d3296c57d9e6c737727f29c59b3557c8a43ba0c936f2e7b483dbbedcaeaf2cf0000002b36466a727336703265686e68566f6f41614f51366e304c6d4b37426a4949356277306e4a4b475155476d51000000095374756479204d616300000041042364cb5d93b312f98c22b29dddcd85aceac59c2af1dc49ff8fb6f8d43d5443198b981c2e3ddc7191fec252cb90e48aea7f87ad44e3f630799276cd567c9079ea0000002b5337657379557531433734694c6d634f456a3932584a77517762354b52334d34745a7674542d32646d546b00000008576f726b204d61630000004104ce4f1797d44ce4c4091663b9cee3e5aead313e62ccf73a2a1e8175d5fa09054d265c8c2a9001539a43c4cc321a3b8397a29054658d85bfb03bf59fa0f5296dd9",
+			"signature": "MvwCVvHaTPNxN8kMjla2COxLKLB6CtBTenX96C-8r53cxFe61xjJKaFMDdfAnfe0GxFk-jUQp_BslGfFGvVOdg"
+		}
+	},
+	"list": {
+		"entries": [
+			{
+				"entry": {
+					"entry": "0f8fad5b-d9cb-469f-a165-70867728950e",
+					"approvedAt": "2026-12-19T10:00:00.000Z",
+					"approvedBy": "this-mac",
+					"agents": "no",
+					"agentsBy": "this-mac",
+					"id": "uwxE4-dYYChWvHSgPjohy8HwvJZ23xtws_NG8ToFMjM",
+					"kind": "phone",
+					"name": "Zoé’s iPhone",
+					"keys": {
+						"person": "BAXEhleGlD1S_1wgfqlHpyXoer5P-sC76FaDybZDxEz7HhzOWxCWKgkcQc8sXIv_kvt24NL0M70Ej3v_2gD4Wig",
+						"approval": "BKziYuoxk3mmgUPUhEIU3congaw-BbD9zjxNmHQP85XOZ3322CX1qVVt9clWwkxMqoX8_P0YUsB7eCWtHGra-08"
+					}
+				},
+				"bytes": "000000186c6f6f706261636b2d636f6e6e6563742f656e7472792f310000002430663866616435622d643963622d343639662d613136352d3730383637373238393530650000002b75777845342d64595943685776485367506a6f6879384877764a5a3233787477735f4e4738546f464d6a4d0000000570686f6e650000000f5a6fc3a9e2809973206950686f6e6500000000000000410405c4865786943d52ff5c207ea947a725e87abe4ffac0bbe85683c9b643c44cfb1e1cce5b10962a091c41cf2c5c8bff92fb76e0d2f433bd048f7bffda00f85a280000004104ace262ea319379a68143d4844214ddca2781ac3e05b0fdce3c4d98740ff395ce677df6d825f5a9556df5c956c24c4caa85fcfcfd1852c07b7825ad1c6adafb4f00000018323032362d31322d31395431303a30303a30302e3030305a00000008746869732d6d6163000000026e6f00000008746869732d6d6163"
+			},
+			{
+				"entry": {
+					"entry": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+					"approvedAt": "2026-12-19T10:05:00.000Z",
+					"approvedBy": "0f8fad5b-d9cb-469f-a165-70867728950e",
+					"agents": "list",
+					"agentsBy": "0f8fad5b-d9cb-469f-a165-70867728950e",
+					"id": "S7esyUu1C74iLmcOEj92XJwQwb5KR3M4tZvtT-2dmTk",
+					"kind": "mac",
+					"name": "Work Mac",
+					"keys": {
+						"person": "BMawrpTnvZH0iYh0iFBVTAfWkvszRZ5RHdGUHAExWzBAzBh83YpV7P6kNfn98lcCcF-eR4n596k84KPPvz2Vl5o",
+						"approval": "BOQ4DdtoG-kICbzqa39HExA9lePGxJo4HfbRnAi1BdD_uwtuZdeuF97RmvJ1s3nm7tuhEW-u8y_qYJ5NI682-8U",
+						"machine": "BM5PF5fUTOTECRZjuc7j5a6tMT5izPc6Kh6BddX6CQVNJlyMKpABU5pDxMwyGjuDl6KQVGWNhb-wO_WfoPUpbdk"
+					}
+				},
+				"bytes": "000000186c6f6f706261636b2d636f6e6e6563742f656e7472792f310000002437633965363637392d373432352d343064652d393434622d6530376663316639306165370000002b5337657379557531433734694c6d634f456a3932584a77517762354b52334d34745a7674542d32646d546b000000036d616300000008576f726b204d61630000004104ce4f1797d44ce4c4091663b9cee3e5aead313e62ccf73a2a1e8175d5fa09054d265c8c2a9001539a43c4cc321a3b8397a29054658d85bfb03bf59fa0f5296dd90000004104c6b0ae94e7bd91f48988748850554c07d692fb33459e511dd1941c01315b3040cc187cdd8a55ecfea435f9fdf25702705f9e4789f9f7a93ce0a3cfbf3d95979a0000004104e4380ddb681be90809bcea6b7f4713103d95e3c6c49a381df6d19c08b505d0ffbb0b6e65d7ae17ded19af275b379e6eedba1116faef32fea609e4d23af36fbc500000018323032362d31322d31395431303a30353a30302e3030305a0000002430663866616435622d643963622d343639662d613136352d373038363737323839353065000000046c6973740000002430663866616435622d643963622d343639662d613136352d373038363737323839353065"
+			}
+		],
+		"versions": [
+			{
+				"number": 1,
+				"listed": ["0f8fad5b-d9cb-469f-a165-70867728950e"],
+				"shutOut": [],
+				"print": "Tqc4eqz5HnKZTsl95K1uZX_hZgvlRa1Fk59y8mz9b8k"
+			},
+			{
+				"number": 2,
+				"listed": ["0f8fad5b-d9cb-469f-a165-70867728950e", "7c9e6679-7425-40de-944b-e07fc1f90ae7"],
+				"shutOut": [],
+				"print": "hCAe9KWb54dCZ-ZNReLm3f2wBkBklfevTfHulLwM5HA"
+			},
+			{
+				"number": 3,
+				"listed": ["0f8fad5b-d9cb-469f-a165-70867728950e"],
+				"shutOut": ["7c9e6679-7425-40de-944b-e07fc1f90ae7"],
+				"print": "Fk549R-LWobYpV9T27-ON20A9sUH6ztRvKVv8wJ8Mxs"
+			},
+			{
+				"number": 4,
+				"listed": [],
+				"shutOut": [],
+				"print": "lTngWY1vT_w2RZoK5w4ZJxZ3fb3b0BVvC4Uun50X5uo"
+			}
+		],
+		"seen": {
+			"number": 2,
+			"print": "hCAe9KWb54dCZ-ZNReLm3f2wBkBklfevTfHulLwM5HA",
+			"sig": "PZ3Sr9zIHQBTY_Qo0hnpcuf-NaK3N61sA2EFdSoHI9ArNg699E90aGQU4R7QxnwR359XGMevd-E1tLauL03H0w"
+		},
+		"grant": {
+			"mac": "6Fjrs6p2ehnhVooAaOQ6n0LmK7BjII5bw0nJKGQUGmQ",
+			"number": "_6tqylPmhz3fnLZoOONNXP2xHgTKwhI-Mjg8bE9zcGU",
+			"entry": {
+				"entry": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+				"approvedAt": "2026-12-19T10:05:00.000Z",
+				"approvedBy": "0f8fad5b-d9cb-469f-a165-70867728950e",
+				"agents": "read",
+				"agentsBy": "0f8fad5b-d9cb-469f-a165-70867728950e",
+				"id": "S7esyUu1C74iLmcOEj92XJwQwb5KR3M4tZvtT-2dmTk",
+				"kind": "mac",
+				"name": "Work Mac",
+				"keys": {
+					"person": "BMawrpTnvZH0iYh0iFBVTAfWkvszRZ5RHdGUHAExWzBAzBh83YpV7P6kNfn98lcCcF-eR4n596k84KPPvz2Vl5o",
+					"approval": "BOQ4DdtoG-kICbzqa39HExA9lePGxJo4HfbRnAi1BdD_uwtuZdeuF97RmvJ1s3nm7tuhEW-u8y_qYJ5NI682-8U",
+					"machine": "BM5PF5fUTOTECRZjuc7j5a6tMT5izPc6Kh6BddX6CQVNJlyMKpABU5pDxMwyGjuDl6KQVGWNhb-wO_WfoPUpbdk"
+				}
+			},
+			"bytes": "000000186c6f6f706261636b2d636f6e6e6563742f6772616e742f310000002b36466a727336703265686e68566f6f41614f51366e304c6d4b37426a4949356277306e4a4b475155476d5100000020ffab6aca53e6873ddf9cb66838e34d5cfdb11e04cac2123e32383c6c4f737065000001c9000000186c6f6f706261636b2d636f6e6e6563742f656e7472792f310000002437633965363637392d373432352d343064652d393434622d6530376663316639306165370000002b5337657379557531433734694c6d634f456a3932584a77517762354b52334d34745a7674542d32646d546b000000036d616300000008576f726b204d61630000004104ce4f1797d44ce4c4091663b9cee3e5aead313e62ccf73a2a1e8175d5fa09054d265c8c2a9001539a43c4cc321a3b8397a29054658d85bfb03bf59fa0f5296dd90000004104c6b0ae94e7bd91f48988748850554c07d692fb33459e511dd1941c01315b3040cc187cdd8a55ecfea435f9fdf25702705f9e4789f9f7a93ce0a3cfbf3d95979a0000004104e4380ddb681be90809bcea6b7f4713103d95e3c6c49a381df6d19c08b505d0ffbb0b6e65d7ae17ded19af275b379e6eedba1116faef32fea609e4d23af36fbc500000018323032362d31322d31395431303a30353a30302e3030305a0000002430663866616435622d643963622d343639662d613136352d37303836373732383935306500000004726561640000002430663866616435622d643963622d343639662d613136352d373038363737323839353065",
+			"signature": "FL7JeK4gR9iuVjpTi_YLfI_uue8lSquXY_DgeZnkRHk6cSLTpiEIw84G1k4WZfUy1VlWoguB1nblxs-KW6jE7g"
+		}
+	},
+	"register": {
+		"statement": {
+			"side": "device",
+			"id": "uwxE4-dYYChWvHSgPjohy8HwvJZ23xtws_NG8ToFMjM",
+			"kind": "phone",
+			"name": "Zoé’s iPhone",
+			"keys": {
+				"person": "BAXEhleGlD1S_1wgfqlHpyXoer5P-sC76FaDybZDxEz7HhzOWxCWKgkcQc8sXIv_kvt24NL0M70Ej3v_2gD4Wig",
+				"approval": "BKziYuoxk3mmgUPUhEIU3congaw-BbD9zjxNmHQP85XOZ3322CX1qVVt9clWwkxMqoX8_P0YUsB7eCWtHGra-08"
+			}
+		},
+		"bytes": "0000001b6c6f6f706261636b2d636f6e6e6563742f72656769737465722f310000004066373332343931393939333936643133373533393563343635653662326233393964613638636232633535663864373365656264333736333031633938336663000001030000001c6c6f6f706261636b2d636f6e6e6563742f73746174656d656e742f31000000066465766963650000002b75777845342d64595943685776485367506a6f6879384877764a5a3233787477735f4e4738546f464d6a4d0000000570686f6e650000000f5a6fc3a9e2809973206950686f6e6500000000000000410405c4865786943d52ff5c207ea947a725e87abe4ffac0bbe85683c9b643c44cfb1e1cce5b10962a091c41cf2c5c8bff92fb76e0d2f433bd048f7bffda00f85a280000004104ace262ea319379a68143d4844214ddca2781ac3e05b0fdce3c4d98740ff395ce677df6d825f5a9556df5c956c24c4caa85fcfcfd1852c07b7825ad1c6adafb4f",
+		"signatures": {
+			"person": "7aaj234R9FC2GIeqK90NJDpzRlA3wy2Mh7PwONbsPDySsVlS-mrX-esE_rsxvhdoV1-N8X64Foi0Ap7cedpaxA",
+			"approval": "yo7lYGbmGWYnUUnuMhH_XvNdfA1W53-eGnjTTWt_MEdyRtArF_pP3Y6n9XiPz0qsP_v21c2Q-DMB3d6ZrgVT1A"
+		}
+	},
+	"removed": {
+		"order": "4a17461c63137e2fd734392166e043e5",
+		"out": [
+			{
+				"id": "S7esyUu1C74iLmcOEj92XJwQwb5KR3M4tZvtT-2dmTk",
+				"name": "Work Mac"
+			}
+		],
+		"seen": {
+			"number": 3,
+			"print": "Fk549R-LWobYpV9T27-ON20A9sUH6ztRvKVv8wJ8Mxs",
+			"sig": "kzzWCgq0aZFvB9ZXyPfgUkViVjqaTdjnlMq7V6VJbQ2-eBclmo5EZd9F47UApG2GNZPWbFAXGXUB2u-ohDqLGA"
+		},
+		"bytes": "0000001a6c6f6f706261636b2d636f6e6e6563742f72656d6f7665642f310000002034613137343631633633313337653266643733343339323136366530343365350000002b5337657379557531433734694c6d634f456a3932584a77517762354b52334d34745a7674542d32646d546b00000008576f726b204d6163000000013300000020164e78f51f8b5a86d8a55f53dbbf8e376d00f6c507eb3b51bca56ff3027c331b00000040933cd60a0ab469916f07d657c8f7e0524562563a9a4dd8e794cabb57a5496d0dbe7817259a8e4465df45e3b500a46d863593d66c5017197501daefa8843a8b18",
+		"signature": "xfiOtyEfRzuNGxPkwxLjlIeox3bL5tv88gWeHdODdMxalNo645vGJ5F2kLDcYFhAYmZ8o5O8HyPiu0ap4jtQOQ"
+	},
+	"request": {
+		"method": "PUT",
+		"url": "https://app.loopback.tools/connect/v1/stores/f732491999396d1375395c465e6b2b399da68cb2c55f8d73eebd376301c983fc/address",
+		"body": "{\"way\":\"your-address\",\"address\":\"https://mac.example.com\"}",
+		"headers": {
+			"Content-Digest": "sha-256=:0GfuDUDFHJ0FhS8DaxFpHQX9BZt2kg86NGaY3pfH9kc=:",
+			"Signature-Input": "connect=(\"@method\" \"@target-uri\" \"content-digest\");created=1797674400;nonce=\"VWbZ3WZV8WiQwEtiixSPHQ\";keyid=\"BCNky12TsxL5jCKynd3NhazqxZwq8dxJ_4-2-NQ9VEMZi5gcLj3ccZH-wlLLkOSK6n-HrUTj9jB5knbNVnyQeeo\";alg=\"ecdsa-p256-sha256\";tag=\"loopback-connect-1\"",
+			"Signature": "connect=:TzRtzAVgjJOx3gL7ZxY9DKV1q6U9ooYi+SaeowJ6eDXtmbd8vWXvQO/FHpiVXOFrBLz+hMkz9zQnmWntL6BaDw==:"
+		},
+		"base": "\"@method\": PUT\n\"@target-uri\": https://app.loopback.tools/connect/v1/stores/f732491999396d1375395c465e6b2b399da68cb2c55f8d73eebd376301c983fc/address\n\"content-digest\": sha-256=:0GfuDUDFHJ0FhS8DaxFpHQX9BZt2kg86NGaY3pfH9kc=:\n\"@signature-params\": (\"@method\" \"@target-uri\" \"content-digest\");created=1797674400;nonce=\"VWbZ3WZV8WiQwEtiixSPHQ\";keyid=\"BCNky12TsxL5jCKynd3NhazqxZwq8dxJ_4-2-NQ9VEMZi5gcLj3ccZH-wlLLkOSK6n-HrUTj9jB5knbNVnyQeeo\";alg=\"ecdsa-p256-sha256\";tag=\"loopback-connect-1\""
+	}
+}

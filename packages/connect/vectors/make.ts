@@ -1,0 +1,411 @@
+/**
+ * Writes `connect-v1.json`: bytes, ids, digits and signatures that every side of Connect must agree on,
+ * whatever it is written in. Run it by hand, with `node vectors/make.ts`, only when the contract changes.
+ *
+ * It is written from the contract with Node's `crypto`, and imports nothing of the package, so the
+ * package's own code (WebCrypto) is checked against a second writing of the same rules.
+ *
+ * Every key is made from a phrase in the file: its private key is the SHA-256 of that phrase. They are
+ * for tests and open nothing. ECDSA signatures differ at each run, so a reader verifies the ones here
+ * and never expects to make the same.
+ */
+import { createECDH, createHash, createPrivateKey, sign } from "node:crypto";
+import type { KeyObject } from "node:crypto";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+type Field = string | Buffer | undefined;
+
+const sha256 = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest();
+const b64u = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url");
+const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
+
+/** A label and its fields: each a 4-byte big-endian length, then its bytes. Text is UTF-8 in NFC. */
+const fields = (...values: ReadonlyArray<Field>): Buffer =>
+	Buffer.concat(
+		values.map((value) => {
+			const bytes = Buffer.isBuffer(value)
+				? value
+				: Buffer.from((value ?? "").toString().normalize("NFC"));
+
+			const length = Buffer.alloc(4);
+			length.writeUInt32BE(bytes.length);
+
+			return Buffer.concat([length, bytes]);
+		}),
+	);
+
+interface Key {
+	readonly phrase: string;
+	readonly public: string;
+	readonly id: string;
+	readonly bytes: Buffer;
+	readonly private: KeyObject;
+}
+
+/** The key whose private half is the SHA-256 of `phrase`. */
+const keyOf = (phrase: string): Key => {
+	const d = sha256(phrase);
+	const curve = createECDH("prime256v1");
+	curve.setPrivateKey(d);
+	const bytes = curve.getPublicKey();
+	const x = b64u(bytes.subarray(1, 33));
+	const y = b64u(bytes.subarray(33));
+
+	return {
+		phrase,
+		bytes,
+		public: b64u(bytes),
+		// RFC 7638: the required members alone, in this order, with no spaces.
+		id: b64u(sha256(`{"crv":"P-256","kty":"EC","x":"${x}","y":"${y}"}`)),
+		private: createPrivateKey({
+			key: { kty: "EC", crv: "P-256", d: b64u(d), x, y },
+			format: "jwk",
+		}),
+	};
+};
+
+const signed = (key: Key, bytes: Uint8Array) =>
+	b64u(sign("sha256", bytes, { key: key.private, dsaEncoding: "ieee-p1363" }));
+
+interface Device {
+	readonly kind: "mac" | "phone";
+	readonly name: string;
+	readonly person: Key;
+	readonly approval: Key;
+	readonly machine?: Key;
+}
+
+const idOf = (device: Device) => (device.machine ?? device.person).id;
+
+const statementOf = (side: string, device: Device) =>
+	fields(
+		"loopback-connect/statement/1",
+		side,
+		idOf(device),
+		device.kind,
+		device.name,
+		device.machine?.bytes,
+		device.person.bytes,
+		device.approval.bytes,
+	);
+
+/** Something of each key a device has, by its role. A phone has no machine key, and so no such member. */
+const eachKey = <A>({ person, approval, machine }: Device, of: (key: Key) => A) =>
+	machine === undefined
+		? { person: of(person), approval: of(approval) }
+		: { person: of(person), approval: of(approval), machine: of(machine) };
+
+const statementJson = (side: string, device: Device) => ({
+	side,
+	id: idOf(device),
+	kind: device.kind,
+	name: device.name,
+	keys: eachKey(device, (key) => key.public),
+});
+
+const signatures = (device: Device, bytes: Uint8Array) =>
+	eachKey(device, (key) => signed(key, bytes));
+
+const mac: Device = {
+	kind: "mac",
+	name: "Study Mac",
+	person: keyOf("loopback-connect test: mac person"),
+	approval: keyOf("loopback-connect test: mac approval"),
+	machine: keyOf("loopback-connect test: mac machine"),
+};
+
+// Its name has an e and a combining accent, so a side that forgets NFC disagrees with every value here.
+const phone: Device = {
+	kind: "phone",
+	name: "Zoe\u0301\u2019s iPhone",
+	person: keyOf("loopback-connect test: phone person"),
+	approval: keyOf("loopback-connect test: phone approval"),
+};
+
+const other: Device = {
+	kind: "mac",
+	name: "Work Mac",
+	person: keyOf("loopback-connect test: other person"),
+	approval: keyOf("loopback-connect test: other approval"),
+	machine: keyOf("loopback-connect test: other machine"),
+};
+
+const machineOf = (device: Device) => {
+	if (device.machine === undefined) {
+		throw new Error("Not a Mac.");
+	}
+
+	return device.machine;
+};
+
+const store = hex(sha256("loopback-connect test: store"));
+const randomOf = (what: string) => sha256(`loopback-connect test: ${what}`).subarray(0, 16);
+
+// --- pairing ---
+
+const holderRandom = randomOf("holder random");
+const joinerRandom = randomOf("joiner random");
+const holder = statementOf("holder", mac);
+const joiner = statementOf("joiner", phone);
+const both = [holder, joiner, holderRandom, joinerRandom];
+
+const commitOf = (statement: Buffer, random: Buffer) =>
+	b64u(sha256(fields("loopback-connect/commit/1", statement, random)));
+
+const digitsOf = (label: string, modulo: bigint, width: number) =>
+	(sha256(fields(label, ...both)).readBigUInt64BE(0) % modulo).toString().padStart(width, "0");
+
+const transcript = sha256(fields("loopback-connect/transcript/1", ...both));
+const proofOf = (side: string) => fields("loopback-connect/proof/1", side, transcript);
+const number = sha256("loopback-connect test: a Mac's number");
+const approve = fields("loopback-connect/approve/1", transcript, idOf(mac), number, "no");
+
+const macs = fields(
+	"loopback-connect/macs/1",
+	transcript,
+	...[mac, other].flatMap((each) => [idOf(each), each.name, machineOf(each).bytes]),
+);
+
+const window = hex(randomOf("window"));
+
+// --- a list ---
+
+interface Entry {
+	readonly entry: string;
+	readonly device: Device;
+	readonly approvedAt: string;
+	readonly approvedBy: string;
+	readonly agents: "no" | "list" | "read";
+	readonly agentsBy: string;
+}
+
+const phoneEntry: Entry = {
+	entry: "0f8fad5b-d9cb-469f-a165-70867728950e",
+	device: phone,
+	approvedAt: "2026-12-19T10:00:00.000Z",
+	approvedBy: "this-mac",
+	agents: "no",
+	agentsBy: "this-mac",
+};
+
+const otherEntry: Entry = {
+	entry: "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+	device: other,
+	approvedAt: "2026-12-19T10:05:00.000Z",
+	approvedBy: phoneEntry.entry,
+	agents: "list",
+	agentsBy: phoneEntry.entry,
+};
+
+const entryOf = ({ entry, device, approvedAt, approvedBy, agents, agentsBy }: Entry) =>
+	fields(
+		"loopback-connect/entry/1",
+		entry,
+		idOf(device),
+		device.kind,
+		device.name,
+		device.machine?.bytes,
+		device.person.bytes,
+		device.approval.bytes,
+		approvedAt,
+		approvedBy,
+		agents,
+		agentsBy,
+	);
+
+const entryJson = ({ device, ...entry }: Entry) => {
+	const { side: _, ...rest } = statementJson("", device);
+
+	return { ...entry, ...rest };
+};
+
+// Those listed and those shut out are each one field, itself a list, so an entry moved from the end of
+// the first to the start of the second never leaves the print as it was.
+const printOf = (
+	last: Buffer | undefined,
+	at: number,
+	listed: ReadonlyArray<Entry>,
+	shutOut: ReadonlyArray<Entry>,
+) =>
+	sha256(
+		fields(
+			"loopback-connect/list/1",
+			last,
+			String(at),
+			fields("loopback-connect/listed/1", ...listed.map(entryOf)),
+			fields("loopback-connect/shut-out/1", ...shutOut.map(entryOf)),
+		),
+	);
+
+const prints: Array<{
+	number: number;
+	listed: Array<string>;
+	shutOut: Array<string>;
+	print: string;
+}> = [];
+
+let last: Buffer | undefined;
+
+for (const [index, [listed, shutOut]] of [
+	[[phoneEntry], []],
+	[[phoneEntry, otherEntry], []],
+	[[phoneEntry], [otherEntry]],
+	[[], []],
+].entries()) {
+	last = printOf(last, index + 1, listed ?? [], shutOut ?? []);
+	prints.push({
+		number: index + 1,
+		listed: (listed ?? []).map(({ entry }) => entry),
+		shutOut: (shutOut ?? []).map(({ entry }) => entry),
+		print: b64u(last),
+	});
+}
+
+const seenOf = (at: number, print: string) => ({
+	number: at,
+	print,
+	sig: signed(
+		machineOf(mac),
+		fields("loopback-connect/seen/1", String(at), Buffer.from(print, "base64url")),
+	),
+});
+
+const seen = seenOf(2, prints[1]?.print ?? "");
+const after = seenOf(3, prints[2]?.print ?? "");
+const order = hex(randomOf("order"));
+const out = [{ id: idOf(other), name: other.name }];
+
+const removed = fields(
+	"loopback-connect/removed/1",
+	order,
+	...out.flatMap(({ id, name }) => [id, name]),
+	String(after.number),
+	Buffer.from(after.print, "base64url"),
+	Buffer.from(after.sig, "base64url"),
+);
+
+const granted: Entry = {
+	...otherEntry,
+	agents: "read",
+	approvedBy: phoneEntry.entry,
+	agentsBy: phoneEntry.entry,
+};
+
+const grant = fields("loopback-connect/grant/1", idOf(mac), number, entryOf(granted));
+
+// --- a signed request ---
+
+const url = `https://app.loopback.tools/connect/v1/stores/${store}/address`;
+const body = '{"way":"your-address","address":"https://mac.example.com"}';
+const digest = `sha-256=:${sha256(body).toString("base64")}:`;
+
+const parameters =
+	`("@method" "@target-uri" "content-digest");created=1797674400` +
+	`;nonce="${b64u(randomOf("nonce"))}";keyid="${machineOf(mac).public}"` +
+	`;alg="ecdsa-p256-sha256";tag="loopback-connect-1"`;
+
+const base = [
+	`"@method": PUT`,
+	`"@target-uri": ${url}`,
+	`"content-digest": ${digest}`,
+	`"@signature-params": ${parameters}`,
+].join("\n");
+
+const register = fields("loopback-connect/register/1", store, statementOf("device", phone));
+
+/** The bytes signed, and the signature over them. */
+const made = (key: Key, bytes: Uint8Array) => ({
+	bytes: hex(bytes),
+	signature: signed(key, bytes),
+});
+
+const keysOf = (device: Device) =>
+	eachKey(device, (key) => ({ phrase: key.phrase, public: key.public, id: key.id }));
+
+const vectors = {
+	about:
+		"Loopback Connect's shared test values. A key's private half is the SHA-256 of its phrase. `bytes` is hex, and everything else in bytes is base64url without padding. Signatures are ECDSA P-256 with SHA-256 over `bytes`, so check them and never expect to make the same.",
+	keys: { mac: keysOf(mac), phone: keysOf(phone), other: keysOf(other) },
+	fields: [
+		{
+			values: ["loopback-connect/example/1", "ab", "c"],
+			bytes: hex(fields("loopback-connect/example/1", "ab", "c")),
+		},
+		{
+			values: ["loopback-connect/example/1", "a", "bc"],
+			bytes: hex(fields("loopback-connect/example/1", "a", "bc")),
+		},
+		{
+			values: ["loopback-connect/example/1", null, "Zoe\u0301"],
+			bytes: hex(fields("loopback-connect/example/1", undefined, "Zoe\u0301")),
+		},
+	],
+	store,
+	pairing: {
+		window,
+		holder: {
+			statement: statementJson("holder", mac),
+			bytes: hex(holder),
+			random: b64u(holderRandom),
+			commit: commitOf(holder, holderRandom),
+			proof: { bytes: hex(proofOf("holder")), signatures: signatures(mac, proofOf("holder")) },
+		},
+		joiner: {
+			statement: statementJson("joiner", phone),
+			bytes: hex(joiner),
+			random: b64u(joinerRandom),
+			commit: commitOf(joiner, joinerRandom),
+			proof: { bytes: hex(proofOf("joiner")), signatures: signatures(phone, proofOf("joiner")) },
+		},
+		scan: `loopback-connect/scan/1 ${window} ${commitOf(holder, holderRandom)}`,
+		transcript: b64u(transcript),
+		digits: digitsOf("loopback-connect/digits/1", 1_000_000n, 6),
+		digitsBack: digitsOf("loopback-connect/digits-back/1", 1000n, 3),
+		approve: { mac: idOf(mac), number: b64u(number), agents: "no", ...made(mac.approval, approve) },
+		macs: {
+			macs: [mac, other].map((each) => ({
+				id: idOf(each),
+				name: each.name,
+				machine: machineOf(each).public,
+			})),
+			...made(mac.approval, macs),
+		},
+	},
+	list: {
+		entries: [phoneEntry, otherEntry].map((entry) => ({
+			entry: entryJson(entry),
+			bytes: hex(entryOf(entry)),
+		})),
+		versions: prints,
+		seen,
+		grant: {
+			mac: idOf(mac),
+			number: b64u(number),
+			entry: entryJson(granted),
+			...made(phone.approval, grant),
+		},
+	},
+	register: {
+		statement: statementJson("device", phone),
+		bytes: hex(register),
+		signatures: signatures(phone, register),
+	},
+	removed: { order, out, seen: after, ...made(machineOf(mac), removed) },
+	request: {
+		method: "PUT",
+		url,
+		body,
+		headers: {
+			"Content-Digest": digest,
+			"Signature-Input": `connect=${parameters}`,
+			Signature: `connect=:${Buffer.from(signed(machineOf(mac), Buffer.from(base)), "base64url").toString("base64")}:`,
+		},
+		base,
+	},
+};
+
+writeFileSync(
+	join(import.meta.dirname, "connect-v1.json"),
+	`${JSON.stringify(vectors, undefined, "\t")}\n`,
+);

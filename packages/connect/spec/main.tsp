@@ -451,6 +451,9 @@ model Reveal {
 model Proof {
 	type: "proof";
 	proof: Signatures;
+
+	/** Whether the joiner scanned the holder's code. It only tells the holder what to show. */
+	scanned: boolean;
 }
 
 /** A Mac that added the joiner, with its true key. */

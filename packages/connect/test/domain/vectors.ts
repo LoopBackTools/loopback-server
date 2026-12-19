@@ -1,0 +1,63 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Statement } from "../../src/contract/index.ts";
+
+interface Key {
+	readonly phrase: string;
+	readonly public: string;
+	readonly id: string;
+}
+
+interface Made {
+	readonly bytes: string;
+	readonly signature: string;
+}
+
+interface Signed {
+	readonly person: string;
+	readonly approval: string;
+	readonly machine?: string;
+}
+
+/** The parts of `vectors/connect-v1.json` the package's own code is held to. */
+interface Vectors {
+	readonly keys: {
+		readonly mac: { readonly person: Key; readonly approval: Key; readonly machine: Key };
+		readonly phone: { readonly person: Key; readonly approval: Key };
+		readonly other: { readonly person: Key; readonly approval: Key; readonly machine: Key };
+	};
+	readonly fields: ReadonlyArray<{
+		readonly values: readonly [string, ...Array<string | null>];
+		readonly bytes: string;
+	}>;
+	readonly store: string;
+	readonly pairing: {
+		readonly holder: { readonly statement: Statement; readonly bytes: string };
+		readonly joiner: { readonly statement: Statement; readonly bytes: string };
+	};
+	readonly register: {
+		readonly statement: Statement;
+		readonly bytes: string;
+		readonly signatures: Signed;
+	};
+	readonly removed: Made & {
+		readonly order: string;
+		readonly out: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+		readonly seen: { readonly number: number; readonly print: string; readonly sig: string };
+	};
+	readonly list: {
+		readonly seen: { readonly number: number; readonly print: string; readonly sig: string };
+	};
+	readonly request: {
+		readonly method: string;
+		readonly url: string;
+		readonly body: string;
+		readonly headers: Readonly<Record<string, string>>;
+		readonly base: string;
+	};
+}
+
+// oxlint-disable-next-line typescript/no-unsafe-assignment -- our own file, read as the shape written above: a value it lacks fails the test that reads it
+export const vectors: Vectors = JSON.parse(
+	readFileSync(join(import.meta.dirname, "../../vectors/connect-v1.json"), "utf8"),
+);

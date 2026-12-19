@@ -49,7 +49,7 @@
 	"scripts": {
 		"generate": "tsp compile spec/main.tsp --config tspconfig.yaml --warn-as-error && node scripts/schemas.ts && node ../../tools/generate/version.ts",
 		"freeze": "node scripts/freeze.ts",
-		"typecheck": "pnpm generate && tsc --noEmit && tsc --noEmit -p test/arch && tsc --noEmit -p test/domain && tsc --noEmit -p scripts",
+		"typecheck": "pnpm generate && tsc --noEmit && tsc --noEmit -p test/arch && tsc --noEmit -p test/domain && tsc --noEmit -p scripts && tsc --noEmit -p vectors",
 		"test": "pnpm generate && vitest run",
 		"build": "pnpm generate && tsc -p tsconfig.build.json"
 	},
