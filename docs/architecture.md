@@ -27,18 +27,19 @@ line and how a store meets newer code.
 `scripts/architecture.test.ts` and `packages/server/test/arch` hold the direction. The edge
 reaches the core only through `rpc/`, and the core knows nothing of the edge or the release check.
 
-## The eight entry points of `server`
+## The nine entry points of `server`
 
-| Entry point                     | Runs in        | What it is                                                                                                                                                                                                                                                                                               |
-| ------------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@loopbacktools/server/core`    | a core Worker  | The `Core` entrypoint, the `Space` and `Person` Durable Objects, and `STORE_LOCATIONS`. No default export, and no route.                                                                                                                                                                                 |
-| `@loopbacktools/server/rpc`     | an edge        | `CoreCalls`, typed with the contract's messages, and `coreCalls`, the adapter every caller reads a core through; `CORE_CALLS`, `REPEATABLE_CALLS`, `RAW_CALLS`, `OPERATIONS` and `eventsUpgrade`; and the treaty its answers are carried in (`ServiceResult`, `CallFailed`, `answerOf`, `RPC_REVISION`). |
-| `@loopbacktools/server/wire`    | an edge        | `CoreRpc`: the core's calls as they cross the binding, each naming `rpc` and answering a `ServiceResult`, for the adapter, the core and a deployment's ports alone.                                                                                                                                      |
-| `@loopbacktools/server/edge`    | an edge Worker | `createEdge`, the ports and mounts it takes, the gates, budgets and addresses it uses, and which tools answer with a task.                                                                                                                                                                               |
-| `@loopbacktools/server/log`     | any Worker     | The one log line (`log`, `loggerLayer`, `SafeMessage`), its boundaries (`resultAt` for an RPC call, `answeredAt` for an HTTP request, `isRemote`, `local`), the treaty a Worker answers an RPC call in, and the server's `EVENTS`.                                                                       |
-| `@loopbacktools/server/names`   | any Worker     | `nameProblem` and `NAME_MAX`: the rule `jwtGate` holds a display name to, with the reason, for a login to refuse at save. It imports nothing.                                                                                                                                                            |
-| `@loopbacktools/server/release` | Node           | `packRelease`, `checkReleases`: release lines, the check that an install is them, and the readers of the pin and the vendor note.                                                                                                                                                                        |
-| `@loopbacktools/server/restart` | any Worker     | How a store meets newer code, and how each call to one is made (`buildOf`, `isLater`, `Outdated`, `OUTDATED_RETRY`, `RESTART_DELAY_MS`, `restarter`, `restartReason`, `isRestart`, `storeCalls`, `platformRetryable`, and the types `Calling` and `Running`), for the server's stores and Messages'.     |
+| Entry point                       | Runs in          | What it is                                                                                                                                                                                                                                                                                                                  |
+| --------------------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@loopbacktools/server/core`      | a core Worker    | The `Core` entrypoint, the `Space` and `Person` Durable Objects, and `STORE_LOCATIONS`. No default export, and no route.                                                                                                                                                                                                    |
+| `@loopbacktools/server/rpc`       | an edge          | `CoreCalls`, typed with the contract's messages, and `coreCalls`, the adapter every caller reads a core through; `CORE_CALLS`, `REPEATABLE_CALLS`, `RAW_CALLS`, `OPERATIONS` and `eventsUpgrade`; and the treaty its answers are carried in (`ServiceResult`, `CallFailed`, `answerOf`, `RPC_REVISION`).                    |
+| `@loopbacktools/server/wire`      | an edge          | `CoreRpc`: the core's calls as they cross the binding, each naming `rpc` and answering a `ServiceResult`, for the adapter, the core and a deployment's ports alone.                                                                                                                                                         |
+| `@loopbacktools/server/edge`      | an edge Worker   | `createEdge`, the ports and mounts it takes, the gates, budgets and addresses it uses, and which tools answer with a task.                                                                                                                                                                                                  |
+| `@loopbacktools/server/log`       | any Worker       | The one log line (`log`, `loggerLayer`, `SafeMessage`), its boundaries (`resultAt` for an RPC call, `answeredAt` for an HTTP request, `isRemote`, `local`), the treaty a Worker answers an RPC call in, and the server's `EVENTS`.                                                                                          |
+| `@loopbacktools/server/names`     | any Worker       | `nameProblem` and `NAME_MAX`: the rule `jwtGate` holds a display name to, with the reason, for a login to refuse at save. It imports nothing.                                                                                                                                                                               |
+| `@loopbacktools/server/release`   | Node             | `packRelease`, `checkReleases`: release lines, the check that an install is them, and the readers of the pin and the vendor note.                                                                                                                                                                                           |
+| `@loopbacktools/server/restart`   | any Worker       | How a store meets newer code, and how each call to one is made (`buildOf`, `isLater`, `Outdated`, `OUTDATED_RETRY`, `RESTART_DELAY_MS`, `restarter`, `restartReason`, `isRestart`, `storeCalls`, `platformRetryable`, and the types `Calling` and `Running`), for the server's stores and Messages'.                        |
+| `@loopbacktools/server/composite` | any Worker, Node | The joined signature of RFC 10073, ML-DSA-87 with ECDSA P-384, good only where both halves are: pairs, signatures under a context, compact JWS, and halves made in two places. It imports nothing. A Worker needs the flag `webcrypto_modern_algorithms`, and Node 24.7 or later; anywhere else it answers `"unsupported"`. |
 
 The core holds each person's asks in a `Person` Durable Object of their own, and each workspace's
 registry, groups and pointers to shared asks in its `Space`, each with its own SQLite database, and
@@ -691,7 +692,18 @@ every time.
     says so. Given `website(claims)`, it says too whether the token was issued to a client whose
     code goes to a website (`Admitted.website`), which runs none of the plugin's hooks, so `/mcp`
     lists it none of the plugin's tools and answers a call to one as a call to a tool there is none
-    of; without it, no token is, and every token gate's caller keeps them. The caller's role is the one value the login signed in the `role` claim (`roleClaim`
+    of; without it, no token is, and every token gate's caller keeps them. `algorithms` names the
+    signatures a token may have, `EdDSA`, `ES256` and `RS256` unless it's given. With
+    `ML-DSA-87-ES384` among them it takes the joined signature of RFC 10073 too
+    (`@loopbacktools/server/composite`): alone, or beside the one a login is leaving while tokens
+    signed with that still live. Such a token names its key by `kid` in the same key set, which is
+    fetched once for both, and the key decides its kind, never the token's header. Once its
+    signature is checked, jose checks its claims as it does any other token's, and everything below
+    holds it just the same. The Worker needs the compatibility flag `webcrypto_modern_algorithms`.
+    Without it, a token of that kind that names one of the login's keys is answered as a fault of
+    the deployment, 500 `server.not_configured`, and never 401, at which a client may throw its
+    sign-in away. An empty list refuses the gate as it is made (`NotConfigured`). The caller's role
+    is the one value the login signed in the `role` claim (`roleClaim`
     names another), and `member` for anything else, a list of roles among it. Every token must carry
     an `exp` that is a finite time, which is when its admission runs out, and one without is
     refused. With `maxLifetimeSeconds`, every token must carry an `iat` too, and one issued to live

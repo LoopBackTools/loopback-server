@@ -1,17 +1,18 @@
 # @loopbacktools/server
 
-The [Loopback](https://github.com/LoopBackTools/loopback) server, in eight entry points:
+The [Loopback](https://github.com/LoopBackTools/loopback) server, in nine entry points:
 
-| Entry point                     | What it is                                                                                                                                                                                                                                                                                         |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@loopbacktools/server/core`    | The core: each person's asks in a `Person` Durable Object, their images in R2, and `STORE_LOCATIONS`, where its stores may be made.                                                                                                                                                                |
-| `@loopbacktools/server/rpc`     | `CoreCalls`, what an edge calls the core with, and `coreCalls`, the adapter it calls it through; `CORE_CALLS`, `REPEATABLE_CALLS`, `RAW_CALLS` and `OPERATIONS`; and the treaty its answers are carried in, `ServiceResult`, `CallFailed`, `answerOf` and `RPC_REVISION`.                          |
-| `@loopbacktools/server/wire`    | `CoreRpc`: the core's calls as they cross the binding, each naming `rpc` and answering a `ServiceResult`. Only the adapter, the core and a deployment's ports read it.                                                                                                                             |
-| `@loopbacktools/server/edge`    | The shared edge: the routes and MCP tools, with a deployment's ports and mounts plugged in.                                                                                                                                                                                                        |
-| `@loopbacktools/server/log`     | `loggerLayer`, `log`: the one log line every part writes; its boundaries, `resultAt` for an RPC call and `answeredAt` for an HTTP request, `isRemote` and `local`; the treaty an RPC call is answered in; and the server's `EVENTS`.                                                               |
-| `@loopbacktools/server/names`   | `nameProblem`, `NAME_MAX`: the rule the JWT gate holds a display name to, with the reason, for a login to refuse at save. It imports nothing.                                                                                                                                                      |
-| `@loopbacktools/server/release` | `packRelease`, `checkReleases`: release lines, the check that an install is them, and the readers of the pin and the vendor note.                                                                                                                                                                  |
-| `@loopbacktools/server/restart` | `buildOf`, `isLater`, `Outdated`, `OUTDATED_RETRY`, `RESTART_DELAY_MS`, `restarter`, `restartReason`, `isRestart`, `storeCalls`, `platformRetryable` and the types `Calling` and `Running`: how a store meets newer code, and how each call to one is made, for the server's stores and Messages'. |
+| Entry point                       | What it is                                                                                                                                                                                                                                                                                                                                      |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@loopbacktools/server/core`      | The core: each person's asks in a `Person` Durable Object, their images in R2, and `STORE_LOCATIONS`, where its stores may be made.                                                                                                                                                                                                             |
+| `@loopbacktools/server/rpc`       | `CoreCalls`, what an edge calls the core with, and `coreCalls`, the adapter it calls it through; `CORE_CALLS`, `REPEATABLE_CALLS`, `RAW_CALLS` and `OPERATIONS`; and the treaty its answers are carried in, `ServiceResult`, `CallFailed`, `answerOf` and `RPC_REVISION`.                                                                       |
+| `@loopbacktools/server/wire`      | `CoreRpc`: the core's calls as they cross the binding, each naming `rpc` and answering a `ServiceResult`. Only the adapter, the core and a deployment's ports read it.                                                                                                                                                                          |
+| `@loopbacktools/server/edge`      | The shared edge: the routes and MCP tools, with a deployment's ports and mounts plugged in.                                                                                                                                                                                                                                                     |
+| `@loopbacktools/server/log`       | `loggerLayer`, `log`: the one log line every part writes; its boundaries, `resultAt` for an RPC call and `answeredAt` for an HTTP request, `isRemote` and `local`; the treaty an RPC call is answered in; and the server's `EVENTS`.                                                                                                            |
+| `@loopbacktools/server/names`     | `nameProblem`, `NAME_MAX`: the rule the JWT gate holds a display name to, with the reason, for a login to refuse at save. It imports nothing.                                                                                                                                                                                                   |
+| `@loopbacktools/server/release`   | `packRelease`, `checkReleases`: release lines, the check that an install is them, and the readers of the pin and the vendor note.                                                                                                                                                                                                               |
+| `@loopbacktools/server/restart`   | `buildOf`, `isLater`, `Outdated`, `OUTDATED_RETRY`, `RESTART_DELAY_MS`, `restarter`, `restartReason`, `isRestart`, `storeCalls`, `platformRetryable` and the types `Calling` and `Running`: how a store meets newer code, and how each call to one is made, for the server's stores and Messages'.                                              |
+| `@loopbacktools/server/composite` | `generateCompositeKeyPair`, `compositeSign`, `compositeVerify`, `signCompactJws`, `verifyCompactJws`, `joinCompositeSignature` and the rest: the joined signature of RFC 10073, ML-DSA-87 with ECDSA P-384, good only where both halves are: pairs, signatures under a context, compact JWS, and halves made in two places. It imports nothing. |
 
 ```sh
 pnpm add @loopbacktools/server effect
@@ -106,7 +107,8 @@ agent's is refused with 403 `reply.not_a_person`, so an agent can't approve its 
 permission, nor change who sees what. It may do everything else. A gate behind a login, `jwtGate`,
 says which a token is with its required `as(claims)`, and, given `website(claims)`, whether it was
 issued to a client whose code goes to a website, which runs no hooks and so is listed none of the
-plugin's tools on `/mcp`; without it, no token is. It refuses a token without an `exp` that is a
+plugin's tools on `/mcp`; without it, no token is. A token is signed with `EdDSA`, `ES256` or
+`RS256`, unless `algorithms` names others: see below. It refuses a token without an `exp` that is a
 finite time, and, given `maxLifetimeSeconds`, one without an `iat`, issued to live longer than that,
 or stamped as issued further ahead of the edge's clock than that. Without `maxLifetimeSeconds`, any
 `exp` is taken, and a removal rests on the login's own lifetimes: the host waits out the longest
@@ -142,6 +144,21 @@ algs="ES256"`, and a proof that fails says `error="invalid_dpop_proof"`. A token
 is a bearer token and nothing more. Nothing needs setting for it, unless something in front of the
 Worker hands it another URL than the one the client called: then give `publicOrigin`, the origin the
 clients call, such as `https://api.example.com`, and the gate checks the proof's URL at it.
+
+A login can sign its tokens so that a quantum computer can't forge one, with the joined signature of
+RFC 10073, `ML-DSA-87-ES384` (`@loopbacktools/server/composite`). `jwtGate` takes them only where it's
+told, and then needs the Worker's compatibility flag `webcrypto_modern_algorithms`:
+
+```ts
+jwtGate({ ...options, algorithms: ["ML-DSA-87-ES384", "EdDSA"] });
+```
+
+The login publishes its joined keys in the same key set, each with a `kid`, which such a token must
+name. Deploy a gate that takes both kinds before the login issues the new one, and take `"EdDSA"` away
+once the last token signed with it has run out. A Worker without the flag answers such a token with 500
+`server.not_configured`, and its log names the flag. It's never a 401, which would send everybody to
+sign in again. These tokens are long, about 7 KB each in the `Authorization` header: Node refuses a
+request with more than 16 KB of headers, and some proxies a line of more than 8 KB.
 
 `admit`, `meter` and `feedback` are optional ports: without `feedback`, the deployment has no
 `submit_feedback` tool. Each port is read once for each `env` object: pass the

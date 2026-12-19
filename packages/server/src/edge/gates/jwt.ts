@@ -3,12 +3,17 @@ import { Clock, Effect, Predicate } from "effect";
 import { createRemoteJWKSet, customFetch, errors, jwtVerify } from "jose";
 import type { JWTPayload } from "jose";
 import { z } from "zod";
+import { COMPOSITE_JOSE_ALG } from "../../composite.ts";
 import { nameProblem } from "../../names.ts";
 import { Unauthorized } from "../ports.ts";
 import { NotConfigured, RetryLater } from "../problems.ts";
 import type { Admitted, Gate } from "../ports.ts";
 import type { Freshness } from "../../rpc/types.ts";
 import { dpopChallenge, presentedOf, verifyDpopRequest } from "./dpop.ts";
+import { joinedVerifier, saysJoined } from "./joined.ts";
+
+/** A signature algorithm a JWT gate can take, by its `alg`. `none` and the HMAC family are never among them. */
+export type GateAlgorithm = typeof COMPOSITE_JOSE_ALG | "EdDSA" | "ES256" | "RS256";
 
 /**
  * How a JWT gate checks a token, and how it reads the caller from the token's claims: who they are,
@@ -26,6 +31,17 @@ export interface JwtGateOptions {
 	readonly issuer: string;
 	/** The audiences a token may be for; it must carry at least one of them in `aud`. */
 	readonly audience: string | ReadonlyArray<string>;
+	/**
+	 * The signature algorithms a token may use: `EdDSA`, `ES256` and `RS256` unless said otherwise.
+	 * `ML-DSA-87-ES384` is the joined signature of RFC 10073 (`@loopbacktools/server/composite`), which
+	 * a quantum computer can't forge, and is taken only where it's named here: alone, or beside the one
+	 * a login is leaving while tokens signed with that still live. Such a token names its key by `kid`,
+	 * a key of the same set, and is held to everything below as any other is. A Worker checks it only
+	 * with the compatibility flag `webcrypto_modern_algorithms`: without it, a token of that kind is a
+	 * fault of the deployment (`NotConfigured`), and never refused. None at all refuses the gate as it
+	 * is made (`NotConfigured`).
+	 */
+	readonly algorithms?: ReadonlyArray<GateAlgorithm>;
 	/** The claim that names the space a token opens, which is also its workspace. A token without it opens nothing. */
 	readonly spaceClaim: string;
 	/** The claim that holds the caller's display name. `name` unless said otherwise. */
@@ -127,8 +143,8 @@ const caller = z.object({
 const nameOf = (claim: string | undefined): string | undefined =>
 	claim !== undefined && nameProblem(claim) === undefined ? claim : undefined;
 
-/** The signature algorithms a token may use. `none` and the HMAC family are never among them. */
-const ALGORITHMS = ["EdDSA", "ES256", "RS256"];
+/** The signature algorithms a token may use, unless the gate is told. */
+const ALGORITHMS: ReadonlyArray<GateAlgorithm> = ["EdDSA", "ES256", "RS256"];
 
 /** A time a token's claim gives, when it is one: a finite number of seconds since the epoch. */
 const timeIn = (
@@ -235,10 +251,19 @@ const KEYS_OUT_OF_REACH =
  * logged as a warning, never paging. A
  * `maxLifetimeSeconds` or a `maxAuthAgeSeconds` that is no positive number of seconds, `NaN` among
  * them, which would let any token in unbounded, or hold no sign-in to anything, refuses the gate as
- * it is made (`NotConfigured`), and so does a `publicOrigin` that is no origin.
+ * it is made (`NotConfigured`), and so does a `publicOrigin` that is no origin. Given `algorithms`, a
+ * token may be signed with the joined signature too. Both kinds meet once the signature is checked,
+ * before any claim is read, so there is one set of checks and neither kind is held to less.
  */
 export const jwtGate = (options: JwtGateOptions): Gate => {
 	const { fetcher, maxLifetimeSeconds, maxAuthAgeSeconds, publicOrigin } = options;
+	const algorithms = options.algorithms ?? ALGORITHMS;
+
+	if (algorithms.length === 0) {
+		throw new NotConfigured(
+			"The JWT gate's algorithms must name at least one, or be unset: with none, it would refuse every token.",
+		);
+	}
 
 	if (!secondsOrUnset(maxLifetimeSeconds)) {
 		throw new NotConfigured(
@@ -291,6 +316,11 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 		},
 	});
 
+	// jose checks every kind of token but the joined one, and is told of no other.
+	const classical = algorithms.filter((algorithm) => algorithm !== COMPOSITE_JOSE_ALG);
+	const takesJoined = algorithms.includes(COMPOSITE_JOSE_ALG);
+	const verifyJoined = joinedVerifier(keys);
+
 	const nameClaim = options.nameClaim ?? "name";
 	const roleClaim = options.roleClaim ?? "role";
 	const audience = Predicate.isString(options.audience) ? options.audience : [...options.audience];
@@ -316,14 +346,14 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 			// in a token without an `iat`, and a DPoP proof's `iat`.
 			const now = yield* Clock.currentTimeMillis;
 
+			// What every token's claims are held to, by jose, once its signature is checked.
+			const claims = { issuer: options.issuer, audience, currentDate: new Date(now) };
+
 			const verified = yield* Effect.tryPromise({
-				try: () =>
-					jwtVerify(presented.token, keys, {
-						issuer: options.issuer,
-						audience,
-						algorithms: ALGORITHMS,
-						currentDate: new Date(now),
-					}),
+				try: (): Promise<{ readonly payload: JWTPayload }> =>
+					takesJoined && saysJoined(presented.token)
+						? verifyJoined(presented.token, claims)
+						: jwtVerify(presented.token, keys, { ...claims, algorithms: classical }),
 				catch: (error) => error,
 			}).pipe(
 				Effect.catch((error) => {
