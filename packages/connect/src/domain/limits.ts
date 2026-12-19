@@ -49,6 +49,9 @@ export const REMOVAL_KEPT = 30 * DAY;
 export const STRANGERS_MAX = 50;
 export const ORDERS_EACH_MAX = 8;
 
+/** How long a Mac that owes us an answer on its connection may say nothing, before that is closed. */
+export const ANSWERS_WITHIN = MINUTE;
+
 /** How often one removal is sent again on one connection, when the Mac's answer doesn't finish it. */
 export const AGAIN_MAX = 5;
 

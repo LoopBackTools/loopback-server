@@ -1,6 +1,7 @@
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DUE } from "../../src/store/due.ts";
+import { newDevice } from "../devices/device.ts";
 import type { Device } from "../devices/device.ts";
 import { madeId } from "../devices/between.ts";
 import { moveOn, timeOf } from "./clock.ts";
@@ -61,6 +62,22 @@ const WAYS: Record<keyof typeof DUE, Readonly<Record<string, Leaves>>> = {
 			});
 			await line.take();
 			await line.take();
+		},
+	},
+	unanswered: {
+		"a removal that a connected Mac doesn't answer": async ({ ada, mac }) => {
+			await mac.connect();
+			await ada.remove({ device: (await newDevice("phone", "Never registered")).id });
+		},
+		"a removal sent to a Mac that has left since": async ({ ada, mac }) => {
+			const line = await mac.connect();
+			await ada.remove({ device: (await newDevice("phone", "Never registered")).id });
+			line.socket.close();
+		},
+		"a `tunnel` that a connected Mac doesn't answer": async (of) => {
+			await of.mac.connect();
+			await up(of);
+			await of.ada.stop();
 		},
 	},
 	tunnels: {

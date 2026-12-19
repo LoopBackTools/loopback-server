@@ -72,6 +72,9 @@ export const FIRST_CALL = SECOND;
 
 const NUMBER_LASTS = 120 * SECOND;
 
+/** The random bytes of its own that each version of the list has in its print. */
+const newSalt = () => b64u(randomBytes(32));
+
 /** How long a service this Mac leaves has to hear so. */
 const TOLD_IN = 10 * SECOND;
 
@@ -1395,7 +1398,7 @@ export class Mac implements Target {
 
 		const newest = Math.max(now.number, ...versions.values());
 		const number = newest + 1;
-		const print = await printOf(now.print, number, [], []);
+		const print = await printOf(now.print, newSalt(), number, [], []);
 
 		const wrote = this.storage.write(now.stamp, {
 			...now,
@@ -1502,6 +1505,7 @@ export class Mac implements Target {
 
 		const print = await printOf(
 			now?.print ?? "",
+			newSalt(),
 			number,
 			beside.listed,
 			beside.shutOut.map(({ entry }) => entry),

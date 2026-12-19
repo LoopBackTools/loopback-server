@@ -77,6 +77,16 @@ const finish = async (
 	line.socket.close();
 };
 
+/** Expects a connection to be closed as one whose message couldn't be read, and soon. */
+const isUnreadable = async ({ closed }: Awaited<ReturnType<Mac["connect"]>>) => {
+	let code: number | undefined;
+
+	void closed.then((closedWith) => {
+		code = closedWith;
+	});
+	await expect.poll(() => code).toBe(4005);
+};
+
 /** How a person is refused a removal's answer, by an app's call and by the web's. */
 const refusedAnswer = async (who: Person, id: string) =>
 	Promise.all(
@@ -563,7 +573,7 @@ describe("removing a device", () => {
 			const line = await mac.connect();
 			line.say(wrong);
 			// oxlint-disable-next-line no-await-in-loop -- as above
-			expect(await line.closed).toBe(4005);
+			await isUnreadable(line);
 		}
 
 		expect((await ada.devices()).removals[0]?.finished).toBeUndefined();
@@ -592,7 +602,7 @@ describe("removing a device", () => {
 			// oxlint-disable-next-line no-await-in-loop -- as above
 			line.say(await removedFor(mac, other, [], await mac.seen(1)));
 			// oxlint-disable-next-line no-await-in-loop -- as above
-			expect(await line.closed).toBe(4005);
+			await isUnreadable(line);
 		}
 
 		const { removals } = await ada.devices();

@@ -32,14 +32,18 @@ export class CannotSay extends Data.TaggedError("CannotSay") {}
 /** How a deployment says who a request is from. It answers nothing it didn't check. */
 export type Callers = (request: Request) => Effect.Effect<Caller, Unauthorized | CannotSay>;
 
+/** What a Mac's call is for, as it is counted. */
+export type OfKey = "live" | "tunnel" | "calls";
+
 /**
- * What a call counts against. `live` is a Mac's one connection, where it hears of removals, and is to be
- * counted apart from its other `calls`: nothing else a Mac asks may use up what that has. So are a
- * sign-in's `removals` from its other `calls`.
+ * What a call counts against. `live` is a Mac's one connection, where it hears of removals, and `tunnel`
+ * is it asking how its tunnel is, as it must whenever it is told on that connection, or that ends. Each is
+ * to be counted apart from its other `calls`: nothing else a Mac asks may use up what those have. So are
+ * a sign-in's `removals` from its other `calls`.
  */
 export type Counted =
 	/** One Mac's key, which has proved itself. */
-	| { readonly per: "key"; readonly id: string; readonly of: "live" | "calls" }
+	| { readonly per: "key"; readonly id: string; readonly of: OfKey }
 	/** One sign-in of a person's. */
 	| { readonly per: "sign-in"; readonly id: string; readonly of: "removals" | "calls" };
 

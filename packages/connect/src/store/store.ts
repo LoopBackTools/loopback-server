@@ -19,15 +19,9 @@ import type { SqlClient } from "effect/sql";
 import { PING, PONG } from "../contract/index.ts";
 import type {
 	AddressRequest,
-	OtherMacs,
 	ProblemCode,
-	Registered,
 	Registration,
-	RemovalAnswer,
 	RemovalRequest,
-	Removals,
-	Tunnel,
-	WindowOpened,
 } from "../contract/index.ts";
 import { REVISION } from "../contract/schema.ts";
 import type { May } from "../domain/may.ts";
@@ -35,7 +29,7 @@ import { refuse, refuseFor } from "../domain/refusals.ts";
 import type { Refusal } from "../domain/refusals.ts";
 import { CONNECT, EVENTS } from "../log/index.ts";
 import { DIAL_HEADER, Dialling, REFUSED, RESTART_REASON } from "./calls.ts";
-import type { Answer, Listed, Registrar, StoreStub } from "./calls.ts";
+import type { Answer, Registrar, StoreStub } from "./calls.ts";
 import { checked, listed, otherMacs, register } from "./devices.ts";
 import { nextDue, runDue } from "./due.ts";
 import { erase, isSpent, notErased } from "./erasure.ts";
@@ -59,7 +53,6 @@ import {
 	stop,
 	tunnelOf,
 } from "./tunnels.ts";
-import type { StopWord } from "./tunnels.ts";
 import { needsPerson, PersonsPhone, settled } from "./waiting.ts";
 import { leftWindow, openWindow, pair, passOn } from "./windows.ts";
 
@@ -196,7 +189,7 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 			| ManagedRuntime.ManagedRuntime<Services, never>
 			| Promise<ManagedRuntime.ManagedRuntime<Services, never>>,
 		effect: Effect.Effect<A, Refusal<C>, Services>,
-	): Promise<Answer<A>> {
+	): Promise<Answer<A, C>> {
 		this.#underWay += 1;
 
 		try {
@@ -240,9 +233,9 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 	async #ifMade<A, C extends ProblemCode>(
 		call: string,
 		calling: Calling,
-		nobody: Answer<A>,
+		nobody: Answer<A, C>,
 		effect: Effect.Effect<A, Refusal<C>, Services>,
-	): Promise<Answer<A>> {
+	): Promise<Answer<A, C>> {
 		if (this.#outdatedFor(calling)) {
 			return { outdated: true };
 		}
@@ -254,9 +247,9 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 	async #serve<A, C extends ProblemCode>(
 		call: string,
 		calling: Calling,
-		nobody: Answer<A>,
+		nobody: Answer<A, C>,
 		effect: () => Effect.Effect<A, Refusal<C>, Services>,
-	): Promise<Answer<A>> {
+	): Promise<Answer<A, C | "account.deleted">> {
 		return this.#ifMade<A, C | "account.deleted">(
 			call,
 			calling,
@@ -265,7 +258,7 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 		);
 	}
 
-	async devices(signIn: string, may: May, calling: Calling): Promise<Answer<Listed>> {
+	async devices(signIn: string, may: May, calling: Calling): ReturnType<StoreStub["devices"]> {
 		const store = this.ctx.id.toString();
 
 		return this.#serve("devices", calling, { value: { store, ...EMPTY } }, () =>
@@ -278,7 +271,7 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 		by: Registrar,
 		registration: Registration,
 		calling: Calling,
-	): Promise<Answer<Registered>> {
+	): ReturnType<StoreStub["register"]> {
 		if (this.#outdatedFor(calling)) {
 			return { outdated: true };
 		}
@@ -322,11 +315,11 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 	}
 
 	/** Stops the account, one that was deleted too: its tunnels may be waiting still. */
-	async stop(saidAt: number, calling: Calling): Promise<Answer<StopWord>> {
+	async stop(saidAt: number, calling: Calling): ReturnType<StoreStub["stop"]> {
 		return this.#ifMade("stop", calling, NO_STORE, stop(saidAt));
 	}
 
-	async lift(saidAt: number, calling: Calling): Promise<Answer<StopWord>> {
+	async lift(saidAt: number, calling: Calling): ReturnType<StoreStub["lift"]> {
 		return this.#ifMade("lift", calling, NO_STORE, lift(saidAt));
 	}
 
@@ -335,7 +328,7 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 		removal: RemovalRequest,
 		may: May,
 		calling: Calling,
-	): Promise<Answer<Removals>> {
+	): ReturnType<StoreStub["remove"]> {
 		const noEntry = may === "everything" ? NO_DEVICE : REFUSED(refuse("auth.not_allowed"));
 		const nobody = removal.device === undefined ? noEntry : { value: { orders: [] } };
 
@@ -347,7 +340,7 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 		order: string,
 		may: May,
 		calling: Calling,
-	): Promise<Answer<RemovalAnswer>> {
+	): ReturnType<StoreStub["removal"]> {
 		return this.#serve("removal", calling, REFUSED(refuse("removal.not_found")), () =>
 			removalAnswer(signIn, order, may),
 		);
@@ -357,7 +350,7 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 		signIn: string,
 		holder: string,
 		calling: Calling,
-	): Promise<Answer<WindowOpened>> {
+	): ReturnType<StoreStub["openWindow"]> {
 		return this.#serve("openWindow", calling, NO_DEVICE, () => openWindow(signIn, holder));
 	}
 
@@ -367,45 +360,52 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 		calling: Calling,
 		by: SignedBy,
 		effect: (mac: string) => Effect.Effect<A, Refusal<C>, Services>,
-	): Promise<Answer<A>> {
+	): Promise<Answer<A, C | "mac.unknown" | "signature.used" | "account.deleted">> {
 		return this.#serve<A, C | "mac.unknown" | "signature.used">(call, calling, NO_MAC, () =>
 			Effect.flatMap(admitMac(by), effect),
 		);
 	}
 
-	async setAddress(by: SignedBy, address: AddressRequest, calling: Calling): Promise<Answer<void>> {
+	async setAddress(
+		by: SignedBy,
+		address: AddressRequest,
+		calling: Calling,
+	): ReturnType<StoreStub["setAddress"]> {
 		return this.#serveMac("setAddress", calling, by, (mac) => setAddress(mac, address));
 	}
 
-	async macs(by: SignedBy, calling: Calling): Promise<Answer<OtherMacs>> {
+	async macs(by: SignedBy, calling: Calling): ReturnType<StoreStub["macs"]> {
 		return this.#serveMac("macs", calling, by, otherMacs);
 	}
 
-	async makeTunnel(by: SignedBy, calling: Calling): Promise<Answer<void>> {
+	async makeTunnel(by: SignedBy, calling: Calling): ReturnType<StoreStub["makeTunnel"]> {
 		return this.#serveMac("makeTunnel", calling, by, startTunnel);
 	}
 
-	async tunnel(by: SignedBy, calling: Calling): Promise<Answer<Tunnel>> {
+	async tunnel(by: SignedBy, calling: Calling): ReturnType<StoreStub["tunnel"]> {
 		return this.#serveMac("tunnel", calling, by, tunnelOf);
 	}
 
-	async replaceTunnelKey(by: SignedBy, calling: Calling): Promise<Answer<Tunnel>> {
+	async replaceTunnelKey(
+		by: SignedBy,
+		calling: Calling,
+	): ReturnType<StoreStub["replaceTunnelKey"]> {
 		return this.#serveMac("replaceTunnelKey", calling, by, replaceTunnelKey);
 	}
 
-	async moveTunnel(by: SignedBy, calling: Calling): Promise<Answer<void>> {
+	async moveTunnel(by: SignedBy, calling: Calling): ReturnType<StoreStub["moveTunnel"]> {
 		return this.#serveMac("moveTunnel", calling, by, moveTunnel);
 	}
 
-	async removeTunnel(by: SignedBy, calling: Calling): Promise<Answer<void>> {
+	async removeTunnel(by: SignedBy, calling: Calling): ReturnType<StoreStub["removeTunnel"]> {
 		return this.#serveMac("removeTunnel", calling, by, removeTunnel);
 	}
 
-	async waiting(by: SignedBy, id: string, calling: Calling): Promise<Answer<void>> {
+	async waiting(by: SignedBy, id: string, calling: Calling): ReturnType<StoreStub["waiting"]> {
 		return this.#serveMac("waiting", calling, by, (mac) => needsPerson(mac, id));
 	}
 
-	async settled(by: SignedBy, id: string, calling: Calling): Promise<Answer<void>> {
+	async settled(by: SignedBy, id: string, calling: Calling): ReturnType<StoreStub["settled"]> {
 		return this.#serveMac("settled", calling, by, (mac) => settled(mac, id));
 	}
 

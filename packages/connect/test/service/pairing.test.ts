@@ -133,9 +133,9 @@ describe("what a device works out alone is what the shared values say", () => {
 
 		let last = "";
 
-		for (const { number, listed, shutOut, print } of list.versions) {
+		for (const { number, salt, listed, shutOut, print } of list.versions) {
 			// oxlint-disable-next-line no-await-in-loop -- each print is over the last
-			last = await printOf(last, number, named(listed), named(shutOut));
+			last = await printOf(last, salt, number, named(listed), named(shutOut));
 			expect(last).toBe(print);
 		}
 

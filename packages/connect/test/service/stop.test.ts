@@ -259,6 +259,26 @@ describe("an account that we stopped", () => {
 		expect(await shown()).not.toHaveProperty("address");
 	});
 
+	it("doesn't get its old address back once it may have a tunnel again: only the new one counts", async () => {
+		const { ada, device, mac, tunnel } = await withTunnel();
+		const line = await mac.connect();
+		await saidOn(line);
+		const state = { type: "state", doing: "awake", version: "1", seen: await mac.seen(1) };
+		const shown = async () => (await ada.devices()).devices.find(({ id }) => id === device.id)?.mac;
+		await ada.stop();
+		await ada.lift();
+		expect((await mac.call("POST", "/tunnel")).status).toBe(202);
+		const { address }: Tunnel = await (await mac.call("GET", "/tunnel")).json();
+		expect(address).not.toBe(tunnel.address);
+
+		// The Mac hasn't stored its new address yet.
+		line.say({ ...state, doing: "asleep", address: tunnel.address });
+		await expect.poll(shown).toMatchObject({ presence: "asleep" });
+		expect(await shown()).not.toHaveProperty("address");
+		line.say({ ...state, address });
+		await expect.poll(shown).toMatchObject({ presence: "online", address });
+	});
+
 	it("has a phone removed as ever: the order arrives on the Mac's connection, and is answered", async () => {
 		const { ada, device, mac } = await withTunnel();
 		const phone = await ada.add("phone", "iPhone");

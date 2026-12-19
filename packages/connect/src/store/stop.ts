@@ -1,9 +1,8 @@
 import { SafeMessage } from "@loopbacktools/server/log";
 import { Data, Effect } from "effect";
 import { storeOf } from "./calls.ts";
-import type { Store, StoreStub, StubOptions } from "./calls.ts";
+import type { StopWord, Store, StoreStub, StubOptions } from "./calls.ts";
 import { StoreUnreachable } from "./erase.ts";
-import type { StopWord } from "./tunnels.ts";
 
 /** The stores, as a Durable Object's namespace gives them by their own names. */
 interface ByName {

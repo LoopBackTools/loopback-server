@@ -463,6 +463,33 @@ describe("moving a Mac to a new address", () => {
 
 		expect(names.size).toBe(2);
 	});
+
+	it("keeps its old tunnel where it comes back after 30 days and says the new address too early", async () => {
+		const { ada, mac, name } = await withTunnel();
+		await mac.call("POST", "/tunnel/move");
+		await expect.poll(async () => nameIn(await tunnelOf(mac))).not.toBe(name);
+		const moved = await tunnelOf(mac);
+		moveOn(ada.store, 31 * DAY);
+		await ada.alarm();
+		await ada.alarm();
+		expect([CLOUD.made.get(name)?.up, CLOUD.made.get(nameIn(moved))?.up]).toEqual([false, false]);
+
+		// Both are to come back, and neither has yet.
+		CLOUD.down = true;
+		await says(mac, moved.address ?? "");
+		await ada.alarm();
+		expect(callsOf(name)).not.toContain(`remove ${name}`);
+
+		CLOUD.down = false;
+		moveOn(ada.store, 10_000);
+		await ada.alarm();
+		expect(await tunnelOf(mac)).toMatchObject({ status: "ready", address: moved.address });
+		expect(CLOUD.made.get(name)?.up).toBe(true);
+
+		await says(mac, moved.address ?? "");
+		await ada.alarm();
+		expect(CLOUD.removed.has(name)).toBe(true);
+	});
 });
 
 describe("a tunnel nobody uses", () => {

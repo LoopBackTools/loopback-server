@@ -16,7 +16,7 @@ import { hasUnknownKeys } from "../domain/statement.ts";
 import { CONNECT, EVENTS } from "../log/index.ts";
 import { storeOf } from "../store/calls.ts";
 import type { Dial, Store, StoreStub, StubOptions } from "../store/calls.ts";
-import type { Callers, Limit } from "./caller.ts";
+import type { Callers, Limit, OfKey } from "./caller.ts";
 import { registerRoutes } from "./generated/app.gen.ts";
 import type { AppEnv, RouteDeps } from "./generated/runtime.gen.ts";
 import { operations } from "./handlers.ts";
@@ -159,7 +159,7 @@ const personCall = (c: Context<AppEnv>) =>
 	);
 
 /** A Mac's call: its pass and its signature checked, and the store it names one of ours. */
-const macCall = (c: Context<AppEnv>, of: "live" | "calls") =>
+const macCall = (c: Context<AppEnv>, of: OfKey) =>
 	Effect.gen(function* () {
 		const address = c.req.param("store") ?? "";
 		const signed = yield* signedCall(c.req.raw, c.env, address, of);
@@ -192,6 +192,10 @@ const macCall = (c: Context<AppEnv>, of: "live" | "calls") =>
 		Effect.catchTag("Refusal", (refusal) => turnAway(refusal)),
 	);
 
+/** Whether a Mac asks how its tunnel is, which is its answer to having been told that it changed. */
+const isOfTunnel = ({ method, path }: Context<AppEnv>["req"]) =>
+	method === "GET" && path.endsWith("/tunnel");
+
 const deps: RouteDeps<AppEnv, Call> = {
 	authorize: (requirements) => {
 		const byPerson = requirements.some((requirement) => "BearerAuth" in requirement);
@@ -199,7 +203,10 @@ const deps: RouteDeps<AppEnv, Call> = {
 		return async (c, next) =>
 			Effect.runPromise(
 				Effect.gen(function* () {
-					c.set("call", yield* byPerson ? personCall(c) : macCall(c, "calls"));
+					c.set(
+						"call",
+						yield* byPerson ? personCall(c) : macCall(c, isOfTunnel(c.req) ? "tunnel" : "calls"),
+					);
 					yield* Effect.promise(next);
 
 					return undefined;

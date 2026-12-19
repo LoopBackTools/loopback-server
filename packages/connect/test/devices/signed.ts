@@ -206,9 +206,14 @@ export const entryField = (one: Entry) =>
 const inOrder = (entries: ReadonlyArray<Entry>) =>
 	entries.toSorted((a, b) => (a.entry < b.entry ? -1 : 1)).map(entryField);
 
-/** The print of a version, from the print of the version before it: empty for the first. */
+/**
+ * The print of a version, from the print of the version before it: empty for the first. `salt` is 32
+ * random bytes of that version's own, so no two are alike: neither a Mac's first list and the one it
+ * began with before, nor two made from one version at the same time.
+ */
 export const printOf = async (
 	last: string,
+	salt: string,
 	number: number,
 	listed: ReadonlyArray<Entry>,
 	shutOut: ReadonlyArray<Entry>,
@@ -218,6 +223,7 @@ export const printOf = async (
 			fields(
 				"loopback-connect/list/1",
 				fromB64u(last),
+				fromB64u(salt),
 				String(number),
 				fields("loopback-connect/listed/1", ...inOrder(listed)),
 				fields("loopback-connect/shut-out/1", ...inOrder(shutOut)),

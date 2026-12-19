@@ -170,8 +170,10 @@ away.
   what it is. Without it, nothing is told and nothing is kept.
 - **`limit`**, on `createConnect`, says whether one more call may be made now. It is asked before any store is
   reached, and is told what the call counts against:
-  - **a Mac's key**, once its pass and its signature are proved. Its one connection (`live`) and its other `calls` are to be
-    counted apart, so that nothing else a Mac asks can keep it from hearing of removals;
+  - **a Mac's key**, once its pass and its signature are proved. Its one connection (`live`), its asking for its
+    `tunnel` and its other `calls` are each to be counted apart. Otherwise a Mac that asks too much could keep
+    itself from hearing of removals. And its connection would end each minute, as asking for its tunnel is how
+    it answers that there's something new about it;
   - **a person's sign-in**, so that a stolen phone can't use up what is needed to remove it. Its `removals` and
     its other `calls` are to be counted apart too.
 

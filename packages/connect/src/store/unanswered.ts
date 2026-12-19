@@ -1,0 +1,90 @@
+import { Clock, Effect } from "effect";
+import { ANSWERS_WITHIN } from "../domain/limits.ts";
+import { EVENTS } from "../log/index.ts";
+import { close, macTag, Sockets } from "./sockets.ts";
+import { change, query } from "./storage.ts";
+
+/**
+ * What a Mac owes an answer to on the connection it has: the `removed` for each removal it was sent on it,
+ * and its call for its tunnel for a `tunnel`. One that was lost on the way would otherwise stay lost for as
+ * long as the connection holds, and a removal's phone be let in meanwhile: the platform answers a Mac's
+ * `ping`s by itself, so they go on as if all were well. So the connection ends. Nothing is said again on
+ * the same one: the Mac connects anew, and is sent what is still open.
+ */
+
+const UNANSWERED = "Something we sent went unanswered. Connect again.";
+
+/**
+ * When each Mac that owes an answer is late with it, if it says nothing more. Each answer to a removal gives
+ * it time for the next, so one working through many isn't cut off. Nothing else would show that a `tunnel`
+ * was lost while those go on being answered, so its time is its own.
+ */
+export const unansweredNext = query<{ readonly mac: string; readonly at: number }>`
+	SELECT mac, MIN(since) + ${ANSWERS_WITHIN} AS at FROM (
+		SELECT mac, MAX(sent_at, COALESCE(macs.answered_at, 0)) AS since
+		FROM orders JOIN macs ON macs.device = orders.mac
+		WHERE orders.answered_at IS NULL AND sent_at IS NOT NULL
+		UNION ALL SELECT device, told_at FROM macs WHERE told_at IS NOT NULL
+	)
+	GROUP BY mac
+`;
+
+/** Ends the connection of a Mac that owes an answer which won't come. Nothing is owed on it after that. */
+export const cutOff = (mac: string) =>
+	change(
+		Effect.gen(function* () {
+			const sockets = yield* Sockets;
+			const open = sockets.under(macTag(mac));
+
+			yield* query`
+				UPDATE orders SET sent_at = NULL, place = NULL WHERE mac = ${mac} AND answered_at IS NULL
+			`;
+			yield* query`UPDATE macs SET told_at = NULL WHERE device = ${mac}`;
+
+			// It may have left by itself.
+			if (open.length === 0) {
+				return;
+			}
+
+			for (const socket of open) {
+				close(socket, 1011, UNANSWERED);
+			}
+
+			const first = yield* query`
+				UPDATE macs SET silent = 1 WHERE device = ${mac} AND silent = 0 RETURNING device
+			`;
+
+			// Once, until it answers something: one that never does connects again about every minute.
+			if (first.length > 0) {
+				yield* Effect.logWarning(
+					"A Mac didn't answer something it was sent, so its connection was closed",
+				).pipe(Effect.annotateLogs({ event: EVENTS.unanswered }));
+			}
+		}),
+	);
+
+/** Ends the connection of each Mac whose answer is late. */
+export const cutOffLate = (now: number) =>
+	Effect.flatMap(unansweredNext, (owing) =>
+		Effect.forEach(
+			owing.filter(({ at }) => at <= now),
+			({ mac }) => cutOff(mac),
+			{ discard: true },
+		),
+	);
+
+/** Says to a Mac that its tunnel changed, if it is connected. It answers by asking how that is. */
+export const tellOfTunnel = (mac: string) =>
+	Effect.gen(function* () {
+		const sockets = yield* Sockets;
+
+		if (sockets.under(macTag(mac)).length > 0) {
+			const now = yield* Clock.currentTimeMillis;
+			yield* query`UPDATE macs SET told_at = COALESCE(told_at, ${now}) WHERE device = ${mac}`;
+			sockets.tell(mac, { type: "tunnel" });
+		}
+	});
+
+/** A Mac asked how its tunnel is, which answers every `tunnel` it was sent, whatever comes of the call. */
+export const askedOfTunnel = (mac: string) =>
+	query`UPDATE macs SET told_at = NULL, silent = 0 WHERE device = ${mac}`;

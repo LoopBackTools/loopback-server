@@ -41,21 +41,25 @@ export const MIGRATIONS = {
 			)
 		`;
 		// What each Mac last said of itself, when it was last heard from, the `seen` it last gave, and how many
-		// answers it owes for the removals it was sent on the connection it has.
+		// answers it owes for the removals it was sent on the connection it has. Then when it last answered one,
+		// since when it was told of its tunnel and hasn't asked, and whether it was cut off since for saying
+		// nothing.
 		yield* sql`
 			CREATE TABLE macs (
 				device TEXT PRIMARY KEY, way TEXT, address TEXT, version TEXT, doing TEXT,
 				said_at INTEGER, heard_at INTEGER, seen_number INTEGER, seen_print TEXT, seen_sig TEXT,
-				owed INTEGER NOT NULL DEFAULT 0
+				owed INTEGER NOT NULL DEFAULT 0, answered_at INTEGER, told_at INTEGER,
+				silent INTEGER NOT NULL DEFAULT 0
 			)
 		`;
 		// Each removal for one Mac, of an entry or of a device, the number that whoever asked for it drew, how
-		// often it was sent again on the Mac's connection, and what the Mac answered.
+		// often it was sent again on the Mac's connection, when it was last sent on it and after how many others,
+		// where an answer is owed, and what the Mac answered.
 		yield* sql`
 			CREATE TABLE orders (
 				id TEXT PRIMARY KEY, mac TEXT NOT NULL, ask TEXT NOT NULL, entry TEXT, device TEXT, asked_at INTEGER NOT NULL,
-				again INTEGER NOT NULL DEFAULT 0, answered_at INTEGER, shut_out TEXT, seen_number INTEGER, seen_print TEXT, seen_sig TEXT,
-				signature TEXT
+				again INTEGER NOT NULL DEFAULT 0, sent_at INTEGER, place INTEGER, answered_at INTEGER,
+				shut_out TEXT, seen_number INTEGER, seen_print TEXT, seen_sig TEXT, signature TEXT
 			)
 		`;
 		yield* sql`

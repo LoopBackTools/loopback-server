@@ -3,13 +3,13 @@
  * answers, with its tunnels and its way of telling a phone if it has them, and hands its namespace to
  * `createConnect` (`@loopbacktools/connect/edge`).
  */
+export type { StopWord } from "./calls.ts";
+
 export { endSignIn, eraseFrom, StoreUnreachable } from "./erase.ts";
 
 export { liftStop, stopAccount, StoreNotFound } from "./stop.ts";
 
 export type { Stopping } from "./stop.ts";
-
-export type { StopWord } from "./tunnels.ts";
 
 export { clockHook, ConnectStore, connectStore } from "./store.ts";
 

@@ -6,7 +6,7 @@ import { Refusal, refuse, refuseFor } from "../domain/refusals.ts";
 import { readClaimed, readSigned } from "../domain/signature.ts";
 import type { Signed } from "../domain/signature.ts";
 import { FLAG_UNSET } from "../domain/keys.ts";
-import type { Counted, Limit } from "./caller.ts";
+import type { Counted, Limit, OfKey } from "./caller.ts";
 
 /** How long a caller waits, in seconds, when the deployment couldn't ask what it needed to. */
 export const AGAIN_SOON = 2;
@@ -48,7 +48,7 @@ export const signedCall = (
 	request: Request,
 	{ passKeys, limit }: Checks,
 	store: string,
-	of: "live" | "calls",
+	of: OfKey,
 ): Effect.Effect<
 	Passed,
 	Refusal<

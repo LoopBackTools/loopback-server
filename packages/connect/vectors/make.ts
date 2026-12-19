@@ -241,6 +241,7 @@ const entryJson = ({ device, ...entry }: Entry) => ({
 // the first to the start of the second never leaves the print as it was.
 const printOf = (
 	last: Buffer | undefined,
+	salt: Buffer,
 	at: number,
 	listed: ReadonlyArray<Entry>,
 	shutOut: ReadonlyArray<Entry>,
@@ -249,6 +250,7 @@ const printOf = (
 		fields(
 			"loopback-connect/list/1",
 			last,
+			salt,
 			String(at),
 			fields("loopback-connect/listed/1", ...listed.map(entryOf)),
 			fields("loopback-connect/shut-out/1", ...shutOut.map(entryOf)),
@@ -257,6 +259,7 @@ const printOf = (
 
 const prints: Array<{
 	number: number;
+	salt: string;
 	listed: Array<string>;
 	shutOut: Array<string>;
 	print: string;
@@ -270,9 +273,11 @@ for (const [index, [listed, shutOut]] of [
 	[[phoneEntry], [otherEntry]],
 	[[], []],
 ].entries()) {
-	last = printOf(last, index + 1, listed ?? [], shutOut ?? []);
+	const salt = sha256(`loopback-connect test: salt of list ${index + 1}`);
+	last = printOf(last, salt, index + 1, listed ?? [], shutOut ?? []);
 	prints.push({
 		number: index + 1,
+		salt: b64u(salt),
 		listed: (listed ?? []).map(({ entry }) => entry),
 		shutOut: (shutOut ?? []).map(({ entry }) => entry),
 		print: b64u(last),

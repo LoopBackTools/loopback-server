@@ -18,6 +18,7 @@ import { TunnelsUnavailable } from "./ports.ts";
 import type { Tunnels, TunnelsFull } from "./ports.ts";
 import { Sockets } from "./sockets.ts";
 import { change, query } from "./storage.ts";
+import { askedOfTunnel, tellOfTunnel } from "./unanswered.ts";
 
 /**
  * Our tunnels for the person's Macs. The store writes down what it wants of each one, and everything that
@@ -199,7 +200,7 @@ export const startTunnel = (mac: string) =>
 
 /**
  * Moves a Mac to a new address. The new tunnel is made first, and the old one stays until the Mac says
- * it is reached at the new address (`tookUp`). Asked again while that is under way, it is the same move.
+ * it is reached at the new address (`reachedAt`). Asked again while that is under way, it is the same move.
  */
 export const moveTunnel = (mac: string) =>
 	change(
@@ -239,12 +240,6 @@ export const removeTunnel = (mac: string) =>
 	change(Effect.flatMap(Clock.currentTimeMillis, (now) => loseTunnel(mac, now)));
 
 /**
- * What became of a word that stops an account, or lifts its stop: it stands, or it came too late, as
- * another was said after it. One that stands already stands again.
- */
-export type StopWord = "stands" | "late";
-
-/**
  * Writes down that the account is stopped or isn't, as was said at `saidAt`, and answers what became of
  * that and whether it changed anything. It refuses a store that is nobody's.
  */
@@ -272,8 +267,6 @@ const sayStopped = (isNow: boolean, saidAt: number) =>
  * that is lifted. Done twice, it is as done once. Each Mac that lost one is told, if it is connected.
  */
 export const stop = Effect.fn("Connect.stop")(function* (saidAt: number) {
-	const sockets = yield* Sockets;
-
 	const { word, macs } = yield* change(
 		Effect.gen(function* () {
 			const told = yield* sayStopped(true, saidAt);
@@ -299,9 +292,7 @@ export const stop = Effect.fn("Connect.stop")(function* (saidAt: number) {
 		}),
 	);
 
-	for (const mac of macs) {
-		sockets.tell(mac, { type: "tunnel" });
-	}
+	yield* Effect.forEach(macs, tellOfTunnel, { discard: true });
 
 	return word;
 });
@@ -322,16 +313,22 @@ export const setAddress = (mac: string, { way, address }: AddressRequest) =>
 		}),
 	);
 
-/** A Mac said it is reached at `address`: if that is where it was moving, the old tunnel can go. */
-export const tookUp = (mac: string, address: string, now: number) =>
+/**
+ * A Mac said that it is reached at `address`. An address of the person's own is the Mac's to say. Where a
+ * tunnel of ours is, we know ourselves, and all it can say is that it is reached there: at any other, as at
+ * one that a stop took, nobody would reach it. If it is where the Mac was moving, the old tunnel can go.
+ */
+export const reachedAt = (mac: string, address: string, now: number) =>
 	Effect.gen(function* () {
 		const held = yield* rowsOf(mac);
+		const at = held.find((row) => row.status === "ready" && row.address === address);
 
-		const next = held.find(
-			(row) => row.part === "next" && row.status === "ready" && row.address === address,
-		);
+		yield* query`
+			UPDATE macs SET address = ${address}
+			WHERE device = ${mac} AND (way IN ('your-account', 'your-address') OR ${at === undefined ? 0 : 1})
+		`;
 
-		if (next === undefined) {
+		if (at?.part !== "next") {
 			return;
 		}
 
@@ -341,7 +338,7 @@ export const tookUp = (mac: string, address: string, now: number) =>
 			}
 		}
 
-		yield* query`UPDATE tunnels SET part = 'now' WHERE name = ${next.name}`;
+		yield* query`UPDATE tunnels SET part = 'now' WHERE name = ${at.name}`;
 	});
 
 /** One call to `Tunnels`, which always comes to an answer. */
@@ -453,7 +450,6 @@ const still = (name: string, turn: number) =>
  */
 const work = (port: Tunnels | undefined, row: TunnelRow) =>
 	Effect.gen(function* () {
-		const sockets = yield* Sockets;
 		const came = yield* port === undefined ? unavailable() : tried(port, row);
 
 		const news = yield* change(
@@ -471,7 +467,7 @@ const work = (port: Tunnels | undefined, row: TunnelRow) =>
 		);
 
 		if (news) {
-			sockets.tell(row.mac, { type: "tunnel" });
+			yield* tellOfTunnel(row.mac);
 		}
 	});
 
@@ -585,7 +581,12 @@ const shown = <C extends "mac.unknown" | "tunnel.stopped" | "rate.limited" | "re
 	});
 
 /** How a Mac's tunnel is coming along, and its address and key once it is ready. */
-export const tunnelOf = (mac: string) => shown(mac, (port, name) => fetched(port.make({ name })));
+export const tunnelOf = (mac: string) =>
+	Effect.andThen(
+		// On its own, and first: the call is the answer to a `tunnel` even where it is refused.
+		askedOfTunnel(mac),
+		shown(mac, (port, name) => fetched(port.make({ name }))),
+	);
 
 /** Forgets what is counted no more: the changes of key, and the tries at one, of an hour ago. */
 export const forgetOldChanges = (now: number) =>

@@ -13,7 +13,8 @@ import { answered, removalsAfresh, takeOwed } from "./removals.ts";
 import type { Removed } from "./removals.ts";
 import { close, isNewer, macTag, send, Sockets } from "./sockets.ts";
 import { change, query } from "./storage.ts";
-import { hasTunnelNews, tookUp, wakeTunnels } from "./tunnels.ts";
+import { hasTunnelNews, reachedAt, wakeTunnels } from "./tunnels.ts";
+import { cutOff } from "./unanswered.ts";
 
 /**
  * A Mac's one connection. It is told the last `seen` it gave before anything else, so a Mac whose list
@@ -78,6 +79,8 @@ export const openLive = Effect.fn("Connect.live")(function* (
 			const removals = yield* removalsAfresh(mac);
 			const tunnel = yield* hasTunnelNews(mac);
 
+			yield* query`UPDATE macs SET told_at = ${tunnel ? now : null} WHERE device = ${mac}`;
+
 			const { client, ours } = sockets.accept(macTag(mac), called);
 
 			for (const socket of before) {
@@ -121,16 +124,14 @@ const state = (mac: string, message: State, seenIsGood: boolean) =>
 				yield* keepSeen(mac, message.seen, message.held);
 			}
 
-			// A Mac that is reached no way has no address: what it says may be the one that a stop just took.
 			yield* query`
 				UPDATE macs SET doing = ${message.doing}, version = ${message.version},
-					address = IIF(way IS NULL, address, COALESCE(${message.address ?? null}, address)),
 					said_at = ${now}, heard_at = ${now}
 				WHERE device = ${mac}
 			`;
 
 			if (message.address !== undefined) {
-				yield* tookUp(mac, message.address, now);
+				yield* reachedAt(mac, message.address, now);
 			}
 
 			return before;
@@ -211,8 +212,12 @@ export const hear = (socket: WebSocket, tag: string, text: string | ArrayBuffer)
 					return;
 				}
 
-				const { before, again } = answer;
+				const { before, again, isBehind } = answer;
 				send(socket, seenMessage(before));
+
+				if (isBehind) {
+					yield* cutOff(mac);
+				}
 
 				if (again !== undefined) {
 					send(socket, JSON.stringify(again));

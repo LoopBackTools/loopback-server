@@ -10,6 +10,7 @@ import type { Sockets } from "./sockets.ts";
 import { query } from "./storage.ts";
 import { forgetOldChanges, runTunnels } from "./tunnels.ts";
 import type { OurTunnels } from "./tunnels.ts";
+import { cutOffLate, unansweredNext } from "./unanswered.ts";
 import { forgetOldNews, runWaiting } from "./waiting.ts";
 import type { PersonsPhone } from "./waiting.ts";
 import { endWindows } from "./windows.ts";
@@ -48,6 +49,10 @@ export const DUE = {
 				query`DELETE FROM orders WHERE answered_at <= ${now - REMOVAL_KEPT}`,
 				letSignersGo(),
 			),
+	},
+	unanswered: {
+		next: unansweredNext,
+		run: cutOffLate,
 	},
 	tunnels: {
 		next: query`

@@ -157,11 +157,19 @@ const sent = (row: Target): RemovalMessage => ({
 /** The removals a Mac hasn't answered, oldest first, to send on a connection it has just opened. */
 export const removalsAfresh = (mac: string) =>
 	Effect.gen(function* () {
-		yield* query`UPDATE orders SET again = 0 WHERE mac = ${mac} AND answered_at IS NULL`;
+		const now = yield* Clock.currentTimeMillis;
+
+		yield* query`
+			UPDATE orders SET again = 0, sent_at = ${now}, place = waiting.place FROM (
+				SELECT id, ROW_NUMBER() OVER (ORDER BY asked_at, rowid) AS place FROM orders
+				WHERE mac = ${mac} AND answered_at IS NULL
+			) AS waiting
+			WHERE orders.id = waiting.id
+		`;
 
 		const rows = yield* query<Target>`
 			SELECT id, ask, entry, device FROM orders WHERE mac = ${mac} AND answered_at IS NULL
-			ORDER BY asked_at, rowid
+			ORDER BY place
 		`;
 
 		yield* query`UPDATE macs SET owed = ${rows.length} WHERE device = ${mac}`;
@@ -169,8 +177,20 @@ export const removalsAfresh = (mac: string) =>
 		return rows.map(sent);
 	});
 
-/** A removal is about to be sent on the connection a Mac has: one more answer it owes. */
-const owing = (mac: string) => query`UPDATE macs SET owed = owed + 1 WHERE device = ${mac}`;
+/**
+ * A removal is about to be sent on the connection a Mac has: one more answer it owes, after those for all
+ * that it was sent before.
+ */
+const owing = (mac: string, order: string) =>
+	Effect.gen(function* () {
+		yield* query`UPDATE macs SET owed = owed + 1 WHERE device = ${mac}`;
+		yield* query`
+			UPDATE orders SET sent_at = ${yield* Clock.currentTimeMillis}, place = 1 + (
+				SELECT COALESCE(MAX(place), 0) FROM orders WHERE mac = ${mac} AND answered_at IS NULL
+			)
+			WHERE id = ${order}
+		`;
+	});
 
 /**
  * Whether a Mac still owed an answer, which it now gave: one for each time it was sent a removal on the
@@ -190,7 +210,8 @@ export const takeOwed = (mac: string) =>
 const onceMore = (mac: string, order: string) =>
 	Effect.gen(function* () {
 		const [row] = yield* query<Target & { readonly again: number }>`
-			UPDATE orders SET again = again + 1 WHERE id = ${order} AND mac = ${mac} AND answered_at IS NULL
+			UPDATE orders SET again = again + 1, sent_at = NULL, place = NULL
+			WHERE id = ${order} AND mac = ${mac} AND answered_at IS NULL
 			RETURNING id, ask, entry, device, again
 		`;
 
@@ -204,7 +225,7 @@ const onceMore = (mac: string, order: string) =>
 			return undefined;
 		}
 
-		yield* owing(mac);
+		yield* owing(mac, order);
 
 		return sent(row);
 	});
@@ -247,7 +268,7 @@ const orderFor = (mac: string, { ask, entry, device }: Wanted, now: number) =>
 		`;
 
 		if (isSent) {
-			yield* owing(mac);
+			yield* owing(mac, id);
 		}
 
 		return { id, mac, isSent } satisfies Ordered;
@@ -421,22 +442,39 @@ export const remove = Effect.fn("Connect.remove")(function* (
  * beside it stands as ours, so an old list put back can never be taken for one with the device gone.
  * Answers the `seen` we held before, and the order again if the Mac must answer once more. One that has
  * another number or target than its order changes nothing, and is answered with nothing.
+ *
+ * A Mac answers its orders in the order they were sent. So where it passed over one that was sent before
+ * this, that one was lost, or couldn't be carried out: `isBehind`, and nothing more is sent on this
+ * connection.
  */
 export const answered = (mac: string, message: Removed, named: Named) =>
 	change(
 		Effect.gen(function* () {
-			const [asked] = yield* query<Wanted>`
-				SELECT ask, entry, device FROM orders WHERE id = ${message.order} AND mac = ${mac}
+			const [asked] = yield* query<Wanted & { readonly isBehind: number }>`
+				SELECT ask, entry, device, answered_at IS NULL AND EXISTS (
+					SELECT 1 FROM orders AS before
+					WHERE before.mac = orders.mac AND before.answered_at IS NULL AND before.place < orders.place
+				) AS isBehind
+				FROM orders WHERE id = ${message.order} AND mac = ${mac}
 			`;
 
 			if (asked !== undefined && (asked.ask !== message.ask || !isOf(asked, named))) {
 				return undefined;
 			}
 
+			yield* query`
+				UPDATE macs SET silent = 0, answered_at = ${yield* Clock.currentTimeMillis} WHERE device = ${mac}
+			`;
+
+			const isBehind = asked !== undefined && asked.isBehind !== 0;
 			const before = yield* seenOf(mac);
 
 			if (!(yield* keepSeen(mac, message.seen, message.held))) {
-				return { before, again: yield* onceMore(mac, message.order) };
+				return {
+					before,
+					again: isBehind ? undefined : yield* onceMore(mac, message.order),
+					isBehind,
+				};
 			}
 
 			const { number, print, sig } = message.seen;
@@ -475,6 +513,6 @@ export const answered = (mac: string, message: Removed, named: Named) =>
 			yield* letGo();
 			yield* letSignersGo();
 
-			return { before, again: undefined };
+			return { before, again: undefined, isBehind };
 		}),
 	);

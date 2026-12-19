@@ -23,7 +23,7 @@ import {
 import { ALG, b64u, newKey, randomBytes } from "../devices/keys.ts";
 import { Time } from "../devices/lines.ts";
 import type { Heard, Wire } from "../devices/lines.ts";
-import { Mac } from "../devices/mac.ts";
+import { FIRST_CALL, Mac } from "../devices/mac.ts";
 import { signGrant } from "../devices/phone.ts";
 import type { Phone } from "../devices/phone.ts";
 import { typeBoth } from "../devices/pairing.ts";
@@ -363,6 +363,35 @@ describe("an old list put back", () => {
 		const later = restarted(again);
 
 		expect([later.on, later.listed, later.door]).toEqual([false, [], "closed"]);
+	});
+
+	it("is caught where Connect was set up afresh since, with nothing stored", async () => {
+		const { between, mac } = await macWithPhone();
+		const old = mac.storage.copy();
+		mac.stop();
+
+		// The stored item is gone, so this Mac begins again, with keys and an empty list made together.
+		const fresh = new Mac({
+			...mac.setup,
+			device: await newDevice("mac", mac.name),
+			storage: new ProtectedStorage(),
+		});
+
+		fresh.setup.time.pass(FIRST_CALL);
+		const keeper = new Keeper();
+		const on = fresh.turnOn();
+		await keeper.serve(await soon(between.call()));
+		await on;
+		expect(heldBy(keeper)).toMatchObject({ number: 1 });
+		expect(item(fresh).listed).toEqual([]);
+
+		fresh.storage.putBack(old);
+		const strayed = restarted(fresh);
+		const starting = strayed.start();
+		await keeper.serve(await soon(between.call()));
+		await starting;
+
+		expect([strayed.on, strayed.listed, strayed.door]).toEqual([false, [], "closed"]);
 	});
 
 	it("is caught after one more change to it, and when a device has the newer `seen`", async () => {
@@ -3375,6 +3404,18 @@ describe("a Mac that another device keeps", () => {
 	});
 });
 
+/** An order to remove this device. */
+const orderTo = (device: string) =>
+	({ type: "removal", order: madeId(), ask: madeId(), device }) as const;
+
+/** The orders a Mac answered on a connection, in that order. */
+const answered = ({ said }: Wire) =>
+	said.flatMap((text) => {
+		const message = readFromMac(text);
+
+		return message !== undefined && message.type === "removed" ? [message.order] : [];
+	});
+
 describe("a connection that can't open the door any more", () => {
 	it("is left for a new one at once, and after that the Mac waits longer each time", async () => {
 		const { mac, phone, wire, between, time, keeper } = await punctual();
@@ -3409,6 +3450,22 @@ describe("a connection that can't open the door any more", () => {
 		mac.storage.writable = false;
 		await give(last, order);
 		await soon(between.call());
+	});
+
+	it("is the one an order failed on, so no answer to a later one leaves it out", async () => {
+		const { mac, phone, wire, between, keeper } = await punctual();
+
+		// The first can't be stored. The second has nothing to store, and could have been answered.
+		const orders = [orderTo(phone.device.id), orderTo((await newKey()).id)];
+		mac.storage.writable = false;
+		await Promise.all(orders.map(async (order) => give(wire, order)));
+		expect([wire.over, answered(wire)]).toEqual([true, []]);
+
+		// Both come again on the next one, and are answered in the order they came.
+		mac.storage.writable = true;
+		const next = await keeper.serve(await soon(between.call()));
+		await Promise.all(orders.map(async (order) => give(next, order)));
+		expect(answered(next)).toEqual(orders.map(({ order }) => order));
 	});
 
 	it("is one that was made before something was heard on another call", async () => {
