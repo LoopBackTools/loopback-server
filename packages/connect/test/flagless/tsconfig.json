@@ -1,0 +1,11 @@
+{
+	"extends": "../../../../tsconfig.base.json",
+	"compilerOptions": {
+		"lib": ["ES2024", "ES2026.TypedArrays"],
+		"types": ["@cloudflare/vitest-plugin/types"],
+		"resolveJsonModule": true,
+		"allowUnreachableCode": null
+	},
+	// The same Worker as the service's tests run, so the same types.
+	"include": [".", "../service/.cloudflare/types", "../devices", "../../src"]
+}

@@ -1,5 +1,9 @@
 {
 	"extends": "../../../tsconfig.base.json",
-	"compilerOptions": { "lib": ["ES2024", "ES2026.TypedArrays"], "types": ["node"] },
+	"compilerOptions": {
+		"lib": ["ES2024", "ES2026.TypedArrays"],
+		"types": ["node"],
+		"resolveJsonModule": true
+	},
 	"include": ["."]
 }

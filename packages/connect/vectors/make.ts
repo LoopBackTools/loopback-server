@@ -7,13 +7,24 @@
  * package's own code (WebCrypto) is checked against a second writing of the same rules.
  *
  * Every key is made from a phrase in the file: its private key is the SHA-256 of that phrase. They are
- * for tests and open nothing. ECDSA signatures differ at each run, so a reader verifies the ones here
+ * for tests and open nothing. ML-DSA signatures differ at each run, so a reader verifies the ones here
  * and never expects to make the same.
+ *
+ * One signature here isn't ours: the test vector of the specification that names `ml-dsa-87` for a signed
+ * call (httpsig-pq.json), so not every check is of our own making.
  */
-import { createECDH, createHash, createHmac, createPrivateKey, sign } from "node:crypto";
+import {
+	createHash,
+	createHmac,
+	createPrivateKey,
+	createPublicKey,
+	sign,
+	verify,
+} from "node:crypto";
 import type { KeyObject } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import theirs from "./httpsig-pq.json" with { type: "json" };
 
 type Field = string | Buffer | undefined;
 
@@ -42,30 +53,33 @@ interface Key {
 	readonly private: KeyObject;
 }
 
+/** The one kind of key a device has, as RFC 9964 names it. */
+const ALG = "ML-DSA-87";
+
+/** What a private key of that kind is in PKCS #8 (RFC 9881), up to its 32-byte seed. */
+const SEED_FOLLOWS = Buffer.from("3034020100300b060960864801650304031304228020", "hex");
+
+const privateOf = (seed: Uint8Array) =>
+	createPrivateKey({ key: Buffer.concat([SEED_FOLLOWS, seed]), format: "der", type: "pkcs8" });
+
+const publicOf = (key: KeyObject) => String(createPublicKey(key).export({ format: "jwk" })["pub"]);
+
 /** The key whose private half is the SHA-256 of `phrase`. */
 const keyOf = (phrase: string): Key => {
-	const d = sha256(phrase);
-	const curve = createECDH("prime256v1");
-	curve.setPrivateKey(d);
-	const bytes = curve.getPublicKey();
-	const x = b64u(bytes.subarray(1, 33));
-	const y = b64u(bytes.subarray(33));
+	const secret = privateOf(sha256(phrase));
+	const pub = publicOf(secret);
 
 	return {
 		phrase,
-		bytes,
-		public: b64u(bytes),
-		// RFC 7638: the required members alone, in this order, with no spaces.
-		id: b64u(sha256(`{"crv":"P-256","kty":"EC","x":"${x}","y":"${y}"}`)),
-		private: createPrivateKey({
-			key: { kty: "EC", crv: "P-256", d: b64u(d), x, y },
-			format: "jwk",
-		}),
+		bytes: Buffer.from(pub, "base64url"),
+		public: pub,
+		// RFC 7638: the required members alone, which RFC 9964 gives, in this order, with no spaces.
+		id: b64u(sha256(`{"alg":"${ALG}","kty":"AKP","pub":"${pub}"}`)),
+		private: secret,
 	};
 };
 
-const signed = (key: Key, bytes: Uint8Array) =>
-	b64u(sign("sha256", bytes, { key: key.private, dsaEncoding: "ieee-p1363" }));
+const signed = (key: Key, bytes: Uint8Array) => b64u(sign(null, bytes, key.private));
 
 interface Device {
 	readonly kind: "mac" | "phone";
@@ -84,6 +98,7 @@ const statementOf = (side: string, device: Device) =>
 		idOf(device),
 		device.kind,
 		device.name,
+		ALG,
 		device.machine?.bytes,
 		device.person.bytes,
 		device.approval.bytes,
@@ -100,7 +115,7 @@ const statementJson = (side: string, device: Device) => ({
 	id: idOf(device),
 	kind: device.kind,
 	name: device.name,
-	keys: eachKey(device, (key) => key.public),
+	keys: { alg: ALG, ...eachKey(device, (key) => key.public) },
 });
 
 const signatures = (device: Device, bytes: Uint8Array) =>
@@ -162,7 +177,7 @@ const approve = fields("loopback-connect/approve/1", transcript, idOf(mac), numb
 const macs = fields(
 	"loopback-connect/macs/1",
 	transcript,
-	...[mac, other].flatMap((each) => [idOf(each), each.name, machineOf(each).bytes]),
+	...[mac, other].flatMap((each) => [idOf(each), ALG, each.name]),
 );
 
 const window = hex(randomOf("window"));
@@ -203,20 +218,24 @@ const entryOf = ({ entry, device, approvedAt, approvedBy, agents, agentsBy }: En
 		idOf(device),
 		device.kind,
 		device.name,
-		device.machine?.bytes,
-		device.person.bytes,
-		device.approval.bytes,
+		ALG,
+		device.machine?.id,
+		device.person.id,
+		device.approval.id,
 		approvedAt,
 		approvedBy,
 		agents,
 		agentsBy,
 	);
 
-const entryJson = ({ device, ...entry }: Entry) => {
-	const { side: _, ...rest } = statementJson("", device);
-
-	return { ...entry, ...rest };
-};
+/** An entry names each key by its id. */
+const entryJson = ({ device, ...entry }: Entry) => ({
+	...entry,
+	id: idOf(device),
+	kind: device.kind,
+	name: device.name,
+	keys: { alg: ALG, ...eachKey(device, (key) => key.id) },
+});
 
 // Those listed and those shut out are each one field, itself a list, so an entry moved from the end of
 // the first to the start of the second never leaves the print as it was.
@@ -336,7 +355,7 @@ const digest = `sha-256=:${sha256(body).toString("base64")}:`;
 const parameters =
 	`("@method" "@target-uri" "content-digest");created=1797674400` +
 	`;nonce="${b64u(randomOf("nonce"))}";keyid="${machineOf(mac).public}"` +
-	`;alg="ecdsa-p256-sha256";tag="loopback-connect-1"`;
+	`;alg="ml-dsa-87";tag="loopback-connect-1"`;
 
 const base = [
 	`"@method": PUT`,
@@ -432,9 +451,25 @@ const messages = {
 	],
 };
 
+// --- theirs ---
+
+const theirKey = privateOf(Buffer.from(theirs.seed, "hex"));
+
+if (
+	publicOf(theirKey) !== theirs.public ||
+	!verify(
+		null,
+		Buffer.from(theirs.base),
+		createPublicKey(theirKey),
+		Buffer.from(theirs.signature, "base64url"),
+	)
+) {
+	throw new Error("The specification's own test vector isn't good here.");
+}
+
 const vectors = {
 	about:
-		"Loopback Connect's shared test values. A key's private half is the SHA-256 of its phrase. `bytes` is hex, and everything else in bytes is base64url without padding. Signatures are ECDSA P-256 with SHA-256 over `bytes`, so check them and never expect to make the same. A pass is an HMAC-SHA-256 over its `bytes`, always the same. A message in `badlyFormed` closes the connection.",
+		"Loopback Connect's shared test values. A key's private half is the SHA-256 of its phrase. `bytes` is hex, and everything else in bytes is base64url without padding. Every key is ML-DSA-87, and its private half is that seed. Signatures are ML-DSA-87 over `bytes`, pure and with an empty context, so check them and never expect to make the same. `theirs` is the test vector of the specification that names `ml-dsa-87` for a signed call: its signature is over `base`, and isn't ours. A pass is an HMAC-SHA-256 over its `bytes`, always the same. A message in `badlyFormed` closes the connection.",
 	keys: { mac: keysOf(mac), phone: keysOf(phone), other: keysOf(other) },
 	fields: [
 		{
@@ -475,8 +510,8 @@ const vectors = {
 		macs: {
 			macs: [mac, other].map((each) => ({
 				id: idOf(each),
+				alg: ALG,
 				name: each.name,
-				machine: machineOf(each).public,
 			})),
 			...made(mac.approval, macs),
 		},
@@ -511,6 +546,12 @@ const vectors = {
 		signatures: signatures(phone, register),
 	},
 	removed: shutOut,
+	theirs: {
+		from: theirs.from,
+		public: theirs.public,
+		base: theirs.base,
+		signature: theirs.signature,
+	},
 	pass,
 	messages,
 	request: {

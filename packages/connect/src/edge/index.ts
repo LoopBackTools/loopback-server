@@ -9,8 +9,10 @@ import { readBody } from "../domain/body.ts";
 import { LIVE_WITHIN } from "../domain/limits.ts";
 import { passOf } from "../domain/pass.ts";
 import type { PassKeys } from "../domain/pass.ts";
+import { FLAG_UNSET } from "../domain/keys.ts";
 import { refuse, refused, refuseFor } from "../domain/refusals.ts";
 import type { Refusal } from "../domain/refusals.ts";
+import { hasUnknownKeys } from "../domain/statement.ts";
 import { CONNECT, EVENTS } from "../log/index.ts";
 import { storeOf } from "../store/calls.ts";
 import type { Dial, Store, StoreStub, StubOptions } from "../store/calls.ts";
@@ -75,7 +77,8 @@ interface Serving {
 declare module "./generated/runtime.gen.ts" {
 	interface AppEnv {
 		readonly Bindings: Serving;
-		readonly Variables: { call: Call };
+		/** The call, and what a person's came with, as it was sent. */
+		readonly Variables: { call: Call; sent?: Uint8Array };
 	}
 }
 
@@ -131,7 +134,9 @@ const personCall = (c: Context<AppEnv>) =>
 		const caller = yield* c.env.callers(c.req.raw);
 		const of = c.req.path === REMOVALS ? "removals" : "calls";
 		yield* counted(c.env.limit, { per: "sign-in", id: caller.signIn, of });
-		yield* withBody(c, yield* readBody(c.req.raw));
+		const sent = yield* readBody(c.req.raw);
+		c.set("sent", sent);
+		yield* withBody(c, sent);
 
 		return {
 			by: "person" as const,
@@ -176,7 +181,16 @@ const macCall = (c: Context<AppEnv>, of: "live" | "calls") =>
 				? yield* passOf(c.env.passKeys, { store: address, machine: signed.key.bytes })
 				: undefined,
 		};
-	}).pipe(Effect.catchTag("Refusal", (refusal) => turnAway(refusal)));
+	}).pipe(
+		Effect.tapErrorTag("Refusal", ({ code }) =>
+			Effect.sync(() => {
+				if (code === "server.not_configured") {
+					write.error(EVENTS.notConfigured, FLAG_UNSET);
+				}
+			}),
+		),
+		Effect.catchTag("Refusal", (refusal) => turnAway(refusal)),
+	);
 
 const deps: RouteDeps<AppEnv, Call> = {
 	authorize: (requirements) => {
@@ -196,7 +210,17 @@ const deps: RouteDeps<AppEnv, Call> = {
 	noContext: () => answerRefusal(refuse("auth.unauthorized")),
 	notAcceptable: (_c, offered) =>
 		answerRefusal(refuse("request.invalid", `This answers with ${offered.join(", ")}.`)),
-	invalid: (result) => (result.success ? undefined : answerRefusal(refuse("request.invalid"))),
+	invalid: (result, c) => {
+		if (result.success) {
+			return undefined;
+		}
+
+		const sent = c.get("sent");
+
+		return answerRefusal(
+			refuse(sent !== undefined && hasUnknownKeys(sent) ? "keys.unknown" : "request.invalid"),
+		);
+	},
 };
 
 const app = new Hono<AppEnv>({ router: new RegExpRouter() });

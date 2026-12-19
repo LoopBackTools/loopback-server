@@ -21,7 +21,7 @@ using OpenAPI;
  * Two kinds of caller. A person calls with a Connect token from their sign-in, and a Mac signs each of
  * its calls with its machine key, as an HTTP Message Signature (RFC 9421) labelled `connect` over
  * `@method`, `@target-uri` and, with a body, `content-digest`, with `created`, `nonce`, `keyid` (the
- * public key itself), `alg="ecdsa-p256-sha256"` and `tag="loopback-connect-1"`. Beside it goes the Mac's
+ * public key itself), `alg="ml-dsa-87"` and `tag="loopback-connect-1"`. Beside it goes the Mac's
  * pass, in `Loopback-Connect-Pass-Token`. It is checked first, and without a good one the call goes no further.
  *
  * A refusal is a `Problem`, with its code in `Loopback-Connect-Refusal` too. Every response names the
@@ -55,12 +55,15 @@ enum Revisions {
 
 // --- bytes ----------------------------------------------------------------------------------------
 
-/** A P-256 public key: its 65-byte X9.63 form, as base64url without padding. */
-@pattern("^B[A-P][A-Za-z0-9_-]{84}[AEIMQUYcgkosw048]$")
+/** An ML-DSA-87 public key (FIPS 204): its 2,592 bytes, as base64url without padding. */
+@pattern("^[A-Za-z0-9_-]{3456}$")
 scalar PublicKey extends string;
 
-/** An ECDSA signature with SHA-256 on P-256: its raw 64 bytes, as base64url without padding. */
-@pattern("^[A-Za-z0-9_-]{85}[AQgw]$")
+/**
+ * An ML-DSA-87 signature (FIPS 204), pure and with an empty context: its 4,627 bytes, as base64url without
+ * padding.
+ */
+@pattern("^[A-Za-z0-9_-]{6169}[AQgw]$")
 scalar Signature extends string;
 
 /** A SHA-256, as base64url without padding: a print of a list, a commitment. */
@@ -75,7 +78,10 @@ scalar Hash extends string;
 @pattern("^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$")
 scalar Pass extends string;
 
-/** A device's id: the RFC 7638 thumbprint of a Mac's machine key, or of a phone's person's key. */
+/**
+ * A device's id: the RFC 7638 thumbprint of a Mac's machine key, or of a phone's person's key. It is the
+ * SHA-256 of `{"alg":"ML-DSA-87","kty":"AKP","pub":"<the key>"}`, so it covers the key's kind too.
+ */
 @pattern("^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$")
 scalar DeviceId extends string;
 
@@ -106,8 +112,19 @@ enum Kind {
 	phone,
 }
 
+/**
+ * The kinds of key a device may have, all of its keys being of one. This is what the service takes. Where
+ * it says what a device has, `alg` is plain text, as that may be a kind a later revision took.
+ */
+enum Alg {
+	mlDsa87: "ML-DSA-87",
+}
+
 /** A device's public keys. A Mac has all three and a phone has no machine key. */
 model Keys {
+	/** What kind they are. Read it first: keys of another kind have another length. */
+	alg: Alg;
+
 	/** Says it is the person's own app calling. A phone's id is this key's. */
 	person: PublicKey;
 
@@ -200,8 +217,12 @@ model Device {
 	kind: Kind;
 	name: string;
 
-	/** The keys it registered. Never take a Mac's keys from here: pairing gives its true ones. */
-	keys: Keys;
+	/**
+	 * What kind its keys are, the keys themselves being nobody's to take from here: pairing gives a Mac's
+	 * true id. A reader names a device whose kind it doesn't know, offers to remove it, and does nothing else
+	 * with it.
+	 */
+	alg: string;
 
 	registeredAt: utcDateTime;
 
@@ -523,11 +544,14 @@ model Proof {
 	scanned: boolean;
 }
 
-/** A Mac that added the joiner, with its true key. */
+/** A Mac that added the joiner, by its true id, which is all it takes to know its key by. */
 model ApprovedMac {
 	id: DeviceId;
+
+	/** What kind its keys are. */
+	alg: string;
+
 	name: string;
-	machine: PublicKey;
 }
 
 /** The holder's answer: its own proof, and the Macs the joiner may now reach. */
@@ -548,10 +572,16 @@ model Kept {
 /** Either side said no. */
 model Refused {
 	type: "refused";
+
+	/**
+	 * Why, where the other side can do something about it: `keys.unknown`, where its statement has keys of a
+	 * kind this side doesn't know. It isn't signed, so it only says what to show.
+	 */
+	because?: string;
 }
 
 /**
- * What two devices send each other through a window, at most 8 KB each and 4 from each side. The
+ * What two devices send each other through a window, at most 64 KB each and 4 from each side. The
  * service passes them on as they came and doesn't read them.
  */
 union PairingMessage {
@@ -587,6 +617,9 @@ enum ProblemCode {
 
 	/** A signature that is missing, badly formed or wrong. */
 	signatureInvalid: "signature.invalid",
+
+	/** Keys of a kind this server doesn't know, in a statement or in a Mac's call. A newer one may. */
+	keysUnknown: "keys.unknown",
 
 	/**
 	 * A good signature, from a Mac that isn't one of the person's: it was removed, or never registered
@@ -738,6 +771,17 @@ model Unavailable {
 	@body body: Problem;
 }
 
+/**
+ * The deployment lacks something this call needs, as what it takes to check a signature. It is an answer
+ * like any other of ours, and says nothing of the caller.
+ */
+@error
+model NotConfigured {
+	@statusCode statusCode: 500;
+	...Refuses;
+	@body body: Problem;
+}
+
 model SwitchingProtocols {
 	@statusCode statusCode: 101;
 }
@@ -769,7 +813,7 @@ interface Person {
 	@post
 	register(
 		@body registration: Registration,
-	): Registered | BadRequest | Unauthorized | Forbidden | Conflict | Gone | TooManyRequests | Unavailable;
+	): Registered | BadRequest | Unauthorized | Forbidden | Conflict | Gone | TooManyRequests | NotConfigured | Unavailable;
 
 	/**
 	 * Removes an entry from one Mac, or a device from every Mac. Removing a Mac forgets it here at once.
@@ -813,14 +857,14 @@ interface Mac {
 	@get
 	live(
 		@path @pattern(storePattern) store: string,
-	): SwitchingProtocols | BadRequest | Unauthorized | NotFound | Gone | UpgradeRequired | TooManyRequests | Unavailable;
+	): SwitchingProtocols | BadRequest | Unauthorized | NotFound | Gone | UpgradeRequired | TooManyRequests | NotConfigured | Unavailable;
 
 	/** Where the person's other Macs are, for agents' calls between them. */
 	@route("/macs")
 	@get
 	macs(
 		@path @pattern(storePattern) store: string,
-	): OtherMacs | BadRequest | Unauthorized | NotFound | Gone | TooManyRequests | Unavailable;
+	): OtherMacs | BadRequest | Unauthorized | NotFound | Gone | TooManyRequests | NotConfigured | Unavailable;
 
 	/** Sets an address of the person's own. A tunnel of ours for this Mac is then removed. */
 	@route("/address")
@@ -828,28 +872,28 @@ interface Mac {
 	setAddress(
 		@path @pattern(storePattern) store: string,
 		@body address: AddressRequest,
-	): Done | BadRequest | Unauthorized | NotFound | Gone | TooManyRequests | Unavailable;
+	): Done | BadRequest | Unauthorized | NotFound | Gone | TooManyRequests | NotConfigured | Unavailable;
 
 	/** Starts making a tunnel of ours for this Mac. */
 	@route("/tunnel")
 	@post
 	makeTunnel(
 		@path @pattern(storePattern) store: string,
-	): Taken | BadRequest | Unauthorized | NotFound | Conflict | Gone | TooManyRequests | Unavailable;
+	): Taken | BadRequest | Unauthorized | NotFound | Conflict | Gone | TooManyRequests | NotConfigured | Unavailable;
 
 	/** How the tunnel is coming along, and its address and key when it is ready. */
 	@route("/tunnel")
 	@get
 	tunnel(
 		@path @pattern(storePattern) store: string,
-	): Tunnel | BadRequest | Unauthorized | NotFound | Conflict | Gone | TooManyRequests | Unavailable;
+	): Tunnel | BadRequest | Unauthorized | NotFound | Conflict | Gone | TooManyRequests | NotConfigured | Unavailable;
 
 	/** Replaces the tunnel's key, and cuts off whoever held the old one. */
 	@route("/tunnel/replace")
 	@post
 	replaceTunnelKey(
 		@path @pattern(storePattern) store: string,
-	): Tunnel | BadRequest | Unauthorized | NotFound | Conflict | Gone | TooManyRequests | Unavailable;
+	): Tunnel | BadRequest | Unauthorized | NotFound | Conflict | Gone | TooManyRequests | NotConfigured | Unavailable;
 
 	/**
 	 * Moves the Mac to a new address, after it removed a device. The new tunnel is made first, and the
@@ -859,14 +903,14 @@ interface Mac {
 	@post
 	moveTunnel(
 		@path @pattern(storePattern) store: string,
-	): Taken | BadRequest | Unauthorized | NotFound | Conflict | Gone | TooManyRequests | Unavailable;
+	): Taken | BadRequest | Unauthorized | NotFound | Conflict | Gone | TooManyRequests | NotConfigured | Unavailable;
 
 	/** Removes the tunnel. */
 	@route("/tunnel")
 	@delete
 	removeTunnel(
 		@path @pattern(storePattern) store: string,
-	): Done | BadRequest | Unauthorized | NotFound | Gone | TooManyRequests | Unavailable;
+	): Done | BadRequest | Unauthorized | NotFound | Gone | TooManyRequests | NotConfigured | Unavailable;
 
 	/** Something on this Mac needs the person. Their phone is told which Mac by its id, and nothing more. */
 	@route("/waiting")
@@ -874,7 +918,7 @@ interface Mac {
 	waiting(
 		@path @pattern(storePattern) store: string,
 		@body waiting: WaitingRequest,
-	): Taken | BadRequest | Unauthorized | NotFound | Gone | TooManyRequests | Unavailable;
+	): Taken | BadRequest | Unauthorized | NotFound | Gone | TooManyRequests | NotConfigured | Unavailable;
 
 	/** It no longer does. */
 	@route("/waiting/{waiting}")
@@ -882,5 +926,5 @@ interface Mac {
 	settled(
 		@path @pattern(storePattern) store: string,
 		@path @pattern(waitingPattern) waiting: string,
-	): Done | BadRequest | Unauthorized | NotFound | Gone | TooManyRequests | Unavailable;
+	): Done | BadRequest | Unauthorized | NotFound | Gone | TooManyRequests | NotConfigured | Unavailable;
 }

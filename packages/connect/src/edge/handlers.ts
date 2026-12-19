@@ -90,13 +90,14 @@ export const operations: Operations<Call> = {
 		const { store, caller, passKeys } = person(call);
 		const listed = store.devices(caller.may);
 
-		// The store has no key to make a pass with, so each Mac's is put in here.
-		const withPasses = Effect.flatMap(listed, (answer) =>
+		// The store has no key to make a pass with, so each Mac's is put in here, and the machine key it is made
+		// with goes no further. The web has no Mac to hand one to, and is given none.
+		const withPasses = Effect.flatMap(listed, ({ machines, ...answer }) =>
 			Effect.map(
 				Effect.forEach(answer.devices, ({ mac: state, ...device }) =>
 					state === undefined
 						? Effect.succeed(device)
-						: Effect.map(withPass(passKeys, answer.store, device.keys.machine), (pass) => ({
+						: Effect.map(withPass(passKeys, answer.store, machines[device.id]), (pass) => ({
 								...device,
 								mac: { ...state, ...pass },
 							})),
@@ -105,8 +106,7 @@ export const operations: Operations<Call> = {
 			),
 		);
 
-		// The web has no Mac to hand one to.
-		return settle(200, caller.may === "everything" ? withPasses : listed);
+		return settle(200, withPasses);
 	},
 	Person_register: async (call, registration) => {
 		const by = person(call);

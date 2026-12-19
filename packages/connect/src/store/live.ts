@@ -99,7 +99,7 @@ export const openLive = Effect.fn("Connect.live")(function* (
 	);
 });
 
-/** A Mac's own machine key. */
+/** A Mac's own machine key. Its call was checked with that same key, so it can be read here. */
 const machineKey = (mac: string) =>
 	Effect.gen(function* () {
 		const [row] = yield* query<{ readonly text: string }>`

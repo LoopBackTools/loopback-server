@@ -19,7 +19,6 @@ import type { SqlClient } from "effect/sql";
 import { PING, PONG } from "../contract/index.ts";
 import type {
 	AddressRequest,
-	Devices,
 	OtherMacs,
 	ProblemCode,
 	Registered,
@@ -35,7 +34,7 @@ import { refuse, refuseFor } from "../domain/refusals.ts";
 import type { Refusal } from "../domain/refusals.ts";
 import { CONNECT, EVENTS } from "../log/index.ts";
 import { DIAL_HEADER, Dialling, REFUSED, RESTART_REASON } from "./calls.ts";
-import type { Answer, Registrar, StoreStub } from "./calls.ts";
+import type { Answer, Listed, Registrar, StoreStub } from "./calls.ts";
 import { checked, listed, otherMacs, register } from "./devices.ts";
 import { nextDue, runDue } from "./due.ts";
 import { erase, isSpent, notErased } from "./erasure.ts";
@@ -85,7 +84,7 @@ const NO_MAC = REFUSED(refuse("mac.unknown"));
 const ALARM_AGAIN_MS = 60_000;
 
 /** What a store nobody has registered in answers, writing nothing. */
-const EMPTY = { devices: [], windows: [], removals: [] };
+const EMPTY = { devices: [], windows: [], removals: [], machines: {} };
 
 const NO_DEVICE = REFUSED(refuse("device.not_found"));
 
@@ -216,7 +215,7 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 			: this.#run<A, C | "account.deleted">(call, this.#runtime, Effect.flatMap(notErased, effect));
 	}
 
-	async devices(may: May, calling: Calling): Promise<Answer<Devices>> {
+	async devices(may: May, calling: Calling): Promise<Answer<Listed>> {
 		const store = this.ctx.id.toString();
 
 		return this.#serve("devices", calling, { value: { store, ...EMPTY } }, () =>
@@ -240,6 +239,8 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 			checked(store, registration).pipe(
 				Effect.map((device) => ({ device })),
 				Effect.catchTag("Refusal", (refusal) => Effect.succeed(REFUSED(refusal))),
+				// The store may not be made yet, and its logger with it.
+				Effect.provide(loggerLayer(CONNECT)),
 			),
 		);
 

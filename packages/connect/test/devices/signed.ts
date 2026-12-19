@@ -2,18 +2,31 @@
  * Everything the contract has a device hash or sign, worked out from its sections 1 and 2 alone, with
  * the rules a statement has to pass. A field that is itself a list is written by a call of its own.
  */
-import type {
-	ApprovedMac,
-	Keys,
-	Kind,
-	Side,
-	Signatures,
-	Statement,
-} from "../../src/contract/index.ts";
-import { b64u, fields, fromB64u, sha256 } from "./keys.ts";
+import type { ApprovedMac, Kind, Side, Signatures, Statement } from "../../src/contract/index.ts";
+import {
+	ALG,
+	b64u,
+	fields,
+	fromB64u,
+	idOfBytes,
+	PUBLIC_LENGTH,
+	sha256,
+	SIGNATURE_LENGTH,
+} from "./keys.ts";
 import { exactly } from "./messages.ts";
 
 export type Agents = "no" | "list" | "read";
+
+/**
+ * A device's keys and what kind they are: each whole in a statement, and each by its id everywhere else.
+ * The kind may be one this device doesn't know.
+ */
+export interface KeySet {
+	readonly alg: string;
+	readonly person: string;
+	readonly approval: string;
+	readonly machine?: string;
+}
 
 /** A device on a Mac's list. `approvedBy` and `agentsBy` name an entry, or `this-mac`. */
 export interface Entry {
@@ -21,7 +34,9 @@ export interface Entry {
 	readonly id: string;
 	readonly kind: Kind;
 	readonly name: string;
-	readonly keys: Readonly<Keys>;
+
+	/** Each key by its id. */
+	readonly keys: KeySet;
 	readonly approvedAt: string;
 	readonly approvedBy: string;
 	readonly agents: Agents;
@@ -30,21 +45,20 @@ export interface Entry {
 
 export const THIS_MAC = "this-mac";
 
-type Told = Readonly<Omit<Statement, "keys">> & { readonly keys: Readonly<Keys> };
+export type Told = Readonly<Omit<Statement, "keys">> & { readonly keys: KeySet };
 
 const keyField = (key: string | undefined) => (key === undefined ? undefined : fromB64u(key));
 
-/** A key's id: the RFC 7638 thumbprint, whose members are in this order and no other. */
-export const idOf = async (key: string): Promise<string> => {
-	const bytes = fromB64u(key);
-	const [x, y] = [b64u(bytes.slice(1, 33)), b64u(bytes.slice(33))];
+/** A key's id, from the bytes of the key that was just shown. */
+export const idOf = async (key: string): Promise<string> => idOfBytes(fromB64u(key));
 
-	return b64u(
-		await sha256(
-			new Uint8Array(new TextEncoder().encode(`{"crv":"P-256","kty":"EC","x":"${x}","y":"${y}"}`)),
-		),
-	);
-};
+/** The same keys, each by its id. */
+export const idsOf = async ({ alg, person, approval, machine }: KeySet): Promise<KeySet> => ({
+	alg,
+	person: await idOf(person),
+	approval: await idOf(approval),
+	...(machine !== undefined && { machine: await idOf(machine) }),
+});
 
 /** A Mac's node id, worked out from its id and never taken from what it says: a version 8 UUID. */
 export const nodeIdOf = async (mac: string): Promise<string> => {
@@ -57,25 +71,8 @@ export const nodeIdOf = async (mac: string): Promise<string> => {
 	return hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
 };
 
-const pointOf = async (key: string): Promise<CryptoKey | undefined> => {
-	const bytes = exactly(key, 65);
-
-	if (bytes?.[0] !== 4) {
-		return undefined;
-	}
-
-	try {
-		return await crypto.subtle.importKey(
-			"raw",
-			bytes,
-			{ name: "ECDSA", namedCurve: "P-256" },
-			true,
-			["verify"],
-		);
-	} catch {
-		return undefined;
-	}
-};
+/** A public key's bytes. Any of that length are one. */
+const keyBytes = (key: string) => exactly(key, PUBLIC_LENGTH);
 
 /** Whether `signature` is `key`'s over `bytes`. */
 export const verified = async (
@@ -83,13 +80,17 @@ export const verified = async (
 	signature: string,
 	bytes: Uint8Array<ArrayBuffer>,
 ): Promise<boolean> => {
-	const [point, raw] = [await pointOf(key), exactly(signature, 64)];
+	const [raw, made] = [keyBytes(key), exactly(signature, SIGNATURE_LENGTH)];
 
-	return (
-		point !== undefined &&
-		raw !== undefined &&
-		(await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, point, raw, bytes))
-	);
+	if (raw === undefined || made === undefined) {
+		return false;
+	}
+
+	const imported = await crypto.subtle.importKey("raw-public", raw, { name: ALG }, true, [
+		"verify",
+	]);
+
+	return crypto.subtle.verify({ name: ALG }, imported, made, bytes);
 };
 
 // --- pairing --------------------------------------------------------------------------------------
@@ -113,6 +114,7 @@ export const statementField = ({ side, id, kind, name, keys }: Told) =>
 		id,
 		kind,
 		name,
+		keys.alg,
 		keyField(keys.machine),
 		fromB64u(keys.person),
 		fromB64u(keys.approval),
@@ -153,7 +155,7 @@ export const proofBytes = (side: Side, transcript: Uint8Array) =>
 
 /** One good signature from each key a statement names, and no other. */
 export const signedByEach = async (
-	keys: Readonly<Keys>,
+	keys: KeySet,
 	signatures: Readonly<Signatures>,
 	bytes: Uint8Array<ArrayBuffer>,
 ): Promise<boolean> => {
@@ -179,7 +181,7 @@ export const macsBytes = (transcript: Uint8Array, macs: ReadonlyArray<Readonly<A
 	fields(
 		"loopback-connect/macs/1",
 		transcript,
-		...macs.flatMap(({ id, name, machine }) => [id, name, fromB64u(machine)]),
+		...macs.flatMap(({ id, alg, name }) => [id, alg, name]),
 	);
 
 // --- the list -------------------------------------------------------------------------------------
@@ -191,9 +193,10 @@ export const entryField = (one: Entry) =>
 		one.id,
 		one.kind,
 		one.name,
-		keyField(one.keys.machine),
-		fromB64u(one.keys.person),
-		fromB64u(one.keys.approval),
+		one.keys.alg,
+		one.keys.machine,
+		one.keys.person,
+		one.keys.approval,
 		one.approvedAt,
 		one.approvedBy,
 		one.agents,
@@ -243,21 +246,28 @@ export const removedBytes = (
 export const grantBytes = (mac: string, number: string, entry: Entry, approver: string) =>
 	fields("loopback-connect/grant/1", mac, fromB64u(number), entryField(entry), approver);
 
+/** A signed grant: whoever signed it sends their whole approval key along, as the Mac has only its id. */
+export interface Grant {
+	readonly alg: string;
+	readonly approval: string;
+	readonly signature: string;
+}
+
 /** To turn Connect on at this Mac, with the service at one address and one store there. */
 export const onBytes = (mac: string, number: string, address: string, store: string) =>
 	fields("loopback-connect/on/1", mac, fromB64u(number), address, store);
 
 // --- a statement's rules --------------------------------------------------------------------------
 
-/** A key a reader knows already, whose it is, and what for. */
+/** A key a reader knows already by its id, whose it is, and what for. */
 export interface Known {
 	readonly id: string;
-	readonly role: keyof Keys;
+	readonly role: "person" | "approval" | "machine";
 	readonly key: string;
 }
 
 export const knownOf = (
-	devices: ReadonlyArray<{ readonly id: string; readonly keys: Readonly<Partial<Keys>> }>,
+	devices: ReadonlyArray<{ readonly id: string; readonly keys: Partial<KeySet> }>,
 ): ReadonlyArray<Known> =>
 	devices.flatMap(({ id, keys }) =>
 		(["person", "approval", "machine"] as const).flatMap((role) => {
@@ -267,8 +277,12 @@ export const knownOf = (
 		}),
 	);
 
-export const sameKeys = (a: Readonly<Keys>, b: Readonly<Keys>) =>
-	a.person === b.person && a.approval === b.approval && a.machine === b.machine;
+/** Whether both name exactly the same keys, each in its role. */
+export const sameKeys = (a: KeySet, b: KeySet) =>
+	a.alg === b.alg && a.person === b.person && a.approval === b.approval && a.machine === b.machine;
+
+/** What is wrong with keys of a kind this device doesn't know. It says so to the other side. */
+export const UNKNOWN_KEYS = "keys.unknown";
 
 /**
  * Whether a name may be taken. One with half a character in it has no one form in UTF-8, and a control
@@ -289,44 +303,54 @@ export const shownName = (name: string) =>
 			"\u{FFFD}",
 		);
 
-/** What is wrong with a statement as one for `side`, if anything is. */
+/**
+ * What is wrong with a statement as one for `side`, if anything is. `own` are the reader's own keys, whole,
+ * and `known` are by their ids.
+ */
 export const statementFault = async (
 	statement: Told,
 	side: Side,
-	own: Readonly<Keys>,
+	own: KeySet,
 	known: ReadonlyArray<Known>,
 ): Promise<string | undefined> => {
 	const { id, kind, name, keys } = statement;
-	const theirs = knownOf([{ id, keys }]);
+	const whole = knownOf([{ id, keys }]).map(({ key }) => key);
 
 	if (statement.side !== side) {
 		return "its side";
 	}
 
+	// Nothing else can be told of one: its keys have another length.
+	if (keys.alg !== ALG) {
+		return UNKNOWN_KEYS;
+	}
+
 	if (
-		theirs.length !== (kind === "mac" ? 3 : 2) ||
+		whole.length !== (kind === "mac" ? 3 : 2) ||
 		(kind === "mac") !== (keys.machine !== undefined)
 	) {
 		return "how many keys it has";
 	}
 
-	if (new Set(theirs.map(({ key }) => key)).size !== theirs.length) {
+	if (new Set(whole).size !== whole.length) {
 		return "a key with two roles";
 	}
 
-	const points = await Promise.all(theirs.map(async ({ key }) => pointOf(key)));
-
-	if (points.includes(undefined)) {
+	if (whole.some((key) => keyBytes(key) === undefined)) {
 		return "a key that isn't one";
 	}
 
-	if (id !== (await idOf(keys.machine ?? keys.person))) {
+	const ids = await idsOf(keys);
+
+	if (id !== (ids.machine ?? ids.person)) {
 		return "its id";
 	}
 
-	if (theirs.some(({ key }) => [own.person, own.approval, own.machine].includes(key))) {
+	if (whole.some((key) => [own.person, own.approval, own.machine].includes(key))) {
 		return "a key of ours";
 	}
+
+	const theirs = knownOf([{ id, keys: ids }]);
 
 	if (
 		theirs.some(({ key, role }) =>

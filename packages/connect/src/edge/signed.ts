@@ -5,6 +5,7 @@ import type { PassKeys } from "../domain/pass.ts";
 import { Refusal, refuse, refuseFor } from "../domain/refusals.ts";
 import { readClaimed, readSigned } from "../domain/signature.ts";
 import type { Signed } from "../domain/signature.ts";
+import { FLAG_UNSET } from "../domain/keys.ts";
 import type { Counted, Limit } from "./caller.ts";
 
 /** How long a caller waits, in seconds, when the deployment couldn't ask what it needed to. */
@@ -54,6 +55,8 @@ export const signedCall = (
 		| "pass.invalid"
 		| "signature.invalid"
 		| "signature.clock"
+		| "keys.unknown"
+		| "server.not_configured"
 		| "request.invalid"
 		| "rate.limited"
 		| "retry_later"
@@ -79,7 +82,9 @@ export const signedCall = (
 
 		const signed = yield* readSigned(request, claimed, yield* Clock.currentTimeMillis).pipe(
 			Effect.catchTags({
+				SignatureUnknown: () => Effect.fail(refuse("keys.unknown")),
 				SignatureInvalid: () => Effect.fail(refuse("signature.invalid")),
+				CannotCheck: () => Effect.fail(refuse("server.not_configured", FLAG_UNSET)),
 				SignatureClock: ({ now }) =>
 					Effect.fail(new Refusal<"signature.clock">({ code: "signature.clock", now })),
 				BodyTooLarge: () => Effect.fail(refuse("request.invalid", "The body is too large.")),

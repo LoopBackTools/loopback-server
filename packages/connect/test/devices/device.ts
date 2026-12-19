@@ -1,5 +1,5 @@
 import type { Kind, Registration, Side, Statement } from "../../src/contract/index.ts";
-import { fields, newKey } from "./keys.ts";
+import { ALG, fields, newKey } from "./keys.ts";
 import type { Key } from "./keys.ts";
 
 /** A device of a person's, with its own keys, as the contract says one is. */
@@ -37,6 +37,7 @@ export const statementOf = (device: Device, side: Side): Statement => ({
 	kind: device.kind,
 	name: device.name,
 	keys: {
+		alg: ALG,
 		person: device.person.public,
 		approval: device.approval.public,
 		...(device.machine && { machine: device.machine.public }),
@@ -50,6 +51,7 @@ export const statementBytes = (device: Device, side: Side) =>
 		device.id,
 		device.kind,
 		device.name,
+		ALG,
 		device.machine?.bytes,
 		device.person.bytes,
 		device.approval.bytes,

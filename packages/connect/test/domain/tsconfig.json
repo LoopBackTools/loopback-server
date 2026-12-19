@@ -1,9 +1,9 @@
 {
 	"extends": "../../../../tsconfig.base.json",
 	"compilerOptions": {
-		"lib": ["ES2024", "ES2026.TypedArrays", "DOM"],
+		"lib": ["ES2024", "ES2026.TypedArrays"],
 		"types": ["node"]
 	},
-	// The domain's tests run on Node. The DOM's library is here for WebCrypto's own types.
+	// The domain's tests run on Node, whose types know WebCrypto's newer kinds of key.
 	"include": ["."]
 }

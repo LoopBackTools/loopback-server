@@ -70,6 +70,23 @@ export default defineConfig({
 					sequence: { groupOrder: 0 },
 				},
 			},
+			// The same Worker, deployed without the flag a signature is checked with.
+			{
+				plugins: [
+					cloudflareTest({
+						experimental: { newConfig: { configPath: "./test/flagless/cloudflare.config.ts" } },
+					}),
+					aSlotForEveryFile,
+					consoleOffTheChannel,
+				],
+				test: {
+					name: "flagless",
+					include: ["test/flagless/**/*.test.ts"],
+					maxWorkers: 2,
+					testTimeout: 15_000,
+					sequence: { groupOrder: 2 },
+				},
+			},
 			// The bytes, the keys and the contract's documents, on Node.
 			{
 				test: {
@@ -89,7 +106,7 @@ export default defineConfig({
 					globalSetup: ["./test/e2e/setup.ts"],
 					testTimeout: 60_000,
 					hookTimeout: 90_000,
-					sequence: { groupOrder: 2 },
+					sequence: { groupOrder: 3 },
 				},
 			},
 			// The architecture rules read the source with the TypeScript compiler, so on Node.

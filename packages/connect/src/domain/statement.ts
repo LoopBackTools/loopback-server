@@ -1,8 +1,8 @@
-import { Data, Effect } from "effect";
+import { Data, Effect, Option, Schema } from "effect";
 import type { Seen, ShutOut, Side, Statement } from "../contract/index.ts";
 import { fields, fromBase64url } from "./bytes.ts";
-import { publicKey } from "./keys.ts";
-import type { PublicKey } from "./keys.ts";
+import { ALG, publicKey } from "./keys.ts";
+import type { CannotCheck, PublicKey } from "./keys.ts";
 import { NAME_MAX } from "./limits.ts";
 
 /** What a device says it is, and the bytes each of Connect's signatures the service checks is over. */
@@ -12,8 +12,28 @@ export class StatementInvalid extends Data.TaggedError("StatementInvalid")<{
 	readonly message: string;
 }> {}
 
+/** What a statement says its keys are, whatever else is in it. */
+const Kinded = Schema.fromJsonString(
+	Schema.Struct({
+		statement: Schema.Struct({ keys: Schema.Struct({ alg: Schema.String }) }),
+	}),
+);
+
+const kinded = Schema.decodeUnknownOption(Kinded);
+
+/**
+ * Whether what was sent holds a statement whose keys are of a kind we don't know. It fits nothing else of
+ * the contract then, as its keys have another length, so this is asked of what was refused already.
+ */
+export const hasUnknownKeys = (sent: Uint8Array): boolean =>
+	Option.match(kinded(new TextDecoder().decode(sent)), {
+		onNone: () => false,
+		onSome: ({ statement }) => statement.keys.alg !== ALG,
+	});
+
 /** A device's keys, each read. */
 export interface DeviceKeys {
+	readonly alg: Statement["keys"]["alg"];
 	readonly person: PublicKey;
 	readonly approval: PublicKey;
 	readonly machine: PublicKey | undefined;
@@ -46,16 +66,21 @@ const nameOf = (name: string): Effect.Effect<string, StatementInvalid> =>
 		: Effect.fail(refuse(`A name is 1 to ${NAME_MAX} characters, with no control characters.`));
 
 const keyOf = (text: string) =>
-	publicKey(text).pipe(Effect.mapError(() => refuse("A key isn't a P-256 public key.")));
+	publicKey(text).pipe(
+		Effect.catchTag("KeyInvalid", () =>
+			Effect.fail(refuse("A key isn't an ML-DSA-87 public key.")),
+		),
+	);
 
 /**
  * Reads a statement that must speak for `side`, holding it to every rule that needs nothing but itself:
- * a Mac has three keys and a phone two, all different, and the id is the right key's own.
+ * a Mac has three keys and a phone two, all different, and the id is the right key's own. Their kind is the
+ * one we know, as any other was refused on its way here.
  */
 export const readStatement = (
 	statement: Statement,
 	side: Side,
-): Effect.Effect<Stated, StatementInvalid> =>
+): Effect.Effect<Stated, StatementInvalid | CannotCheck> =>
 	Effect.gen(function* () {
 		if (statement.side !== side) {
 			return yield* refuse("The statement speaks for another side.");
@@ -86,13 +111,14 @@ export const readStatement = (
 			id: statement.id,
 			kind,
 			name,
-			keys: { person, approval, machine },
+			keys: { alg: keys.alg, person, approval, machine },
 			bytes: fields(
 				"loopback-connect/statement/1",
 				side,
 				statement.id,
 				kind,
 				name,
+				keys.alg,
 				machine?.bytes,
 				person.bytes,
 				approval.bytes,

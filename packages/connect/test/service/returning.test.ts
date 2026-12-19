@@ -20,7 +20,7 @@ import {
 	soon,
 	targetOf,
 } from "../devices/household.ts";
-import { b64u, newKey, randomBytes } from "../devices/keys.ts";
+import { ALG, b64u, newKey, randomBytes } from "../devices/keys.ts";
 import { Time } from "../devices/lines.ts";
 import type { Heard, Wire } from "../devices/lines.ts";
 import { Mac } from "../devices/mac.ts";
@@ -31,7 +31,7 @@ import type { Answered } from "../devices/pairing.ts";
 import { Waits } from "../devices/waits.ts";
 import { readFromMac } from "../devices/messages.ts";
 import type { FromService } from "../devices/messages.ts";
-import { onBytes, removedBytes, seenBytes, verified } from "../devices/signed.ts";
+import { idsOf, onBytes, removedBytes, seenBytes, verified } from "../devices/signed.ts";
 import type { Entry } from "../devices/signed.ts";
 import { ProtectedStorage } from "../devices/stored.ts";
 import type { Item } from "../devices/stored.ts";
@@ -51,11 +51,11 @@ const heldBy = ({ held }: Keeper): Seen => {
 };
 
 /** A Mac as the service lists it to its own app. */
-const listing = ({ id, name, device }: Mac, pass: string): Listed => ({
+const listing = ({ id, name }: Mac, pass: string): Listed => ({
 	id,
 	name,
 	kind: "mac",
-	keys: statementOf(device, "holder").keys,
+	alg: ALG,
 	registeredAt: new Date(0).toISOString(),
 	leaving: false,
 	mac: { presence: "offline", pass },
@@ -1338,7 +1338,7 @@ describe("silence", () => {
 
 	it("goes by no other call than the one for a connection", async () => {
 		const { mac, time, between } = await beingAsked();
-		mac.macs.keep([{ id: "other", name: "Other", machine: "" }], between.store);
+		mac.macs.keep([{ id: "other", name: "Other", alg: ALG }], between.store);
 		between.answerMacs = () => ({ status: 503, code: "retry_later" });
 		time.pass(9999);
 		await mac.callFor("other");
@@ -1388,6 +1388,28 @@ const cameOf = async <Came>(coming: Promise<Came>) => {
 	return Promise.race([coming, settle().then(() => "still held")]);
 };
 
+/** What a device at the door comes to, where every call the Mac makes meanwhile gets nothing. */
+const inSilence = async <Came>(
+	{ time, between }: { readonly time: Time; readonly between: Between },
+	coming: Promise<Came>,
+): Promise<Came> => {
+	let hasCome = false;
+
+	void coming.then(() => {
+		hasCome = true;
+	});
+
+	await until(async () => {
+		if (!hasCome) {
+			await answerNext({ time, between }, getsNothing);
+		}
+
+		return hasCome;
+	});
+
+	return coming;
+};
+
 describe("a device that comes to a door that silence opened", () => {
 	it("comes in once a call made for it got nothing, and within 20 seconds", async () => {
 		const { mac, phone, time, between, call } = await openBySilence();
@@ -1432,8 +1454,7 @@ describe("a device that comes to a door that silence opened", () => {
 		const { mac, phone, time, between, keeper, call } = await openBySilence();
 		getsNothing(call);
 		await settle();
-		const open = await Promise.all([phone.reach(mac), answerNext({ time, between }, getsNothing)]);
-		expect(open[0]).toHaveProperty("visit");
+		expect(await inSilence({ time, between }, phone.reach(mac))).toHaveProperty("visit");
 		const coming = phone.reach(mac);
 		await settle();
 		keeper.orders = [{ type: "removal", order: madeId(), device: phone.device.id }];
@@ -1498,19 +1519,13 @@ describe("a device that comes to a door that silence opened", () => {
 		const { mac, phone, time, between, call } = await openBySilence();
 		getsNothing(call);
 		await settle();
-
-		const [open] = await Promise.all([
-			phone.reach(mac),
-			answerNext({ time, between }, getsNothing),
-		]);
-
+		const open = await inSilence({ time, between }, phone.reach(mac));
 		const held = Array.from({ length: 31 }, async () => phone.reach(mac));
 
 		await settle();
 		expect(await cameOf(phone.reach(mac))).toEqual({ why: "32 connections" });
 		expect("visit" in open && (await open.visit.send())).toBe(true);
-		await answerNext({ time, between }, getsNothing);
-		const came = await Promise.all(held);
+		const came = await inSilence({ time, between }, Promise.all(held));
 		expect(came.filter((one) => "visit" in one)).toHaveLength(31);
 	});
 });
@@ -2324,9 +2339,9 @@ describe("registering a Mac", () => {
 	it("removes it first where the service already lists it", async () => {
 		const { mac, between, wire, keeper } = await macAtHome();
 		await wire.give({ closed: 4006 });
-		const { id, name, kind, keys } = statementOf(mac.device, "device");
+		const { id, name, kind } = statementOf(mac.device, "device");
 		const registeredAt = "2026-12-19T10:00:00.000Z";
-		between.listed = [{ id, name, kind, keys, registeredAt, leaving: false }];
+		between.listed = [{ id, name, kind, alg: ALG, registeredAt, leaving: false }];
 		const removedBefore: Array<number> = [];
 
 		between.answerRegistration = () => {
@@ -2364,7 +2379,7 @@ const inUse = async () => {
 	const home = await macWithPhone();
 	const { mac, between, phone } = home;
 	const other = await newDevice("mac", "Work Mac");
-	mac.macs.keep([{ id: other.id, name: other.name, machine: "" }], between.store);
+	mac.macs.keep([{ id: other.id, name: other.name, alg: ALG }], between.store);
 	between.answerMacs = () => ({
 		macs: [{ id: other.id, registeredAt: "2026-12-19T10:00:00.000Z" }],
 	});
@@ -2783,7 +2798,7 @@ describe("a Mac's pass", () => {
 
 	it("is on an agent's call for the other Macs too", async () => {
 		const { mac, between } = await macAtHome();
-		mac.macs.keep([{ id: "other", name: "Other", machine: "" }], between.store);
+		mac.macs.keep([{ id: "other", name: "Other", alg: ALG }], between.store);
 		await mac.callFor("other");
 		expect(between.macsPasses).toEqual([between.pass]);
 	});
@@ -3278,8 +3293,8 @@ describe("what is read only once the connection it came on was dropped", () => {
 describe("a Mac that another device keeps", () => {
 	it("is forgotten once it was registered at another time, as it was removed in between", async () => {
 		const { mac, phone, between } = await macWithPhone();
-		const other = { id: "other", name: "Other", machine: "" };
-		const { name, kind, keys } = statementOf(mac.device, "device");
+		const other = { id: "other", name: "Other", alg: ALG };
+		const { name, kind } = statementOf(mac.device, "device");
 		mac.macs.keep([other], between.store);
 
 		const registered = (registeredAt: string) => {
@@ -3287,7 +3302,7 @@ describe("a Mac that another device keeps", () => {
 				id,
 				name,
 				kind,
-				keys,
+				alg: ALG,
 				registeredAt,
 				leaving: false,
 			}));
@@ -3340,7 +3355,7 @@ describe("a connection that can't open the door any more", () => {
 
 	it("is one that was made before something was heard on another call", async () => {
 		const { mac, wire, between, keeper } = await macAtHome();
-		mac.macs.keep([{ id: "other", name: "Other", machine: "" }], between.store);
+		mac.macs.keep([{ id: "other", name: "Other", alg: ALG }], between.store);
 		between.answerMacs = () => ({ status: 401, code: "mac.unknown" });
 		await mac.callFor("other");
 		expect([mac.door, wire.over]).toEqual(["closed", true]);
@@ -3371,7 +3386,7 @@ describe("a daemon that has just started", () => {
 		const { mac, between, time } = await macWithPhone();
 		const again = mac.restarted();
 		void again.start();
-		mac.macs.keep([{ id: "other", name: "Other", machine: "" }], between.store);
+		mac.macs.keep([{ id: "other", name: "Other", alg: ALG }], between.store);
 		void again.callFor("other");
 		await settle();
 		time.pass(999);
@@ -3903,7 +3918,7 @@ describe("a phone whose person has signed in again", () => {
 		const { between, phone } = await macWithPhone();
 		const { id, kind, keys } = statementOf(phone.device, "device");
 		const registeredAt = "2026-12-19T10:00:00.000Z";
-		between.listed = [{ id, name: "Old name", kind, keys, registeredAt, leaving: false }];
+		between.listed = [{ id, name: "Old name", kind, alg: ALG, registeredAt, leaving: false }];
 		between.registrations.length = 0;
 
 		expect(await phone.signedInAgain()).toBe(true);
@@ -3912,11 +3927,15 @@ describe("a phone whose person has signed in again", () => {
 
 	it("stays out if it was removed, is leaving, or can't tell", async () => {
 		const { between, phone } = await macWithPhone();
-		const { id, name, kind, keys } = statementOf(phone.device, "device");
+		const { id, name, kind } = statementOf(phone.device, "device");
 		const registeredAt = "2026-12-19T10:00:00.000Z";
 		between.registrations.length = 0;
 
-		for (const listed of [[], [{ id, name, kind, keys, registeredAt, leaving: true }], undefined]) {
+		for (const listed of [
+			[],
+			[{ id, name, kind, alg: ALG, registeredAt, leaving: true }],
+			undefined,
+		]) {
 			between.listed = listed;
 			// oxlint-disable-next-line no-await-in-loop -- one after another
 			expect(await phone.signedInAgain()).toBe(false);
@@ -3978,7 +3997,7 @@ describe("a list and those shut out", () => {
 		const shutOut = await Promise.all(
 			Array.from({ length: 64 }, async (_, n) => {
 				const device = await newDevice("phone", `Phone ${n}`);
-				const { keys } = statementOf(device, "device");
+				const keys = await idsOf(statementOf(device, "device").keys);
 
 				return {
 					entry: { ...one, entry: crypto.randomUUID(), id: device.id, name: device.name, keys },
@@ -3988,7 +4007,7 @@ describe("a list and those shut out", () => {
 		);
 
 		const child = await newDevice("phone", "Child");
-		const { keys } = statementOf(child, "device");
+		const keys = await idsOf(statementOf(child, "device").keys);
 
 		const listed = [
 			one,

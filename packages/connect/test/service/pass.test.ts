@@ -51,7 +51,7 @@ const oneLetterOff = (text: string) => `${text.startsWith("A") ? "B" : "A"}${tex
 /** The same request, with a signature nobody's key made. */
 const unsigned = (request: Request) => {
 	const headers = new Headers(request.headers);
-	headers.set("Signature", `connect=:${"A".repeat(86)}==:`);
+	headers.set("Signature", `connect=:${"A".repeat(6170)}==:`);
 
 	return new Request(request, { headers });
 };

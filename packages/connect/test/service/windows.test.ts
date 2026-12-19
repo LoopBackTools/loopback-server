@@ -95,8 +95,8 @@ describe("a pairing window", () => {
 		},
 	);
 
-	it("closes for both at a fifth message, one over 8,192 bytes, or one that isn't text", async () => {
-		const most = "\u00e9".repeat(4096);
+	it("closes for both at a fifth message, one over 65,536 bytes, or one that isn't text", async () => {
+		const most = "\u00e9".repeat(32_768);
 
 		for (const break_ of [
 			(socket: WebSocket) => {
@@ -191,7 +191,7 @@ describe("a pairing window", () => {
 		joiner.socket.send(secrets[1] ?? "");
 		await holder.next();
 		// One that can't be taken is the likeliest to be logged.
-		joiner.socket.send((secrets[2] ?? "").repeat(1000));
+		joiner.socket.send((secrets[2] ?? "").repeat(10_000));
 		await holder.closed;
 
 		const kept = JSON.stringify(await ada.everything()) + lines.join("\n");

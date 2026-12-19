@@ -6,6 +6,7 @@ import { API_PATH } from "../../src/contract/index.ts";
 import type { Problem } from "../../src/contract/index.ts";
 import { createConnect } from "../../src/edge/index.ts";
 import { newDevice } from "../devices/device.ts";
+import { b64u, randomBytes } from "../devices/keys.ts";
 import { signCall } from "../devices/request.ts";
 import { moveOn } from "./clock.ts";
 import { passFor } from "./passes.ts";
@@ -13,23 +14,6 @@ import { fetchIt, listen, macOn, newPerson, ORIGIN, refusal, send, signed } from
 import { LIMITED, REACHED, UNASKED } from "./worker.ts";
 
 const live = (store: string) => `/stores/${store}/live`;
-
-/** The order of P-256's group: a signature's `s`, and this less `s`, are both good. */
-const N =
-	0xff_ff_ff_ff_00_00_00_00_ff_ff_ff_ff_ff_ff_ff_ff_bc_e6_fa_ad_a7_17_9e_84_f3_b9_ca_c2_fc_63_25_51n;
-
-/** The same signature, written the other way ECDSA allows. */
-const flipped = (header: string) => {
-	const bytes = Uint8Array.from(atob(header.slice(9, -1)), (one) => one.charCodeAt(0));
-	const s = N - BigInt(`0x${bytes.slice(32).toHex()}`);
-
-	const other = new Uint8Array([
-		...bytes.slice(0, 32),
-		...Uint8Array.fromHex(s.toString(16).padStart(64, "0")),
-	]);
-
-	return `connect=:${btoa(String.fromCharCode(...other))}:`;
-};
 
 const withHeaders = (request: Request, changes: Record<string, string | undefined>) => {
 	const headers = new Headers(request.headers);
@@ -46,18 +30,43 @@ const withHeaders = (request: Request, changes: Record<string, string | undefine
 };
 
 describe("a Mac's call", () => {
-	it("is let in once, and the same one again is refused, however its signature is written", async () => {
+	it("is let in once, and the same one again is refused, however often it is signed", async () => {
 		const ada = newPerson();
 		const mac = await ada.add("mac", "Study Mac");
-		const request = await signed(mac, live(ada.store), { upgrade: true });
-		const signature = request.headers.get("Signature") ?? "";
+		const how = { upgrade: true, at: Date.now(), nonce: b64u(randomBytes(16)) };
+		const request = await signed(mac, live(ada.store), how);
+		const again = await signed(mac, live(ada.store), how);
 		const line = listen(await fetchIt(request.clone()));
 
 		expect(JSON.parse(await line.next())).toEqual({ type: "seen", waiting: 0 });
 		expect(await refusal(await fetchIt(request.clone()))).toBe("401 signature.used");
+		// Each signature of this kind is another one, over the very same call.
+		expect(again.headers.get("Signature")).not.toBe(request.headers.get("Signature"));
+		expect(again.headers.get("Signature-Input")).toBe(request.headers.get("Signature-Input"));
+		expect(await refusal(await fetchIt(again))).toBe("401 signature.used");
+	});
+
+	it("with a kind of key we don't know is told so once its pass is good, and never that it's a bad one", async () => {
+		const ada = newPerson();
+		const mac = await ada.add("mac", "Study Mac");
+		const good = await signed(mac, live(ada.store), { upgrade: true });
+		const before = REACHED.get(ada.store);
+
+		const newer = (changes: Record<string, string | undefined> = {}) =>
+			withHeaders(good, {
+				"Signature-Input": good.headers.get("Signature-Input")?.replace("ml-dsa-87", "ml-dsa-99"),
+				Signature: "connect=:AAAA:",
+				...changes,
+			});
+
+		expect(await refusal(await fetchIt(newer()))).toBe("400 keys.unknown");
 		expect(
-			await refusal(await fetchIt(withHeaders(request, { Signature: flipped(signature) }))),
-		).toBe("401 signature.used");
+			await refusal(await fetchIt(newer({ "Loopback-Connect-Pass-Token": "A".repeat(43) }))),
+		).toBe("401 pass.invalid");
+		expect(await refusal(await fetchIt(newer({ "Loopback-Connect-Pass-Token": undefined })))).toBe(
+			"401 pass.invalid",
+		);
+		expect(REACHED.get(ada.store)).toBe(before);
 	});
 
 	it("that is badly formed, old, or not the key's never reaches the store", async () => {

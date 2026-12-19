@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { runInDurableObject } from "cloudflare:test";
-import type { Devices } from "../../src/contract/index.ts";
-import { newDevice, registrationOf, statementOf } from "../devices/device.ts";
+import type { Devices, Problem } from "../../src/contract/index.ts";
+import { newDevice, registrationOf } from "../devices/device.ts";
 import { newKey } from "../devices/keys.ts";
 import { passFor } from "./passes.ts";
 import { macOn, newPerson, refusal, send } from "./service.ts";
@@ -43,10 +43,29 @@ describe("a person's devices", () => {
 			),
 		);
 		expect(devices.find(({ id }) => id === mac.id)).toMatchObject({
-			keys: statementOf(mac, "device").keys,
+			alg: "ML-DSA-87",
 			leaving: false,
 			mac: { presence: "offline" },
 		});
+	});
+
+	it("are listed with what kind their keys are and never with a key, to an app and on the web", async () => {
+		const ada = newPerson();
+		const mac = await ada.add("mac", "Study Mac");
+		const phone = await ada.add("phone", "Phone");
+
+		for (const web of [false, true]) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			const said = await (await ada.ask("GET", "/devices", undefined, web)).text();
+
+			expect(said.match(/"alg":"ML-DSA-87"/g)).toHaveLength(2);
+
+			for (const { person, approval, machine } of [mac, phone]) {
+				for (const key of [person, approval, machine ?? person]) {
+					expect(said).not.toContain(key.public);
+				}
+			}
+		}
 	});
 
 	it.each([
@@ -153,7 +172,7 @@ describe("a person's devices", () => {
 			"409 device.exists",
 		);
 		expect((await ada.devices()).devices).toMatchObject([
-			{ name: "Study Mac", keys: statementOf(mac, "device").keys },
+			{ id: mac.id, name: "Study Mac", alg: "ML-DSA-87" },
 		]);
 	});
 
@@ -385,12 +404,44 @@ describe("a sign-in", () => {
 		);
 	});
 
-	it("can't send a body over 16 KB, or one that isn't the contract's", async () => {
+	it("is told that a device's keys are of a kind this server doesn't know, whatever their length", async () => {
+		const ada = newPerson();
+		const device = await newDevice("mac", "Newer Mac");
+		const { statement, signatures } = await registrationOf(device, ada.store);
+
+		const withKeys = (keys: Record<string, string | number>) =>
+			ada.ask("POST", "/devices", {
+				statement: { ...statement, keys: { ...statement.keys, ...keys } },
+				signatures: { ...signatures },
+			});
+
+		const newer = await withKeys({ alg: "ML-DSA-99" });
+		const told = newer.clone();
+
+		expect(await refusal(newer)).toBe("400 keys.unknown");
+		expect((await told.json<Problem>()).message).toContain("may need an update");
+		expect(await refusal(await withKeys({ alg: "ML-DSA-99", person: "AAAA" }))).toBe(
+			"400 keys.unknown",
+		);
+
+		// Only a kind that was named is one we don't know. Anything else is a mistake in the call.
+		expect(await refusal(await withKeys({ alg: 87 }))).toBe("400 request.invalid");
+		expect(await refusal(await withKeys({ person: "AAAA" }))).toBe("400 request.invalid");
+		expect((await ada.devices()).devices).toEqual([]);
+	});
+
+	it("can't send a body over 64 KB, or one that isn't the contract's", async () => {
 		const ada = newPerson();
 
-		expect(await refusal(await ada.ask("POST", "/windows", { holder: "a".repeat(17_000) }))).toBe(
-			"400 request.invalid",
-		);
+		const padded = async (length: number) => {
+			const response = await ada.ask("POST", "/windows", { holder: "a".repeat(length) });
+			const { message }: Problem = await response.clone().json();
+
+			return [await refusal(response), message.includes("too large")];
+		};
+
+		expect(await padded(65_000)).toEqual(["400 request.invalid", false]);
+		expect(await padded(65_536)).toEqual(["400 request.invalid", true]);
 		expect(await refusal(await ada.ask("POST", "/windows", { holder: "me" }))).toBe(
 			"400 request.invalid",
 		);

@@ -109,9 +109,15 @@ export const DIAL_HEADER = "Loopback-Connect-Dial-Token";
 /** What a store that has been called by newer code restarts with. */
 export const RESTART_REASON = restartReason("store");
 
+/** A person's devices as the edge is given them: with each Mac's machine key, to make its pass with. */
+export interface Listed extends Devices {
+	/** By the Mac's id. None for the web, which is shown no pass. */
+	readonly machines: Readonly<Record<string, string>>;
+}
+
 /** The store as the edge reaches it. Each call names the code that makes it. */
 export interface StoreStub {
-	readonly devices: (may: May, calling: Calling) => Promise<Answer<Devices>>;
+	readonly devices: (may: May, calling: Calling) => Promise<Answer<Listed>>;
 	readonly register: (
 		by: Registrar,
 		registration: Registration,
@@ -220,12 +226,13 @@ export const storeOf = (
 
 	return {
 		devices: (may: May) =>
-			ask<Devices, "account.deleted">(async (store) => store.devices(may, calling), true),
+			ask<Listed, "account.deleted">(async (store) => store.devices(may, calling), true),
 		register: (by: Registrar, registration: Registration) =>
 			ask<
 				Registered,
 				| "request.invalid"
 				| "signature.invalid"
+				| "server.not_configured"
 				| "device.exists"
 				| "devices.full"
 				| "rate.limited"

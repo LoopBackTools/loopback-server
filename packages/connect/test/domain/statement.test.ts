@@ -1,8 +1,15 @@
 import { Effect, Exit } from "effect";
+import type { Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Statement } from "../../src/contract/index.ts";
+import type { Registration, Statement } from "../../src/contract/index.ts";
 import { hex } from "../../src/domain/bytes.ts";
-import { readStatement, registering, removedBytes, seenBytes } from "../../src/domain/statement.ts";
+import {
+	hasUnknownKeys,
+	readStatement,
+	registering,
+	removedBytes,
+	seenBytes,
+} from "../../src/domain/statement.ts";
 import { verify } from "../../src/domain/keys.ts";
 import { vectors } from "./vectors.ts";
 
@@ -14,6 +21,9 @@ const read = (value: Statement, side: Statement["side"] = "device") =>
 
 const refused = async (value: Statement) =>
 	Exit.isFailure(await Effect.runPromiseExit(readStatement(value, "device")));
+
+const isOfUnknownKeys = (sent: Schema.Json | Registration) =>
+	hasUnknownKeys(new Uint8Array(new TextEncoder().encode(JSON.stringify(sent))));
 
 describe("a statement", () => {
 	it.each([vectors.pairing.holder, vectors.pairing.joiner])(
@@ -52,7 +62,7 @@ describe("a statement", () => {
 	});
 
 	it("is refused unless its side, its id, its keys and its name all hold", async () => {
-		const { person, approval } = statement.keys;
+		const { alg, person, approval } = statement.keys;
 		const machine = vectors.keys.other.machine.public;
 		const named = (name: string): Statement => ({ ...statement, name });
 
@@ -60,10 +70,10 @@ describe("a statement", () => {
 			"for a pairing's side": { ...statement, side: "joiner" },
 			"another key's id": { ...statement, id: vectors.keys.phone.approval.id },
 			"a Mac with two keys": { ...macStatement, keys: statement.keys, id: statement.id },
-			"a phone with three": { ...statement, keys: { person, approval, machine } },
+			"a phone with three": { ...statement, keys: { alg, person, approval, machine } },
 			"a Mac named by its person's key": { ...macStatement, id: vectors.keys.mac.person.id },
 			"a phone shown as a Mac": { ...statement, kind: "mac" },
-			"one key in two places": { ...statement, keys: { person, approval: person } },
+			"one key in two places": { ...statement, keys: { alg, person, approval: person } },
 			"no name": named(""),
 			"65 characters": named("a".repeat(65)),
 			"a line break": named("a\nb"),
@@ -75,6 +85,20 @@ describe("a statement", () => {
 		}
 
 		expect(await refused(named("\u{1F600}".repeat(64)))).toBe(false);
+	});
+
+	it("with keys of a kind we don't know is seen as one, whatever else it holds", () => {
+		const { person, approval } = statement.keys;
+
+		expect(isOfUnknownKeys({ statement: { keys: { alg: "ML-DSA-65", person: "a" } } })).toBe(true);
+		expect(
+			isOfUnknownKeys({ statement: { ...statement, keys: { alg: "", person, approval } } }),
+		).toBe(true);
+		expect(isOfUnknownKeys({ statement, signatures })).toBe(false);
+		expect(isOfUnknownKeys({ statement: { keys: { person, approval } } })).toBe(false);
+		expect(isOfUnknownKeys({ statement: { keys: { alg: 87, person, approval } } })).toBe(false);
+		expect(isOfUnknownKeys([])).toBe(false);
+		expect(hasUnknownKeys(new Uint8Array(new TextEncoder().encode("{")))).toBe(false);
 	});
 });
 

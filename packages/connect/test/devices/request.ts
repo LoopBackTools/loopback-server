@@ -39,7 +39,7 @@ export const signCall = async (
 
 	const parameters =
 		`("@method" "@target-uri"${digest === undefined ? "" : ' "content-digest"'});created=${created}` +
-		`;nonce="${nonce}";keyid="${key.public}";alg="ecdsa-p256-sha256";tag="loopback-connect-1"`;
+		`;nonce="${nonce}";keyid="${key.public}";alg="ml-dsa-87";tag="loopback-connect-1"`;
 
 	const base = [
 		`"@method": ${method}`,

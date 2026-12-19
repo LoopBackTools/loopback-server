@@ -7,14 +7,14 @@ import { Data, Predicate } from "effect";
 import type { ApprovedMac, Device as Listed, Seen, Signatures } from "../../src/contract/index.ts";
 import { statementOf } from "./device.ts";
 import type { Device } from "./device.ts";
-import { b64u, fromB64u, randomBytes } from "./keys.ts";
+import { ALG, b64u, fromB64u, randomBytes } from "./keys.ts";
 import type { Heard, Line, Service, Time } from "./lines.ts";
 import { readPairing } from "./messages.ts";
 import type { Said, SaidOf } from "./messages.ts";
 import {
 	approveBytes,
 	commitOf,
-	idOf,
+	idsOf,
 	knownOf,
 	macsBytes,
 	proofBytes,
@@ -24,6 +24,7 @@ import {
 	statementFault,
 	threeDigits,
 	transcriptOf,
+	UNKNOWN_KEYS,
 	verified,
 } from "./signed.ts";
 import type { Agents, Both, Known, Revealed, Scan } from "./signed.ts";
@@ -44,8 +45,8 @@ export interface Target {
 	readonly id: string;
 	readonly name: string;
 
-	/** Its true machine key, as the holder has it: never as the service gives it. */
-	readonly machine: string;
+	/** What kind its keys are. Its id is of its true machine key, as the holder has it. */
+	readonly alg: string;
 
 	/** A fresh number of its, if it can be reached. */
 	readonly number: () => Promise<string | undefined>;
@@ -77,15 +78,15 @@ export interface KeptMac extends Readonly<ApprovedMac> {
 	readonly registeredAt?: string | undefined;
 }
 
-/** The Macs a device may reach, with their true keys, and the last `seen` each gave it. */
+/** The Macs a device may reach, by their true ids, and the last `seen` each gave it. */
 export class Macs {
 	readonly #kept = new Map<string, KeptMac>();
 	readonly #seen = new Map<string, Seen>();
 
 	/** Keeps Macs from a pairing. An older `seen` of theirs is dropped. */
 	keep(macs: ReadonlyArray<ApprovedMac>, store: string): void {
-		for (const { id, name, machine } of macs) {
-			this.#kept.set(id, { id, name, machine, store });
+		for (const { id, alg, name } of macs) {
+			this.#kept.set(id, { id, alg, name, store });
 			this.#seen.delete(id);
 		}
 	}
@@ -150,7 +151,7 @@ export class Macs {
 	}
 
 	known(): ReadonlyArray<Known> {
-		return knownOf(this.all.map(({ id, machine }) => ({ id, keys: { machine } })));
+		return knownOf(this.all.map(({ id }) => ({ id, keys: { machine: id } })));
 	}
 }
 
@@ -291,7 +292,14 @@ const takeReveal = async (
 	side: "holder" | "joiner",
 	commit: string,
 	{ statement, random }: SaidOf<"reveal">,
+	refuse: () => void,
 ): Promise<Revealed> => {
+	// Said to the other side, as one of the two has to be updated. It is all that can be told of such keys.
+	if (statement.keys.alg !== ALG) {
+		refuse();
+		throw new Ended({ why: UNKNOWN_KEYS });
+	}
+
 	if ((await commitOf({ statement, random })) !== commit) {
 		throw new Ended({ why: "not what it committed to" });
 	}
@@ -307,6 +315,10 @@ const takeReveal = async (
 };
 
 const isEnded = (error: unknown): error is Ended => Predicate.isTagged(error, "Ended");
+
+/** Why the other side refused. What it says of that isn't signed, so it only decides what is shown. */
+const refusedBy = ({ because }: SaidOf<"refused">) =>
+	new Ended({ why: because === UNKNOWN_KEYS ? "it doesn't know our keys" : "refused" });
 
 /** Runs one side to its end. Only its own endings are caught. */
 const ending = async (run: () => Promise<void>): Promise<Joined> => {
@@ -401,10 +413,21 @@ const hold = (
 		const committed = oneOf(await line.next(), "commit");
 		say(line, { type: "reveal", ...mine });
 		const revealed = oneOf(await line.next(), "reveal");
-		const joiner = await takeReveal(self, "joiner", committed.commit, revealed);
+
+		const joiner = await takeReveal(self, "joiner", committed.commit, revealed, () => {
+			say(line, { type: "refused", because: UNKNOWN_KEYS });
+			theirs = line.next();
+		});
+
 		const both = { holder: mine, joiner };
 		const transcript = await transcriptOf(both);
-		const { signatures: proof, scanned } = oneOf(await line.next(), "proof");
+		const proved = oneOf(await line.next(), "proof", "refused");
+
+		if (proved.type === "refused") {
+			throw refusedBy(proved);
+		}
+
+		const { signatures: proof, scanned } = proved;
 
 		if (!(await signedByEach(joiner.statement.keys, proof, proofBytes("joiner", transcript)))) {
 			throw new Ended({ why: "its proof" });
@@ -433,7 +456,7 @@ const hold = (
 			throw new Ended({ why: "no Mac added it" });
 		}
 
-		const macs = added.map(({ id, name, machine }) => ({ id, name, machine }));
+		const macs = added.map(({ id, alg, name }) => ({ id, alg, name }));
 
 		say(line, {
 			type: "approved",
@@ -489,18 +512,16 @@ const checkApproved = async (
 		throw new Ended({ why: "the holder's word for the Macs" });
 	}
 
-	const ids = await Promise.all(macs.map(async ({ machine }) => idOf(machine)));
-	const mine = statementOf(device, "joiner").keys;
+	const mine = await idsOf(statementOf(device, "joiner").keys);
 
 	if (
 		macs.length === 0 ||
 		macs.length > MOST_MACS ||
-		new Set(ids).size !== macs.length ||
+		new Set(macs.map(({ id }) => id)).size !== macs.length ||
 		macs.some(
-			({ id, machine }, n) =>
-				id !== ids[n] ||
-				[mine.person, mine.approval, mine.machine].includes(machine) ||
-				known().some((one) => one.key === machine && (one.id !== id || one.role !== "machine")),
+			({ id }) =>
+				[mine.person, mine.approval, mine.machine].includes(id) ||
+				known().some((one) => one.key === id && (one.id !== id || one.role !== "machine")),
 		)
 	) {
 		throw new Ended({ why: "a Mac that can't be" });
@@ -521,8 +542,8 @@ const join = (self: Self, store: string, line: Line, scan: Scan | undefined): Jo
 	let theirs: Promise<Heard> | undefined;
 
 	/** Says this side's last word. */
-	const sayLast = (word: "kept" | "refused", next: Promise<Heard>): void => {
-		say(line, { type: word });
+	const sayLast = (word: "kept" | "refused", next: Promise<Heard>, because?: string): void => {
+		say(line, word === "kept" ? { type: word } : { type: word, ...(because && { because }) });
 		theirs = next;
 	};
 
@@ -545,7 +566,11 @@ const join = (self: Self, store: string, line: Line, scan: Scan | undefined): Jo
 
 		say(line, { type: "reveal", ...mine });
 		const revealed = oneOf(await line.next(), "reveal");
-		const holder = await takeReveal(self, "holder", committed.commit, revealed);
+
+		const holder = await takeReveal(self, "holder", committed.commit, revealed, () => {
+			sayLast("refused", line.next(), UNKNOWN_KEYS);
+		});
+
 		const both = { holder, joiner: mine };
 		const signatures = await self.prove("joiner", both);
 		say(line, { type: "proof", signatures, scanned: scan !== undefined });
@@ -553,7 +578,7 @@ const join = (self: Self, store: string, line: Line, scan: Scan | undefined): Jo
 		const answer = oneOf(await line.next(), "approved", "refused");
 
 		if (answer.type === "refused") {
-			throw new Ended({ why: "refused" });
+			throw refusedBy(answer);
 		}
 
 		const next = line.next();

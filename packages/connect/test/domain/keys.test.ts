@@ -1,5 +1,5 @@
 import { Effect, Exit } from "effect";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { publicKey, verify } from "../../src/domain/keys.ts";
 import { unhex } from "../../src/domain/bytes.ts";
 import { vectors } from "./vectors.ts";
@@ -24,19 +24,13 @@ describe("a public key", () => {
 		const text = mac.machine.public;
 		const bytes = Uint8Array.fromBase64(text, { alphabet: "base64url" });
 
-		const offCurve = bytes.slice();
-		offCurve[64] = (offCurve[64] ?? 0) ^ 1;
-		const compressed = bytes.slice();
-		compressed[0] = 2;
-
 		for (const [what, wrong] of Object.entries({
-			"a point off the curve": written(offCurve),
-			"64 bytes": written(bytes.slice(0, 64)),
-			"66 bytes": written(new Uint8Array([...bytes, 0])),
-			"a compressed point's first byte": written(compressed),
+			"2,591 bytes": written(bytes.slice(0, 2591)),
+			"2,593 bytes": written(new Uint8Array([...bytes, 0])),
+			"another kind's, of 1,952": written(bytes.slice(0, 1952)),
+			"a P-256 key": written(bytes.slice(0, 65)),
 			"with padding": `${text}=`,
 			"in base64": bytes.toBase64(),
-			"with bits left over": `${text.slice(0, -1)}B`,
 			empty: "",
 		})) {
 			// oxlint-disable-next-line no-await-in-loop -- each named in turn
@@ -56,6 +50,42 @@ describe("a public key", () => {
 		expect(await check(key, bytes.slice(1), signature)).toBe(false);
 		expect(await check(await read(other.machine.public), bytes, signature)).toBe(false);
 		expect(await check(key, bytes, `${signature}=`)).toBe(false);
+		expect(await check(key, bytes, signature.slice(0, -2))).toBe(false);
 		expect(await check(key, bytes, "")).toBe(false);
+	});
+
+	it("checks the test vector of the specification that names this kind, which isn't ours", async () => {
+		const { theirs } = vectors;
+		const key = await read(theirs.public);
+
+		const check = (text: string) =>
+			Effect.runPromise(
+				verify(key, theirs.signature, new Uint8Array(new TextEncoder().encode(text))),
+			);
+
+		expect(await check(theirs.base)).toBe(true);
+		expect(await check(`${theirs.base}\n`)).toBe(false);
+		expect(await check(theirs.base.replace("ml-dsa-87", "ml-dsa-65"))).toBe(false);
+	});
+});
+
+/** A runtime that can't do this kind, as Workers is without its flag. */
+const unable = () =>
+	vi
+		.spyOn(crypto.subtle, "importKey")
+		.mockRejectedValue(new DOMException("It requires a flag.", "NotSupportedError"));
+
+const failed = async (text: string) => (await Effect.runPromise(Effect.flip(publicKey(text))))._tag;
+
+describe("where this kind can't be checked", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it("says so of a key that is one, and of no other", async () => {
+		unable();
+
+		expect(await failed(mac.machine.public)).toBe("CannotCheck");
+		expect(await failed("")).toBe("KeyInvalid");
 	});
 });

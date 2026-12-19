@@ -57,14 +57,8 @@ const { [`Content-Digest`]: _digest, ...noDigest } = headers;
 
 /** A request signed here, over whatever parts and parameters it is given, however wrong. */
 const signedHere = (covered: string, over: Parts, tag = "loopback-connect-1"): Parts => {
-	const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
-	const { x = "", y = "" } = publicKey.export({ format: "jwk" });
-
-	const point = Buffer.concat([
-		Buffer.from([4]),
-		Buffer.from(x, "base64url"),
-		Buffer.from(y, "base64url"),
-	]);
+	const { privateKey, publicKey } = generateKeyPairSync("ml-dsa-87");
+	const keyid = publicKey.export({ format: "raw-public" }).toString("base64url");
 
 	const digest = `sha-256=:${createHash("sha256")
 		.update(over.body ?? "")
@@ -72,7 +66,7 @@ const signedHere = (covered: string, over: Parts, tag = "loopback-connect-1"): P
 
 	const parameters =
 		`(${covered});created=${NOW / 1000};nonce="${Buffer.alloc(16, 7).toString("base64url")}"` +
-		`;keyid="${point.toString("base64url")}";alg="ecdsa-p256-sha256";tag="${tag}"`;
+		`;keyid="${keyid}";alg="ml-dsa-87";tag="${tag}"`;
 
 	const values = new Map([
 		[`"@method"`, over.method],
@@ -85,7 +79,7 @@ const signedHere = (covered: string, over: Parts, tag = "loopback-connect-1"): P
 		`"@signature-params": ${parameters}`,
 	].join("\n");
 
-	const made = sign("sha256", Buffer.from(base), { key: privateKey, dsaEncoding: "ieee-p1363" });
+	const made = sign(null, Buffer.from(base), privateKey);
 
 	return {
 		...over,
@@ -180,6 +174,29 @@ describe("a Mac's signed request", () => {
 		["a parameter more", withHeader("Signature-Input", `${input};expires=1797674500`)],
 	])("is refused with %s", async (_what, parts) => {
 		expect(await read(parts)).toBe("SignatureInvalid");
+	});
+
+	it("of a kind we don't know is told apart from a bad one, whatever its key's length", async () => {
+		const another = (alg: string) =>
+			withHeader("Signature-Input", input.replace('alg="ml-dsa-87"', `alg="${alg}"`));
+
+		const short = input.replace(vectors.keys.mac.machine.public, "AAAA");
+
+		expect(await read(another("ml-dsa-65"))).toBe("SignatureUnknown");
+		expect(await read(another("ecdsa-p256-sha256"))).toBe("SignatureUnknown");
+		expect(
+			await read({
+				...shared,
+				headers: {
+					...headers,
+					"Signature-Input": short.replace("ml-dsa-87", "ml-dsa-99"),
+					Signature: "connect=:AAAA:",
+				},
+			}),
+		).toBe("SignatureUnknown");
+		expect(await read(withHeader("Signature-Input", short))).toBe("SignatureInvalid");
+		expect(await read(another(""))).toBe("SignatureInvalid");
+		expect(await read(another("ML-DSA-87"))).toBe("SignatureUnknown");
 	});
 
 	it("is refused with a body over the limit, however it is sent", async () => {

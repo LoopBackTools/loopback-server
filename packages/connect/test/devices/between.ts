@@ -4,10 +4,11 @@
  */
 import type { Device as Listed, PairingMessage, Registration } from "../../src/contract/index.ts";
 import type { Device } from "./device.ts";
-import { b64u, randomBytes } from "./keys.ts";
+import { ALG, b64u, randomBytes } from "./keys.ts";
 import { Wire } from "./lines.ts";
 import type { Called, OtherMacs, Registered, Service } from "./lines.ts";
 import { readPairing } from "./messages.ts";
+import type { Told } from "./signed.ts";
 
 const hex = (length: number) =>
 	Array.from(randomBytes(length), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -29,10 +30,17 @@ export interface Call {
 	readonly refuse: (status: number, code: string, now?: string) => void;
 }
 
+/** What a newer app would reveal: a statement whose keys may be of a kind this contract has no word for. */
+interface FromNewer {
+	readonly type: "reveal";
+	readonly statement: Told;
+	readonly random: string;
+}
+
+type Passed = ReadonlyArray<PairingMessage | FromNewer>;
+
 /** What the tester does with a message from one side: what the other side is sent in its place. */
-export type Tamper = (
-	message: PairingMessage,
-) => ReadonlyArray<PairingMessage> | Promise<ReadonlyArray<PairingMessage>>;
+export type Tamper = (message: PairingMessage) => Passed | Promise<Passed>;
 
 export interface Tampering {
 	readonly holder?: Tamper;
@@ -69,7 +77,21 @@ const messageIn = (text: string): PairingMessage => {
 		throw new Error("A test device said something the contract hasn't.");
 	}
 
-	return said.type === "approved" ? { ...said, macs: [...said.macs] } : said;
+	if (said.type === "approved") {
+		return { ...said, macs: [...said.macs] };
+	}
+
+	if (said.type !== "reveal") {
+		return said;
+	}
+
+	const { keys } = said.statement;
+
+	if (keys.alg !== ALG) {
+		throw new Error("A test device has keys of another kind.");
+	}
+
+	return { ...said, statement: { ...said.statement, keys: { ...keys, alg: ALG } } };
 };
 
 interface Open extends TamperedWindow {

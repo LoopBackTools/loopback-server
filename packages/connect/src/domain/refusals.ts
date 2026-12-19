@@ -19,6 +19,7 @@ const REFUSALS = {
 		"The pass is missing, or isn't this Mac's here. Its app can read the right one.",
 	],
 	"signature.invalid": [401, "The signature is missing or wrong."],
+	"keys.unknown": [400, "This server doesn't know keys of that kind. It may need an update."],
 	"mac.unknown": [401, "This Mac isn't registered here. It was removed, or never was."],
 	"signature.clock": [401, "The signature's time is over 60 seconds from ours. Check the clock."],
 	"signature.used": [401, "The signature was already used. Sign each request afresh."],

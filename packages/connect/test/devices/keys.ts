@@ -25,18 +25,23 @@ export const fields = (...values: ReadonlyArray<Field>): Uint8Array<ArrayBuffer>
 };
 
 export const b64u = (bytes: Uint8Array) =>
-	btoa(String.fromCharCode(...bytes))
-		.replaceAll("+", "-")
-		.replaceAll("/", "_")
-		.replaceAll("=", "");
+	bytes.toBase64({ alphabet: "base64url", omitPadding: true });
 
-export const fromB64u = (text: string) =>
-	Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (one) => one.charCodeAt(0));
+export const fromB64u = (text: string) => Uint8Array.fromBase64(text, { alphabet: "base64url" });
 
 export const sha256 = async (bytes: Uint8Array<ArrayBuffer>) =>
 	new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
 
 export const randomBytes = (length: number) => crypto.getRandomValues(new Uint8Array(length));
+
+/** The one kind of key a device has, and how many bytes a public key and a signature of it are. */
+export const ALG = "ML-DSA-87";
+export const PUBLIC_LENGTH = 2592;
+export const SIGNATURE_LENGTH = 4627;
+
+/** A key's id: its RFC 7638 thumbprint, over the members RFC 9964 gives, in this order and no other. */
+export const idOfBytes = async (key: Uint8Array): Promise<string> =>
+	b64u(await sha256(utf8(`{"alg":"${ALG}","kty":"AKP","pub":"${b64u(key)}"}`)));
 
 /** A key pair of a device's. Its private half never leaves this object. */
 export interface Key {
@@ -53,29 +58,22 @@ interface Pair {
 }
 
 export const newKey = async (): Promise<Key> => {
-	// SAFETY: an ECDSA key is always a pair, which the platform's types can't tell.
+	const made: unknown = await crypto.subtle.generateKey({ name: ALG }, true, ["sign", "verify"]);
+
+	// SAFETY: a key to sign with is always a pair, which the platform's types can't tell.
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as above
-	const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [
-		"sign",
-		"verify",
-	])) as Pair;
+	const pair = made as Pair;
 
 	// SAFETY: a key exported raw is bytes.
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as above
-	const raw = (await crypto.subtle.exportKey("raw", pair.publicKey)) as ArrayBuffer;
+	const raw = (await crypto.subtle.exportKey("raw-public", pair.publicKey)) as ArrayBuffer;
 	const bytes = new Uint8Array(raw);
-	const x = b64u(bytes.slice(1, 33));
-	const y = b64u(bytes.slice(33));
 
 	return {
 		public: b64u(bytes),
 		bytes,
-		id: b64u(await sha256(utf8(`{"crv":"P-256","kty":"EC","x":"${x}","y":"${y}"}`))),
+		id: await idOfBytes(bytes),
 		sign: async (message) =>
-			b64u(
-				new Uint8Array(
-					await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pair.privateKey, message),
-				),
-			),
+			b64u(new Uint8Array(await crypto.subtle.sign({ name: ALG }, pair.privateKey, message))),
 	};
 };

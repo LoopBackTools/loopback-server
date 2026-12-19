@@ -14,10 +14,11 @@ export const MIGRATIONS = {
 				one INTEGER PRIMARY KEY CHECK (one = 1), id TEXT NOT NULL, erased_at INTEGER
 			)
 		`;
-		// Each device. One that is leaving has been removed, and is listed until every Mac has answered.
+		// Each device, and what kind its keys are, which may be one that newer code took. One that is leaving has
+		// been removed, and is listed until every Mac has answered.
 		yield* sql`
 			CREATE TABLE devices (
-				id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL,
+				id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, alg TEXT NOT NULL,
 				registered_at INTEGER NOT NULL, leaving INTEGER NOT NULL DEFAULT 0, sign_in TEXT NOT NULL
 			)
 		`;

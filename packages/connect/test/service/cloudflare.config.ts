@@ -8,7 +8,8 @@ export default defineConfig({
 		entrypoint,
 		// The newest the installed workerd takes, as Messages' tests run on.
 		compatibilityDate: "2026-10-23",
-		compatibilityFlags: ["nodejs_compat"],
+		// The second is what checks a signature.
+		compatibilityFlags: ["nodejs_compat", "webcrypto_modern_algorithms"],
 		env: {
 			CONNECT_KEY: bindings.text("fF3yo0bP1PC9cGOVg0CSp/aFAYRYEvuCuGB3X3Fp1d0="),
 		},

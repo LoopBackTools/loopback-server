@@ -52,6 +52,8 @@ interface Vectors {
 		readonly bytes: string;
 		readonly signatures: Signed;
 	};
+	/** The specification's own test vector for a signed call's kind of signature. */
+	readonly theirs: { readonly public: string; readonly base: string; readonly signature: string };
 	readonly removed: Made & {
 		readonly order: string;
 		readonly out: ReadonlyArray<{ readonly id: string; readonly name: string }>;

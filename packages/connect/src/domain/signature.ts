@@ -2,8 +2,8 @@ import { Data, Effect } from "effect";
 import { readBody } from "./body.ts";
 import type { BodyLost, BodyTooLarge } from "./body.ts";
 import { base64url, fromBase64url, sha256 } from "./bytes.ts";
-import { publicKey, verify } from "./keys.ts";
-import type { PublicKey } from "./keys.ts";
+import { CALL_ALG, PUBLIC_LENGTH, publicKey, verify } from "./keys.ts";
+import type { CannotCheck, PublicKey } from "./keys.ts";
 import { SIGNED_WITHIN } from "./limits.ts";
 
 /**
@@ -15,11 +15,16 @@ import { SIGNED_WITHIN } from "./limits.ts";
 /** A signature that is missing, badly formed, or not of this request. */
 export class SignatureInvalid extends Data.TaggedError("SignatureInvalid") {}
 
+/** A request signed with a kind of key we don't know: a newer app's than this code. */
+export class SignatureUnknown extends Data.TaggedError("SignatureUnknown") {}
+
 /** A request signed too long ago, or too far ahead. `now` is our own time, in milliseconds. */
 export class SignatureClock extends Data.TaggedError("SignatureClock")<{ readonly now: number }> {}
 
 /** What a request's signature claims, in the one form there is. Nothing of it is checked yet. */
 export interface Claimed {
+	/** What kind of key it says signed it. */
+	readonly alg: string;
 	/** The public key it says signed it, as written and as bytes. */
 	readonly keyid: string;
 	readonly machine: Uint8Array;
@@ -44,16 +49,22 @@ export interface Signed {
 }
 
 const INPUT =
-	/^connect=(\("@method" "@target-uri"( "content-digest")?\);created=([1-9]\d{0,11});nonce="([\w-]{22})";keyid="([\w-]{87})";alg="ecdsa-p256-sha256";tag="loopback-connect-1")$/;
+	/^connect=(\("@method" "@target-uri"( "content-digest")?\);created=([1-9]\d{0,11});nonce="([\w-]{22})";keyid="([\w-]+)";alg="([\w-]+)";tag="loopback-connect-1")$/;
 
-const SIGNATURE = /^connect=:([A-Za-z0-9+/]{86}==):$/;
+const SIGNATURE = /^connect=:([A-Za-z0-9+/]+={0,2}):$/;
+
+/** A signature of ours, in base64. */
+const OURS = /^[A-Za-z0-9+/]{6170}==$/;
 
 const digestOf = async (body: Uint8Array<ArrayBuffer>) =>
 	`sha-256=:${(await sha256(body)).toBase64()}:`;
 
-/** Reads what a request's signature claims. It costs next to nothing, and proves as much. */
+/**
+ * Reads what a request's signature claims. It costs next to nothing, and proves as much. One of a kind we
+ * don't know is read too, since keys and signatures of another kind have other lengths.
+ */
 export const readClaimed = ({ headers }: Request): Effect.Effect<Claimed, SignatureInvalid> => {
-	const [, parameters, withDigest, seconds, nonce, keyid] =
+	const [, parameters, withDigest, seconds, nonce, keyid, alg] =
 		INPUT.exec(headers.get("Signature-Input") ?? "") ?? [];
 
 	const [, signature] = SIGNATURE.exec(headers.get("Signature") ?? "") ?? [];
@@ -63,11 +74,14 @@ export const readClaimed = ({ headers }: Request): Effect.Effect<Claimed, Signat
 		seconds === undefined ||
 		nonce === undefined ||
 		keyid === undefined ||
+		alg === undefined ||
 		machine === undefined ||
 		signature === undefined ||
-		fromBase64url(nonce) === undefined
+		fromBase64url(nonce) === undefined ||
+		(alg === CALL_ALG && (machine.length !== PUBLIC_LENGTH || !OURS.test(signature)))
 		? Effect.fail(new SignatureInvalid())
 		: Effect.succeed({
+				alg,
 				keyid,
 				machine,
 				nonce,
@@ -85,15 +99,25 @@ export const readClaimed = ({ headers }: Request): Effect.Effect<Claimed, Signat
  */
 export const readSigned = (
 	request: Request,
-	{ keyid, nonce, created, hasDigest, parameters, signature }: Claimed,
+	{ alg, keyid, nonce, created, hasDigest, parameters, signature }: Claimed,
 	now: number,
-): Effect.Effect<Signed, SignatureInvalid | SignatureClock | BodyTooLarge | BodyLost> =>
+): Effect.Effect<
+	Signed,
+	SignatureUnknown | SignatureInvalid | SignatureClock | CannotCheck | BodyTooLarge | BodyLost
+> =>
 	Effect.gen(function* () {
+		if (alg !== CALL_ALG) {
+			return yield* new SignatureUnknown();
+		}
+
 		if (Math.abs(now - created) > SIGNED_WITHIN) {
 			return yield* new SignatureClock({ now });
 		}
 
-		const key = yield* publicKey(keyid).pipe(Effect.mapError(() => new SignatureInvalid()));
+		const key = yield* publicKey(keyid).pipe(
+			Effect.catchTag("KeyInvalid", () => Effect.fail(new SignatureInvalid())),
+		);
+
 		const body = yield* readBody(request);
 		const digest = request.headers.get("Content-Digest");
 		const hasBody = body.length > 0;

@@ -5,7 +5,7 @@
  */
 import { Option, Schema } from "effect";
 import type { PairingMessage, Seen } from "../../src/contract/index.ts";
-import { b64u, fromB64u } from "./keys.ts";
+import { ALG, b64u, fromB64u, PUBLIC_LENGTH, SIGNATURE_LENGTH } from "./keys.ts";
 
 /** Bytes in base64url, or nothing unless it is their one exact form. */
 export const exactly = (text: string, length: number): Uint8Array<ArrayBuffer> | undefined => {
@@ -26,9 +26,9 @@ const written = (pattern: RegExp) =>
 
 const Hash = bytesOf(32);
 
-const Signature = bytesOf(64);
+const Signature = bytesOf(SIGNATURE_LENGTH);
 
-const PublicKey = bytesOf(65);
+const PublicKey = bytesOf(PUBLIC_LENGTH);
 
 const Made = written(/^[0-9a-f]{32}$/);
 
@@ -51,11 +51,21 @@ const AnyStatement = Schema.Struct({
 	id: Hash,
 	kind: Schema.Literals(["mac", "phone"]),
 	name: Schema.String,
-	keys: Schema.Struct({
-		person: PublicKey,
-		approval: PublicKey,
-		machine: Schema.optionalKey(PublicKey),
-	}),
+	keys: Schema.Union([
+		Schema.Struct({
+			alg: Schema.Literal(ALG),
+			person: PublicKey,
+			approval: PublicKey,
+			machine: Schema.optionalKey(PublicKey),
+		}),
+		// Of a kind this device doesn't know, which it has to tell from one that is badly formed.
+		Schema.Struct({
+			alg: Schema.String.check(Schema.makeFilter((alg) => alg !== ALG)),
+			person: Schema.String,
+			approval: Schema.String,
+			machine: Schema.optionalKey(Schema.String),
+		}),
+	]),
 });
 
 const Typed = Schema.fromJsonString(Schema.Struct({ type: Schema.String }));
@@ -149,11 +159,14 @@ const Pairing = Schema.Union([
 	Schema.Struct({
 		type: Schema.Literal("approved"),
 		signatures: Signatures,
-		macs: Schema.Array(Schema.Struct({ id: Hash, name: Schema.String, machine: PublicKey })),
+		macs: Schema.Array(Schema.Struct({ id: Hash, alg: Schema.String, name: Schema.String })),
 		signature: Signature,
 	}),
 	Schema.Struct({ type: Schema.Literal("kept") }),
-	Schema.Struct({ type: Schema.Literal("refused") }),
+	Schema.Struct({
+		type: Schema.Literal("refused"),
+		because: Schema.optionalKey(Schema.String),
+	}),
 ]);
 
 export type Said = typeof Pairing.Type;
@@ -164,7 +177,9 @@ const pairing = Schema.decodeUnknownOption(Schema.fromJsonString(Pairing));
 
 /** What the other side of a window said, or nothing for anything the contract doesn't have there. */
 export const readPairing = (text: string): Said | undefined =>
-	new TextEncoder().encode(text).length > 8192 ? undefined : Option.getOrUndefined(pairing(text));
+	new TextEncoder().encode(text).length > 65_536 ? undefined : Option.getOrUndefined(pairing(text));
+
+export const isPublicKey = Schema.is(PublicKey);
 
 /** Whether a statement handed over on this Mac is in the contract's form. */
 export const isStatement = Schema.is(AnyStatement);

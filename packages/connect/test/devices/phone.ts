@@ -1,6 +1,6 @@
 /**
  * A phone, written from the contract alone: it is added by a device the person has, keeps the Macs
- * that were named to it with their true keys, and can then add others to those Macs itself.
+ * that were named to it by their true ids, and can then add others to those Macs itself.
  */
 import { registrationOf, signEach } from "./device.ts";
 import type { Device } from "./device.ts";
@@ -10,13 +10,15 @@ import { joinWindow, Macs, openWindow } from "./pairing.ts";
 import type { Holding, Joining, Self, Target } from "./pairing.ts";
 import {
 	grantBytes,
+	idOf,
 	proofBytes,
 	readSquareCode,
 	seenBytes,
 	transcriptOf,
 	verified,
 } from "./signed.ts";
-import type { Agents, Entry } from "./signed.ts";
+import type { Agents, Entry, Grant } from "./signed.ts";
+import { ALG } from "./keys.ts";
 
 /** A connection to a Mac's door, and the Mac as a holder can approve on it. */
 export interface Reached {
@@ -35,7 +37,8 @@ export const reach = async (
 ): Promise<Reached | Pick<Barred, "why" | "since">> => {
 	const kept = macs.get(mac.id);
 
-	if (kept?.machine !== mac.machine) {
+	// What it shows is its whole key, and what is kept is the id of the true one.
+	if (kept === undefined || (await idOf(mac.machine)) !== kept.id) {
 		return { why: "not a Mac it knows" };
 	}
 
@@ -49,7 +52,7 @@ export const reach = async (
 		const isOld =
 			theirs !== undefined &&
 			last !== undefined &&
-			(await verified(kept.machine, theirs.sig, seenBytes(theirs.number, theirs.print))) &&
+			(await verified(mac.machine, theirs.sig, seenBytes(theirs.number, theirs.print))) &&
 			(theirs.number < last.number ||
 				(theirs.number === last.number && theirs.print !== last.print));
 
@@ -61,7 +64,7 @@ export const reach = async (
 
 	const { number, print, sig } = visit.seen;
 
-	if (await verified(kept.machine, sig, seenBytes(number, print))) {
+	if (await verified(mac.machine, sig, seenBytes(number, print))) {
 		macs.setSeen(mac.id, visit.seen);
 	}
 
@@ -85,14 +88,18 @@ export const reach = async (
 	};
 };
 
-/** Signs a grant with a device's approval key, over a number of the Mac's. */
+/** Signs a grant with a device's approval key, over a number of the Mac's. The whole key goes with it. */
 export const signGrant = async (
 	device: Device,
 	mac: string,
 	number: string,
 	entry: Entry,
 	approver: string,
-) => device.approval.sign(grantBytes(mac, number, entry, approver));
+): Promise<Grant> => ({
+	alg: ALG,
+	approval: device.approval.public,
+	signature: await device.approval.sign(grantBytes(mac, number, entry, approver)),
+});
 
 export class Phone {
 	readonly device: Device;

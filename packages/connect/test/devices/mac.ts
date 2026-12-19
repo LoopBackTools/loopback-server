@@ -12,9 +12,16 @@ import { machineOf, registrationOf, signEach, statementOf } from "./device.ts";
 import type { Device } from "./device.ts";
 import { isBefore, readList } from "./allowed.ts";
 import type { Served, Shelf, SignedList } from "./allowed.ts";
-import { b64u, randomBytes } from "./keys.ts";
+import { ALG, b64u, randomBytes } from "./keys.ts";
 import type { Called, Heard, Line, OtherMacs, Registered, Service, Time } from "./lines.ts";
-import { isSeen, isSignatures, isStatement, readFromService, saysOneWaits } from "./messages.ts";
+import {
+	isPublicKey,
+	isSeen,
+	isSignatures,
+	isStatement,
+	readFromService,
+	saysOneWaits,
+} from "./messages.ts";
 import type { FromService, Removal } from "./messages.ts";
 import { joinWindow, Macs, openWindow } from "./pairing.ts";
 import type { Answered, Approval, Holding, Joining, Self, Target } from "./pairing.ts";
@@ -22,6 +29,8 @@ import {
 	approveBytes,
 	entryField,
 	grantBytes,
+	idOf,
+	idsOf,
 	knownOf,
 	onBytes,
 	printOf,
@@ -35,7 +44,7 @@ import {
 	transcriptOf,
 	verified,
 } from "./signed.ts";
-import type { Agents, Both, Entry } from "./signed.ts";
+import type { Agents, Both, Entry, Grant } from "./signed.ts";
 import {
 	approverOf,
 	has,
@@ -459,6 +468,9 @@ export class Mac implements Target {
 	get machine(): string {
 		return machineOf(this.device).public;
 	}
+
+	/** What kind its keys are. */
+	readonly alg = ALG;
 
 	get door(): Door {
 		return this.#stopped === undefined ? this.#door : "closed";
@@ -2752,14 +2764,15 @@ export class Mac implements Target {
 
 		const approver =
 			holder.id === this.id
-				? { entry: THIS_MAC, keys: own.keys }
+				? { entry: THIS_MAC, kind: own.kind, keys: await idsOf(own.keys) }
 				: now.listed.find(({ id }) => id === holder.id);
 
-		if (approver === undefined || holder.side !== "holder") {
+		if (approver === undefined || holder.side !== "holder" || holder.kind !== approver.kind) {
 			return { answer: "its approver" };
 		}
 
-		if (!sameKeys(holder.keys, approver.keys)) {
+		// The whole keys are only what the holder says. The list has the id of each, in its role.
+		if (holder.keys.alg !== ALG || !sameKeys(await idsOf(holder.keys), approver.keys)) {
 			return { answer: "its approver's keys" };
 		}
 
@@ -2767,7 +2780,7 @@ export class Mac implements Target {
 
 		if (
 			!(await verified(
-				approver.keys.approval,
+				holder.keys.approval,
 				signature,
 				approveBytes(transcript, this.id, number, agents),
 			))
@@ -2785,10 +2798,11 @@ export class Mac implements Target {
 			return { answer: "the new device's proof" };
 		}
 
+		const keys = await idsOf(joiner.keys);
 		const already = now.listed.find(({ id }) => id === joiner.id);
 
 		if (already !== undefined) {
-			return { answer: sameKeys(already.keys, joiner.keys) ? ALREADY : "other keys" };
+			return { answer: sameKeys(already.keys, keys) ? ALREADY : "other keys" };
 		}
 
 		if (now.listed.length >= MOST_LISTED) {
@@ -2800,7 +2814,7 @@ export class Mac implements Target {
 			id: joiner.id,
 			kind: joiner.kind,
 			name: joiner.name,
-			keys: joiner.keys,
+			keys,
 			approvedAt: new Date(this.#time.date()).toISOString(),
 			approvedBy: approver.entry,
 			agents,
@@ -2811,7 +2825,7 @@ export class Mac implements Target {
 	}
 
 	/** Takes a grant: `entry` as it will stand, signed by whoever it says set its `agents`. */
-	async grant(entry: Entry, number: string, signature: string): Promise<string> {
+	async grant(entry: Entry, number: string, grant: Grant): Promise<string> {
 		await this.#readKept();
 
 		if (!this.#use(number)) {
@@ -2819,7 +2833,7 @@ export class Mac implements Target {
 		}
 
 		const answer = await this.#change(
-			async (now) => this.#decideGrant(now, entry, number, signature),
+			async (now) => this.#decideGrant(now, entry, number, grant),
 			this.#untilRemoval(),
 		);
 
@@ -2832,7 +2846,7 @@ export class Mac implements Target {
 		now: Item | undefined,
 		entry: Entry,
 		number: string,
-		signature: string,
+		{ alg, approval, signature }: Grant,
 	): Promise<Decided> {
 		const notNow = this.#notNow(now);
 
@@ -2840,12 +2854,14 @@ export class Mac implements Target {
 			return { answer: notNow ?? "" };
 		}
 
+		// No other key of that device will do: its machine key signs without a finger.
 		const key =
 			entry.agentsBy === THIS_MAC
-				? this.device.approval.public
-				: now.listed.find((one) => one.entry === entry.agentsBy)?.keys.approval;
+				? this.device.approval.id
+				: now.listed.find((one) => one.entry === entry.agentsBy && one.keys.alg === ALG)?.keys
+						.approval;
 
-		if (key === undefined) {
+		if (alg !== ALG || !isPublicKey(approval) || (await idOf(approval)) !== key) {
 			return { answer: "its approver" };
 		}
 
@@ -2855,7 +2871,7 @@ export class Mac implements Target {
 
 		if (
 			approver === undefined ||
-			!(await verified(key, signature, grantBytes(this.id, number, entry, approver)))
+			!(await verified(approval, signature, grantBytes(this.id, number, entry, approver)))
 		) {
 			return { answer: "its signature" };
 		}
@@ -2967,7 +2983,12 @@ export class Mac implements Target {
 			return { why: "closed" };
 		}
 
-		const entry = now.listed.find(({ keys }) => keys.person === key || keys.machine === key)?.entry;
+		const id = await idOf(key);
+
+		// Keys of a kind it doesn't know let nobody in, whatever is said of them.
+		const entry = now.listed.find(
+			({ keys }) => keys.alg === ALG && (keys.person === id || keys.machine === id),
+		)?.entry;
 
 		return entry === undefined ? { why: "not listed" } : { entry };
 	}
@@ -3014,7 +3035,10 @@ export class Mac implements Target {
 			return { why };
 		}
 
-		return now.listed.some(({ keys }) => keys.approval === key)
+		const id = await idOf(key);
+
+		// On the list, but not for this. It isn't told that it was removed, which it would believe.
+		return now.listed.some(({ keys }) => [keys.person, keys.approval, keys.machine].includes(id))
 			? { why: "closed" }
 			: { why, seen: await this.#seenOf(now) };
 	}

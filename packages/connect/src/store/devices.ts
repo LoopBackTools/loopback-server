@@ -1,7 +1,6 @@
 import { Clock, Effect } from "effect";
 import type {
 	Device,
-	Devices,
 	Kind,
 	MacDoing,
 	MacState,
@@ -10,13 +9,14 @@ import type {
 	Registration,
 	Way,
 } from "../contract/index.ts";
-import { verify } from "../domain/keys.ts";
+import { FLAG_UNSET, verify } from "../domain/keys.ts";
 import { DAY, LEAVING_MAX, MACS_A_DAY, MACS_MAX, OTHERS_MAX } from "../domain/limits.ts";
 import type { May } from "../domain/may.ts";
 import { refuse, refuseFor } from "../domain/refusals.ts";
 import { readStatement, registering } from "../domain/statement.ts";
 import type { Stated } from "../domain/statement.ts";
-import type { Registrar } from "./calls.ts";
+import { EVENTS } from "../log/index.ts";
+import type { Listed, Registrar } from "./calls.ts";
 import { notErased } from "./erasure.ts";
 import { presenceOf } from "./presence.ts";
 import { removalsListed } from "./removals.ts";
@@ -30,6 +30,7 @@ interface DeviceRow {
 	readonly id: string;
 	readonly kind: Kind;
 	readonly name: string;
+	readonly alg: string;
 	readonly registeredAt: number;
 	readonly leaving: number;
 	readonly signIn: string;
@@ -68,7 +69,7 @@ const signedByEach = (
 
 /** Every device, with its keys, and what a Mac last said. */
 const rows = () => query<DeviceRow>`
-	SELECT d.id, d.kind, d.name, d.registered_at AS registeredAt, d.leaving, d.sign_in AS signIn,
+	SELECT d.id, d.kind, d.name, d.alg, d.registered_at AS registeredAt, d.leaving, d.sign_in AS signIn,
 		p.text AS person, a.text AS approval, m.text AS machine,
 		s.way, s.address, s.version, s.doing, s.said_at AS saidAt, s.heard_at AS heardAt
 	FROM devices d
@@ -86,7 +87,14 @@ const rows = () => query<DeviceRow>`
 export const checked = (store: string, { statement, signatures }: Registration) =>
 	Effect.gen(function* () {
 		const device = yield* readStatement(statement, "device").pipe(
-			Effect.mapError(({ message }) => refuse("request.invalid", message)),
+			Effect.catchTags({
+				StatementInvalid: ({ message }) => Effect.fail(refuse("request.invalid", message)),
+				CannotCheck: () =>
+					Effect.logError(FLAG_UNSET).pipe(
+						Effect.annotateLogs({ event: EVENTS.notConfigured }),
+						Effect.andThen(Effect.fail(refuse("server.not_configured", FLAG_UNSET))),
+					),
+			}),
 		);
 
 		return (yield* signedByEach(device, signatures, registering(store, device)))
@@ -145,6 +153,7 @@ export const register = Effect.fn("Connect.register")(function* (
 				held !== undefined &&
 				held.kind === device.kind &&
 				held.name === device.name &&
+				held.alg === device.keys.alg &&
 				keys.every(({ role, key }) => held[role] === key.text);
 
 			if (same && held.leaving === 0) {
@@ -183,10 +192,10 @@ export const register = Effect.fn("Connect.register")(function* (
 
 			yield* query`INSERT INTO person (one, id) VALUES (1, ${person}) ON CONFLICT DO NOTHING`;
 			yield* query`
-				INSERT INTO devices (id, kind, name, registered_at, sign_in)
-				VALUES (${device.id}, ${device.kind}, ${device.name}, ${now}, ${signIn})
+				INSERT INTO devices (id, kind, name, alg, registered_at, sign_in)
+				VALUES (${device.id}, ${device.kind}, ${device.name}, ${device.keys.alg}, ${now}, ${signIn})
 				ON CONFLICT (id) DO UPDATE SET
-					kind = excluded.kind, name = excluded.name, registered_at = excluded.registered_at, leaving = 0,
+					kind = excluded.kind, name = excluded.name, alg = excluded.alg, registered_at = excluded.registered_at, leaving = 0,
 					sign_in = excluded.sign_in
 			`;
 			yield* query`DELETE FROM keys WHERE device = ${device.id}`;
@@ -247,18 +256,16 @@ export const listed = Effect.fn("Connect.devices")(function* (store: string, may
 	const now = yield* Clock.currentTimeMillis;
 	const sockets = yield* Sockets;
 
-	const devices = (yield* rows()).map((row): Device => {
+	const every = yield* rows();
+
+	const devices = every.map((row): Device => {
 		const heardAt = sockets.heard(row.id, row.heardAt);
 
 		return {
 			id: row.id,
 			kind: row.kind,
 			name: row.name,
-			keys: {
-				person: row.person,
-				approval: row.approval,
-				...(row.machine !== null && { machine: row.machine }),
-			},
+			alg: row.alg,
 			registeredAt: iso(row.registeredAt),
 			leaving: row.leaving !== 0,
 			signIn: row.signIn,
@@ -266,11 +273,16 @@ export const listed = Effect.fn("Connect.devices")(function* (store: string, may
 		};
 	});
 
-	const answer: Devices = {
+	const answer: Listed = {
 		store,
 		devices,
 		windows: yield* windowsListed(),
 		removals: yield* removalsListed(),
+		machines: Object.fromEntries(
+			every.flatMap(({ id, machine }) =>
+				may === "everything" && machine !== null ? [[id, machine]] : [],
+			),
+		),
 	};
 
 	return answer;

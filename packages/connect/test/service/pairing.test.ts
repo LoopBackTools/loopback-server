@@ -3,7 +3,8 @@
 import { describe, expect, it } from "vitest";
 import vectors from "../../vectors/connect-v1.json";
 import { Between } from "../devices/between.ts";
-import { newDevice, statementOf } from "../devices/device.ts";
+import type { Tamper } from "../devices/between.ts";
+import { machineOf, newDevice, statementOf } from "../devices/device.ts";
 import {
 	approvalOf,
 	entryOf,
@@ -16,7 +17,8 @@ import {
 	restarted,
 	targetOf,
 } from "../devices/household.ts";
-import { b64u, fields, newKey } from "../devices/keys.ts";
+import { ALG, b64u, fields, newKey } from "../devices/keys.ts";
+import type { Key } from "../devices/keys.ts";
 import { Mac } from "../devices/mac.ts";
 import { typeBoth } from "../devices/pairing.ts";
 import type { Target } from "../devices/pairing.ts";
@@ -27,6 +29,7 @@ import {
 	entryField,
 	grantBytes,
 	idOf,
+	idsOf,
 	macsBytes,
 	nodeIdOf,
 	onBytes,
@@ -45,7 +48,7 @@ import {
 	transcriptOf,
 	verified,
 } from "../devices/signed.ts";
-import type { Both, Entry } from "../devices/signed.ts";
+import type { Both, Entry, Told } from "../devices/signed.ts";
 import { until } from "./service.ts";
 
 const hexOf = (bytes: Uint8Array) =>
@@ -207,14 +210,14 @@ describe("two honest devices, through the real service", () => {
 				id: phone.device.id,
 				kind: "phone",
 				name: "Phone",
-				keys: statementOf(phone.device, "joiner").keys,
+				keys: await idsOf(statementOf(phone.device, "joiner").keys),
 				approvedBy: "this-mac",
 				agents: "no",
 				agentsBy: "this-mac",
 			},
 		]);
 		expect(phone.macs.all).toEqual([
-			{ id: mac.id, name: "Study Mac", machine: mac.machine, store: service.store },
+			{ id: mac.id, alg: ALG, name: "Study Mac", store: service.store },
 		]);
 	});
 
@@ -233,7 +236,7 @@ describe("two honest devices, through the real service", () => {
 		expect((await holding.done).kept).toBe(true);
 		expect(await holding.code()).toBeUndefined();
 		expect(mac.listed).toHaveLength(1);
-		expect(phone.macs.get(mac.id)?.machine).toBe(mac.machine);
+		expect(phone.macs.get(mac.id)).toMatchObject({ id: mac.id, alg: ALG });
 	});
 
 	it("may both be Macs, and the holder isn't put on the joiner's list", async () => {
@@ -242,7 +245,7 @@ describe("two honest devices, through the real service", () => {
 		await pair(mac, work, [mac]);
 
 		expect(mac.listed).toMatchObject([{ id: work.id, kind: "mac", name: "Work Mac" }]);
-		expect(work.macs.all).toMatchObject([{ id: mac.id, machine: mac.machine }]);
+		expect(work.macs.all).toMatchObject([{ id: mac.id, alg: ALG }]);
 		expect(work.listed).toEqual([]);
 	});
 
@@ -283,7 +286,7 @@ describe("a device on a Mac's list", () => {
 			approvedBy: entryOf(mac, phone.device).entry,
 			agentsBy: entryOf(mac, phone.device).entry,
 		});
-		expect(tablet.macs.all).toMatchObject([{ id: mac.id, machine: mac.machine }]);
+		expect(tablet.macs.all).toMatchObject([{ id: mac.id, alg: ALG }]);
 	});
 
 	it("can't be approved again, and the Mac is named in `approved` all the same", async () => {
@@ -313,7 +316,7 @@ describe("a device on a Mac's list", () => {
 		const unheard: Target = {
 			id: other.mac.id,
 			name: other.mac.name,
-			machine: other.mac.machine,
+			alg: other.mac.alg,
 			number: async () => other.mac.number(),
 			approve: async () => undefined,
 		};
@@ -340,7 +343,7 @@ describe("a device on a Mac's list", () => {
 		const targets = ["first", "second"].map((id): Target => ({
 			id,
 			name: id,
-			machine: mac.machine,
+			alg: mac.alg,
 			number: async () => mac.freshNumber(),
 			approve: async () => {
 				asked.push(id);
@@ -506,7 +509,7 @@ describe("an approval", () => {
 		const others = await Promise.all(
 			Array.from({ length: 63 }, async (_, n): Promise<Entry> => {
 				const device = await newDevice("phone", `Phone ${n}`);
-				const { keys } = statementOf(device, "device");
+				const keys = await idsOf(statementOf(device, "device").keys);
 
 				return { ...one, entry: crypto.randomUUID(), id: device.id, name: device.name, keys };
 			}),
@@ -534,7 +537,7 @@ const withAnother = async () => {
 			{
 				id: other.id,
 				name: other.name,
-				machine: statementOf(other, "device").keys.machine ?? "",
+				alg: ALG,
 			},
 		],
 		home.between.store,
@@ -573,7 +576,7 @@ describe("an agent's call to another Mac", () => {
 	it("isn't made to one that the last good answer left out, or that isn't this account's", async () => {
 		const { mac, between, other } = await withAnother();
 		const elsewhere = await newDevice("mac", "Another account's");
-		mac.macs.keep([{ id: elsewhere.id, name: elsewhere.name, machine: "" }], "another store");
+		mac.macs.keep([{ id: elsewhere.id, name: elsewhere.name, alg: ALG }], "another store");
 		between.answerMacs = () => ({ macs: [macOf(elsewhere.id)] });
 
 		expect(await mac.callFor(other.id)).toEqual({ why: "that Mac is gone" });
@@ -635,7 +638,7 @@ describe("an agent's call to another Mac", () => {
 		expect(await mac.callFor(other.id)).toEqual({ why: "that Mac is gone" });
 
 		// Pairing anew keeps it without a time, so it takes the one it has now.
-		mac.macs.keep([{ id: other.id, name: other.name, machine: "" }], between.store);
+		mac.macs.keep([{ id: other.id, name: other.name, alg: ALG }], between.store);
 		time.sleep(300_001);
 		expect(await mac.callFor(other.id)).toHaveProperty("isOpen");
 	});
@@ -664,7 +667,7 @@ describe("an agent's call to another Mac", () => {
 		expect(await mac.callFor(other.id)).toEqual({ why: "not a Mac of this account" });
 
 		// Kept under the new store, it is still the new one's answer that counts.
-		mac.macs.keep([{ id: other.id, name: other.name, machine: "" }], next.store);
+		mac.macs.keep([{ id: other.id, name: other.name, alg: ALG }], next.store);
 		expect(await mac.callFor(other.id)).toEqual({ why: "that Mac is gone" });
 	});
 
@@ -679,7 +682,7 @@ describe("an agent's call to another Mac", () => {
 	it("is made by what the real service says, and not once that Mac was removed", async () => {
 		const { ada, mac, time } = await reallyHome();
 		const other = await ada.add("mac", "Work Mac");
-		mac.macs.keep([{ id: other.id, name: other.name, machine: "" }], ada.store);
+		mac.macs.keep([{ id: other.id, name: other.name, alg: ALG }], ada.store);
 		const call = await mac.callFor(other.id);
 
 		expect("isOpen" in call && call.isOpen()).toBe(true);
@@ -702,8 +705,8 @@ describe("a statement", () => {
 		const good = statementOf(phone, "joiner");
 		const ofMac = statementOf(mac, "joiner");
 		const own = statementOf(reader, "holder").keys;
-		const offCurve = `B${"A".repeat(86)}`;
-		const faultOf = async (statement: typeof good) => statementFault(statement, "joiner", own, []);
+		const short = good.keys.approval.slice(0, -4);
+		const faultOf = async (statement: Told) => statementFault(statement, "joiner", own, []);
 
 		expect(await faultOf(good)).toBeUndefined();
 		expect(await faultOf(ofMac)).toBeUndefined();
@@ -715,7 +718,9 @@ describe("a statement", () => {
 			["how many keys it has", { ...good, kind: "mac" }],
 			["how many keys it has", { ...ofMac, kind: "phone" }],
 			["a key with two roles", { ...good, keys: { ...good.keys, approval: good.keys.person } }],
-			["a key that isn't one", { ...good, keys: { ...good.keys, approval: offCurve } }],
+			["a key that isn't one", { ...good, keys: { ...good.keys, approval: short } }],
+			["keys.unknown", { ...good, keys: { ...good.keys, alg: "ML-DSA-99" } }],
+			["keys.unknown", { ...ofMac, keys: { alg: "ML-DSA-99", person: "a", approval: "b" } }],
 			["a key of ours", { ...good, keys: { ...good.keys, approval: own.person } }],
 			["its name", { ...good, name: "" }],
 			["its name", { ...good, name: "\u{1F511}".repeat(65) }],
@@ -733,7 +738,7 @@ describe("a statement", () => {
 		expect(await faultOf({ ...good, name: "e\u0301".repeat(32) })).toBeUndefined();
 		expect(await faultOf({ ...good, name: `${"e\u0301".repeat(32)}e` })).toBe("its name");
 
-		const { approval } = good.keys;
+		const { approval } = await idsOf(good.keys);
 
 		for (const known of [
 			{ id: mac.id, role: "approval", key: approval },
@@ -758,6 +763,65 @@ describe("a statement", () => {
 
 	it("has its name shown with a mark for what draws nothing or turns text round", () => {
 		expect(shownName("Zoe\u0301\u200B\u202EMac")).toBe("Zo\u00E9\u{FFFD}\u{FFFD}Mac");
+	});
+});
+
+/** Has a side reveal keys of a later kind, as a newer app would. */
+const newer: Tamper = (message) => [
+	message.type === "reveal"
+		? {
+				...message,
+				statement: {
+					...message.statement,
+					keys: { alg: "ML-DSA-99", person: "a", approval: "!" },
+				},
+			}
+		: message,
+];
+
+describe("keys of a kind a device doesn't know", () => {
+	it("end a pairing, and both sides say that one has to be updated", async () => {
+		for (const [side, whys] of [
+			["joiner", ["keys.unknown", "it doesn't know our keys"]],
+			["holder", ["it doesn't know our keys", "keys.unknown"]],
+		] as const) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			const { between, time, mac } = await macAtHome();
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			const phone = await newPhone(between, time);
+			between.tampering = { [side]: newer };
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			const { held, joined } = await pair(mac, phone, [mac]);
+
+			expect([held.why, joined.why]).toEqual(whys);
+			expect([held.kept, joined.kept]).toEqual([false, false]);
+			expect([mac.listed, phone.macs.all]).toEqual([[], []]);
+		}
+	});
+
+	it("leave a list good: that device is let in by nobody, the others are, and it can be removed", async () => {
+		const { between, time, mac, phone } = await macWithPhone();
+		const tablet = await newPhone(between, time, "Tablet");
+		await pair(mac, tablet, [mac]);
+		const item = mac.storage.read();
+
+		if (item === undefined) {
+			throw new Error("Nothing is stored.");
+		}
+
+		const { entry } = entryOf(mac, tablet.device);
+
+		mac.storage.write(item.stamp, {
+			...item,
+			listed: item.listed.map((one) =>
+				one.entry === entry ? { ...one, keys: { ...one.keys, alg: "ML-DSA-99" } } : one,
+			),
+		});
+
+		expect(await mac.knock(tablet.device.person.public)).toEqual({ why: "closed" });
+		expect(await phone.reach(mac)).toHaveProperty("visit");
+		await mac.remove(entry);
+		expect(mac.listed.map(({ id }) => id)).toEqual([phone.device.id]);
 	});
 });
 
@@ -811,12 +875,12 @@ describe("a window", () => {
 
 		const targets = await Promise.all(
 			Array.from({ length: 17 }, async (): Promise<Target> => {
-				const { id, public: machine } = await newKey();
+				const { id } = await newKey();
 
 				return {
 					id,
+					alg: ALG,
 					name: "\u{1F5A5}".repeat(64),
-					machine,
 					number: async () => mac.freshNumber(),
 					approve: async () => "added",
 				};
@@ -870,7 +934,7 @@ describe("a grant", () => {
 			{ ...raised, name: "Other" },
 			{ ...raised, approvedBy: "this-mac" },
 			{ ...raised, approvedAt: "2026-12-19T10:00:00.000Z" },
-			{ ...raised, keys: { ...raised.keys, approval: (await newKey()).public } },
+			{ ...raised, keys: { ...raised.keys, approval: (await newKey()).id } },
 			{ ...raised, kind: "mac" as const },
 		]) {
 			// oxlint-disable-next-line no-await-in-loop -- one after another
@@ -878,7 +942,7 @@ describe("a grant", () => {
 		}
 
 		expect(await granted(mac, phone, raised, "Somebody")).toBe("its signature");
-		expect(await granted(mac, tablet, raised, "Phone")).toBe("its signature");
+		expect(await granted(mac, tablet, raised, "Phone")).toBe("its approver");
 		expect(await granted(mac, phone, { ...held, agentsBy: by }, "Phone")).toBe("nothing to raise");
 		expect(mac.storage.copy()).toBe(before);
 		expect(await granted(mac, phone, raised, "Phone")).toBe("raised");
@@ -894,6 +958,46 @@ describe("a grant", () => {
 		expect(await mac.grant(raised, number, signature)).toBe("raised");
 		await mac.lower(raised.entry, "no");
 		expect(await mac.grant(raised, number, signature)).toBe("its number");
+	});
+
+	it("is refused by any other key of the device it names, and from one that was shut out", async () => {
+		const { between, time, mac, phone, tablet } = await family();
+		const work = await newDevice("mac", "Work Mac");
+		await pair(mac, new Phone(work, between, time), [mac]);
+		const before = mac.storage.copy();
+		const held = entryOf(mac, tablet.device);
+
+		/** The same grant, good but for which of the device's keys signed it. */
+		const signedBy = async (key: Key, entry: Entry) => {
+			const number = mac.freshNumber();
+			const signature = await key.sign(grantBytes(mac.id, number, entry, "Phone"));
+
+			return mac.grant(entry, number, { alg: ALG, approval: key.public, signature });
+		};
+
+		for (const [device, key] of [
+			[work, machineOf(work)],
+			[work, work.person],
+			[phone.device, phone.device.person],
+			[phone.device, work.approval],
+		] as const) {
+			const raised: Entry = { ...held, agents: "read", agentsBy: entryOf(mac, device).entry };
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			expect(await signedBy(key, raised)).toBe("its approver");
+		}
+
+		const own: Entry = { ...held, agents: "read", agentsBy: "this-mac" };
+		expect(await signedBy(machineOf(mac.device), own)).toBe("its approver");
+		expect(await signedBy(mac.device.person, own)).toBe("its approver");
+		expect(mac.storage.copy()).toBe(before);
+
+		const raised: Entry = { ...held, agents: "read", agentsBy: entryOf(mac, work).entry };
+		expect(await signedBy(work.approval, raised)).toBe("raised");
+
+		// The tablet, shut out with the phone, for itself.
+		const { shut } = await shutOutOf(mac, phone);
+		const itself: Entry = { ...shut, approvedBy: shut.entry, agentsBy: shut.entry };
+		expect(await signedBy(tablet.device.approval, itself)).toBe("its approver");
 	});
 
 	it("lets back in a device that was shut out with another, now approved by whoever signed", async () => {
@@ -947,9 +1051,9 @@ describe("what a device keeps of a Mac", () => {
 	it("is forgotten once the Mac is gone from a good answer of the store it came from", async () => {
 		const { between, time, mac, phone } = await macWithPhone();
 		const other = (await macAtHome()).between;
-		const { id, name, kind, keys } = statementOf(mac.device, "device");
+		const { id, name, kind } = statementOf(mac.device, "device");
 		const registeredAt = "2026-12-19T10:00:00.000Z";
-		const listed = { id, name, kind, keys, registeredAt, leaving: false };
+		const listed = { id, name, kind, alg: ALG, registeredAt, leaving: false };
 
 		// No good answer, then one that has it, then another account's store that hasn't.
 		await phone.refresh();

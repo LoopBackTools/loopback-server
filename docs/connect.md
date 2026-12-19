@@ -109,6 +109,18 @@ CONNECT_KEY: bindings.secret(),
 Set it to the base64 of 32 random bytes, such as `openssl rand -base64 32` makes. Every Mac's pass is made
 with it (below). Without one it can use, Connect answers every call with `server.not_configured`.
 
+And it turns on the compatibility flag `webcrypto_modern_algorithms`:
+
+```ts
+compatibilityFlags: ["nodejs_compat", "enable_request_signal", "webcrypto_modern_algorithms"],
+```
+
+A device's keys are ML-DSA-87, which Workers check only with that flag. Without it, each call that has a
+signature to check is answered with `server.not_configured`, and the log has an error that names the flag.
+
+Node 22 and its tools are enough to build and serve it. Only Connect's own tests need Node 24 or later, as they
+make such keys, which a server never does.
+
 A deployment that serves the inbox as its assets also adds Connect's `WORKER_FIRST` to the paths that go to
 the Worker before a file is looked for.
 
@@ -225,6 +237,11 @@ http {
   doesn't help against somebody who opens another each time.
 - **A limit of connections for each address, in your firewall.** nginx's own `limit_conn` is no use here: it
   counts a connection only once the whole header of a request has been read.
+
+**It also has to let long headers through.** A signed call has its key and its signature in two of them, of
+about 4 and 6 KB. nginx takes both as it comes: each fits in one of the four 8 KB buffers that
+[`large_client_header_buffers`](https://nginx.org/en/docs/http/ngx_http_core_module.html#large_client_header_buffers)
+gives unless you say otherwise.
 
 ## Deleting an account
 

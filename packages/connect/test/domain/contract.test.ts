@@ -128,28 +128,30 @@ describe("a reader", () => {
 		}
 	});
 
-	it("takes a device of a kind it doesn't know, in a state it doesn't know, and still has the rest", () => {
+	it("takes a device of a kind it doesn't know, with keys or in a state it doesn't, and still has the rest", () => {
 		const mac = {
 			id: vectors.keys.mac.machine.id,
 			name: "Study Mac",
 			kind: "mac",
-			keys: {
-				person: vectors.keys.mac.person.public,
-				approval: vectors.keys.mac.approval.public,
-				machine: vectors.keys.mac.machine.public,
-			},
+			alg: "ML-DSA-87",
 			registeredAt: "2026-12-19T00:00:00Z",
 			leaving: false,
 			mac: { presence: "online", way: "ours" },
 		};
 
-		const watch = { ...mac, kind: "watch", mac: { presence: "dreaming", way: "by-balloon" } };
+		const watch = {
+			...mac,
+			kind: "watch",
+			alg: "ML-DSA-99",
+			mac: { presence: "dreaming", way: "by-balloon" },
+		};
+
 		const later = { store: "0".repeat(64), windows: [], removals: [], devices: [watch, mac] };
 		const { devices } = Schema.decodeUnknownSync(Devices)(later);
 
-		expect(devices.map(({ name, kind }) => [name, kind])).toEqual([
-			["Study Mac", "unknown"],
-			["Study Mac", "mac"],
+		expect(devices.map(({ name, kind, alg }) => [name, kind, alg])).toEqual([
+			["Study Mac", "unknown", "ML-DSA-99"],
+			["Study Mac", "mac", "ML-DSA-87"],
 		]);
 		expect(devices.map((device) => device.mac)).toEqual([
 			{ presence: "unknown", way: "unknown" },

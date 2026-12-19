@@ -7,7 +7,7 @@ export const DAY = 24 * 60 * MINUTE;
 export const NAME_MAX = 64;
 
 /** A request's body, in bytes. */
-export const BODY_MAX = 16 * 1024;
+export const BODY_MAX = 64 * 1024;
 
 /** How far a signature's time may be from ours, and how long its number is refused again. */
 export const SIGNED_WITHIN = 60 * SECOND;
@@ -29,7 +29,7 @@ export const LEAVING_MAX = 50;
 /** A pairing window: how long it is open, how many are open at once, and what passes through one. */
 export const WINDOW_OPEN = 5 * MINUTE;
 export const WINDOWS_MAX = 10;
-export const MESSAGE_MAX = 8 * 1024;
+export const MESSAGE_MAX = 64 * 1024;
 export const MESSAGES_EACH = 4;
 
 /** A Mac says `ping` every 30 seconds, and is online while heard from in the last 75. */

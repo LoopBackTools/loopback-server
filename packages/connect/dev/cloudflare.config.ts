@@ -9,7 +9,8 @@ export default defineConfig({
 		entrypoint,
 		// The newest the installed workerd takes, as Messages' development edge runs on.
 		compatibilityDate: "2026-10-30",
-		compatibilityFlags: ["nodejs_compat", "enable_request_signal"],
+		// The last is what checks a signature of Connect's.
+		compatibilityFlags: ["nodejs_compat", "enable_request_signal", "webcrypto_modern_algorithms"],
 		env: {
 			// Who may use it: each person's two tokens, as self-hosted Loopback takes them.
 			LOOPBACK_TOKENS: bindings.secret(),

@@ -19,7 +19,7 @@ import {
 	targetOf,
 	soon,
 } from "../devices/household.ts";
-import { b64u, newKey, randomBytes } from "../devices/keys.ts";
+import { ALG, b64u, newKey, randomBytes } from "../devices/keys.ts";
 import { Mac } from "../devices/mac.ts";
 import { typeBoth } from "../devices/pairing.ts";
 import type { Approval, Holding, Joining, Target } from "../devices/pairing.ts";
@@ -156,7 +156,7 @@ const middle = async () => {
 	/** An `approved` as good as its own keys can make it. */
 	const approved = async (named?: ReadonlyArray<ApprovedMac>): Promise<PairingMessage> => {
 		const transcript = await transcriptOf(toPhone());
-		const own = { id: asHolder.id, name: asHolder.name, machine: machineOf(asHolder).public };
+		const own = { id: asHolder.id, alg: ALG, name: asHolder.name };
 		const macs = [...(named ?? [own])];
 
 		return {
@@ -222,11 +222,16 @@ const changing =
 
 /** A Mac's statement, with the roles of two of its keys changed over. */
 const swapped = (statement: Statement): Statement => {
-	const { person, approval, machine } = statement.keys;
+	const { alg, person, approval, machine } = statement.keys;
 
 	return {
 		...statement,
-		keys: { person: approval, approval: person, ...(machine !== undefined && { machine }) },
+		keys: {
+			alg,
+			person: approval,
+			approval: person,
+			...(machine !== undefined && { machine }),
+		},
 	};
 };
 
@@ -279,19 +284,27 @@ describe("a service in the middle of a pairing", () => {
 	it("that names Macs which can't be is refused before any digits are asked for", async () => {
 		const made = await Promise.all(
 			Array.from({ length: 17 }, async (_, n): Promise<ApprovedMac> => {
-				const { id, public: machine } = await newKey();
+				const { id } = await newKey();
 
-				return { id, name: `Mac ${n}`, machine };
+				return { id, alg: ALG, name: `Mac ${n}` };
 			}),
 		);
 
-		const [one, two] = made;
+		const [one] = made;
 
-		if (one === undefined || two === undefined) {
+		if (one === undefined) {
 			throw new Error("None were made.");
 		}
 
-		for (const macs of [[], made, [one, one], [{ ...one, id: two.id }]]) {
+		const named: ReadonlyArray<(phone: Phone) => ReadonlyArray<ApprovedMac>> = [
+			() => [],
+			() => made,
+			() => [one, one],
+			({ device }) => [{ ...one, id: device.person.id }],
+			({ device }) => [one, { ...one, id: device.approval.id }],
+		];
+
+		for (const macs of named) {
 			// oxlint-disable-next-line no-await-in-loop -- one after another
 			const { tampering, approved } = await middle();
 			// oxlint-disable-next-line no-await-in-loop -- as above
@@ -303,7 +316,7 @@ describe("a service in the middle of a pairing", () => {
 			// oxlint-disable-next-line no-await-in-loop -- as above
 			await joining.shows;
 			// oxlint-disable-next-line no-await-in-loop -- as above
-			await window.tell("joiner", await approved(macs));
+			await window.tell("joiner", await approved(macs(phone)));
 
 			// oxlint-disable-next-line no-await-in-loop -- as above
 			expect(await soon(joining.done)).toEqual({ kept: false, why: "a Mac that can't be" });
@@ -505,9 +518,7 @@ describe("a service in the middle of a pairing", () => {
 
 			const [mac] = message.macs;
 
-			return mac === undefined
-				? []
-				: [{ ...message, macs: [{ ...mac, machine: machineOf(stranger).public }] }];
+			return mac === undefined ? [] : [{ ...message, macs: [{ ...mac, id: stranger.id }] }];
 		};
 
 		const alike = async (message: PairingMessage): Promise<ReadonlyArray<PairingMessage>> =>
@@ -515,7 +526,7 @@ describe("a service in the middle of a pairing", () => {
 				? [
 						{
 							...message,
-							macs: [{ id: stranger.id, name: "Study Mac", machine: machineOf(stranger).public }],
+							macs: [{ id: stranger.id, alg: ALG, name: "Study Mac" }],
 						},
 					]
 				: [message];
@@ -686,7 +697,7 @@ describe("a scanned code", () => {
 			// Whoever scanned is sure of the Mac whatever is said of it. Whoever didn't still needs the digits,
 			// which the Mac doesn't show, so it keeps nothing and the Mac offers to remove it.
 			expect(joined.kept).toBe(scans);
-			expect(kept.map(({ machine }) => machine)).toEqual(scans ? [mac.machine] : []);
+			expect(kept.map(({ id }) => id)).toEqual(scans ? [mac.id] : []);
 			expect(mac.listed.map(({ id }) => id)).toEqual([phone.device.id]);
 			expect(held.added.map(({ id }) => id)).toEqual([mac.id]);
 
@@ -703,7 +714,7 @@ const recording = (mac: Mac) => {
 	const target: Target = {
 		id: mac.id,
 		name: mac.name,
-		machine: mac.machine,
+		alg: mac.alg,
 		number: async () => mac.number(),
 		approve: async (approval) => {
 			approvals.push(approval);
@@ -825,20 +836,20 @@ describe("a device that lies about itself", () => {
 });
 
 describe("what the service says of the person's devices", () => {
-	it("never gives a Mac's key: a false one is passed over", async () => {
+	it("never adds a Mac to those a device may reach, nor changes one", async () => {
 		const { between, mac, phone } = await macWithPhone();
-		const { id, name, kind, keys } = statementOf(mac.device, "device");
+		const { id, name, kind } = statementOf(mac.device, "device");
 		const registeredAt = "2026-12-19T10:00:00.000Z";
-		const machine = (await newKey()).public;
 		const stranger = statementOf(await newDevice("mac", "Stranger"), "device");
+		const before = phone.macs.get(mac.id);
 
 		between.listed = [
-			{ id, name, kind, keys: { ...keys, machine }, registeredAt, leaving: false },
-			{ id: stranger.id, name: "S", kind, keys: stranger.keys, registeredAt, leaving: false },
+			{ id, name: `${name}?`, kind, alg: "ML-DSA-99", registeredAt, leaving: false },
+			{ id: stranger.id, name: "S", kind, alg: ALG, registeredAt, leaving: false },
 		];
 		await phone.refresh();
 
-		expect(phone.macs.all).toMatchObject([{ id, machine: mac.machine }]);
+		expect(phone.macs.all).toMatchObject([{ id, alg: before?.alg, name: before?.name }]);
 		expect(await phone.reach(mac)).toHaveProperty("visit");
 	});
 });
