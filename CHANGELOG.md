@@ -3,8 +3,9 @@
 ## [Unreleased]
 
 - **`@loopbacktools/connect` joins the line.** It is how a person's devices find their Macs, pair with them
-  and are removed, through a service that can take access away and never give it. A deployment that doesn't
-  add it is unchanged. `docs/connect.md` says how to.
+  and are removed, through a service that can take access away and never give it. A deployment
+  that doesn't mount it has nothing to set, and runs as before. One that checks the line (`checkReleases`)
+  installs Connect too, whether it mounts it or not. `docs/connect.md` says how to add it.
 - **`@loopbacktools/server/composite` is a new entry point: the joined signature of RFC 10073, ML-DSA-87 with
   ECDSA P-384.** It makes pairs, signs and checks, under a context where one is given, reads and writes compact
   JWS, and joins halves that were made in two places. A Worker that calls it needs the compatibility flag
