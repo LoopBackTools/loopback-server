@@ -130,6 +130,11 @@ export const operations: Operations<Call> = {
 
 		return settle(200, store.remove(removal, caller.may));
 	},
+	Person_removal: async (call, { order }) => {
+		const { store, caller } = person(call);
+
+		return settle(200, store.removal(order, caller.may));
+	},
 	Person_openWindow: async (call, { holder }) => {
 		const by = person(call);
 

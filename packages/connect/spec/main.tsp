@@ -289,17 +289,44 @@ model ShutOut {
 	name: string;
 }
 
-/** What a Mac answered a removal with, so a device that knows the Mac's true key can check it. */
+/** What says that a Mac's answer is its own, for a device that knows the Mac by its id. */
+model RemovalProof {
+	/** What kind of key the Mac signed with. */
+	alg: string;
+
+	/** Its whole machine key. It is that Mac's only if the Mac's id is worked out from it. */
+	machine: string;
+
+	seen: Seen;
+
+	/** That key over `loopback-connect/removed/1`, the order, `out` and `seen`. */
+	signature: string;
+}
+
+/** What a Mac answered a removal with, exactly as it signed it. */
 model RemovalAnswer {
+	/** The order it answered, and the Mac. */
+	id: MadeId;
+
+	mac: DeviceId;
 	at: utcDateTime;
 
 	/** Every device it shut out: the one removed, and those it had approved, and those they had. */
 	out: ShutOut[];
 
-	seen: Seen;
+	/**
+	 * What to check it with, before anything in it is shown. The order in it has to be the one that was
+	 * asked about. The web is given none, as it knows no Mac's key.
+	 */
+	proof?: RemovalProof;
+}
 
-	/** The Mac's machine key over `loopback-connect/removed/1`, the order, `out` and `seen`. */
-	signature: Signature;
+/** That a Mac answered a removal, when, and how many devices it shut out. */
+model RemovalFinished {
+	at: utcDateTime;
+
+	/** 0 where the Mac had no such device. */
+	@minValue(0) out: int32;
 }
 
 /** A removal on its way to one Mac, or answered by it. */
@@ -313,8 +340,8 @@ model Removal {
 	device?: DeviceId;
 	askedAt: utcDateTime;
 
-	/** Absent until the Mac has answered. */
-	answer?: RemovalAnswer;
+	/** Absent until the Mac has answered. `GET /removals/{order}` has the answer itself. */
+	finished?: RemovalFinished;
 }
 
 /** A person's devices, and all that is under way between them. */
@@ -642,6 +669,9 @@ enum ProblemCode {
 	/** No such device of the person's. */
 	deviceNotFound: "device.not_found",
 
+	/** No such removal was answered, or its answer is no longer kept. */
+	removalNotFound: "removal.not_found",
+
 	/** Too many removals are waiting for Macs already. */
 	removalsFull: "removals.full",
 
@@ -824,6 +854,16 @@ interface Person {
 	remove(
 		@body removal: RemovalRequest,
 	): Removals | BadRequest | Unauthorized | Forbidden | NotFound | Conflict | Gone | TooManyRequests | Unavailable;
+
+	/**
+	 * What a Mac answered a finished removal with, names included. One that still waits has no answer, and
+	 * neither has one that is unknown or no longer kept. The web may ask too.
+	 */
+	@route("/removals/{order}")
+	@get
+	removal(
+		@path @pattern(idPattern) order: string,
+	): RemovalAnswer | BadRequest | Unauthorized | Forbidden | NotFound | Gone | TooManyRequests | Unavailable;
 
 	/** Opens a pairing window, for 5 minutes and one try. */
 	@route("/windows")

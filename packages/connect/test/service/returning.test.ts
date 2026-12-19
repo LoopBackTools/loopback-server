@@ -4082,7 +4082,7 @@ describe("through the real service", () => {
 
 		expect(await again.start()).toBe("known");
 		expect([again.door, again.listed]).toEqual(["open", []]);
-		await until(async () => (await ada.devices()).removals[0]?.answer !== undefined);
+		await until(async () => (await ada.devices()).removals[0]?.finished !== undefined);
 	});
 
 	it("an old list put back is caught, and the Mac then stays on with an empty one", async () => {
@@ -4124,8 +4124,8 @@ describe("through the real service", () => {
 		const again = restarted(mac);
 		await again.start();
 
-		await until(async () => (await ada.devices()).removals[0]?.answer !== undefined);
-		expect((await ada.devices()).removals[0]?.answer?.out).toEqual([]);
+		await until(async () => (await ada.devices()).removals[0]?.finished !== undefined);
+		expect((await ada.devices()).removals[0]?.finished?.out).toBe(0);
 	});
 
 	it("a Mac that moves to another account is off at the first, and let in at the second", async () => {

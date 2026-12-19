@@ -9,6 +9,7 @@ import type {
 	ProblemCode,
 	Registered,
 	Registration,
+	RemovalAnswer,
 	RemovalRequest,
 	Removals,
 	Tunnel,
@@ -128,6 +129,7 @@ export interface StoreStub {
 		may: May,
 		calling: Calling,
 	) => Promise<Answer<Removals>>;
+	readonly removal: (order: string, may: May, calling: Calling) => Promise<Answer<RemovalAnswer>>;
 	readonly openWindow: (holder: string, calling: Calling) => Promise<Answer<WindowOpened>>;
 	readonly setAddress: (
 		by: SignedBy,
@@ -247,6 +249,11 @@ export const storeOf = (
 				| "removals.full"
 				| "account.deleted"
 			>(async (store) => store.remove(removal, may, calling), true),
+		removal: (order: string, may: May) =>
+			ask<RemovalAnswer, "removal.not_found" | "account.deleted">(
+				async (store) => store.removal(order, may, calling),
+				true,
+			),
 		openWindow: (holder: string) =>
 			ask<WindowOpened, "device.not_found" | "windows.full" | "account.deleted">(
 				async (store) => store.openWindow(holder, calling),

@@ -1,6 +1,12 @@
 import { Clock, Effect, Schema } from "effect";
 import { CLOSE } from "../contract/index.ts";
-import type { Order, Removal, RemovalMessage, RemovalRequest } from "../contract/index.ts";
+import type {
+	Order,
+	Removal,
+	RemovalAnswer,
+	RemovalMessage,
+	RemovalRequest,
+} from "../contract/index.ts";
 import type { FromMac } from "../contract/schema.ts";
 import { randomHex } from "../domain/bytes.ts";
 import {
@@ -35,11 +41,22 @@ interface OrderRow {
 	readonly device: string | null;
 	readonly askedAt: number;
 	readonly answeredAt: number | null;
-	readonly shutOut: string | null;
-	readonly number: number | null;
-	readonly print: string | null;
-	readonly sig: string | null;
-	readonly signature: string | null;
+	/** How many it shut out. */
+	readonly shutOut: number | null;
+}
+
+/** An order that was answered, with what the answer is checked with. */
+interface AnsweredRow {
+	readonly id: string;
+	readonly mac: string;
+	readonly answeredAt: number;
+	readonly shutOut: string;
+	readonly number: number;
+	readonly print: string;
+	readonly sig: string;
+	readonly signature: string;
+	readonly alg: string;
+	readonly machine: string;
 }
 
 const REMOVED = "This Mac was removed.";
@@ -53,49 +70,60 @@ const target = ({ entry, device }: Pick<OrderRow, "entry" | "device">) => ({
 	...(device !== null && { device }),
 });
 
-/** Every removal, oldest first: those waiting, and those answered lately. */
+/**
+ * Every removal, oldest first: those waiting, and those answered lately. Of an answer it says how many
+ * were shut out and no more, as with names and signatures a full store's would be megabytes.
+ */
 export const removalsListed = () =>
-	Effect.gen(function* () {
-		const rows = yield* query<OrderRow>`
+	Effect.map(
+		query<OrderRow>`
 			SELECT id, mac, entry, device, asked_at AS askedAt, answered_at AS answeredAt,
-				shut_out AS shutOut, seen_number AS number, seen_print AS print, seen_sig AS sig, signature
+				json_array_length(shut_out) AS shutOut
 			FROM orders ORDER BY asked_at, rowid
-		`;
+		`,
+		(rows) =>
+			rows.map((row): Removal => ({
+				id: row.id,
+				mac: row.mac,
+				...target(row),
+				askedAt: new Date(row.askedAt).toISOString(),
+				...(row.answeredAt !== null &&
+					row.shutOut !== null && {
+						finished: { at: new Date(row.answeredAt).toISOString(), out: row.shutOut },
+					}),
+			})),
+	);
 
-		return yield* Effect.forEach(rows, (row) =>
-			Effect.gen(function* () {
-				const { answeredAt, shutOut, number, print, sig, signature } = row;
+/** What a Mac answered one removal with, as a sign-in that `may` sees it. */
+export const removalAnswer = Effect.fn("Connect.removal")(function* (order: string, may: May) {
+	const [row] = yield* query<AnsweredRow>`
+		SELECT orders.id, orders.mac, answered_at AS answeredAt, shut_out AS shutOut,
+			seen_number AS number, seen_print AS print, seen_sig AS sig, signature, alg, machine
+		FROM orders JOIN signers ON signers.mac = orders.mac
+		WHERE orders.id = ${order} AND answered_at IS NOT NULL
+	`;
 
-				const asked: Removal = {
-					id: row.id,
-					mac: row.mac,
-					...target(row),
-					askedAt: new Date(row.askedAt).toISOString(),
-				};
+	if (row === undefined) {
+		return yield* refuse("removal.not_found");
+	}
 
-				if (
-					answeredAt === null ||
-					shutOut === null ||
-					number === null ||
-					print === null ||
-					sig === null ||
-					signature === null
-				) {
-					return asked;
-				}
+	const { id, mac, answeredAt, shutOut, number, print, sig, signature, alg, machine } = row;
 
-				return {
-					...asked,
-					answer: {
-						at: new Date(answeredAt).toISOString(),
-						out: Array.from(yield* Effect.orDie(Schema.decodeEffect(ShutOutJson)(shutOut))),
-						seen: { number, print, sig },
-						signature,
-					},
-				};
-			}),
-		);
-	});
+	return {
+		id,
+		mac,
+		at: new Date(answeredAt).toISOString(),
+		out: Array.from(yield* Effect.orDie(Schema.decodeEffect(ShutOutJson)(shutOut))),
+		...(may === "everything" && {
+			proof: { alg, machine, seen: { number, print, sig }, signature },
+		}),
+	} satisfies RemovalAnswer;
+});
+
+/** Forgets the key of each Mac that has no answer left. */
+export const letSignersGo = () => query`
+	DELETE FROM signers WHERE mac NOT IN (SELECT mac FROM orders WHERE answered_at IS NOT NULL)
+`;
 
 type Target = Pick<OrderRow, "id" | "entry" | "device">;
 
@@ -369,7 +397,16 @@ export const answered = (mac: string, message: Removed) =>
 					WHERE place > ${FINISHED_MAX} AND NOT (named AND theirs AND among <= ${FINISHED_EACH_MAC})
 				)
 			`;
+			// The key goes with the answer from here on, as the Mac may be removed while its answer is kept. An id
+			// is of one key, so one that is there already is this one.
+			yield* query`
+				INSERT INTO signers (mac, alg, machine)
+				SELECT devices.id, alg, text FROM devices JOIN keys ON keys.device = devices.id
+				WHERE devices.id = ${mac} AND role = 'machine'
+				ON CONFLICT DO NOTHING
+			`;
 			yield* letGo();
+			yield* letSignersGo();
 
 			return { before, again: undefined };
 		}),

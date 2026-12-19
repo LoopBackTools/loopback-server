@@ -32,6 +32,7 @@ const stores = () => {
 			return {
 				fetch: unreachable,
 				devices: unreachable,
+				removal: unreachable,
 				macs: unreachable,
 				erase: unreachable,
 			};
@@ -74,6 +75,13 @@ const fromMac = async (path: string, more: Readonly<Record<string, string>> = {}
 describe("how often the platform may try a call again", () => {
 	it("is never, where we try again ourselves", async () => {
 		expect(await madeFor(new Request("https://loopback.test/connect/v1/devices"))).toEqual({
+			status: 503,
+			made: [{ retry: { maxRetries: 0 } }],
+		});
+
+		const removal = `https://loopback.test/connect/v1/removals/${"0".repeat(32)}`;
+
+		expect(await madeFor(new Request(removal))).toEqual({
 			status: 503,
 			made: [{ retry: { maxRetries: 0 } }],
 		});

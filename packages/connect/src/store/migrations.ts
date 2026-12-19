@@ -56,6 +56,11 @@ export const MIGRATIONS = {
 		yield* sql`
 			CREATE INDEX orders_waiting ON orders (mac) WHERE answered_at IS NULL
 		`;
+		// The machine key of each Mac with an answer above, and its kind. It stays while the answer does, though
+		// the Mac was removed, as nobody could check the answer without it.
+		yield* sql`
+			CREATE TABLE signers (mac TEXT PRIMARY KEY, alg TEXT NOT NULL, machine TEXT NOT NULL)
+		`;
 		// Each pairing window that is open, and the holder's seat as its SHA-256.
 		yield* sql`
 			CREATE TABLE windows (

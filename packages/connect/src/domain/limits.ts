@@ -58,7 +58,7 @@ export const AGAIN_MAX = 5;
  * never dropped.
  *
  * Anybody can make up what to remove, but then it shuts out nobody, and a Mac of a thief's can make up whom
- * it shut out, but for itself alone. All that are kept go out in one answer, and each may be some 20 KB.
+ * it shut out, but for itself alone. Each answer may be 64 KB, as a message may.
  */
 export const FINISHED_MAX = 100;
 export const FINISHED_EACH_MAC = 10;

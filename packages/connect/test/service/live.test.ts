@@ -331,7 +331,7 @@ describe("a Mac's connection", () => {
 		line.say({ type: "removed", order, out: [], seen, signature });
 
 		expect(await line.closed).toBe(4005);
-		expect((await ada.devices()).removals[0]?.answer).toBeUndefined();
+		expect((await ada.devices()).removals[0]?.finished).toBeUndefined();
 		expect(await (await mac.connect()).take()).toEqual({ type: "seen", waiting: 1 });
 	});
 
@@ -369,7 +369,7 @@ describe("a Mac's connection", () => {
 				const { removals } = await ada.devices();
 				// oxlint-disable-next-line no-await-in-loop -- as above
 				const code = await line.closed;
-				ended.add(`${code}, ${removals[0]?.answer === undefined ? "waits" : "finished"}`);
+				ended.add(`${code}, ${removals[0]?.finished === undefined ? "waits" : "finished"}`);
 			}
 		}
 

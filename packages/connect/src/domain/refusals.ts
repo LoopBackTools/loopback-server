@@ -26,6 +26,7 @@ const REFUSALS = {
 	"device.exists": [409, "That id or key is registered already, with something different."],
 	"devices.full": [409, "That is as many devices as one person can have. Remove one first."],
 	"device.not_found": [404, "There is no such device."],
+	"removal.not_found": [404, "That removal has no answer here."],
 	"removals.full": [409, "Too many removals are waiting already. Connect a Mac to finish them."],
 	"window.closed": [409, "The pairing window is closed. Open a new one."],
 	"windows.full": [409, "Too many pairing windows are open. Wait for one to close."],

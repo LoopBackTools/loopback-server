@@ -96,7 +96,7 @@ describe("a late answer to a removal", () => {
 
 		net.land();
 		await until(async () =>
-			(await ada.devices()).removals.some(({ answer }) => answer !== undefined),
+			(await ada.devices()).removals.some(({ finished }) => finished !== undefined),
 		);
 		const { asked } = net;
 		net.cut();
@@ -122,7 +122,7 @@ describe("a late answer to a removal", () => {
 			return (
 				devices.every(({ id }) => id !== phone.device.id) &&
 				removals.length === 2 &&
-				removals.every(({ answer }) => answer !== undefined)
+				removals.every(({ finished }) => finished !== undefined)
 			);
 		});
 
@@ -131,7 +131,7 @@ describe("a late answer to a removal", () => {
 
 		const { devices, removals } = await ada.devices();
 		expect(devices.map(({ id }) => id)).not.toContain(phone.device.id);
-		expect(removals.map(({ answer }) => answer?.out.length)).toEqual([1, 1]);
+		expect(removals.map(({ finished }) => finished?.out)).toEqual([1, 1]);
 	});
 });
 
@@ -206,7 +206,7 @@ const removedAt = async (moment: number) => {
 	}
 
 	await until(async () =>
-		(await ada.devices()).removals.every(({ answer }) => answer !== undefined),
+		(await ada.devices()).removals.every(({ finished }) => finished !== undefined),
 	);
 
 	return { isReached, listed: mac.listed.length };

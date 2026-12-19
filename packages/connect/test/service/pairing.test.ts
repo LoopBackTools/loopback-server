@@ -49,7 +49,7 @@ import {
 	verified,
 } from "../devices/signed.ts";
 import type { Both, Entry, Told } from "../devices/signed.ts";
-import { until } from "./service.ts";
+import { answerTo, until } from "./service.ts";
 
 const hexOf = (bytes: Uint8Array) =>
 	Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -260,11 +260,11 @@ describe("two honest devices, through the real service", () => {
 
 		expect(mac.listed).toHaveLength(2);
 		await ada.remove({ device: phone.device.id });
-		await until(async () => (await ada.devices()).removals[0]?.answer !== undefined);
+		await until(async () => (await ada.devices()).removals[0]?.finished !== undefined);
 
 		const [removal] = (await ada.devices()).removals;
 
-		expect(removal?.answer?.out).toEqual([
+		expect((await answerTo(ada, removal?.id)).out).toEqual([
 			{ id: phone.device.id, name: "Phone" },
 			{ id: tablet.device.id, name: "Tablet" },
 		]);

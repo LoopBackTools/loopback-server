@@ -12,6 +12,7 @@ const ROUTES = [
 	"DELETE /stores/{store}/tunnel",
 	"DELETE /stores/{store}/waiting/{waiting}",
 	"GET /devices",
+	"GET /removals/{order}",
 	"GET /stores/{store}/live",
 	"GET /stores/{store}/macs",
 	"GET /stores/{store}/tunnel",

@@ -30,6 +30,7 @@ describe("self-hosted Loopback with Connect in it", () => {
 	it("refuses an agents' token as it does nobody's, on every call a person makes", async () => {
 		for (const [method, path, body] of [
 			["GET", "/devices"],
+			["GET", `/removals/${"0".repeat(32)}`],
 			["POST", "/devices", {}],
 			["POST", "/windows", { holder: "a".repeat(32) }],
 			["POST", "/removals", {}],

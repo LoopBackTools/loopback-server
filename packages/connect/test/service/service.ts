@@ -10,6 +10,7 @@ import type {
 	Devices,
 	Problem,
 	Registration,
+	RemovalAnswer,
 	Removals,
 	Seen,
 	ToMac,
@@ -123,6 +124,17 @@ export const newPerson = () => {
 };
 
 export type Person = ReturnType<typeof newPerson>;
+
+/** What a Mac answered one removal with, as the service gives it to an app. */
+export const answerTo = async (who: Person, order: string | undefined): Promise<RemovalAnswer> => {
+	const response = await who.ask("GET", `/removals/${order ?? ""}`);
+
+	if (response.status !== 200) {
+		throw new Error(`It has no answer: ${await response.text()}`);
+	}
+
+	return response.json();
+};
 
 /** The code a response refuses with, which its headers must say as its body does. */
 export const refusal = async (response: Response): Promise<string> => {

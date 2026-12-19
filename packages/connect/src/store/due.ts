@@ -4,6 +4,7 @@ import { REMOVAL_KEPT, TUNNEL_RESTS_AFTER } from "../domain/limits.ts";
 import { forgetOldMacs } from "./devices.ts";
 import { spentAt } from "./erasure.ts";
 import { forgetOldNonces } from "./macs.ts";
+import { letSignersGo } from "./removals.ts";
 import type { Sockets } from "./sockets.ts";
 import { query } from "./storage.ts";
 import { forgetOldChanges, runTunnels } from "./tunnels.ts";
@@ -41,7 +42,11 @@ export const DUE = {
 	},
 	removals: {
 		next: query`SELECT MIN(answered_at) + ${REMOVAL_KEPT} AS at FROM orders`,
-		run: (now) => query`DELETE FROM orders WHERE answered_at <= ${now - REMOVAL_KEPT}`,
+		run: (now) =>
+			Effect.andThen(
+				query`DELETE FROM orders WHERE answered_at <= ${now - REMOVAL_KEPT}`,
+				letSignersGo(),
+			),
 	},
 	tunnels: {
 		next: query`

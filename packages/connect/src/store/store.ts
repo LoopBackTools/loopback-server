@@ -23,6 +23,7 @@ import type {
 	ProblemCode,
 	Registered,
 	Registration,
+	RemovalAnswer,
 	RemovalRequest,
 	Removals,
 	Tunnel,
@@ -43,7 +44,7 @@ import { admitMac } from "./macs.ts";
 import type { SignedBy } from "./macs.ts";
 import { MIGRATIONS } from "./migrations.ts";
 import type { Phone, Tunnels } from "./ports.ts";
-import { remove } from "./removals.ts";
+import { removalAnswer, remove } from "./removals.ts";
 import { close, isClosedHere, macTag, Sockets, socketsOf } from "./sockets.ts";
 import { storedCall } from "./storage.ts";
 import {
@@ -266,6 +267,12 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 		const nobody = removal.device === undefined ? noEntry : { value: { orders: [] } };
 
 		return this.#serve("remove", calling, nobody, () => remove(removal, may));
+	}
+
+	async removal(order: string, may: May, calling: Calling): Promise<Answer<RemovalAnswer>> {
+		return this.#serve("removal", calling, REFUSED(refuse("removal.not_found")), () =>
+			removalAnswer(order, may),
+		);
 	}
 
 	async openWindow(holder: string, calling: Calling): Promise<Answer<WindowOpened>> {

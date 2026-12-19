@@ -2,6 +2,7 @@ import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Tunnel } from "../../src/contract/index.ts";
 import { newDevice } from "../devices/device.ts";
+import type { Device } from "../devices/device.ts";
 import { moveOn } from "./clock.ts";
 import { PHONE, resetPhone } from "./phone.ts";
 import { listen, macOn, newPerson, refusal } from "./service.ts";
@@ -36,6 +37,20 @@ const rows = async (person: Person) =>
 			.map((of) => [of.table, of.rows]),
 	);
 
+/** Has a Mac asked to remove a phone, which it answers, so that the store keeps the answer and the Mac's key. */
+const answersOne = async (ada: Person, study: Device, mac: ReturnType<typeof macOn>) => {
+	const { orders } = await ada.remove({ mac: study.id, entry: crypto.randomUUID() });
+	const order = orders[0]?.id ?? "";
+	const out = [{ id: "A".repeat(43), name: "Ada\u2019s old iPhone" }];
+	const seen = await mac.seen(1);
+	const line = await mac.connect();
+	line.say({ type: "removed", order, out, seen, signature: await mac.removed(order, out, seen) });
+	await expect
+		.poll(async () => (await ada.devices()).removals)
+		.toMatchObject([{ finished: { out: 1 } }]);
+	line.socket.close();
+};
+
 /** Ada, with something in every part of her store. Her store's time is moved on, so a test runs its alarm. */
 const withEverything = async () => {
 	const ada = newPerson();
@@ -43,6 +58,7 @@ const withEverything = async () => {
 	const work = await ada.add("mac", "Ada\u2019s Work Mac");
 	const phone = await ada.add("phone", "Ada\u2019s iPhone");
 	const mac = macOn(ada, study);
+	await answersOne(ada, study, mac);
 	await mac.call("POST", "/tunnel");
 	await expect
 		.poll(async () => (await mac.call("GET", "/tunnel")).json())

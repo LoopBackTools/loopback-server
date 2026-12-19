@@ -4,7 +4,7 @@ import type { Devices, Problem } from "../../src/contract/index.ts";
 import { newDevice, registrationOf } from "../devices/device.ts";
 import { newKey } from "../devices/keys.ts";
 import { passFor } from "./passes.ts";
-import { macOn, newPerson, refusal, send } from "./service.ts";
+import { answerTo, macOn, newPerson, refusal, send } from "./service.ts";
 import { LIMITED, REACHED } from "./worker.ts";
 
 describe("a person's devices", () => {
@@ -96,7 +96,7 @@ describe("a person's devices", () => {
 			const { devices, removals } = await ada.devices();
 
 			expect(devices[0]?.name).toBe(name);
-			expect(removals[0]?.answer).toMatchObject({ out, signature });
+			expect(await answerTo(ada, removals[0]?.id)).toMatchObject({ out, proof: { signature } });
 			// The same device again, under another way to write that name, is another statement.
 			expect(await refusal(await ada.register({ ...device, name: other }))).toBe(
 				"409 device.exists",
