@@ -317,6 +317,25 @@ export const failingAt = async (
 	}
 };
 
+/** Answers a promise that is done once a person's store has dealt with the next message a Mac sends it. */
+export const nextDealtWith = async ({
+	stub,
+}: Pick<Person, "stub">): Promise<{ readonly dealtWith: Promise<void> }> =>
+	runInDurableObject(stub(), (store) => {
+		const { promise, resolve } = Promise.withResolvers<void>();
+		const deal = store.webSocketMessage.bind(store);
+
+		store.webSocketMessage = async (...message) => {
+			try {
+				await deal(...message);
+			} finally {
+				resolve();
+			}
+		};
+
+		return { dealtWith: promise };
+	});
+
 /** Waits until `check` holds, for what a test has no answer to wait on. */
 export const until = async (check: () => Promise<boolean>): Promise<void> => {
 	for (let tries = 0; tries < 100; tries += 1) {

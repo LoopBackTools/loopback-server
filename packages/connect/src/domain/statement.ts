@@ -35,14 +35,15 @@ const refuse = (message: string) => new StatementInvalid({ message });
 /** A control character, or one that breaks a line. */
 const CONTROL = /[\p{Cc}\p{Zl}\p{Zp}]/u;
 
-/** Whether a name is longer than any statement's may be. */
-export const isNameLong = (name: string): boolean => Array.from(name).length > NAME_MAX;
+/** Whether a device could have this name. Whatever a Mac says of others is held to it too. */
+export const isName = (name: string): boolean =>
+	name !== "" && Array.from(name).length <= NAME_MAX && name.isWellFormed() && !CONTROL.test(name);
 
 /** A name as it came, or why it can't be one. */
 const nameOf = (name: string): Effect.Effect<string, StatementInvalid> =>
-	name === "" || isNameLong(name) || !name.isWellFormed() || CONTROL.test(name)
-		? Effect.fail(refuse(`A name is 1 to ${NAME_MAX} characters, with no control characters.`))
-		: Effect.succeed(name);
+	isName(name)
+		? Effect.succeed(name)
+		: Effect.fail(refuse(`A name is 1 to ${NAME_MAX} characters, with no control characters.`));
 
 const keyOf = (text: string) =>
 	publicKey(text).pipe(Effect.mapError(() => refuse("A key isn't a P-256 public key.")));

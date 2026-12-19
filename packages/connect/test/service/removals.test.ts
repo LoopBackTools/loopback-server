@@ -167,6 +167,18 @@ describe("removing a device", () => {
 		expect((await ada.devices()).removals).toHaveLength(3);
 	});
 
+	it("pressed again is another order for a Mac that was sent the first only as it connected", async () => {
+		const { ada, phone, mac } = await household();
+		const [once] = (await ada.remove({ device: phone.id })).orders;
+		const line = await mac.connect();
+		await line.take();
+		expect(removalIn(await line.take()).order).toBe(once?.id);
+		const [twice] = (await ada.remove({ device: phone.id })).orders;
+
+		expect(twice?.id).not.toBe(once?.id);
+		expect(removalIn(await line.take()).order).toBe(twice?.id);
+	});
+
 	it("keeps whom the first order shut out, though a second one was asked for and shut out nobody", async () => {
 		const { ada, phone, mac } = await household();
 		const other = await newDevice("mac", "A Mac the phone approved");
@@ -658,6 +670,27 @@ describe("a removal", () => {
 		]);
 	});
 
+	it.each([
+		["nothing", ""],
+		["half a letter", "\ud800"],
+		["half a letter within others", "Ada\udc00's phone"],
+		["a control character", "a\u0000b"],
+		["a line break", "a\nb"],
+		["a line separator", "a\u2028b"],
+	])("can't be answered with a name that no device could have: %s", async (_what, name) => {
+		const { ada, device, phone, mac } = await household();
+		await ada.remove({ device: phone.id });
+		const line = await mac.connect();
+		await line.take();
+		const { order } = removalIn(await line.take());
+		line.say(await removedFor(mac, order, [{ ...phone, name }], await mac.seen(1)));
+
+		expect(await line.closed).toBe(4005);
+		const { removals } = await ada.devices();
+		expect(removals).toMatchObject([{ id: order, mac: device.id }]);
+		expect(removals[0]?.answer).toBeUndefined();
+	});
+
 	it("that shut somebody out isn't pushed out by any number that shut out nobody", async () => {
 		const { ada, device, phone, mac } = await household();
 		const line = await mac.connect();
@@ -668,14 +701,24 @@ describe("a removal", () => {
 		line.say(await removedFor(mac, own, [phone], seen));
 		await line.take();
 
-		const answerNext = async () => {
+		const answerNext = async (out: ReadonlyArray<Device> = []) => {
 			moveOn(ada.store, 1000);
 			const { order } = removalIn(await line.take());
-			line.say(await removedFor(mac, order, [], seen, seen));
+			line.say(await removedFor(mac, order, out, seen, seen));
 			await line.take();
 
 			return order;
 		};
+
+		// More of them than the newest 10 that a Mac keeps in any case.
+		const named = [own];
+
+		for (let n = 0; n < 11; n += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			await ada.remove({ mac: device.id, entry: crypto.randomUUID() });
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			named.push(await answerNext([phone]));
+		}
 
 		const entries: Array<string> = [];
 
@@ -687,7 +730,7 @@ describe("a removal", () => {
 		}
 
 		const kept = async () => (await ada.devices()).removals.map(({ id }) => id);
-		expect(await kept()).toEqual([own, ...entries.slice(2)]);
+		expect(await kept()).toEqual([...named, ...entries.slice(2)]);
 
 		// Phones of a thief's own, each registered and then removed, are as little.
 		const phones: Array<string> = [];
@@ -701,7 +744,7 @@ describe("a removal", () => {
 			phones.push(await answerNext());
 		}
 
-		expect(await kept()).toEqual([own, ...phones]);
+		expect(await kept()).toEqual([...named, ...phones]);
 		expect((await ada.devices()).removals[0]?.answer?.out).toEqual([
 			{ id: phone.id, name: phone.name },
 		]);
@@ -711,18 +754,18 @@ describe("a removal", () => {
 		const { ada, device, phone } = await household();
 		const theirs = await ada.add("mac", "A thief's Mac");
 
-		/** A Mac that answers the next removal it is sent by naming whoever it likes. */
+		/** A Mac that answers the next removal it is sent by naming whoever it likes, or nobody. */
 		const naming = async (of: Device) => {
 			const mac = macOn(ada, of);
 			const line = await mac.connect();
 			await line.take();
 			let held: Seen | undefined;
 
-			return async () => {
+			return async (names = true) => {
 				moveOn(ada.store, 1000);
 				const { order } = removalIn(await line.take());
 				const seen = await mac.seen((held?.number ?? 0) + 1);
-				const out = [{ ...phone, name: `${of.name} ${seen.number}` }];
+				const out = names ? [{ ...phone, name: `${of.name} ${seen.number}` }] : [];
 				line.say(await removedFor(mac, order, out, seen, held));
 				await line.take();
 				held = seen;
@@ -745,12 +788,19 @@ describe("a removal", () => {
 		};
 
 		const kept = async () => (await ada.devices()).removals;
-		const own = await finishes(device, await naming(device), 12);
+		const answers = await naming(device);
+		const own = await finishes(device, answers, 12);
+		// As many again that shut out nobody take no part of its share.
+		const quiet = await finishes(device, async () => answers(false), 12);
 		const oldest = (await kept()).find(({ id }) => id === own[2]);
 		const thief = await naming(theirs);
 		const made = await finishes(theirs, thief, 101);
 
-		expect((await kept()).map(({ id }) => id)).toEqual([...own.slice(2), ...made.slice(1)]);
+		expect((await kept()).map(({ id }) => id)).toEqual([
+			...own.slice(2),
+			...quiet,
+			...made.slice(1),
+		]);
 		expect((await kept()).find(({ id }) => id === own[2])).toEqual(oldest);
 		expect(oldest?.answer?.out).toHaveLength(1);
 
@@ -758,11 +808,15 @@ describe("a removal", () => {
 		await ada.remove({ device: device.id });
 		expect((await ada.register(device)).status).toBe(200);
 		made.push(await thief());
-		expect((await kept()).map(({ id }) => id)).toEqual([...own.slice(2), ...made.slice(2)]);
+		expect((await kept()).map(({ id }) => id)).toEqual([
+			...own.slice(2),
+			...quiet,
+			...made.slice(2),
+		]);
 
 		await ada.remove({ device: device.id });
 		made.push(await thief());
-		expect((await kept()).map(({ id }) => id)).toEqual(made.slice(3));
+		expect((await kept()).map(({ id }) => id)).toEqual([...quiet, ...made.slice(3)]);
 	}, 60_000);
 
 	it("goes out with every other in one answer, though each is as long as one may be", async () => {

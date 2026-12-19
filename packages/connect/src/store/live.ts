@@ -4,7 +4,7 @@ import { CLOSE } from "../contract/index.ts";
 import { FromMac } from "../contract/schema.ts";
 import { publicKey, verify } from "../domain/keys.ts";
 import { refuseFor } from "../domain/refusals.ts";
-import { isNameLong, removedBytes, seenBytes } from "../domain/statement.ts";
+import { isName, removedBytes, seenBytes } from "../domain/statement.ts";
 import { EVENTS } from "../log/index.ts";
 import type { Called } from "./calls.ts";
 import { keepSeen, seenOf, stillTheirs } from "./macs.ts";
@@ -188,7 +188,7 @@ export const hear = (socket: WebSocket, tag: string, text: string | ArrayBuffer)
 
 			case "removed": {
 				if (
-					message.out.some(({ name }) => isNameLong(name)) ||
+					message.out.some(({ name }) => !isName(name)) ||
 					!(yield* removedIsGood(key, message))
 				) {
 					close(socket, CLOSE.unreadable, UNREADABLE);

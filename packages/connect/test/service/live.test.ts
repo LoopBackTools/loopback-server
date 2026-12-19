@@ -8,7 +8,17 @@ import { machineOf } from "../devices/device.ts";
 import type { Device } from "../devices/device.ts";
 import { b64u, newKey, randomBytes } from "../devices/keys.ts";
 import { moveOn } from "./clock.ts";
-import { failingAt, fetchIt, listen, macOn, newPerson, refusal, signed, until } from "./service.ts";
+import {
+	failingAt,
+	fetchIt,
+	listen,
+	macOn,
+	newPerson,
+	nextDealtWith,
+	refusal,
+	signed,
+	until,
+} from "./service.ts";
 import type { Person } from "./service.ts";
 import { HELD } from "./worker.ts";
 
@@ -234,6 +244,82 @@ describe("a Mac's connection", () => {
 		}
 	});
 
+	it("takes the answers to a removal that it sends again, and counts none of them", async () => {
+		const { ada, mac, line } = await connected();
+		const phone = await ada.add("phone", "Phone");
+		const seen = await mac.seen(5);
+
+		// All but one of what it may say unasked in a minute.
+		for (let n = 0; n < 119; n += 1) {
+			line.say(state(seen));
+			// oxlint-disable-next-line no-await-in-loop -- each answer in turn
+			await line.take();
+		}
+
+		await ada.remove({ device: phone.id });
+		const removal = await line.take();
+		const order = removal.type === "removal" ? removal.order : "";
+		const old = await mac.seen(4);
+		const signature = await mac.removed(order, [], old);
+
+		// Beside an old list none of them finishes it, so it is sent again after each, 5 times at most.
+		for (let n = 0; n < 6; n += 1) {
+			line.say({ type: "removed", order, out: [], seen: old, signature });
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			const heard = [await line.take(), ...(n < 5 ? [await line.take()] : [])];
+
+			expect(heard).toEqual([{ type: "seen", seen }, ...(n < 5 ? [removal] : [])]);
+		}
+
+		line.say(state(seen));
+		expect(await line.take()).toEqual({ type: "seen", seen });
+		line.say(state(seen));
+		expect(await line.closed).toBe(4009);
+	});
+
+	it("owes an answer only for what it was sent on the connection it has", async () => {
+		const ada = newPerson();
+		const mac = macOn(ada, await ada.add("mac", "Study Mac"));
+		const phone = await ada.add("phone", "Phone");
+		await ada.remove({ device: phone.id });
+
+		const sentIt = async () => {
+			const line = await mac.connect();
+			expect(await line.take()).toEqual({ type: "seen", waiting: 1 });
+			const removal = await line.take();
+
+			return { line, order: removal.type === "removal" ? removal.order : "" };
+		};
+
+		// It is sent it on three connections, and answers on the last.
+		await sentIt();
+		await sentIt();
+		const { line, order } = await sentIt();
+		const seen = await mac.seen(1);
+		const signature = await mac.removed(order, [], seen);
+		const answer = { type: "removed", order, out: [], seen, signature };
+		line.say(answer);
+		expect(await line.take()).toEqual({ type: "seen" });
+
+		// So it may say 120 more, and not one for each earlier connection as well.
+		for (let n = 0; n < 120; n += 1) {
+			line.say({ ...answer, held: seen.print });
+			// oxlint-disable-next-line no-await-in-loop -- each answer in turn
+			expect(await line.take()).toEqual({ type: "seen", seen });
+		}
+
+		line.say({ ...answer, held: seen.print });
+		expect(await Promise.race([line.closed, line.take()])).toBe(4009);
+	});
+
+	it("says its version in text that every reader can read", async () => {
+		const { ada, device, mac, line } = await connected();
+		line.say({ ...state(await mac.seen(1)), version: "\ud800" });
+		await line.take();
+
+		expect((await macIn(ada, device.id))?.version?.isWellFormed()).toBe(true);
+	});
+
 	it("is closed by an answer whose `seen` isn't signed, though the answer over it is", async () => {
 		const { ada, mac, line } = await connected();
 		const phone = await ada.add("phone", "Phone");
@@ -271,11 +357,9 @@ describe("a Mac's connection", () => {
 
 			// oxlint-disable-next-line no-await-in-loop -- as above
 			const failed = await failingAt(ada, at, async () => {
+				const { dealtWith } = await nextDealtWith(ada);
 				line.say({ type: "removed", order, out: [], seen, signature });
-				// Whatever it is told first, the store has then taken the answer or failed at it.
-				line.socket.send("ping");
-				await Promise.race([line.closed, line.next()]);
-				await scheduler.wait(20);
+				await dealtWith;
 			});
 
 			isWhole = failed === undefined;
@@ -284,8 +368,8 @@ describe("a Mac's connection", () => {
 				// oxlint-disable-next-line no-await-in-loop -- as above
 				const { removals } = await ada.devices();
 				// oxlint-disable-next-line no-await-in-loop -- as above
-				const code = await Promise.race([line.closed, scheduler.wait(200)]);
-				ended.add(`${code ?? "open"}, ${removals[0]?.answer === undefined ? "waits" : "finished"}`);
+				const code = await line.closed;
+				ended.add(`${code}, ${removals[0]?.answer === undefined ? "waits" : "finished"}`);
 			}
 		}
 
