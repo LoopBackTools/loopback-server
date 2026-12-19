@@ -97,6 +97,9 @@ const signedHere = (covered: string, over: Parts, tag = "loopback-connect-1"): P
 	};
 };
 
+/** A request as it comes from a proxy in front that ended its TLS. */
+const behind = (from: Parts): Parts => ({ ...from, url: from.url.replace("https:", "http:") });
+
 const ALL = '"@method" "@target-uri" "content-digest"';
 const NO_BODY = '"@method" "@target-uri"';
 
@@ -107,6 +110,13 @@ describe("a Mac's signed request", () => {
 		expect(signed.key.id).toBe(vectors.keys.mac.machine.id);
 		expect(new TextDecoder().decode(signed.body)).toBe(body);
 		expect(signed.created).toBe(NOW);
+	});
+
+	it("passes where a proxy in front ended TLS, and is never of an address without it", async () => {
+		expect(await read(behind(shared))).toBe("ok");
+		const ported = { ...shared, url: "https://mac.example:8443/connect/v1/x" };
+		expect(await read(behind(signedHere(ALL, ported)))).toBe("ok");
+		expect(await read(signedHere(ALL, behind(shared)))).toBe("SignatureInvalid");
 	});
 
 	it("passes without a body, when no digest is named", async () => {

@@ -21,13 +21,11 @@ const sha256 = (bytes: Uint8Array | string) => createHash("sha256").update(bytes
 const b64u = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url");
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 
-/** A label and its fields: each a 4-byte big-endian length, then its bytes. Text is UTF-8 in NFC. */
+/** A label and its fields: each a 4-byte big-endian length, then its bytes. Text is UTF-8, as it is. */
 const fields = (...values: ReadonlyArray<Field>): Buffer =>
 	Buffer.concat(
 		values.map((value) => {
-			const bytes = Buffer.isBuffer(value)
-				? value
-				: Buffer.from((value ?? "").toString().normalize("NFC"));
+			const bytes = Buffer.isBuffer(value) ? value : Buffer.from(value ?? "");
 
 			const length = Buffer.alloc(4);
 			length.writeUInt32BE(bytes.length);
@@ -116,10 +114,9 @@ const mac: Device = {
 	machine: keyOf("loopback-connect test: mac machine"),
 };
 
-// Its name has an e and a combining accent, so a side that forgets NFC disagrees with every value here.
 const phone: Device = {
 	kind: "phone",
-	name: "Zoe\u0301\u2019s iPhone",
+	name: "Zo\u00e9\u2019s iPhone",
 	person: keyOf("loopback-connect test: phone person"),
 	approval: keyOf("loopback-connect test: phone approval"),
 };

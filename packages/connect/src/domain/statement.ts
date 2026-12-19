@@ -23,7 +23,7 @@ export interface DeviceKeys {
 export interface Stated {
 	readonly id: string;
 	readonly kind: Statement["kind"];
-	/** In NFC. */
+	/** As it came. */
 	readonly name: string;
 	readonly keys: DeviceKeys;
 	/** The statement as one field of what is signed. */
@@ -35,19 +35,14 @@ const refuse = (message: string) => new StatementInvalid({ message });
 /** A control character, or one that breaks a line. */
 const CONTROL = /[\p{Cc}\p{Zl}\p{Zp}]/u;
 
-/** A name in NFC, or why it can't be one. */
-const nameOf = (name: string): Effect.Effect<string, StatementInvalid> => {
-	const written = name.normalize("NFC");
-	const length = Array.from(written).length;
+/** Whether a name is longer than any statement's may be. */
+export const isNameLong = (name: string): boolean => Array.from(name).length > NAME_MAX;
 
-	return length < 1 || length > NAME_MAX || !written.isWellFormed() || CONTROL.test(written)
+/** A name as it came, or why it can't be one. */
+const nameOf = (name: string): Effect.Effect<string, StatementInvalid> =>
+	name === "" || isNameLong(name) || !name.isWellFormed() || CONTROL.test(name)
 		? Effect.fail(refuse(`A name is 1 to ${NAME_MAX} characters, with no control characters.`))
-		: Effect.succeed(written);
-};
-
-/** Whether a name is longer than any statement's may be, counted as a statement's is: in NFC. */
-export const isNameLong = (name: string): boolean =>
-	Array.from(name.normalize("NFC")).length > NAME_MAX;
+		: Effect.succeed(name);
 
 const keyOf = (text: string) =>
 	publicKey(text).pipe(Effect.mapError(() => refuse("A key isn't a P-256 public key.")));

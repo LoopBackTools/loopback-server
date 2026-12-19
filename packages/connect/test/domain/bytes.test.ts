@@ -20,7 +20,8 @@ describe("what is hashed or signed", () => {
 		expect(hex(fields("label", "ab", "c"))).not.toBe(hex(fields("label", "a", "bc")));
 	});
 
-	it("is the same for a letter typed as one character or as two", () => {
-		expect(hex(fields("label", "Zo\u00e9"))).toBe(hex(fields("label", "Zoe\u0301")));
+	it("is text as it came: a letter in one character and in two are two texts", () => {
+		expect(hex(fields("l", "\u00e9"))).toBe("000000016c00000002c3a9");
+		expect(hex(fields("l", "e\u0301"))).toBe("000000016c0000000365cc81");
 	});
 });

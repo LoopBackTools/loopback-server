@@ -42,8 +42,13 @@ describe("a statement", () => {
 		expect(hex((await read(swapped)).bytes)).not.toBe(hex((await read(macStatement)).bytes));
 	});
 
-	it("keeps a name as NFC writes it", async () => {
-		expect((await read(statement)).name).toBe("Zo\u00e9\u2019s iPhone");
+	it("takes a name as it came, and counts it so", async () => {
+		const named = async (name: string) => read({ ...statement, name });
+
+		expect((await named("Zoe\u0301")).name).toBe("Zoe\u0301");
+		expect(hex((await named("Zoe\u0301")).bytes)).not.toBe(hex((await named("Zo\u00e9")).bytes));
+		expect((await named("e\u0301".repeat(32))).name).toHaveLength(64);
+		expect(await refused({ ...statement, name: `${"e\u0301".repeat(32)}a` })).toBe(true);
 	});
 
 	it("is refused unless its side, its id, its keys and its name all hold", async () => {

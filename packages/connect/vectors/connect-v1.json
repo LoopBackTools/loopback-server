@@ -59,7 +59,7 @@
 		},
 		{
 			"values": ["loopback-connect/example/1", null, "Zoé"],
-			"bytes": "0000001a6c6f6f706261636b2d636f6e6e6563742f6578616d706c652f3100000000000000045a6fc3a9"
+			"bytes": "0000001a6c6f6f706261636b2d636f6e6e6563742f6578616d706c652f3100000000000000055a6f65cc81"
 		}
 	],
 	"store": "f732491999396d1375395c465e6b2b399da68cb2c55f8d73eebd376301c983fc",
@@ -94,7 +94,7 @@
 				"side": "joiner",
 				"id": "uwxE4-dYYChWvHSgPjohy8HwvJZ23xtws_NG8ToFMjM",
 				"kind": "phone",
-				"name": "Zoé’s iPhone",
+				"name": "Zoé’s iPhone",
 				"keys": {
 					"person": "BAXEhleGlD1S_1wgfqlHpyXoer5P-sC76FaDybZDxEz7HhzOWxCWKgkcQc8sXIv_kvt24NL0M70Ej3v_2gD4Wig",
 					"approval": "BKziYuoxk3mmgUPUhEIU3congaw-BbD9zjxNmHQP85XOZ3322CX1qVVt9clWwkxMqoX8_P0YUsB7eCWtHGra-08"
@@ -150,7 +150,7 @@
 					"agentsBy": "this-mac",
 					"id": "uwxE4-dYYChWvHSgPjohy8HwvJZ23xtws_NG8ToFMjM",
 					"kind": "phone",
-					"name": "Zoé’s iPhone",
+					"name": "Zoé’s iPhone",
 					"keys": {
 						"person": "BAXEhleGlD1S_1wgfqlHpyXoer5P-sC76FaDybZDxEz7HhzOWxCWKgkcQc8sXIv_kvt24NL0M70Ej3v_2gD4Wig",
 						"approval": "BKziYuoxk3mmgUPUhEIU3congaw-BbD9zjxNmHQP85XOZ3322CX1qVVt9clWwkxMqoX8_P0YUsB7eCWtHGra-08"
@@ -226,7 +226,7 @@
 					"machine": "BM5PF5fUTOTECRZjuc7j5a6tMT5izPc6Kh6BddX6CQVNJlyMKpABU5pDxMwyGjuDl6KQVGWNhb-wO_WfoPUpbdk"
 				}
 			},
-			"approverName": "Zoé’s iPhone",
+			"approverName": "Zoé’s iPhone",
 			"bytes": "000000186c6f6f706261636b2d636f6e6e6563742f6772616e742f310000002b36466a727336703265686e68566f6f41614f51366e304c6d4b37426a4949356277306e4a4b475155476d5100000020ffab6aca53e6873ddf9cb66838e34d5cfdb11e04cac2123e32383c6c4f737065000001c9000000186c6f6f706261636b2d636f6e6e6563742f656e7472792f310000002437633965363637392d373432352d343064652d393434622d6530376663316639306165370000002b5337657379557531433734694c6d634f456a3932584a77517762354b52334d34745a7674542d32646d546b000000036d616300000008576f726b204d61630000004104ce4f1797d44ce4c4091663b9cee3e5aead313e62ccf73a2a1e8175d5fa09054d265c8c2a9001539a43c4cc321a3b8397a29054658d85bfb03bf59fa0f5296dd90000004104c6b0ae94e7bd91f48988748850554c07d692fb33459e511dd1941c01315b3040cc187cdd8a55ecfea435f9fdf25702705f9e4789f9f7a93ce0a3cfbf3d95979a0000004104e4380ddb681be90809bcea6b7f4713103d95e3c6c49a381df6d19c08b505d0ffbb0b6e65d7ae17ded19af275b379e6eedba1116faef32fea609e4d23af36fbc500000018323032362d31322d31395431303a30353a30302e3030305a0000002430663866616435622d643963622d343639662d613136352d37303836373732383935306500000004726561640000002430663866616435622d643963622d343639662d613136352d3730383637373238393530650000000f5a6fc3a9e2809973206950686f6e65",
 			"signature": "9Sb2FcUQb1jRdl24oGTH4gccnGBxA1bUrpKhbCAU7KiJI0vgR8YlUpVvpCjoLJmALPJ3UHvPV4CI7Y1eW3z2pw"
 		},
@@ -241,7 +241,7 @@
 				"agentsBy": "this-mac",
 				"id": "uwxE4-dYYChWvHSgPjohy8HwvJZ23xtws_NG8ToFMjM",
 				"kind": "phone",
-				"name": "Zoé’s iPhone",
+				"name": "Zoé’s iPhone",
 				"keys": {
 					"person": "BAXEhleGlD1S_1wgfqlHpyXoer5P-sC76FaDybZDxEz7HhzOWxCWKgkcQc8sXIv_kvt24NL0M70Ej3v_2gD4Wig",
 					"approval": "BKziYuoxk3mmgUPUhEIU3congaw-BbD9zjxNmHQP85XOZ3322CX1qVVt9clWwkxMqoX8_P0YUsB7eCWtHGra-08"
@@ -275,7 +275,7 @@
 			"side": "device",
 			"id": "uwxE4-dYYChWvHSgPjohy8HwvJZ23xtws_NG8ToFMjM",
 			"kind": "phone",
-			"name": "Zoé’s iPhone",
+			"name": "Zoé’s iPhone",
 			"keys": {
 				"person": "BAXEhleGlD1S_1wgfqlHpyXoer5P-sC76FaDybZDxEz7HhzOWxCWKgkcQc8sXIv_kvt24NL0M70Ej3v_2gD4Wig",
 				"approval": "BKziYuoxk3mmgUPUhEIU3congaw-BbD9zjxNmHQP85XOZ3322CX1qVVt9clWwkxMqoX8_P0YUsB7eCWtHGra-08"

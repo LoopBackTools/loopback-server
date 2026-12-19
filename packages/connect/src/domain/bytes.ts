@@ -1,7 +1,9 @@
 /**
  * The bytes Connect hashes and signs. Anything signed is a label and then its fields, each a 4-byte
- * big-endian length and then its bytes, so no two lists of fields are ever the same bytes. Text is UTF-8
- * in NFC, and an absent field has length 0. `vectors/connect-v1.json` holds values every side agrees on.
+ * big-endian length and then its bytes, so no two lists of fields are ever the same bytes. Text is UTF-8,
+ * exactly as it came, and an absent field has length 0. Whoever made it wrote it in NFC, and to compose it
+ * again here could change it, as two systems differ on a few rare letters: a true signature wouldn't check
+ * then. `vectors/connect-v1.json` holds values every side agrees on.
  */
 
 import { Predicate } from "effect";
@@ -18,7 +20,7 @@ const bytesOf = (value: Field): Uint8Array => {
 		return EMPTY;
 	}
 
-	return Predicate.isString(value) ? encoder.encode(value.normalize("NFC")) : value;
+	return Predicate.isString(value) ? encoder.encode(value) : value;
 };
 
 /** A label and its fields, as the bytes to hash or sign. */

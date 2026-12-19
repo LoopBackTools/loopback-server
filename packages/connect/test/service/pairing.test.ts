@@ -719,7 +719,8 @@ describe("a statement", () => {
 			expect(await faultOf(statement), fault).toBe(fault);
 		}
 
-		expect(await faultOf({ ...good, name: "e\u0301".repeat(64) })).toBeUndefined();
+		expect(await faultOf({ ...good, name: "e\u0301".repeat(32) })).toBeUndefined();
+		expect(await faultOf({ ...good, name: `${"e\u0301".repeat(32)}e` })).toBe("its name");
 
 		const { approval } = good.keys;
 

@@ -108,7 +108,8 @@ export const readSigned = (
 
 		const base = [
 			`"@method": ${request.method}`,
-			`"@target-uri": ${request.url}`,
+			// As the Mac called it, over TLS: a proxy in front that ended that asks here without.
+			`"@target-uri": ${request.url.replace(/^http:/, "https:")}`,
 			...(hasBody ? [`"content-digest": ${digest}`] : []),
 			`"@signature-params": ${parameters}`,
 		].join("\n");

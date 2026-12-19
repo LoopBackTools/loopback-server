@@ -1827,7 +1827,7 @@ export class Mac implements Target {
 			entry: crypto.randomUUID(),
 			id: joiner.id,
 			kind: joiner.kind,
-			name: joiner.name.normalize("NFC"),
+			name: joiner.name,
 			keys: joiner.keys,
 			approvedAt: new Date(this.#time.date()).toISOString(),
 			approvedBy: approver.entry,

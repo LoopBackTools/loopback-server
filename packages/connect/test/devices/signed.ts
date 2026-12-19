@@ -275,7 +275,7 @@ export const sameKeys = (a: Readonly<Keys>, b: Readonly<Keys>) =>
  * character or a line or paragraph separator is refused.
  */
 const nameHolds = (name: string) => {
-	const { length } = Array.from(name.normalize("NFC"));
+	const { length } = Array.from(name);
 
 	return name.isWellFormed() && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(name) && length >= 1 && length <= 64;
 };

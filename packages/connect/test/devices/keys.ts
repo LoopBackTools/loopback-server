@@ -8,7 +8,7 @@ import { Predicate } from "effect";
 
 export type Field = string | Uint8Array | undefined;
 
-const utf8 = (text: string) => new Uint8Array(new TextEncoder().encode(text.normalize("NFC")));
+const utf8 = (text: string) => new Uint8Array(new TextEncoder().encode(text));
 
 /** A label and its fields, each a 4-byte big-endian length and its bytes. */
 export const fields = (...values: ReadonlyArray<Field>): Uint8Array<ArrayBuffer> => {

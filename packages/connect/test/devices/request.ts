@@ -21,7 +21,7 @@ export interface SignedCall {
 	readonly headers: Readonly<Record<string, string>>;
 }
 
-/** Signs a call of a Mac's to the service at `origin`. */
+/** Signs a call of a Mac's to the service at `origin`, whose address it signs as one over TLS. */
 export const signCall = async (
 	origin: string,
 	device: Parameters<typeof machineOf>[0],
@@ -43,7 +43,7 @@ export const signCall = async (
 
 	const base = [
 		`"@method": ${method}`,
-		`"@target-uri": ${url}`,
+		`"@target-uri": ${url.replace(/^http:/, "https:")}`,
 		...(digest === undefined ? [] : [`"content-digest": ${digest}`]),
 		`"@signature-params": ${parameters}`,
 	].join("\n");
