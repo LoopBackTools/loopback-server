@@ -748,7 +748,12 @@ describe("a statement", () => {
 		const { between, time, mac } = await macAtHome();
 		const name = "Zoe\u0301's iPhone";
 		await pair(mac, await newPhone(between, time, name), [mac]);
-		expect(mac.listed.map((entry) => entry.name)).toEqual([name]);
+		const [entry] = mac.listed;
+		expect(entry?.name).toBe(name);
+
+		// What is signed of it has those very bytes too, and not the ones another way to write it has.
+		const bytes = hexOf(new TextEncoder().encode(name));
+		expect(entry && hexOf(entryField(entry))).toContain(bytes);
 	});
 
 	it("has its name shown with a mark for what draws nothing or turns text round", () => {

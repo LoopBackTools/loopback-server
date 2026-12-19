@@ -1,6 +1,6 @@
 // A Mac and a phone written from the contract alone, over the real edge and store, with a network that can
 // keep back what one of them says.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { macAt, newPhone, pair, soon } from "../devices/household.ts";
 import { Time } from "../devices/lines.ts";
 import type { Heard, Line, Service } from "../devices/lines.ts";
@@ -10,7 +10,8 @@ import { newPerson, until } from "./service.ts";
 /** A service whose newest line to a Mac is in the test's hands: what is said on it, or heard, can be kept back. */
 const keptBack = (service: Service) => {
 	const kept: Array<string> = [];
-	const net = { asked: 0, says: false, hears: false, kept, land: () => {}, cut: () => {} };
+	const heard: Array<string> = [];
+	const net = { asked: 0, says: false, hears: false, kept, heard, land: () => {}, cut: () => {} };
 
 	const live: Service["live"] = async (...call) => {
 		net.asked += 1;
@@ -43,9 +44,17 @@ const keptBack = (service: Service) => {
 				}
 			},
 			next: async () => {
-				const heard = await Promise.race([line.next(), gone.promise]);
+				const next = await Promise.race([line.next(), gone.promise]);
 
-				return net.hears && "said" in heard ? gone.promise : heard;
+				if (net.hears && "said" in next) {
+					return gone.promise;
+				}
+
+				if ("said" in next) {
+					heard.push(next.said);
+				}
+
+				return next;
 			},
 			close: (code) => {
 				line.close(code);
@@ -130,14 +139,77 @@ describe("a late answer to a removal", () => {
 const meeting = async () => {
 	const ada = newPerson();
 	const time = new Time();
-	const { service } = keptBack(through(ada));
+	const { net, service } = keptBack(through(ada));
 	const { mac } = await macAt(service, time);
 	await mac.turnOn();
 	await until(async () => mac.storage.read()?.expecting === undefined);
 	const phone = await newPhone(service, time);
 	await ada.register(phone.device);
 
-	return { ada, mac, phone };
+	return { ada, net, mac, phone };
+};
+
+/**
+ * A pairing that stands still at one of its signatures, checks and hashes, counted from when the Mac gave out its
+ * number and up to when it lists the phone, until the Mac has heard that the phone is removed. How many
+ * the Mac lists after that.
+ */
+const removedAt = async (moment: number) => {
+	const { ada, net, mac, phone } = await meeting();
+	const { subtle } = crypto;
+	const sign = subtle.sign.bind(subtle);
+	const verify = subtle.verify.bind(subtle);
+	const digest = subtle.digest.bind(subtle);
+	const fresh = mac.freshNumber.bind(mac);
+	let isGiven = false;
+	let isReached = false;
+	let step = 0;
+
+	mac.freshNumber = () => {
+		isGiven = true;
+
+		return fresh();
+	};
+
+	const stand = async () => {
+		step += isGiven && mac.listed.length === 0 ? 1 : 0;
+
+		if (step === moment && !isReached) {
+			isReached = true;
+			await ada.remove({ device: phone.device.id });
+			await until(async () => net.heard.some((text) => text.includes('"removal"')));
+		}
+	};
+
+	const spies = [
+		vi.spyOn(subtle, "sign").mockImplementation(async (...asked) => {
+			await stand();
+
+			return sign(...asked);
+		}),
+		vi.spyOn(subtle, "verify").mockImplementation(async (...asked) => {
+			await stand();
+
+			return verify(...asked);
+		}),
+		vi.spyOn(subtle, "digest").mockImplementation(async (...asked) => {
+			await stand();
+
+			return digest(...asked);
+		}),
+	];
+
+	await Promise.allSettled([pair(mac, phone, [mac])]);
+
+	for (const spy of spies) {
+		spy.mockRestore();
+	}
+
+	await until(async () =>
+		(await ada.devices()).removals.every(({ answer }) => answer !== undefined),
+	);
+
+	return { isReached, listed: mac.listed.length };
 };
 
 describe("a phone that is removed while it's being added", () => {
@@ -159,37 +231,20 @@ describe("a phone that is removed while it's being added", () => {
 		expect(await soon(phone.reach(mac))).toHaveProperty("why");
 	});
 
-	it("stays out at whatever moment that is, unless it was approved anew after that", async () => {
-		const ended = [];
+	it("stays out, whichever signature, check or hash of the pairing the Mac hears of it at", async () => {
+		const listed = [];
+		let round = await removedAt(1);
 
-		for (let wait = 0; wait < 24; wait += 2) {
+		while (round.isReached) {
+			listed.push(round.listed);
 			// oxlint-disable-next-line no-await-in-loop -- one after another
-			const { ada, mac, phone } = await meeting();
-			const fresh = mac.freshNumber.bind(mac);
-			let carriedOut = 0;
-
-			mac.freshNumber = () => {
-				carriedOut = mac.carriedOut.length;
-
-				return fresh();
-			};
-
-			const pairing = Promise.allSettled([pair(mac, phone, [mac])]);
-			// oxlint-disable-next-line no-await-in-loop -- as above
-			await new Promise((resolve) => {
-				setTimeout(resolve, wait);
-			});
-			// oxlint-disable-next-line no-await-in-loop -- as above
-			await ada.remove({ device: phone.device.id });
-			// oxlint-disable-next-line no-await-in-loop -- as above
-			await until(async () =>
-				(await ada.devices()).removals.every(({ answer }) => answer !== undefined),
-			);
-			// oxlint-disable-next-line no-await-in-loop -- as above
-			await soon(pairing);
-			ended.push(mac.listed.length === 0 || carriedOut === mac.carriedOut.length);
+			round = await removedAt(listed.length + 1);
 		}
 
-		expect(ended).toEqual(ended.map(() => true));
+		expect(listed.length).toBeGreaterThan(5);
+		expect(listed).toEqual(listed.map(() => 0));
+
+		// The pairing has no more steps than those, so nothing was removed in the last round.
+		expect(round.listed).toBe(1);
 	});
 });
