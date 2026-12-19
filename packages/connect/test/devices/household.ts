@@ -4,7 +4,7 @@ import { newPerson, until } from "../service/service.ts";
 import { newSigner } from "./allowed.ts";
 import { Between, holdingBack } from "./between.ts";
 import type { Call } from "./between.ts";
-import { newDevice } from "./device.ts";
+import { newDevice, statementOf } from "./device.ts";
 import type { Device } from "./device.ts";
 import { Time } from "./lines.ts";
 import type { Service, Wire } from "./lines.ts";
@@ -13,8 +13,10 @@ import type { MacSetup } from "./mac.ts";
 import { readFromMac } from "./messages.ts";
 import type { Removal } from "./messages.ts";
 import { typeBoth } from "./pairing.ts";
-import type { Target } from "./pairing.ts";
+import type { Approval, Target } from "./pairing.ts";
 import { Phone } from "./phone.ts";
+import { approveBytes, transcriptOf } from "./signed.ts";
+import type { Both } from "./signed.ts";
 import { through } from "./through.ts";
 
 /** How often the service sends one order again on one connection. */
@@ -207,4 +209,29 @@ export const reallyHome = async () => {
 	await until(async () => mac.storage.read()?.expecting === undefined);
 
 	return { ada, service, back, time, mac, shelf };
+};
+
+/** An approval of `joiner` for `target`, signed by `holder` as a holder signs one. */
+export const approvalOf = async (
+	holder: Phone | Mac,
+	joiner: Phone | Mac,
+	target: Pick<Target, "id">,
+	number: string,
+): Promise<Approval> => {
+	const random = "AAAAAAAAAAAAAAAAAAAAAA";
+
+	const sides: Both = {
+		holder: { statement: statementOf(holder.device, "holder"), random },
+		joiner: { statement: statementOf(joiner.device, "joiner"), random },
+	};
+
+	const over = await transcriptOf(sides);
+
+	return {
+		both: sides,
+		proof: await joiner.self.prove("joiner", sides),
+		agents: "no",
+		number,
+		signature: await holder.device.approval.sign(approveBytes(over, target.id, number, "no")),
+	};
 };

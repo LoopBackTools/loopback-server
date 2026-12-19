@@ -97,9 +97,6 @@ export interface Stored extends Where {
 	/** Whether the service last said it doesn't know this Mac. */
 	readonly refused: boolean;
 
-	/** Whether the service said that a removal waits, and it isn't carried out yet. */
-	readonly waits: boolean;
-
 	/** What this Mac shows the service it asks: none from a registration until a call was accepted. */
 	readonly passes?: Passes | undefined;
 

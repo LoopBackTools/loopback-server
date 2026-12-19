@@ -51,7 +51,8 @@ const lineOver = (socket: WebSocket): Line => {
 	};
 };
 
-const calledBy = (response: Response): Called => {
+/** What a call came to, if it opened no connection or did. */
+export const calledBy = (response: Response): Called => {
 	if (response.webSocket !== null) {
 		return { line: lineOver(response.webSocket) };
 	}
@@ -59,10 +60,12 @@ const calledBy = (response: Response): Called => {
 	// From the headers and never the body, which a client may not be given. What stands in front of the
 	// service refuses with neither.
 	const { status, headers } = response;
+	const refusal = headers.get("Loopback-Connect-Refusal");
 
 	return {
 		status,
-		code: headers.get("Loopback-Connect-Refusal") ?? "",
+		// One that is there and says nothing is still the service's own.
+		code: refusal === "" ? "unreadable" : (refusal ?? ""),
 		now: headers.get("Loopback-Connect-Now") ?? undefined,
 	};
 };

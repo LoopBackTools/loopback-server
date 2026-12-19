@@ -24,6 +24,9 @@ export interface Ended {
 
 	/** Whether the Mac left it itself, as it couldn't open the door any more. */
 	readonly isLeft?: boolean;
+
+	/** Whether the next is made at once, as after a refusal that says what to do otherwise. */
+	readonly isAtOnce?: boolean;
 }
 
 /** The waits between the tries at one service, each twice the last. */

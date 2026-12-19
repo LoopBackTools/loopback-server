@@ -47,6 +47,7 @@ import {
 	withoutBranch,
 } from "./stored.ts";
 import type { Item, Owed, Passes, Stored, Where } from "./stored.ts";
+import { Silence, SILENT_FOR } from "./silence.ts";
 import { HELD, Waits } from "./waits.ts";
 import type { Ended } from "./waits.ts";
 
@@ -60,18 +61,19 @@ export const FIRST_CALL = SECOND;
 
 const NUMBER_LASTS = 120 * SECOND;
 
-const DOOR_WAITS = 10 * SECOND;
+/** How long a service this Mac leaves has to hear so. */
+const TOLD_IN = 10 * SECOND;
 
-/** How long a use on an open connection waits with the door. */
-const USE_WAITS = 15 * SECOND;
+/** How long a use on an open connection waits with the door, and a new connection for a call of its own. */
+const USE_WAITS = 25 * SECOND;
 
 /** How long a connection may wait for the next order the service said there is. */
 const ORDERS_WAIT = 60 * SECOND;
 
 const REFUSED_FOR = 3600 * SECOND;
 
-/** How long a call for a connection may take before it is given up. */
-const CALL_TAKES = 60 * SECOND;
+/** How long a call for a connection may go without its first `seen` before it is given up. */
+const CALL_TAKES = 30 * SECOND;
 
 /** How often a new signed list is asked for, and from when before its end the person is told. */
 const LIST_EVERY = 3600 * SECOND;
@@ -95,11 +97,14 @@ const TOLD_TWICE = 2;
 
 /** How many connections one device may have open. */
 const MOST_VISITS = 32;
+const TOO_MANY = { why: `${MOST_VISITS} connections` };
 
 /** How far the two clocks part before the Mac has slept, and not merely read one after the other. */
 const SLEPT = SECOND;
 
 const PASS_INVALID = "pass.invalid";
+
+const CLOCK = "signature.clock";
 
 /** The codes after which only a first `seen` opens the door, and what the app says of each. */
 const FAULTS = new Map([
@@ -120,12 +125,30 @@ type Asked = "known" | "unknown" | "silence" | "another answer" | "no pass" | "o
 /** One question to the service, whose answer the door waits for. */
 interface Asking {
 	readonly answer: (asked: Asked) => void;
+}
 
-	/** What came that counts as an answer: a good first `seen`, or anything else the service said. */
-	answered: "no" | "seen" | "other";
+/** A call for a connection that is out. */
+interface Out {
+	/** Which of this daemon's calls it is, counted from the first. */
+	readonly made: number;
 
-	/** The 10 seconds that run now, if any do. */
-	seconds: symbol | undefined;
+	/** When it was made, on the clock that stands still in sleep. */
+	readonly began: number;
+
+	/** Whether it has been out for 10 seconds, so it may be given up for a device that waits. */
+	isLong: boolean;
+
+	/** Resolved when it is given up. */
+	readonly over: Promise<undefined>;
+	readonly giveUp: () => void;
+}
+
+/** A new connection of a listed device, held until a call of its own has got nothing. */
+interface Waiter {
+	readonly entry: string;
+
+	/** The last call made before it came: only a later one is its own. */
+	readonly after: number;
 }
 
 const UNREADABLE = "storage can't be read";
@@ -139,6 +162,10 @@ const NEVER_SIGNED = "The service gave something this Mac never signed.";
 const LOST = "The service lost what this Mac told it.";
 const TOOK_OVER = "Another copy of Loopback took over.";
 const REMOVED = "This Mac was removed.";
+const NOT_LATELY = "Loopback's service hasn't accepted this Mac in the last 24 hours.";
+
+/** What an approval or a grant comes to when anything was removed while it was on its way. */
+const REMOVED_MEANWHILE = "something was removed meanwhile, so it has to be approved again";
 
 /** What a signed list is whose number is below one this Mac took. */
 const AN_OLDER_ONE = "an older list";
@@ -159,8 +186,7 @@ type Beside =
 	| "owes"
 	| "passes"
 	| "refused"
-	| "registeredAs"
-	| "waits";
+	| "registeredAs";
 
 /** What a change to the list comes to: what it answers, and the list to write, if it changes. */
 interface Decided {
@@ -182,6 +208,9 @@ type Door = "open" | "waiting" | "closed";
 /** Why a device wasn't let in. Only one told that it isn't listed is given this Mac's `seen`. */
 export interface Barred {
 	readonly why: string;
+
+	/** Where the door waits for the service: since when, by this Mac's date. */
+	readonly since?: string;
 	readonly seen?: Seen;
 }
 
@@ -272,6 +301,9 @@ export class Mac implements Target {
 	/** Why Connect is off, or the door closed, as the app says it. */
 	why: string | undefined;
 
+	/** Since when the door has waited for the service, by this Mac's date. */
+	#waitsSince = "";
+
 	/** Orders answered, oldest first. */
 	readonly carriedOut: Array<string> = [];
 
@@ -327,7 +359,30 @@ export class Mac implements Target {
 	/** Whether this Mac connects only to tell its service that Connect is off here, with the door closed. */
 	#tells = false;
 	#asking: Asking | undefined;
+
+	/** The call that is out, until it has come to anything. */
+	#out: Out | undefined;
+
+	/** When the last call was made, on the clock that stands still in sleep. */
+	#calledAt = 0;
+
+	/** The last call that got nothing for as long as it takes to open the door. */
+	#gotNothing = 0;
+
+	/** Whether the last call was refused because of the time, so it was made again at once. */
+	#isCorrected = false;
+	readonly #silence: Silence;
+
+	/** Whether silence opened the door that is open. */
+	#bySilence = false;
+	readonly #waiters = new Set<Waiter>();
+
+	/** Resolved, and made anew, when a device waits for a call of its own. */
+	#wanted = Promise.withResolvers<void>();
 	#network = true;
+
+	/** How often anything was removed, so that an approval can tell that it was while it was on its way. */
+	#removals = 0;
 	#ahead = 0;
 	#refusedSince: number | undefined;
 	#slept = 0;
@@ -340,9 +395,8 @@ export class Mac implements Target {
 	// silence, a lost connection, a write that fails, or Connect being turned off and on.
 
 	/**
-	 * Whether a removal waits, from the moment this daemon hears it. Storage says the same, where it could
-	 * be written. It ends with as many orders as were said to wait, a later `seen` that says none does, or
-	 * an emptied list.
+	 * Whether a removal waits. It ends with as many orders as were said to wait, a later `seen` that says
+	 * none does, or an emptied list.
 	 */
 	#waits = false;
 
@@ -375,6 +429,7 @@ export class Mac implements Target {
 		this.#time = time;
 		this.#tries = new Waits(time);
 		this.#shelf = shelf;
+		this.#silence = new Silence(time);
 		this.#agents = new AgentCalls(time, async () => this.#otherMacs());
 		this.#slept = time.always() - time.awake();
 		this.#since = time.awake();
@@ -559,6 +614,7 @@ export class Mac implements Target {
 
 	async #off(why?: string): Promise<string> {
 		this.why = why;
+		this.#silence.isAcceptedNoMore();
 		this.#shut();
 
 		const answer = await this.#change(async (now) =>
@@ -581,10 +637,7 @@ export class Mac implements Target {
 	/** The Mac lost its network, or has one again. */
 	networkIs(up: boolean): void {
 		this.#network = up;
-
-		if (this.#asking !== undefined) {
-			this.#asking.seconds = undefined;
-		}
+		this.#silence.ends();
 
 		if (up) {
 			this.#startOver();
@@ -598,6 +651,7 @@ export class Mac implements Target {
 
 	/** It slept, or has a network again: every wait starts from the beginning, and it connects anew. */
 	#startOver(): void {
+		this.#silence.ends();
 		this.#tries.again();
 		this.#again.resolve();
 		this.#again = Promise.withResolvers();
@@ -632,7 +686,6 @@ export class Mac implements Target {
 								shutOut: [],
 								expecting: (now?.number ?? 0) + 1,
 								on: true,
-								waits: false,
 								owes: false,
 								// The same Mac in the same store always has the same pass.
 								passes: now?.owed.find((one) => isSame(one, to))?.passes,
@@ -677,7 +730,7 @@ export class Mac implements Target {
 			answer = await to.register(registration);
 		}
 
-		if (isSilence(answer)) {
+		if (isLost(answer)) {
 			this.why = "The service didn't answer.";
 
 			return "silence";
@@ -757,7 +810,7 @@ export class Mac implements Target {
 
 		if (before.owes) {
 			const { mine } = this.#begin(true);
-			await Promise.race([this.#connect(mine), this.#time.wait(DOOR_WAITS)]);
+			await Promise.race([this.#connect(mine), this.#time.wait(TOLD_IN)]);
 			this.#leave();
 		}
 
@@ -857,7 +910,12 @@ export class Mac implements Target {
 
 			if (!isOver) {
 				waits.again();
-			} else if (now !== undefined && left !== undefined && !this.#isConnectingTo(now, left)) {
+			} else if (
+				now !== undefined &&
+				left !== undefined &&
+				this.#network &&
+				!this.#isConnectingTo(now, left)
+			) {
 				// oxlint-disable-next-line no-await-in-loop -- as above
 				const told = await this.#tellOff(left);
 				code = told.code;
@@ -901,8 +959,10 @@ export class Mac implements Target {
 			return { hasHeard: false };
 		}
 
-		const over = this.#time.wait(DOOR_WAITS).then(() => undefined);
-		const called = await this.#open(this.#at(left), pass, over);
+		const over = this.#time.wait(TOLD_IN).then(() => undefined);
+		const service = this.#at(left);
+
+		const called = await this.#call<never>(async (at) => this.#open(service, pass, over, at));
 
 		if (!("line" in called)) {
 			if ("code" in called && called.code === PASS_INVALID) {
@@ -959,25 +1019,38 @@ export class Mac implements Target {
 	}
 
 	/** Calls a service for a connection, and gives it up when `over` comes first: a late one is closed. */
-	async #open(service: Service, pass: string, over: Promise<undefined>): Promise<Called> {
-		const calling = this.#call<never>(async (at) => {
-			const nonce = b64u(randomBytes(16));
-			this.#nonces.add(nonce);
-
-			return service.live(this.device, at, nonce, pass);
-		});
-
+	async #open(
+		service: Service,
+		pass: string,
+		over: Promise<undefined>,
+		at: number,
+	): Promise<Called> {
+		const nonce = b64u(randomBytes(16));
+		this.#nonces.add(nonce);
+		const calling = service.live(this.device, at, nonce, pass);
 		const called = await Promise.race([calling, over]);
 
 		if (called === undefined) {
-			void calling.then((late) => {
-				if ("line" in late) {
-					late.line.close();
-				}
-			});
+			void calling.then(async (late) => this.#calledLate(late, service, pass));
 		}
 
 		return called ?? { silent: true };
+	}
+
+	/**
+	 * What a call came to that this Mac had given up. It opens nothing and ends no silence, but a refusal
+	 * of this Mac or its pass still keeps the door shut.
+	 */
+	async #calledLate(late: Called, service: Where, pass: string): Promise<void> {
+		if ("line" in late) {
+			late.line.close();
+		} else if (
+			"code" in late &&
+			(UNKNOWN.has(late.code) || late.code === PASS_INVALID) &&
+			this.#stillCounts({ run: this.#run, where: service })
+		) {
+			await this.#turnedAway(late, service, pass);
+		}
 	}
 
 	// --- its pass at a service ------------------------------------------------------------------------
@@ -1247,6 +1320,7 @@ export class Mac implements Target {
 			this.#behind = version;
 		}
 
+		this.#silence.isAcceptedNoMore();
 		this.#notFree();
 		this.#shut();
 	}
@@ -1308,7 +1382,6 @@ export class Mac implements Target {
 			expecting: undefined,
 			on: false,
 			owes: !now.refused,
-			waits: false,
 			listNumber: Math.max(now.listNumber, this.#allowed?.number ?? 0),
 		});
 
@@ -1334,7 +1407,10 @@ export class Mac implements Target {
 	 * daemon never had one, and where none can be written it gives up. On a list that was behind nothing is
 	 * decided at all: it has been emptied, and whatever was asked isn't done.
 	 */
-	async #change(decide: (now: Item | undefined) => Promise<Decided>): Promise<string> {
+	async #change(
+		decide: (now: Item | undefined) => Promise<Decided>,
+		stands = (): boolean => true,
+	): Promise<string> {
 		for (;;) {
 			// oxlint-disable-next-line no-await-in-loop -- each try waits for the last
 			const { item: now, wasBehind } = await this.#look();
@@ -1358,10 +1434,14 @@ export class Mac implements Target {
 				next === undefined
 					? now !== undefined && this.storage.write(now.stamp, { ...now, ...beside })
 					: // oxlint-disable-next-line no-await-in-loop -- as above
-						await this.#writeVersion(now, next);
+						await this.#writeVersion(now, next, stands);
 
 			if (wrote) {
 				return answer;
+			}
+
+			if (!stands()) {
+				return REMOVED_MEANWHILE;
 			}
 
 			// Nothing else was written meanwhile, so it can't be.
@@ -1371,14 +1451,17 @@ export class Mac implements Target {
 		}
 	}
 
-	async #writeVersion(now: Item | undefined, next: NonNullable<Decided["next"]>): Promise<boolean> {
+	async #writeVersion(
+		now: Item | undefined,
+		next: NonNullable<Decided["next"]>,
+		stands: () => boolean,
+	): Promise<boolean> {
 		const beside: Omit<Stored, "number" | "past" | "print"> = {
 			listed: [],
 			shutOut: [],
 			answers: [],
 			on: false,
 			refused: false,
-			waits: false,
 			address: this.#builtIn.address,
 			store: this.#builtIn.store,
 			owed: [],
@@ -1400,7 +1483,8 @@ export class Mac implements Target {
 		const past = now === undefined ? [] : [...now.past, now.print];
 		const stored = { ...beside, number, print, past };
 
-		if (!this.storage.write(now?.stamp, stored)) {
+		// Nothing can come between the two, so what was removed before the write has ended it.
+		if (!stands() || !this.storage.write(now?.stamp, stored)) {
 			return false;
 		}
 
@@ -1484,72 +1568,113 @@ export class Mac implements Target {
 		this.#asking?.answer("over");
 		this.#turn(this.refused ? "closed" : "waiting");
 		const { promise, resolve } = Promise.withResolvers<Asked>();
-		this.#asking = { answer: resolve, answered: "no", seconds: undefined };
-		void this.#countSeconds(this.#asking);
+		this.#asking = { answer: resolve };
 
 		return promise;
 	}
 
-	/** Whether the service said that a removal waits, which isn't carried out yet. */
-	get #removalWaits(): boolean {
-		return this.#waits || this.storage.read()?.waits === true;
-	}
-
 	/**
-	 * 10 seconds with a network and no answer at all open the door, unless this Mac was last refused, a
-	 * removal waits, or anything else is held that keeps the door shut.
+	 * A call got nothing. Once that has gone on for 10 seconds it opens the door, if the service accepted
+	 * this Mac in the last 24 hours and nothing is held that keeps the door shut.
 	 */
-	async #countSeconds(asking: Asking): Promise<void> {
-		if (!this.#network) {
+	#heardNothing(made: number): void {
+		if (this.#tells || !this.#silence.isLong) {
 			return;
 		}
 
-		const seconds = Symbol("ten seconds");
-		asking.seconds = seconds;
-		await this.#time.wait(DOOR_WAITS);
+		this.#gotNothing = made;
+		const held = this.#held ?? (this.#silence.lasts > 0 ? undefined : NOT_LATELY);
 
-		if (this.#asking === asking && asking.seconds === seconds && asking.answered === "no") {
-			this.#asking = undefined;
+		if (held === undefined) {
+			this.#openDoor(true);
+		} else {
+			this.why = held;
+		}
 
-			const held = this.#held;
+		this.#asking?.answer("silence");
+	}
 
-			if (held === undefined) {
-				this.#openDoor();
-			} else {
-				this.why = held;
+	/**
+	 * The service answered, or a connection to it opened. That ends a silence, and shuts a door whatever
+	 * opened it: only an accepted first `seen` opens it then, or another silence.
+	 */
+	#heardSomething(): void {
+		this.#silence.ends();
+		this.#waitAgain();
+	}
+
+	/** Shuts a door that silence opened once the last acceptance is 24 hours old. */
+	#shutIfOld(): void {
+		if (this.#bySilence && this.#silence.lasts === 0) {
+			this.why = NOT_LATELY;
+			this.#waitAgain();
+		}
+	}
+
+	/** Holds a listed device's new connection until a call made since has got nothing. Whether it may go on. */
+	async #callOfItsOwn(entry: string): Promise<boolean> {
+		const waiter: Waiter = { entry, after: this.#made };
+		const over = this.#time.wait(USE_WAITS).then(() => true);
+		this.#waiters.add(waiter);
+		this.#giveUpIfWanted();
+		this.#wanted.resolve();
+		this.#wanted = Promise.withResolvers();
+
+		try {
+			while (this.#door === "waiting" || (this.#bySilence && this.#gotNothing <= waiter.after)) {
+				// oxlint-disable-next-line no-await-in-loop -- looks again each time the door changes
+				if (await Promise.race([this.#turned.promise.then(() => false), over])) {
+					return false;
+				}
 			}
 
-			asking.answer("silence");
+			return true;
+		} finally {
+			this.#waiters.delete(waiter);
 		}
 	}
 
-	/** The connection to the service was lost, after its first `seen`. */
-	#lost(): void {
-		if (this.#loop !== undefined && !this.#tells && this.#asking?.answered !== "no") {
-			void this.#wait();
+	/** Whether a device waits, at a door that silence opened, for a call that hasn't been made yet. */
+	get #isWanted(): boolean {
+		return this.#bySilence && [...this.#waiters].some(({ after }) => after >= this.#made);
+	}
+
+	/** A call that has been out for 10 seconds is given up for a device that waits for the next. */
+	#giveUpIfWanted(): void {
+		if (this.#out?.isLong === true && this.#isWanted) {
+			this.#out.giveUp();
 		}
 	}
 
-	/** Something came that counts as an answer, so the door no longer opens by itself. */
-	#answered(answered: "seen" | "other", asked?: Asked): void {
-		if (this.#asking !== undefined) {
-			this.#asking.answered = answered;
-
-			if (asked !== undefined) {
-				this.#asking.answer(asked);
-			}
+	#turn(door: Door, bySilence = false): void {
+		if (door === "waiting" && this.#door !== "waiting") {
+			this.#waitsSince = new Date(this.#time.date()).toISOString();
 		}
-	}
 
-	#turn(door: Door): void {
+		// What kept it from opening is over.
+		if (door === "open") {
+			this.why = undefined;
+		}
+
 		this.#door = door;
+		this.#bySilence = bySilence;
 		this.#turned.resolve();
 		this.#turned = Promise.withResolvers();
 	}
 
+	/** While the door waits: why, and since when, as the app says it. */
+	get waiting(): { readonly why: string; readonly since: string } | undefined {
+		return this.#door === "waiting"
+			? {
+					why: this.#held ?? this.why ?? "The service hasn't answered yet.",
+					since: this.#waitsSince,
+				}
+			: undefined;
+	}
+
 	/** What keeps the door shut now, if anything does. */
 	get #held(): string | undefined {
-		if (this.#removalWaits) {
+		if (this.#waits) {
 			return "A device was removed, and the service can't be asked which.";
 		}
 
@@ -1575,9 +1700,9 @@ export class Mac implements Target {
 		this.#waitAgain();
 	}
 
-	/** A removal waits. It is held in memory from here on, whatever comes of writing it down. */
 	#removalIsWaiting(): void {
 		this.#waits = true;
+		this.#silence.isAcceptedNoMore();
 		this.#notFree();
 		this.#waitAgain();
 	}
@@ -1599,7 +1724,7 @@ export class Mac implements Target {
 	#leaveForNew(connection: Connection): void {
 		if (this.#connection === connection) {
 			connection.isLeft = !this.#tells;
-			this.#answered("other", "another answer");
+			this.#asking?.answer("another answer");
 			this.#drop(connection, connection.code);
 		}
 	}
@@ -1612,7 +1737,7 @@ export class Mac implements Target {
 			await this.#time.wait(ORDERS_WAIT);
 		}
 
-		if (this.#removalWaits) {
+		if (this.#waits) {
 			this.#leaveForNew(connection);
 		}
 	}
@@ -1624,9 +1749,18 @@ export class Mac implements Target {
 		}
 	}
 
-	#openDoor(): void {
-		if (this.on && !this.refused) {
-			this.#turn("open");
+	#openDoor(bySilence = false): void {
+		if (!this.on || this.refused) {
+			return;
+		}
+
+		const isNew = bySilence && !this.#bySilence;
+		this.#turn("open", bySilence);
+
+		if (isNew) {
+			void this.#time.wait(this.#silence.lasts).then(() => {
+				this.#shutIfOld();
+			});
 		}
 	}
 
@@ -1639,6 +1773,8 @@ export class Mac implements Target {
 	/** Lets go of the connection to the service, so that nothing more on it counts, and tries no more. */
 	#leave(): void {
 		const { line } = this.#connection ?? {};
+		this.#out?.giveUp();
+		this.#out = undefined;
 		this.#loop = undefined;
 		this.#tells = false;
 		this.#connection = undefined;
@@ -1671,13 +1807,64 @@ export class Mac implements Target {
 			// oxlint-disable-next-line no-await-in-loop -- one connection after another
 			const ended = await this.#connect(mine);
 
-			const wait = this.#loop === mine ? this.#tries.next(ended) : 0;
+			const wait = this.#loop !== mine || ended.isAtOnce === true ? 0 : this.#tries.next(ended);
 
 			if (wait > 0) {
 				// oxlint-disable-next-line no-await-in-loop -- as above
-				await this.#time.wait(wait);
+				await this.#pause(wait);
 			}
 		}
+	}
+
+	/**
+	 * Waits before the next call. That is made sooner where a silence has gone on for 10 seconds by then,
+	 * as only a call can open the door, and at once where a device waits for one of its own. It is still
+	 * never less than a second after the one before.
+	 */
+	async #pause(wait: number): Promise<void> {
+		if (!this.#isWanted) {
+			const { promise: wanted } = this.#wanted;
+			const { left, isLong } = this.#silence;
+			await Promise.race([this.#time.wait(isLong ? wait : Math.min(wait, left)), wanted]);
+		}
+
+		const soonest = this.#calledAt + SECOND - this.#time.awake();
+
+		if (this.#isWanted && soonest > 0) {
+			await this.#time.wait(soonest);
+		}
+	}
+
+	/** Makes a call, which is out until it has come to anything or is given up. */
+	#callNow(): Out {
+		const { promise: over, resolve } = Promise.withResolvers<undefined>();
+		this.#made += 1;
+		this.#calledAt = this.#time.awake();
+
+		const out: Out = {
+			made: this.#made,
+			began: this.#calledAt,
+			isLong: false,
+			over,
+			giveUp: () => {
+				resolve(undefined);
+			},
+		};
+
+		this.#out = out;
+		this.#silence.called();
+		void this.#time.wait(CALL_TAKES).then(out.giveUp);
+
+		void this.#time.wait(SILENT_FOR).then(() => {
+			// What was out as the Mac fell asleep counts for nothing.
+			if (this.#out === out && !this.#hasSlept()) {
+				out.isLong = true;
+				this.#heardNothing(out.made);
+				this.#giveUpIfWanted();
+			}
+		});
+
+		return out;
 	}
 
 	/** One connection, from opening to its end. */
@@ -1687,15 +1874,9 @@ export class Mac implements Target {
 
 		if (pass === undefined) {
 			this.why = "This Mac has no pass. Its app has to be opened.";
-			this.#answered("other", "no pass");
+			this.#asking?.answer("no pass");
 
 			return {};
-		}
-
-		// After an answer such as a 429, a later try that gets none at all is silence like any other.
-		if (this.#asking?.answered === "other") {
-			this.#asking.answered = "no";
-			void this.#countSeconds(this.#asking);
 		}
 
 		await this.#mayCall();
@@ -1704,24 +1885,26 @@ export class Mac implements Target {
 			return {};
 		}
 
-		this.#made += 1;
-		const made = this.#made;
-		const over = this.#time.wait(CALL_TAKES).then(() => undefined);
-		const called = await this.#open(service, pass, over);
+		const out = this.#callNow();
+		const called = await this.#open(service, pass, out.over, this.#time.date() + this.#ahead);
 
-		if (!("line" in called)) {
-			if (this.#loop === mine) {
-				await this.#turnedAway(called, service, pass);
-			}
-
-			return {};
-		}
+		// Nothing from before a sleep counts towards a silence.
+		this.#hasSlept();
 
 		if (this.#loop !== mine) {
-			called.line.close();
+			await this.#calledLate(called, service, pass);
 
 			return {};
 		}
+
+		this.#out = undefined;
+
+		if (!("line" in called)) {
+			return this.#turnedAway(called, service, pass, out.made);
+		}
+
+		this.#heardSomething();
+		this.#isCorrected = false;
 
 		const connection: Connection = {
 			where: service,
@@ -1732,7 +1915,7 @@ export class Mac implements Target {
 			waiting: undefined,
 			carried: new Set(),
 			pass,
-			made,
+			made: out.made,
 			code: undefined,
 			isLeft: false,
 			freeSince: undefined,
@@ -1743,6 +1926,12 @@ export class Mac implements Target {
 
 		this.#connection = connection;
 		void this.#keepPinging(connection);
+
+		void this.#time.wait(CALL_TAKES - (this.#time.awake() - out.began)).then(() => {
+			if (this.#connection === connection && !connection.hadFirst) {
+				this.#drop(connection);
+			}
+		});
 
 		while (this.#connection === connection) {
 			// oxlint-disable-next-line no-await-in-loop -- one message after another
@@ -1773,12 +1962,17 @@ export class Mac implements Target {
 		return { code: connection.code, isLeft: connection.isLeft };
 	}
 
-	/** Waits until this daemon has run for a second, before which it signs no call. */
+	/** Waits until this daemon has run for a second, before which it signs no call, and has a network. */
 	async #mayCall(): Promise<void> {
 		const left = this.#since + FIRST_CALL - this.#time.awake();
 
 		if (left > 0) {
 			await this.#time.wait(left);
+		}
+
+		while (!this.#network) {
+			// oxlint-disable-next-line no-await-in-loop -- looks again each time
+			await this.#again.promise;
 		}
 	}
 
@@ -1791,14 +1985,13 @@ export class Mac implements Target {
 	): Promise<Called | Good> {
 		const first = await make(this.#time.date() + this.#ahead);
 
-		if (!("code" in first) || first.code !== "signature.clock" || first.now === undefined) {
+		if (!("code" in first) || first.code !== CLOCK || first.now === undefined) {
 			return first;
 		}
 
 		this.#ahead = Date.parse(first.now) - this.#time.date();
-		const second = await make(this.#time.date() + this.#ahead);
 
-		return "code" in second && second.code === "signature.clock" ? { silent: true } : second;
+		return make(this.#time.date() + this.#ahead);
 	}
 
 	/** Says it is still there every 30 seconds, and lets go of a connection that no longer answers. */
@@ -1826,33 +2019,46 @@ export class Mac implements Target {
 	#drop(connection: Connection, code?: number): void {
 		this.#connection = undefined;
 		connection.line.close(code);
-
-		if (connection.started) {
-			this.#lost();
-		}
+		this.#waitAgain();
 	}
 
-	/** A call that came to no connection. */
+	/** A call that came to no connection. Nothing at all is a silence, and everything else ends one. */
 	async #turnedAway(
 		called: Exclude<Called, { readonly line: Line }>,
 		where: Where,
 		pass: string,
-	): Promise<void> {
+		made = 0,
+	): Promise<Ended> {
 		if (isSilence(called) || !("code" in called)) {
-			return;
+			this.#heardNothing(made);
+
+			return {};
 		}
 
-		if (UNKNOWN.has(called.code)) {
+		this.#heardSomething();
+		const { code, status, now } = called;
+
+		// Signed again at once by the service's time, which this Mac then goes on by for its calls, and for
+		// nothing else. One refused the same way again waits like any other.
+		this.#isCorrected = code === CLOCK && now !== undefined && !this.#isCorrected;
+
+		if (code === CLOCK && now !== undefined) {
+			this.#ahead = Date.parse(now) - this.#time.date();
+		}
+
+		if (UNKNOWN.has(code)) {
 			await this.#refuse("The service doesn't know this Mac.");
-		} else if (called.code === PASS_INVALID) {
+		} else if (code === PASS_INVALID) {
 			// It says nothing of this Mac, which goes on trying. But it can't hear that a removal waits.
 			this.#shutUntilSeen("The service doesn't take this Mac's pass. Its app has to be opened.");
 			await this.#passRefused(where, pass);
-			this.#answered("other", "another answer");
-		} else {
-			this.why = `The service answered ${called.status}.`;
-			this.#answered("other", "another answer");
+			this.#asking?.answer("another answer");
+		} else if (!this.#isCorrected) {
+			this.why = `The service answered ${status}.`;
+			this.#asking?.answer("another answer");
 		}
+
+		return { isAtOnce: this.#isCorrected };
 	}
 
 	/**
@@ -1872,7 +2078,7 @@ export class Mac implements Target {
 				? { answer: "refused already" }
 				: { answer: "refused", next: { refused: true, on, ...(!on && { owes: false }) } };
 		});
-		this.#answered("other", "unknown");
+		this.#asking?.answer("unknown");
 
 		// While Connect is off it has nothing more to tell a service that doesn't know this Mac.
 		if (off || this.#tells) {
@@ -1889,7 +2095,7 @@ export class Mac implements Target {
 		if (code === 4004 && this.#nonces.has(reason)) {
 			// A late try of its own took this one's place, so it connects again. It isn't silence either.
 			if (!connection.started) {
-				this.#answered("other", "another answer");
+				this.#asking?.answer("another answer");
 			}
 
 			this.#drop(connection);
@@ -1914,7 +2120,7 @@ export class Mac implements Target {
 	}
 
 	/** Whether what came on a connection still says anything: not once the daemon stopped, or has moved. */
-	#stillCounts({ run, where }: Connection): boolean {
+	#stillCounts({ run, where }: Pick<Connection, "run" | "where">): boolean {
 		return this.#run === run && isSame(where, this.#service);
 	}
 
@@ -1970,6 +2176,7 @@ export class Mac implements Target {
 		} else if (message !== "unknown" && message.type === "seen") {
 			await this.#seenLate(connection, message, isFirst);
 		} else if (message !== "unknown" && message.type === "removal") {
+			this.#endApprovals();
 			this.#shutUntilSeen(NOT_CARRIED_OUT);
 		}
 	}
@@ -1981,7 +2188,6 @@ export class Mac implements Target {
 	): Promise<void> {
 		if (isFirst && waiting !== 0) {
 			this.#removalIsWaiting();
-			await this.#mark({ waits: true });
 		}
 
 		if (seen === undefined) {
@@ -2015,6 +2221,10 @@ export class Mac implements Target {
 		if (text === "pong") {
 			connection.pings = 0;
 
+			if (connection.started && this.#held === undefined) {
+				this.#silence.accepted();
+			}
+
 			return;
 		}
 
@@ -2043,7 +2253,6 @@ export class Mac implements Target {
 
 		if (first !== undefined && saysOneWaits(first)) {
 			this.#removalIsWaiting();
-			await this.#mark({ waits: true });
 		}
 
 		connection.code = 4005;
@@ -2057,8 +2266,9 @@ export class Mac implements Target {
 	 */
 	async #heardRemoval(connection: Connection, removal: Removal): Promise<void> {
 		this.#waitAgain();
+		this.#endApprovals();
 
-		if (this.#tells && this.#removalWaits) {
+		if (this.#tells && this.#waits) {
 			return;
 		}
 
@@ -2092,11 +2302,7 @@ export class Mac implements Target {
 			return;
 		}
 
-		// Written down whatever comes of the `seen` that brought it.
-		if (
-			now === undefined ||
-			(isFirst && waiting !== 0 && !now.waits && !(await this.#mark({ waits: true })))
-		) {
+		if (now === undefined) {
 			this.#leaveForNew(connection);
 
 			return;
@@ -2136,7 +2342,6 @@ export class Mac implements Target {
 
 		const accepted: Decided["beside"] = {
 			...(isExpected && { expecting: undefined }),
-			...(isFirst && waiting === 0 && now.waits && { waits: false }),
 			...(isFirst && now.refused && { refused: false }),
 			...(!isSamePasses(now.passes, passes) && { passes }),
 			...(owed.length < now.owed.length && { owed }),
@@ -2158,10 +2363,13 @@ export class Mac implements Target {
 			this.#said.delete(whereIn(now));
 			this.#waits = waiting !== 0;
 			this.#refusedSince = undefined;
-			this.#answered("seen");
 
 			if (this.#shutFor !== undefined && connection.made > this.#shutFor.made) {
 				this.#shutFor = undefined;
+			}
+
+			if (this.#shutFor === undefined) {
+				this.#silence.accepted();
 			}
 		}
 
@@ -2170,11 +2378,12 @@ export class Mac implements Target {
 		} else if (isFirst) {
 			await this.#sayState(connection, isExpecting || this.#tells ? TOLD_TWICE : 1);
 			this.#openIfFree();
+			await this.#forgetFinished(connection);
 
 			// One made before that was heard never ends it.
 			if (this.#shutFor !== undefined) {
 				this.#leaveForNew(connection);
-			} else if (this.#removalWaits) {
+			} else if (this.#waits) {
 				void this.#watchOrders(connection);
 			}
 		} else {
@@ -2231,7 +2440,7 @@ export class Mac implements Target {
 
 		connection.freeSince ??= this.#time.awake();
 		this.#openDoor();
-		this.#answered("seen", "known");
+		this.#asking?.answer("known");
 	}
 
 	async #sayState(connection: Connection, times = 1): Promise<void> {
@@ -2288,42 +2497,58 @@ export class Mac implements Target {
 			this.macs.forget(device);
 		}
 
-		// The last of those that wait says in its own write that none does any more.
-		const ends = this.#removalWaits && isAllCarriedOut(connection, order);
-
-		const took = await this.#takeOut(
-			(one) => one.entry === entry || one.id === device,
-			order,
-			ends,
-		);
+		const took = await this.#takeOut((one) => one.entry === entry || one.id === device, order);
 
 		if (took === UNREADABLE || took === BEHIND) {
 			return false;
 		}
 
-		if (ends) {
+		if (this.#connection !== connection) {
+			return true;
+		}
+
+		if (this.#waits && isAllCarriedOut(connection, order)) {
 			this.#waits = false;
 		}
 
 		const now = await this.#current();
-		const answer = now?.answers.find((one) => one.order === order);
 
-		if (now === undefined || answer === undefined || this.#connection !== connection) {
+		if (now === undefined) {
 			return true;
 		}
 
+		const { out: names = [] } = now.answers.find((one) => one.order === order) ?? {};
 		const seen = await this.#seenOf(now);
-		const out = answer.out.map(({ id, name }) => ({ id, name }));
+		const out = names.map(({ id, name }) => ({ id, name }));
 		const signature = await machineOf(this.device).sign(removedBytes(order, out, seen));
 		this.#say(connection, { type: "removed", order, out, seen, signature, ...heldIn(connection) });
 		connection.carried.add(order);
 		this.carriedOut.push(order);
+		await this.#forgetFinished(connection);
 
 		return true;
 	}
 
-	/** `ends` says that this is the last order of those that waited. */
-	async #takeOut(which: (entry: Entry) => boolean, order?: string, ends = false): Promise<string> {
+	/**
+	 * Forgets the names kept for orders from before this connection, once as many were carried out on it as
+	 * its first `seen` said were waiting. The service has none of them any more, so nothing else would ever
+	 * finish them, and they would fill the stored item. Where that can't be written, the next order tries.
+	 */
+	async #forgetFinished(connection: Connection): Promise<void> {
+		if (!isAllCarriedOut(connection)) {
+			return;
+		}
+
+		await this.#change(async (now) => {
+			const answers = now?.answers.filter(({ order }) => connection.carried.has(order)) ?? [];
+
+			return now === undefined || answers.length === now.answers.length
+				? { answer: "nothing to forget" }
+				: { answer: "forgotten", beside: { answers } };
+		});
+	}
+
+	async #takeOut(which: (entry: Entry) => boolean, order?: string): Promise<string> {
 		let gone: ReadonlyArray<Entry> = [];
 
 		const answer = await this.#change(async (now) => {
@@ -2340,7 +2565,6 @@ export class Mac implements Target {
 					answer: "removed",
 					next: {
 						shutOut: left,
-						...(ends && { waits: false }),
 						...(order !== undefined && {
 							answers: [...others, before ?? { order, out: [] }],
 						}),
@@ -2349,18 +2573,8 @@ export class Mac implements Target {
 			}
 
 			if (now === undefined || first === undefined) {
-				const isNew = order !== undefined && before === undefined;
-
-				// Nothing to take out is an answer too.
-				return {
-					answer: now === undefined ? UNREADABLE : "not listed",
-					...((isNew || ends) && {
-						beside: {
-							...(isNew && { answers: [...others, { order, out: [] }] }),
-							...(ends && { waits: false }),
-						},
-					}),
-				};
+				// Nothing is taken out, so there is nothing to store.
+				return { answer: now === undefined ? UNREADABLE : "not listed" };
 			}
 
 			const { out, listed, shutOut } = withoutBranch({ ...now, shutOut: left }, first);
@@ -2373,7 +2587,6 @@ export class Mac implements Target {
 				next: {
 					listed,
 					shutOut,
-					...(ends && { waits: false }),
 					...(order !== undefined && {
 						answers: [...others, { order, out: [...names, ...earlier].slice(0, MOST_LISTED) }],
 					}),
@@ -2392,6 +2605,7 @@ export class Mac implements Target {
 
 	/** The person removes a device here, or from a device that is on the list. */
 	async remove(entry: string): Promise<string> {
+		this.#endApprovals();
 		const answer = await this.#takeOut((one) => one.entry === entry);
 		await this.#tell();
 
@@ -2400,10 +2614,12 @@ export class Mac implements Target {
 
 	/** The person clears the list, and those shut out. No removal waits for an emptied one. */
 	async clear(): Promise<string> {
+		this.#endApprovals();
+
 		const answer = await this.#change(async (now) =>
 			now === undefined || now.listed.length + now.shutOut.length === 0
 				? { answer: "empty already" }
-				: { answer: "cleared", next: { listed: [], shutOut: [], waits: false } },
+				: { answer: "cleared", next: { listed: [], shutOut: [] } },
 		);
 
 		if (answer === "cleared") {
@@ -2429,6 +2645,23 @@ export class Mac implements Target {
 
 	async number(): Promise<string | undefined> {
 		return this.freshNumber();
+	}
+
+	/**
+	 * Something is removed, or was to be. That ends every approval and grant that was on its way: no number
+	 * given out before is good any more, nor is one that was used for a change that isn't stored yet. The
+	 * device removed may be the very one that was being added.
+	 */
+	#endApprovals(): void {
+		this.#numbers.clear();
+		this.#removals += 1;
+	}
+
+	/** Whether nothing was removed since now, for a change that a removal ends. */
+	#untilRemoval(): () => boolean {
+		const before = this.#removals;
+
+		return () => this.#removals === before;
 	}
 
 	#use(number: string): boolean {
@@ -2463,6 +2696,7 @@ export class Mac implements Target {
 			return "its number";
 		}
 
+		const stands = this.#untilRemoval();
 		let already: Agents | undefined;
 
 		const answer = await this.#change(async (now) => {
@@ -2474,7 +2708,7 @@ export class Mac implements Target {
 					: undefined;
 
 			return decided;
-		});
+		}, stands);
 
 		await this.#tell();
 
@@ -2571,8 +2805,9 @@ export class Mac implements Target {
 			return "its number";
 		}
 
-		const answer = await this.#change(async (now) =>
-			this.#decideGrant(now, entry, number, signature),
+		const answer = await this.#change(
+			async (now) => this.#decideGrant(now, entry, number, signature),
+			this.#untilRemoval(),
 		);
 
 		await this.#tell();
@@ -2701,6 +2936,8 @@ export class Mac implements Target {
 			return { why: "closed" };
 		}
 
+		this.#shutIfOld();
+
 		if (this.#door !== "open") {
 			return { why: this.#door };
 		}
@@ -2722,7 +2959,7 @@ export class Mac implements Target {
 		return entry === undefined ? { why: "not listed" } : { entry };
 	}
 
-	/** Waits with the door, where it waits, and no longer than 15 seconds. Whether it stopped waiting. */
+	/** Waits with the door, where it waits, and no longer than 25 seconds. Whether it stopped waiting. */
 	async #waitWithTheDoor(): Promise<boolean> {
 		this.#hasSlept();
 
@@ -2746,8 +2983,19 @@ export class Mac implements Target {
 	 * What a device that isn't let in hears. One whose key isn't on the list is told so, with this Mac's
 	 * `seen`, by which it can tell that an old list is in use. An approval key on the list is told nothing.
 	 */
+	/** Whether a device has as many connections as it may, with those that are held at the door. */
+	#isFull(entry: string): boolean {
+		const held = [...this.#waiters].map((one) => one.entry);
+
+		return [...this.#visits.values(), ...held].filter((one) => one === entry).length >= MOST_VISITS;
+	}
+
 	async #tellWhy(key: string, why: string): Promise<Barred> {
 		const now = this.storage.read();
+
+		if (why === "waiting") {
+			return { why, since: this.#waitsSince };
+		}
 
 		if (why !== "not listed" || now === undefined) {
 			return { why };
@@ -2773,6 +3021,16 @@ export class Mac implements Target {
 			return { why: "closed" };
 		}
 
+		if (this.#isFull(first.entry)) {
+			return TOO_MANY;
+		}
+
+		// A device that gets this far shows that the internet works again. So where silence opened the door,
+		// the service is asked once more for it: it may be the very one that was removed meanwhile.
+		if (this.#bySilence && !(await this.#callOfItsOwn(first.entry))) {
+			return this.#tellWhy(key, "waiting");
+		}
+
 		const now = this.storage.read();
 		const seen = now === undefined ? undefined : await this.#seenOf(now);
 		const there = await this.#atTheDoor(key);
@@ -2784,8 +3042,8 @@ export class Mac implements Target {
 		const visit = Symbol("visit");
 		const { entry } = there;
 
-		if ([...this.#visits.values()].filter((one) => one === entry).length >= MOST_VISITS) {
-			return { why: `${MOST_VISITS} connections` };
+		if (this.#isFull(entry)) {
+			return TOO_MANY;
 		}
 
 		this.#visits.set(visit, entry);
@@ -2951,9 +3209,13 @@ const isAllCarriedOut = ({ waiting, carried }: Connection, order?: string) =>
 	waiting !== undefined &&
 	new Set([...carried, ...(order === undefined ? [] : [order])]).size >= waiting;
 
-/** Whether a call came to no answer at all. A 5xx is none either, whoever it came from. */
-const isSilence = (answer: Called | Registered) =>
+/** Whether the answer to a registration was lost. With a 5xx, whoever it is from, it may have been taken. */
+const isLost = (answer: Called | Registered) =>
 	"silent" in answer || ("status" in answer && answer.status >= 500);
+
+/** Whether a call got nothing at all from the service, as a 5xx without its own header says too. */
+const isSilence = (answer: Called) =>
+	"silent" in answer || ("status" in answer && answer.status >= 500 && answer.code === "");
 
 /** What a move leaves behind: the version that turned Connect off, and what the old service is owed. */
 interface Left {

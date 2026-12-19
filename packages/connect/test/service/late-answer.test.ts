@@ -106,11 +106,90 @@ describe("a late answer to a removal", () => {
 		});
 		await until(async () => mac.door === "open");
 
+		// The door opens once the order is stored, which can be before the service has heard its answer.
+		await until(async () => {
+			const { devices, removals } = await ada.devices();
+
+			return (
+				devices.every(({ id }) => id !== phone.device.id) &&
+				removals.length === 2 &&
+				removals.every(({ answer }) => answer !== undefined)
+			);
+		});
+
 		expect(mac.listed).toEqual([]);
 		expect(await soon(phone.reach(mac))).toHaveProperty("why");
 
 		const { devices, removals } = await ada.devices();
 		expect(devices.map(({ id }) => id)).not.toContain(phone.device.id);
 		expect(removals.map(({ answer }) => answer?.out.length)).toEqual([1, 1]);
+	});
+});
+
+/** A Mac at the real service, and a phone that is registered and on no list yet. */
+const meeting = async () => {
+	const ada = newPerson();
+	const time = new Time();
+	const { service } = keptBack(through(ada));
+	const { mac } = await macAt(service, time);
+	await mac.turnOn();
+	await until(async () => mac.storage.read()?.expecting === undefined);
+	const phone = await newPhone(service, time);
+	await ada.register(phone.device);
+
+	return { ada, mac, phone };
+};
+
+describe("a phone that is removed while it's being added", () => {
+	it("stays out, though it was removed only as its approval was about to reach the Mac", async () => {
+		const { ada, mac, phone } = await meeting();
+		const approve = mac.approve.bind(mac);
+
+		// The Mac gave out the number, and then heard the removal before it heard the approval.
+		mac.approve = async (asked) => {
+			await ada.remove({ device: phone.device.id });
+			await until(async () => mac.carriedOut.length === 1);
+
+			return approve(asked);
+		};
+
+		await Promise.allSettled([pair(mac, phone, [mac])]);
+		expect(mac.carriedOut).toHaveLength(1);
+		expect(mac.listed).toEqual([]);
+		expect(await soon(phone.reach(mac))).toHaveProperty("why");
+	});
+
+	it("stays out at whatever moment that is, unless it was approved anew after that", async () => {
+		const ended = [];
+
+		for (let wait = 0; wait < 24; wait += 2) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			const { ada, mac, phone } = await meeting();
+			const fresh = mac.freshNumber.bind(mac);
+			let carriedOut = 0;
+
+			mac.freshNumber = () => {
+				carriedOut = mac.carriedOut.length;
+
+				return fresh();
+			};
+
+			const pairing = Promise.allSettled([pair(mac, phone, [mac])]);
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			await new Promise((resolve) => {
+				setTimeout(resolve, wait);
+			});
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			await ada.remove({ device: phone.device.id });
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			await until(async () =>
+				(await ada.devices()).removals.every(({ answer }) => answer !== undefined),
+			);
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			await soon(pairing);
+			ended.push(mac.listed.length === 0 || carriedOut === mac.carriedOut.length);
+		}
+
+		expect(ended).toEqual(ended.map(() => true));
 	});
 });

@@ -5,6 +5,7 @@ import vectors from "../../vectors/connect-v1.json";
 import { Between } from "../devices/between.ts";
 import { newDevice, statementOf } from "../devices/device.ts";
 import {
+	approvalOf,
 	entryOf,
 	Keeper,
 	macAtHome,
@@ -18,7 +19,7 @@ import {
 import { b64u, fields, newKey } from "../devices/keys.ts";
 import { Mac } from "../devices/mac.ts";
 import { typeBoth } from "../devices/pairing.ts";
-import type { Approval, Target } from "../devices/pairing.ts";
+import type { Target } from "../devices/pairing.ts";
 import { Phone, signGrant } from "../devices/phone.ts";
 import {
 	approveBytes,
@@ -430,31 +431,6 @@ describe("a device on a Mac's list", () => {
 	});
 });
 
-/** An approval of `joiner` for `target`, signed by `holder` as a holder signs one. */
-const approvalOf = async (
-	holder: Phone | Mac,
-	joiner: Phone | Mac,
-	target: Pick<Target, "id">,
-	number: string,
-): Promise<Approval> => {
-	const random = "AAAAAAAAAAAAAAAAAAAAAA";
-
-	const sides: Both = {
-		holder: { statement: statementOf(holder.device, "holder"), random },
-		joiner: { statement: statementOf(joiner.device, "joiner"), random },
-	};
-
-	const over = await transcriptOf(sides);
-
-	return {
-		both: sides,
-		proof: await joiner.self.prove("joiner", sides),
-		agents: "no",
-		number,
-		signature: await holder.device.approval.sign(approveBytes(over, target.id, number, "no")),
-	};
-};
-
 describe("an approval", () => {
 	it("is good for 2 minutes, asleep or not, and once", async () => {
 		const { between, time, mac } = await macAtHome();
@@ -507,14 +483,14 @@ describe("an approval", () => {
 		expect(mac.storage.copy()).toBe(before);
 	});
 
-	it("is refused when its approver is removed while the Mac checks it", async () => {
+	it("is refused when its approver is removed as it reaches the Mac, with any number given out before", async () => {
 		const { between, time, mac, phone } = await macWithPhone();
 		const tablet = await newPhone(between, time, "Tablet");
 		const approval = await approvalOf(phone, tablet, mac, mac.freshNumber());
 		const approving = mac.approve(approval);
 		await mac.remove(entryOf(mac, phone.device).entry);
 
-		expect(await approving).toBe("its approver");
+		expect(await approving).toBe("its number");
 		expect(mac.listed).toEqual([]);
 	});
 
