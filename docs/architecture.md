@@ -6,18 +6,23 @@ Loopback shares. A deployment is a Worker that composes it with its own gate, co
 
 ## The packages
 
-Four packages, released together at one version. Dependencies point towards the contract.
+Five packages, released together at one version. Dependencies point towards the contract.
 
 | Package                   | What it holds                                                                       |
 | ------------------------- | ----------------------------------------------------------------------------------- |
 | `@loopbacktools/contract` | The TypeSpec definition, the types, schemas and OpenAPI document generated from it. |
 | `@loopbacktools/server`   | The core, its RPC, the shared edge and the release check.                           |
 | `@loopbacktools/messages` | Messages: its own contract, its core, the mount an edge serves it with, its client. |
+| `@loopbacktools/connect`  | Connect: its own contract, the edge a deployment serves it with, and its store.     |
 | `@loopbacktools/client`   | A client for the inbox, as a promise client and as an Effect service.               |
 
 Messages is its own product, which a deployment mounts on the edge ([Messages](messages.md)). It
 builds on the server only through what the server publishes, and on the contract only for how a
 revision is written and read, and the server knows nothing of it.
+
+Connect is a product of its own too, and belongs to a person and not a workspace, so it is mounted on no
+edge: a deployment serves it beside the inbox's ([Connect](connect.md)). It shares only the server's log
+line and how a store meets newer code.
 
 `scripts/architecture.test.ts` and `packages/server/test/arch` hold the direction. The edge
 reaches the core only through `rpc/`, and the core knows nothing of the edge or the release check.
@@ -1639,7 +1644,7 @@ whose `message` is that text, `InboxLink`, or the refusal's `Problem` (`{ code, 
 ## Release lines
 
 A release line is a set of packages released together, at one version, from one commit. This
-repository releases the server line: the contract, the server, Messages and the client.
+repository releases the server line: the contract, the server, Messages, Connect and the client.
 `loopback-ui` releases the UI line, `@loopbacktools/inbox` and `@loopbacktools/app`, which takes the
 client as a peer. A deployment runs the same build of every line it installs, and checks all of them
 in one call: a package of ours installed that none of the lines given releases or supersedes is a

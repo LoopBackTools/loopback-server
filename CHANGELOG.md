@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- **`@loopbacktools/connect` joins the line.** It is how a person's devices find their Macs, pair with them
+  and are removed, through a service that can take access away and never give it. A deployment that doesn't
+  add it is unchanged. `docs/connect.md` says how to.
+
 ## [0.12.2] - 2026-12-18
 
 Loopback's contract is unchanged, at revision 6, Messages' at revision 2, and the cores' RPC at revision 2.

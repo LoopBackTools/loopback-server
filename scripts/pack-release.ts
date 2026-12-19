@@ -1,5 +1,5 @@
 /**
- * Packs the server line's release: the contract, the server, Messages and the client, built from the
+ * Packs the server line's release: the contract, the server, Messages, Connect and the client, built from the
  * commit checked out, with the manifest of the release in the server's tarball. A deployment's
  * install is held to that manifest by `checkReleases` from `@loopbacktools/server/release`.
  *

@@ -49,9 +49,11 @@
 	"scripts": {
 		"generate": "tsp compile spec/main.tsp --config tspconfig.yaml --warn-as-error && node scripts/schemas.ts && node ../../tools/generate/version.ts",
 		"freeze": "node scripts/freeze.ts",
-		"types": "cd test/service && cf workers types",
-		"typecheck": "pnpm generate && pnpm types && tsc --noEmit && tsc --noEmit -p test/service && tsc --noEmit -p test/arch && tsc --noEmit -p test/domain && tsc --noEmit -p scripts && tsc --noEmit -p vectors",
-		"test": "pnpm generate && pnpm types && vitest run",
+		"freeze:migrations": "node ../../tools/migrations/freeze.ts src/store/migrations.ts test/arch/migrations.shipped.json",
+		"types": "cd test/service && cf workers types && cd ../../dev && cf workers types",
+		"typecheck": "pnpm generate && pnpm types && tsc --noEmit && tsc --noEmit -p test/service && tsc --noEmit -p test/arch && tsc --noEmit -p test/domain && tsc --noEmit -p test/e2e && tsc --noEmit -p dev && tsc --noEmit -p scripts && tsc --noEmit -p vectors",
+		"test": "pnpm generate && pnpm types && vitest run --project '!e2e' && vitest run --project e2e",
+		"test:e2e": "pnpm generate && pnpm types && vitest run --project e2e",
 		"build": "pnpm generate && tsc -p tsconfig.build.json"
 	},
 	"dependencies": {

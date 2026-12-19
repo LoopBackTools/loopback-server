@@ -79,6 +79,19 @@ export default defineConfig({
 					sequence: { groupOrder: 1 },
 				},
 			},
+			// Self-hosted Loopback with Connect in it, as Vite's dev server serves it on a free port
+			// (test/e2e/setup.ts): every call over a real socket. `pnpm test` runs it after the rest.
+			{
+				test: {
+					name: "e2e",
+					include: ["test/e2e/**/*.test.ts"],
+					environment: "node",
+					globalSetup: ["./test/e2e/setup.ts"],
+					testTimeout: 60_000,
+					hookTimeout: 90_000,
+					sequence: { groupOrder: 2 },
+				},
+			},
 			// The architecture rules read the source with the TypeScript compiler, so on Node.
 			{
 				test: {

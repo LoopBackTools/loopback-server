@@ -1,0 +1,62 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { Predicate } from "effect";
+import { createServer } from "vite";
+import type { TestProject } from "vitest/node";
+
+/** The folder of the self-hosted Worker, which the server runs in. */
+const DEV = join(import.meta.dirname, "../../dev");
+
+/** The people the Worker lets in, with tokens for these tests alone. */
+const PEOPLE = {
+	ada: {
+		inbox: "ada-inbox-0123456789abcdef0123456789abcdef01",
+		agents: "ada-agents-0123456789abcdef0123456789abcdef01",
+	},
+	bo: {
+		inbox: "bo-inbox-0123456789abcdef0123456789abcdef0123",
+		agents: "bo-agents-0123456789abcdef0123456789abcdef012",
+	},
+} as const;
+
+declare module "vitest" {
+	export interface ProvidedContext {
+		/** Where the Worker is served: `http://127.0.0.1:<port>`. */
+		readonly origin: string;
+		readonly people: typeof PEOPLE;
+	}
+}
+
+/** Serves self-hosted Loopback with Connect on a free port of this computer, until the tests are done. */
+export default async (project: TestProject) => {
+	if (existsSync(join(DEV, ".dev.vars"))) {
+		throw new Error(
+			"packages/connect/dev/.dev.vars would replace these tests' own tokens. Move it away first.",
+		);
+	}
+
+	process.env["NO_UPDATE_NOTIFIER"] = "1";
+	process.env["WRANGLER_SEND_METRICS"] = "false";
+	process.env["LOOPBACK_TOKENS"] = JSON.stringify(PEOPLE);
+
+	const server = await createServer({
+		configFile: join(DEV, "vite.config.ts"),
+		server: { host: "127.0.0.1", port: 0 },
+		logLevel: "warn",
+	});
+
+	await server.listen();
+
+	const address = server.httpServer?.address();
+
+	if (address === undefined || address === null || Predicate.isString(address)) {
+		await server.close();
+
+		throw new Error("The self-hosted Worker was given no port.");
+	}
+
+	project.provide("origin", `http://127.0.0.1:${address.port}`);
+	project.provide("people", PEOPLE);
+
+	return async () => server.close();
+};

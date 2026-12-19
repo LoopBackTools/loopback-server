@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { newDevice } from "../devices/device.ts";
 import { moveOn } from "./clock.ts";
 import { fetchIt, listen, macOn, newPerson, refusal, send, signed } from "./service.ts";
-import { LIMITED, REACHED } from "./worker.ts";
+import { LIMITED, REACHED, UNASKED } from "./worker.ts";
 
 const live = (store: string) => `/stores/${store}/live`;
 
@@ -180,6 +180,18 @@ describe("a Mac's call", () => {
 
 		expect(response.headers.get("Retry-After")).toBe("60");
 		expect(await refusal(response)).toBe("429 rate.limited");
+		expect(REACHED.get(ada.store)).toBe(before);
+	});
+
+	it("is asked to try again, and reaches no store, while the limit can't be asked", async () => {
+		const ada = newPerson();
+		const mac = await ada.add("mac", "Study Mac");
+		UNASKED.add(mac.id);
+		const before = REACHED.get(ada.store);
+		const response = await macOn(ada, mac).open();
+
+		expect(response.headers.get("Retry-After")).toBe("2");
+		expect(await refusal(response)).toBe("503 retry_later");
 		expect(REACHED.get(ada.store)).toBe(before);
 	});
 

@@ -228,6 +228,24 @@ describe("Messages' entry points", () => {
 	});
 });
 
+describe("Connect's entry points", () => {
+	const CONNECT = entryPointsOf("packages/connect");
+
+	it.each(["packages/connect/README.md", "docs/connect.md"])("are what %s lists", (file) => {
+		expect(tabledIn(read(file), "@loopbacktools/connect").toSorted()).toEqual(CONNECT.toSorted());
+	});
+
+	it("are each named in the repository's README", () => {
+		const row = read("README.md")
+			.split("\n")
+			.find((line) => line.startsWith("| [`@loopbacktools/connect`]"));
+
+		for (const entry of CONNECT) {
+			expect(row, entry).toContain(`(\`${entry.slice("@loopbacktools/connect".length)}\`)`);
+		}
+	});
+});
+
 describe("the contract's entry points", () => {
 	it("are each named in its README", () => {
 		const readme = read("packages/contract/README.md");

@@ -6,7 +6,7 @@ import { RegExpRouter } from "hono/router/reg-exp-router";
 import { API_PATH, PREFIX, REVISION_HEADER, SEAT_HEADER } from "../contract/index.ts";
 import { REVISION } from "../contract/schema.ts";
 import { readBody } from "../domain/body.ts";
-import { refuse, refused } from "../domain/refusals.ts";
+import { refuse, refused, refuseFor } from "../domain/refusals.ts";
 import type { Refusal } from "../domain/refusals.ts";
 import { CONNECT, EVENTS } from "../log/index.ts";
 import { storeOf } from "../store/calls.ts";
@@ -16,7 +16,7 @@ import { registerRoutes } from "./generated/app.gen.ts";
 import type { AppEnv, RouteDeps } from "./generated/runtime.gen.ts";
 import { operations } from "./handlers.ts";
 import type { Call } from "./handlers.ts";
-import { signedCall } from "./signed.ts";
+import { AGAIN_SOON, signedCall } from "./signed.ts";
 
 /**
  * Connect's fetch handler (`@loopbacktools/connect/edge`), in front of one store for each person. A
@@ -24,9 +24,12 @@ import { signedCall } from "./signed.ts";
  * which is checked here, so a request that isn't one of either reaches no store.
  */
 
-export { Unauthorized } from "./caller.ts";
+export { CannotSay, Unauthorized } from "./caller.ts";
 
 export type { Caller, Callers, Limit } from "./caller.ts";
+
+/** The paths a deployment that serves files too must send to its Worker before looking for a file. */
+export const WORKER_FIRST = ["/connect/*"] as const;
 
 /** The stores, as a Durable Object's namespace gives them. */
 export interface Stores {
@@ -50,8 +53,6 @@ export interface Connect<Env> {
 	readonly fetch: (request: Request, env: Env, ctx: ExecutionContext) => Promise<Response>;
 	/** Whether a path is Connect's. */
 	readonly isConnectPath: (path: string) => boolean;
-	/** The paths a deployment that serves files too must send to its Worker first. */
-	readonly workerFirst: readonly ["/connect/*"];
 }
 
 /** What one request is served with. */
@@ -118,6 +119,7 @@ const personCall = (c: Context<AppEnv>) =>
 					refuse("auth.unauthorized"),
 					challenge === undefined ? {} : { "WWW-Authenticate": challenge },
 				),
+			CannotSay: () => turnAway(refuseFor("retry_later", AGAIN_SOON)),
 			BodyTooLarge: () => turnAway(refuse("request.invalid", "The body is too large.")),
 			BodyLost: () => turnAway(refuse("request.invalid", "The body stopped arriving.")),
 		}),
@@ -229,33 +231,47 @@ const named = (response: Response): Response => {
 };
 
 /** Makes Connect of a deployment's parts. */
-export const createConnect = <Env>(options: ConnectOptions<Env>): Connect<Env> => ({
-	fetch: async (request, env, ctx) => {
-		const stores = options.store(env, ctx);
+export const createConnect = <Env extends object>(options: ConnectOptions<Env>): Connect<Env> => {
+	// One environment's are made once, as a gate reads its settings when it is made.
+	const made = new WeakMap<Env, Pick<Serving, "callers" | "limit">>();
 
-		// SAFETY: the namespace is of the class `connectStore` answers, which is a `StoreStub`.
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as above: the platform's own types for a stub can't be named here
-		const at = (id: DurableObjectId) => storeOf(() => stores.get(id) as StoreStub, env);
+	const partsOf = (env: Env) => {
+		const parts = made.get(env) ?? {
+			callers: options.callers(env),
+			limit: options.limit?.(env) ?? ALLOW_ALL,
+		};
 
-		const response = await app.fetch(
-			request,
-			{
-				personStore: (person) => at(stores.idFromName(person)),
-				storeAt: (address) => {
-					try {
-						return at(stores.idFromString(address));
-					} catch {
-						return undefined;
-					}
+		made.set(env, parts);
+
+		return parts;
+	};
+
+	return {
+		fetch: async (request, env, ctx) => {
+			const stores = options.store(env, ctx);
+
+			// SAFETY: the namespace is of the class `connectStore` answers, which is a `StoreStub`.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as above: the platform's own types for a stub can't be named here
+			const at = (id: DurableObjectId) => storeOf(() => stores.get(id) as StoreStub, env);
+
+			const response = await app.fetch(
+				request,
+				{
+					personStore: (person) => at(stores.idFromName(person)),
+					storeAt: (address) => {
+						try {
+							return at(stores.idFromString(address));
+						} catch {
+							return undefined;
+						}
+					},
+					...partsOf(env),
 				},
-				callers: options.callers(env),
-				limit: options.limit?.(env) ?? ALLOW_ALL,
-			},
-			ctx,
-		);
+				ctx,
+			);
 
-		return named(response);
-	},
-	isConnectPath: (path) => path.startsWith(PREFIX),
-	workerFirst: ["/connect/*"],
-});
+			return named(response);
+		},
+		isConnectPath: (path) => path.startsWith(PREFIX),
+	};
+};

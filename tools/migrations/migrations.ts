@@ -11,7 +11,7 @@ import { join, relative } from "node:path";
  * tests (`freeze.ts` writes it in the commit that adds each), and a test holds it as it was, in its
  * place, by its name.
  *
- * Every package of the line whose stores migrate shares this, the server's and Messages': each one's
+ * Every package of the line whose stores migrate shares this, the server's, Messages' and Connect's: each one's
  * architecture tests import it, its `pnpm freeze:migrations` runs `freeze.ts`, and packing a release
  * refuses while a migration of the line's is not recorded as shipped (`unshippedIn`). It imports only
  * Node's own modules, since no package of the workspace resolves from here.

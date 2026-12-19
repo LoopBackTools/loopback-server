@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { storesOf, unshippedIn } from "../tools/migrations/migrations.ts";
+import { OPEN_REVISION as CONNECT_OPEN_REVISION } from "../packages/connect/scripts/open-revision.ts";
 import { OPEN_REVISION } from "../packages/contract/scripts/open-revision.ts";
 import { REVISION as MESSAGES_REVISION } from "../packages/messages/src/contract/schema.ts";
 import { OPEN_REVISION as MESSAGES_OPEN_REVISION } from "../packages/messages/scripts/open-revision.ts";
@@ -12,11 +13,12 @@ import { packLine, serverLine } from "./server-line.ts";
 describe("the server line, as pnpm pack:release packs it", () => {
 	const line = serverLine("/workspace");
 
-	it("releases the contract, the server, Messages and the client, in the order they depend on each other", () => {
+	it("releases the contract, the server, Messages, Connect and the client, in the order they depend on each other", () => {
 		expect(Object.entries(line.folders)).toEqual([
 			["@loopbacktools/contract", "packages/contract"],
 			["@loopbacktools/server", "packages/server"],
 			["@loopbacktools/messages", "packages/messages"],
+			["@loopbacktools/connect", "packages/connect"],
 			["@loopbacktools/client", "packages/client"],
 		]);
 	});
@@ -27,10 +29,11 @@ describe("the server line, as pnpm pack:release packs it", () => {
 		expect(line.out).toBe("/workspace/release");
 	});
 
-	it("names the revision being built of each contract it ships, Loopback's and Messages', which packing refuses while any is open", () => {
+	it("names the revision being built of each contract it ships, Loopback's, Messages' and Connect's, which packing refuses while any is open", () => {
 		expect(line.openRevisions).toEqual({
 			"@loopbacktools/contract": OPEN_REVISION,
 			"@loopbacktools/messages": MESSAGES_OPEN_REVISION,
+			"@loopbacktools/connect": CONNECT_OPEN_REVISION,
 		});
 	});
 
@@ -71,7 +74,7 @@ describe("the server line, as pnpm pack:release packs it", () => {
 		]);
 	});
 
-	it("ships the code generated from each contract and each package's version, and each entry point the server and Messages export", () => {
+	it("ships the code generated from each contract and each package's version, and each entry point the server, Messages and Connect export", () => {
 		expect(line.mustShip).toEqual({
 			"@loopbacktools/contract": ["dist/src/generated/", "openapi/"],
 			"@loopbacktools/server": [
@@ -116,6 +119,23 @@ describe("the server line, as pnpm pack:release packs it", () => {
 				"dist/src/rpc/wire.d.ts",
 				"dist/src/rpc/wire.js",
 			],
+			"@loopbacktools/connect": [
+				"dist/openapi/",
+				"dist/src/contract/generated/",
+				"dist/src/edge/generated/",
+				"dist/src/log/generated/",
+				"vectors/",
+				"dist/src/contract/generated/document.gen.d.ts",
+				"dist/src/contract/generated/document.gen.js",
+				"dist/src/contract/index.d.ts",
+				"dist/src/contract/index.js",
+				"dist/src/contract/schema.d.ts",
+				"dist/src/contract/schema.js",
+				"dist/src/edge/index.d.ts",
+				"dist/src/edge/index.js",
+				"dist/src/store/index.d.ts",
+				"dist/src/store/index.js",
+			],
 			"@loopbacktools/client": ["dist/src/"],
 		});
 	});
@@ -123,6 +143,7 @@ describe("the server line, as pnpm pack:release packs it", () => {
 	it.each([
 		["@loopbacktools/server", "packages/server"],
 		["@loopbacktools/messages", "packages/messages"],
+		["@loopbacktools/connect", "packages/connect"],
 	])("ships every file %s's published exports name, and no other entry point", (name, folder) => {
 		const root = join(import.meta.dirname, "..");
 
@@ -150,7 +171,7 @@ const FOLDERS = Object.fromEntries(
 );
 
 describe("the line's stores' migrations, which packing a release holds to their records", () => {
-	it("are each package's stores its freeze:migrations records: the server's and Messages' two", async () => {
+	it("are each package's stores its freeze:migrations records: the server's, Messages' two and Connect's", async () => {
 		const stores = await Promise.all(
 			Object.entries(FOLDERS).map(async ([name, folder]) => [
 				name,
@@ -185,12 +206,27 @@ describe("the line's stores' migrations, which packing a release holds to their 
 					],
 				],
 			],
+			[
+				"@loopbacktools/connect",
+				[
+					[
+						"packages/connect/src/store/migrations.ts",
+						"packages/connect/test/arch/migrations.shipped.json",
+					],
+				],
+			],
 			["@loopbacktools/client", []],
 		]);
 	});
 
-	it("are each recorded as shipped, as the line ships them", async () => {
-		expect(await unshippedIn(FOLDERS)).toEqual([]);
+	it("are each recorded as shipped, as the line ships them, but for one that was never released", async () => {
+		// Connect's first revision is still being built, so no store of its was ever kept, and its
+		// migrations are free. Packing a release refuses until its revision and they are frozen.
+		const { openRevisions } = serverLine(ROOT);
+
+		const released = Object.entries(FOLDERS).filter(([name]) => openRevisions?.[name] !== 1);
+
+		expect(await unshippedIn(Object.fromEntries(released))).toEqual([]);
 	});
 
 	it("are refused where one isn't recorded, or is recorded otherwise, naming the package and the migration", async () => {

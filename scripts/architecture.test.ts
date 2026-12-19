@@ -28,6 +28,7 @@ import type { Import } from "../tools/architecture/imports.ts";
  *     connect/log        →  server/log
  *     connect/store      →  server/log, server/restart
  *     connect/edge       →  server/log
+ *     connect/dev        →  server/core, server/edge: self-hosted Loopback with Connect, to try it
  *
  * Connect belongs to a person and not a workspace, so it is behind no gate of the inbox's and shares
  * only the server's line and how a store meets newer code. Which of its own parts each may reach is
@@ -141,6 +142,8 @@ const ALLOWED: Reach = {
 	// The development edge composes a deployment from the parts: the inbox's core and edge, beside
 	// Messages' own, which it reaches inside its package.
 	"packages/messages/dev": ["@loopbacktools/server/core", "@loopbacktools/server/edge"],
+	// Connect's is self-hosted Loopback's one Worker, with Connect beside the inbox's edge.
+	"packages/connect/dev": ["@loopbacktools/server/core", "@loopbacktools/server/edge"],
 };
 
 /**
@@ -154,6 +157,12 @@ const COMPOSES: Reach = {
 		"@loopbacktools/server/edge",
 		"packages/messages/src/core",
 		"packages/messages/src/edge",
+	],
+	"packages/connect/dev": [
+		"@loopbacktools/server/core",
+		"@loopbacktools/server/edge",
+		"packages/connect/src/edge",
+		"packages/connect/src/store",
 	],
 };
 
@@ -487,6 +496,7 @@ const WIRE_SOURCES = [
 	"packages/messages/src",
 	"packages/messages/dev",
 	"packages/connect/src",
+	"packages/connect/dev",
 ];
 
 /** Every import of a wire by a module its rule doesn't name, as `"<file>:<line> imports <wire>"`. */

@@ -9,6 +9,9 @@ export { clockHook, ConnectStore, connectStore } from "./store.ts";
 
 export type { ConnectPorts } from "./store.ts";
 
+/** How long an erased store refuses its person, in ms: longer than any token a deployment takes. */
+export { ERASED_KEPT } from "../domain/limits.ts";
+
 export { MIGRATIONS } from "./migrations.ts";
 
 export { PhoneUnavailable, TunnelsFull, TunnelsUnavailable } from "./ports.ts";

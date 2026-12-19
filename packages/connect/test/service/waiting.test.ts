@@ -274,6 +274,18 @@ describe("something on a Mac that needs the person", () => {
 		expect(said()).toEqual([["waiting", ID]]);
 	});
 
+	it("is told still when another Mac settles the same id before the phone heard of it", async () => {
+		const { ada, device, needs } = await withMac();
+		const other = macOn(ada, await ada.add("mac", "Work Mac"));
+		await needs();
+		await other.call("DELETE", `/waiting/${ID}`);
+		await ada.alarm();
+
+		expect(PHONE.calls.map(({ what, mac, id }) => [what, mac, id])).toEqual([
+			["waiting", device.id, ID],
+		]);
+	});
+
 	it("is settled for its own Mac alone, where two Macs use the same id", async () => {
 		const { ada, device, needs, settles } = await withMac();
 		const work = await ada.add("mac", "Work Mac");

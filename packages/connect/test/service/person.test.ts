@@ -228,6 +228,15 @@ describe("a sign-in", () => {
 		expect(await refusal(response)).toBe("401 auth.unauthorized");
 	});
 
+	it("is asked to try again while their sign-in can't be checked", async () => {
+		const response = await send("/devices", {
+			headers: { Authorization: "Bearer unreachable" },
+		});
+
+		expect(response.headers.get("Retry-After")).toBe("2");
+		expect(await refusal(response)).toBe("503 retry_later");
+	});
+
 	it("can't send a body over 16 KB, or one that isn't the contract's", async () => {
 		const ada = newPerson();
 
