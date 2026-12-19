@@ -16,6 +16,7 @@ import type { May } from "../domain/may.ts";
 import { refuse } from "../domain/refusals.ts";
 import { readStatement, registering } from "../domain/statement.ts";
 import type { Stated } from "../domain/statement.ts";
+import { notErased } from "./erasure.ts";
 import { presenceOf } from "./presence.ts";
 import { removalsListed } from "./removals.ts";
 import { Sockets } from "./sockets.ts";
@@ -102,6 +103,7 @@ export const register = Effect.fn("Connect.register")(function* (
 ) {
 	yield* change(
 		Effect.gen(function* () {
+			yield* notErased;
 			const now = yield* Clock.currentTimeMillis;
 			const every = yield* rows();
 			const held = every.find(({ id }) => id === device.id);

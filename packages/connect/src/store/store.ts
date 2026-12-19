@@ -38,6 +38,7 @@ import { DIAL_HEADER, Dialling, REFUSED, RESTART_REASON } from "./calls.ts";
 import type { Answer, StoreStub } from "./calls.ts";
 import { checked, listed, otherMacs, register } from "./devices.ts";
 import { nextDue, runDue } from "./due.ts";
+import { erase, isSpent, notErased } from "./erasure.ts";
 import { hear, leftLive, openLive } from "./live.ts";
 import { admitMac } from "./macs.ts";
 import type { SignedBy } from "./macs.ts";
@@ -144,6 +145,20 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 		return runtime;
 	}
 
+	/** The store, made now if it never was. */
+	async #made(): Promise<ManagedRuntime.ManagedRuntime<Services, never>> {
+		return (
+			this.#runtime ?? this.ctx.blockConcurrencyWhile(async () => this.#runtime ?? this.#open())
+		);
+	}
+
+	/** Leaves nothing at all. The store is then as one that was never made. */
+	async #empty(): Promise<void> {
+		await this.ctx.storage.deleteAlarm();
+		await this.ctx.storage.deleteAll();
+		this.#runtime = undefined;
+	}
+
 	/** Runs `effect`, sets the alarm for what it left to do, and answers what it came to. */
 	async #run<A, C extends ProblemCode>(
 		call: string,
@@ -192,7 +207,9 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 			return { outdated: true };
 		}
 
-		return this.#runtime === undefined ? nobody : this.#run(call, this.#runtime, effect());
+		return this.#runtime === undefined
+			? nobody
+			: this.#run<A, C | "account.deleted">(call, this.#runtime, Effect.flatMap(notErased, effect));
 	}
 
 	async devices(may: May, calling: Calling): Promise<Answer<Devices>> {
@@ -226,11 +243,17 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 			return read;
 		}
 
-		const runtime =
-			this.#runtime ??
-			(await this.ctx.blockConcurrencyWhile(async () => this.#runtime ?? this.#open()));
+		return this.#run("register", await this.#made(), register(store, person, read.device));
+	}
 
-		return this.#run("register", runtime, register(store, person, read.device));
+	/**
+	 * Erases the person, whose account was deleted. One who never used Connect is written down as erased
+	 * too, or a token they still hold could begin a store that nobody would ever erase.
+	 */
+	async erase(calling: Calling): Promise<Answer<void>> {
+		return this.#outdatedFor(calling)
+			? { outdated: true }
+			: this.#run("erase", await this.#made(), erase());
 	}
 
 	async remove(removal: RemovalRequest, may: May, calling: Calling): Promise<Answer<Removals>> {
@@ -368,7 +391,10 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 
 		const exit = await runtime.runPromiseExit(
 			runDue().pipe(
-				Effect.andThen(this.#setAlarm()),
+				Effect.andThen(isSpent),
+				Effect.flatMap((spent) =>
+					spent ? storedCall(async () => this.#empty()) : this.#setAlarm(),
+				),
 				Effect.provideService(Clock.Clock, this[clockHook]()),
 				Effect.tapCause((cause) =>
 					Effect.logError("A store's alarm failed, and is set again", cause).pipe(
@@ -380,6 +406,8 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 
 		if (Exit.isFailure(exit)) {
 			await this.ctx.storage.setAlarm(Date.now() + ALARM_AGAIN_MS);
+		} else if (this.#runtime !== runtime) {
+			await runtime.dispose();
 		}
 	}
 }

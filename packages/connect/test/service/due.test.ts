@@ -90,6 +90,16 @@ const WAYS: Record<keyof typeof DUE, Readonly<Record<string, Leaves>>> = {
 			await mac.call("POST", "/tunnel");
 		},
 	},
+	erasure: {
+		"a deleted account": async ({ ada }) => {
+			await ada.erase();
+		},
+		"a deleted account, with a tunnel that can't be removed": async (of) => {
+			await up(of);
+			CLOUD.down = true;
+			await of.ada.erase();
+		},
+	},
 	waiting: {
 		"something the phone was told of": async ({ mac }) => {
 			await mac.call("POST", "/waiting", { id: "a".repeat(32) });

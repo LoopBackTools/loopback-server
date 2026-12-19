@@ -83,6 +83,20 @@ export const letTunnelsGo = (mac: string, now: number) =>
 		}
 	});
 
+/** Wants every tunnel there is gone, and forgets all else that was known of them. */
+export const everyTunnelGoes = (now: number) =>
+	Effect.gen(function* () {
+		const held = yield* query<Pick<TunnelRow, "name">>`
+			SELECT name FROM tunnels WHERE wanted <> 'gone'
+		`;
+
+		for (const { name } of held) {
+			yield* want(name, "gone", now);
+		}
+
+		yield* query`UPDATE tunnels SET mac = '', address = NULL, used_at = 0`;
+	});
+
 /** A Mac is here: whatever rested while it was away comes back, at the address it had. */
 export const wakeTunnels = (mac: string, now: number) =>
 	Effect.gen(function* () {

@@ -2,6 +2,7 @@
 // Every call goes to the Worker's own `fetch`.
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
+import { Effect } from "effect";
 import type { Schema } from "effect";
 import { API_PATH } from "../../src/contract/index.ts";
 import type {
@@ -13,6 +14,7 @@ import type {
 	ToMac,
 	WindowOpened,
 } from "../../src/contract/index.ts";
+import { eraseFrom } from "../../src/store/index.ts";
 import { machineOf, newDevice, registrationOf } from "../devices/device.ts";
 import type { Device } from "../devices/device.ts";
 import { b64u, fields, fromB64u, randomBytes, sha256 } from "../devices/keys.ts";
@@ -90,6 +92,8 @@ export const newPerson = () => {
 
 			return device;
 		},
+		/** Their account was deleted. */
+		erase: async () => Effect.runPromise(eraseFrom(exports.ConnectStore, name, {})),
 		/** Runs the store's alarm now, if one is set. */
 		alarm: async () => runDurableObjectAlarm(stub()),
 		/** Every row of every table of the store, as text. */

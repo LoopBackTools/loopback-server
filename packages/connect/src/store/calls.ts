@@ -119,6 +119,7 @@ export interface StoreStub {
 	readonly removeTunnel: (by: SignedBy, calling: Calling) => Promise<Answer<void>>;
 	readonly waiting: (by: SignedBy, id: string, calling: Calling) => Promise<Answer<void>>;
 	readonly settled: (by: SignedBy, id: string, calling: Calling) => Promise<Answer<void>>;
+	readonly erase: (calling: Calling) => Promise<Answer<void>>;
 	/** Opens a WebSocket (`Dialling`). */
 	readonly fetch: (request: Request) => Promise<Response>;
 }
@@ -240,6 +241,7 @@ export const storeOf = (
 			),
 		settled: (by: SignedBy, id: string) =>
 			ask<void, MacRefuses>(async (store) => store.settled(by, id, calling), false),
+		erase: () => ask<void, never>(async (store) => store.erase(calling), true),
 		dial: (dial: Dial) =>
 			ask<Response, DialRefuses>(async (store) => {
 				const response = await store.fetch(

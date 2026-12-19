@@ -10,6 +10,8 @@ export interface OpenSockets {
 	readonly accept: (tag: string) => { readonly client: WebSocket; readonly ours: WebSocket };
 	/** The open sockets under `tag`. */
 	readonly under: (tag: string) => ReadonlyArray<WebSocket>;
+	/** Every open socket. */
+	readonly open: () => ReadonlyArray<WebSocket>;
 	/** The tag of a socket. */
 	readonly tagOf: (socket: WebSocket) => string | undefined;
 	/** When a Mac was last heard from: `stored`, or its last `ping`, which wakes nothing. */
@@ -42,8 +44,10 @@ export const send = (socket: WebSocket, text: string): void => {
 };
 
 export const socketsOf = (ctx: DurableObjectState): OpenSockets => {
-	const under = (tag: string) =>
+	const open = (tag?: string) =>
 		ctx.getWebSockets(tag).filter(({ readyState }) => readyState === WebSocket.OPEN);
+
+	const under = (tag: string) => open(tag);
 
 	return {
 		accept: (tag) => {
@@ -53,6 +57,7 @@ export const socketsOf = (ctx: DurableObjectState): OpenSockets => {
 			return { client, ours };
 		},
 		under,
+		open: () => open(),
 		tagOf: (socket) => ctx.getTags(socket)[0],
 		heard: (mac, stored) => {
 			const pings = under(macTag(mac)).flatMap(

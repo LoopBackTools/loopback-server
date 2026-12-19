@@ -1,6 +1,7 @@
 import { Clock, Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { REMOVAL_KEPT, TUNNEL_RESTS_AFTER } from "../domain/limits.ts";
+import { spentAt } from "./erasure.ts";
 import type { Sockets } from "./sockets.ts";
 import { query } from "./storage.ts";
 import { runTunnels } from "./tunnels.ts";
@@ -52,6 +53,11 @@ export const DUE = {
 	waiting: {
 		next: query`SELECT MIN(due_at) AS at FROM waiting`,
 		run: runWaiting,
+	},
+	erasure: {
+		next: spentAt,
+		// The store itself does it, as nothing can be asked of its tables after (`alarm`).
+		run: () => Effect.void,
 	},
 } as const satisfies Record<string, Work>;
 

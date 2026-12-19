@@ -3,6 +3,8 @@
  * answers, with its tunnels and its way of telling a phone if it has them, and hands its namespace to
  * `createConnect` (`@loopbacktools/connect/edge`).
  */
+export { eraseFrom, StoreUnreachable } from "./erase.ts";
+
 export { clockHook, ConnectStore, connectStore } from "./store.ts";
 
 export type { ConnectPorts } from "./store.ts";

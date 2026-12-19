@@ -1,0 +1,78 @@
+import { Clock, Effect } from "effect";
+import { SqlClient } from "effect/sql";
+import { CLOSE } from "../contract/index.ts";
+import { ERASED_KEPT } from "../domain/limits.ts";
+import { refuse } from "../domain/refusals.ts";
+import { close, macTag, Sockets } from "./sockets.ts";
+import { change, query, stored } from "./storage.ts";
+import { everyTunnelGoes } from "./tunnels.ts";
+
+/**
+ * A person's account was deleted. Everything of theirs goes at once but the names of tunnels that are
+ * still up, as nothing else knows what is left to remove. The store then refuses every call, for longer
+ * than any token is good for, and once the last tunnel has gone too there is nothing left of it.
+ */
+
+const GONE = "This account was deleted.";
+
+/** The tables that aren't emptied: each is seen to by itself. Any other is, one added later too. */
+const KEPT = new Set(["person", "tunnels", "effect_sql_migrations"]);
+
+/** Refuses a person whose account was deleted. */
+export const notErased = Effect.gen(function* () {
+	const erased = yield* query`SELECT 1 FROM person WHERE erased_at IS NOT NULL`;
+
+	if (erased.length > 0) {
+		return yield* refuse("account.deleted");
+	}
+
+	return undefined;
+});
+
+/** Erases the person, in one change. Done twice, it is as done once. */
+export const erase = Effect.fn("Connect.erase")(function* () {
+	const sockets = yield* Sockets;
+	const sql = yield* SqlClient.SqlClient;
+
+	yield* change(
+		Effect.gen(function* () {
+			const now = yield* Clock.currentTimeMillis;
+
+			yield* query`
+				INSERT INTO person (one, id, erased_at) VALUES (1, '', ${now})
+				ON CONFLICT (one) DO UPDATE SET id = '', erased_at = COALESCE(erased_at, excluded.erased_at)
+			`;
+			yield* everyTunnelGoes(now);
+
+			const tables = yield* query<{ readonly name: string }>`
+				SELECT name FROM sqlite_master
+				WHERE type = 'table' AND name NOT LIKE 'sqlite!_%' ESCAPE '!' AND name NOT LIKE '!_%' ESCAPE '!'
+			`;
+
+			for (const { name } of tables) {
+				if (!KEPT.has(name)) {
+					yield* stored(sql`DELETE FROM ${sql(name)}`);
+				}
+			}
+		}),
+	);
+
+	for (const socket of sockets.open()) {
+		const isMac = sockets.tagOf(socket)?.startsWith(macTag("")) === true;
+		close(socket, isMac ? CLOSE.removed : CLOSE.left, GONE);
+	}
+});
+
+/** When nothing of an erased store is needed any more, if that is known yet. */
+export const spentAt = query<{ readonly at: number | null }>`
+	SELECT erased_at + ${ERASED_KEPT} AS at FROM person
+	WHERE erased_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM tunnels)
+`;
+
+/** Whether nothing of the store is needed any more. */
+export const isSpent = Effect.gen(function* () {
+	const now = yield* Clock.currentTimeMillis;
+	const [row] = yield* spentAt;
+
+	return row !== undefined && row.at !== null && row.at <= now;
+});
