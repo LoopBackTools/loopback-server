@@ -23,10 +23,10 @@ using OpenAPI;
  * `@method`, `@target-uri` and, with a body, `content-digest`, with `created`, `nonce`, `keyid` (the
  * public key itself), `alg="ecdsa-p256-sha256"` and `tag="loopback-connect-1"`.
  *
- * A refusal is a `Problem`. Every response names the latest revision of this contract the server
- * knows in `Loopback-Connect-Revision`. A revision only ever adds, and every released one stays served,
- * since an installed app can't reload as a page can. A reader passes over a field or a message it
- * doesn't know.
+ * A refusal is a `Problem`, with its code in `Loopback-Connect-Refusal` too. Every response names the
+ * latest revision of this contract the server knows in `Loopback-Connect-Revision`. A revision only
+ * ever adds, and every released one stays served, since an installed app can't reload as a page can. A
+ * reader passes over a field or a message it doesn't know.
  *
  * The WebSockets close with 4001 when the Mac is updating, so connect again; 4002 when the other side
  * left the pairing window, and 4003 when its time is up, so start again with a new window; 4004 when a
@@ -488,7 +488,7 @@ model Reveal {
 /** The joiner's keys over `loopback-connect/proof/1`, the side, the transcript. */
 model Proof {
 	type: "proof";
-	proof: Signatures;
+	signatures: Signatures;
 
 	/** Whether the joiner scanned the holder's code. It only tells the holder what to show. */
 	scanned: boolean;
@@ -504,7 +504,7 @@ model ApprovedMac {
 /** The holder's answer: its own proof, and the Macs the joiner may now reach. */
 model Approved {
 	type: "approved";
-	proof: Signatures;
+	signatures: Signatures;
 	@maxItems(16) macs: ApprovedMac[];
 
 	/** The holder's approval key over `loopback-connect/macs/1`, the transcript, each Mac in turn. */
@@ -626,51 +626,71 @@ model Problem {
 	now?: utcDateTime;
 }
 
+/**
+ * What every refusal says in its headers too, for a client that is never given the body of a WebSocket
+ * it was refused, as Apple's isn't.
+ */
+model Refuses {
+	/** The body's `code`. */
+	@header("Loopback-Connect-Refusal") refusal: string;
+}
+
 @error
 model BadRequest {
 	@statusCode statusCode: 400;
+	...Refuses;
 	@body body: Problem;
 }
 
 @error
 model Unauthorized {
 	@statusCode statusCode: 401;
+	...Refuses;
+
+	/** With `signature.clock`: the body's `now`. */
+	@header("Loopback-Connect-Now") now?: string;
 	@body body: Problem;
 }
 
 @error
 model Forbidden {
 	@statusCode statusCode: 403;
+	...Refuses;
 	@body body: Problem;
 }
 
 @error
 model NotFound {
 	@statusCode statusCode: 404;
+	...Refuses;
 	@body body: Problem;
 }
 
 @error
 model Conflict {
 	@statusCode statusCode: 409;
+	...Refuses;
 	@body body: Problem;
 }
 
 @error
 model Gone {
 	@statusCode statusCode: 410;
+	...Refuses;
 	@body body: Problem;
 }
 
 @error
 model UpgradeRequired {
 	@statusCode statusCode: 426;
+	...Refuses;
 	@body body: Problem;
 }
 
 @error
 model TooManyRequests {
 	@statusCode statusCode: 429;
+	...Refuses;
 	@header("Retry-After") retryAfter: int32;
 	@body body: Problem;
 }
@@ -678,6 +698,7 @@ model TooManyRequests {
 @error
 model Unavailable {
 	@statusCode statusCode: 503;
+	...Refuses;
 	@header("Retry-After") retryAfter: int32;
 	@body body: Problem;
 }

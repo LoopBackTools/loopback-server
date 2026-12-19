@@ -74,16 +74,15 @@ declare module "./generated/runtime.gen.ts" {
 const write = log(CONNECT);
 
 /** Answers a refusal as a response. */
-const answerRefusal = (refusal: Refusal, headers: Record<string, string> = {}): Response => {
-	const { status, body } = refused(refusal);
+const answerRefusal = (refusal: Refusal, more: Record<string, string> = {}): Response => {
+	const { status, body, headers } = refused(refusal);
+	const all = new Headers(more);
 
-	return Response.json(body, {
-		status,
-		headers: {
-			...headers,
-			...(refusal.retryAfter !== undefined && { "Retry-After": String(refusal.retryAfter) }),
-		},
-	});
+	for (const [name, value] of Object.entries(headers)) {
+		all.set(name, String(value));
+	}
+
+	return Response.json(body, { status, headers: all });
 };
 
 /** A request answered already, before its route: it was refused. */

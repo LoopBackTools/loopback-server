@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { Problem } from "../../src/contract/index.ts";
 import { newDevice } from "../devices/device.ts";
 import { moveOn } from "./clock.ts";
 import { fetchIt, listen, macOn, newPerson, refusal, send, signed } from "./service.ts";
@@ -76,10 +77,17 @@ describe("a Mac's call", () => {
 
 		const late = await fetchIt(await signed(mac, path, { upgrade: true, at: Date.now() - 62_000 }));
 
-		expect(await late.json()).toMatchObject({
+		const problem: Problem = await late.json();
+
+		expect(problem).toMatchObject({
 			code: "signature.clock",
 			now: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/),
 		});
+		// A client that was refused a WebSocket may be given the headers alone.
+		expect([
+			late.headers.get("Loopback-Connect-Refusal"),
+			late.headers.get("Loopback-Connect-Now"),
+		]).toEqual(["signature.clock", problem.now]);
 		expect(REACHED.get(ada.store)).toBe(before);
 	});
 

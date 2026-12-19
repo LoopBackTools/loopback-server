@@ -1,5 +1,5 @@
 import { Data } from "effect";
-import { problem } from "../contract/index.ts";
+import { NOW_HEADER, problem, REFUSAL_HEADER } from "../contract/index.ts";
 import type { Problem, ProblemCode } from "../contract/index.ts";
 
 /**
@@ -65,13 +65,19 @@ export const refuseFor = <const C extends Waits>(code: C, retryAfter: number): R
 	new Refusal<C>({ code, retryAfter: Math.max(1, Math.ceil(retryAfter)) });
 
 /** A refusal as it is answered: at its status, as a `Problem`. */
-export type Refused<C extends ProblemCode> = C extends Waits
+export type Refused<C extends ProblemCode> = C extends ProblemCode
 	? {
 			readonly status: (typeof REFUSALS)[C][0];
 			readonly body: Problem;
-			readonly headers: { readonly "Retry-After": number };
+			readonly headers: C extends Waits ? Said & { readonly "Retry-After": number } : Said;
 		}
-	: { readonly status: (typeof REFUSALS)[C][0]; readonly body: Problem };
+	: never;
+
+/** What a refusal says in its headers as well as its body. */
+interface Said {
+	readonly [REFUSAL_HEADER]: ProblemCode;
+	readonly [NOW_HEADER]?: string;
+}
 
 /** What a refusal is answered as. */
 export const refused = <C extends ProblemCode>({
@@ -82,9 +88,11 @@ export const refused = <C extends ProblemCode>({
 }: Refusal<C>): Refused<C> => {
 	const [status, words] = REFUSALS[code];
 
+	const ours = now === undefined ? undefined : new Date(now).toISOString();
+
 	const body = problem(code, told ?? words, {
 		...(retryAfter !== undefined && { retryAfterSeconds: retryAfter }),
-		...(now !== undefined && { now: new Date(now).toISOString() }),
+		...(ours !== undefined && { now: ours }),
 	});
 
 	// SAFETY: the two refusals that wait are made with a time to wait, and no other is (`refuseFor`).
@@ -92,6 +100,10 @@ export const refused = <C extends ProblemCode>({
 	return {
 		status,
 		body,
-		...(retryAfter !== undefined && { headers: { "Retry-After": retryAfter } }),
+		headers: {
+			[REFUSAL_HEADER]: code,
+			...(ours !== undefined && { [NOW_HEADER]: ours }),
+			...(retryAfter !== undefined && { "Retry-After": retryAfter }),
+		},
 	} as Refused<C>;
 };

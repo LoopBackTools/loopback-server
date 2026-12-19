@@ -117,6 +117,21 @@ with `tunnel.unavailable`, and everything else works.
   store's address can make a key of their own and call it as often as they like. Each call is refused, and
   each one wakes the store.
 
+## What stands in front of it
+
+Whatever refuses a call because too much was asked must answer **429, never a 5xx**. A Mac takes a 5xx for
+a service that isn't there, and lets the devices on its own list in after a while. A 429 keeps it waiting,
+so nobody on the same internet address can open that way for it by asking too often.
+
+nginx answers 503 for its own limits unless it is told otherwise
+([`limit_req`](https://nginx.org/en/docs/http/ngx_http_limit_req_module.html),
+[`limit_conn`](https://nginx.org/en/docs/http/ngx_http_limit_conn_module.html)):
+
+```nginx
+limit_req_status 429;
+limit_conn_status 429;
+```
+
 ## Deleting an account
 
 `eraseFrom(namespace, person, env)` erases a person's store. Call it when their account is deleted. It is safe

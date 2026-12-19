@@ -12,6 +12,13 @@ export const API_PATH = "/connect/v1";
 export const REVISION_HEADER = "Loopback-Connect-Revision";
 
 /**
+ * The headers a refusal's code is in, and with `signature.clock` our time, as in its body. A client that
+ * was refused a WebSocket may be given the headers and never the body.
+ */
+export const REFUSAL_HEADER = "Loopback-Connect-Refusal";
+export const NOW_HEADER = "Loopback-Connect-Now";
+
+/**
  * The header the holder of a pairing window says it is with. Its name has `token` in it, so a request
  * log hides its value.
  */

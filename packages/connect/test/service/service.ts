@@ -115,9 +115,14 @@ export const newPerson = () => {
 
 export type Person = ReturnType<typeof newPerson>;
 
-/** The code a response refuses with. */
+/** The code a response refuses with, which its headers must say as its body does. */
 export const refusal = async (response: Response): Promise<string> => {
 	const body: Problem = await response.json();
+	const said = response.headers.get("Loopback-Connect-Refusal");
+
+	if (said !== body.code) {
+		throw new Error(`The body refuses with ${body.code}, and the headers with ${String(said)}.`);
+	}
 
 	return `${response.status} ${body.code}`;
 };
