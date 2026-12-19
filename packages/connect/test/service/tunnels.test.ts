@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Tunnel } from "../../src/contract/index.ts";
 import { remove } from "../../src/store/removals.ts";
 import { replaceTunnelKey, startTunnel } from "../../src/store/tunnels.ts";
+import { madeId } from "../devices/between.ts";
 import { moveOn } from "./clock.ts";
 import { macOn, newPerson, refusal, until } from "./service.ts";
 import type { Person } from "./service.ts";
@@ -293,7 +294,7 @@ describe("a tunnel of ours", () => {
 		const { ada, device } = await withMac();
 
 		const tunnels = await inside(ada, async ({ take, rows }) => {
-			await take(remove({ device: device.id }, "everything"));
+			await take(remove({ ask: madeId(), device: device.id }, "everything"));
 			await take(startTunnel(device.id));
 
 			return rows()["tunnels"];
@@ -308,7 +309,7 @@ describe("a tunnel of ours", () => {
 		const changes = await inside(ada, async ({ take, rows }) => {
 			await Promise.all([
 				take(replaceTunnelKey(device.id)),
-				take(remove({ device: device.id }, "everything")),
+				take(remove({ ask: madeId(), device: device.id }, "everything")),
 			]);
 
 			return rows()["key_changes"];
@@ -499,7 +500,7 @@ describe("what is wanted of a tunnel", () => {
 			await mac.call("POST", "/tunnel");
 			const [name = ""] = await namesOf(ada);
 			await expect.poll(() => callsOf(name).length).toBe(1);
-			await ada.remove({ device: device.id });
+			await ada.remove({ ask: madeId(), device: device.id });
 			CLOUD.down = late === "unavailable";
 			resolve();
 			await expect.poll(() => callsOf(name).length).toBeGreaterThan(1);

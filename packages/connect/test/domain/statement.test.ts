@@ -9,6 +9,7 @@ import {
 	registering,
 	removedBytes,
 	seenBytes,
+	targetOf,
 } from "../../src/domain/statement.ts";
 import { verify } from "../../src/domain/keys.ts";
 import { vectors } from "./vectors.ts";
@@ -104,9 +105,15 @@ describe("a statement", () => {
 
 describe("what a Mac signs", () => {
 	it("is the same bytes as the shared values, for a removal it carried out", () => {
-		const { order, out, seen, bytes: expected } = vectors.removed;
+		for (const said of Object.values(vectors.removed)) {
+			const target = targetOf(said);
 
-		expect(hex(removedBytes(order, out, seen))).toBe(expected);
+			if (target === undefined) {
+				throw new Error("Each names what was to go.");
+			}
+
+			expect(hex(removedBytes(said, target, said.out, said.seen))).toBe(said.bytes);
+		}
 	});
 
 	it("names its list's number and print in `seen`", async () => {

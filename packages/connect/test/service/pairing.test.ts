@@ -140,13 +140,24 @@ describe("what a device works out alone is what the shared values say", () => {
 		}
 
 		const { machine } = vectors.keys.mac;
-		const { order, out, seen, bytes, signature } = vectors.removed;
+		const { removed } = vectors;
 
 		expect(
 			await verified(machine.public, list.seen.sig, seenBytes(list.seen.number, list.seen.print)),
 		).toBe(true);
-		expect(hexOf(removedBytes(order, out, seen))).toBe(bytes);
-		expect(await verified(machine.public, signature, removedBytes(order, out, seen))).toBe(true);
+
+		for (const [about, said] of Object.entries(removed)) {
+			const bytes = removedBytes(said, said.out, said.seen);
+			expect(hexOf(bytes), about).toBe(said.bytes);
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			expect(await verified(machine.public, said.signature, bytes), about).toBe(true);
+			// Each is a true answer of that Mac's, and none is one to what the first was asked.
+			const asFirst = removedBytes(removed.device, said.out, said.seen);
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			expect(await verified(machine.public, said.signature, asFirst), about).toBe(
+				about === "device",
+			);
+		}
 	});
 
 	it("for a grant by a device on the list, and for one by the Mac's own app", async () => {
@@ -648,7 +659,9 @@ describe("an agent's call to another Mac", () => {
 		between.answerMacs = () => ({ macs: [macOf(other.id)] });
 		const call = await mac.callFor(other.id);
 		const order = crypto.randomUUID().replaceAll("-", "");
-		await wire.give({ said: JSON.stringify({ type: "removal", order, device: other.id }) });
+		await wire.give({
+			said: JSON.stringify({ type: "removal", order, ask: order, device: other.id }),
+		});
 		expect("isOpen" in call && call.isOpen()).toBe(false);
 		expect(await mac.callFor(other.id)).toHaveProperty("why");
 	});

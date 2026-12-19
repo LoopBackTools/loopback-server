@@ -30,9 +30,10 @@ describe("a message of the Mac's WebSocket", () => {
 		);
 
 		expect(forms.toSorted()).toEqual([
-			"removal device order",
-			"removal entry order",
-			"removed held order out seen signature",
+			"removal ask device order",
+			"removal ask entry order",
+			"removed ask device held order out seen signature",
+			"removed ask entry held order out seen signature",
 			"seen",
 			"seen pass seen waiting",
 			"seen seen",

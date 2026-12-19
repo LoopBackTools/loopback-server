@@ -28,6 +28,7 @@ const REFUSALS = {
 	"device.not_found": [404, "There is no such device."],
 	"removal.not_found": [404, "That removal has no answer here."],
 	"removals.full": [409, "Too many removals are waiting already. Connect a Mac to finish them."],
+	"removal.ask_used": [409, "That number was for another removal. Draw a new one."],
 	"window.closed": [409, "The pairing window is closed. Open a new one."],
 	"windows.full": [409, "Too many pairing windows are open. Wait for one to close."],
 	"live.upgrade_required": [426, "Open this as a WebSocket."],

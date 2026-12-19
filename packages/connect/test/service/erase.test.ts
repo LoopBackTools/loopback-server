@@ -2,6 +2,7 @@ import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Tunnel } from "../../src/contract/index.ts";
 import { newDevice } from "../devices/device.ts";
+import { madeId } from "../devices/between.ts";
 import type { Device } from "../devices/device.ts";
 import { moveOn } from "./clock.ts";
 import { PHONE, resetPhone } from "./phone.ts";
@@ -39,12 +40,20 @@ const rows = async (person: Person) =>
 
 /** Has a Mac asked to remove a phone, which it answers, so that the store keeps the answer and the Mac's key. */
 const answersOne = async (ada: Person, study: Device, mac: ReturnType<typeof macOn>) => {
-	const { orders } = await ada.remove({ mac: study.id, entry: crypto.randomUUID() });
-	const order = orders[0]?.id ?? "";
+	const entry = crypto.randomUUID();
+	const ask = madeId();
+	const { orders } = await ada.remove({ ask, mac: study.id, entry });
+	const asked = { order: orders[0]?.id ?? "", ask, entry };
 	const out = [{ id: "A".repeat(43), name: "Ada\u2019s old iPhone" }];
 	const seen = await mac.seen(1);
 	const line = await mac.connect();
-	line.say({ type: "removed", order, out, seen, signature: await mac.removed(order, out, seen) });
+	line.say({
+		type: "removed",
+		...asked,
+		out,
+		seen,
+		signature: await mac.removed(asked, out, seen),
+	});
 	await expect
 		.poll(async () => (await ada.devices()).removals)
 		.toMatchObject([{ finished: { out: 1 } }]);
@@ -121,7 +130,7 @@ describe("an account that is deleted", () => {
 				ada.ask("GET", "/devices"),
 				ada.register(study),
 				ada.register(other),
-				ada.ask("POST", "/removals", { device: study.id }),
+				ada.ask("POST", "/removals", { ask: madeId(), device: study.id }),
 				ada.ask("POST", "/windows", { holder: study.id }),
 				ada.join(window),
 				mac.open(),

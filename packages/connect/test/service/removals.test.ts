@@ -1,10 +1,21 @@
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
-import type { Devices, RemovalMessage, Seen, ToMac } from "../../src/contract/index.ts";
+import type {
+	Devices,
+	RemovalAnswer,
+	RemovalMessage,
+	Removals,
+	Seen,
+	ToMac,
+} from "../../src/contract/index.ts";
 import { close } from "../../src/store/sockets.ts";
 import { machineOf, newDevice } from "../devices/device.ts";
 import type { Device } from "../devices/device.ts";
+import { madeId } from "../devices/between.ts";
 import { newKey } from "../devices/keys.ts";
+import { Press } from "../devices/removing.ts";
+import { askedIn } from "../devices/signed.ts";
+import type { Removing } from "../devices/signed.ts";
 import { moveOn } from "./clock.ts";
 import { answerTo, failingAt, macOn, newPerson, refusal, until } from "./service.ts";
 import type { Person } from "./service.ts";
@@ -31,7 +42,7 @@ const removalIn = (message: ToMac): RemovalMessage => {
 /** What a Mac answers a removal with. */
 const removedFor = async (
 	mac: Mac,
-	order: string,
+	asked: Removing,
 	out: ReadonlyArray<Device>,
 	seen: Seen,
 	held?: Seen,
@@ -40,11 +51,11 @@ const removedFor = async (
 
 	return {
 		type: "removed",
-		order,
+		...askedIn(asked),
 		out: gone,
 		seen,
 		...(held !== undefined && { held: held.print }),
-		signature: await mac.removed(order, gone, seen),
+		signature: await mac.removed(asked, gone, seen),
 	};
 };
 
@@ -52,14 +63,14 @@ const removedFor = async (
 const finish = async (
 	mac: Mac,
 	line: Awaited<ReturnType<Mac["connect"]>>,
-	orders: ReadonlyArray<string>,
+	removals: ReadonlyArray<RemovalMessage>,
 ) => {
 	const seen = await mac.seen(1, "A".repeat(43));
 	let held: Seen | undefined;
 
-	for (const order of new Set(orders)) {
+	for (const removal of new Map(removals.map((each) => [each.order, each])).values()) {
 		// oxlint-disable-next-line no-await-in-loop -- one after another, on one connection
-		line.say(await removedFor(mac, order, [], seen, held));
+		line.say(await removedFor(mac, removal, [], seen, held));
 		held = seen;
 	}
 
@@ -78,12 +89,13 @@ describe("removing a device", () => {
 	it("makes an order for every Mac, sent each time it connects until it answers", async () => {
 		const { ada, device, phone, mac } = await household();
 		const work = await ada.add("mac", "Work Mac");
-		const { orders } = await ada.remove({ device: phone.id });
+		const ask = madeId();
+		const { orders } = await ada.remove({ ask, device: phone.id });
 
 		expect(orders.map((order) => order.mac).toSorted()).toEqual([device.id, work.id].toSorted());
 
 		const mine = orders.find((order) => order.mac === device.id)?.id;
-		const expected = { type: "removal", order: mine, device: phone.id };
+		const expected = { type: "removal", order: mine, ask, device: phone.id };
 		const first = await mac.connect();
 		await first.take();
 		expect(await first.take()).toEqual(expected);
@@ -129,29 +141,142 @@ describe("removing a device", () => {
 
 			expect(first.type).toBe("seen");
 
-			const heard: Array<string> = [];
+			const heard: Array<RemovalMessage> = [];
 
 			while (ours.size > 0) {
 				// oxlint-disable-next-line no-await-in-loop -- as above
-				const { order } = removalIn(await line.take());
-				heard.push(order);
-				ours.delete(order);
+				const removal = removalIn(await line.take());
+				heard.push(removal);
+				ours.delete(removal.order);
 			}
 
 			// Those that were counted came first, each once.
 			const counted = heard.slice(0, "waiting" in first ? first.waiting : 0);
-			expect(new Set(counted).size).toBe(counted.length);
+			expect(new Set(counted.map(({ order }) => order)).size).toBe(counted.length);
 			// oxlint-disable-next-line no-await-in-loop -- as above
 			await finish(mac, line, heard);
 		}
 	});
 
-	it("pressed twice is one order for a Mac that was never sent it", async () => {
+	it("asked for again with the same number is the same orders, and no more of them", async () => {
 		const { ada, phone, mac } = await household();
-		const once = await ada.remove({ device: phone.id });
+		await ada.add("mac", "Work Mac");
+		const ask = madeId();
+		const once = await ada.remove({ ask, device: phone.id });
 
-		expect(await ada.remove({ device: phone.id })).toEqual(once);
-		expect(await (await mac.connect()).take()).toEqual({ type: "seen", waiting: 1 });
+		expect(once.orders).toHaveLength(2);
+		expect(await ada.remove({ ask, device: phone.id })).toEqual(once);
+		const line = await mac.connect();
+		expect(await line.take()).toEqual({ type: "seen", waiting: 1 });
+		expect(await ada.remove({ ask, device: phone.id })).toEqual(once);
+		expect((await ada.devices()).removals).toHaveLength(2);
+	});
+
+	it.each([false, true])(
+		"asked for again with the same number is the same once the device has gone, and takes out none that came back: web %s",
+		async (web) => {
+			const { ada, phone, mac } = await household();
+			const body = { ask: madeId(), device: phone.id };
+			const press = async () => (await ada.ask("POST", "/removals", body, web)).json<Removals>();
+			const once = await press();
+			const line = await mac.connect();
+			await line.take();
+			line.say(await removedFor(mac, removalIn(await line.take()), [phone], await mac.seen(1)));
+			await line.take();
+			expect((await ada.devices()).devices.map(({ id }) => id)).not.toContain(phone.id);
+
+			expect(once.orders).toHaveLength(1);
+			expect(await press()).toEqual(once);
+
+			expect((await ada.register(phone)).status).toBe(200);
+			expect(await press()).toEqual(once);
+			const { devices } = await ada.devices();
+			expect(devices.find(({ id }) => id === phone.id)).toMatchObject({ leaving: false });
+		},
+	);
+
+	it("asked for again with a number whose orders are partly gone is those that are left", async () => {
+		const { ada, device, phone, mac } = await household();
+		const work = await ada.add("mac", "Work Mac");
+		const line = await mac.connect();
+		await line.take();
+		await ada.remove({ device: phone.id });
+		// This Mac has one fewer waiting from here on, so only the other's eighth makes room for a ninth.
+		line.say(await removedFor(mac, removalIn(await line.take()), [phone], await mac.seen(1)));
+		await line.take();
+
+		for (let n = 0; n < 6; n += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			await ada.remove({ device: phone.id });
+		}
+
+		const ask = madeId();
+		const { orders } = await ada.remove({ ask, device: phone.id });
+		expect(orders.map((order) => order.mac).toSorted()).toEqual([device.id, work.id].toSorted());
+		await ada.remove({ device: phone.id });
+
+		expect((await ada.remove({ ask, device: phone.id })).orders).toEqual(
+			orders.filter((order) => order.mac === device.id),
+		);
+
+		// None is left once this Mac is removed and the other one's is gone already: a removal of its own.
+		await ada.remove({ device: device.id });
+		const [anew] = (await ada.remove({ ask, device: phone.id })).orders;
+		expect(anew).toMatchObject({ mac: work.id });
+		expect(orders.map(({ id }) => id)).not.toContain(anew?.id);
+	});
+
+	it("is refused under a number that was for anything else, and another person's is nobody's here", async () => {
+		const { ada, device, phone } = await household();
+		const work = await ada.add("mac", "Work Mac");
+		const bo = newPerson();
+		const theirs = await bo.add("phone", "Phone");
+		await bo.add("mac", "Bo's Mac");
+		const [ask, askOfEntry] = [madeId(), madeId()];
+		const entry = crypto.randomUUID();
+		await ada.remove({ ask, device: phone.id });
+		await ada.remove({ ask: askOfEntry, mac: device.id, entry });
+
+		for (const body of [
+			{ ask, device: work.id },
+			{ ask, mac: device.id, entry },
+			{ ask: askOfEntry, device: phone.id },
+			{ ask: askOfEntry, mac: device.id, entry: crypto.randomUUID() },
+			{ ask: askOfEntry, mac: work.id, entry },
+		]) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			expect(await refusal(await ada.ask("POST", "/removals", body))).toBe("409 removal.ask_used");
+		}
+
+		const { devices, removals } = await ada.devices();
+		expect(removals).toHaveLength(3);
+		expect(devices.find(({ id }) => id === work.id)).toMatchObject({ leaving: false });
+		expect((await bo.remove({ ask, device: theirs.id })).orders).toHaveLength(1);
+	});
+
+	it.each([
+		["none", {}],
+		["one in capitals", { ask: "A".repeat(32) }],
+		["one too short", { ask: "a".repeat(31) }],
+	])("is refused without a number of its own: %s", async (_what, given) => {
+		const { ada, phone } = await household();
+		const body = { device: phone.id, ...given };
+
+		for (const web of [false, true]) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			expect(await refusal(await ada.ask("POST", "/removals", body, web))).toBe(
+				"400 request.invalid",
+			);
+		}
+	});
+
+	it("pressed again is another order, though no Mac was ever sent the first", async () => {
+		const { ada, phone, mac } = await household();
+		const [once] = (await ada.remove({ device: phone.id })).orders;
+		const [twice] = (await ada.remove({ device: phone.id })).orders;
+
+		expect(twice?.id).not.toBe(once?.id);
+		expect(await (await mac.connect()).take()).toEqual({ type: "seen", waiting: 2 });
 	});
 
 	it("pressed again is another order for a Mac that was sent the first, and both wait", async () => {
@@ -199,12 +324,12 @@ describe("removing a device", () => {
 		const second = removalIn(await line.take());
 		const seen = await mac.seen(1);
 		const gone = [phone, other];
-		line.say(await removedFor(mac, first.order, gone, seen));
+		line.say(await removedFor(mac, first, gone, seen));
 		await line.take();
 
 		// It leaves once every order for it was answered, and not with the first.
 		expect((await ada.devices()).devices.map(({ id }) => id)).toContain(phone.id);
-		line.say(await removedFor(mac, second.order, [], seen, seen));
+		line.say(await removedFor(mac, second, [], seen, seen));
 		await line.take();
 
 		const { devices, removals } = await ada.devices();
@@ -224,25 +349,26 @@ describe("removing a device", () => {
 		const { ada, phone, mac } = await household();
 		const line = await mac.connect();
 		await line.take();
-		const asked: Array<string> = [];
+		const asked: Array<Removing> = [];
 
 		for (let n = 0; n < 10; n += 1) {
+			const ask = madeId();
 			// oxlint-disable-next-line no-await-in-loop -- one after another
-			const { orders } = await ada.remove({ device: phone.id });
-			asked.push(...orders.map(({ id }) => id));
+			const { orders } = await ada.remove({ ask, device: phone.id });
+			asked.push(...orders.map(({ id }) => ({ order: id, ask, device: phone.id })));
 		}
 
 		expect((await ada.devices()).removals.map(({ id }) => id)).toEqual([
-			...asked.slice(0, 7),
-			asked[9],
+			...asked.slice(0, 7).map(({ order }) => order),
+			asked[9]?.order,
 		]);
 
 		// The Mac was sent all ten, so it may answer all ten, and those that are gone finish nothing.
 		const seen = await mac.seen(1);
 
-		for (const [n, order] of asked.entries()) {
+		for (const [n, each] of asked.entries()) {
 			// oxlint-disable-next-line no-await-in-loop -- one after another, on one connection
-			line.say(await removedFor(mac, order, [], seen, n === 0 ? undefined : seen));
+			line.say(await removedFor(mac, each, [], seen, n === 0 ? undefined : seen));
 		}
 
 		await expect
@@ -267,7 +393,7 @@ describe("removing a device", () => {
 
 			// oxlint-disable-next-line no-await-in-loop -- as above
 			const failed = await failingAt(ada, at, async () => {
-				await ada.ask("POST", "/removals", { device: phone.id });
+				await ada.ask("POST", "/removals", { ask: madeId(), device: phone.id });
 			});
 
 			isWhole = failed === undefined;
@@ -299,9 +425,9 @@ describe("removing a device", () => {
 
 		const line = await mac.connect();
 		await line.take();
-		const { order } = removalIn(await line.take());
+		const removal = removalIn(await line.take());
 		const seen = await mac.seen(2);
-		const answer = await removedFor(mac, order, [phone, other], seen);
+		const answer = await removedFor(mac, removal, [phone, other], seen);
 		line.say(answer);
 		expect(await line.take()).toEqual({ type: "seen" });
 
@@ -317,9 +443,11 @@ describe("removing a device", () => {
 		]);
 
 		// An app is given the answer exactly as the Mac signed it, and what to check it with.
-		expect(await answerTo(ada, order)).toEqual({
-			id: order,
+		expect(await answerTo(ada, removal.order)).toEqual({
+			id: removal.order,
 			mac: device.id,
+			ask: removal.ask,
+			device: phone.id,
 			at: removals[0]?.finished?.at,
 			out: answer.out,
 			proof: {
@@ -337,8 +465,8 @@ describe("removing a device", () => {
 		await ada.remove({ device: phone.id });
 		const line = await mac.connect();
 		await line.take();
-		const { order } = removalIn(await line.take());
-		line.say(await removedFor(mac, order, [phone, other], await mac.seen(1)));
+		const removal = removalIn(await line.take());
+		line.say(await removedFor(mac, removal, [phone, other], await mac.seen(1)));
 		await line.take();
 
 		for (const web of [false, true]) {
@@ -348,11 +476,11 @@ describe("removing a device", () => {
 			expect(listed).not.toContain(other.id);
 		}
 
-		const { id, mac: by, at, out } = await answerTo(ada, order);
-		const onWeb = await ada.ask("GET", `/removals/${order}`, undefined, true);
+		const { proof: _, ...rest } = await answerTo(ada, removal.order);
+		const onWeb = await ada.ask("GET", `/removals/${removal.order}`, undefined, true);
 
-		expect(out).toHaveLength(2);
-		expect(await onWeb.json()).toEqual({ id, mac: by, at, out });
+		expect(rest.out).toHaveLength(2);
+		expect(await onWeb.json()).toEqual(rest);
 	});
 
 	it("that waits, is unknown, or is another person's has no answer", async () => {
@@ -374,7 +502,7 @@ describe("removing a device", () => {
 
 		const line = await mac.connect();
 		await line.take();
-		line.say(await removedFor(mac, removalIn(await line.take()).order, [phone], await mac.seen(1)));
+		line.say(await removedFor(mac, removalIn(await line.take()), [phone], await mac.seen(1)));
 		await line.take();
 
 		expect((await answerTo(ada, order)).out).toHaveLength(1);
@@ -386,9 +514,10 @@ describe("removing a device", () => {
 		await ada.remove({ device: phone.id });
 		const line = await mac.connect();
 		await line.take();
-		const { order } = removalIn(await line.take());
-		line.say(await removedFor(mac, order, [phone], await mac.seen(1)));
+		const removal = removalIn(await line.take());
+		line.say(await removedFor(mac, removal, [phone], await mac.seen(1)));
 		await line.take();
+		const { order } = removal;
 		const before = await answerTo(ada, order);
 
 		const signers = async () =>
@@ -409,18 +538,26 @@ describe("removing a device", () => {
 	});
 
 	it("isn't finished by a signature that isn't that Mac's, over all of it", async () => {
-		const { ada, phone, mac } = await household();
-		const [order] = (await ada.remove({ device: phone.id })).orders;
+		const { ada, device, phone, mac } = await household();
+		const ask = madeId();
+		const [order] = (await ada.remove({ ask, device: phone.id })).orders;
 		const seen = await mac.seen(2);
-		const good = await removedFor(mac, order?.id ?? "", [phone], seen);
+		const asked = { order: order?.id ?? "", ask, device: phone.id };
+		const good = await removedFor(mac, asked, [phone], seen);
 		const stranger = await newKey();
 
 		for (const wrong of [
 			{ ...good, out: [] },
 			{ ...good, order: "0".repeat(32) },
+			{ ...good, ask: madeId() },
+			{ ...good, ask: undefined },
 			{ ...good, seen: await mac.seen(3) },
-			{ ...good, signature: await mac.removed(good.order, good.out, seen, stranger) },
+			{ ...good, signature: await mac.removed(good, good.out, seen, stranger) },
 			{ ...good, seen: await mac.seen(2, seen.print, stranger) },
+			{ ...good, device: device.id },
+			{ ...good, device: undefined, entry: crypto.randomUUID() },
+			{ ...good, entry: crypto.randomUUID() },
+			{ ...good, device: undefined },
 		]) {
 			// oxlint-disable-next-line no-await-in-loop -- each on a connection of its own
 			const line = await mac.connect();
@@ -432,15 +569,121 @@ describe("removing a device", () => {
 		expect((await ada.devices()).removals[0]?.finished).toBeUndefined();
 	});
 
+	it("isn't finished by a true answer to another removal under its number", async () => {
+		const { ada, device, phone, mac } = await household();
+		const entry = crypto.randomUUID();
+		const [ask, askOfEntry] = [madeId(), madeId()];
+
+		const [order = "", orderOfEntry = ""] = [
+			await ada.remove({ ask, device: phone.id }),
+			await ada.remove({ ask: askOfEntry, mac: device.id, entry }),
+		].map(({ orders }) => orders[0]?.id);
+
+		for (const other of [
+			{ order, ask, device: device.id },
+			{ order, ask, entry },
+			{ order, ask: askOfEntry, device: phone.id },
+			{ order: orderOfEntry, ask: askOfEntry, entry: crypto.randomUUID() },
+			{ order: orderOfEntry, ask: askOfEntry, device: phone.id },
+			{ order: orderOfEntry, ask, entry },
+		]) {
+			// oxlint-disable-next-line no-await-in-loop -- each on a connection of its own
+			const line = await mac.connect();
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			line.say(await removedFor(mac, other, [], await mac.seen(1)));
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			expect(await line.closed).toBe(4005);
+		}
+
+		const { removals } = await ada.devices();
+		expect(removals.map(({ finished }) => finished)).toEqual([undefined, undefined]);
+		// Nothing of them was kept, the `seen` beside them included.
+		const line = await mac.connect();
+		expect(await line.take()).toEqual({ type: "seen", waiting: 2 });
+	});
+
+	it("says what was to go, an entry too, to an app and to the web", async () => {
+		const { ada, device, mac } = await household();
+		const entry = crypto.randomUUID();
+		await ada.remove({ mac: device.id, entry });
+		const line = await mac.connect();
+		await line.take();
+		const removal = removalIn(await line.take());
+		line.say(await removedFor(mac, removal, [], await mac.seen(1)));
+		await line.take();
+		const onWeb = await ada.ask("GET", `/removals/${removal.order}`, undefined, true);
+
+		for (const answer of [await answerTo(ada, removal.order), await onWeb.json()]) {
+			expect(answer).toMatchObject({ id: removal.order, ask: removal.ask, entry });
+			expect(answer).not.toHaveProperty("device");
+		}
+	});
+
+	it("is confirmed to an app for each Mac that truly did it, and for no other", async () => {
+		const { ada, device, phone, mac } = await household();
+		const work = await ada.add("mac", "Work Mac");
+		const old = await ada.add("mac", "Old Mac");
+		const known = [device, work, old];
+		const press = new Press(known, { device: phone.id });
+		const { orders } = await ada.remove({ ask: press.ask, device: phone.id });
+		const line = await mac.connect();
+		await line.take();
+		const removal = removalIn(await line.take());
+		line.say(await removedFor(mac, removal, [phone], await mac.seen(1)));
+		await line.take();
+
+		const read = async (id: string) => {
+			const response = await ada.ask("GET", `/removals/${id}`);
+
+			return response.ok ? response.json<RemovalAnswer>() : undefined;
+		};
+
+		// The Work Mac is off, and the service leaves the Old Mac out of its orders.
+		const given = orders.filter((order) => order.mac !== old.id);
+		const out = [{ id: phone.id, name: phone.name }];
+		const nothing = ["not confirmed", "not confirmed", "not confirmed"];
+		expect(await press.told(given, read)).toEqual([out, ...nothing.slice(1)]);
+
+		const { proof, ...rest } = await answerTo(ada, removal.order);
+
+		if (proof === undefined) {
+			throw new Error("An app is given the proof.");
+		}
+
+		// The phone is added back and removed again, and the service hands out the old order with its answer.
+		const again = new Press(known, { device: phone.id });
+		expect(await again.told(given, read)).toEqual(nothing);
+
+		// It gives one order for every Mac, and the answer of the one that truly did it.
+		const forAll = known.map(({ id }) => ({ id: removal.order, mac: id }));
+		expect(await press.told(forAll, read)).toEqual([out, ...nothing.slice(1)]);
+
+		// It asks the Mac for another device under the app's own order and number, and the Mac truly says that
+		// it shut out nobody. Whatever the service says was asked for, that is what was signed.
+		const seen = await mac.seen(2);
+		const other = { order: removal.order, ask: again.ask, device: old.id };
+		const signature = await mac.removed(other, [], seen);
+		const lie = { ...rest, ask: again.ask, out: [], proof: { ...proof, seen, signature } };
+		expect(await again.told(given, async () => lie)).toEqual(nothing);
+
+		// A true "nobody" to what was asked is an answer: the phone isn't on that list.
+		const truly = await mac.removed({ ...other, device: phone.id }, [], seen);
+		const good = { ...lie, proof: { ...proof, seen, signature: truly } };
+		expect(await again.told(given, async () => good)).toEqual([[], ...nothing.slice(1)]);
+	});
+
 	it("isn't finished by another Mac", async () => {
 		const { ada, device, phone } = await household();
 		const work = macOn(ada, await ada.add("mac", "Work Mac"));
-		const { orders } = await ada.remove({ device: phone.id });
+		const ask = madeId();
+		const { orders } = await ada.remove({ ask, device: phone.id });
 		const theirs = orders.find((order) => order.mac === device.id)?.id ?? "";
 		const line = await work.connect();
 		await line.take();
 		await line.take();
-		line.say(await removedFor(work, theirs, [phone], await work.seen(1)));
+		line.say(
+			await removedFor(work, { order: theirs, ask, device: phone.id }, [phone], await work.seen(1)),
+		);
 		await line.take();
 
 		expect((await ada.devices()).removals.filter(({ finished }) => finished !== undefined)).toEqual(
@@ -464,7 +707,7 @@ describe("removing a device", () => {
 			[await mac.seen(6), await mac.seen(3)],
 		] as const) {
 			// oxlint-disable-next-line no-await-in-loop -- one after another, on one connection
-			line.say(await removedFor(mac, removal.order, [phone], seen, named));
+			line.say(await removedFor(mac, removal, [phone], seen, named));
 			// oxlint-disable-next-line no-await-in-loop -- as above
 			expect(await line.take()).toEqual({ type: "seen", seen: held });
 			// oxlint-disable-next-line no-await-in-loop -- as above
@@ -474,7 +717,7 @@ describe("removing a device", () => {
 		expect((await ada.devices()).removals[0]?.finished).toBeUndefined();
 
 		// The device was gone already, so the Mac's list is as it was, and so is its `seen`.
-		line.say(await removedFor(mac, removal.order, [], held, held));
+		line.say(await removedFor(mac, removal, [], held, held));
 		await line.take();
 		expect((await ada.devices()).removals[0]?.finished).toBeDefined();
 	});
@@ -488,7 +731,7 @@ describe("removing a device", () => {
 		await line.take();
 		await ada.remove({ device: phone.id });
 		const removal = removalIn(await line.take());
-		const late = await removedFor(mac, removal.order, [phone], await mac.seen(4));
+		const late = await removedFor(mac, removal, [phone], await mac.seen(4));
 		const heard: Array<string> = [];
 
 		for (let n = 0; n < 8; n += 1) {
@@ -622,9 +865,10 @@ describe("a removal", () => {
 		const entry = "0f8fad5b-d9cb-469f-a165-70867728950e";
 		const line = await mac.connect();
 		await line.take();
-		const { orders } = await ada.remove({ mac: device.id, entry });
+		const ask = madeId();
+		const { orders } = await ada.remove({ ask, mac: device.id, entry });
 
-		expect(await line.take()).toEqual({ type: "removal", order: orders[0]?.id, entry });
+		expect(await line.take()).toEqual({ type: "removal", order: orders[0]?.id, ask, entry });
 	});
 
 	it("names a device, or a Mac and an entry on it, and nothing else", async () => {
@@ -640,7 +884,9 @@ describe("a removal", () => {
 			[{ mac: phone.id, entry }, "404 device.not_found"],
 		] as const) {
 			// oxlint-disable-next-line no-await-in-loop -- one after another
-			expect(await refusal(await ada.ask("POST", "/removals", body))).toBe(code);
+			expect(await refusal(await ada.ask("POST", "/removals", { ask: madeId(), ...body }))).toBe(
+				code,
+			);
 		}
 	});
 
@@ -654,7 +900,7 @@ describe("a removal", () => {
 			expect((await ada.remove({ mac: device.id, entry })).orders).toHaveLength(1);
 		}
 
-		const more = { mac: device.id, entry: crypto.randomUUID() };
+		const more = { ask: madeId(), mac: device.id, entry: crypto.randomUUID() };
 		expect(await refusal(await ada.ask("POST", "/removals", more))).toBe("409 removals.full");
 		expect((await ada.remove({ mac: device.id, entry: entries[0] })).orders).toHaveLength(1);
 	});
@@ -668,7 +914,7 @@ describe("a removal", () => {
 			expect((await ada.remove({ device: id })).orders).toHaveLength(1);
 		}
 
-		const more = { device: (await newKey()).id };
+		const more = { ask: madeId(), device: (await newKey()).id };
 
 		expect(await refusal(await ada.ask("POST", "/removals", more))).toBe("409 removals.full");
 		expect((await ada.remove({ device: strangers[0]?.id })).orders).toHaveLength(1);
@@ -727,12 +973,12 @@ describe("a removal", () => {
 			// oxlint-disable-next-line no-await-in-loop -- one after another
 			await ada.remove({ mac: device.id, entry });
 			// oxlint-disable-next-line no-await-in-loop -- as above
-			const { order } = removalIn(await line.take());
+			const removal = removalIn(await line.take());
 			// oxlint-disable-next-line no-await-in-loop -- as above
-			line.say(await removedFor(mac, order, [], seen, n === 0 ? undefined : seen));
+			line.say(await removedFor(mac, removal, [], seen, n === 0 ? undefined : seen));
 			// oxlint-disable-next-line no-await-in-loop -- as above
 			await line.take();
-			finished.push(order);
+			finished.push(removal.order);
 
 			if (n === 0) {
 				// oxlint-disable-next-line no-await-in-loop -- as above
@@ -764,9 +1010,9 @@ describe("a removal", () => {
 			// oxlint-disable-next-line no-await-in-loop -- as above
 			await line.take();
 			// oxlint-disable-next-line no-await-in-loop -- as above
-			const { order } = removalIn(await line.take());
+			const removal = removalIn(await line.take());
 			// oxlint-disable-next-line no-await-in-loop -- as above
-			line.say(await removedFor(mac, order, [named], await mac.seen(1)));
+			line.say(await removedFor(mac, removal, [named], await mac.seen(1)));
 			// oxlint-disable-next-line no-await-in-loop -- as above
 			expect(closes ? await line.closed : await line.take()).toEqual(
 				closes ? 4005 : { type: "seen" },
@@ -789,12 +1035,12 @@ describe("a removal", () => {
 		await ada.remove({ device: phone.id });
 		const line = await mac.connect();
 		await line.take();
-		const { order } = removalIn(await line.take());
-		line.say(await removedFor(mac, order, [{ ...phone, name }], await mac.seen(1)));
+		const removal = removalIn(await line.take());
+		line.say(await removedFor(mac, removal, [{ ...phone, name }], await mac.seen(1)));
 
 		expect(await line.closed).toBe(4005);
 		const { removals } = await ada.devices();
-		expect(removals).toMatchObject([{ id: order, mac: device.id }]);
+		expect(removals).toMatchObject([{ id: removal.order, mac: device.id }]);
 		expect(removals[0]?.finished).toBeUndefined();
 	});
 
@@ -804,17 +1050,18 @@ describe("a removal", () => {
 		await line.take();
 		const seen = await mac.seen(1);
 		await ada.remove({ device: phone.id });
-		const own = removalIn(await line.take()).order;
-		line.say(await removedFor(mac, own, [phone], seen));
+		const first = removalIn(await line.take());
+		const own = first.order;
+		line.say(await removedFor(mac, first, [phone], seen));
 		await line.take();
 
 		const answerNext = async (out: ReadonlyArray<Device> = []) => {
 			moveOn(ada.store, 1000);
-			const { order } = removalIn(await line.take());
-			line.say(await removedFor(mac, order, out, seen, seen));
+			const removal = removalIn(await line.take());
+			line.say(await removedFor(mac, removal, out, seen, seen));
 			await line.take();
 
-			return order;
+			return removal.order;
 		};
 
 		// More of them than the newest 10 that a Mac keeps in any case.
@@ -868,14 +1115,14 @@ describe("a removal", () => {
 
 			return async (names = true) => {
 				moveOn(ada.store, 1000);
-				const { order } = removalIn(await line.take());
+				const removal = removalIn(await line.take());
 				const seen = await mac.seen((held?.number ?? 0) + 1);
 				const out = names ? [{ ...phone, name: `${of.name} ${seen.number}` }] : [];
-				line.say(await removedFor(mac, order, out, seen, held));
+				line.say(await removedFor(mac, removal, out, seen, held));
 				await line.take();
 				held = seen;
 
-				return order;
+				return removal.order;
 			};
 		};
 
@@ -944,10 +1191,11 @@ describe("a removal", () => {
 			const add = (mac: string, whom: ReadonlyArray<object>, times: number) => {
 				for (let n = 0; n < times; n += 1) {
 					storage.sql.exec(
-						`INSERT INTO orders (id, mac, entry, asked_at, answered_at, shut_out, seen_number, seen_print, seen_sig, signature)
-						VALUES (?, ?, ?, 1, ?, ?, 1, ?, ?, ?)`,
-						crypto.randomUUID().replaceAll("-", ""),
+						`INSERT INTO orders (id, mac, ask, entry, asked_at, answered_at, shut_out, seen_number, seen_print, seen_sig, signature)
+						VALUES (?, ?, ?, ?, 1, ?, ?, 1, ?, ?, ?)`,
+						madeId(),
 						mac,
+						madeId(),
 						crypto.randomUUID(),
 						Date.now(),
 						JSON.stringify(whom),
@@ -980,8 +1228,8 @@ describe("a removal", () => {
 		await ada.remove({ device: phone.id });
 		const line = await mac.connect();
 		await line.take();
-		const { order } = removalIn(await line.take());
-		line.say(await removedFor(mac, order, [phone], await mac.seen(1)));
+		const removal = removalIn(await line.take());
+		line.say(await removedFor(mac, removal, [phone], await mac.seen(1)));
 		await line.take();
 		await until(async () => (await ada.devices()).removals[0]?.finished !== undefined);
 		moveOn(ada.store, 29 * 86_400_000);

@@ -15,7 +15,7 @@ import type { Removal } from "./messages.ts";
 import { typeBoth } from "./pairing.ts";
 import type { Approval, Target } from "./pairing.ts";
 import { Phone } from "./phone.ts";
-import { approveBytes, transcriptOf } from "./signed.ts";
+import { approveBytes, isSameAsked, transcriptOf } from "./signed.ts";
 import type { Both } from "./signed.ts";
 import { through } from "./through.ts";
 
@@ -73,7 +73,7 @@ export class Keeper {
 		void wire.give({ said: JSON.stringify({ type: "seen", seen: held }) });
 
 		if (message.type === "removed") {
-			const order = this.orders.find((one) => one.order === message.order);
+			const order = this.orders.find((one) => isSameAsked(one, message));
 			const times = again.get(message.order) ?? 0;
 
 			if (named && this.held?.print === message.seen.print) {

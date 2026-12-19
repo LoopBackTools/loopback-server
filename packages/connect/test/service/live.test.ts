@@ -1,10 +1,12 @@
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
-import type { MacDoing, Seen } from "../../src/contract/index.ts";
+import type { MacDoing, Seen, ToMac } from "../../src/contract/index.ts";
 import { DIAL_HEADER, Dialling } from "../../src/store/calls.ts";
 import type { Called } from "../../src/store/calls.ts";
 import { machineOf } from "../devices/device.ts";
+import { askedIn } from "../devices/signed.ts";
+import type { Removing } from "../devices/signed.ts";
 import type { Device } from "../devices/device.ts";
 import { b64u, newKey, randomBytes } from "../devices/keys.ts";
 import { moveOn } from "./clock.ts";
@@ -21,6 +23,15 @@ import {
 } from "./service.ts";
 import type { Person } from "./service.ts";
 import { HELD } from "./worker.ts";
+
+/** The removal a Mac was sent, to answer it. */
+const askedOf = (message: ToMac): Removing => {
+	if (message.type !== "removal") {
+		throw new Error(`Not a removal: ${message.type}`);
+	}
+
+	return askedIn(message);
+};
 
 const state = (seen: Seen, held?: string, doing: MacDoing = "awake") => ({
 	type: "state",
@@ -177,23 +188,23 @@ describe("a Mac's connection", () => {
 			await ada.remove({ mac: device.id, entry: crypto.randomUUID() });
 			const message = await line.take();
 
-			return message.type === "removal" ? message.order : "";
+			return askedOf(message);
 		};
 
 		for (let n = 0; n < 130; n += 1) {
 			// oxlint-disable-next-line no-await-in-loop -- one after another: 50 may wait at once
-			const order = await asked();
+			const removal = await asked();
 			// oxlint-disable-next-line no-await-in-loop -- as above
 			const seen = await mac.seen(n);
 
 			last = {
 				type: "removed",
-				order,
+				...removal,
 				out: [],
 				seen,
 				...(held !== undefined && { held: held.print }),
 				// oxlint-disable-next-line no-await-in-loop -- as above
-				signature: await mac.removed(order, [], seen),
+				signature: await mac.removed(removal, [], seen),
 			};
 			line.say(last);
 			// oxlint-disable-next-line no-await-in-loop -- as above
@@ -231,9 +242,15 @@ describe("a Mac's connection", () => {
 			}
 
 			// oxlint-disable-next-line no-await-in-loop -- as above
-			const signature = await mac.removed(message.order, [], seen);
-			const { order } = message;
-			line.say({ type: "removed", order, out: [], seen, held: seen.print, signature });
+			const signature = await mac.removed(message, [], seen);
+			line.say({
+				type: "removed",
+				...askedIn(message),
+				out: [],
+				seen,
+				held: seen.print,
+				signature,
+			});
 		}
 
 		line.say(state(seen, seen.print));
@@ -258,13 +275,13 @@ describe("a Mac's connection", () => {
 
 		await ada.remove({ device: phone.id });
 		const removal = await line.take();
-		const order = removal.type === "removal" ? removal.order : "";
+		const asked = askedOf(removal);
 		const old = await mac.seen(4);
-		const signature = await mac.removed(order, [], old);
+		const signature = await mac.removed(asked, [], old);
 
 		// Beside an old list none of them finishes it, so it is sent again after each, 5 times at most.
 		for (let n = 0; n < 6; n += 1) {
-			line.say({ type: "removed", order, out: [], seen: old, signature });
+			line.say({ type: "removed", ...asked, out: [], seen: old, signature });
 			// oxlint-disable-next-line no-await-in-loop -- as above
 			const heard = [await line.take(), ...(n < 5 ? [await line.take()] : [])];
 
@@ -288,16 +305,16 @@ describe("a Mac's connection", () => {
 			expect(await line.take()).toEqual({ type: "seen", waiting: 1 });
 			const removal = await line.take();
 
-			return { line, order: removal.type === "removal" ? removal.order : "" };
+			return { line, asked: askedOf(removal) };
 		};
 
 		// It is sent it on three connections, and answers on the last.
 		await sentIt();
 		await sentIt();
-		const { line, order } = await sentIt();
+		const { line, asked } = await sentIt();
 		const seen = await mac.seen(1);
-		const signature = await mac.removed(order, [], seen);
-		const answer = { type: "removed", order, out: [], seen, signature };
+		const signature = await mac.removed(asked, [], seen);
+		const answer = { type: "removed", ...asked, out: [], seen, signature };
 		line.say(answer);
 		expect(await line.take()).toEqual({ type: "seen" });
 
@@ -326,9 +343,9 @@ describe("a Mac's connection", () => {
 		await ada.remove({ device: phone.id });
 		const message = await line.take();
 		const seen = { ...(await mac.seen(1)), sig: b64u(randomBytes(64)) };
-		const order = message.type === "removal" ? message.order : "";
-		const signature = await mac.removed(order, [], seen);
-		line.say({ type: "removed", order, out: [], seen, signature });
+		const asked = askedOf(message);
+		const signature = await mac.removed(asked, [], seen);
+		line.say({ type: "removed", ...asked, out: [], seen, signature });
 
 		expect(await line.closed).toBe(4005);
 		expect((await ada.devices()).removals[0]?.finished).toBeUndefined();
@@ -349,16 +366,16 @@ describe("a Mac's connection", () => {
 			await ada.remove({ device: phone.id });
 			// oxlint-disable-next-line no-await-in-loop -- as above
 			const message = await line.take();
-			const order = message.type === "removal" ? message.order : "";
+			const asked = askedOf(message);
 			// oxlint-disable-next-line no-await-in-loop -- as above
 			const seen = await mac.seen(1);
 			// oxlint-disable-next-line no-await-in-loop -- as above
-			const signature = await mac.removed(order, [], seen);
+			const signature = await mac.removed(asked, [], seen);
 
 			// oxlint-disable-next-line no-await-in-loop -- as above
 			const failed = await failingAt(ada, at, async () => {
 				const { dealtWith } = await nextDealtWith(ada);
-				line.say({ type: "removed", order, out: [], seen, signature });
+				line.say({ type: "removed", ...asked, out: [], seen, signature });
 				await dealtWith;
 			});
 

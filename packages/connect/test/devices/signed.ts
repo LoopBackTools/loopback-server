@@ -228,14 +228,43 @@ export const printOf = async (
 export const seenBytes = (number: number, print: string) =>
 	fields("loopback-connect/seen/1", String(number), fromB64u(print));
 
+/**
+ * A removal as a Mac was asked for it: its order, the number drawn by whoever asked for it, and the one
+ * device or entry that is to go.
+ */
+export interface Removing {
+	readonly order: string;
+	readonly ask: string;
+	readonly device?: string | undefined;
+	readonly entry?: string | undefined;
+}
+
+/** Those of a removal, or of an answer to one, without whatever else is beside them. */
+export const askedIn = ({ order, ask, device, entry }: Removing) => ({
+	order,
+	ask,
+	...(device !== undefined && { device }),
+	...(entry !== undefined && { entry }),
+});
+
+/** Whether both are the same removal: another number or another thing under its order is another one. */
+export const isSameAsked = (one: Removing, other: Removing) =>
+	one.order === other.order &&
+	one.ask === other.ask &&
+	one.device === other.device &&
+	one.entry === other.entry;
+
+/** What a Mac signs of a removal: which it was and what was to go, whom it shut out, and its `seen`. */
 export const removedBytes = (
-	order: string,
+	{ order, ask, device, entry = "" }: Removing,
 	out: ReadonlyArray<{ readonly id: string; readonly name: string }>,
 	seen: { readonly number: number; readonly print: string; readonly sig: string },
 ) =>
 	fields(
 		"loopback-connect/removed/1",
 		order,
+		ask,
+		...(device === undefined ? ["entry", entry] : ["device", device]),
 		...out.flatMap(({ id, name }) => [id, name]),
 		String(seen.number),
 		fromB64u(seen.print),

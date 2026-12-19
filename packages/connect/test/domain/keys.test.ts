@@ -40,8 +40,8 @@ describe("a public key", () => {
 
 	it("checks a signature over exactly its own bytes", async () => {
 		const key = await read(mac.machine.public);
-		const bytes = unhex(vectors.removed.bytes);
-		const { signature } = vectors.removed;
+		const bytes = unhex(vectors.removed.device.bytes);
+		const { signature } = vectors.removed.device;
 
 		const check = (by: typeof key, over: Uint8Array<ArrayBuffer>, sig: string) =>
 			Effect.runPromise(verify(by, sig, over));

@@ -19,6 +19,7 @@ import {
 import { needsPerson, runWaiting, settled } from "../../src/store/waiting.ts";
 import { leftWindow, openWindow, pair, passOn } from "../../src/store/windows.ts";
 import { machineOf, newDevice, registrationOf } from "../devices/device.ts";
+import { madeId } from "../devices/between.ts";
 import { PHONE, resetPhone } from "./phone.ts";
 import { macOn, newPerson } from "./service.ts";
 import { inside } from "./steps.ts";
@@ -57,10 +58,12 @@ const underWay = async () => {
 		.toMatchObject({ status: "ready" });
 	await mac.call("POST", "/waiting", { id: WAITING });
 	const window = await ada.openWindow(iPhone);
-	const { orders } = await ada.remove({ mac: study.id, entry: crypto.randomUUID() });
-	const order = orders[0]?.id ?? "";
+	const entry = crypto.randomUUID();
+	const ask = madeId();
+	const { orders } = await ada.remove({ ask, mac: study.id, entry });
+	const asked = { order: orders[0]?.id ?? "", ask, entry };
 
-	return { ada, study, iPhone, mac, window, order };
+	return { ada, study, iPhone, mac, window, asked };
 };
 
 type Scene = Awaited<ReturnType<typeof underWay>>;
@@ -97,7 +100,7 @@ const STEPS = {
 	"a place in a window": ({ window }) => pair(window.id, undefined),
 	"a word in a window": ({ window }) => passOn(deafSocket(), `window:${window.id}:joiner`, "hello"),
 	"a window left": ({ window }) => leftWindow(`window:${window.id}:holder`),
-	"a removal": ({ study }) => remove({ device: study.id }, "everything"),
+	"a removal": ({ study }) => remove({ ask: madeId(), device: study.id }, "everything"),
 } satisfies Record<string, (scene: Scene) => Promise<Step> | Step>;
 
 /** The one that changes nothing in this scene whether or not the account goes. */
@@ -154,14 +157,14 @@ describe("what was under way as an account was erased", () => {
 	] as const)(
 		"takes a Mac's `%s` whose signature was being checked: erased meanwhile, %s",
 		async (type, erasing) => {
-			const { ada, study, iPhone, mac, order } = await underWay();
+			const { ada, study, iPhone, mac, asked: order } = await underWay();
 			const seen = await mac.seen(50);
 			const out = [{ id: iPhone.id, name: iPhone.name }];
 
 			const message: FromMac =
 				type === "state"
 					? { type, doing: "awake", version: "1", seen }
-					: { type, order, out, seen, signature: await mac.removed(order, out, seen) };
+					: { type, ...order, out, seen, signature: await mac.removed(order, out, seen) };
 
 			const [before, after] = await inside(ada, async ({ take, rows }) => {
 				let was = rows();

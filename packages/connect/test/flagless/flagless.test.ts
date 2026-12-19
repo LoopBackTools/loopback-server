@@ -62,6 +62,8 @@ describe("a deployment without the flag that checks a signature", () => {
 		const ada = newPerson();
 
 		expect((await ada.ask("GET", "/devices")).status).toBe(200);
-		expect((await ada.ask("POST", "/removals", { device: statement.id })).status).toBe(200);
+		expect(
+			(await ada.ask("POST", "/removals", { ask: "a".repeat(32), device: statement.id })).status,
+		).toBe(200);
 	});
 });

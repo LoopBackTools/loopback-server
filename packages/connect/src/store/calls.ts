@@ -247,6 +247,7 @@ export const storeOf = (
 				| "auth.not_allowed"
 				| "device.not_found"
 				| "removals.full"
+				| "removal.ask_used"
 				| "account.deleted"
 			>(async (store) => store.remove(removal, may, calling), true),
 		removal: (order: string, may: May) =>

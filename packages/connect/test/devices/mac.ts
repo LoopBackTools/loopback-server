@@ -27,10 +27,12 @@ import { joinWindow, Macs, openWindow } from "./pairing.ts";
 import type { Answered, Approval, Holding, Joining, Self, Target } from "./pairing.ts";
 import {
 	approveBytes,
+	askedIn,
 	entryField,
 	grantBytes,
 	idOf,
 	idsOf,
+	isSameAsked,
 	knownOf,
 	onBytes,
 	printOf,
@@ -44,7 +46,7 @@ import {
 	transcriptOf,
 	verified,
 } from "./signed.ts";
-import type { Agents, Both, Entry, Grant } from "./signed.ts";
+import type { Agents, Both, Entry, Grant, Removing } from "./signed.ts";
 import {
 	approverOf,
 	has,
@@ -275,10 +277,10 @@ interface Connection {
 	/** The `seen` the service last gave on it or kept: none if that was empty. */
 	holds: Pick<Seen, "number" | "print"> | undefined;
 
-	/** The print each message it hasn't answered yet was sent with, and the order it was for. */
+	/** The print each message it hasn't answered yet was sent with, and the removal it answers. */
 	readonly unanswered: Array<{
 		readonly held: string | undefined;
-		readonly order: string | undefined;
+		readonly asked: Removing | undefined;
 	}>;
 
 	/** How many pings it hasn't answered. */
@@ -2437,8 +2439,8 @@ export class Mac implements Target {
 			if (connection.unanswered.length === 0 && seen?.print !== this.storage.read()?.print) {
 				await this.#sayState(connection);
 			}
-		} else if (answered.order !== undefined) {
-			const { order } = answered;
+		} else if (answered.asked !== undefined) {
+			const { asked } = answered;
 
 			// The order is finished, so what it shut out needn't be kept.
 			await this.#change(async (now) =>
@@ -2446,7 +2448,7 @@ export class Mac implements Target {
 					? { answer: UNREADABLE }
 					: {
 							answer: "finished",
-							beside: { answers: now.answers.filter((one) => one.order !== order) },
+							beside: { answers: now.answers.filter((one) => !isSameAsked(one, asked)) },
 						},
 			);
 		}
@@ -2489,8 +2491,8 @@ export class Mac implements Target {
 
 	#say(connection: Connection, message: StateMessage | RemovedMessage): void {
 		const { seen } = message;
-		const order = message.type === "removed" ? message.order : undefined;
-		connection.unanswered.push({ held: message.held, order });
+		const asked = message.type === "removed" ? askedIn(message) : undefined;
+		connection.unanswered.push({ held: message.held, asked });
 		connection.line.say(JSON.stringify(message));
 
 		// It names what the service holds, so a higher one is kept.
@@ -2516,13 +2518,16 @@ export class Mac implements Target {
 	 * name it has shut out is signed with the `seen` as it is now, as a kept signature would name an old
 	 * one. Whether it could be.
 	 */
-	async #carryOut(connection: Connection, { order, entry, device }: Removal): Promise<boolean> {
+	async #carryOut(connection: Connection, removal: Removal): Promise<boolean> {
+		const { order, entry, device } = removal;
+		const asked = askedIn(removal);
+
 		// No agent here reaches for a Mac that was removed.
 		if (device !== undefined) {
 			this.macs.forget(device);
 		}
 
-		const took = await this.#takeOut((one) => one.entry === entry || one.id === device, order);
+		const took = await this.#takeOut((one) => one.entry === entry || one.id === device, asked);
 
 		if (took === UNREADABLE || took === BEHIND) {
 			return false;
@@ -2542,11 +2547,18 @@ export class Mac implements Target {
 			return true;
 		}
 
-		const { out: names = [] } = now.answers.find((one) => one.order === order) ?? {};
+		const { out: names = [] } = now.answers.find((one) => isSameAsked(one, asked)) ?? {};
 		const seen = await this.#seenOf(now);
 		const out = names.map(({ id, name }) => ({ id, name }));
-		const signature = await machineOf(this.device).sign(removedBytes(order, out, seen));
-		this.#say(connection, { type: "removed", order, out, seen, signature, ...heldIn(connection) });
+		const signature = await machineOf(this.device).sign(removedBytes(asked, out, seen));
+		this.#say(connection, {
+			type: "removed",
+			...asked,
+			out,
+			seen,
+			signature,
+			...heldIn(connection),
+		});
 		connection.carried.add(order);
 		this.carriedOut.push(order);
 		await this.#forgetFinished(connection);
@@ -2573,12 +2585,12 @@ export class Mac implements Target {
 		});
 	}
 
-	async #takeOut(which: (entry: Entry) => boolean, order?: string): Promise<string> {
+	async #takeOut(which: (entry: Entry) => boolean, asked?: Removing): Promise<string> {
 		let gone: ReadonlyArray<Entry> = [];
 
 		const answer = await this.#change(async (now) => {
 			const first = now?.listed.find(which);
-			const before = now?.answers.find((one) => one.order === order);
+			const before = now?.answers.find((one) => asked !== undefined && isSameAsked(one, asked));
 			const others = now?.answers.filter((one) => one !== before) ?? [];
 			gone = [];
 
@@ -2590,8 +2602,8 @@ export class Mac implements Target {
 					answer: "removed",
 					next: {
 						shutOut: left,
-						...(order !== undefined && {
-							answers: [...others, before ?? { order, out: [] }],
+						...(asked !== undefined && {
+							answers: [...others, before ?? { ...asked, out: [] }],
 						}),
 					},
 				};
@@ -2612,8 +2624,8 @@ export class Mac implements Target {
 				next: {
 					listed,
 					shutOut,
-					...(order !== undefined && {
-						answers: [...others, { order, out: [...names, ...earlier].slice(0, MOST_LISTED) }],
+					...(asked !== undefined && {
+						answers: [...others, { ...asked, out: [...names, ...earlier].slice(0, MOST_LISTED) }],
 					}),
 				},
 			};

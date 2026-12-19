@@ -2,6 +2,7 @@ import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DUE } from "../../src/store/due.ts";
 import type { Device } from "../devices/device.ts";
+import { madeId } from "../devices/between.ts";
 import { moveOn, timeOf } from "./clock.ts";
 import { PHONE, resetPhone } from "./phone.ts";
 import { macOn, newPerson } from "./service.ts";
@@ -46,15 +47,17 @@ const WAYS: Record<keyof typeof DUE, Readonly<Record<string, Leaves>>> = {
 		"a removal finished long ago": async ({ ada, device, mac }) => {
 			const line = await mac.connect();
 			await line.take();
-			const { orders } = await ada.remove({ mac: device.id, entry: crypto.randomUUID() });
+			const entry = crypto.randomUUID();
+			const ask = madeId();
+			const { orders } = await ada.remove({ ask, mac: device.id, entry });
 			const seen = await mac.seen(1);
-			const order = orders[0]?.id ?? "";
+			const asked = { order: orders[0]?.id ?? "", ask, entry };
 			line.say({
 				type: "removed",
-				order,
+				...asked,
 				out: [],
 				seen,
-				signature: await mac.removed(order, [], seen),
+				signature: await mac.removed(asked, [], seen),
 			});
 			await line.take();
 			await line.take();
@@ -165,11 +168,12 @@ describe("a Mac that was removed", () => {
 
 		const line = await left.connect();
 		await line.take();
-		const { orders } = await ada.remove({ device: gone.id });
-		const order = orders[0]?.id ?? "";
+		const ask = madeId();
+		const { orders } = await ada.remove({ ask, device: gone.id });
+		const asked = { order: orders[0]?.id ?? "", ask, device: gone.id };
 		const seen = await left.seen(1);
-		const signature = await left.removed(order, [], seen);
-		line.say({ type: "removed", order, out: [], seen, signature });
+		const signature = await left.removed(asked, [], seen);
+		line.say({ type: "removed", ...asked, out: [], seen, signature });
 		await line.take();
 		expect(await line.take()).toEqual({ type: "seen" });
 		line.socket.close();

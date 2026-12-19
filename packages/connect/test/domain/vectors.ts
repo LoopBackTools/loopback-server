@@ -32,6 +32,16 @@ interface ToMacExample extends Example {
 }
 
 /** The parts of `vectors/connect-v1.json` the package's own code is held to. */
+/** A Mac's signed answer to a removal. */
+interface Removed extends Made {
+	readonly order: string;
+	readonly ask: string;
+	readonly device?: string;
+	readonly entry?: string;
+	readonly out: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+	readonly seen: { readonly number: number; readonly print: string; readonly sig: string };
+}
+
 interface Vectors {
 	readonly keys: {
 		readonly mac: { readonly person: Key; readonly approval: Key; readonly machine: Key };
@@ -54,11 +64,8 @@ interface Vectors {
 	};
 	/** The specification's own test vector for a signed call's kind of signature. */
 	readonly theirs: { readonly public: string; readonly base: string; readonly signature: string };
-	readonly removed: Made & {
-		readonly order: string;
-		readonly out: ReadonlyArray<{ readonly id: string; readonly name: string }>;
-		readonly seen: { readonly number: number; readonly print: string; readonly sig: string };
-	};
+	/** Of a device and of an entry, and two an app must turn down though the Mac signed them. */
+	readonly removed: Readonly<Record<"device" | "entry" | "another" | "earlier", Removed>>;
 	readonly list: {
 		readonly seen: { readonly number: number; readonly print: string; readonly sig: string };
 	};

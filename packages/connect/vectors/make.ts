@@ -291,16 +291,23 @@ const seenOf = (at: number, print: string) => ({
 const seen = seenOf(2, prints[1]?.print ?? "");
 const after = seenOf(3, prints[2]?.print ?? "");
 const order = hex(randomOf("order"));
+const ask = hex(randomOf("ask"));
+const askBefore = hex(randomOf("ask before"));
 const out = [{ id: idOf(other), name: other.name }];
 
-const removed = fields(
-	"loopback-connect/removed/1",
-	order,
-	...out.flatMap(({ id, name }) => [id, name]),
-	String(after.number),
-	Buffer.from(after.print, "base64url"),
-	Buffer.from(after.sig, "base64url"),
-);
+/** What a Mac signs of a removal: the app's number and what was to go stand before those it shut out. */
+const removedOf = (by: string, what: "device" | "entry", id: string, gone: typeof out) =>
+	fields(
+		"loopback-connect/removed/1",
+		order,
+		by,
+		what,
+		id,
+		...gone.flatMap((each) => [each.id, each.name]),
+		String(after.number),
+		Buffer.from(after.print, "base64url"),
+		Buffer.from(after.sig, "base64url"),
+	);
 
 const granted: Entry = {
 	...otherEntry,
@@ -377,9 +384,49 @@ const keysOf = (device: Device) =>
 
 // --- the messages of a Mac's WebSocket ---
 
-const shutOut = { order, out, seen: after, ...made(machineOf(mac), removed) };
 const byEntry = { entry: otherEntry.entry };
 const byDevice = { device: idOf(other) };
+const removedBy = (bytes: Buffer) => made(machineOf(mac), bytes);
+
+const removed = {
+	device: {
+		order,
+		ask,
+		...byDevice,
+		out,
+		seen: after,
+		...removedBy(removedOf(ask, "device", byDevice.device, out)),
+	},
+	entry: {
+		order,
+		ask,
+		...byEntry,
+		out,
+		seen: after,
+		...removedBy(removedOf(ask, "entry", byEntry.entry, out)),
+	},
+	another: {
+		about:
+			"The same Mac's true answer to the same order, where the service asked it for another device. An app that asked for the one in `device` must turn it down.",
+		order,
+		ask,
+		device: idOf(phone),
+		out: [],
+		seen: after,
+		...removedBy(removedOf(ask, "device", idOf(phone), [])),
+	},
+	earlier: {
+		about:
+			"The same Mac's true answer about the same device under the same order, with another `ask`, as from when the device was removed before. An app that drew the one in `device` must turn it down.",
+		order,
+		ask: askBefore,
+		...byDevice,
+		out,
+		seen: after,
+		...removedBy(removedOf(askBefore, "device", byDevice.device, out)),
+	},
+};
+
 const state = { type: "state", doing: "awake", version: "0.12.2" };
 
 /**
@@ -405,11 +452,15 @@ const messages = {
 			first: false,
 			message: { type: "seen", seen },
 		},
-		{ about: "a removal by entry", first: false, message: { type: "removal", order, ...byEntry } },
+		{
+			about: "a removal by entry",
+			first: false,
+			message: { type: "removal", order, ask, ...byEntry },
+		},
 		{
 			about: "a removal by device",
 			first: false,
-			message: { type: "removal", order, ...byDevice },
+			message: { type: "removal", order, ask, ...byDevice },
 		},
 		{ about: "the Mac's tunnel changed", first: false, message: { type: "tunnel" } },
 	],
@@ -429,10 +480,25 @@ const messages = {
 			message: {
 				type: "removed",
 				order,
+				ask,
+				...byDevice,
 				out,
 				seen: after,
 				held: seen.print,
-				signature: shutOut.signature,
+				signature: removed.device.signature,
+			},
+		},
+		{
+			about: "an entry's removal carried out",
+			message: {
+				type: "removed",
+				order,
+				ask,
+				...byEntry,
+				out,
+				seen: after,
+				held: seen.print,
+				signature: removed.entry.signature,
 			},
 		},
 	],
@@ -440,9 +506,14 @@ const messages = {
 		{
 			about: "a removal with both names",
 			first: false,
-			message: { type: "removal", order, ...byEntry, ...byDevice },
+			message: { type: "removal", order, ask, ...byEntry, ...byDevice },
 		},
-		{ about: "a removal with neither", first: false, message: { type: "removal", order } },
+		{
+			about: "a removal without the number of whoever asked",
+			first: false,
+			message: { type: "removal", order, ...byDevice },
+		},
+		{ about: "a removal with neither", first: false, message: { type: "removal", order, ask } },
 		{
 			about: "a first that doesn't say how many wait",
 			first: true,
@@ -545,7 +616,7 @@ const vectors = {
 		bytes: hex(register),
 		signatures: signatures(phone, register),
 	},
-	removed: shutOut,
+	removed,
 	theirs: {
 		from: theirs.from,
 		public: theirs.public,

@@ -299,7 +299,7 @@ model RemovalProof {
 
 	seen: Seen;
 
-	/** That key over `loopback-connect/removed/1`, the order, `out` and `seen`. */
+	/** That key over `loopback-connect/removed/1`, the order, the `ask`, what was to go, `out`, `seen`. */
 	signature: string;
 }
 
@@ -309,6 +309,14 @@ model RemovalAnswer {
 	id: MadeId;
 
 	mac: DeviceId;
+
+	/** The number that whoever asked for the removal drew for it. */
+	ask: MadeId;
+
+	/** What it says it was asked to remove: a device, or one entry on its list. Always one of the two. */
+	entry?: EntryId;
+
+	device?: DeviceId;
 	at: utcDateTime;
 
 	/** Every device it shut out: the one removed, and those it had approved, and those they had. */
@@ -316,7 +324,8 @@ model RemovalAnswer {
 
 	/**
 	 * What to check it with, before anything in it is shown. The order in it has to be the one that was
-	 * asked about. The web is given none, as it knows no Mac's key.
+	 * asked about, the `ask` the one the app drew, and the device or the entry the one it named: a service
+	 * that lies could have had the Mac remove another, or show an answer from before. The web is given none, as it knows no Mac's key.
 	 */
 	proof?: RemovalProof;
 }
@@ -376,6 +385,12 @@ model Registered {
  * refused.
  */
 model RemovalRequest {
+	/**
+	 * Drawn anew by whoever calls, for each removal a person asks for. Each Mac signs it with its answer, so
+	 * no earlier answer can pass for that. The same one again answers the same orders and makes none.
+	 */
+	ask: MadeId;
+
 	mac?: DeviceId;
 	entry?: EntryId;
 	device?: DeviceId;
@@ -494,6 +509,10 @@ model SeenMessage {
 model RemovalMessage {
 	type: "removal";
 	order: MadeId;
+
+	/** The number that whoever asked for the removal drew for it. */
+	ask: MadeId;
+
 	entry?: EntryId;
 	device?: DeviceId;
 }
@@ -529,13 +548,24 @@ model StateMessage {
 model RemovedMessage {
 	type: "removed";
 	order: MadeId;
+
+	/** The order's own. */
+	ask: MadeId;
+
+	/** What the order said was to go, as it said it: always one of the two, and another one is refused. */
+	entry?: EntryId;
+
+	device?: DeviceId;
 	@maxItems(64) out: ShutOut[];
 	seen: Seen;
 
 	/** As in `state`. */
 	held?: Hash;
 
-	/** The machine key over `loopback-connect/removed/1`, the order, each id and name in `out`, `seen`. */
+	/**
+	 * The machine key over `loopback-connect/removed/1`, the order, the `ask`, the word `device` or
+	 * `entry` and its id, each id and name in `out`, `seen`.
+	 */
 	signature: Signature;
 }
 
@@ -674,6 +704,9 @@ enum ProblemCode {
 
 	/** Too many removals are waiting for Macs already. */
 	removalsFull: "removals.full",
+
+	/** That `ask` was of another removal. */
+	removalAskUsed: "removal.ask_used",
 
 	/** The window has closed, or has both its sides. */
 	windowClosed: "window.closed",

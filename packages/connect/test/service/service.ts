@@ -17,11 +17,13 @@ import type {
 	WindowOpened,
 } from "../../src/contract/index.ts";
 import { eraseFrom } from "../../src/store/index.ts";
+import { madeId } from "../devices/between.ts";
 import { machineOf, newDevice, registrationOf } from "../devices/device.ts";
 import type { Device } from "../devices/device.ts";
 import { b64u, fields, fromB64u, randomBytes } from "../devices/keys.ts";
 import { signCall } from "../devices/request.ts";
 import type { Signing } from "../devices/request.ts";
+import type { Removing } from "../devices/signed.ts";
 import { timeOf } from "./clock.ts";
 import { passFor } from "./passes.ts";
 
@@ -68,7 +70,8 @@ export const newPerson = () => {
 		/** Registers a device, by one of this person's sign-ins if it matters which. */
 		register: async (device: Device, signIn: string | false = false) =>
 			ask("POST", "/devices", await registrationOf(device, stub().id.toString()), signIn),
-		remove: async (body: Sent): Promise<Removals> => (await ask("POST", "/removals", body)).json(),
+		remove: async (body: Readonly<Record<string, string | undefined>>): Promise<Removals> =>
+			(await ask("POST", "/removals", { ask: madeId(), ...body })).json(),
 		openWindow: async (holder: Device): Promise<WindowOpened> =>
 			(await ask("POST", "/windows", { holder: holder.id })).json(),
 		/** One window's WebSocket, or the refusal in its place. */
@@ -245,7 +248,7 @@ export const macOn = (person: Person, device: Device) => {
 	});
 
 	const removed = async (
-		order: string,
+		{ order, ask, device: asked, entry = "" }: Removing,
 		out: ReadonlyArray<{ readonly id: string; readonly name: string }>,
 		at: Seen,
 		by = key,
@@ -254,6 +257,8 @@ export const macOn = (person: Person, device: Device) => {
 			fields(
 				"loopback-connect/removed/1",
 				order,
+				ask,
+				...(asked === undefined ? ["entry", entry] : ["device", asked]),
 				...out.flatMap(({ id, name }) => [id, name]),
 				String(at.number),
 				fromB64u(at.print),

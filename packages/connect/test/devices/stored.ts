@@ -6,7 +6,7 @@
 import type { Seen } from "../../src/contract/index.ts";
 import { b64u, randomBytes } from "./keys.ts";
 import { THIS_MAC } from "./signed.ts";
-import type { Entry } from "./signed.ts";
+import type { Removing, Entry } from "./signed.ts";
 
 /** A device shut out with a removed one, and the name of whoever had approved it: empty for this Mac. */
 export interface ShutOutEntry {
@@ -14,9 +14,12 @@ export interface ShutOutEntry {
 	readonly approver: string;
 }
 
-/** What a removal shut out, kept until its order is finished, so that it can be answered again. */
-export interface Answer {
-	readonly order: string;
+/**
+ * What a removal shut out, kept until its order is finished, so that it can be answered again. It is kept
+ * under its `ask` and what was to go as well: a service that lies can send two removals under one order, and
+ * neither may be answered with the other's names.
+ */
+export interface Answer extends Removing {
 	readonly out: ReadonlyArray<{ readonly id: string; readonly name: string }>;
 }
 

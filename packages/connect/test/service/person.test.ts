@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { runInDurableObject } from "cloudflare:test";
 import type { Devices, Problem } from "../../src/contract/index.ts";
 import { newDevice, registrationOf } from "../devices/device.ts";
+import { madeId } from "../devices/between.ts";
+import { askedIn } from "../devices/signed.ts";
 import { newKey } from "../devices/keys.ts";
 import { passFor } from "./passes.ts";
 import { answerTo, macOn, newPerson, refusal, send } from "./service.ts";
@@ -90,8 +92,8 @@ describe("a person's devices", () => {
 
 			const out = [{ id: phone.id, name }];
 			const seen = await mac.seen(1);
-			const signature = await mac.removed(message.order, out, seen);
-			line.say({ type: "removed", order: message.order, out, seen, signature });
+			const signature = await mac.removed(message, out, seen);
+			line.say({ type: "removed", ...askedIn(message), out, seen, signature });
 			expect(await line.take()).toEqual({ type: "seen" });
 			const { devices, removals } = await ada.devices();
 
@@ -219,11 +221,13 @@ describe("a sign-in", () => {
 		const window = await ada.openWindow(mac);
 
 		expect((await ada.ask("GET", "/devices", undefined, true)).status).toBe(200);
-		expect((await ada.ask("POST", "/removals", { device: phone.id }, true)).status).toBe(200);
+		expect(
+			(await ada.ask("POST", "/removals", { ask: madeId(), device: phone.id }, true)).status,
+		).toBe(200);
 
 		// A registered device is all the web may remove: it never sees a Mac's own list.
-		const stranger = { device: (await newDevice("phone", "Nobody's")).id };
-		const entry = { mac: mac.id, entry: "0f8fad5b-d9cb-469f-a165-70867728950e" };
+		const stranger = { ask: madeId(), device: (await newDevice("phone", "Nobody's")).id };
+		const entry = { ask: madeId(), mac: mac.id, entry: "0f8fad5b-d9cb-469f-a165-70867728950e" };
 
 		expect(await refusal(await ada.ask("POST", "/removals", entry, true))).toBe(
 			"403 auth.not_allowed",
@@ -240,7 +244,7 @@ describe("a sign-in", () => {
 		}
 
 		expect((await ada.devices()).removals.map(({ device }) => device)).toEqual([phone.id]);
-		expect((await ada.remove(stranger)).orders).toHaveLength(1);
+		expect((await ada.remove({ ...stranger, ask: madeId() })).orders).toHaveLength(1);
 		expect((await ada.ask("POST", "/removals", entry)).status).toBe(200);
 		expect((await ada.remove({ device: gone.id })).orders).toHaveLength(1);
 
@@ -340,7 +344,9 @@ describe("a sign-in", () => {
 		expect(REACHED.get(ada.store)).toBe(before);
 
 		expect((await asked("s9")).status).toBe(200);
-		expect((await ada.ask("POST", "/removals", { device: phone.id }, "web")).status).toBe(200);
+		expect(
+			(await ada.ask("POST", "/removals", { ask: madeId(), device: phone.id }, "web")).status,
+		).toBe(200);
 	});
 
 	it("is counted for each sign-in on the web too, so a thief's browser can't use up the person's", async () => {
@@ -352,7 +358,9 @@ describe("a sign-in", () => {
 			"429 rate.limited",
 		);
 		expect((await ada.ask("GET", "/devices", undefined, "w2")).status).toBe(200);
-		expect((await ada.ask("POST", "/removals", { device: phone.id }, "w2")).status).toBe(200);
+		expect(
+			(await ada.ask("POST", "/removals", { ask: madeId(), device: phone.id }, "w2")).status,
+		).toBe(200);
 	});
 
 	it("has a count of its own for removals, which nothing else it asks can use up", async () => {
@@ -363,12 +371,14 @@ describe("a sign-in", () => {
 		expect(await refusal(await ada.ask("GET", "/devices", undefined, "s6"))).toBe(
 			"429 rate.limited",
 		);
-		expect((await ada.ask("POST", "/removals", { device: phone.id }, "s6")).status).toBe(200);
+		expect(
+			(await ada.ask("POST", "/removals", { ask: madeId(), device: phone.id }, "s6")).status,
+		).toBe(200);
 
 		const before = REACHED.get(ada.store);
-		expect(await refusal(await ada.ask("POST", "/removals", { device: phone.id }, "s7"))).toBe(
-			"429 rate.limited",
-		);
+		expect(
+			await refusal(await ada.ask("POST", "/removals", { ask: madeId(), device: phone.id }, "s7")),
+		).toBe("429 rate.limited");
 		expect(REACHED.get(ada.store)).toBe(before);
 		expect((await ada.ask("GET", "/devices", undefined, "s7")).status).toBe(200);
 	});

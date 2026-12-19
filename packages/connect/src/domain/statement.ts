@@ -1,5 +1,5 @@
-import { Data, Effect, Option, Schema } from "effect";
-import type { Seen, ShutOut, Side, Statement } from "../contract/index.ts";
+import { Data, Effect, Option, Predicate, Schema } from "effect";
+import type { RemovedMessage, Seen, ShutOut, Side, Statement } from "../contract/index.ts";
 import { fields, fromBase64url } from "./bytes.ts";
 import { ALG, publicKey } from "./keys.ts";
 import type { CannotCheck, PublicKey } from "./keys.ts";
@@ -134,15 +134,41 @@ export const registering = (store: string, device: Stated): Uint8Array<ArrayBuff
 export const seenBytes = (seen: Pick<Seen, "number" | "print">): Uint8Array<ArrayBuffer> =>
 	fields("loopback-connect/seen/1", String(seen.number), fromBase64url(seen.print));
 
-/** What a Mac signs to say it carried out a removal, and whom it shut out. */
+/** What a removal is of: a device, or one entry on a Mac's list. */
+export type Target = { readonly device: string } | { readonly entry: string };
+
+/** What a message or a row names as a removal's target, or nothing where it isn't exactly one. */
+export const targetOf = ({
+	device,
+	entry,
+}: {
+	readonly device?: string | null | undefined;
+	readonly entry?: string | null | undefined;
+}): Target | undefined => {
+	if (Predicate.isString(device)) {
+		return Predicate.isString(entry) ? undefined : { device };
+	}
+
+	return Predicate.isString(entry) ? { entry } : undefined;
+};
+
+/**
+ * What a Mac signs to say it carried out a removal: the order, the number drawn by whoever asked, what was
+ * to go, and whom it shut out. The service makes the order and hands it over. So without what was to go,
+ * one that lies could have the Mac remove something else, and show that true answer. Without the number, it
+ * could show one from when the same thing was removed before.
+ */
 export const removedBytes = (
-	order: string,
+	{ order, ask }: Pick<RemovedMessage, "order" | "ask">,
+	target: Target,
 	out: ReadonlyArray<ShutOut>,
 	seen: Seen,
 ): Uint8Array<ArrayBuffer> =>
 	fields(
 		"loopback-connect/removed/1",
 		order,
+		ask,
+		...("device" in target ? ["device", target.device] : ["entry", target.entry]),
 		...out.flatMap(({ id, name }) => [id, name]),
 		String(seen.number),
 		fromBase64url(seen.print),

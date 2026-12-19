@@ -110,7 +110,7 @@ describe("a reader", () => {
 	});
 
 	it("takes an entry's id in lowercase alone, as every side signs it", () => {
-		const removal = { type: "removal", order: "0".repeat(32) };
+		const removal = { type: "removal", order: "0".repeat(32), ask: "1".repeat(32) };
 		const entry = "0f8fad5b-d9cb-469f-a165-70867728950e";
 
 		expect(toMac({ ...removal, entry })).toEqual({ ...removal, entry });
