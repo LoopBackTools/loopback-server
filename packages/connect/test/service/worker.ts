@@ -6,6 +6,7 @@ import { createConnect, Unauthorized } from "../../src/edge/index.ts";
 import type { Callers, Stores } from "../../src/edge/index.ts";
 import { clockHook, connectStore } from "../../src/store/index.ts";
 import { clockFor } from "./clock.ts";
+import { CLOUD, tunnels } from "./tunnels.ts";
 
 /**
  * Who a test's request is from: `Bearer ada` is Ada, in an app of hers, and `Bearer ada.web` is her on
@@ -48,7 +49,9 @@ export default {
 } satisfies ExportedHandler<Env>;
 
 /** The store, reading the clock a test holds for it. */
-export class ConnectStore extends connectStore<Env>() {
+export class ConnectStore extends connectStore<Env>({
+	tunnels: () => (CLOUD.deployed ? tunnels : undefined),
+}) {
 	protected override [clockHook](): Clock.Clock {
 		return clockFor(this.ctx.id.toString());
 	}

@@ -3,16 +3,19 @@ import { buildOf, Outdated, restartReason, storeCalls } from "@loopbacktools/ser
 import type { Calling } from "@loopbacktools/server/restart";
 import { Data, Effect, Exit, Schema } from "effect";
 import type {
+	AddressRequest,
 	Devices,
 	ProblemCode,
 	Registered,
 	Registration,
 	RemovalRequest,
 	Removals,
+	Tunnel,
 	WindowOpened,
 } from "../contract/index.ts";
 import { REVISION } from "../contract/schema.ts";
 import { Refusal, refuseFor } from "../domain/refusals.ts";
+import type { SignedBy } from "./macs.ts";
 
 /**
  * How the edge and the store call each other, inside the one Worker that serves both. Everything that
@@ -52,6 +55,9 @@ export type DialRefuses =
 	| "signature.invalid"
 	| "signature.used"
 	| "account.deleted";
+
+/** The refusals any call of a Mac's may be answered with. */
+type MacRefuses = "signature.invalid" | "signature.used" | "account.deleted";
 
 /** A refusal, as it crosses. */
 interface Refusing {
@@ -94,6 +100,16 @@ export interface StoreStub {
 	) => Promise<Answer<Registered>>;
 	readonly remove: (removal: RemovalRequest, calling: Calling) => Promise<Answer<Removals>>;
 	readonly openWindow: (holder: string, calling: Calling) => Promise<Answer<WindowOpened>>;
+	readonly setAddress: (
+		by: SignedBy,
+		address: AddressRequest,
+		calling: Calling,
+	) => Promise<Answer<void>>;
+	readonly makeTunnel: (by: SignedBy, calling: Calling) => Promise<Answer<void>>;
+	readonly tunnel: (by: SignedBy, calling: Calling) => Promise<Answer<Tunnel>>;
+	readonly replaceTunnelKey: (by: SignedBy, calling: Calling) => Promise<Answer<Tunnel>>;
+	readonly moveTunnel: (by: SignedBy, calling: Calling) => Promise<Answer<void>>;
+	readonly removeTunnel: (by: SignedBy, calling: Calling) => Promise<Answer<void>>;
 	/** Opens a WebSocket (`Dialling`). */
 	readonly fetch: (request: Request) => Promise<Response>;
 }
@@ -176,6 +192,31 @@ export const storeOf = (
 				async (store) => store.openWindow(holder, calling),
 				false,
 			),
+		// A Mac's call carries a number that is taken once, so none of them is ever asked twice.
+		setAddress: (by: SignedBy, address: AddressRequest) =>
+			ask<void, MacRefuses>(async (store) => store.setAddress(by, address, calling), false),
+		makeTunnel: (by: SignedBy) =>
+			ask<void, MacRefuses | "tunnel.one_mac" | "tunnel.unavailable" | "rate.limited">(
+				async (store) => store.makeTunnel(by, calling),
+				false,
+			),
+		tunnel: (by: SignedBy) =>
+			ask<Tunnel, MacRefuses | "tunnel.not_found" | "tunnel.unavailable">(
+				async (store) => store.tunnel(by, calling),
+				false,
+			),
+		replaceTunnelKey: (by: SignedBy) =>
+			ask<Tunnel, MacRefuses | "tunnel.not_found" | "tunnel.unavailable">(
+				async (store) => store.replaceTunnelKey(by, calling),
+				false,
+			),
+		moveTunnel: (by: SignedBy) =>
+			ask<void, MacRefuses | "tunnel.not_found" | "tunnel.unavailable" | "rate.limited">(
+				async (store) => store.moveTunnel(by, calling),
+				false,
+			),
+		removeTunnel: (by: SignedBy) =>
+			ask<void, MacRefuses>(async (store) => store.removeTunnel(by, calling), false),
 		dial: (dial: Dial) =>
 			ask<Response, DialRefuses>(async (store) => {
 				const response = await store.fetch(

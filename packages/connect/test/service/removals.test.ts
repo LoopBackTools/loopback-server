@@ -214,7 +214,7 @@ describe("removing a Mac", () => {
 		const { orders } = await ada.remove({ device: device.id });
 
 		expect(orders.map((order) => order.mac)).toEqual([work.id]);
-		expect(await line.closed).toBe(1008);
+		expect(await line.closed).toBe(4006);
 		expect((await ada.devices()).removals.map((removal) => removal.mac)).toEqual([
 			work.id,
 			work.id,

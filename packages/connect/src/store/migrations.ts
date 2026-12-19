@@ -54,6 +54,18 @@ export const MIGRATIONS = {
 				held INTEGER NOT NULL DEFAULT 0, joined INTEGER NOT NULL DEFAULT 0, waiting TEXT
 			)
 		`;
+		// What is wanted of each tunnel of ours, how far that has come, and never its key. One is wanted
+		// gone until it is, and then its row goes too.
+		yield* sql`
+			CREATE TABLE tunnels (
+				name TEXT PRIMARY KEY, mac TEXT NOT NULL, part TEXT NOT NULL, wanted TEXT NOT NULL,
+				turn INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, address TEXT, due_at INTEGER,
+				tries INTEGER NOT NULL DEFAULT 0, failing_since INTEGER, logged INTEGER NOT NULL DEFAULT 0,
+				news INTEGER NOT NULL DEFAULT 0, used_at INTEGER NOT NULL
+			)
+		`;
+		// Each name made in the last hour, to limit how many are.
+		yield* sql`CREATE TABLE tunnel_names (name TEXT PRIMARY KEY, made_at INTEGER NOT NULL)`;
 		// The number of each signed call lately taken, so none is taken twice.
 		yield* sql`
 			CREATE TABLE nonces (

@@ -14,7 +14,10 @@ export class TunnelsUnavailable extends Data.TaggedError("TunnelsUnavailable") {
 
 /** Our tunnels, each by a name the store made, which is never used again once removed. */
 export interface Tunnels {
-	/** Makes a tunnel, or answers the one there is. The same name always has the same address. */
+	/**
+	 * Makes a tunnel, or answers the one there is. The same name always has the same address, a host name
+	 * with no `https://`.
+	 */
 	readonly make: (of: {
 		readonly name: string;
 	}) => Effect.Effect<

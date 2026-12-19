@@ -28,6 +28,15 @@ const person = (call: Call): PersonCall => {
 	return call;
 };
 
+/** A Mac's call. The route's own signature was checked, so any other is a mistake here. */
+const mac = (call: Call): Extract<Call, { readonly by: "mac" }> => {
+	if (call.by !== "mac") {
+		throw new Error("A Mac's route was reached by a person's sign-in.");
+	}
+
+	return call;
+};
+
 /** What an ask came to: its answer at `status`, or its refusal at its own. */
 const settle = async <A, C extends ProblemCode, const S extends number>(
 	status: S,
@@ -36,6 +45,18 @@ const settle = async <A, C extends ProblemCode, const S extends number>(
 	Effect.runPromise(
 		ask.pipe(
 			Effect.map((body) => ({ status, body })),
+			Effect.catchTag("Refusal", (refusal) => Effect.succeed(refused(refusal))),
+		),
+	);
+
+/** What an ask that has nothing to say came to: done, or its refusal at its own status. */
+const done = async <C extends ProblemCode, const S extends number>(
+	status: S,
+	ask: Effect.Effect<void, Refusal<C>>,
+): Promise<{ readonly status: S } | Refused<C>> =>
+	Effect.runPromise(
+		ask.pipe(
+			Effect.as({ status }),
 			Effect.catchTag("Refusal", (refusal) => Effect.succeed(refused(refusal))),
 		),
 	);
@@ -72,12 +93,36 @@ export const operations: Operations<Call> = {
 	// A WebSocket is opened before the generated routes (index.ts): one that comes this far isn't one.
 	Person_pair: () => refused(refuse("live.upgrade_required")),
 	Mac_live: () => refused(refuse("live.upgrade_required")),
-	Mac_setAddress: later,
-	Mac_makeTunnel: later,
-	Mac_tunnel: later,
-	Mac_replaceTunnelKey: later,
-	Mac_moveTunnel: later,
-	Mac_removeTunnel: later,
+	Mac_setAddress: async (call, { way, address }) => {
+		const { store, signed } = mac(call);
+
+		return done(204, store.setAddress(signed, { way, address }));
+	},
+	Mac_makeTunnel: async (call) => {
+		const { store, signed } = mac(call);
+
+		return done(202, store.makeTunnel(signed));
+	},
+	Mac_tunnel: async (call) => {
+		const { store, signed } = mac(call);
+
+		return settle(200, store.tunnel(signed));
+	},
+	Mac_replaceTunnelKey: async (call) => {
+		const { store, signed } = mac(call);
+
+		return settle(200, store.replaceTunnelKey(signed));
+	},
+	Mac_moveTunnel: async (call) => {
+		const { store, signed } = mac(call);
+
+		return done(202, store.moveTunnel(signed));
+	},
+	Mac_removeTunnel: async (call) => {
+		const { store, signed } = mac(call);
+
+		return done(204, store.removeTunnel(signed));
+	},
 	Mac_waiting: later,
 	Mac_settled: later,
 };

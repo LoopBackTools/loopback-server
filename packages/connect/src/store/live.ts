@@ -1,5 +1,5 @@
 import { Clock, Effect, Option, Predicate, Schema } from "effect";
-import type { SeenMessage } from "../contract/index.ts";
+import type { SeenMessage, ToMac } from "../contract/index.ts";
 import { CLOSE } from "../contract/index.ts";
 import { FromMac } from "../contract/schema.ts";
 import { publicKey, verify } from "../domain/keys.ts";
@@ -10,6 +10,7 @@ import { answered, removalsFor } from "./removals.ts";
 import type { Removed } from "./removals.ts";
 import { close, macTag, send, Sockets } from "./sockets.ts";
 import { change, query } from "./storage.ts";
+import { hasTunnelNews, tookUp, wakeTunnels } from "./tunnels.ts";
 
 /**
  * A Mac's one connection. It is told the last `seen` it gave before anything else, so a Mac whose list
@@ -35,6 +36,7 @@ export const openLive = Effect.fn("Connect.live")(function* (by: SignedBy) {
 	const now = yield* Clock.currentTimeMillis;
 
 	yield* query`UPDATE macs SET heard_at = ${now} WHERE device = ${mac}`;
+	yield* change(wakeTunnels(mac, now));
 
 	const before = sockets.under(macTag(mac));
 	const { client, ours } = sockets.accept(macTag(mac));
@@ -47,6 +49,10 @@ export const openLive = Effect.fn("Connect.live")(function* (by: SignedBy) {
 
 	for (const removal of yield* removalsFor(mac)) {
 		send(ours, JSON.stringify(removal));
+	}
+
+	if (yield* hasTunnelNews(mac)) {
+		send(ours, JSON.stringify({ type: "tunnel" } satisfies ToMac));
 	}
 
 	return client;
@@ -78,6 +84,10 @@ const state = (mac: string, message: State, seenIsGood: boolean) =>
 					address = COALESCE(${message.address ?? null}, address), said_at = ${now}, heard_at = ${now}
 				WHERE device = ${mac}
 			`;
+
+			if (message.address !== undefined) {
+				yield* tookUp(mac, message.address, now);
+			}
 
 			return before;
 		}),

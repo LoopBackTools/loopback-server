@@ -16,6 +16,8 @@ export const EVENTS = {
 	alarmFailed: "connect.alarm_failed",
 	/** A tunnel hasn't become what it should for a day, and is still being tried: an error, once. */
 	tunnelStuck: "connect.tunnel_stuck",
+	/** A call to the tunnels died, and is tried again as one that was unavailable: an error. */
+	tunnelDied: "connect.tunnel_died",
 } as const;
 
 /** One of Connect's events. */

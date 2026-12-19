@@ -255,6 +255,14 @@ export const macOn = (person: Person, device: Device) => {
 		seen,
 		removed,
 		open,
+		/** One of this Mac's signed calls, under its person's store. */
+		call: async (method: string, path: string, body?: Sent) =>
+			fetchIt(
+				await signed(device, `/stores/${person.store}${path}`, {
+					method,
+					...(body !== undefined && { body: JSON.stringify(body) }),
+				}),
+			),
 		connect: async () => {
 			const line = listen(await open());
 

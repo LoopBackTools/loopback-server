@@ -64,6 +64,9 @@ export default defineConfig({
 					include: ["test/service/**/*.test.ts"],
 					setupFiles: ["./test/service/setup.ts"],
 					maxWorkers: 14,
+					// What a store does by itself comes a moment after the call that asked for it.
+					expect: { poll: { timeout: 4000 } },
+					testTimeout: 15_000,
 					sequence: { groupOrder: 0 },
 				},
 			},

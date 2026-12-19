@@ -18,12 +18,14 @@ import { Migrator } from "effect/sql";
 import type { SqlClient } from "effect/sql";
 import { PING, PONG } from "../contract/index.ts";
 import type {
+	AddressRequest,
 	Devices,
 	ProblemCode,
 	Registered,
 	Registration,
 	RemovalRequest,
 	Removals,
+	Tunnel,
 	WindowOpened,
 } from "../contract/index.ts";
 import { REVISION } from "../contract/schema.ts";
@@ -35,23 +37,45 @@ import type { Answer, StoreStub } from "./calls.ts";
 import { checked, listed, register } from "./devices.ts";
 import { nextDue, runDue } from "./due.ts";
 import { hear, leftLive, openLive } from "./live.ts";
+import { admitMac } from "./macs.ts";
+import type { SignedBy } from "./macs.ts";
 import { MIGRATIONS } from "./migrations.ts";
 import type { Phone, Tunnels } from "./ports.ts";
 import { remove } from "./removals.ts";
 import { macTag, Sockets, socketsOf } from "./sockets.ts";
 import { storedCall } from "./storage.ts";
+import {
+	moveTunnel,
+	OurTunnels,
+	removeTunnel,
+	replaceTunnelKey,
+	setAddress,
+	startTunnel,
+	tunnelOf,
+} from "./tunnels.ts";
 import { leftWindow, openWindow, pair, passOn } from "./windows.ts";
 
-/** What a deployment gives the store, each read from its environment once. */
+/** What a deployment gives the store, each read from its environment once, or nothing where it has none. */
 export interface ConnectPorts<Env> {
-	readonly tunnels?: (env: Env) => Tunnels;
-	readonly phone?: (env: Env) => Phone;
+	readonly tunnels?: (env: Env) => Tunnels | undefined;
+	readonly phone?: (env: Env) => Phone | undefined;
 }
 
 /** Where a test gives the store a clock of its own. */
 export const clockHook: unique symbol = Symbol("loopback/connect/clock");
 
-type Services = SqlClient.SqlClient | Sockets;
+/** A store's ports, as its deployment has them. */
+interface Ports {
+	readonly tunnels: Tunnels | undefined;
+	readonly phone: Phone | undefined;
+}
+
+/** Where the class a deployment makes gives the store its ports. */
+const portsHook: unique symbol = Symbol("loopback/connect/ports");
+
+type Services = SqlClient.SqlClient | Sockets | OurTunnels;
+
+const NOT_THEIRS = REFUSED(refuse("signature.invalid"));
 
 /** How long after a failed alarm the store tries again. */
 const ALARM_AGAIN_MS = 60_000;
@@ -92,12 +116,17 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 		return Clock.Clock.defaultValue();
 	}
 
+	protected [portsHook](): Ports {
+		return { tunnels: undefined, phone: undefined };
+	}
+
 	/** Makes the store's tables, or brings them up to date, before it takes another call. */
 	async #open(): Promise<ManagedRuntime.ManagedRuntime<Services, never>> {
 		const runtime = ManagedRuntime.make(
 			SqliteMigrator.layer({ loader: Migrator.fromRecord(MIGRATIONS) }).pipe(
 				Layer.provideMerge(SqliteClient.layer({ storage: this.ctx.storage })),
 				Layer.merge(Layer.succeed(Sockets, socketsOf(this.ctx))),
+				Layer.merge(Layer.succeed(OurTunnels, { port: this[portsHook]().tunnels })),
 				Layer.merge(loggerLayer(CONNECT)),
 				Layer.orDie,
 			),
@@ -209,6 +238,45 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 		return this.#serve("openWindow", calling, NO_DEVICE, () => openWindow(holder));
 	}
 
+	/** Answers one call of a Mac's, which it signed: `effect`, of the Mac whose key that was. */
+	async #serveMac<A, C extends ProblemCode>(
+		call: string,
+		calling: Calling,
+		by: SignedBy,
+		effect: (mac: string) => Effect.Effect<A, Refusal<C>, Services>,
+	): Promise<Answer<A>> {
+		return this.#serve<A, C | "signature.invalid" | "signature.used">(
+			call,
+			calling,
+			NOT_THEIRS,
+			() => Effect.flatMap(admitMac(by), effect),
+		);
+	}
+
+	async setAddress(by: SignedBy, address: AddressRequest, calling: Calling): Promise<Answer<void>> {
+		return this.#serveMac("setAddress", calling, by, (mac) => setAddress(mac, address));
+	}
+
+	async makeTunnel(by: SignedBy, calling: Calling): Promise<Answer<void>> {
+		return this.#serveMac("makeTunnel", calling, by, startTunnel);
+	}
+
+	async tunnel(by: SignedBy, calling: Calling): Promise<Answer<Tunnel>> {
+		return this.#serveMac("tunnel", calling, by, tunnelOf);
+	}
+
+	async replaceTunnelKey(by: SignedBy, calling: Calling): Promise<Answer<Tunnel>> {
+		return this.#serveMac("replaceTunnelKey", calling, by, replaceTunnelKey);
+	}
+
+	async moveTunnel(by: SignedBy, calling: Calling): Promise<Answer<void>> {
+		return this.#serveMac("moveTunnel", calling, by, moveTunnel);
+	}
+
+	async removeTunnel(by: SignedBy, calling: Calling): Promise<Answer<void>> {
+		return this.#serveMac("removeTunnel", calling, by, removeTunnel);
+	}
+
 	/** Opens a WebSocket: the only request a store is ever sent, and only by the edge (`storeOf`). */
 	override async fetch(request: Request): Promise<Response> {
 		const { dial, calling } = Schema.decodeUnknownSync(Dialling)(request.headers.get(DIAL_HEADER));
@@ -218,9 +286,7 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 				? await this.#serve("pair", calling, REFUSED(refuse("not_found")), () =>
 						pair(dial.window, dial.seat),
 					)
-				: await this.#serve("live", calling, REFUSED(refuse("signature.invalid")), () =>
-						openLive(dial.by),
-					);
+				: await this.#serve("live", calling, NOT_THEIRS, () => openLive(dial.by));
 
 		return "value" in answer
 			? new Response(null, { status: 101, webSocket: answer.value })
@@ -317,5 +383,12 @@ const failed = (call: string, cause: Cause.Cause<never>) => {
 };
 
 /** The store's class for a deployment, with whichever of its two ports the deployment has. */
-export const connectStore = <Env>(_ports: ConnectPorts<Env> = {}): typeof ConnectStore<Env> =>
-	class extends ConnectStore<Env> {};
+export const connectStore = <Env>({
+	tunnels,
+	phone,
+}: ConnectPorts<Env> = {}): typeof ConnectStore<Env> =>
+	class extends ConnectStore<Env> {
+		protected override [portsHook]() {
+			return { tunnels: tunnels?.(this.env), phone: phone?.(this.env) };
+		}
+	};

@@ -30,8 +30,9 @@ using OpenAPI;
  *
  * The WebSockets close with 4001 when the Mac is updating, so connect again; 4002 when the other side
  * left the pairing window, and 4003 when its time is up, so start again with a new window; 4004 when a
- * newer connection from the same Mac took over, so don't connect again by yourself; and 4005 when a
- * message couldn't be read, so connect again, waiting longer each time.
+ * newer connection from the same Mac took over, so don't connect again by yourself; 4005 when a
+ * message couldn't be read, so connect again, waiting longer each time; and 4006 when this Mac was
+ * removed, so don't connect again until the person adds it back.
  */
 @versioned(Revisions)
 @service(#{ title: "Loopback Connect" })

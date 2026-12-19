@@ -1,4 +1,5 @@
 import { Clock, Effect, Schema } from "effect";
+import { CLOSE } from "../contract/index.ts";
 import type { Order, Removal, RemovalMessage, RemovalRequest } from "../contract/index.ts";
 import type { FromMac } from "../contract/schema.ts";
 import { randomHex } from "../domain/bytes.ts";
@@ -7,6 +8,7 @@ import { refuse } from "../domain/refusals.ts";
 import { keepSeen, seenOf } from "./macs.ts";
 import { close, macTag, Sockets } from "./sockets.ts";
 import { change, query } from "./storage.ts";
+import { letTunnelsGo } from "./tunnels.ts";
 import { closeWindowsOf } from "./windows.ts";
 
 /**
@@ -31,8 +33,7 @@ interface OrderRow {
 	readonly signature: string | null;
 }
 
-/** Why a removed Mac's connection is closed: a policy, as RFC 6455 has it. Its next call is refused. */
-const REMOVED = { code: 1008, reason: "This Mac was removed." };
+const REMOVED = "This Mac was removed.";
 
 const ShutOutJson = Schema.fromJsonString(
 	Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
@@ -163,6 +164,7 @@ const removeDevice = (device: string, macs: ReadonlyArray<string>, now: number) 
 		yield* query`UPDATE devices SET leaving = 1 WHERE id = ${device}`;
 		// Nothing will answer for a Mac that is going.
 		yield* query`DELETE FROM orders WHERE mac = ${device} AND answered_at IS NULL`;
+		yield* letTunnelsGo(device, now);
 
 		const orders = yield* Effect.forEach(
 			macs.filter((mac) => mac !== device),
@@ -208,7 +210,7 @@ export const remove = Effect.fn("Connect.remove")(function* ({
 		yield* closeWindowsOf(device);
 
 		for (const socket of sockets.under(macTag(device))) {
-			close(socket, REMOVED.code, REMOVED.reason);
+			close(socket, CLOSE.removed, REMOVED);
 		}
 	}
 

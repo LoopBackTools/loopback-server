@@ -1,6 +1,7 @@
 import { Clock, Effect } from "effect";
-import { REMOVAL_KEPT } from "../domain/limits.ts";
+import { REMOVAL_KEPT, TUNNEL_RESTS_AFTER } from "../domain/limits.ts";
 import { query } from "./storage.ts";
+import { runTunnels } from "./tunnels.ts";
 import { endWindows } from "./windows.ts";
 
 /** What the store does by itself, all on its one alarm, set for the earliest of it. */
@@ -12,6 +13,8 @@ export const nextDue = () =>
 			SELECT MIN(at) AS at FROM (
 				SELECT MIN(closes_at) AS at FROM windows
 				UNION ALL SELECT MIN(answered_at) + ${REMOVAL_KEPT} FROM orders
+				UNION ALL SELECT MIN(due_at) FROM tunnels
+				UNION ALL SELECT MIN(used_at) + ${TUNNEL_RESTS_AFTER} FROM tunnels WHERE wanted = 'up'
 			)
 		`,
 		([row]) => row?.at ?? undefined,
@@ -24,4 +27,5 @@ export const runDue = () =>
 
 		yield* endWindows(now);
 		yield* query`DELETE FROM orders WHERE answered_at <= ${now - REMOVAL_KEPT}`;
+		yield* runTunnels;
 	});

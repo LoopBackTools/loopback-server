@@ -29,6 +29,8 @@ export const CLOSE = {
 	replaced: 4004,
 	/** A message couldn't be read. */
 	unreadable: 4005,
+	/** This Mac was removed: don't connect again until the person adds it back. */
+	removed: 4006,
 } as const;
 
 /** What a Mac sends every 30 seconds, and is answered, without waking its store. */
