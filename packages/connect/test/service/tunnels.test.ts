@@ -70,6 +70,12 @@ const namesOf = async (person: Person) =>
 		.filter(({ table }) => table === "tunnels")
 		.flatMap(({ rows }) => rows.flatMap(({ name }) => (Predicate.isString(name) ? [name] : [])));
 
+/** How often each of a person's tunnels was tried in vain, as their store has written it down. */
+const triesOf = async (person: Person) =>
+	(await person.everything())
+		.filter(({ table }) => table === "tunnels")
+		.flatMap(({ rows }) => rows.map(({ tries }) => tries));
+
 const alarmIn = async (person: Person) =>
 	runInDurableObject(person.stub(), async (_store, { storage }) => storage.getAlarm());
 
@@ -140,7 +146,8 @@ describe("a tunnel of ours", () => {
 		CLOUD.down = true;
 		await mac.call("POST", "/tunnel");
 		const [name = ""] = await namesOf(ada);
-		await expect.poll(() => callsOf(name).length).toBe(1);
+		// The next try counts from when this one's end was written down, and not from its call.
+		await expect.poll(async () => triesOf(ada)).toEqual([1]);
 
 		for (const [seconds, status] of [
 			[1, "making"],
