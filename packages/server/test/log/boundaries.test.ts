@@ -180,6 +180,13 @@ const unreadyWhile = async <A>(
 	}
 };
 
+/**
+ * The agents' ends of the waits the tests put in a store, kept for as long as this file runs: an end
+ * that nothing holds is collected as garbage sooner or later, which closes the store's end too, and
+ * the store then logs a close that no test made.
+ */
+const agentEnds: Array<WebSocket> = [];
+
 /** An inbox socket's upgrade, as the core hands one to a person's store: its ticket's secret. */
 const inboxUpgrade = () =>
 	new Request("http://space/events?ticket=secret", { headers: { Upgrade: "websocket" } });
@@ -1217,7 +1224,8 @@ describe("a failure at a boundary", () => {
 		const thrown = await unreadyWhile(words, {}, () =>
 			rejected(
 				runInDurableObject(store, (instance: Person, state) => {
-					const { 1: server } = new WebSocketPair();
+					const { 0: agent, 1: server } = new WebSocketPair();
+					agentEnds.push(agent);
 					state.acceptWebSocket(server, ["wait:ask"]);
 					server.serializeAttachment({ kind: "wait", askId: "ask" });
 
