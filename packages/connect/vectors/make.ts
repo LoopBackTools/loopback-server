@@ -292,7 +292,26 @@ const granted: Entry = {
 	agentsBy: phoneEntry.entry,
 };
 
-const grant = fields("loopback-connect/grant/1", idOf(mac), number, entryOf(granted));
+// Its last field is the name of whoever had approved the device, as the Mac has it, so the person sees
+// it signed beside what they let back in. Nobody did where the Mac itself had, and it is empty.
+const grantOf = (entry: Entry, approverName: string) =>
+	fields("loopback-connect/grant/1", idOf(mac), number, entryOf(entry), approverName);
+
+const grantedByThisMac: Entry = { ...phoneEntry, agents: "list" };
+
+const on = fields("loopback-connect/on/1", idOf(mac), number);
+
+/** The node id that every other Mac gives this one, worked out from its key: a version 8 UUID. */
+const nodeOf = (device: Device) => {
+	const bytes = Buffer.from(
+		sha256(fields("loopback-connect/node/1", idOf(device))).subarray(0, 16),
+	);
+
+	bytes.writeUInt8((bytes.readUInt8(6) & 0x0f) | 0x80, 6);
+	bytes.writeUInt8((bytes.readUInt8(8) & 0x3f) | 0x80, 8);
+
+	return hex(bytes).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
+};
 
 // --- a signed request ---
 
@@ -383,9 +402,19 @@ const vectors = {
 			mac: idOf(mac),
 			number: b64u(number),
 			entry: entryJson(granted),
-			...made(phone.approval, grant),
+			approverName: phone.name,
+			...made(phone.approval, grantOf(granted, phone.name)),
+		},
+		grantByThisMac: {
+			mac: idOf(mac),
+			number: b64u(number),
+			entry: entryJson(grantedByThisMac),
+			approverName: "",
+			...made(mac.approval, grantOf(grantedByThisMac, "")),
 		},
 	},
+	on: { mac: idOf(mac), number: b64u(number), ...made(mac.approval, on) },
+	nodes: [mac, other].map((each) => ({ id: idOf(each), node: nodeOf(each) })),
 	register: {
 		statement: statementJson("device", phone),
 		bytes: hex(register),
