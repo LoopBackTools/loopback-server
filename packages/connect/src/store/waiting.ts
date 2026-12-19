@@ -1,5 +1,5 @@
 import { Clock, Context, Effect } from "effect";
-import { TELL_FOR, TOLD_KEPT, WAITING_MAX } from "../domain/limits.ts";
+import { TELL_FOR, TOLD_KEPT, WAITING_AN_HOUR, WAITING_MAX } from "../domain/limits.ts";
 import { refuseFor } from "../domain/refusals.ts";
 import { EVENTS } from "../log/index.ts";
 import { stillTheirs } from "./macs.ts";
@@ -23,6 +23,8 @@ export class PersonsPhone extends Context.Service<
 /** How long a Mac is told to wait, in seconds, when too much waits for the person already. */
 const WHILE_FULL = 60;
 
+const HOUR = 3_600_000;
+
 interface WaitingRow {
 	readonly mac: string;
 	readonly id: string;
@@ -42,6 +44,26 @@ const put = (mac: string, id: string, stage: WaitingRow["stage"], now: number) =
 			until = ${now + TELL_FOR}
 		WHERE mac = ${mac} AND id = ${id}
 	`;
+
+/** Counts one more new thing of a Mac's, which is refused where it had its hour's worth already. */
+const countNew = (mac: string, now: number) =>
+	Effect.gen(function* () {
+		yield* query`DELETE FROM waiting_new WHERE at <= ${now - HOUR}`;
+
+		const made = yield* query<{ readonly at: number }>`
+			SELECT at FROM waiting_new WHERE mac = ${mac} ORDER BY at
+		`;
+
+		const [first] = made;
+
+		if (first !== undefined && made.length >= WAITING_AN_HOUR) {
+			return yield* refuseFor("rate.limited", (first.at + HOUR - now) / 1000);
+		}
+
+		yield* query`INSERT INTO waiting_new (mac, at) VALUES (${mac}, ${now})`;
+
+		return undefined;
+	});
 
 /** Something on a Mac needs the person. Said twice, it is the same thing. */
 export const needsPerson = (mac: string, id: string) =>
@@ -63,16 +85,21 @@ export const needsPerson = (mac: string, id: string) =>
 
 				const same = held.find((row) => row.id === id);
 
-				if (same?.stage === "settling") {
-					yield* put(mac, id, "telling", now);
-				}
-
-				if (same !== undefined) {
+				if (same !== undefined && same.stage !== "settling") {
 					return;
 				}
 
-				if (held.length >= WAITING_MAX) {
+				if (same === undefined && held.length >= WAITING_MAX) {
 					yield* refuseFor("rate.limited", WHILE_FULL);
+				}
+
+				// One settled a moment ago is new too, or settling and asking in turn would never end.
+				yield* countNew(mac, now);
+
+				if (same !== undefined) {
+					yield* put(mac, id, "telling", now);
+
+					return;
 				}
 
 				yield* query`
@@ -107,25 +134,34 @@ export const settled = (mac: string, id: string) =>
 /** Settles everything that waits on a Mac, which is going. */
 export const settleAll = (mac: string, now: number) => settling(mac, undefined, now);
 
+/** The sign-ins that registered the person's phones, but for phones that are being removed. */
+const phonesSignIns = Effect.map(
+	query<{ readonly signIn: string }>`
+		SELECT DISTINCT sign_in AS signIn FROM devices
+		WHERE kind <> 'mac' AND leaving = 0 AND sign_in IS NOT NULL ORDER BY sign_in
+	`,
+	(rows) => rows.map(({ signIn }) => signIn),
+);
+
 /** Tells the phone what a row's stage asks, or finds that it can't be told now. */
 const told = (port: Phone | undefined, { mac, id, stage }: WaitingRow) =>
 	Effect.gen(function* () {
-		const [of] = yield* query<{ readonly person: string; readonly name: string | null }>`
-			SELECT id AS person, (SELECT name FROM devices WHERE id = ${mac}) AS name FROM person
-			WHERE erased_at IS NULL
+		const [of] = yield* query<{ readonly person: string }>`
+			SELECT id AS person FROM person WHERE erased_at IS NULL
 		`;
 
 		if (port === undefined || of === undefined) {
 			return yield* new PhoneUnavailable();
 		}
 
-		const { person, name } = of;
+		const { person } = of;
+		const signIns = yield* phonesSignIns;
 
 		return yield* outside(
 			"phone",
 			stage === "settling"
-				? port.settled({ person, id })
-				: port.waiting({ person, mac: { id: mac, name: name ?? "" }, id }),
+				? port.settled({ person, mac, id })
+				: port.waiting({ person, signIns, mac, id }),
 			() => new PhoneUnavailable(),
 		);
 	});

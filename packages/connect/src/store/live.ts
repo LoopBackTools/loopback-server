@@ -4,8 +4,7 @@ import { CLOSE } from "../contract/index.ts";
 import { FromMac } from "../contract/schema.ts";
 import { publicKey, verify } from "../domain/keys.ts";
 import { isNameLong, removedBytes, seenBytes } from "../domain/statement.ts";
-import { admitMac, keepSeen, seenOf, stillTheirs } from "./macs.ts";
-import type { SignedBy } from "./macs.ts";
+import { keepSeen, seenOf, stillTheirs } from "./macs.ts";
 import { answered, removalsAfresh } from "./removals.ts";
 import type { Removed } from "./removals.ts";
 import { close, macTag, send, Sockets } from "./sockets.ts";
@@ -20,7 +19,6 @@ import { hasTunnelNews, tookUp, wakeTunnels } from "./tunnels.ts";
 /** A `state`, as it is read. */
 type State = Extract<typeof FromMac.Type, { readonly type: "state" }>;
 
-const REPLACED = "A newer connection from this Mac took over.";
 const UNREADABLE = "That message couldn't be read.";
 
 /** The most one message from a Mac may be, in characters: 64 devices shut out, each with a long name. */
@@ -34,14 +32,13 @@ const seenMessage = (seen: SeenMessage["seen"], waiting?: number) =>
 	} satisfies SeenMessage);
 
 /**
- * Opens a Mac's connection, closing the one it had, and answers the caller's end of it. The first thing
+ * Opens a Mac's connection, by the call with this `nonce`, closing the one it had, and answers the caller's end of it. The first thing
  * it is told is the `seen` we hold and how many removals wait, and then those, oldest first: its door
  * stays closed until it has carried them out. They are read, and sent, in one step with the socket's
  * opening, so a removal asked for meanwhile is either counted or sent after, and never lost.
  */
-export const openLive = Effect.fn("Connect.live")(function* (by: SignedBy) {
+export const openLive = Effect.fn("Connect.live")(function* (mac: string, nonce: string) {
 	const sockets = yield* Sockets;
-	const mac = yield* admitMac(by);
 
 	return yield* change(
 		Effect.gen(function* () {
@@ -58,7 +55,8 @@ export const openLive = Effect.fn("Connect.live")(function* (by: SignedBy) {
 			const { client, ours } = sockets.accept(macTag(mac));
 
 			for (const socket of before) {
-				close(socket, CLOSE.replaced, REPLACED);
+				// Its reason is the number of the call that opened the newer one, by which a Mac knows its own.
+				close(socket, CLOSE.replaced, nonce);
 			}
 
 			send(ours, seenMessage(seen, removals.length));

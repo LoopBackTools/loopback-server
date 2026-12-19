@@ -76,10 +76,13 @@ export const operations: Operations<Call> = {
 	},
 	Person_register: async (call, registration) => {
 		const by = person(call);
+		const { person: id, signIn } = by.caller;
 
 		return settle(
 			200,
-			fully(by, () => by.store.register(by.caller.person, registration)),
+			fully(by, () =>
+				by.store.register({ person: id, ...(signIn !== undefined && { signIn }) }, registration),
+			),
 		);
 	},
 	Person_remove: async (call, removal) => {

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { MacDoing, Seen } from "../../src/contract/index.ts";
 import { newKey } from "../devices/keys.ts";
 import { moveOn } from "./clock.ts";
-import { macOn, newPerson, until } from "./service.ts";
+import { fetchIt, listen, macOn, newPerson, signed, until } from "./service.ts";
 import type { Person } from "./service.ts";
 
 const state = (seen: Seen, held?: string, doing: MacDoing = "awake") => ({
@@ -99,10 +99,16 @@ describe("a Mac's connection", () => {
 		const { ada, device, mac, line } = await connected();
 		line.say(state(await mac.seen(1)));
 		await line.take();
-		const newer = await mac.connect();
+		const nonce = "AAECAwQFBgcICQoLDA0ODw";
+
+		const newer = listen(
+			await fetchIt(await signed(device, `/stores/${ada.store}/live`, { upgrade: true, nonce })),
+		);
 
 		expect(await line.closed).toBe(4004);
-		await newer.take();
+		// So a Mac can tell a late try of its own from another copy of itself.
+		expect(await line.why).toBe(nonce);
+		await newer.next();
 		expect(await macIn(ada, device.id)).toMatchObject({ presence: "online" });
 	});
 

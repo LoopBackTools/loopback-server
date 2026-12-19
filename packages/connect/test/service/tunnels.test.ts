@@ -265,6 +265,27 @@ describe("a tunnel of ours", () => {
 		expect((await replace()).status).toBe(200);
 	});
 
+	it("has a change of its key tried 30 times an hour at most, though none comes to anything", async () => {
+		const { ada, mac, name } = await withTunnel();
+		const replace = async () => mac.call("POST", "/tunnel/replace");
+		CLOUD.calls = [];
+		CLOUD.down = true;
+
+		for (let n = 0; n < 30; n += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			expect(await refusal(await replace())).toBe("503 retry_later");
+		}
+
+		const refused = await replace();
+
+		expect(Number(refused.headers.get("Retry-After"))).toBeGreaterThan(3500);
+		expect(await refusal(refused)).toBe("429 rate.limited");
+		expect(callsOf(name)).toHaveLength(30);
+		CLOUD.down = false;
+		moveOn(ada.store, 3_601_000);
+		expect((await replace()).status).toBe(200);
+	});
+
 	it("isn't made while 5 of the person's are still going, and letting one go is never refused", async () => {
 		const { ada, mac } = await withMac();
 		CLOUD.down = true;

@@ -18,7 +18,7 @@ export const MIGRATIONS = {
 		yield* sql`
 			CREATE TABLE devices (
 				id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL,
-				registered_at INTEGER NOT NULL, leaving INTEGER NOT NULL DEFAULT 0
+				registered_at INTEGER NOT NULL, leaving INTEGER NOT NULL DEFAULT 0, sign_in TEXT
 			)
 		`;
 		// Each device's keys, by their own ids, so no key is ever held twice.
@@ -67,8 +67,12 @@ export const MIGRATIONS = {
 		`;
 		// Each name made in the last hour, to limit how many are.
 		yield* sql`CREATE TABLE tunnel_names (name TEXT PRIMARY KEY, made_at INTEGER NOT NULL)`;
-		// Each change of a Mac's tunnel key in the last hour, to limit how many are.
-		yield* sql`CREATE TABLE key_changes (mac TEXT NOT NULL, at INTEGER NOT NULL)`;
+		// Each try to change a Mac's tunnel key in the last hour, and whether it did, to limit both.
+		yield* sql`
+			CREATE TABLE key_changes (
+				mac TEXT NOT NULL, at INTEGER NOT NULL, changed INTEGER NOT NULL DEFAULT 0
+			)
+		`;
 		// Each thing on a Mac that waits for the person, by the Mac's own id for it, and how far telling
 		// their phone has come: telling it, told, or telling it that it was settled.
 		yield* sql`
@@ -78,6 +82,8 @@ export const MIGRATIONS = {
 				until INTEGER NOT NULL, PRIMARY KEY (mac, id)
 			)
 		`;
+		// Each time in the last hour that a Mac had something new waiting, to limit how many are.
+		yield* sql`CREATE TABLE waiting_new (mac TEXT NOT NULL, at INTEGER NOT NULL)`;
 		// The number of each signed call lately taken, so none is taken twice.
 		yield* sql`
 			CREATE TABLE nonces (

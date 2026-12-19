@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { runInDurableObject } from "cloudflare:test";
+import type { Devices } from "../../src/contract/index.ts";
 import { newDevice, registrationOf, statementOf } from "../devices/device.ts";
 import { newKey } from "../devices/keys.ts";
-import { newPerson, refusal, send } from "./service.ts";
+import { macOn, newPerson, refusal, send } from "./service.ts";
 
 describe("a person's devices", () => {
 	it("are none before any is registered, and asking writes nothing", async () => {
@@ -188,6 +189,36 @@ describe("a sign-in", () => {
 			// oxlint-disable-next-line no-await-in-loop -- one after another
 			expect(await refusal(response)).toBe("403 auth.not_allowed");
 		}
+	});
+
+	it("is kept with each device it registers, and the newest one with a device registered again", async () => {
+		const ada = newPerson();
+
+		const [mac, phone, old] = await Promise.all([
+			newDevice("mac", "Study Mac"),
+			newDevice("phone", "Phone"),
+			newDevice("phone", "Old phone"),
+		]);
+
+		const signIns = async () =>
+			Object.fromEntries((await ada.devices()).devices.map(({ id, signIn }) => [id, signIn]));
+
+		await ada.register(mac, "s1");
+		await ada.register(phone, "s1");
+		await ada.register(old);
+
+		expect(await signIns()).toEqual({ [mac.id]: "s1", [phone.id]: "s1", [old.id]: undefined });
+		await ada.register(phone, "s2");
+		await ada.register(old, "s3");
+
+		expect(await signIns()).toEqual({ [mac.id]: "s1", [phone.id]: "s2", [old.id]: "s3" });
+
+		// The web offers to remove what a sign-in added, so it is told too.
+		const onTheWeb: Devices = await (await ada.ask("GET", "/devices", undefined, true)).json();
+		expect(onTheWeb.devices.find(({ id }) => id === mac.id)?.signIn).toBe("s1");
+		expect(JSON.stringify(await (await macOn(ada, mac).call("GET", "/macs")).json())).not.toContain(
+			"s1",
+		);
 	});
 
 	it("is needed, and every answer names the contract's revision", async () => {

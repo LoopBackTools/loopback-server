@@ -44,18 +44,20 @@ export const FINISHED_MAX = 100;
 
 /**
  * Tunnels of ours: new ones an hour, how many may still be going before another is made, how often a
- * Mac's key changes in an hour, and how long one goes unused before it rests.
+ * Mac's key changes in an hour and how often that is tried, and how long one goes unused before it rests.
  */
 export const TUNNELS_AN_HOUR = 5;
 export const TUNNELS_GOING_MAX = 5;
 export const KEY_CHANGES_AN_HOUR = 10;
+export const KEY_TRIES_AN_HOUR = 30;
 export const TUNNEL_RESTS_AFTER = 30 * DAY;
 
 /**
- * What may wait for the person at once on one Mac, how long telling them is tried, and how long one they
+ * What may wait for the person at once on one Mac, how many new ones it has an hour, how long telling them is tried, and how long one they
  * were told of is remembered, should its Mac never say that it was settled.
  */
 export const WAITING_MAX = 50;
+export const WAITING_AN_HOUR = 30;
 export const TELL_FOR = 60 * MINUTE;
 export const TOLD_KEPT = 7 * DAY;
 

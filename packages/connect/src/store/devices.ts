@@ -31,6 +31,7 @@ interface DeviceRow {
 	readonly name: string;
 	readonly registeredAt: number;
 	readonly leaving: number;
+	readonly signIn: string | null;
 	readonly person: string;
 	readonly approval: string;
 	readonly machine: string | null;
@@ -66,7 +67,7 @@ const signedByEach = (
 
 /** Every device, with its keys, and what a Mac last said. */
 const rows = () => query<DeviceRow>`
-	SELECT d.id, d.kind, d.name, d.registered_at AS registeredAt, d.leaving,
+	SELECT d.id, d.kind, d.name, d.registered_at AS registeredAt, d.leaving, d.sign_in AS signIn,
 		p.text AS person, a.text AS approval, m.text AS machine,
 		s.way, s.address, s.version, s.doing, s.said_at AS saidAt, s.heard_at AS heardAt
 	FROM devices d
@@ -92,13 +93,19 @@ export const checked = (store: string, { statement, signatures }: Registration) 
 			: yield* refuse("signature.invalid");
 	});
 
+/** Who registers a device: the person, and by which of their sign-ins, where the deployment says. */
+export interface Registrar {
+	readonly person: string;
+	readonly signIn?: string;
+}
+
 /**
- * Registers a device whose registration was checked, in the store at `store`, for `person`. Only ever
+ * Registers a device whose registration was checked, in the store at `store`, for its person. Only ever
  * adds. The one it would replace is one the person has removed.
  */
 export const register = Effect.fn("Connect.register")(function* (
 	store: string,
-	person: string,
+	{ person, signIn }: Registrar,
 	device: Stated,
 ) {
 	yield* change(
@@ -116,6 +123,10 @@ export const register = Effect.fn("Connect.register")(function* (
 				keys.every(({ role, key }) => held[role] === key.text);
 
 			if (same && held.leaving === 0) {
+				yield* query`
+					UPDATE devices SET sign_in = COALESCE(${signIn ?? null}, sign_in) WHERE id = ${device.id}
+				`;
+
 				return;
 			}
 
@@ -143,10 +154,11 @@ export const register = Effect.fn("Connect.register")(function* (
 
 			yield* query`INSERT INTO person (one, id) VALUES (1, ${person}) ON CONFLICT DO NOTHING`;
 			yield* query`
-				INSERT INTO devices (id, kind, name, registered_at)
-				VALUES (${device.id}, ${device.kind}, ${device.name}, ${now})
+				INSERT INTO devices (id, kind, name, registered_at, sign_in)
+				VALUES (${device.id}, ${device.kind}, ${device.name}, ${now}, ${signIn ?? null})
 				ON CONFLICT (id) DO UPDATE SET
-					name = excluded.name, registered_at = excluded.registered_at, leaving = 0
+					name = excluded.name, registered_at = excluded.registered_at, leaving = 0,
+					sign_in = excluded.sign_in
 			`;
 			yield* query`DELETE FROM keys WHERE device = ${device.id}`;
 
@@ -216,6 +228,7 @@ export const listed = Effect.fn("Connect.devices")(function* (store: string, may
 			},
 			registeredAt: iso(row.registeredAt),
 			leaving: row.leaving !== 0,
+			...(row.signIn !== null && { signIn: row.signIn }),
 			...(row.kind === "mac" && { mac: macOf(row, heardAt, may, now) }),
 		};
 	});

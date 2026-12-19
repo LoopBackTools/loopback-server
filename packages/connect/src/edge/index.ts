@@ -124,9 +124,9 @@ const personCall = (c: Context<AppEnv>) =>
 	);
 
 /** A Mac's call: its signature checked, and the store it names one of ours. */
-const macCall = (c: Context<AppEnv>) =>
+const macCall = (c: Context<AppEnv>, of: Parameters<Limit>[1]) =>
 	Effect.gen(function* () {
-		const signed = yield* signedCall(c.req.raw, c.env.limit);
+		const signed = yield* signedCall(c.req.raw, c.env.limit, of);
 		const store = c.env.storeAt(c.req.param("store") ?? "");
 
 		if (store === undefined) {
@@ -145,7 +145,7 @@ const deps: RouteDeps<AppEnv, Call> = {
 		return async (c, next) =>
 			Effect.runPromise(
 				Effect.gen(function* () {
-					c.set("call", yield* byPerson ? personCall(c) : macCall(c));
+					c.set("call", yield* byPerson ? personCall(c) : macCall(c, "calls"));
 					yield* Effect.promise(next);
 
 					return undefined;
@@ -197,7 +197,7 @@ app.get(`${API_PATH}/windows/:window/live`, async (c, next) => {
 app.get(`${API_PATH}/stores/:store/live`, async (c, next) =>
 	isUpgrade(c.req.raw) && /^[0-9a-f]{64}$/.test(c.req.param("store"))
 		? answered(
-				Effect.flatMap(macCall(c), ({ store, signed }) =>
+				Effect.flatMap(macCall(c, "live"), ({ store, signed }) =>
 					dialled(store, { to: "live", by: signed }),
 				),
 			)

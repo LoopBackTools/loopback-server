@@ -30,7 +30,8 @@ using OpenAPI;
  *
  * The WebSockets close with 4001 when the Mac is updating, so connect again; 4002 when the other side
  * left the pairing window, and 4003 when its time is up, so start again with a new window; 4004 when a
- * newer connection from the same Mac took over, so don't connect again by yourself; 4005 when a
+ * newer connection from the same Mac took over, with the `nonce` of the call that opened it as the
+ * reason, so don't connect again by yourself unless it was your own; 4005 when a
  * message couldn't be read, so connect again, waiting longer each time; and 4006 when this Mac was
  * removed, so don't connect again until the person adds it back.
  */
@@ -189,6 +190,12 @@ model Device {
 
 	/** True while a removal of it waits for a Mac. */
 	leaving: boolean;
+
+	/**
+	 * Which of the person's sign-ins registered it last, so that ending one can offer to remove what it
+	 * added. It opens nothing.
+	 */
+	signIn?: string;
 
 	/** On a Mac. */
 	mac?: MacState;

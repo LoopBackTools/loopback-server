@@ -37,6 +37,7 @@ import { CONNECT, EVENTS } from "../log/index.ts";
 import { DIAL_HEADER, Dialling, REFUSED, RESTART_REASON } from "./calls.ts";
 import type { Answer, StoreStub } from "./calls.ts";
 import { checked, listed, otherMacs, register } from "./devices.ts";
+import type { Registrar } from "./devices.ts";
 import { nextDue, runDue } from "./due.ts";
 import { erase, isSpent, notErased } from "./erasure.ts";
 import { hear, leftLive, openLive } from "./live.ts";
@@ -222,7 +223,7 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 
 	/** Registers a device. The first whose signatures are good makes the store. */
 	async register(
-		person: string,
+		by: Registrar,
 		registration: Registration,
 		calling: Calling,
 	): Promise<Answer<Registered>> {
@@ -243,7 +244,7 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 			return read;
 		}
 
-		return this.#run("register", await this.#made(), register(store, person, read.device));
+		return this.#run("register", await this.#made(), register(store, by, read.device));
 	}
 
 	/**
@@ -328,7 +329,7 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 				? await this.#serve("pair", calling, REFUSED(refuse("not_found")), () =>
 						pair(dial.window, dial.seat),
 					)
-				: await this.#serve("live", calling, NO_MAC, () => openLive(dial.by));
+				: await this.#serveMac("live", calling, dial.by, (mac) => openLive(mac, dial.by.nonce));
 
 		return "value" in answer
 			? new Response(null, { status: 101, webSocket: answer.value })

@@ -44,11 +44,11 @@ export const newPerson = () => {
 		.toLowerCase()
 		.replaceAll(/[^a-z0-9]/g, "x")}`;
 
-	const ask = async (method: string, path: string, body?: Sent, web = false) =>
+	const ask = async (method: string, path: string, body?: Sent, web: boolean | string = false) =>
 		send(path, {
 			method,
 			headers: {
-				Authorization: `Bearer ${name}${web ? ".web" : ""}`,
+				Authorization: `Bearer ${name}${web === false ? "" : `.${web === true ? "web" : web}`}`,
 				"Content-Type": "application/json",
 			},
 			...(body !== undefined && { body: JSON.stringify(body) }),
@@ -62,8 +62,9 @@ export const newPerson = () => {
 		store: stub().id.toString(),
 		stub,
 		devices: async (): Promise<Devices> => (await ask("GET", "/devices")).json(),
-		register: async (device: Device) =>
-			ask("POST", "/devices", await registrationOf(device, stub().id.toString())),
+		/** Registers a device, by one of this person's sign-ins if it matters which. */
+		register: async (device: Device, signIn: string | false = false) =>
+			ask("POST", "/devices", await registrationOf(device, stub().id.toString()), signIn),
 		remove: async (body: Sent): Promise<Removals> => (await ask("POST", "/removals", body)).json(),
 		openWindow: async (holder: Device): Promise<WindowOpened> =>
 			(await ask("POST", "/windows", { holder: holder.id })).json(),
@@ -185,6 +186,7 @@ export const listen = (response: Response) => {
 	const heard: Array<string> = [];
 	const waiting: Array<(message: string) => void> = [];
 	const closed = Promise.withResolvers<number>();
+	const why = Promise.withResolvers<string>();
 
 	socket.addEventListener("message", ({ data }) => {
 		const text = String(data);
@@ -196,8 +198,9 @@ export const listen = (response: Response) => {
 			next(text);
 		}
 	});
-	socket.addEventListener("close", ({ code }) => {
+	socket.addEventListener("close", ({ code, reason }) => {
 		closed.resolve(code);
+		why.resolve(reason);
 	});
 	socket.accept();
 
@@ -221,6 +224,8 @@ export const listen = (response: Response) => {
 		next,
 		/** The code it was closed with, once it is. */
 		closed: closed.promise,
+		/** The reason it was closed with, once it is. */
+		why: why.promise,
 	};
 };
 

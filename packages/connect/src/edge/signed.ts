@@ -14,6 +14,7 @@ const AGAIN_AFTER = 60;
 export const signedCall = (
 	request: Request,
 	limit: Limit,
+	of: Parameters<Limit>[1],
 ): Effect.Effect<
 	Signed,
 	Refusal<"signature.invalid" | "signature.clock" | "request.invalid" | "rate.limited">
@@ -29,5 +30,7 @@ export const signedCall = (
 			}),
 		);
 
-		return (yield* limit(signed.key.id)) ? signed : yield* refuseFor("rate.limited", AGAIN_AFTER);
+		return (yield* limit(signed.key.id, of))
+			? signed
+			: yield* refuseFor("rate.limited", AGAIN_AFTER);
 	});

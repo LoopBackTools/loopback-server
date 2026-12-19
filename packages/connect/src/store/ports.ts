@@ -37,15 +37,27 @@ export interface Tunnels {
 /** The phone couldn't be told now. */
 export class PhoneUnavailable extends Data.TaggedError("PhoneUnavailable") {}
 
-/** Telling a person's phone that something on a Mac needs them. Only the Mac's name leaves here. */
+/**
+ * Telling a person's phones that something on a Mac needs them. No name leaves here, as a Mac picks its
+ * own: a phone that was paired with the Mac knows it by its id.
+ */
 export interface Phone {
 	readonly waiting: (of: {
 		readonly person: string;
-		readonly mac: { readonly id: string; readonly name: string };
+		/**
+		 * The sign-ins that registered the person's phones, by the ids the deployment gave them
+		 * (`Caller.signIn`). Only a phone signed in by one of these is told, so one that was removed from
+		 * Connect hears no more, though it is signed in still. None of them is nobody to tell.
+		 */
+		readonly signIns: ReadonlyArray<string>;
+		/** The Mac's own id. */
+		readonly mac: string;
 		readonly id: string;
 	}) => Effect.Effect<void, PhoneUnavailable>;
 	readonly settled: (of: {
 		readonly person: string;
+		/** Told with the id, as each Mac makes its own: two Macs may use the same one. */
+		readonly mac: string;
 		readonly id: string;
 	}) => Effect.Effect<void, PhoneUnavailable>;
 }

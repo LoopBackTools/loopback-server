@@ -10,22 +10,26 @@ import { phone, PHONE } from "./phone.ts";
 import { CLOUD, tunnels } from "./tunnels.ts";
 
 /**
- * Who a test's request is from: `Bearer ada` is Ada, in an app of hers, and `Bearer ada.web` is her on
- * the web.
+ * Who a test's request is from: `Bearer ada` is Ada, in an app of theirs, `Bearer ada.s2` is in an app
+ * by the sign-in `s2`, and `Bearer ada.web` is on the web.
  */
 const callers: Callers = (request) => {
-	const [, person, web] =
-		/^Bearer ([a-z0-9-]+)(\.web)?$/.exec(request.headers.get("Authorization") ?? "") ?? [];
+	const [, person, signIn] =
+		/^Bearer ([a-z0-9-]+)(?:\.(web|s\d))?$/.exec(request.headers.get("Authorization") ?? "") ?? [];
 
 	return person === undefined
 		? Effect.fail(new Unauthorized({}))
-		: Effect.succeed({ person, may: web === undefined ? "everything" : "list-and-remove" });
+		: Effect.succeed({
+				person,
+				may: signIn === "web" ? "list-and-remove" : "everything",
+				...(signIn !== undefined && signIn !== "web" && { signIn }),
+			});
 };
 
 /** How many times the edge reached a store, by the store's address. */
 export const REACHED = new Map<string, number>();
 
-/** The keys a test says have called too often. */
+/** What a test says has been asked too often: `live <key>` or `calls <key>`. */
 export const LIMITED = new Set<string>();
 
 /** The namespace, counting each store it hands out. */
@@ -42,7 +46,7 @@ const counting = (stores: Stores): Stores => ({
 const connect = createConnect<Env>({
 	store: (_env, ctx) => counting(ctx.exports.ConnectStore),
 	callers: () => callers,
-	limit: () => (key) => Effect.succeed(!LIMITED.has(key)),
+	limit: () => (key, of) => Effect.succeed(!LIMITED.has(`${of} ${key}`)),
 });
 
 export default {

@@ -174,13 +174,23 @@ describe("a Mac's call", () => {
 	it("is limited by the key that proved itself, before the store", async () => {
 		const ada = newPerson();
 		const mac = await ada.add("mac", "Study Mac");
-		LIMITED.add(mac.id);
+		LIMITED.add(`live ${mac.id}`);
 		const before = REACHED.get(ada.store);
 		const response = await macOn(ada, mac).open();
 
 		expect(response.headers.get("Retry-After")).toBe("60");
 		expect(await refusal(response)).toBe("429 rate.limited");
 		expect(REACHED.get(ada.store)).toBe(before);
+	});
+
+	it("is limited apart from the Mac's other calls, so none of those can keep it from connecting", async () => {
+		const ada = newPerson();
+		const device = await ada.add("mac", "Study Mac");
+		const mac = macOn(ada, device);
+		LIMITED.add(`calls ${device.id}`);
+
+		expect(await refusal(await mac.call("GET", "/macs"))).toBe("429 rate.limited");
+		expect((await mac.open()).status).toBe(101);
 	});
 
 	it("that isn't an upgrade is told to be one", async () => {

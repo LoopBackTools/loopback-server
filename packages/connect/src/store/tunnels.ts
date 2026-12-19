@@ -3,6 +3,7 @@ import type { AddressRequest, Tunnel, TunnelStatus } from "../contract/index.ts"
 import { randomHex } from "../domain/bytes.ts";
 import {
 	KEY_CHANGES_AN_HOUR,
+	KEY_TRIES_AN_HOUR,
 	TUNNEL_RESTS_AFTER,
 	TUNNELS_AN_HOUR,
 	TUNNELS_GOING_MAX,
@@ -489,8 +490,9 @@ const shown = <C extends "rate.limited" | "retry_later", R>(
 export const tunnelOf = (mac: string) => shown(mac, (port, name) => fetched(port.make({ name })));
 
 /**
- * Runs `effect` as one of the changes of key a Mac may have in an hour. One that came to nothing isn't
- * counted, so a Mac can go on trying while the tunnels are out of reach.
+ * Runs `effect` as one of the changes of key a Mac may have in an hour. One that came to nothing doesn't
+ * count as a change, so a Mac can try again while the tunnels are out of reach, but it does as a try:
+ * each is asked of `Tunnels`, which everybody shares, and may have been done there though none was told.
  */
 const counted = <A, E, R>(mac: string, effect: Effect.Effect<A, E, R>) =>
 	Effect.gen(function* () {
@@ -499,12 +501,21 @@ const counted = <A, E, R>(mac: string, effect: Effect.Effect<A, E, R>) =>
 				const now = yield* Clock.currentTimeMillis;
 				yield* query`DELETE FROM key_changes WHERE at <= ${now - HOUR}`;
 
-				const [first, ...rest] = yield* query<{ readonly at: number }>`
-					SELECT at FROM key_changes WHERE mac = ${mac} ORDER BY at
+				const tries = yield* query<{ readonly at: number; readonly changed: number }>`
+					SELECT at, changed FROM key_changes WHERE mac = ${mac} ORDER BY at
 				`;
 
-				if (first !== undefined && rest.length + 1 >= KEY_CHANGES_AN_HOUR) {
-					return yield* refuseFor("rate.limited", (first.at + HOUR - now) / SECOND);
+				const changes = tries.filter(({ changed }) => changed !== 0);
+
+				const full = [
+					...(changes.length >= KEY_CHANGES_AN_HOUR ? changes.slice(0, 1) : []),
+					...(tries.length >= KEY_TRIES_AN_HOUR ? tries.slice(0, 1) : []),
+				];
+
+				if (full.length > 0) {
+					const again = Math.max(...full.map(({ at }) => at)) + HOUR;
+
+					return yield* refuseFor("rate.limited", (again - now) / SECOND);
 				}
 
 				const [row] = yield* query<{ readonly id: number }>`
@@ -515,9 +526,9 @@ const counted = <A, E, R>(mac: string, effect: Effect.Effect<A, E, R>) =>
 			}),
 		);
 
-		return yield* Effect.tapError(
+		return yield* Effect.tap(
 			effect,
-			() => query`DELETE FROM key_changes WHERE rowid = ${taken}`,
+			() => query`UPDATE key_changes SET changed = 1 WHERE rowid = ${taken}`,
 		);
 	});
 

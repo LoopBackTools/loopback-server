@@ -9,6 +9,11 @@ export interface Caller {
 	/** The person, by an id that is theirs for good. Their store is worked out from it. */
 	readonly person: string;
 	readonly may: May;
+	/**
+	 * Which sign-in this is, by an id that stays the same as its tokens are renewed. It is kept with each
+	 * device it registers, so whoever ends it can be told what it added. It opens nothing.
+	 */
+	readonly signIn?: string;
 }
 
 /** No sign-in, or one the deployment doesn't take. `challenge` is for `WWW-Authenticate`. */
@@ -21,6 +26,7 @@ export type Callers = (request: Request) => Effect.Effect<Caller, Unauthorized>;
 
 /**
  * Whether a Mac's key may call again now. It is asked with the key's id once the signature was proved,
- * and before any store is reached.
+ * and before any store is reached. `live` is the Mac's one connection, where it hears of removals, and
+ * is counted apart from its other `calls`: nothing else a Mac asks may use up what that has.
  */
-export type Limit = (keyId: string) => Effect.Effect<boolean>;
+export type Limit = (keyId: string, of: "live" | "calls") => Effect.Effect<boolean>;

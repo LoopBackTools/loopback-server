@@ -17,6 +17,7 @@ import type {
 import { REVISION } from "../contract/schema.ts";
 import type { May } from "../domain/may.ts";
 import { Refusal, refuseFor } from "../domain/refusals.ts";
+import type { Registrar } from "./devices.ts";
 import type { SignedBy } from "./macs.ts";
 
 /**
@@ -96,7 +97,7 @@ export const RESTART_REASON = restartReason("store");
 export interface StoreStub {
 	readonly devices: (may: May, calling: Calling) => Promise<Answer<Devices>>;
 	readonly register: (
-		person: string,
+		by: Registrar,
 		registration: Registration,
 		calling: Calling,
 	) => Promise<Answer<Registered>>;
@@ -184,7 +185,7 @@ export const storeOf = (
 	return {
 		devices: (may: May) =>
 			ask<Devices, "account.deleted">(async (store) => store.devices(may, calling), true),
-		register: (person: string, registration: Registration) =>
+		register: (by: Registrar, registration: Registration) =>
 			ask<
 				Registered,
 				| "request.invalid"
@@ -192,7 +193,7 @@ export const storeOf = (
 				| "device.exists"
 				| "devices.full"
 				| "account.deleted"
-			>(async (store) => store.register(person, registration, calling), true),
+			>(async (store) => store.register(by, registration, calling), true),
 		remove: (removal: RemovalRequest, may: May) =>
 			ask<
 				Removals,

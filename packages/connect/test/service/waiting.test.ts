@@ -1,5 +1,6 @@
 import { evictDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { newDevice } from "../devices/device.ts";
 import { moveOn } from "./clock.ts";
 import { PHONE, resetPhone } from "./phone.ts";
 import { macOn, newPerson, refusal } from "./service.ts";
@@ -29,7 +30,7 @@ const withMac = async () => {
 const said = () => PHONE.calls.map(({ what, id }) => [what, id]);
 
 describe("something on a Mac that needs the person", () => {
-	it("is told to their phone once, though the Mac says it twice, with the Mac's name and nothing else", async () => {
+	it("is told to their phone once, though the Mac says it twice, with the Mac's id and no name", async () => {
 		const { ada, device, needs } = await withMac();
 		const response = await needs();
 
@@ -43,7 +44,8 @@ describe("something on a Mac that needs the person", () => {
 			{
 				what: "waiting",
 				person: expect.any(String),
-				mac: { id: device.id, name: "Ada\u2019s Study Mac" },
+				signIns: [],
+				mac: device.id,
 				id: ID,
 			},
 		]);
@@ -115,6 +117,27 @@ describe("something on a Mac that needs the person", () => {
 		]);
 	});
 
+	it("that needs them again while the phone is being told it was settled is told again after", async () => {
+		const { ada, needs, settles } = await withMac();
+		await needs();
+		await ada.alarm();
+		await settles();
+		const { promise, resolve } = Promise.withResolvers<void>();
+		PHONE.until = promise;
+		const settling = ada.alarm();
+		await expect.poll(() => PHONE.calls.length).toBe(2);
+		await needs();
+		resolve();
+		await settling;
+		await ada.alarm();
+
+		expect(said()).toEqual([
+			["waiting", ID],
+			["settled", ID],
+			["waiting", ID],
+		]);
+	});
+
 	it("is tried again for an hour when the phone can't be told, then dropped with one error", async () => {
 		const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
 		const { ada, needs } = await withMac();
@@ -168,6 +191,78 @@ describe("something on a Mac that needs the person", () => {
 		expect((await ada.everything()).find(({ table }) => table === "waiting")?.rows).toHaveLength(1);
 	});
 
+	it("is told to the phones in Connect by their sign-ins, and to none that was removed", async () => {
+		const { ada, device, needs } = await withMac();
+
+		const [kept, removed, unknown] = await Promise.all([
+			newDevice("phone", "Phone"),
+			newDevice("phone", "Old phone"),
+			newDevice("phone", "Phone of a server that doesn't say"),
+		]);
+
+		await ada.register(kept, "s1");
+		await ada.register(removed, "s2");
+		await ada.register(unknown);
+		await ada.register(device, "s3");
+		await needs();
+		await ada.alarm();
+		// The Mac hasn't answered yet, so the phone is listed still, as leaving.
+		await ada.remove({ device: removed.id });
+		await needs(idOf(8));
+		await ada.alarm();
+
+		expect(PHONE.calls).toMatchObject([
+			{ id: ID, signIns: ["s1", "s2"] },
+			{ id: idOf(8), signIns: ["s1"] },
+		]);
+	});
+
+	it("that is settled while telling the phone is still being tried is never told of again", async () => {
+		const { ada, needs, settles } = await withMac();
+		PHONE.down = true;
+		await needs();
+		await ada.alarm();
+		await settles();
+		PHONE.down = false;
+		moveOn(ada.store, 2 * MINUTE);
+		await ada.alarm();
+		moveOn(ada.store, 60 * MINUTE);
+		await ada.alarm();
+
+		// The first came to nothing as far as we know, and may have reached the phone, so it is settled.
+		expect(said()).toEqual([
+			["waiting", ID],
+			["settled", ID],
+		]);
+	});
+
+	it("is one of 30 new ones an hour on one Mac, one that was settled and needs them again among them", async () => {
+		const { ada, needs, settles } = await withMac();
+		const other = macOn(ada, await ada.add("mac", "Work Mac"));
+
+		for (let n = 0; n < 15; n += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			expect((await needs(idOf(n))).status).toBe(202);
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			await ada.alarm();
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			await settles(idOf(n));
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			expect((await needs(idOf(n))).status).toBe(202);
+		}
+
+		const refused = await needs(idOf(40));
+
+		expect(Number(refused.headers.get("Retry-After"))).toBeGreaterThan(3500);
+		expect(await refusal(refused)).toBe("429 rate.limited");
+		expect((await needs(idOf(3))).status).toBe(202);
+		expect((await settles(idOf(3))).status).toBe(204);
+		expect(await refusal(await needs(idOf(3)))).toBe("429 rate.limited");
+		expect((await other.call("POST", "/waiting", { id: ID })).status).toBe(202);
+		moveOn(ada.store, 61 * MINUTE);
+		expect((await needs(idOf(40))).status).toBe(202);
+	});
+
 	it("is its own Mac's: another of the person's can't settle it", async () => {
 		const { ada, needs } = await withMac();
 		const other = macOn(ada, await ada.add("mac", "Work Mac"));
@@ -179,16 +274,42 @@ describe("something on a Mac that needs the person", () => {
 		expect(said()).toEqual([["waiting", ID]]);
 	});
 
+	it("is settled for its own Mac alone, where two Macs use the same id", async () => {
+		const { ada, device, needs, settles } = await withMac();
+		const work = await ada.add("mac", "Work Mac");
+		const other = macOn(ada, work);
+		await needs();
+		await ada.alarm();
+		await other.call("POST", "/waiting", { id: ID });
+		await ada.alarm();
+		await settles();
+		await ada.alarm();
+
+		expect(PHONE.calls.map(({ what, mac, id }) => [what, mac, id])).toEqual([
+			["waiting", device.id, ID],
+			["waiting", work.id, ID],
+			["settled", device.id, ID],
+		]);
+	});
+
 	it("is one of 50 at most on one Mac, whatever became of telling the phone", async () => {
 		const { ada, needs, settles } = await withMac();
 		const other = macOn(ada, await ada.add("mac", "Work Mac"));
 
 		for (let n = 0; n < 50; n += 1) {
+			if (n === 30) {
+				// Past the hour's 30 new ones.
+				moveOn(ada.store, 61 * MINUTE);
+			}
+
 			// oxlint-disable-next-line no-await-in-loop -- one after another
 			expect((await needs(idOf(n))).status).toBe(202);
 		}
 
-		expect(await refusal(await needs(idOf(50)))).toBe("429 rate.limited");
+		const full = await needs(idOf(50));
+
+		expect(full.headers.get("Retry-After")).toBe("60");
+		expect(await refusal(full)).toBe("429 rate.limited");
 		expect((await needs(idOf(49))).status).toBe(202);
 		expect((await other.call("POST", "/waiting", { id: idOf(50) })).status).toBe(202);
 		await settles(idOf(0));
