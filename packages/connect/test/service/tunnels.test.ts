@@ -312,7 +312,7 @@ describe("a tunnel of ours", () => {
 		CLOUD.down = true;
 		const response = await mac.call("GET", "/tunnel");
 
-		expect(response.headers.get("Retry-After")).toBe("5");
+		expect(response.headers.get("Retry-After")).toBe("60");
 		expect(await refusal(response)).toBe("503 retry_later");
 		CLOUD.down = false;
 		expect(await tunnelOf(mac)).toMatchObject({ status: "ready" });

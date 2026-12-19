@@ -176,6 +176,13 @@ still up, until they are gone too. The store refuses that person for ten minutes
 than any token of theirs is good for. A token in `LOOPBACK_TOKENS` never runs out, so take the person out of
 there first, and then erase. Otherwise their next call after ten minutes begins a new, empty store.
 
+## If you put a store back to an earlier time
+
+A Durable Object's storage can be put back to how it was in the last 30 days. **For a person's store, that
+loses every removal asked for since.** Their Macs are told that nothing waits for them, and none can tell
+that something is missing. So a device the person removed may still be let in. Have them look through their
+devices straight after, on each of their Macs too, and remove again whatever should be gone.
+
 ## What is logged
 
 Connect writes in the server's one log line, as `loopback-connect`. No line names a person, a device, a store,

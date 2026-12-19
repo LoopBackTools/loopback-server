@@ -446,9 +446,12 @@ const standing = (mac: string) =>
 		return { row, moving: move === undefined ? {} : { move } };
 	});
 
-/** A key asked for while a Mac waits: it asks again soon if that can't be done now. */
+/** How long until a key that couldn't be had may be, in seconds: `Tunnels` tries one once a minute at most. */
+const KEY_AGAIN = 60;
+
+/** A key asked for while a Mac waits: it asks again later if that can't be done now. */
 const fetched = (call: Effect.Effect<{ readonly key: string }, TunnelsFull | TunnelsUnavailable>) =>
-	asked(call).pipe(Effect.mapError(() => refuseFor("retry_later", 5)));
+	asked(call).pipe(Effect.mapError(() => refuseFor("retry_later", KEY_AGAIN)));
 
 /** Asks how a Mac's tunnel is, with its key, which `key` gets, once it is ready. */
 const shown = <C extends "rate.limited" | "retry_later", R>(
