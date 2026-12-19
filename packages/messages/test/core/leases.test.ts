@@ -6,7 +6,6 @@ import { ClaimLost, NameOwned, ThreadHeld } from "../../src/domain/errors.ts";
 import { NAME_LEASE_MS, RECEIPT_KEEP_MS } from "../../src/domain/limits.ts";
 import { EVENTS } from "../../src/log/index.ts";
 import type { BoardEnvelope } from "../../src/core/rpc.ts";
-import type { WaitFor } from "../../src/core/waiting.ts";
 import {
 	BO,
 	claim,
@@ -76,30 +75,6 @@ const kindsOf = (board: BoardEnvelope) =>
 const nameRow = (board: BoardEnvelope, name: string) =>
 	Effect.map(rowsOf(board, "names"), (rows) => rows.find((row) => row["name"] === name));
 
-/**
- * Opens a wait for the name `name` on the board, as an agent's wait socket is held: tagged for it,
- * and attached with what it waits for, as the board accepts one (`WaitFor`), so a wake that reads
- * the board's waits finds it one.
- */
-const openWait = (board: BoardEnvelope, name: string) =>
-	Effect.promise(() =>
-		runInDurableObject(stubOf(board), (_board, state) => {
-			const { 1: socket } = new WebSocketPair();
-			state.acceptWebSocket(socket, ["wait", `wait:${name}`]);
-
-			const waitFor: WaitFor = {
-				name,
-				epoch: 1,
-				person: "ada",
-				after: 0,
-				everything: false,
-				label: null,
-			};
-
-			socket.serializeAttachment(waitFor);
-		}),
-	);
-
 /** Closes every wait open for the name `name` on the board. */
 const closeWaits = (board: BoardEnvelope, name: string) =>
 	Effect.promise(() =>
@@ -131,6 +106,16 @@ const upgradeAs = (board: BoardEnvelope, name: string) =>
 		response.webSocket?.accept();
 
 		return response;
+	});
+
+/**
+ * Opens a wait for the name `name` on the board, as `upgradeAs` asks for one. The agent's end is
+ * accepted, which holds it open: an end that nothing holds is collected as garbage sooner or later,
+ * and that closes the board's end under the wait, so the name would lapse now and then.
+ */
+const openWait = (board: BoardEnvelope, name: string) =>
+	Effect.map(upgradeAs(board, name), ({ status }) => {
+		expect(status).toBe(101);
 	});
 
 /** A name's own lapse, as the board's history shows it. */

@@ -56,8 +56,12 @@ const createLogin = async () => {
 const login = await createLogin();
 const stranger = await createLogin();
 const ed = await generateKeyPair("EdDSA", { extractable: true });
+const edStranger = await generateKeyPair("EdDSA", { extractable: true });
 
-const edJwk: JWK = { ...(await exportJWK(ed.publicKey)), kid: "ed-1", alg: "EdDSA" };
+/** A key as a login publishes it, under a name. */
+type NamedJwk = JWK & { readonly kid: string };
+
+const edJwk: NamedJwk = { ...(await exportJWK(ed.publicKey)), kid: "ed-1", alg: "EdDSA" };
 
 /** A login's key set, served to a gate, and how often it was asked for. */
 const serving = (keys: ReadonlyArray<JWK>) => {
@@ -281,7 +285,6 @@ describe("the key a token is checked with", () => {
 		["comes with its private half", [{ ...login.jwk, priv: "AAAA" }]],
 		["is there twice", [login.jwk, login.jwk]],
 		["shares its name with another of its kind", [login.jwk, stranger.jwk]],
-		["shares its name with one of another kind", [login.jwk, { ...edJwk, kid: login.jwk.kid }]],
 	])("is no key where it %s", async (_, keys) => {
 		const { fetcher } = serving(keys);
 		const token = await signed(COMPOSITE_JOSE_ALG);
@@ -314,6 +317,70 @@ describe("the key a token is checked with", () => {
 
 		expect(died).toBeInstanceOf(RetryLater);
 		expect(died).toMatchObject({ message: KEYS_OUT_OF_REACH });
+	});
+});
+
+/** Each kind's published key, and another of that kind. */
+const PUBLISHED: Readonly<Record<(typeof KINDS)[number], readonly [NamedJwk, JWK]>> = {
+	[COMPOSITE_JOSE_ALG]: [login.jwk, stranger.jwk],
+	EdDSA: [edJwk, { ...(await exportJWK(edStranger.publicKey)), alg: "EdDSA" }],
+};
+
+/** How a key set served by somebody else may mark a key, whatever `JWK` says of each member. */
+type Marks = Readonly<Record<string, string | boolean | null | ReadonlyArray<string | number>>>;
+
+/** Marks under which a key still checks signatures. */
+const CHECKS: ReadonlyArray<readonly [string, Marks]> = [
+	["for signatures, by its `use`", { use: "sig" }],
+	["for checking, by its `key_ops`", { key_ops: ["verify"] }],
+	["for both, as one that may leave its runtime", { use: "sig", key_ops: ["verify"], ext: true }],
+];
+
+/** Marks under which it doesn't. */
+const CHECKS_NOTHING: ReadonlyArray<readonly [string, Marks]> = [
+	["for encryption, by its `use`", { use: "enc" }],
+	["with no `use` there is", { use: null }],
+	["for signing alone, by its `key_ops`", { key_ops: ["sign"] }],
+	["for nothing, by its `key_ops`", { key_ops: [] }],
+	["for checking, named twice", { key_ops: ["verify", "verify"] }],
+	["for checking, among what is no operation", { key_ops: ["verify", 1] }],
+	["with `key_ops` that are no list", { key_ops: "verify" }],
+	["for encryption, though its `key_ops` say checking", { use: "enc", key_ops: ["verify"] }],
+	["with an `ext` that is no boolean", { ext: "true" }],
+	["for another `alg`", { alg: "ES256" }],
+];
+
+// jose picks the key of an EdDSA token, and this gate a joined one's: both by the same rule.
+describe.each(KINDS)("the key of the set that a token signed with %s is checked with", (kind) => {
+	const [own, another] = PUBLISHED[kind];
+	const [other] = PUBLISHED[kind === "EdDSA" ? COMPOSITE_JOSE_ALG : "EdDSA"];
+
+	const under = async (keys: ReadonlyArray<JWK>) =>
+		outcomeOf(await admit(await signed(kind), { ...OPTIONS, fetcher: serving(keys).fetcher }));
+
+	it.each(CHECKS)("may be marked as one %s", async (_, marks) => {
+		expect(await under([{ ...own, ...marks }])).toEqual({ admitted: expect.any(Number) });
+	});
+
+	it.each(CHECKS_NOTHING)("is none marked as one %s", async (_, marks) => {
+		expect(await under([{ ...own, ...marks }])).toEqual(INVALID);
+	});
+
+	it("is the one that checks signatures, where one that doesn't has its name too", async () => {
+		const namesake = { ...another, kid: own.kid, use: "enc" };
+
+		expect(await under([namesake, own])).toEqual({ admitted: expect.any(Number) });
+		expect(await under([own, namesake])).toEqual({ admitted: expect.any(Number) });
+	});
+
+	it("is the one of its kind, where one of the other kind has its name too", async () => {
+		expect(await under([{ ...other, kid: own.kid }, own])).toEqual({
+			admitted: expect.any(Number),
+		});
+	});
+
+	it("is none where two that check signatures have its name", async () => {
+		expect(await under([own, { ...another, kid: own.kid }])).toEqual(INVALID);
 	});
 });
 
