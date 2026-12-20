@@ -371,6 +371,10 @@ const owing = (name: string) =>
 /** Cy, a third person, whose agent writes to Ada's reviewer beside Bo's. */
 const CY: Person = { id: "cy", name: "Cy" };
 
+/** What the receipts a board keeps were each made by. */
+const receiptKinds = (board: BoardEnvelope) =>
+	Effect.map(rowsOf(board, "receipts"), (rows) => new Set(rows.map(({ how }) => how)));
+
 /**
  * A board where Ada's `reviewer` has started a wait task and is owed 101 posts, 100 by Bo's agents
  * and then one by `last`'s: a page of 100 owed with one after it. Answers the seq of the last.
@@ -1041,36 +1045,44 @@ describe("removal", () => {
 			}),
 	);
 
-	it.live("answers truly nothing once a removal mid-read empties all a name is owed", () =>
+	// All 101 posts the reviewer is owed are Bo's in each of the three below: the answer reads
+	// on past its emptied page to nothing, and says nothing is owed, with no receipt, as an answer that
+	// shows nothing does. No receipt the withdrawn answer made is kept: only the claims' own.
+	it.live("answers a read truly nothing once a removal mid-read empties all its name is owed", () =>
 		Effect.gen(function* () {
-			// Every post the reviewer is owed is Bo's: each answer reads on past its emptied page to
-			// nothing, and says nothing is owed, with no receipt, as an answer that shows nothing does.
-			const reading = yield* owedByBo("emptied-read", BO);
-			const read = yield* removedMidRead(reading.board, BO.id, readOn({ for: reading.reviewer }));
+			const { board, reviewer } = yield* owedByBo("emptied-read", BO);
+			const read = yield* removedMidRead(board, BO.id, readOn({ for: reviewer }));
 			expect([seqsOf(read), read.more, read.owed, read.receipt]).toEqual([[], false, 0, undefined]);
-
-			const waiting = yield* owedByBo("emptied-look", BO);
-			const looked = yield* removedMidRead(waiting.board, BO.id, lookOn({ as: waiting.reviewer }));
-			expect([seqsOf(looked.page), looked.page.more, looked.page.owed]).toEqual([[], false, 0]);
-
-			const tasked = yield* owedByBo("emptied-result", BO);
-			const { taskId } = tasked;
-			yield* call(tasked.board, "checkWait", { taskId }, CheckedTask);
-			const result = yield* removedMidRead(tasked.board, BO.id, resultOn({ taskId }));
-			expect([seqsOf(result), result?.more, result?.owed, result?.receipt]).toEqual([
-				[],
-				false,
-				0,
-				undefined,
-			]);
-
-			// No receipt the withdrawn answers made is kept: only the claims' own.
-			for (const board of [reading.board, waiting.board, tasked.board]) {
-				expect(new Set((yield* rowsOf(board, "receipts")).map(({ how }) => how))).toEqual(
-					new Set(["claim"]),
-				);
-			}
+			expect(yield* receiptKinds(board)).toEqual(new Set(["claim"]));
 		}),
+	);
+
+	it.live(
+		"shows a held wait's look truly nothing once a removal empties all its name is owed",
+		() =>
+			Effect.gen(function* () {
+				const { board, reviewer } = yield* owedByBo("emptied-look", BO);
+				const looked = yield* removedMidRead(board, BO.id, lookOn({ as: reviewer }));
+				expect([seqsOf(looked.page), looked.page.more, looked.page.owed]).toEqual([[], false, 0]);
+				expect(yield* receiptKinds(board)).toEqual(new Set(["claim"]));
+			}),
+	);
+
+	it.live(
+		"gives a task truly nothing as its result once a removal empties all its name is owed",
+		() =>
+			Effect.gen(function* () {
+				const { board, taskId } = yield* owedByBo("emptied-result", BO);
+				yield* call(board, "checkWait", { taskId }, CheckedTask);
+				const result = yield* removedMidRead(board, BO.id, resultOn({ taskId }));
+				expect([seqsOf(result), result?.more, result?.owed, result?.receipt]).toEqual([
+					[],
+					false,
+					0,
+					undefined,
+				]);
+				expect(yield* receiptKinds(board)).toEqual(new Set(["claim"]));
+			}),
 	);
 
 	it.live("withdraws an answer that opens to nothing, its receipt and its marks with it", () =>
@@ -1103,9 +1115,7 @@ describe("removal", () => {
 
 			const [named] = yield* query(board, "SELECT last_receipt FROM names WHERE name = 'reviewer'");
 			expect(named?.["last_receipt"]).toBe(shown.receipt);
-			expect(new Set((yield* rowsOf(board, "receipts")).map(({ how }) => how))).toEqual(
-				new Set(["claim", "task"]),
-			);
+			expect(yield* receiptKinds(board)).toEqual(new Set(["claim", "task"]));
 		}),
 	);
 
