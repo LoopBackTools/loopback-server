@@ -46,7 +46,7 @@ export class Keeper {
 			said: JSON.stringify({
 				type: "seen",
 				seen: this.held,
-				waiting: orders.length,
+				waiting: orders.map(({ order }) => order),
 				pass: this.pass,
 			}),
 		});

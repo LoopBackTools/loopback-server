@@ -75,7 +75,7 @@ it("keeps what a Mac says as it hangs up", async () => {
 	};
 
 	const { socket, heard } = await live();
-	await expect.poll(() => heard).toEqual(['{"type":"seen","waiting":0}']);
+	await expect.poll(() => heard).toEqual(['{"type":"seen","waiting":[]}']);
 	socket.send(JSON.stringify({ type: "state", doing: "awake", version: "1", seen }));
 	socket.close();
 
@@ -90,7 +90,7 @@ it("keeps what a Mac says as it hangs up", async () => {
 
 			return first;
 		})
-		.toEqual({ type: "seen", seen, waiting: 0 });
+		.toEqual({ type: "seen", seen, waiting: [] });
 });
 
 it("passes on what one side of a pairing window says as it hangs up", async () => {

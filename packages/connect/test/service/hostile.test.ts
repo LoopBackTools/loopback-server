@@ -969,6 +969,11 @@ describe("nothing the service can say", () => {
 			"removal",
 			"tunnel",
 			...orders,
+			[],
+			orders.slice(0, 1),
+			orders.slice(1, 3),
+			[orders[0], orders[0]],
+			[madeId()],
 			between.store,
 			mac.freshNumber(),
 			item.stamp,
@@ -1070,7 +1075,7 @@ describe("nothing the service can say", () => {
 							{
 								type: "seen",
 								...(start === stored && { seen: seens[1] }),
-								waiting: pick([0, 1, 2]),
+								waiting: pick([[], orders.slice(0, 1), orders.slice(0, 2), [madeId()]]),
 							},
 						]
 					: [];

@@ -256,8 +256,11 @@ interface Connection {
 	/** Whether its first `seen` has come, and was accepted. */
 	started: boolean;
 
-	/** How many removals the first `seen` said wait, if it did. */
-	waiting: number | undefined;
+	/** The orders that its first `seen` said wait, once that was accepted. */
+	waiting: ReadonlyArray<string> | undefined;
+
+	/** Every order that came on it. */
+	readonly came: Set<string>;
 
 	/** The orders carried out on it. */
 	readonly carried: Set<string>;
@@ -1945,6 +1948,7 @@ export class Mac implements Target {
 			hadFirst: false,
 			started: false,
 			waiting: undefined,
+			came: new Set(),
 			carried: new Set(),
 			pass,
 			made: out.made,
@@ -2219,7 +2223,7 @@ export class Mac implements Target {
 		{ seen, waiting }: SeenMessage,
 		isFirst: boolean,
 	): Promise<void> {
-		if (isFirst && waiting !== 0) {
+		if (isFirst && waiting?.length !== 0) {
 			this.#removalIsWaiting();
 		}
 
@@ -2298,6 +2302,7 @@ export class Mac implements Target {
 	 * whoever it removes. One that can't be is heard again later.
 	 */
 	async #heardRemoval(connection: Connection, removal: Removal): Promise<void> {
+		connection.came.add(removal.order);
 		this.#waitAgain();
 		this.#endApprovals();
 
@@ -2317,7 +2322,7 @@ export class Mac implements Target {
 		const isFirst = !connection.started;
 
 		// The door waits since the connection opened, and this is held before anything else is looked at.
-		if (isFirst && waiting !== 0) {
+		if (isFirst && waiting?.length !== 0) {
 			this.#removalIsWaiting();
 		}
 
@@ -2390,7 +2395,7 @@ export class Mac implements Target {
 			connection.started = true;
 			connection.waiting = waiting;
 			this.#said.delete(whereIn(now));
-			this.#waits = waiting !== 0;
+			this.#waits = waiting?.length !== 0;
 			this.#refusedSince = undefined;
 
 			if (this.#shutFor !== undefined && connection.made > this.#shutFor.made) {
@@ -2572,17 +2577,21 @@ export class Mac implements Target {
 	}
 
 	/**
-	 * Forgets the names kept for orders from before this connection, once as many were carried out on it as
-	 * its first `seen` said were waiting. The service has none of them any more, so nothing else would ever
-	 * finish them, and they would fill the stored item. Where that can't be written, the next order tries.
+	 * Forgets the names kept for each order that the first `seen` of this connection didn't name, and that
+	 * hasn't come on it either. The service has none of them any more, so nothing else would ever finish them,
+	 * and they would fill the stored item. Where that can't be written, the next order tries.
 	 */
 	async #forgetFinished(connection: Connection): Promise<void> {
-		if (!isAllCarriedOut(connection)) {
+		const { waiting, came } = connection;
+
+		if (waiting === undefined) {
 			return;
 		}
 
+		const there = new Set([...waiting, ...came]);
+
 		await this.#change(async (now) => {
-			const answers = now?.answers.filter(({ order }) => connection.carried.has(order)) ?? [];
+			const answers = now?.answers.filter(({ order }) => there.has(order)) ?? [];
 
 			return now === undefined || answers.length === now.answers.length
 				? { answer: "nothing to forget" }
@@ -3260,12 +3269,11 @@ export class Mac implements Target {
 }
 
 /**
- * Whether as many different orders have been carried out on a connection as its first `seen` said wait,
- * counting `order` as one of them. Never, if it didn't say.
+ * Whether each order that a connection's first `seen` named has been carried out on it, with `order` the
+ * latest. No other makes up for one that was lost. Never, if it named none because it wasn't accepted.
  */
-const isAllCarriedOut = ({ waiting, carried }: Connection, order?: string) =>
-	waiting !== undefined &&
-	new Set([...carried, ...(order === undefined ? [] : [order])]).size >= waiting;
+const isAllCarriedOut = ({ waiting, carried }: Connection, order: string) =>
+	waiting?.every((one) => one === order || carried.has(one)) ?? false;
 
 /** Whether the answer to a registration was lost. With a 5xx, whoever it is from, it may have been taken. */
 const isLost = (answer: Called | Registered) =>

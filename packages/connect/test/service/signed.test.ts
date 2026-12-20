@@ -38,7 +38,7 @@ describe("a Mac's call", () => {
 		const again = await signed(mac, live(ada.store), how);
 		const line = listen(await fetchIt(request.clone()));
 
-		expect(JSON.parse(await line.next())).toEqual({ type: "seen", waiting: 0 });
+		expect(JSON.parse(await line.next())).toEqual({ type: "seen", waiting: [] });
 		expect(await refusal(await fetchIt(request.clone()))).toBe("401 signature.used");
 		// Each signature of this kind is another one, over the very same call.
 		expect(again.headers.get("Signature")).not.toBe(request.headers.get("Signature"));

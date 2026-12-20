@@ -296,6 +296,7 @@ const seenOf = (at: number, print: string) => ({
 const seen = seenOf(2, prints[1]?.print ?? "");
 const after = seenOf(3, prints[2]?.print ?? "");
 const order = hex(randomOf("order"));
+const orderNext = hex(randomOf("next order"));
 const ask = hex(randomOf("ask"));
 const askBefore = hex(randomOf("ask before"));
 const out = [{ id: idOf(other), name: other.name }];
@@ -450,16 +451,16 @@ const state = { type: "state", doing: "awake", version: "0.12.2" };
  */
 const messages = {
 	toMac: [
-		{ about: "the first, with none held", first: true, message: { type: "seen", waiting: 0 } },
+		{ about: "the first, with none held", first: true, message: { type: "seen", waiting: [] } },
 		{
 			about: "the first, with the one held, and two removals to come",
 			first: true,
-			message: { type: "seen", seen, waiting: 2 },
+			message: { type: "seen", seen, waiting: [order, orderNext] },
 		},
 		{
 			about: "the first, with a new pass",
 			first: true,
-			message: { type: "seen", seen, waiting: 0, pass: pass.pass },
+			message: { type: "seen", seen, waiting: [], pass: pass.pass },
 		},
 		{ about: "an answer, with none held before", first: false, message: { type: "seen" } },
 		{
@@ -511,9 +512,14 @@ const messages = {
 			message: { type: "removal", order, ask, entry: otherEntry.entry },
 		},
 		{
-			about: "a first that doesn't say how many wait",
+			about: "a first that doesn't say which removals wait",
 			first: true,
 			message: { type: "seen", seen },
+		},
+		{
+			about: "a first that says how many wait, and not which",
+			first: true,
+			message: { type: "seen", seen, waiting: 2 },
 		},
 	],
 };

@@ -73,7 +73,7 @@ const saidOn = async ({ socket, next, closed }: Awaited<ReturnType<Mac["connect"
 const TUNNEL = JSON.stringify({ type: "tunnel" });
 
 /** What every connection begins with, where no removal waits. */
-const SEEN = JSON.stringify({ type: "seen", waiting: 0 });
+const SEEN = JSON.stringify({ type: "seen", waiting: [] });
 
 const removalOf = (asked: Removing) => JSON.stringify({ type: "removal", ...asked });
 
@@ -331,7 +331,7 @@ describe("an account that we stopped", () => {
 		const { orders } = await ada.remove({ ask, device: phone.id });
 
 		expect(await saidOn(await mac.connect())).toEqual([
-			JSON.stringify({ type: "seen", waiting: 1 }),
+			JSON.stringify({ type: "seen", waiting: orders.map(({ id }) => id) }),
 			removalOf({ order: orders[0]?.id ?? "", ask, device: phone.id }),
 			TUNNEL,
 		]);

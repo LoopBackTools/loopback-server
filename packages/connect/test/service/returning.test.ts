@@ -42,6 +42,10 @@ import { newPerson, until } from "./service.ts";
 const give = async (wire: Wire, message: FromService) =>
 	wire.give({ said: JSON.stringify(message) });
 
+/** An order to remove this device. */
+const orderTo = (device: string) =>
+	({ type: "removal", order: madeId(), ask: madeId(), device }) as const;
+
 /** The `seen` an honest service holds. */
 const heldBy = ({ held }: Keeper): Seen => {
 	if (held === undefined) {
@@ -198,7 +202,7 @@ describe("registering", () => {
 		const on = mac.turnOn();
 		const call = await between.call();
 		const again = call.take();
-		await give(again, { type: "seen", waiting: 0 });
+		await give(again, { type: "seen", waiting: [] });
 		await on;
 
 		expect(again.said).toHaveLength(2);
@@ -225,7 +229,7 @@ describe("registering", () => {
 		await wire.give({ closed: 4006 });
 		const on = mac.turnOn();
 		const again = (await between.call()).take();
-		await give(again, { type: "seen", seen: old, waiting: 0 });
+		await give(again, { type: "seen", seen: old, waiting: [] });
 		await on;
 
 		expect(item(mac).expecting).toBeDefined();
@@ -626,7 +630,7 @@ describe("a Mac the service doesn't know", () => {
 		await wire.give({ closed: 1011 });
 		await nextTry(time);
 		const next = (await between.call()).take();
-		await give(next, { type: "seen", waiting: 0 });
+		await give(next, { type: "seen", waiting: [] });
 
 		expect(next.over).toBe(true);
 		expect(next.said).toEqual([]);
@@ -669,28 +673,21 @@ describe("the door", () => {
 	it("waits until the first `seen` has come and every order it said waits is carried out", async () => {
 		const { mac, phone, call, keeper } = await beingAsked();
 		const wire = call.take();
-		await give(wire, { type: "seen", seen: heldBy(keeper), waiting: 2 });
+		const [first, last] = [orderTo((await newKey()).id), orderTo(phone.device.id)];
+		const waiting = [first.order, last.order];
+		await give(wire, { type: "seen", seen: heldBy(keeper), waiting });
 
 		expect(mac.door).toBe("waiting");
 		expect(await phone.reach(mac)).toMatchObject({ why: "waiting" });
-
-		// The same order twice is one.
-		const order = {
-			type: "removal",
-			order: madeId(),
-			ask: madeId(),
-			device: (await newKey()).id,
-		} as const;
-
-		await give(wire, order);
-		await give(wire, order);
+		await give(wire, first);
+		await give(wire, first);
 		expect(mac.door).toBe("waiting");
-		await give(wire, { type: "removal", order: madeId(), ask: madeId(), device: phone.device.id });
+		await give(wire, last);
 		expect(mac.door).toBe("open");
 		expect(await phone.reach(mac)).toEqual({ why: "not listed" });
 	});
 
-	it("stays closed when the first `seen` doesn't say how many wait", async () => {
+	it("stays closed when the first `seen` doesn't say which removals wait", async () => {
 		const { mac, phone, call, keeper, time } = await beingAsked();
 		const wire = call.take();
 		await give(wire, { type: "seen", seen: heldBy(keeper) });
@@ -740,11 +737,12 @@ describe("the door", () => {
 		await expect.poll(() => mac.door).toBe("open");
 		expect("visit" in open && (await open.visit.send())).toBe(true);
 		const wire = call.take();
-		await give(wire, { type: "seen", seen: heldBy(keeper), waiting: 1 });
+		const order = orderTo(phone.device.id);
+		await give(wire, { type: "seen", seen: heldBy(keeper), waiting: [order.order] });
 
 		expect(mac.door).toBe("waiting");
 		const sent = "visit" in open && open.visit.send();
-		await give(wire, { type: "removal", order: madeId(), ask: madeId(), device: phone.device.id });
+		await give(wire, order);
 		expect(await sent).toBe(false);
 		expect(mac.door).toBe("open");
 	});
@@ -756,7 +754,7 @@ describe("the door", () => {
 		const { number, print } = heldBy(keeper);
 		const sig = await (await newKey()).sign(seenBytes(number, print));
 		const wire = call.take();
-		await give(wire, { type: "seen", seen: { number, print, sig }, waiting: 0 });
+		await give(wire, { type: "seen", seen: { number, print, sig }, waiting: [] });
 
 		expect(mac.door).toBe("waiting");
 		expect(wire.said).toEqual([]);
@@ -859,7 +857,7 @@ describe("the door", () => {
 		const { mac, time, call, between, keeper } = await beingAsked();
 		const wire = call.take();
 		time.sleep(60_000);
-		await give(wire, { type: "seen", seen: heldBy(keeper), waiting: 0 });
+		await give(wire, { type: "seen", seen: heldBy(keeper), waiting: [] });
 
 		expect([mac.door, wire.said, wire.over]).toEqual(["waiting", [], true]);
 		await keeper.serve(await soon(between.call()));
@@ -954,7 +952,7 @@ describe("the door", () => {
 		keeper.orders = [order];
 
 		// What it had been sent before it slept, with the door's first use after.
-		await give(wire, { type: "seen", seen: heldBy(keeper), waiting: 0 });
+		await give(wire, { type: "seen", seen: heldBy(keeper), waiting: [] });
 		const asked = open.visit.ask(async () => "done");
 		const sent = open.visit.send();
 		const call = await soon(between.call());
@@ -1203,7 +1201,7 @@ describe("silence", () => {
 				time.sleep(60_000);
 				void next.give({ said: "pong" });
 				void next.give({
-					said: JSON.stringify({ type: "seen", seen: heldBy(keeper), waiting: 1 }),
+					said: JSON.stringify({ type: "seen", seen: heldBy(keeper), waiting: [madeId()] }),
 				});
 				await settle();
 				expect(mac.waiting?.why).toContain("removed");
@@ -1571,14 +1569,8 @@ describe("a device that comes to a door that silence opened", () => {
 const toldOfOne = async () => {
 	const home = await beingAsked();
 	const wire = home.call.take();
-	await give(wire, { type: "seen", seen: heldBy(home.keeper), waiting: 1 });
-
-	const order = {
-		type: "removal",
-		order: madeId(),
-		ask: madeId(),
-		device: home.phone.device.id,
-	} as const;
+	const order = orderTo(home.phone.device.id);
+	await give(wire, { type: "seen", seen: heldBy(home.keeper), waiting: [order.order] });
 
 	return { ...home, wire, order };
 };
@@ -1616,7 +1608,8 @@ describe("a removal that waits", () => {
 		const { mac, call, keeper } = await beingAsked();
 		const { number, print } = heldBy(keeper);
 		const sig = await (await newKey()).sign(seenBytes(number, print));
-		await give(call.take(), { type: "seen", seen: { number, print, sig }, waiting: 1 });
+		const said = { number, print, sig };
+		await give(call.take(), { type: "seen", seen: said, waiting: [madeId()] });
 
 		expect(mac.door).toBe("waiting");
 	});
@@ -1624,7 +1617,7 @@ describe("a removal that waits", () => {
 	it("is held from the moment it is heard, though storage can't be read", async () => {
 		const { mac, phone, call, time, between, keeper } = await beingAsked();
 		mac.storage.readable = false;
-		await give(call.take(), { type: "seen", seen: heldBy(keeper), waiting: 1 });
+		await give(call.take(), { type: "seen", seen: heldBy(keeper), waiting: [madeId()] });
 		mac.storage.readable = true;
 		mac.reconnect();
 		await soon(between.call());
@@ -1638,19 +1631,16 @@ describe("a removal that waits", () => {
 	it("is over with the last order's write, or there and then where that changes nothing", async () => {
 		const { mac, phone, call, keeper } = await beingAsked();
 		const wire = call.take();
-		await give(wire, { type: "seen", seen: heldBy(keeper), waiting: 2 });
-		await give(wire, { type: "removal", order: madeId(), ask: madeId(), device: phone.device.id });
+		const [first, last] = [orderTo(phone.device.id), orderTo((await newKey()).id)];
+		const waiting = [first.order, last.order];
+		await give(wire, { type: "seen", seen: heldBy(keeper), waiting });
+		await give(wire, first);
 		expect([mac.door, mac.listed]).toEqual(["waiting", []]);
 
 		// Nothing is taken out, so there is nothing to store, and nothing that could fail to be.
 		mac.storage.writable = false;
 		const from = mac.storage.written.length;
-		await give(wire, {
-			type: "removal",
-			order: madeId(),
-			ask: madeId(),
-			device: (await newKey()).id,
-		});
+		await give(wire, last);
 		expect([mac.door, mac.storage.written.length]).toEqual(["open", from]);
 		expect(wire.said.at(-1)).toContain('"out":[]');
 	});
@@ -1668,34 +1658,37 @@ describe("a removal that waits", () => {
 		expect([mac.door, mac.listed]).toEqual(["open", []]);
 	});
 
-	it("takes as many different orders on one connection, and not some on each of two", async () => {
+	it("goes on until each that was named is carried out, whatever others are", async () => {
+		const { mac, phone, call, keeper } = await beingAsked();
+		const wire = call.take();
+		const [lost, named] = [orderTo(phone.device.id), orderTo((await newKey()).id)];
+		const waiting = [lost.order, named.order];
+		await give(wire, { type: "seen", seen: heldBy(keeper), waiting });
+		await give(wire, named);
+		await give(wire, orderTo((await newKey()).id));
+		await give(wire, orderTo((await newKey()).id));
+
+		expect(mac.door).toBe("waiting");
+		expect(await phone.reach(mac)).toMatchObject({ why: "waiting" });
+		await give(wire, lost);
+		expect([mac.door, mac.listed]).toEqual(["open", []]);
+	});
+
+	it("takes every one of them on one connection, and not some on each of two", async () => {
 		const { mac, phone, call, time, between, keeper } = await beingAsked();
 		const first = call.take();
-		await give(first, { type: "seen", seen: heldBy(keeper), waiting: 2 });
-		await give(first, {
-			type: "removal",
-			order: madeId(),
-			ask: madeId(),
-			device: (await newKey()).id,
-		});
+		const [one, other] = [orderTo((await newKey()).id), orderTo(phone.device.id)];
+		const waiting = [one.order, other.order];
+		await give(first, { type: "seen", seen: heldBy(keeper), waiting });
+		await give(first, one);
 		await first.give({ closed: 1006 });
 		await nextTry(time);
 		const second = (await soon(between.call())).take();
-		await give(second, { type: "seen", seen: heldBy(keeper), waiting: 2 });
-		await give(second, {
-			type: "removal",
-			order: madeId(),
-			ask: madeId(),
-			device: (await newKey()).id,
-		});
+		await give(second, { type: "seen", seen: heldBy(keeper), waiting });
+		await give(second, other);
 
 		expect(mac.door).toBe("waiting");
-		await give(second, {
-			type: "removal",
-			order: madeId(),
-			ask: madeId(),
-			device: phone.device.id,
-		});
+		await give(second, one);
 		expect(mac.door).toBe("open");
 	});
 
@@ -1706,7 +1699,7 @@ describe("a removal that waits", () => {
 		const { number, print } = heldBy(keeper);
 		const sig = await (await newKey()).sign(seenBytes(number, print));
 		const unsigned = (await soon(between.call())).take();
-		await give(unsigned, { type: "seen", seen: { number, print, sig }, waiting: 0 });
+		await give(unsigned, { type: "seen", seen: { number, print, sig }, waiting: [] });
 		expect(mac.door).toBe("waiting");
 
 		mac.reconnect();
@@ -1945,7 +1938,7 @@ describe("a Mac that moves to another service", () => {
 
 		const kept = mac.turnOn(next);
 		const first = (await soon(between.call())).take();
-		await give(first, { type: "seen", seen: heldBy(keeper), waiting: 0 });
+		await give(first, { type: "seen", seen: heldBy(keeper), waiting: [] });
 		await give(first, { type: "seen", seen: heldBy(keeper) });
 		await give(first, { type: "seen", seen: heldBy(keeper) });
 		await first.give({ closed: 1006 });
@@ -1954,7 +1947,7 @@ describe("a Mac that moves to another service", () => {
 		const unsigned = mac.turnOn(next);
 		const second = (await soon(between.call())).take();
 		const sig = await (await newKey()).sign(seenBytes(number + 9, print));
-		await give(second, { type: "seen", seen: { number: number + 9, print, sig }, waiting: 0 });
+		await give(second, { type: "seen", seen: { number: number + 9, print, sig }, waiting: [] });
 		expect(await soon(unsigned)).toBe("the old service hasn't heard");
 		expect(second.said).toEqual([]);
 	});
@@ -1969,7 +1962,7 @@ describe("a Mac that moves to another service", () => {
 		const wire = (await soon(between.call())).take();
 		const other = await seenBy(mac, seen?.number ?? 0);
 		expect(other.print).not.toBe(seen?.print);
-		await give(wire, { type: "seen", seen: other, waiting: 0 });
+		await give(wire, { type: "seen", seen: other, waiting: [] });
 		await until(async () => item(again).owed.length === 0);
 	});
 
@@ -2040,7 +2033,7 @@ describe("a Mac that moves to another service", () => {
 		const old = (await soon(between.call())).take();
 		const { list } = mac;
 		await give(old, { type: "removal", order: madeId(), ask: madeId(), device: phone.device.id });
-		await give(old, { type: "seen", seen: heldBy(keeper), waiting: 0 });
+		await give(old, { type: "seen", seen: heldBy(keeper), waiting: [] });
 		await give(old, { type: "removal", order: madeId(), ask: madeId(), device: phone.device.id });
 		await settle();
 
@@ -2312,7 +2305,7 @@ describe("a Mac turned off while its service can't be reached", () => {
 	it("opens no door at a first `seen` that is accepted meanwhile, as Connect is off", async () => {
 		const { mac, between, time, keeper } = await offUnheard();
 		const wire = (await callAfter(time, between, 2000)).take();
-		await give(wire, { type: "seen", seen: heldBy(keeper), waiting: 0 });
+		await give(wire, { type: "seen", seen: heldBy(keeper), waiting: [] });
 		await settle();
 		expect([mac.on, mac.door]).toEqual([false, "closed"]);
 	});
@@ -2873,7 +2866,7 @@ describe("a Mac's pass", () => {
 		const { number, print } = heldBy(keeper);
 		const sig = await (await newKey()).sign(seenBytes(number, print));
 		const seen = { number, print, sig };
-		await give(call.take(), { type: "seen", seen, waiting: 0, pass: newPass() });
+		await give(call.take(), { type: "seen", seen, waiting: [], pass: newPass() });
 		expect(item(mac).passes).toEqual({ pass: between.pass, refused: false });
 	});
 
@@ -2969,28 +2962,31 @@ const heardLater: ReadonlyArray<readonly [string, (heard: Hearing) => Promise<vo
 const heardFirst: ReadonlyArray<readonly [string, (heard: Hearing) => Promise<string>]> = [
 	[
 		"that says a removal waits",
-		async ({ keeper }) => JSON.stringify({ type: "seen", seen: keeper.held, waiting: 1 }),
+		async ({ keeper }) => JSON.stringify({ type: "seen", seen: keeper.held, waiting: [madeId()] }),
 	],
 	[
 		"that says so and can't be stored",
 		async ({ mac, keeper }) => {
 			mac.storage.writable = false;
 
-			return JSON.stringify({ type: "seen", seen: keeper.held, waiting: 1 });
+			return JSON.stringify({ type: "seen", seen: keeper.held, waiting: [madeId()] });
 		},
 	],
 	[
 		"that says so and can't be read",
-		async () => JSON.stringify({ type: "seen", seen: "nothing", waiting: 1 }),
+		async () => JSON.stringify({ type: "seen", seen: "nothing", waiting: [madeId()] }),
 	],
-	["that can't be read", async () => JSON.stringify({ type: "seen", seen: "nothing", waiting: 0 })],
+	[
+		"that can't be read",
+		async () => JSON.stringify({ type: "seen", seen: "nothing", waiting: [] }),
+	],
 	["that isn't one", async () => JSON.stringify({ type: "tunnel" })],
 	[
 		"that is good, and brings a pass that can't be stored",
 		async ({ mac, keeper }) => {
 			mac.storage.writable = false;
 
-			return JSON.stringify({ type: "seen", seen: keeper.held, waiting: 0, pass: newPass() });
+			return JSON.stringify({ type: "seen", seen: keeper.held, waiting: [], pass: newPass() });
 		},
 	],
 	[
@@ -2999,7 +2995,7 @@ const heardFirst: ReadonlyArray<readonly [string, (heard: Hearing) => Promise<st
 			const { number, print } = heldBy(keeper);
 			const sig = await (await newKey()).sign(seenBytes(number, print));
 
-			return JSON.stringify({ type: "seen", seen: { number, print, sig }, waiting: 0 });
+			return JSON.stringify({ type: "seen", seen: { number, print, sig }, waiting: [] });
 		},
 	],
 ];
@@ -3118,7 +3114,8 @@ describe("what keeps the door shut", () => {
 			{ type: "removal", order: madeId(), ask: madeId(), device: (await newKey()).id },
 		];
 		const second = call.take();
-		await give(second, { type: "seen", seen: heldBy(keeper), waiting: 2 });
+		const waiting = keeper.orders.map(({ order }) => order);
+		await give(second, { type: "seen", seen: heldBy(keeper), waiting });
 
 		// That ended what couldn't be read, and not the removals.
 		expect(mac.door).toBe("waiting");
@@ -3129,8 +3126,8 @@ describe("what keeps the door shut", () => {
 		expect(mac.door).toBe("waiting");
 		const third = (await lastOf(between)).take();
 
-		// Fewer wait now, and one more carried out there is the last of them.
-		await give(third, { type: "seen", seen: await seenNow(mac), waiting: 1 });
+		// Fewer wait now, and the one still named is the last of them.
+		await give(third, { type: "seen", seen: await seenNow(mac), waiting: waiting.slice(1) });
 		expect(mac.door).toBe("waiting");
 		await give(third, keeper.orders[1] ?? { type: "tunnel" });
 		expect(mac.door).toBe("open");
@@ -3182,12 +3179,14 @@ describe("what keeps the door shut", () => {
 	});
 
 	it.each([
-		["that can be read", true],
-		["that can't be read otherwise", false],
-	])("is a removal that waits, said in a first `seen` %s", async (_, isGood) => {
+		["that can be read", true, [madeId(), madeId()]],
+		["that can't be read otherwise", false, [madeId(), madeId()]],
+		["that says how many, and not which", true, 2],
+		["that names none as it should", true, [1]],
+	])("is a removal that waits, said in a first `seen` %s", async (_, isGood, waiting) => {
 		const { mac, call, keeper, time } = await beingAsked();
 		const seen = isGood ? keeper.held : { number: "one" };
-		await call.take().give({ said: JSON.stringify({ type: "seen", seen, waiting: 2 }) });
+		await call.take().give({ said: JSON.stringify({ type: "seen", seen, waiting }) });
 		await silence(time);
 		expect(mac.door).toBe("waiting");
 		expect(mac.waiting?.why).toContain("removed");
@@ -3340,7 +3339,8 @@ describe("what is read only once the connection it came on was dropped", () => {
 		await settle();
 		time.sleep(60_000);
 		void wire.give({ said: "pong" });
-		void wire.give({ said: JSON.stringify({ type: "seen", seen: heldBy(keeper), waiting: 1 }) });
+		const waiting = [madeId()];
+		void wire.give({ said: JSON.stringify({ type: "seen", seen: heldBy(keeper), waiting }) });
 		await settle();
 		await silence(time);
 		expect(mac.door).toBe("waiting");
@@ -3398,10 +3398,6 @@ describe("a Mac that another device keeps", () => {
 		expect(kept()).toEqual([false, false]);
 	});
 });
-
-/** An order to remove this device. */
-const orderTo = (device: string) =>
-	({ type: "removal", order: madeId(), ask: madeId(), device }) as const;
 
 /** The orders a Mac answered on a connection, in that order. */
 const answered = ({ said }: Wire) =>
@@ -3476,15 +3472,11 @@ describe("a connection that can't open the door any more", () => {
 	it("is one on which an order still waits and none came for a minute", async () => {
 		const { mac, call, keeper, between, time } = await beingAsked();
 		const wire = call.take();
-		await give(wire, { type: "seen", seen: heldBy(keeper), waiting: 2 });
+		const named = orderTo((await newKey()).id);
+		await give(wire, { type: "seen", seen: heldBy(keeper), waiting: [named.order, madeId()] });
 		await settle();
 		time.pass(59_000);
-		await give(wire, {
-			type: "removal",
-			order: madeId(),
-			ask: madeId(),
-			device: (await newKey()).id,
-		});
+		await give(wire, named);
 		await settle();
 		time.pass(59_000);
 		await settle();
@@ -3557,7 +3549,7 @@ describe("what its own service says to a Mac while Connect is off", () => {
 			device: phone.device.id,
 		} as const;
 
-		await give(wire, { type: "seen", seen: heldBy(keeper), waiting: 0 });
+		await give(wire, { type: "seen", seen: heldBy(keeper), waiting: [] });
 		await give(wire, order);
 		expect([mac.on, mac.listed.length, mac.carriedOut.length]).toEqual([false, 1, 0]);
 		void mac.turnOn();
@@ -3572,7 +3564,7 @@ describe("what its own service says to a Mac while Connect is off", () => {
 	it("an empty `seen` is that it doesn't know the Mac, which is stored, and tells it nothing", async () => {
 		const { mac, between, time } = await offUnheard();
 		const wire = (await callAfter(time, between, 2000)).take();
-		await give(wire, { type: "seen", waiting: 0 });
+		await give(wire, { type: "seen", waiting: [] });
 		await until(async () => !item(mac).owes);
 		expect([mac.refused, mac.on, wire.said]).toEqual([true, false, []]);
 		await silence(time);
@@ -3589,7 +3581,7 @@ describe("what its own service says to a Mac while Connect is off", () => {
 				call.refuse(401, "mac.unknown");
 			} else {
 				const wire = call.take();
-				await give(wire, { type: "seen", seen: heldBy(keeper), waiting: 0 });
+				await give(wire, { type: "seen", seen: heldBy(keeper), waiting: [] });
 				await wire.give({ closed: 4006 });
 			}
 
@@ -3602,7 +3594,7 @@ describe("what its own service says to a Mac while Connect is off", () => {
 		const { mac, between, time } = await offUnheard();
 		const { number } = item(mac);
 		const wire = (await callAfter(time, between, 2000)).take();
-		await give(wire, { type: "seen", seen: await seenBy(mac, number + 3), waiting: 0 });
+		await give(wire, { type: "seen", seen: await seenBy(mac, number + 3), waiting: [] });
 		await until(async () => item(mac).listed.length === 0);
 		expect(item(mac)).toMatchObject({ number: number + 4, on: false, owes: true });
 	});
@@ -3931,11 +3923,11 @@ describe("an order that comes again", () => {
 				.flatMap((one) => (one.type === "removed" && one.order === order ? [one.out] : []));
 
 		const names = [{ id: device, name: "Phone" }];
-		await give(wire, { type: "seen", seen: heldBy(keeper), waiting: 3 });
+		await give(wire, { type: "seen", seen: heldBy(keeper), waiting: [first, second, last] });
 		await give(wire, { type: "removal", order: first, ask, device });
 		await give(wire, { type: "removal", order: second, ask, device });
 
-		// The first again is no third one, and is still answered with those it shut out.
+		// The first again isn't the last one, and is still answered with those it shut out.
 		await give(wire, { type: "removal", order: first, ask, device });
 		expect([outOf(first), outOf(second)]).toEqual([[names, names], [[]]]);
 		expect(mac.door).toBe("waiting");
@@ -4025,16 +4017,9 @@ describe("an order that comes again", () => {
 
 	it("is forgotten once the service has it no longer, and not while one still waits", async () => {
 		const { mac, keeper, replaced, waits, next } = await keepingTwo();
-		await give(next, { type: "seen", seen: heldBy(keeper), waiting: 2 });
-		await give(next, {
-			type: "removal",
-			order: madeId(),
-			ask: madeId(),
-			device: (await newKey()).id,
-		});
-
-		// The one that still waits may be either.
 		expect(keptFor(mac)).toEqual([replaced.order, waits.order]);
+		await give(next, { type: "seen", seen: heldBy(keeper), waiting: [waits.order] });
+		expect(keptFor(mac)).toEqual([waits.order]);
 		await give(next, waits);
 		expect(keptFor(mac)).toEqual([waits.order]);
 
@@ -4045,7 +4030,7 @@ describe("an order that comes again", () => {
 
 	it("is forgotten at a first `seen` that says none waits", async () => {
 		const { mac, keeper, next } = await keepingTwo();
-		await give(next, { type: "seen", seen: heldBy(keeper), waiting: 0 });
+		await give(next, { type: "seen", seen: heldBy(keeper), waiting: [] });
 
 		expect(keptFor(mac)).toEqual([]);
 		expect(mac.door).toBe("open");
@@ -4053,8 +4038,8 @@ describe("an order that comes again", () => {
 
 	it("is forgotten later, where that can't be written", async () => {
 		const { mac, keeper, waits, next } = await keepingTwo();
-		await give(next, { type: "seen", seen: heldBy(keeper), waiting: 1 });
 		mac.storage.writable = false;
+		await give(next, { type: "seen", seen: heldBy(keeper), waiting: [waits.order] });
 		await give(next, waits);
 		expect(keptFor(mac)).toHaveLength(2);
 		mac.storage.writable = true;

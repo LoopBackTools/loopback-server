@@ -145,7 +145,7 @@ describe("a removal that a connected Mac doesn't answer", () => {
 		// The Mac that answered stays. This one hears it afresh, and has a minute of its own to answer in.
 		await isQuiet(elsewhere);
 		const again = await mac.connect();
-		expect(await again.take()).toMatchObject({ type: "seen", waiting: 1 });
+		expect(await again.take()).toMatchObject({ type: "seen", waiting: [removal.order] });
 		const { next, answer } = await answering(mac, again);
 		expect(await next()).toEqual(removal);
 		await after(ada, 59);
@@ -190,7 +190,8 @@ describe("a removal that a connected Mac doesn't answer", () => {
 		const { ada, mac } = await household();
 		await removalsOf(ada, 300);
 		const line = await mac.connect();
-		expect(await line.take()).toMatchObject({ type: "seen", waiting: 300 });
+		const first = await line.take();
+		expect("waiting" in first && first.waiting).toHaveLength(300);
 		const { next, answer } = await answering(mac, line);
 
 		for (let n = 0; n < 300; n += 1) {
@@ -232,7 +233,9 @@ describe("a removal that a connected Mac doesn't answer", () => {
 
 		// The answer that showed it counts.
 		const again = await mac.connect();
-		expect(await again.take()).toMatchObject({ type: "seen", waiting: 150 });
+		const first = await again.take();
+		expect("waiting" in first && first.waiting).toHaveLength(150);
+		expect("waiting" in first && first.waiting?.[0]).toBe(lost.order);
 		expect(await again.take()).toEqual(lost);
 	});
 

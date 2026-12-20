@@ -116,7 +116,7 @@ describe("removing a device", () => {
 		expect(await second.take()).toEqual(expected);
 	});
 
-	it("is counted in the first message of a connection, and those that wait follow, oldest first", async () => {
+	it("is named in the first message of a connection, and those named follow, oldest first", async () => {
 		const { ada, device, phone, mac } = await household();
 
 		const first = await ada.remove({
@@ -128,12 +128,50 @@ describe("removing a device", () => {
 		const second = await ada.remove({ device: phone.id });
 		const line = await mac.connect();
 
-		expect(await line.take()).toEqual({ type: "seen", waiting: 2 });
-		expect(removalIn(await line.take()).order).toBe(first.orders[0]?.id);
-		expect(removalIn(await line.take()).order).toBe(second.orders[0]?.id);
+		const waiting = [...first.orders, ...second.orders].map(({ id }) => id);
+
+		expect(waiting).toHaveLength(2);
+		expect(await line.take()).toEqual({ type: "seen", waiting });
+
+		for (const order of waiting) {
+			// oxlint-disable-next-line no-await-in-loop -- one message after another
+			expect(removalIn(await line.take()).order).toBe(order);
+		}
 	});
 
-	it("asked for while a Mac connects is counted or sent after, and never lost", async () => {
+	it("is named no more once it was answered, or a later one took its place", async () => {
+		const { ada, device, phone, mac } = await household();
+		const { id: theirs } = phone;
+		const { orders: one } = await ada.remove({ mac: device.id, device: stranger() });
+		const pressed: Array<string> = [];
+
+		// The ninth for one device goes for the eighth, also where the Mac was sent that before.
+		for (let press = 1; press <= 9; press += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			const { orders } = await ada.remove({ mac: device.id, device: theirs });
+			pressed.push(...orders.map(({ id }) => id));
+		}
+
+		const line = await mac.connect();
+		const left = pressed.filter((_, at) => at !== 7);
+		expect(left).toHaveLength(8);
+		expect(await line.take()).toEqual({
+			type: "seen",
+			waiting: [...one.map(({ id }) => id), ...left],
+		});
+		const removal = removalIn(await line.take());
+		expect(removal.order).toBe(one[0]?.id);
+		line.say(await removedFor(mac, removal, [], await mac.seen(1)));
+		expect(removalIn(await line.take()).order).toBe(left[0]);
+		await vi.waitFor(async () => {
+			expect((await ada.devices()).removals[0]?.finished).toBeDefined();
+		});
+		line.socket.close();
+
+		expect(await (await mac.connect()).take()).toMatchObject({ type: "seen", waiting: left });
+	});
+
+	it("asked for while a Mac connects is named or sent after, and never lost", async () => {
 		const { ada, device, mac } = await household();
 
 		for (let round = 0; round < 10; round += 1) {
@@ -160,16 +198,17 @@ describe("removing a device", () => {
 				ours.delete(removal.order);
 			}
 
-			// Those that were counted came first, each once.
-			const counted = heard.slice(0, "waiting" in first ? first.waiting : 0);
-			expect(new Set(counted.map(({ order }) => order)).size).toBe(counted.length);
+			// Those that were named came first, each once and in that order.
+			const named = ("waiting" in first ? first.waiting : undefined) ?? [];
+			expect(heard.slice(0, named.length).map(({ order }) => order)).toEqual(named);
+			expect(new Set(named).size).toBe(named.length);
 			// oxlint-disable-next-line no-await-in-loop -- as above
 			await finish(mac, line, heard);
 		}
 	});
 
 	it("asked for again with the same number is the same orders, and no more of them", async () => {
-		const { ada, phone, mac } = await household();
+		const { ada, device, phone, mac } = await household();
 		await ada.add("mac", "Work Mac");
 		const ask = madeId();
 		const once = await ada.remove({ ask, device: phone.id });
@@ -177,7 +216,9 @@ describe("removing a device", () => {
 		expect(once.orders).toHaveLength(2);
 		expect(await ada.remove({ ask, device: phone.id })).toEqual(once);
 		const line = await mac.connect();
-		expect(await line.take()).toEqual({ type: "seen", waiting: 1 });
+		const waiting = once.orders.filter(({ mac: at }) => at === device.id).map(({ id }) => id);
+		expect(waiting).toHaveLength(1);
+		expect(await line.take()).toEqual({ type: "seen", waiting });
 		expect(await ada.remove({ ask, device: phone.id })).toEqual(once);
 		expect((await ada.devices()).removals).toHaveLength(2);
 	});
@@ -361,7 +402,10 @@ describe("removing a device", () => {
 		const [twice] = (await ada.remove({ device: phone.id })).orders;
 
 		expect(twice?.id).not.toBe(once?.id);
-		expect(await (await mac.connect()).take()).toEqual({ type: "seen", waiting: 2 });
+		expect(await (await mac.connect()).take()).toEqual({
+			type: "seen",
+			waiting: [once?.id, twice?.id],
+		});
 	});
 
 	it("pressed again is another order for a Mac that was sent the first, and both wait", async () => {
@@ -378,7 +422,7 @@ describe("removing a device", () => {
 
 		// One it was sent on an earlier connection is as much sent as one on this.
 		const again = await mac.connect();
-		expect(await again.take()).toEqual({ type: "seen", waiting: 2 });
+		expect(await again.take()).toEqual({ type: "seen", waiting: [once?.id, twice?.id] });
 		expect(removalIn(await again.take()).order).toBe(once?.id);
 		expect(removalIn(await again.take()).order).toBe(twice?.id);
 		const { orders } = await ada.remove({ device: phone.id });
@@ -682,7 +726,7 @@ describe("removing a device", () => {
 		expect(removals.map(({ finished }) => finished)).toEqual([undefined, undefined]);
 		// Nothing of them was kept, the `seen` beside them included.
 		const line = await mac.connect();
-		expect(await line.take()).toEqual({ type: "seen", waiting: 2 });
+		expect(await line.take()).toEqual({ type: "seen", waiting: removals.map(({ id }) => id) });
 	});
 
 	it("says which device was to go, to an app and to the web", async () => {
@@ -840,7 +884,7 @@ describe("removing a device", () => {
 		expect(heard.filter((type) => type === "removal")).toHaveLength(5);
 		expect(lines.filter((each) => each.includes("connect.removal_stuck"))).toHaveLength(1);
 		expect(lines.join("\n")).not.toContain(phone.id);
-		expect(await again.take()).toMatchObject({ type: "seen", waiting: 1 });
+		expect(await again.take()).toMatchObject({ type: "seen", waiting: [removal.order] });
 		expect(await again.take()).toEqual(removal);
 		again.say(late);
 		await again.take();
@@ -933,7 +977,7 @@ describe("a Mac that was removed and comes back", () => {
 
 		const again = await mac.connect();
 
-		expect(await again.take()).toEqual({ type: "seen", waiting: 0 });
+		expect(await again.take()).toEqual({ type: "seen", waiting: [] });
 	});
 
 	it("isn't heard on a connection that was closed when it was removed", async () => {

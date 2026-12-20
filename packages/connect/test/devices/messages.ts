@@ -72,13 +72,13 @@ const typeOf = (text: string) =>
 	Option.getOrUndefined(Schema.decodeUnknownOption(Typed)(text))?.type;
 
 /**
- * The first `seen` on a connection: the last one the service holds, or none, how many removals wait, and a
- * newer pass where there is one to take.
+ * The first `seen` on a connection: the last one the service holds, or none, which removals wait, and a newer
+ * pass where there is one to take.
  */
 const FirstSeen = Schema.Struct({
 	type: Schema.Literal("seen"),
 	seen: Schema.optionalKey(AnySeen),
-	waiting: Count,
+	waiting: Schema.Array(Made),
 	pass: Schema.optionalKey(Hash),
 });
 
@@ -137,12 +137,12 @@ const Waiting = Schema.fromJsonString(Schema.Struct({ waiting: Schema.Unknown })
 
 /**
  * Whether the first message on a connection, which couldn't be read, still says that a removal waits. It
- * counts whatever is wrong with the rest of it, or with the number.
+ * counts whatever is wrong with the rest of it, or with how it says so: only an empty list says that none does.
  */
 export const saysOneWaits = (text: string): boolean =>
 	Option.match(Schema.decodeUnknownOption(Waiting)(text), {
 		onNone: () => false,
-		onSome: ({ waiting }) => waiting !== 0,
+		onSome: ({ waiting }) => !Array.isArray(waiting) || waiting.length > 0,
 	});
 
 const Pairing = Schema.Union([

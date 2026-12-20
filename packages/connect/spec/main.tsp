@@ -498,11 +498,12 @@ model SeenMessage {
 	seen?: Seen;
 
 	/**
-	 * In the first message on a socket, and no other: how many removals wait for this Mac. They follow
-	 * at once, oldest first, and the Mac's door stays closed until it has carried them all out. A first one
-	 * without it is badly formed. In a later one it is passed over.
+	 * In the first message on a socket, and no other: the `order` of each removal that waits for this Mac,
+	 * oldest first, and empty where none does. They follow at once, in that order, and the Mac's door stays
+	 * closed until it has carried out each that is named. A first one without it is badly formed. In a later
+	 * one it is passed over.
 	 */
-	@minValue(0) waiting?: int32;
+	waiting?: MadeId[];
 
 	/** In the first message alone, where the Mac called with a pass of an older key: its new one. */
 	pass?: Pass;

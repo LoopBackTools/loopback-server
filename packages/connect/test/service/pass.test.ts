@@ -247,19 +247,19 @@ describe("a Mac's pass", () => {
 
 		// The first deploy takes both, and still makes them with the older one.
 		SECRET.key = `${FIRST},${key}`;
-		expect((await firstSeen(ada, mac, older)).first).toEqual({ type: "seen", waiting: 0 });
+		expect((await firstSeen(ada, mac, older)).first).toEqual({ type: "seen", waiting: [] });
 		expect((await ada.devices()).devices[0]?.mac?.pass).toBe(older);
 
 		// The second makes them with the newer, and a Mac with one of the older gets its new one.
 		SECRET.key = `${key},${FIRST}`;
 		const { first, line } = await firstSeen(ada, mac, older);
-		expect(first).toEqual({ type: "seen", waiting: 0, pass: newest });
+		expect(first).toEqual({ type: "seen", waiting: [], pass: newest });
 		const { seen } = macOn(ada, mac);
 		line.socket.send(
 			JSON.stringify({ type: "state", doing: "awake", version: "1", seen: await seen(1) }),
 		);
 		expect(JSON.parse(await line.next())).toEqual({ type: "seen" });
-		expect((await firstSeen(ada, mac, newest)).first).toMatchObject({ type: "seen", waiting: 0 });
+		expect((await firstSeen(ada, mac, newest)).first).toMatchObject({ type: "seen", waiting: [] });
 		expect((await firstSeen(ada, mac, newest)).first).not.toHaveProperty("pass");
 		expect((await ada.devices()).devices[0]?.mac?.pass).toBe(newest);
 
@@ -278,7 +278,7 @@ describe("a Mac's pass", () => {
 			"401 pass.invalid",
 		);
 		expect(REACHED.get(ada.store)).toBe(before);
-		expect((await firstSeen(ada, mac, newest)).first).toMatchObject({ type: "seen", waiting: 0 });
+		expect((await firstSeen(ada, mac, newest)).first).toMatchObject({ type: "seen", waiting: [] });
 	});
 
 	it("changes under a Mac that nobody opens, which takes its new one and is never shut out", async () => {

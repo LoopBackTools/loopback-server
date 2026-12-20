@@ -55,7 +55,7 @@ const connected = async () => {
 	const mac = macOn(ada, device);
 	const line = await mac.connect();
 
-	expect(await line.take()).toEqual({ type: "seen", waiting: 0 });
+	expect(await line.take()).toEqual({ type: "seen", waiting: [] });
 
 	return { ada, device, mac, line };
 };
@@ -99,7 +99,7 @@ describe("a Mac's connection", () => {
 
 		const again = await mac.connect();
 
-		expect(await again.take()).toEqual({ type: "seen", seen: second, waiting: 0 });
+		expect(await again.take()).toEqual({ type: "seen", seen: second, waiting: [] });
 	});
 
 	it("keeps no `seen` that is lower, not the Mac's own, or that doesn't name the one held", async () => {
@@ -124,7 +124,7 @@ describe("a Mac's connection", () => {
 
 		const again = await mac.connect();
 
-		expect(await again.take()).toEqual({ type: "seen", seen: ours, waiting: 0 });
+		expect(await again.take()).toEqual({ type: "seen", seen: ours, waiting: [] });
 	});
 
 	it("still starts with a `seen` the Mac never accounted for, when the answer to it was lost", async () => {
@@ -140,7 +140,7 @@ describe("a Mac's connection", () => {
 
 		const again = await mac.connect();
 
-		expect(await again.take()).toEqual({ type: "seen", seen: real, waiting: 0 });
+		expect(await again.take()).toEqual({ type: "seen", seen: real, waiting: [] });
 		expect(JSON.stringify(await ada.everything())).not.toContain(strayed.print);
 	});
 
@@ -319,10 +319,11 @@ describe("a Mac's connection", () => {
 
 		const sentIt = async () => {
 			const line = await mac.connect();
-			expect(await line.take()).toEqual({ type: "seen", waiting: 1 });
-			const removal = await line.take();
+			const first = await line.take();
+			const asked = askedOf(await line.take());
+			expect(first).toEqual({ type: "seen", waiting: [asked.order] });
 
-			return { line, asked: askedOf(removal) };
+			return { line, asked };
 		};
 
 		// It is sent it on three connections, and answers on the last.
@@ -366,7 +367,7 @@ describe("a Mac's connection", () => {
 
 		expect(await line.closed).toBe(4005);
 		expect((await ada.devices()).removals[0]?.finished).toBeUndefined();
-		expect(await (await mac.connect()).take()).toEqual({ type: "seen", waiting: 1 });
+		expect(await (await mac.connect()).take()).toEqual({ type: "seen", waiting: [asked.order] });
 	});
 
 	it.each<[string, (home: Awaited<ReturnType<typeof connected>>) => Promise<void>]>([
@@ -466,14 +467,14 @@ describe("a Mac's connection", () => {
 		await expect
 			.poll(async () => (await mac.call("GET", "/tunnel")).json())
 			.toMatchObject({ status: "ready" });
-		await ada.remove({ device: lost.id });
+		const { orders } = await ada.remove({ device: lost.id });
 		const held: Array<Request> = [];
 		HELD.set(ada.store, held);
 		expect(await refusal(await mac.open())).toBe("503 retry_later");
 		HELD.delete(ada.store);
 
 		const next = await mac.connect();
-		expect(await next.take()).toEqual({ type: "seen", waiting: 1 });
+		expect(await next.take()).toEqual({ type: "seen", waiting: orders.map(({ id }) => id) });
 		expect(await next.take()).toMatchObject({ type: "removal", device: lost.id });
 
 		// All but the number of the late call itself, which is used up.
