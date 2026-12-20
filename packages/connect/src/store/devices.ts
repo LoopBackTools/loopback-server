@@ -184,8 +184,12 @@ export const register = Effect.fn("Connect.register")(function* (
 			const macs = staying.filter(({ kind }) => kind === "mac").length;
 			const full = device.kind === "mac" ? macs >= MACS_MAX : staying.length - macs >= OTHERS_MAX;
 
-			if (full || every.length - staying.length >= LEAVING_MAX) {
+			if (full) {
 				return yield* refuse("devices.full");
+			}
+
+			if (every.length - staying.length >= LEAVING_MAX) {
+				return yield* refuse("devices.leaving");
 			}
 
 			if (device.kind === "mac") {

@@ -968,6 +968,20 @@ describe("a removal", () => {
 		]);
 	});
 
+	it("from one Mac alone closes neither its connection nor its windows", async () => {
+		const { ada, device } = await household();
+		const work = await ada.add("mac", "Work Mac");
+		const mac = macOn(ada, work);
+		const line = await mac.connect();
+		await line.take();
+		const { id } = await ada.openWindow(work);
+		await ada.remove({ mac: device.id, device: work.id });
+
+		line.say({ type: "state", doing: "awake", version: "1", seen: await mac.seen(1) });
+		expect(await line.take()).toEqual({ type: "seen" });
+		expect((await ada.devices()).windows).toMatchObject([{ id, holder: work.id }]);
+	});
+
 	it.each([
 		["and then from every Mac", ["one", "every"]],
 		["where it is on its way out already", ["every", "one"]],
@@ -1032,6 +1046,8 @@ describe("a removal", () => {
 		async (_where, isOfOne) => {
 			const { ada, device, phone } = await household();
 			const off = isOfOne ? { mac: device.id } : {};
+			// One of the person's own takes nobody's place among the 50.
+			await ada.remove({ mac: device.id, device: phone.id });
 			const strangers = Array.from({ length: 50 }, stranger);
 
 			for (const each of [...strangers.slice(0, 10), ...strangers]) {
@@ -1072,7 +1088,7 @@ describe("a removal", () => {
 	});
 
 	it("leaves room for 50 devices on their way out, and then no other is registered until one has gone", async () => {
-		const { ada } = await household();
+		const { ada, device } = await household();
 
 		for (let n = 0; n < 50; n += 1) {
 			// oxlint-disable-next-line no-await-in-loop -- one after another: ten at most are registered at once
@@ -1081,9 +1097,12 @@ describe("a removal", () => {
 			await ada.remove({ device: id });
 		}
 
-		expect(await refusal(await ada.register(await newDevice("phone", "One more")))).toBe(
-			"409 devices.full",
-		);
+		const more = await newDevice("phone", "One more");
+		expect(await refusal(await ada.register(more))).toBe("409 devices.leaving");
+
+		// Nobody has still to answer for them once the Mac that didn't is removed.
+		await ada.remove({ device: device.id });
+		expect((await ada.register(more)).status).toBe(200);
 	});
 
 	it("leaves nothing of what a device was: one that comes back as a Mac is a Mac", async () => {

@@ -363,8 +363,8 @@ const keepAsk = (
 
 /**
  * What this number was answered before, where it was for this device at this Mac or at every one: the call
- * came then, and its answer was lost. For anything else it is refused. The first answer stays the answer, whatever it was, or a
- * second try would take out a device that was added back in between.
+ * came then, and its answer was lost. For anything else it is refused. The first answer stays the answer,
+ * whatever it was, or a second try would take out a device that was added back in between.
  */
 const answeredBefore = ({ ask, mac, device }: RemovalRequest) =>
 	Effect.gen(function* () {

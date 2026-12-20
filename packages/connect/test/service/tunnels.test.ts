@@ -228,6 +228,17 @@ describe("a tunnel of ours", () => {
 		expect(await tunnelOf(mac)).toEqual(replaced);
 	});
 
+	it("has no key to change until it is ready, and says so", async () => {
+		const { mac } = await withMac();
+		CLOUD.full = true;
+		await mac.call("POST", "/tunnel");
+		await comes(mac, { status: "full" });
+		const refused = await mac.call("POST", "/tunnel/replace");
+		expect(refused.headers.get("Retry-After")).toBe("60");
+		expect(await refusal(refused)).toBe("503 retry_later");
+		expect(CLOUD.calls.filter((call) => call.startsWith("replaceKey "))).toEqual([]);
+	});
+
 	it("changes its key once at a time: a Mac that asks twice at once gets the same one", async () => {
 		const { mac, name } = await withTunnel();
 		const { promise, resolve } = Promise.withResolvers<void>();

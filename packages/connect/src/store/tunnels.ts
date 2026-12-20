@@ -636,28 +636,33 @@ const counted = <A, E, R>(mac: string, effect: Effect.Effect<A, E, R>) =>
 	});
 
 /**
- * Gives a Mac's tunnel another key, and cuts off whoever held the old one. It happens once at a time:
- * a Mac that asks again meanwhile gets the key the first change came to.
+ * Gives a Mac's tunnel another key, so that no new connection reaches whoever held the old one. It happens
+ * once at a time: a Mac that asks again meanwhile gets the key the first change came to. A tunnel that isn't
+ * ready has none to change. That is refused, or the Mac would take the answer for a key that was changed.
  */
 export const replaceTunnelKey = (mac: string) =>
-	shown(mac, (port, name) =>
-		Effect.gen(function* () {
-			const { changing } = yield* OurTunnels;
-			const under = changing.get(name);
+	Effect.filterOrFail(
+		shown(mac, (port, name) =>
+			Effect.gen(function* () {
+				const { changing } = yield* OurTunnels;
+				const under = changing.get(name);
 
-			if (under !== undefined) {
-				return yield* Deferred.await(under);
-			}
+				if (under !== undefined) {
+					return yield* Deferred.await(under);
+				}
 
-			const mine: Changing = Deferred.makeUnsafe();
-			changing.set(name, mine);
+				const mine: Changing = Deferred.makeUnsafe();
+				changing.set(name, mine);
 
-			return yield* counted(mac, fetched(port.replaceKey({ name }))).pipe(
-				Effect.onExit((exit) =>
-					Effect.sync(() => {
-						changing.delete(name);
-					}).pipe(Effect.andThen(Deferred.done(mine, exit))),
-				),
-			);
-		}),
+				return yield* counted(mac, fetched(port.replaceKey({ name }))).pipe(
+					Effect.onExit((exit) =>
+						Effect.sync(() => {
+							changing.delete(name);
+						}).pipe(Effect.andThen(Deferred.done(mine, exit))),
+					),
+				);
+			}),
+		),
+		(tunnel) => "key" in tunnel,
+		() => refuseFor("retry_later", KEY_AGAIN),
 	);

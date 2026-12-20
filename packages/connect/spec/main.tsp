@@ -660,6 +660,9 @@ enum ProblemCode {
 	/** A request the contract doesn't take. */
 	requestInvalid: "request.invalid",
 
+	/** A request whose body hadn't all arrived after 30 seconds. It wasn't acted on, and may be made again. */
+	requestTimeout: "request.timeout",
+
 	/** A path no route serves, or a store, window or device that isn't there. */
 	notFound: "not_found",
 
@@ -698,6 +701,9 @@ enum ProblemCode {
 
 	/** 10 Macs, or 10 other devices, are registered. */
 	devicesFull: "devices.full",
+
+	/** Too many that were removed still wait for a Mac to confirm it. Turning on that Mac helps, or removing it. */
+	devicesLeaving: "devices.leaving",
 
 	/** No such device of the person's. */
 	deviceNotFound: "device.not_found",
@@ -807,6 +813,13 @@ model NotFound {
 }
 
 @error
+model RequestTimeout {
+	@statusCode statusCode: 408;
+	...Refuses;
+	@body body: Problem;
+}
+
+@error
 model Conflict {
 	@statusCode statusCode: 409;
 	...Refuses;
@@ -885,7 +898,7 @@ interface Person {
 	@post
 	register(
 		@body registration: Registration,
-	): Registered | BadRequest | Unauthorized | Forbidden | Conflict | Gone | TooManyRequests | NotConfigured | Unavailable;
+	): Registered | BadRequest | Unauthorized | RequestTimeout | Forbidden | Conflict | Gone | TooManyRequests | NotConfigured | Unavailable;
 
 	/**
 	 * Removes a device, from every Mac or from one. Removing a Mac from every Mac forgets it here at once.
@@ -895,7 +908,7 @@ interface Person {
 	@post
 	remove(
 		@body removal: RemovalRequest,
-	): Removals | BadRequest | Unauthorized | Forbidden | NotFound | Conflict | Gone | TooManyRequests | Unavailable;
+	): Removals | BadRequest | Unauthorized | RequestTimeout | Forbidden | NotFound | Conflict | Gone | TooManyRequests | Unavailable;
 
 	/**
 	 * What a Mac answered a finished removal with, names included. One that still waits has no answer, and
@@ -912,7 +925,7 @@ interface Person {
 	@post
 	openWindow(
 		@body window: WindowRequest,
-	): WindowOpened | BadRequest | Unauthorized | Forbidden | NotFound | Conflict | Gone | TooManyRequests | Unavailable;
+	): WindowOpened | BadRequest | Unauthorized | RequestTimeout | Forbidden | NotFound | Conflict | Gone | TooManyRequests | Unavailable;
 
 	/**
 	 * A pairing window's WebSocket. With the seat you are its holder, and without it the first to come is
@@ -954,7 +967,7 @@ interface Mac {
 	setAddress(
 		@path @pattern(storePattern) store: string,
 		@body address: AddressRequest,
-	): Done | BadRequest | Unauthorized | NotFound | Gone | TooManyRequests | NotConfigured | Unavailable;
+	): Done | BadRequest | Unauthorized | RequestTimeout | NotFound | Gone | TooManyRequests | NotConfigured | Unavailable;
 
 	/** Starts making a tunnel of ours for this Mac. */
 	@route("/tunnel")
@@ -970,7 +983,11 @@ interface Mac {
 		@path @pattern(storePattern) store: string,
 	): Tunnel | BadRequest | Unauthorized | Forbidden | NotFound | Conflict | Gone | TooManyRequests | NotConfigured | Unavailable;
 
-	/** Replaces the tunnel's key, and cuts off whoever held the old one. */
+	/**
+	 * Replaces the tunnel's key. From then on no new connection reaches whoever held the old one. One that is
+	 * open may go on: only the devices at its ends close it. The answer is always `ready` with the new key.
+	 * Where there is no ready tunnel nothing was changed, and it is refused with `retry_later`.
+	 */
 	@route("/tunnel/replace")
 	@post
 	replaceTunnelKey(
@@ -1000,7 +1017,7 @@ interface Mac {
 	waiting(
 		@path @pattern(storePattern) store: string,
 		@body waiting: WaitingRequest,
-	): Taken | BadRequest | Unauthorized | NotFound | Gone | TooManyRequests | NotConfigured | Unavailable;
+	): Taken | BadRequest | Unauthorized | RequestTimeout | NotFound | Gone | TooManyRequests | NotConfigured | Unavailable;
 
 	/** It no longer does. */
 	@route("/waiting/{waiting}")

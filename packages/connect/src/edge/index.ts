@@ -161,7 +161,8 @@ const personCall = (c: Context<AppEnv>) =>
 			CannotSay: () => turnAway(refuseFor("retry_later", AGAIN_SOON)),
 			Refusal: (refusal) => turnAway(refusal),
 			BodyTooLarge: () => turnAway(refuse("request.invalid", "The body is too large.")),
-			BodyLost: () => turnAway(refuse("request.invalid", "The body stopped arriving.")),
+			BodyLost: () => turnAway(refuse("request.invalid", "The body was broken off.")),
+			BodyLate: () => turnAway(refuse("request.timeout")),
 		}),
 	);
 

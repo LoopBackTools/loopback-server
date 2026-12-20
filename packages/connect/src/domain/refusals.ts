@@ -8,6 +8,7 @@ import type { Problem, ProblemCode } from "../contract/index.ts";
  */
 const REFUSALS = {
 	"request.invalid": [400, "The request doesn't match the contract."],
+	"request.timeout": [408, "The rest of the request didn't arrive in time. Send it again."],
 	not_found: [404, "There is nothing here."],
 	"auth.unauthorized": [401, "Sign in first."],
 	"auth.not_allowed": [
@@ -25,6 +26,10 @@ const REFUSALS = {
 	"signature.used": [401, "The signature was already used. Sign each request afresh."],
 	"device.exists": [409, "That id or key is registered already, with something different."],
 	"devices.full": [409, "That is as many devices as one person can have. Remove one first."],
+	"devices.leaving": [
+		409,
+		"Too many removed devices still wait for a Mac to confirm. Turn that Mac on, or remove it.",
+	],
 	"device.not_found": [404, "There is no such device."],
 	"removal.not_found": [404, "That removal has no answer here."],
 	"removals.full": [409, "Too many removals are waiting already. Connect a Mac to finish them."],

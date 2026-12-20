@@ -1,6 +1,6 @@
 import { Clock, Data, Effect } from "effect";
 import { readBody } from "./body.ts";
-import type { BodyLost, BodyTooLarge } from "./body.ts";
+import type { BodyLate, BodyLost, BodyTooLarge } from "./body.ts";
 import { base64url, fromBase64url, sha256 } from "./bytes.ts";
 import { CALL_ALG, PUBLIC_LENGTH, publicKey, verify } from "./keys.ts";
 import type { CannotCheck, PublicKey } from "./keys.ts";
@@ -111,7 +111,13 @@ export const readSigned = (
 	{ alg, keyid, nonce, created, hasDigest, parameters, signature }: Claimed,
 ): Effect.Effect<
 	Signed,
-	SignatureUnknown | SignatureInvalid | SignatureClock | CannotCheck | BodyTooLarge | BodyLost
+	| SignatureUnknown
+	| SignatureInvalid
+	| SignatureClock
+	| CannotCheck
+	| BodyTooLarge
+	| BodyLost
+	| BodyLate
 > =>
 	Effect.gen(function* () {
 		if (alg !== CALL_ALG) {

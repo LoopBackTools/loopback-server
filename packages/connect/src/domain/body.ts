@@ -6,8 +6,11 @@ import { BODY_MAX, BODY_WITHIN } from "./limits.ts";
 /** A body larger than `BODY_MAX`. */
 export class BodyTooLarge extends Data.TaggedError("BodyTooLarge") {}
 
-/** A body that stopped arriving, or wasn't all there in time. */
+/** A body that was broken off before its end. */
 export class BodyLost extends Data.TaggedError("BodyLost") {}
+
+/** A body that wasn't all there in time. */
+export class BodyLate extends Data.TaggedError("BodyLate") {}
 
 /**
  * Reads a request's body, stopping as soon as it is too large or has taken too long: what the request says
@@ -15,7 +18,7 @@ export class BodyLost extends Data.TaggedError("BodyLost") {}
  */
 export const readBody = (
 	request: Request,
-): Effect.Effect<Uint8Array<ArrayBuffer>, BodyTooLarge | BodyLost> =>
+): Effect.Effect<Uint8Array<ArrayBuffer>, BodyTooLarge | BodyLost | BodyLate> =>
 	Effect.gen(function* () {
 		const all = new Uint8Array(BODY_MAX);
 		let length = 0;
@@ -55,7 +58,7 @@ export const readBody = (
 		return yield* whole.pipe(
 			Effect.timeoutOrElse({
 				duration: BODY_WITHIN,
-				orElse: () => Effect.andThen(drop, Effect.fail(new BodyLost())),
+				orElse: () => Effect.andThen(drop, Effect.fail(new BodyLate())),
 			}),
 		);
 	});

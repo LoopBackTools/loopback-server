@@ -194,7 +194,7 @@ describe("a call whose body doesn't end", () => {
 
 			await comes(() => answered.mock.calls.length === 1);
 			expect(await refusal(answered.mock.lastCall?.[0] ?? new Response())).toBe(
-				"400 request.invalid",
+				"408 request.timeout",
 			);
 			expect(dropped).toHaveBeenCalledOnce();
 			expect(fetch).not.toHaveBeenCalled();

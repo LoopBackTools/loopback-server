@@ -58,6 +58,7 @@ export const signedCall = (
 		| "keys.unknown"
 		| "server.not_configured"
 		| "request.invalid"
+		| "request.timeout"
 		| "rate.limited"
 		| "retry_later"
 	>
@@ -88,7 +89,8 @@ export const signedCall = (
 				SignatureClock: ({ now }) =>
 					Effect.fail(new Refusal<"signature.clock">({ code: "signature.clock", now })),
 				BodyTooLarge: () => Effect.fail(refuse("request.invalid", "The body is too large.")),
-				BodyLost: () => Effect.fail(refuse("request.invalid", "The body stopped arriving.")),
+				BodyLost: () => Effect.fail(refuse("request.invalid", "The body was broken off.")),
+				BodyLate: () => Effect.fail(refuse("request.timeout")),
 			}),
 		);
 

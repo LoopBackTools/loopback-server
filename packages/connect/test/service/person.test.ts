@@ -234,6 +234,14 @@ describe("a sign-in", () => {
 			"403 auth.not_allowed",
 		);
 
+		const nobody = newPerson();
+		expect(await refusal(await nobody.ask("POST", "/removals", fromOne, true))).toBe(
+			"403 auth.not_allowed",
+		);
+		expect(await refusal(await nobody.ask("POST", "/removals", fromOne))).toBe(
+			"404 device.not_found",
+		);
+
 		// One that isn't registered, as on a second press once it has gone, is asked of no Mac.
 		const gone = await ada.add("phone", "Gone");
 

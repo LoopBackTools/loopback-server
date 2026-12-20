@@ -189,6 +189,7 @@ export interface StoreStub {
 			| "server.not_configured"
 			| "device.exists"
 			| "devices.full"
+			| "devices.leaving"
 			| "rate.limited"
 			| PersonRefuses
 		>
@@ -201,12 +202,7 @@ export interface StoreStub {
 	) => Promise<
 		Answer<
 			Removals,
-			| "request.invalid"
-			| "auth.not_allowed"
-			| "device.not_found"
-			| "removals.full"
-			| "removal.ask_used"
-			| PersonRefuses
+			"auth.not_allowed" | "device.not_found" | "removals.full" | "removal.ask_used" | PersonRefuses
 		>
 	>;
 	readonly removal: (

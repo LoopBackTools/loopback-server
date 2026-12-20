@@ -24,7 +24,10 @@ export interface Tunnels {
 		{ readonly address: string; readonly key: string },
 		TunnelsFull | TunnelsUnavailable
 	>;
-	/** Gives it another key, and cuts off whoever held the old one. */
+	/**
+	 * Gives it another key, after which no new connection reaches whoever held the old one. One that is open
+	 * may go on, for as long as the devices at its ends let it.
+	 */
 	readonly replaceKey: (of: {
 		readonly name: string;
 	}) => Effect.Effect<{ readonly key: string }, TunnelsUnavailable>;
