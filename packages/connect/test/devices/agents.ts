@@ -1,13 +1,17 @@
 /**
  * Which of the person's other Macs this Mac's agents may call, from what the service last said of them.
  * Only the app can make a Mac forget another's keys, and it may not be opened for days. Until then a
- * Mac that was stolen and removed could still be given work, so no call goes to one that is gone.
+ * Mac that was stolen and removed could still be given work, so no call goes to one that is gone. Nor
+ * does one go by an old answer for ever, or whoever keeps the service from this Mac would keep it there.
  */
 import type { Time } from "./lines.ts";
 
 const GOOD_FOR = 300_000;
 
 const ASKED_EVERY = 60_000;
+
+/** How long the last good answer stands where no other comes, asleep or not, from when it was asked for. */
+const STANDS_FOR = 24 * 3_600_000;
 
 /** An agent's open connection to another Mac. */
 export interface AgentCall {
@@ -41,6 +45,8 @@ export class AgentCalls {
 			await this.#refresh();
 		}
 
+		this.#forgetIfOld();
+
 		if (this.#told === undefined) {
 			return { why: "the service hasn't said which Macs there are" };
 		}
@@ -54,7 +60,11 @@ export class AgentCalls {
 		void this.#watch();
 
 		return {
-			isOpen: () => this.#open.has(call),
+			isOpen: () => {
+				this.#forgetIfOld();
+
+				return this.#open.has(call);
+			},
 			close: () => {
 				this.#open.delete(call);
 			},
@@ -73,6 +83,12 @@ export class AgentCalls {
 		this.#askedAt = undefined;
 		this.#asking = undefined;
 		this.#open.clear();
+	}
+
+	#forgetIfOld(): void {
+		if (this.#told !== undefined && this.#time.always() - this.#told.at >= STANDS_FOR) {
+			this.forget();
+		}
 	}
 
 	/** Asks, at most once a minute. Where that gives no good answer, the last good one stands. */

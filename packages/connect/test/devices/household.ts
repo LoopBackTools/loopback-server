@@ -198,6 +198,12 @@ export const soon = async <Came>(coming: Promise<Came>): Promise<Came> =>
 		}),
 	]);
 
+/** Moves the Mac's clocks on to its next try, once it waits to make one. */
+export const nextTry = async (time: Time, millis = 1000) => {
+	await until(async () => time.isDue(millis));
+	time.pass(millis);
+};
+
 /** Ada, with a Mac of hers that is registered with the real service and has its door open. */
 export const reallyHome = async () => {
 	const ada = newPerson();

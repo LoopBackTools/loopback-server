@@ -12,9 +12,11 @@ import {
 	macAtHome,
 	macWithPhone,
 	newPhone,
+	nextTry,
 	pair,
 	reallyHome,
 	restarted,
+	soon,
 	targetOf,
 } from "../devices/household.ts";
 import { ALG, b64u, fields, newKey } from "../devices/keys.ts";
@@ -710,6 +712,74 @@ describe("an agent's call to another Mac", () => {
 		expect(await mac.callFor(other.id)).toEqual({ why: "that Mac is gone" });
 	});
 
+	it("stands for 24 hours on the last good answer, whatever else is said, asleep or not", async () => {
+		for (const said of [
+			{ silent: true },
+			{ status: 429, code: "rate.limited" },
+			{ status: 503, code: "retry_later" },
+			{ status: 408, code: "request.timeout" },
+			{ status: 400, code: "keys.unknown" },
+			{ status: 401, code: "pass.invalid" },
+			{ status: 403, code: "" },
+		] as const) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			const { mac, between, other, time } = await withAnother();
+			between.answerMacs = () => ({ macs: [macOf(other.id)] });
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			const call = await mac.callFor(other.id);
+			const isOpen = () => "isOpen" in call && call.isOpen();
+			between.answerMacs = () => said;
+			time.sleep(24 * 3_600_000 - 1);
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			expect(await mac.callFor(other.id), JSON.stringify(said)).toHaveProperty("isOpen");
+			expect([isOpen(), between.macsAsked]).toEqual([true, 2]);
+			time.sleep(1);
+			expect(isOpen(), JSON.stringify(said)).toBe(false);
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			expect(await mac.callFor(other.id)).toEqual({
+				why: "the service hasn't said which Macs there are",
+			});
+		}
+	});
+
+	it("ends at once when any call says that this Mac was removed, or Connect is turned off", async () => {
+		const ways = {
+			"its connection closes": async ({ wire }: Awaited<ReturnType<typeof withAnother>>) => {
+				await wire.give({ closed: 4006 });
+			},
+			"its next connection is refused": async ({
+				wire,
+				between,
+				time,
+			}: Awaited<ReturnType<typeof withAnother>>) => {
+				await wire.give({ closed: 1006 });
+				await nextTry(time);
+				(await soon(between.call())).refuse(401, "mac.unknown");
+			},
+			"it's turned off": async ({ mac }: Awaited<ReturnType<typeof withAnother>>) => {
+				await mac.turnOff();
+			},
+		};
+
+		for (const [about, end] of Object.entries(ways)) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			const home = await withAnother();
+			const { mac, between, other } = home;
+			between.answerMacs = () => ({ macs: [macOf(other.id)] });
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			const call = await mac.callFor(other.id);
+			const isOpen = () => "isOpen" in call && call.isOpen();
+			expect(isOpen(), about).toBe(true);
+			between.answerMacs = () => ({ silent: true });
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			await end(home);
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			await expect.poll(isOpen, { message: about }).toBe(false);
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			expect(await mac.callFor(other.id), about).toHaveProperty("why");
+		}
+	});
+
 	it("closes this Mac's own door where the answer is that it isn't known", async () => {
 		const { mac, between, other } = await withAnother();
 		between.answerMacs = () => ({ status: 401, code: "mac.unknown" });
@@ -1112,6 +1182,42 @@ describe("what a device keeps of a Mac", () => {
 		between.listed = [];
 		await tablet.refresh();
 		expect(tablet.macs.all).toEqual([]);
+	});
+
+	it("takes its open connections to that Mac with it, though the Mac itself keeps them", async () => {
+		const { between, mac, phone } = await macWithPhone();
+		const { id, name, kind } = statementOf(mac.device, "device");
+		const registeredAt = "2026-12-19T10:00:00.000Z";
+		const listed = { id, name, kind, alg: ALG, registeredAt, leaving: false };
+
+		for (const gone of [
+			[],
+			[{ ...listed, leaving: true }],
+			[{ ...listed, registeredAt: "2026-12-19T11:00:00.000Z" }],
+		]) {
+			between.listed = [listed];
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			await phone.refresh();
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			const open = await phone.reach(mac);
+
+			if ("why" in open) {
+				throw new Error(open.why);
+			}
+
+			const { visit } = open;
+			expect(visit.isOpen()).toBe(true);
+			between.listed = gone;
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			await phone.refresh();
+			expect([mac.door, visit.isOpen()]).toEqual(["open", false]);
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			expect(await visit.ask(async () => "what was typed")).toBe("that Mac is gone");
+
+			// Added anew, it's another connection that is open, and never the one from before.
+			phone.macs.keep([{ id, name, alg: ALG }], between.store);
+			expect(visit.isOpen()).toBe(false);
+		}
 	});
 
 	it("drops an older `seen` of the Mac's when they pair again", async () => {

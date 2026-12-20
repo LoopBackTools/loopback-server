@@ -634,6 +634,7 @@ export class Mac implements Target {
 		this.why = why;
 		this.#silence.isAcceptedNoMore();
 		this.#shut();
+		this.#agents.forget();
 
 		const answer = await this.#change(async (now) =>
 			now?.on === true
@@ -2099,6 +2100,7 @@ export class Mac implements Target {
 	async #refuse(why: string, removed = false): Promise<void> {
 		this.#holdUntilSeen(why);
 		this.#shut();
+		this.#agents.forget();
 		this.#refusedSince ??= this.#time.awake();
 		const off = removed || this.#time.awake() - this.#refusedSince >= REFUSED_FOR;
 
@@ -3163,6 +3165,10 @@ export class Mac implements Target {
 
 		if (this.#endIfStopped()) {
 			return { why: "Connect is stopped" };
+		}
+
+		if (!this.on) {
+			return { why: "Connect is off" };
 		}
 
 		if (this.macs.get(id)?.store !== this.#service.store) {

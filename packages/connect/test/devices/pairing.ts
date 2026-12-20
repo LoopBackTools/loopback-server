@@ -83,10 +83,14 @@ export class Macs {
 	readonly #kept = new Map<string, KeptMac>();
 	readonly #seen = new Map<string, Seen>();
 
+	/** One for each time a Mac was kept, so that a connection from before it went doesn't outlive that. */
+	readonly #since = new Map<string, symbol>();
+
 	/** Keeps Macs from a pairing. An older `seen` of theirs is dropped. */
 	keep(macs: ReadonlyArray<ApprovedMac>, store: string): void {
 		for (const { id, alg, name } of macs) {
 			this.#kept.set(id, { id, alg, name, store });
+			this.#since.set(id, Symbol("kept"));
 			this.#seen.delete(id);
 		}
 	}
@@ -97,6 +101,11 @@ export class Macs {
 
 	get(id: string): KeptMac | undefined {
 		return this.#kept.get(id);
+	}
+
+	/** What says whether a Mac was kept all along: another once it went and was added anew, or nothing. */
+	sinceOf(id: string): symbol | undefined {
+		return this.#since.get(id);
 	}
 
 	seenOf(id: string): Seen | undefined {
@@ -147,6 +156,7 @@ export class Macs {
 
 	forget(id: string): void {
 		this.#kept.delete(id);
+		this.#since.delete(id);
 		this.#seen.delete(id);
 	}
 

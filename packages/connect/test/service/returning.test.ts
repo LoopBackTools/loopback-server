@@ -14,6 +14,7 @@ import {
 	macWithPhone,
 	copyOf,
 	newPhone,
+	nextTry,
 	pair,
 	reallyHome,
 	restarted,
@@ -101,12 +102,6 @@ const settle = async () => {
 			setTimeout(resolve, 1);
 		});
 	}
-};
-
-/** Moves the Mac's clocks on to its next try, once it waits to make one. */
-const nextTry = async (time: Time, millis = 1000) => {
-	await until(async () => time.isDue(millis));
-	time.pass(millis);
 };
 
 describe("registering", () => {

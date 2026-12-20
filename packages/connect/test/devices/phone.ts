@@ -143,7 +143,26 @@ export class Phone {
 	}
 
 	async reach(mac: Mac): Promise<Reached | Pick<Barred, "why" | "since">> {
-		return reach(this.device, this.macs, mac);
+		const reached = await reach(this.device, this.macs, mac);
+
+		if ("why" in reached) {
+			return reached;
+		}
+
+		// Nothing but this phone ends its connection to a Mac that was stolen: that Mac's door obeys nobody.
+		const { visit } = reached;
+		const since = this.macs.sinceOf(mac.id);
+		const isKept = () => since !== undefined && this.macs.sinceOf(mac.id) === since;
+
+		return {
+			...reached,
+			visit: {
+				...visit,
+				isOpen: () => isKept() && visit.isOpen(),
+				ask: async (answer) => (isKept() ? visit.ask(answer) : "that Mac is gone"),
+				send: async () => isKept() && visit.send(),
+			},
+		};
 	}
 
 	/**
