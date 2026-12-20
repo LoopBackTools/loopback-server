@@ -9,8 +9,8 @@ import { query } from "./storage.ts";
  * The person's sign-ins that were ended. The last token of one may be good for some minutes yet, so the
  * store refuses whatever comes by it for longer than that, and then forgets it.
  *
- * How many there are has no limit here. Only the deployment ever says that one ended, once for each that
- * it had let in, and nothing a caller sends writes one. So a limit would only let one of them back in.
+ * How many there are has no limit here, as one would let a sign-in that ended back in. Only the deployment
+ * says that one ended. Where a person can name one to it, it has to limit how many they name.
  */
 
 /** Whether a person's call may still act at `now`. */

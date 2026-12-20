@@ -292,6 +292,9 @@ HTTP. Where it fails with `StoreUnreachable`, Connect may not have been told: ca
   sign-ins. `GET /devices` says which sign-in registered each device, so the person can remove those that
   should go. Ask them only once Connect was told, or another could still be registered meanwhile.
 - **It holds for somebody who never used Connect too.** After the ten minutes nothing is left of it.
+- **How many it is told of has no limit here,** as one would let a sign-in that ended back in. Where a person can
+  name the sign-in to end, and so make one up, limit how many they name, and count by the sign-in that asks:
+  counted by the person, whoever holds a stolen one could use up what is needed to end it.
 
 ## Stopping one account
 
