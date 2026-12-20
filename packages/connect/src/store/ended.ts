@@ -1,5 +1,5 @@
 import { Clock, Effect } from "effect";
-import { ENDED_KEPT } from "../domain/limits.ts";
+import { REFUSED_AT_LEAST, REFUSED_BEYOND } from "../domain/limits.ts";
 import { refuse } from "../domain/refusals.ts";
 import type { BySignIn } from "./calls.ts";
 import { notErased } from "./erased.ts";
@@ -38,12 +38,16 @@ export const stillGood = (by: BySignIn) =>
 		return ended.length > 0 ? yield* refuse("auth.unauthorized") : undefined;
 	});
 
-/** Writes a sign-in down as ended now. Where it was already, the later of the two counts. */
-export const writeEnded = (signIn: string) =>
+/** Until when what comes by a token is refused, where one may still be let in for `goodFor` milliseconds. */
+export const refusedUntil = (now: number, goodFor: number) =>
+	now + Math.max(goodFor + REFUSED_BEYOND, REFUSED_AT_LEAST);
+
+/** Writes a sign-in down as ended now. Where it was already, the later of the two ends counts. */
+export const writeEnded = (signIn: string, goodFor: number) =>
 	Effect.flatMap(
 		Clock.currentTimeMillis,
 		(now) => query`
-			INSERT INTO ended_sign_ins (sign_in, until) VALUES (${signIn}, ${now + ENDED_KEPT})
+			INSERT INTO ended_sign_ins (sign_in, until) VALUES (${signIn}, ${refusedUntil(now, goodFor)})
 			ON CONFLICT (sign_in) DO UPDATE SET until = MAX(until, excluded.until)
 		`,
 	);

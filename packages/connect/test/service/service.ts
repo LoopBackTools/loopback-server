@@ -44,6 +44,9 @@ let people = 0;
 
 let sayings = 0;
 
+/** How long a token is good for, in seconds, as hosted's are. */
+const TOKENS_LAST = 300;
+
 /** When a stop, or its lifting, was said: each after the last. */
 const nextSaying = (): number => (sayings += 1);
 
@@ -106,10 +109,11 @@ export const newPerson = () => {
 			return device;
 		},
 		/** Their account was deleted. */
-		erase: async () => Effect.runPromise(eraseFrom(exports.ConnectStore, name, {})),
+		erase: async (goodForSeconds = TOKENS_LAST) =>
+			Effect.runPromise(eraseFrom(exports.ConnectStore, name, { goodForSeconds }, {})),
 		/** One of their sign-ins was ended. */
-		endSignIn: async (signIn: string) =>
-			Effect.runPromise(endSignIn(exports.ConnectStore, name, signIn, {})),
+		endSignIn: async (signIn: string, goodForSeconds = TOKENS_LAST) =>
+			Effect.runPromise(endSignIn(exports.ConnectStore, name, { signIn, goodForSeconds }, {})),
 		/** We stopped their account, by their store's name. */
 		stop: async (saidAt = nextSaying()) =>
 			Effect.runPromise(

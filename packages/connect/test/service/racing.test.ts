@@ -126,7 +126,7 @@ describe("what was under way as an account was erased", () => {
 		const step = await stepOf(scene);
 
 		const [erased, after] = await inside(scene.ada, async ({ take, rows }) => {
-			await take(erase());
+			await take(erase(300_000));
 			const left = rows();
 			await take(step);
 
@@ -190,7 +190,7 @@ describe("what was under way as an account was erased", () => {
 						const good = await verify(...given);
 
 						if (erasing) {
-							await take(erase());
+							await take(erase(300_000));
 							was = rows();
 						}
 
@@ -239,7 +239,7 @@ describe("what was under way as an account was erased", () => {
 				await vi.waitFor(() => {
 					expect(asked()).toBeGreaterThan(first);
 				});
-				await take(erase());
+				await take(erase(300_000));
 				const left = rows();
 				answer.resolve();
 				await running;

@@ -249,8 +249,9 @@ export interface StoreStub {
 		id: string,
 		calling: Calling,
 	) => Promise<Answer<void, MacRefuses>>;
-	readonly erase: (calling: Calling) => Promise<Answer<void>>;
-	readonly endSignIn: (signIn: string, calling: Calling) => Promise<Answer<void>>;
+	/** `goodFor` is for how many milliseconds more a token may still be let in. So it is of `endSignIn`. */
+	readonly erase: (goodFor: number, calling: Calling) => Promise<Answer<void>>;
+	readonly endSignIn: (signIn: string, goodFor: number, calling: Calling) => Promise<Answer<void>>;
 	readonly stop: (saidAt: number, calling: Calling) => Promise<Answer<StopWord, "not_found">>;
 	readonly lift: (saidAt: number, calling: Calling) => Promise<Answer<StopWord, "not_found">>;
 	/** Opens a WebSocket (`Dialling`). */
@@ -359,8 +360,9 @@ export const storeOf = (
 			ask(async (store) => store.waiting(by, id, calling), false),
 		settled: (by: SignedBy, id: string) =>
 			ask(async (store) => store.settled(by, id, calling), false),
-		erase: () => ask(async (store) => store.erase(calling), true),
-		endSignIn: (signIn: string) => ask(async (store) => store.endSignIn(signIn, calling), true),
+		erase: (goodFor: number) => ask(async (store) => store.erase(goodFor, calling), true),
+		endSignIn: (signIn: string, goodFor: number) =>
+			ask(async (store) => store.endSignIn(signIn, goodFor, calling), true),
 		stop: (saidAt: number) => ask(async (store) => store.stop(saidAt, calling), true),
 		lift: (saidAt: number) => ask(async (store) => store.lift(saidAt, calling), true),
 		/** Opens a WebSocket. One that opens after its caller stopped waiting is hung up on at once. */

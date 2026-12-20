@@ -277,29 +277,38 @@ gives unless you say otherwise.
 
 ## Deleting an account
 
-`eraseFrom(namespace, person, env)` erases a person's store. Call it when their account is deleted. It is safe
-to repeat, and is never served over HTTP. Everything goes at once but the names of tunnels that are
-still up, until they are gone too, and the ids of sign-ins that ended in the last ten minutes (below). The
-store refuses that person for ten minutes more, which must be longer than any token of theirs is good for. A
-token in `LOOPBACK_TOKENS` never runs out, so take the person out of there first, and then erase. Otherwise
-their next call after ten minutes begins a new, empty store.
+`eraseFrom(namespace, person, { goodForSeconds }, env)` erases a person's store. Call it when their account is
+deleted. It is safe to repeat, and is never served over HTTP. Everything goes at once but the names of tunnels
+that are still up, until they are gone too, and the ids of sign-ins that ended a few minutes ago (below).
+
+**`goodForSeconds` is how much longer a token of theirs may still be let in.** A token that was given out before
+can't always be called back, and one that is let in later would begin a new, empty store. So the store refuses
+that person for as long as you say and five minutes more, and for ten minutes at the least:
+
+- **Where your tokens end by themselves,** say how long one lasts at most.
+- **Where your gate takes none of theirs any more,** say 0. A token in `LOOPBACK_TOKENS` never ends, so take the
+  person out of there first, and then erase. There is no number for a token that never ends and is still taken:
+  anything but a number from 0 up is refused, and nothing is done.
+
+Said twice, it lasts until the later of the two ends. Whoever gives the same person id out again shuts that person
+out until then, and until the last tunnel of the old account is gone.
 
 ## Ending a sign-in
 
-`endSignIn(namespace, person, signIn, env)` tells Connect that one of a person's sign-ins was ended, as when
-they lost a phone. `signIn` is the id your `callers` names it by. A token that was given out before may be good
-for some minutes yet, and whoever has the phone could register a Mac of their own with it. So end the sign-in
-first, where it gets its tokens, and call this straight after. It is safe to repeat, and is never served over
-HTTP. Where it fails with `StoreUnreachable`, Connect may not have been told: call it again.
+`endSignIn(namespace, person, { signIn, goodForSeconds }, env)` tells Connect that one of a person's sign-ins was
+ended, as when they lost a phone. `signIn` is the id your `callers` names it by. A token that was given out
+before may be good for a while yet, and whoever has the phone could register a Mac of their own with it. So end
+the sign-in first, where it gets its tokens, and call this straight after. `goodForSeconds` is as above, for a
+token of that sign-in. It is safe to repeat, and is never served over HTTP. Where it fails with `StoreUnreachable`, Connect may not have been told: call it again.
 
-- **For ten minutes, nothing is taken from that sign-in.** Each call is answered with `auth.unauthorized`, as
-  for any token that isn't good. Ten minutes, `ENDED_KEPT`, must be longer than a token lasts. Told twice, they
-  count from the later. A token in `LOOPBACK_TOKENS` never runs out, so take it out of there first.
+- **Nothing is taken from that sign-in,** for as long as you say and five minutes more, and for ten minutes at the
+  least. Each call is answered with `auth.unauthorized`, as for any token that isn't good. Told twice, the later
+  time counts.
 - **Its pairing windows close,** those it opened and those it took a place in.
 - **Nothing else changes.** The devices it registered stay, as do their Macs' calls and the person's other
   sign-ins. `GET /devices` says which sign-in registered each device, so the person can remove those that
   should go. Ask them only once Connect was told, or another could still be registered meanwhile.
-- **It holds for somebody who never used Connect too.** After the ten minutes nothing is left of it.
+- **It holds for somebody who never used Connect too.** After that time nothing is left of it.
 - **How many it is told of has no limit here,** as one would let a sign-in that ended back in. Where a person can
   name the sign-in to end, and so make one up, limit how many they name, and count by the sign-in that asks:
   counted by the person, whoever holds a stolen one could use up what is needed to end it.

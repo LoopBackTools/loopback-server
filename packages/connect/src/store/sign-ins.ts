@@ -5,11 +5,16 @@ import { forgetWindowsBy, hangUpOn } from "./windows.ts";
 
 /**
  * Ends one of the person's sign-ins: nothing more is taken from it (`stillGood`), and each pairing window
- * it has a part in closes. Nothing else of theirs changes, what it registered included. Done twice, the
- * ten minutes go by the later.
+ * it has a part in closes. Nothing else of theirs changes, what it registered included. Done twice, it
+ * lasts until the later of the two ends.
  */
-export const endSignIn = Effect.fn("Connect.endSignIn")(function* (signIn: string) {
-	const windows = yield* change(Effect.andThen(writeEnded(signIn), forgetWindowsBy(signIn)));
+export const endSignIn = Effect.fn("Connect.endSignIn")(function* (
+	signIn: string,
+	goodFor: number,
+) {
+	const windows = yield* change(
+		Effect.andThen(writeEnded(signIn, goodFor), forgetWindowsBy(signIn)),
+	);
 
 	yield* hangUpOn(windows);
 });

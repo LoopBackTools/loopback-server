@@ -96,8 +96,8 @@ describe("how often the platform may try a call again", () => {
 		});
 
 		const ours = [
-			(to: Stores) => eraseFrom(to, "Ada", env),
-			(to: Stores) => endSignIn(to, "Ada", "a sign-in", env),
+			(to: Stores) => eraseFrom(to, "Ada", { goodForSeconds: 300 }, env),
+			(to: Stores) => endSignIn(to, "Ada", { signIn: "a sign-in", goodForSeconds: 300 }, env),
 			(to: Stores) => stopAccount(to, { store: STORE, saidAt: 1 }, env),
 			(to: Stores) => liftStop(to, { store: STORE, saidAt: 1 }, env),
 		];

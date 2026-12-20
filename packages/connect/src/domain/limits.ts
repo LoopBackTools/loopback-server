@@ -99,15 +99,16 @@ export const TOLD_KEPT = 7 * DAY;
 
 /**
  * How long a person's call may act after it was let in, whatever its token says, as one may never end. It is
- * less than the two below, so what they refuse is over before they forget it.
+ * less than `REFUSED_AT_LEAST`, so what is refused then is over before that is forgotten.
  */
 export const ACTS_WITHIN = 5 * MINUTE;
 
-/** How long an erased store refuses its person before nothing of it is left: past any token's life. */
-export const ERASED_KEPT = 10 * MINUTE;
-
-/** How long a store refuses a sign-in that was ended: past the life of any token it had. */
-export const ENDED_KEPT = 10 * MINUTE;
+/**
+ * How long a store refuses an account that was deleted, or a sign-in that was ended, beyond the time that a
+ * token may still be let in for, and at the least. So no call that was let in before outlives it.
+ */
+export const REFUSED_BEYOND = 5 * MINUTE;
+export const REFUSED_AT_LEAST = 10 * MINUTE;
 
 /**
  * How long opening a Mac's connection may take, all of it. Well under the 10 seconds after which a Mac

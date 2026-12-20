@@ -152,7 +152,7 @@ const told = (port: Phone | undefined, { mac, id, stage }: WaitingRow) =>
 	Effect.gen(function* () {
 		const [of] = yield* query<{ readonly person: string; readonly by: string | null }>`
 			SELECT id AS person, (SELECT sign_in FROM devices WHERE id = ${mac}) AS "by"
-			FROM person WHERE erased_at IS NULL
+			FROM person WHERE erased_until IS NULL
 		`;
 
 		if (port === undefined || of === undefined) {

@@ -374,20 +374,20 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 	 * Erases the person, whose account was deleted. One who never used Connect is written down as erased
 	 * too, or a token they still hold could begin a store that nobody would ever erase.
 	 */
-	async erase(calling: Calling): Promise<Answer<void>> {
+	async erase(goodFor: number, calling: Calling): Promise<Answer<void>> {
 		return this.#outdatedFor(calling)
 			? { outdated: true }
-			: this.#run("erase", this.#made(), erase());
+			: this.#run("erase", this.#made(), erase(goodFor));
 	}
 
 	/**
 	 * Ends one of the person's sign-ins. One who never used Connect has that written down too, or a token
 	 * it still has could register a device.
 	 */
-	async endSignIn(signIn: string, calling: Calling): Promise<Answer<void>> {
+	async endSignIn(signIn: string, goodFor: number, calling: Calling): Promise<Answer<void>> {
 		return this.#outdatedFor(calling)
 			? { outdated: true }
-			: this.#run("endSignIn", this.#made(), endSignIn(signIn));
+			: this.#run("endSignIn", this.#made(), endSignIn(signIn, goodFor));
 	}
 
 	/** Stops the account, one that was deleted too: its tunnels may be waiting still. */

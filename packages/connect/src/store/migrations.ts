@@ -8,11 +8,11 @@ import { SqlClient } from "effect/sql";
 export const MIGRATIONS = {
 	"0001_connect": Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient;
-		// Whose store it is, written at the first registration, when their account was deleted, and whether
-		// we stopped it. That is kept here, as erasing empties every other table (`erase`).
+		// Whose store it is, written at the first registration, until when their account is refused once it was
+		// deleted, and whether we stopped it. That is kept here, as erasing empties every other table (`erase`).
 		yield* sql`
 			CREATE TABLE person (
-				one INTEGER PRIMARY KEY CHECK (one = 1), id TEXT NOT NULL, erased_at INTEGER,
+				one INTEGER PRIMARY KEY CHECK (one = 1), id TEXT NOT NULL, erased_until INTEGER,
 				stopped INTEGER NOT NULL DEFAULT 0, stopped_said_at INTEGER
 			)
 		`;

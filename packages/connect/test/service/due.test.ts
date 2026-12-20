@@ -1,6 +1,6 @@
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ERASED_KEPT } from "../../src/domain/limits.ts";
+import { REMOVAL_KEPT } from "../../src/domain/limits.ts";
 import type { DUE } from "../../src/store/due.ts";
 import { newDevice } from "../devices/device.ts";
 import type { Device } from "../devices/device.ts";
@@ -323,7 +323,7 @@ describe("a call outside that hangs", () => {
 		await mac.call("POST", "/waiting", { id: WAITING });
 		await expect.poll(toldOf).toEqual(["waiting"]);
 		await ada.erase();
-		moveOn(ada.store, ERASED_KEPT + 1000);
+		moveOn(ada.store, 601_000);
 		await alarmOf(ada);
 		expect((await left(ada)).tables).toContain("person");
 
@@ -373,7 +373,7 @@ describe("the store's one alarm", () => {
 			});
 
 			// Due in ten minutes, and a window in five.
-			const later = store.endSignIn("s9", {});
+			const later = store.endSignIn("s9", 0, {});
 			await isAsked.promise;
 
 			const sooner = store.openWindow(
@@ -402,6 +402,12 @@ describe("the store's one alarm", () => {
 const losing = async (ada: Person, table: string) =>
 	runInDurableObject(ada.stub(), (_store, { storage }) => {
 		storage.sql.exec(`ALTER TABLE ${table} RENAME TO ${table}_gone`);
+	});
+
+/** Gives it back, as it was. */
+const givenBack = async (ada: Person, table: string) =>
+	runInDurableObject(ada.stub(), (_store, { storage }) => {
+		storage.sql.exec(`ALTER TABLE ${table}_gone RENAME TO ${table}`);
 	});
 
 /** Has a store refuse one change of one row, as a fault in that row alone would. */
@@ -457,6 +463,31 @@ describe("one thing that fails", () => {
 		errors.mockRestore();
 		warnings.mockRestore();
 	});
+
+	it.each([0, 1])(
+		"is one of two tunnels that can't be rested, at %i, and the other rests",
+		async (at) => {
+			const loud = quiet();
+			const ada = newPerson();
+			const device = await ada.add("mac", "Study Mac");
+			const mac = macOn(ada, device);
+			await up({ ada, device, mac });
+
+			// Its Mac moves to another, and is never heard from at the new address: both are up.
+			await mac.call("POST", "/tunnel/move");
+			await expect
+				.poll(async () => (await tunnelsOf(ada)).filter((name) => CLOUD.made.get(name)?.up))
+				.toHaveLength(2);
+			await isDone(ada.store);
+			const names = await tunnelsOf(ada);
+			await stuckAt(ada, "UPDATE ON tunnels", `OLD.name = '${names[at]}' AND NEW.wanted = 'rest'`);
+			moveOn(ada.store, 31 * 24 * 3_600_000);
+			await ada.alarm();
+			loud();
+
+			expect(names.map((name) => CLOUD.made.get(name)?.up)).toEqual([at === 0, at === 1]);
+		},
+	);
 
 	it("keeps no tunnel from its removal: not one that can't be rested", async () => {
 		const loud = quiet();
@@ -541,6 +572,47 @@ describe("an alarm that fails", () => {
 
 		expect(await alarmAt(ada)).toBeLessThanOrEqual(Date.now() + 60_000);
 		expect(await alarmAt(ada)).not.toBeNull();
+	});
+
+	it("comes though the store stopped in that minute, so what a Mac was told is seen to", async () => {
+		const loud = quiet();
+		const ada = newPerson();
+		const phone = await ada.add("phone", "iPhone");
+		const mac = macOn(ada, await ada.add("mac", "Study Mac"));
+		const line = await mac.connect();
+		await line.take();
+		await ada.remove({ device: phone.id });
+		const message = await line.take();
+
+		if (message.type !== "removal") {
+			throw new Error(`Not a removal: ${message.type}`);
+		}
+
+		const { order, ask, device } = message;
+		const asked = { order, ask, device };
+		const seen = await mac.seen(1);
+		await losing(ada, "windows");
+		await runInDurableObject(ada.stub(), async (_store, { storage }) => storage.deleteAlarm());
+		line.say({
+			type: "removed",
+			...asked,
+			out: [],
+			seen,
+			signature: await mac.removed(asked, [], seen),
+		});
+		expect(await line.take()).toMatchObject({ type: "seen" });
+		const set = await alarmAt(ada);
+		expect(set).toBeLessThanOrEqual(Date.now() + 60_000);
+
+		await evictDurableObject(ada.stub());
+		expect(await alarmAt(ada)).toBe(set);
+		await givenBack(ada, "windows");
+		expect((await rowsOf(ada))["orders"]).toHaveLength(1);
+		moveOn(ada.store, REMOVAL_KEPT + 1000);
+		await ada.alarm();
+		loud();
+
+		expect(await rowsOf(ada)).not.toHaveProperty("orders");
 	});
 
 	it("is set for a minute on at the latest where what it started fails", async () => {

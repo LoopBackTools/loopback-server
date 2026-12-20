@@ -1,7 +1,7 @@
 import { Clock, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { CLOSE } from "../contract/index.ts";
-import { ERASED_KEPT } from "../domain/limits.ts";
+import { refusedUntil } from "./ended.ts";
 import { carriedBy, close, macTag, Sockets } from "./sockets.ts";
 import { change, query, stored } from "./storage.ts";
 import { everyTunnelGoes } from "./tunnels.ts";
@@ -10,7 +10,7 @@ import { everyTunnelGoes } from "./tunnels.ts";
  * A person's account was deleted. Everything of theirs goes at once but the names of tunnels that are
  * still up, as nothing else knows what is left to remove, and the sign-ins that were ended lately, as
  * their time may run on after this is over. The store then refuses every call, for longer than any token
- * is good for, and once the last of both has gone too there is nothing left of it.
+ * is let in (`refusedUntil`), and once the last of both has gone too there is nothing left of it.
  */
 
 const GONE = "This account was deleted.";
@@ -19,10 +19,11 @@ const GONE = "This account was deleted.";
 const KEPT = new Set(["person", "tunnels", "ended_sign_ins", "effect_sql_migrations"]);
 
 /**
- * Erases the person, in one change. Done twice, it is as done once. An account that was stopped stays so,
+ * Erases the person, in one change. Done twice, it lasts until the later of the two
+ * ends. An account that was stopped stays so,
  * as each removal of its tunnels that is still to be tried says whether it is.
  */
-export const erase = Effect.fn("Connect.erase")(function* () {
+export const erase = Effect.fn("Connect.erase")(function* (goodFor: number) {
 	const sockets = yield* Sockets;
 	const sql = yield* SqlClient.SqlClient;
 
@@ -31,8 +32,9 @@ export const erase = Effect.fn("Connect.erase")(function* () {
 			const now = yield* Clock.currentTimeMillis;
 
 			yield* query`
-				INSERT INTO person (one, id, erased_at) VALUES (1, '', ${now})
-				ON CONFLICT (one) DO UPDATE SET id = '', erased_at = COALESCE(erased_at, excluded.erased_at)
+				INSERT INTO person (one, id, erased_until) VALUES (1, '', ${refusedUntil(now, goodFor)})
+				ON CONFLICT (one) DO UPDATE SET
+					id = '', erased_until = MAX(COALESCE(erased_until, 0), excluded.erased_until)
 			`;
 			yield* everyTunnelGoes(now);
 
@@ -60,8 +62,8 @@ export const erase = Effect.fn("Connect.erase")(function* () {
  * that nobody ever registered in, which holds only sign-ins that were ended.
  */
 export const spentAt = query<{ readonly at: number | null }>`
-	SELECT erased_at + ${ERASED_KEPT} AS at FROM person
-	WHERE erased_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM tunnels)
+	SELECT erased_until AS at FROM person
+	WHERE erased_until IS NOT NULL AND NOT EXISTS (SELECT 1 FROM tunnels)
 		AND NOT EXISTS (SELECT 1 FROM ended_sign_ins)
 	UNION ALL SELECT MAX(until) FROM ended_sign_ins WHERE NOT EXISTS (SELECT 1 FROM person)
 `;

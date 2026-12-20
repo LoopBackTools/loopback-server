@@ -80,7 +80,7 @@ describe("an account that is deleted", () => {
 		expect(Object.keys(after).toSorted()).toEqual(["ended_sign_ins", "person", "tunnels"]);
 		expect(after["ended_sign_ins"]).toEqual([{ sign_in: "s9", until: expect.any(Number) }]);
 		expect(after["person"]).toEqual([
-			{ one: 1, id: "", erased_at: expect.any(Number), stopped: 0, stopped_said_at: null },
+			{ one: 1, id: "", erased_until: expect.any(Number), stopped: 0, stopped_said_at: null },
 		]);
 		expect(after["tunnels"]).toMatchObject([{ name, mac: "", address: null, wanted: "gone" }]);
 		expect(JSON.stringify(after)).not.toMatch(/Ada|mac\.|https/);
@@ -146,6 +146,18 @@ describe("an account that is deleted", () => {
 		expect(await left(ada)).toEqual(NOTHING);
 	});
 
+	it("is refused for as long as a token may still be let in, and five minutes more", async () => {
+		const { ada } = await withEverything();
+		await ada.erase(3600);
+		moveOn(ada.store, 64 * MINUTE);
+		await ada.alarm();
+		expect(await refusal(await ada.ask("GET", "/devices"))).toBe("410 account.deleted");
+		moveOn(ada.store, MINUTE);
+		await ada.alarm();
+
+		expect(await left(ada)).toEqual(NOTHING);
+	});
+
 	it("has its tunnels removed in the end, though that fails for a day, and is kept until then", async () => {
 		const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
 		const { ada, isUp } = await withEverything();
@@ -170,19 +182,24 @@ describe("an account that is deleted", () => {
 		expect(await left(ada)).toEqual(NOTHING);
 	});
 
-	it("deleted twice is as deleted once: the ten minutes don't begin again", async () => {
-		const { ada } = await withEverything();
-		await ada.erase();
-		const once = await rowsOf(ada);
-		moveOn(ada.store, 9 * MINUTE);
-		await ada.erase();
-		expect((await rowsOf(ada))["person"]).toEqual(once["person"]);
-		await ada.alarm();
-		moveOn(ada.store, MINUTE);
-		await ada.alarm();
+	it.each([
+		["shorter", "longer", 0, 3600],
+		["longer", "shorter", 3600, 0],
+	])(
+		"deleted twice, for a %s time and then a %s one, is refused until the later end",
+		async (_first, _then, once, again) => {
+			const { ada } = await withEverything();
+			await ada.erase(once);
+			await ada.erase(again);
+			moveOn(ada.store, 59 * MINUTE);
+			await ada.alarm();
+			expect(await refusal(await ada.ask("GET", "/devices"))).toBe("410 account.deleted");
+			moveOn(ada.store, 6 * MINUTE);
+			await ada.alarm();
 
-		expect(await left(ada)).toEqual(NOTHING);
-	});
+			expect(await left(ada)).toEqual(NOTHING);
+		},
+	);
 
 	it("that never used Connect can't begin to, and leaves nothing behind", async () => {
 		const ada = newPerson();

@@ -94,7 +94,7 @@ const asks = async (ada: Person, signIn: string) =>
 /** What ending it came to, by the failure's name if it failed. */
 const endedAt = async (stores: Parameters<typeof endSignIn>[0], person: string) =>
 	Effect.runPromise(
-		Effect.match(endSignIn(stores, person, LOST, {}), {
+		Effect.match(endSignIn(stores, person, { signIn: LOST, goodForSeconds: 300 }, {}), {
 			onFailure: ({ _tag }) => _tag,
 			onSuccess: () => "done",
 		}),
@@ -139,6 +139,39 @@ describe("a sign-in that was ended", () => {
 		expect(await rowsOf(ada)).not.toHaveProperty("ended_sign_ins");
 		expect(await asks(ada, LOST)).toBe("200");
 	});
+
+	it("is refused for as long as a token of it may still be let in, and five minutes more", async () => {
+		const { ada } = await household();
+		await ada.endSignIn(LOST, 3600);
+		moveOn(ada.store, 59 * MINUTE);
+		await ada.alarm();
+		expect(await asks(ada, LOST)).toBe(UNAUTHORIZED);
+		moveOn(ada.store, 6 * MINUTE);
+		await ada.alarm();
+
+		expect(await asks(ada, LOST)).toBe("200");
+	});
+
+	it("is refused for ten minutes too where no token of it is let in any more", async () => {
+		const { ada } = await household();
+		await ada.endSignIn(LOST, 0);
+		moveOn(ada.store, 10 * MINUTE - 1000);
+		await ada.alarm();
+
+		expect(await asks(ada, LOST)).toBe(UNAUTHORIZED);
+	});
+
+	it.each([Infinity, Number.NaN, -1])(
+		"isn't written down as ended, nor an account as deleted, for %d seconds",
+		async (goodForSeconds) => {
+			const { ada } = await household();
+			const before = await rowsOf(ada);
+
+			await expect(ada.endSignIn(LOST, goodForSeconds)).rejects.toThrow("have your gate refuse");
+			await expect(ada.erase(goodForSeconds)).rejects.toThrow("have your gate refuse");
+			expect(await rowsOf(ada)).toEqual(before);
+		},
+	);
 
 	it("is refused where the store's clock was set back, and it started again", async () => {
 		const { ada } = await household();
@@ -209,6 +242,25 @@ describe("a sign-in that was ended", () => {
 
 		expect(await asks(ada, LOST)).toBe("200");
 	});
+
+	it.each([
+		["shorter", "longer", 0, 3600],
+		["longer", "shorter", 3600, 0],
+	])(
+		"that ended twice, for a %s time and then a %s one, is refused until the later end",
+		async (_first, _then, once, again) => {
+			const { ada } = await household();
+			await ada.endSignIn(LOST, once);
+			await ada.endSignIn(LOST, again);
+			moveOn(ada.store, 59 * MINUTE);
+			await ada.alarm();
+			expect(await asks(ada, LOST)).toBe(UNAUTHORIZED);
+			moveOn(ada.store, 6 * MINUTE);
+			await ada.alarm();
+
+			expect(await asks(ada, LOST)).toBe("200");
+		},
+	);
 
 	it("that ended twice, with the clock set back between, is refused as long as the first time said", async () => {
 		const { ada } = await household();
@@ -550,7 +602,7 @@ describe("what a sign-in asks in the very moment it ends", () => {
 
 			const ending = Effect.gen(function* () {
 				yield* Effect.promise(async () => scheduler.wait(20));
-				yield* endIt(LOST);
+				yield* endIt(LOST, 5 * MINUTE);
 				ended = rows();
 			});
 
