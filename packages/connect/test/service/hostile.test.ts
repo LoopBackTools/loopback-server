@@ -911,8 +911,13 @@ const wasThere = (one: Entry, before: ReadonlyArray<Entry>) =>
 			JSON.stringify({ ...old, agents: "no", agentsBy: "this-mac" }) === JSON.stringify(one),
 	);
 
+/** The parts below, and how many messages each makes up, so that none is long on a busy machine. */
+const PARTS = [1, 2, 3, 4, 5, 6, 7, 8];
+const IN_A_PART = 1250;
+
+// 10,000 messages of the contract's in all, filled with whatever could matter.
 describe("nothing the service can say", () => {
-	it("adds to a list, in 10,000 messages of the contract's, filled with whatever could matter", async () => {
+	it.each(PARTS)("adds to a list, whatever its messages hold: part %i", async () => {
 		const { between, time, keeper, mac, phone } = await macWithPhone();
 		const tablet = await newPhone(between, time, "Tablet");
 		const guest = await newPhone(between, time, "Guest");
@@ -1045,7 +1050,7 @@ describe("nothing the service can say", () => {
 		const strangers: Array<object> = [];
 		const counted = { messages: 0, shorter: 0, cleared: 0, off: 0 };
 
-		while (counted.messages < 10_000 && strangers.length === 0) {
+		while (counted.messages < IN_A_PART && strangers.length === 0) {
 			// Now and then a Mac that has just registered, with nobody on its list yet.
 			const start = Math.random() < 0.1 ? fresh.copy() : stored;
 			const storage = new ProtectedStorage(start);
@@ -1096,7 +1101,7 @@ describe("nothing the service can say", () => {
 		expect(strangers).toEqual([]);
 
 		// They were taken, and not merely passed over: the service can take access away.
-		expect(counted.messages).toBeGreaterThanOrEqual(10_000);
+		expect(counted.messages).toBeGreaterThanOrEqual(IN_A_PART);
 		expect(Math.min(counted.shorter, counted.cleared, counted.off)).toBeGreaterThan(0);
 	});
 });
