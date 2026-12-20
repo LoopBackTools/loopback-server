@@ -184,6 +184,18 @@ export const macsBytes = (transcript: Uint8Array, macs: ReadonlyArray<Readonly<A
 		...macs.flatMap(({ id, alg, name }) => [id, alg, name]),
 	);
 
+/**
+ * What a Mac's person signs, after their last check, of the Macs its agents may reach from then on. The
+ * number is one of that Mac's own, used once, so that nobody can give the same again later.
+ */
+export const keptBytes = (
+	transcript: Uint8Array,
+	number: string,
+	service: string,
+	store: string,
+	macs: ReadonlyArray<string>,
+) => fields("loopback-connect/kept/1", transcript, fromB64u(number), service, store, ...macs);
+
 // --- the list -------------------------------------------------------------------------------------
 
 export const entryField = (one: Entry) =>

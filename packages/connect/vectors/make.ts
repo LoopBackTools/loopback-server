@@ -331,6 +331,26 @@ const grantedByThisMac: Entry = { ...phoneEntry, agents: "list" };
 const service = "https://app.loopback.tools";
 const on = fields("loopback-connect/on/1", idOf(mac), number, service, store);
 
+// --- kept ---
+
+// A Mac that a phone adds. What its person signs after their last check says which Macs its agents may reach.
+// It never leaves that Mac. The second Mac's key is named here, as nothing else is of it.
+const added = statementOf("joiner", other);
+const addedBy = statementOf("holder", phone);
+const addedBoth = [addedBy, added, holderRandom, joinerRandom];
+const addedTranscript = sha256(fields("loopback-connect/transcript/1", ...addedBoth));
+const second = keyOf("loopback-connect test: second mac machine");
+const third = keyOf("loopback-connect test: third mac machine");
+
+const keptNumber = sha256("loopback-connect test: a number for what is kept");
+
+const keptOf = (given: Buffer, at: string, of: string, ids: ReadonlyArray<string>) =>
+	fields("loopback-connect/kept/1", addedTranscript, given, at, of, ...ids);
+
+const keptMacs = [idOf(mac), second.id];
+const kept = keptOf(keptNumber, service, store, keptMacs);
+const addedProof = fields("loopback-connect/proof/1", "joiner", addedTranscript);
+
 /** The node id that every other Mac gives this one, worked out from its key: a version 8 UUID. */
 const nodeOf = (device: Device) => {
 	const bytes = Buffer.from(
@@ -562,6 +582,71 @@ const vectors = {
 			})),
 			...made(mac.approval, macs),
 		},
+	},
+	kept: {
+		about:
+			"`approved` named `macs`, in this order, and the joiner's person signs `bytes`. Each in `refused` is a true signature over its own `bytes` by the key it names, and none is good for this `number` and these Macs, in this `store` of this `service`.",
+		holder: { statement: statementJson("holder", phone), random: b64u(holderRandom) },
+		joiner: { statement: statementJson("joiner", other), random: b64u(joinerRandom) },
+		transcript: b64u(addedTranscript),
+		number: b64u(keptNumber),
+		service,
+		store,
+		macs: keptMacs,
+		...made(other.person, kept),
+		refused: [
+			{
+				about: "one Mac more",
+				by: "person",
+				...made(other.person, keptOf(keptNumber, service, store, [...keptMacs, third.id])),
+			},
+			{
+				about: "one Mac fewer",
+				by: "person",
+				...made(other.person, keptOf(keptNumber, service, store, [idOf(mac)])),
+			},
+			{
+				about: "the same Macs in another order",
+				by: "person",
+				...made(other.person, keptOf(keptNumber, service, store, keptMacs.toReversed())),
+			},
+			{
+				about: "another number of the Mac's",
+				by: "person",
+				...made(
+					other.person,
+					keptOf(sha256("loopback-connect test: another number"), service, store, keptMacs),
+				),
+			},
+			{
+				about: "another service's address",
+				by: "person",
+				...made(other.person, keptOf(keptNumber, "https://loopback.example", store, keptMacs)),
+			},
+			{
+				about: "another store",
+				by: "person",
+				...made(
+					other.person,
+					keptOf(
+						keptNumber,
+						service,
+						hex(sha256("loopback-connect test: another store")),
+						keptMacs,
+					),
+				),
+			},
+			{
+				about: "the approval key in place of the person's",
+				by: "approval",
+				...made(other.approval, kept),
+			},
+			{
+				about: "the joiner's `proof`, which says that it holds its keys and not whom it accepts",
+				by: "person",
+				...made(other.person, addedProof),
+			},
+		],
 	},
 	list: {
 		entries: [phoneEntry, otherEntry].map((entry) => ({

@@ -30,6 +30,7 @@ import {
 	grantBytes,
 	idOf,
 	idsOf,
+	keptBytes,
 	macsBytes,
 	nodeIdOf,
 	onBytes,
@@ -67,6 +68,10 @@ const entries = vectors.list.entries as ReadonlyArray<{
 }>;
 
 const { pairing, list } = vectors;
+
+// SAFETY: as above.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as above
+const bothOfKept = vectors.kept as Both;
 
 const named = (ids: ReadonlyArray<string>) =>
 	entries.map(({ entry }) => entry).filter(({ entry }) => ids.includes(entry));
@@ -124,6 +129,27 @@ describe("what a device works out alone is what the shared values say", () => {
 
 		expect(hexOf(macs)).toBe(pairing.macs.bytes);
 		expect(await verified(approval, pairing.macs.signature, macs)).toBe(true);
+	});
+
+	it("for the Macs that a Mac's agents may reach, which nothing else signed by its person stands for", async () => {
+		const { transcript, number, service, store, macs, bytes, signature, refused } = vectors.kept;
+		const worked = await transcriptOf(bothOfKept);
+		const signed = keptBytes(worked, number, service, store, macs);
+		const { person, approval } = bothOfKept.joiner.statement.keys;
+
+		expect(b64u(worked)).toBe(transcript);
+		expect(hexOf(signed)).toBe(bytes);
+		expect(await verified(person, signature, signed)).toBe(true);
+		expect(refused).toHaveLength(8);
+
+		for (const { about, by, bytes: own, signature: theirs } of refused) {
+			const ownBytes = Uint8Array.from(own.match(/../g) ?? [], (byte) => Number.parseInt(byte, 16));
+			const key = by === "person" ? person : approval;
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			expect(await verified(key, theirs, ownBytes), about).toBe(true);
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			expect(await verified(person, theirs, signed), about).toBe(false);
+		}
 	});
 
 	it("for entries, the print of every version, `seen` and `removed`", async () => {
