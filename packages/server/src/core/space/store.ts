@@ -30,6 +30,7 @@ import { EVENTS } from "../../log/events.ts";
 import { SafeMessage } from "../../log/index.ts";
 import { recordForAgents } from "../domain/ask.ts";
 import type { AskRecord, EntryRecord, Hook, Marks } from "../domain/ask.ts";
+import type { SocketEnd } from "../domain/ends.ts";
 import { newId } from "../domain/ids.ts";
 import { SCAN_PAGES } from "../domain/pages.ts";
 import type { Paged } from "../domain/pages.ts";
@@ -731,6 +732,14 @@ export class AskStore extends Context.Service<
 		 * on to more than a close or a finish is left.
 		 */
 		readonly paidRoom: (askId: string, debt: RoomDebt) => Effect.Effect<void>;
+		/** Keeps that the thread's room has a socket to close at `at`, in ms: once for each moment. */
+		readonly roomEndsAt: (askId: string, at: number) => Effect.Effect<void>;
+		/** The threads whose rooms have sockets to close by `by`. */
+		readonly roomsEnding: (by: number) => Effect.Effect<ReadonlyArray<string>>;
+		/** Forgets each moment up to `by` at which the thread's room had sockets to close. */
+		readonly roomEnded: (askId: string, by: number) => Effect.Effect<void>;
+		/** The soonest moment at which a room has sockets to close, or null for none. */
+		readonly nextRoomEnd: Effect.Effect<number | null>;
 	}
 >()("loopback/AskStore") {
 	static readonly layer = Layer.effect(
@@ -1632,6 +1641,31 @@ export class AskStore extends Context.Service<
 								WHERE id = ${askId} AND room_live = ${ROOM_FLAG[debt]}
 							`
 					).pipe(Effect.asVoid, stored),
+
+				roomEndsAt: (askId, at) =>
+					sql`INSERT OR IGNORE INTO room_ends (at, ask_id) VALUES (${at}, ${askId})`.pipe(
+						Effect.asVoid,
+						stored,
+					),
+
+				roomsEnding: (by) =>
+					sql<{ readonly askId: string }>`
+						SELECT DISTINCT ask_id AS askId FROM room_ends WHERE at <= ${by}
+					`.pipe(
+						Effect.map((rows) => rows.map(({ askId }) => askId)),
+						stored,
+					),
+
+				roomEnded: (askId, by) =>
+					sql`DELETE FROM room_ends WHERE at <= ${by} AND ask_id = ${askId}`.pipe(
+						Effect.asVoid,
+						stored,
+					),
+
+				nextRoomEnd: sql<{ readonly at: number | null }>`SELECT MIN(at) AS at FROM room_ends`.pipe(
+					Effect.map(([row]) => row?.at ?? null),
+					stored,
+				),
 			});
 		}),
 	);
@@ -1786,10 +1820,14 @@ export interface RoomPass {
 	readonly admit: RoomAdmit;
 }
 
-/** An event ticket as it was kept: whom it was issued to, until when, and, for a room's, the room. */
+/**
+ * An event ticket as it is kept: whom it was issued to, until when it can be spent, when the socket it
+ * opens ends (`SocketEnd`), and, for a room's, the room.
+ */
 export interface KeptTicket {
 	readonly actorId: string;
 	readonly expiresAt: string;
+	readonly until: SocketEnd;
 	readonly room?: RoomPass;
 }
 
@@ -1801,14 +1839,15 @@ export interface KeptTicket {
 const keptTicket = (row: {
 	readonly actorId: string;
 	readonly expiresAt: string;
+	readonly until: number | null;
 	readonly kind: string;
 	readonly askId: string | null;
 	readonly admit: string | null;
 }): Option.Option<KeptTicket> => {
-	const { actorId, expiresAt } = row;
+	const { actorId, expiresAt, until } = row;
 
 	if (row.kind === "events") {
-		return Option.some({ actorId, expiresAt });
+		return Option.some({ actorId, expiresAt, until });
 	}
 
 	if (row.kind !== "room" || row.askId === null || row.admit === null) {
@@ -1820,6 +1859,7 @@ const keptTicket = (row: {
 	return Option.map(Result.getSuccess(parsed(RoomAdmit, row.admit)), (admit) => ({
 		actorId,
 		expiresAt,
+		until,
 		room: { askId, admit },
 	}));
 };
@@ -1828,16 +1868,11 @@ const keptTicket = (row: {
 export class TicketStore extends Context.Service<
 	TicketStore,
 	{
-		/** Keeps a pass for `actorId`: onto the store's inbox socket, or, given `room`, that room. */
-		readonly insert: (
-			tokenHash: string,
-			actorId: string,
-			expiresAt: string,
-			room?: RoomPass,
-		) => Effect.Effect<void>;
+		/** Keeps a pass: onto the store's inbox socket, or, where it names a room, that room. */
+		readonly insert: (tokenHash: string, ticket: KeptTicket) => Effect.Effect<void>;
 		/**
-		 * Removes the ticket and gives back who it was for, until when and, for a room's, the room;
-		 * none if it is unknown, or of a kind this code can't read (`keptTicket`).
+		 * Removes the ticket and gives back what was kept of it; none if it is unknown, or of a kind
+		 * this code can't read (`keptTicket`).
 		 */
 		readonly take: (tokenHash: string) => Effect.Effect<Option.Option<KeptTicket>>;
 		/** Forgets tickets that expired before `at`. */
@@ -1860,14 +1895,15 @@ export class TicketStore extends Context.Service<
 			const sql = yield* SqlClient.SqlClient;
 
 			return TicketStore.of({
-				insert: (tokenHash, actorId, expiresAt, room) =>
+				insert: (tokenHash, { actorId, expiresAt, until, room }) =>
 					sql`INSERT INTO event_tickets ${sql.insert(
 						room === undefined
-							? { token_hash: tokenHash, actor_id: actorId, expires_at: expiresAt }
+							? { token_hash: tokenHash, actor_id: actorId, expires_at: expiresAt, until }
 							: {
 									token_hash: tokenHash,
 									actor_id: actorId,
 									expires_at: expiresAt,
+									until,
 									kind: "room",
 									ask_id: room.askId,
 									admit: JSON.stringify(room.admit),
@@ -1877,12 +1913,14 @@ export class TicketStore extends Context.Service<
 					sql<{
 						readonly actorId: string;
 						readonly expiresAt: string;
+						readonly until: number | null;
 						readonly kind: string;
 						readonly askId: string | null;
 						readonly admit: string | null;
 					}>`
 						DELETE FROM event_tickets WHERE token_hash = ${tokenHash}
-						RETURNING actor_id AS actorId, expires_at AS expiresAt, kind, ask_id AS askId, admit
+						RETURNING actor_id AS actorId, expires_at AS expiresAt, until, kind, ask_id AS askId,
+							admit
 					`.pipe(
 						Effect.map((rows) => {
 							const [row] = rows;

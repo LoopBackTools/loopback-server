@@ -762,7 +762,7 @@ this section and the server's code differ, the server's code is the reference
   `Departed`), and the adapter its own is built on (`adapter`, `CallFailed`); and from `/edge` the
   mount's interface (`Mount`,
   `McpPart`, `MountRequest`) and what every mount waits and refuses with (`waitOn`, `holdFor`,
-  `NotConfigured`). Nothing of the inbox's core or edge code is. The
+  `stillIn`, `looking`, `NotConfigured`). Nothing of the inbox's core or edge code is. The
   development edge is the one exception, as a composition root: like a deployment's Worker, it
   builds the inbox's edge in front of the inbox's core with Messages mounted, so it imports
   `@loopbacktools/server/core` and the edge's `createEdge`, which no part of Messages' source may

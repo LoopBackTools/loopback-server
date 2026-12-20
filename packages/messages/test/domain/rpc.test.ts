@@ -21,6 +21,21 @@ describe("a live socket's opening", () => {
 		expect(request.headers.get("Upgrade")).toBe("websocket");
 	});
 
+	it.each([
+		["a moment", 1000, 1000],
+		["no end, as a credential that never runs out has", Infinity, undefined],
+		["an end that is no time, as one that has been", Number.NaN, 0],
+		["an end before all time, as one that has been", Number.NEGATIVE_INFINITY, 0],
+	])("says when its credential runs out: %s", (_what, until, says) => {
+		const caller = { space: "default", person: { id: "ada", name: "Ada" } } as const;
+		const input = { board: "auth-migration" };
+		const request = liveUpgrade({ caller, input, until }, { Upgrade: "websocket" });
+
+		expect(Option.map(liveOpeningOf(request), (opening) => opening.until)).toEqual(
+			Option.some(says),
+		);
+	});
+
 	it("reads no opening from a header that isn't one", () => {
 		for (const header of ["%E0%A4%A", encodeURIComponent("{}"), "not json"]) {
 			const request = new Request("https://core/live", { headers: { [LIVE_HEADER]: header } });

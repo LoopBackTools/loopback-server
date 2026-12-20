@@ -17,6 +17,10 @@ export type { Departed, Wait } from "../rpc/types.ts";
 
 export { type AgentRefusal, agentRefusal } from "@loopbacktools/contract";
 
+// How a mount holds its calls to the end of their caller's credential, as the edge holds its own: it
+// looks once a request is in, and each time a call goes to what it acts on.
+export { type Looking, looking, stillIn } from "./looking.ts";
+
 export {
 	type Access,
 	type Admit,

@@ -1,10 +1,18 @@
 import type { Caller, CoreCalls } from "../rpc/types.ts";
 import type { Budgets } from "./budgets.ts";
+import type { Looking } from "./looking.ts";
 import type { Access, FeedbackSink, Inbox, People, Refusal } from "./ports.ts";
 
 /**
  * What the generated routes pass every handler: who is calling, the way to their workspace's core,
- * and what a handler needs to know of the request. Built per request; the handlers are not.
+ * and what a handler needs to know of the request. Built per request, once the whole of it is in; the
+ * handlers are not.
+ *
+ * A call acts for its caller only while the credential that let them in lasts. So a call is made only
+ * for a caller still let in, and everything it acts through, its core, the people, the feedback sink
+ * and the inbox's addresses, looks again as it is called (`Looking`), however long the call has waited
+ * since. The deployment keeps each of them to itself (`Deployment.call`), so a handler has no other
+ * way to one.
  */
 export interface EdgeCall {
 	/** Where the gate opened the request; `null` on the upload route, whose URL is the credential. */
@@ -16,7 +24,7 @@ export interface EdgeCall {
 	 * port is told the access only for the access's own workspace: any other, as an upload address or
 	 * an event ticket names, is one no gate vouched for.
 	 */
-	readonly core: (workspace: string) => Promise<CoreCalls>;
+	readonly core: (workspace: string) => Promise<Looking<CoreCalls>>;
 	/** The edge's own origin, which the inbox and upload addresses are on. */
 	readonly origin: string;
 	/**
@@ -30,17 +38,17 @@ export interface EdgeCall {
 	/** When the credential that let the caller in runs out, in ms since the epoch: a wait ends before. */
 	readonly expiresAt: number;
 	readonly requestId: string;
-	readonly inbox: Inbox;
+	readonly inbox: Looking<Inbox>;
 	/**
 	 * Who the deployment's groups can hold and its threads be shared with, in the workspace an
 	 * access opens.
 	 */
-	readonly people: People;
+	readonly people: Looking<People>;
 	/**
 	 * Where agents' feedback goes (`submit_feedback`), or none, when the deployment has nowhere to
 	 * send it: the tool is then unlisted, and its route not found.
 	 */
-	readonly feedback: FeedbackSink | undefined;
+	readonly feedback: Looking<FeedbackSink> | undefined;
 	readonly budgets: Budgets;
 	/**
 	 * When the deploy of this edge was made, as it names it on every answer (`Loopback-Build`), and

@@ -1,4 +1,6 @@
-import { Data, Duration, Effect, Predicate, Schedule, Stream } from "effect";
+import { SOCKET_ENDED_CODE } from "@loopbacktools/contract";
+import { Clock, Data, Deferred, Duration, Effect, Predicate, Schedule, Stream } from "effect";
+import type { Scope } from "effect";
 import type { ApiError } from "./errors.ts";
 
 /** A socket that closed, or never opened: it never leaves the client, which reconnects. */
@@ -49,3 +51,225 @@ export const reconnecting = <A>(socket: Stream.Stream<A, SocketClosed | ApiError
 		Stream.retry(RECONNECT),
 		Stream.catchTag("SocketClosed", () => Stream.empty),
 	);
+
+/** A socket that is open, or opening. */
+export interface OpenSocket {
+	readonly socket: WebSocket;
+	/**
+	 * When it ends, as its ticket's answer said, in ms by this client's clock and never later than
+	 * the server ends it; none for one the server gave no end.
+	 */
+	readonly endsAt: number | undefined;
+	/** The code it closes with, once it does. */
+	readonly closed: Effect.Effect<number>;
+}
+
+/** Opens a socket, with a ticket of its own, that gives `receive` each frame it is sent. */
+export type Opens = (
+	receive: (data: string, socket: WebSocket) => void,
+) => Effect.Effect<OpenSocket, ApiError | SocketClosed, Scope.Scope>;
+
+/** Who hears a socket, and the one that follows it before it ends (`followed`). */
+export interface Follower {
+	/** Hears a frame of the socket in use, `socket`. */
+	readonly receive: (data: string, socket: WebSocket) => void;
+	/** Whether a frame is the one the server begins a socket with, which says how everything stands. */
+	readonly begins: (data: string) => boolean;
+	/**
+	 * When the next socket is taken into use: `begun`, as soon as the server has begun it, and the
+	 * one before is closed; or `ended`, only once the server has ended the one before, for a follower
+	 * that hears each change once and starts nothing afresh. The next is then heard from where the
+	 * one before stopped, and the frame it began with, which says what is known already, isn't.
+	 */
+	readonly takes: "begun" | "ended";
+}
+
+/**
+ * How long before a socket ends the next one is opened: long enough to have a credential renewed, a
+ * ticket issued and the socket begun on a slow line. One with less than twice that left is followed
+ * halfway.
+ */
+const AHEAD_MS = 30_000;
+
+/** The least by which the next socket must outlast the one in use: its end is said in whole seconds. */
+const LATER_MS = 1000;
+
+/** One socket of those that follow each other. */
+interface Held {
+	socket?: WebSocket;
+	endsAt?: number | undefined;
+	/** When the server began it. */
+	begunAt?: number;
+	/** What it was sent since the next one was opened, for the one in use; and for the next, all. */
+	frames: Array<string>;
+}
+
+/** What `frames` holds that `heard` doesn't, both in the order they were sent. */
+const unheard = (frames: ReadonlyArray<string>, heard: ReadonlyArray<string>) => {
+	let from = 0;
+
+	return frames.filter((data) => {
+		const at = heard.indexOf(data, from);
+
+		if (at === -1) {
+			return true;
+		}
+
+		from = at + 1;
+
+		return false;
+	});
+};
+
+/**
+ * A socket, and before it ends (`OpenSocket.endsAt`), as the credential it was opened with runs
+ * out, the next, so nothing is missed while they change. It answers the code the one in use closed
+ * with while no other had begun, or fails as the first one's ticket was refused. A next one that
+ * can't be opened, or that would end no later, as with a credential that isn't renewed, changes
+ * nothing: the one in use is heard until it closes.
+ */
+export const followed = Effect.fnUntraced(function* (open: Opens, follower: Follower) {
+	const scope = yield* Effect.scope;
+	const clock = yield* Clock.Clock;
+	const over = yield* Deferred.make<number, ApiError | SocketClosed>();
+	let used: Held = { frames: [] };
+	let next: Held | undefined;
+
+	/** Takes `held` into use, hearing `frames` of what it was sent before. */
+	const take = (held: Held, socket: WebSocket, frames: ReadonlyArray<string>) => {
+		used = held;
+		next = undefined;
+
+		for (const data of frames) {
+			follower.receive(data, socket);
+		}
+	};
+
+	const receive = (held: Held, data: string, socket: WebSocket) => {
+		if (held === used) {
+			if (next !== undefined) {
+				held.frames.push(data);
+			}
+
+			follower.receive(data, socket);
+
+			return;
+		}
+
+		if (held !== next) {
+			return;
+		}
+
+		held.frames.push(data);
+
+		if (held.begunAt !== undefined || !follower.begins(data)) {
+			return;
+		}
+
+		held.begunAt = clock.currentTimeMillisUnsafe();
+
+		if (follower.takes === "begun") {
+			const before = used;
+			take(held, socket, held.frames);
+			before.socket?.close();
+		}
+	};
+
+	const closed = (held: Held, code: number) => {
+		if (held === next) {
+			next = undefined;
+		}
+
+		if (held !== used) {
+			return;
+		}
+
+		if (next?.socket === undefined || next.begunAt === undefined) {
+			Deferred.doneUnsafe(over, Effect.succeed(code));
+
+			return;
+		}
+
+		// The server sent both the same from when it began the next until it ended the one before. One
+		// closed for anything else, or ended before the next had begun, may have been sent less, so what
+		// the next began with is heard, and all starts afresh from it.
+		const carriesOn =
+			code === SOCKET_ENDED_CODE && held.endsAt !== undefined && next.begunAt <= held.endsAt;
+
+		take(
+			next,
+			next.socket,
+			carriesOn
+				? unheard(
+						next.frames.filter((data) => !follower.begins(data)),
+						held.frames,
+					)
+				: next.frames,
+		);
+	};
+
+	/** Opens `held`, has the next one follow it, and answers once it has closed. */
+	const hold = (held: Held): Effect.Effect<void, ApiError | SocketClosed> =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const {
+					socket,
+					endsAt,
+					closed: closing,
+				} = yield* open((data, from) => {
+					receive(held, data, from);
+				});
+
+				held.socket = socket;
+				held.endsAt = endsAt;
+
+				if (endsAt !== undefined) {
+					if (held === next && used.endsAt !== undefined && endsAt < used.endsAt + LATER_MS) {
+						next = undefined;
+
+						return;
+					}
+
+					const left = endsAt - (yield* Clock.currentTimeMillis);
+
+					yield* Effect.sleep(left - Math.min(AHEAD_MS, left / 2)).pipe(
+						Effect.andThen(followOn(held)),
+						Effect.forkScoped,
+					);
+				}
+
+				closed(held, yield* closing);
+			}),
+		);
+
+	/** Opens the socket that follows `held`, while `held` is the one in use. */
+	const followOn = (held: Held) =>
+		Effect.suspend(() => {
+			if (held !== used || next !== undefined) {
+				return Effect.void;
+			}
+
+			const following: Held = { frames: [] };
+			next = following;
+			held.frames = [];
+
+			return hold(following).pipe(
+				Effect.catch(() =>
+					Effect.sync(() => {
+						if (next === following) {
+							next = undefined;
+						}
+					}),
+				),
+				Effect.forkIn(scope),
+			);
+		});
+
+	// At once, so its ticket is asked for as whoever follows it starts, and not a turn later.
+	yield* hold(used).pipe(
+		Effect.catch((error) => Effect.sync(() => Deferred.doneUnsafe(over, Effect.fail(error)))),
+		Effect.forkScoped({ startImmediately: true }),
+	);
+
+	return yield* Deferred.await(over);
+});

@@ -6,6 +6,7 @@ import {
 	readRevision,
 	RELOAD_CODE,
 	REVISION_HEADER,
+	SOCKET_LASTS_HEADER,
 	UPGRADE_REQUIRED,
 	writeRevision,
 } from "@loopbacktools/contract";
@@ -19,16 +20,21 @@ import { RegExpRouter } from "hono/router/reg-exp-router";
 import { UPLOADS_PATH, unwrapTicket } from "./addresses.ts";
 import type { EdgeCall } from "./call.ts";
 import { API_CORS, cors, mountCors } from "./cors.ts";
-import { callFor } from "./deployment.ts";
 import type { Deployment } from "./deployment.ts";
 import { registerRoutes } from "./generated/app.gen.ts";
 import type { AppEnv, RouteDeps } from "./generated/runtime.gen.ts";
 import { handlersFor } from "./handlers.ts";
 import { llmsTxt } from "./llms.ts";
-import type { Admitted, EdgeEnv, Refusal, RequestScope } from "./ports.ts";
+import type { Admitted, EdgeEnv, Refusal, RequestScope, Unauthorized } from "./ports.ts";
 import { Refused } from "./problems.ts";
-import { answerUnhandled, edgeRuntime, noCore, run } from "./run.ts";
-import { bearerRefused, forwardUpgrade, offeredTicket, ticketRefused } from "./sockets.ts";
+import { answerUnhandled, edgeRuntime, noCore, run, turnedAway } from "./run.ts";
+import {
+	bearerRefused,
+	forwardUpgrade,
+	offeredTicket,
+	socketUntil,
+	ticketRefused,
+} from "./sockets.ts";
 import { VERSION } from "../log/generated/version.gen.ts";
 import { buildOf } from "../restart.ts";
 
@@ -105,6 +111,21 @@ const unauthorized = (message: string, resourceMetadata?: string, challenge?: st
 		},
 	});
 
+/**
+ * The 401 a caller is answered whom the gate refuses, or who is no longer let in as their call goes on
+ * (`turnedAway`): the reason, with the challenge named for it, or the edge's own.
+ */
+const refusedBy = (c: Context<AppEnv>, { reason, challenge }: Unauthorized) =>
+	Effect.map(c.get("deployment").gate.authorizationServers, (servers) =>
+		unauthorized(
+			reason,
+			servers.length === 0
+				? undefined
+				: `${new URL(c.req.url).origin}${EDGE_ROUTES.mcpResourceMetadata}`,
+			challenge,
+		),
+	);
+
 /** Who a request is from, or the 401 its refusal is answered with. */
 const authenticate = (c: Context<AppEnv>) => {
 	const { gate } = c.get("deployment");
@@ -115,17 +136,7 @@ const authenticate = (c: Context<AppEnv>) => {
 		c.get("requestId"),
 		gate.authenticate(c.req.raw).pipe(
 			Effect.catchTag("Unauthorized", (refused) =>
-				Effect.flatMap(gate.authorizationServers, (servers) =>
-					Effect.fail(
-						unauthorized(
-							refused.reason,
-							servers.length === 0
-								? undefined
-								: `${new URL(c.req.url).origin}${EDGE_ROUTES.mcpResourceMetadata}`,
-							refused.challenge,
-						),
-					),
-				),
+				Effect.flatMap(refusedBy(c, refused), Effect.fail),
 			),
 			Effect.result,
 		),
@@ -209,10 +220,12 @@ const authorizationServers = (c: Context<AppEnv>) =>
 
 /**
  * This request's call, for the caller the gate let in, or for no one, with why the deployment
- * refused them new asks, or all on a hook's route that only tells, if it did.
+ * refused them new asks, or all on a hook's route that only tells, if it did. It is made once the
+ * request's body is in, as `Deployment.call` asks: a generated route asks for its context after it has
+ * read and checked what it was sent.
  */
 const callOf = (c: Context<AppEnv>, admitted: Admitted | null): EdgeCall => {
-	const call = callFor(c.get("deployment"), c.req.raw, scopeOf(c), admitted);
+	const call = c.get("deployment").call(c.req.raw, scopeOf(c), admitted);
 
 	if (admitted === null) {
 		return call;
@@ -426,13 +439,42 @@ export const appOf = (
 
 		return undefined;
 	});
-	// A refused ask is the deployment's answer, at a status no operation declares, and not a failure.
-	app.onError((error, c) =>
+
+	// A ticket's answer, a feed's or a room's, says how long its socket lasts.
+	for (const tickets of ["/events/tickets", "/asks/:id/room"]) {
+		app.post(`${EDGE_ROUTES.api}${tickets}`, async (c, next) => {
+			await next();
+			const admitted = c.get("admitted");
+			const until = admitted === undefined ? null : socketUntil(admitted);
+
+			if (c.res.status === 201 && until !== null) {
+				const seconds = Math.max(0, Math.floor((until - Date.now()) / 1000));
+				c.res.headers.set(SOCKET_LASTS_HEADER, String(seconds));
+			}
+		});
+	}
+
+	// A refused ask is the deployment's answer, at a status no operation declares, and not a failure. Nor
+	// is a caller no longer let in, who is answered as the gate answers one it refuses.
+	app.onError(async (error, c) => {
 		// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
-		error instanceof Refused
-			? refusedWith(error.refusal)
-			: answerUnhandled(error, c.get("requestId")),
-	);
+		if (error instanceof Refused) {
+			return refusedWith(error.refusal);
+		}
+
+		const requestId = c.get("requestId");
+		const refused = turnedAway(error);
+
+		if (refused === undefined) {
+			return answerUnhandled(error, requestId);
+		}
+
+		try {
+			return await run(edgeRuntime, c.req.raw.signal, requestId, refusedBy(c, refused));
+		} catch (error_) {
+			return answerUnhandled(error_, requestId);
+		}
+	});
 	app.notFound((c) => c.json(NO_ROUTE, 404));
 
 	app.get(EDGE_ROUTES.openApi, (c) =>
@@ -516,7 +558,8 @@ export const appOf = (
 
 		const call = callOf(c, admitted.success);
 		const core = await call.core(admitted.success.access.workspace);
-		const issued = await core.EventTickets_issue(call.caller, { feed });
+
+		const issued = await core.EventTickets_issue(call.caller, { feed, until: socketUntil(call) });
 
 		if (issued.status !== 201) {
 			return bearerRefused(issued.body);
@@ -542,21 +585,20 @@ export const appOf = (
 		const deployment = c.get("deployment");
 		const ctx = executionContextOf(c);
 
-		const parts = [...deployment.mounts].flatMap(([mount, serve]) => {
-			const served = serve(admitted.success, ctx, c.get("requestId"));
-
-			return served === undefined ? [] : [{ mount, mcp: served.mcp }];
-		});
-
 		return deployment.mcp(
 			c.req.raw,
-			{
+			() => ({
 				...callOf(c, admitted.success),
 				access: admitted.success.access,
 				website: admitted.success.website === true,
-			},
+			}),
 			refused,
-			parts,
+			() =>
+				[...deployment.mounts].flatMap(([mount, serve]) => {
+					const served = serve(admitted.success, ctx, c.get("requestId"));
+
+					return served === undefined ? [] : [{ mount, mcp: served.mcp }];
+				}),
 		);
 	});
 

@@ -63,6 +63,23 @@ export const RECONNECT_ONTO_NEW_CODE = 1012;
 export const TICKET_PROTOCOL_PREFIX = "loopback.ticket.";
 
 /**
+ * The WebSocket close code of a feed's or a room's socket the server ends as the credential it was
+ * opened with runs out. The socket was sent everything until then, so a client with its next one
+ * open carries on from there; any other connects again, as after every close but a finished room's
+ * 1000. One in the range applications define.
+ */
+export const SOCKET_ENDED_CODE = 4002;
+
+/**
+ * How long the socket lasts that a ticket opens, in whole seconds from the ticket's issue, named on
+ * the answer that issues it: what was left of the credential it was asked for with, after which the
+ * server ends the socket (`SOCKET_ENDED_CODE`). None on the ticket of a credential that never runs
+ * out. A client that reads it has its next socket open before this one ends. It is a header, as a
+ * revision's messages never change, so a client that doesn't read it needs nothing.
+ */
+export const SOCKET_LASTS_HEADER = "Loopback-Socket-Lasts";
+
+/**
  * The versions of the Loopback plugin's calls this server serves, each named by the calls' own `v`. A
  * version is never taken out while a plugin that sends it may be installed. A call that names none is
  * a plugin's from before versions, served as it was then. Any other is refused with the code

@@ -21,6 +21,7 @@ import { Effect, Option, Predicate } from "effect";
 import { EVENTS } from "../../log/events.ts";
 import { closedBy, epochOf, heardBy, marked } from "../domain/ask.ts";
 import type { AskRecord, Marks } from "../domain/ask.ts";
+import type { SocketEnd } from "../domain/ends.ts";
 import {
 	AskClosed,
 	AskNotFound,
@@ -623,7 +624,8 @@ export const readTheirs = Effect.fn("Space.readTheirs")(function* (owner: string
 
 /**
  * A pass onto the room of another person's thread for the call's reader, by the name they go by
- * there and at the rate the room holds their presence to (`hz`), issued by its owner's store, which
+ * there, at the rate the room holds their presence to (`hz`) and until their socket ends (`until`),
+ * issued by its owner's store, which
  * reads them in the groups this store found them in and at how many times they have left the
  * workspace (`asSharee`), as `readTheirs` does: one they may not see is no thread (`AskNotFound`),
  * as is one of someone the workspace's registry doesn't hold (`registered`), and a closed one has
@@ -641,6 +643,7 @@ export const roomTicketTheirs = Effect.fn("Space.roomTicketTheirs")(function* (
 	askId: string,
 	name: string,
 	hz: number,
+	until?: SocketEnd,
 ) {
 	yield* readerAllowed;
 
@@ -654,7 +657,7 @@ export const roomTicketTheirs = Effect.fn("Space.roomTicketTheirs")(function* (
 		return yield* new AskNotFound({ askId });
 	}
 
-	return yield* (yield* Owners).of(owner, reader).roomTicket(askId, name, hz);
+	return yield* (yield* Owners).of(owner, reader).roomTicket(askId, name, hz, until);
 });
 
 /**

@@ -36,6 +36,12 @@ const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 /** How many of a kind of frame a second, as a room relays them: a positive, finite number. */
 const Hz = Schema.Finite.check(Schema.isGreaterThan(0));
 
+/**
+ * When the socket a pass opens ends (`SocketEnd`), in ms since the epoch, or null for never. Left out
+ * by a core or an edge still to be updated (`socketEnd`).
+ */
+const Until = Schema.optional(Schema.NullOr(Schema.Finite));
+
 /** The name someone goes by in a room: what fits whom it admits into a socket's attachment. */
 const PeerName = Schema.String.check(Schema.isMaxCodePoints(PEER_NAME_MAX));
 
@@ -183,7 +189,7 @@ const taking = {
 	claimUpload: Schema.Tuple([Schema.String, Schema.String]),
 	completeUpload: Schema.Tuple([Id, Count]),
 	findUpload: Schema.Tuple([Id]),
-	issueTicket: Schema.Tuple([Id]),
+	issueTicket: Schema.Tuple([Id, Until]),
 	register: Schema.Tuple([Id]),
 	setPauses: Schema.Tuple([Schema.Array(PauseWord), Count]),
 	people: Schema.Tuple([]),
@@ -209,9 +215,10 @@ const taking = {
 	replyTheirs: Schema.Tuple([Id, Id, Reply, Actor]),
 	fileTheirs: Schema.Tuple([Id, Id]),
 	markShared: Schema.Tuple([Id, Id, Mark]),
-	// A thread's room, the name its reader goes by there, and the rate their presence is held to.
-	roomTicket: Schema.Tuple([Id, PeerName, Hz]),
-	roomTicketTheirs: Schema.Tuple([Id, Id, PeerName, Hz]),
+	// A thread's room, the name its reader goes by there, the rate their presence is held to, and when
+	// their socket ends.
+	roomTicket: Schema.Tuple([Id, PeerName, Hz, Until]),
+	roomTicketTheirs: Schema.Tuple([Id, Id, PeerName, Hz, Until]),
 	readerStands: Schema.Tuple([]),
 	leaveRooms: Schema.Tuple([Schema.Array(Id), Schema.Array(Id)]),
 	finishRooms: Schema.Tuple([]),

@@ -580,7 +580,10 @@ describe("a failure at a boundary", () => {
 
 		// Straight over the binding the edge reaches the core by, naming revision 2: what the core
 		// answers, a value, never a throw, its incident the one its line names.
-		const thrown = await unencodable.EventTickets_issue({ ...OWNER, rpc: 2 }, { feed: "own" });
+		const thrown = await unencodable.EventTickets_issue(
+			{ ...OWNER, rpc: 2 },
+			{ feed: "own", until: null },
+		);
 
 		expect(thrown).toEqual({
 			rpc: 2,
@@ -1183,7 +1186,11 @@ describe("a failure at a boundary", () => {
 	it("doesn't log a socket interrupted by its store's erasure as an error", async () => {
 		const person = `erased-${crypto.randomUUID()}`;
 		const store = exports.Person.get(exports.Person.idFromName(personName("default", person)));
-		const issued = await core().EventTickets_issue(member("default", person), { feed: "own" });
+
+		const issued = await core().EventTickets_issue(member("default", person), {
+			feed: "own",
+			until: null,
+		});
 
 		if (issued.status !== 201) {
 			throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);

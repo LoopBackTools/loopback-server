@@ -45,6 +45,7 @@ import type {
 	Refusal,
 	YourTurn,
 } from "../rpc/types.ts";
+import type { SocketEnd } from "./domain/ends.ts";
 import { mergeNewest } from "./domain/pages.ts";
 import type { Merged, Paged } from "./domain/pages.ts";
 import { peerName } from "./domain/room.ts";
@@ -330,14 +331,16 @@ const ticketParts = (ticket: string) => {
 /**
  * A ticket onto one of the caller's two feeds: `own`, their store's asks, or `workspace`, the asks
  * the workspace's people share with them. An inbox follows both. The store it names spends it as
- * the socket opens, and keeps who the socket is for. Someone whose removal from the workspace has
+ * the socket opens, and keeps who the socket is for, and until when: `until`, as the caller's
+ * credential runs out (`SocketEnd`), or none from an edge that doesn't say (`socketEnd`). Someone
+ * whose removal from the workspace has
  * begun is refused one onto its feed with 401; and onto their own, once their store is erased and
  * can't join the registry again (`SpaceErasing`), with 401 as well.
  */
 export const issueTicket = Effect.fn("Inbox.issueTicket")(
-	function* (caller: Caller, feed: Feed) {
+	function* (caller: Caller, feed: Feed, until: SocketEnd | undefined) {
 		const stores = yield* storesOf(caller);
-		const issued = yield* stores[feed].issueTicket(caller.actor.id);
+		const issued = yield* stores[feed].issueTicket(caller.actor.id, until);
 
 		return issuedAnswer(issued);
 	},
@@ -348,7 +351,8 @@ export const issueTicket = Effect.fn("Inbox.issueTicket")(
  * A ticket into the room of the thread `owner` holds, for the caller, by the name they go by there:
  * their actor's, or their id when the gate gave none, cut to as many characters as a room shows
  * (`peerName`), as a deployment's own gate may give more than whom a room admits can hold; the room
- * holds their pointers and selections to `hz` a second, as the edge budgets them. The store that
+ * holds their pointers and selections to `hz` a second, as the edge budgets them, and their socket
+ * ends at `until`, as a feed's does (`issueTicket`). The store that
  * holds the thread issues it, and spends it as the socket opens, onto the room: the caller's own
  * for their own thread, and for
  * another person's that person's store, reached through the workspace's (`holderOf`), each of which
@@ -357,7 +361,7 @@ export const issueTicket = Effect.fn("Inbox.issueTicket")(
  * removal or the workspace's erasure has begun.
  */
 export const issueRoomTicket = Effect.fn("Inbox.issueRoomTicket")(
-	function* (caller: Caller, id: string, owner: string, hz: number) {
+	function* (caller: Caller, id: string, owner: string, hz: number, until: SocketEnd | undefined) {
 		const holder = yield* holderOf(caller, owner);
 		const name = peerName(caller.actor.name ?? caller.actor.id);
 
@@ -369,8 +373,8 @@ export const issueRoomTicket = Effect.fn("Inbox.issueRoomTicket")(
 
 		const issued =
 			holder.to === "theirs"
-				? yield* holder.workspace.roomTicketTheirs(holder.owner, id, name, hz)
-				: yield* holder.store.roomTicket(id, name, hz);
+				? yield* holder.workspace.roomTicketTheirs(holder.owner, id, name, hz, until)
+				: yield* holder.store.roomTicket(id, name, hz, until);
 
 		return issuedAnswer(issued);
 	},

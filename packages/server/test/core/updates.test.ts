@@ -752,7 +752,7 @@ const agentCaller = (caller: Caller, surface: "mcp" | "http" = "mcp"): AgentCall
 	inbox: { home: (origin) => origin, url: ({ origin }) => origin },
 	feedback: undefined,
 	run: Effect.runPromise,
-	wait: waiting(300),
+	wait: () => waiting(300),
 	failed: (error) => {
 		throw error;
 	},

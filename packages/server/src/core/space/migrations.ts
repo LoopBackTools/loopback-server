@@ -736,6 +736,32 @@ export const MIGRATIONS = {
 			)
 		`;
 	}),
+	"0037_socket_ends": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+
+		// When the socket a pass opens ends (`SocketEnd`), in ms, or none for one that never does. A pass
+		// kept without it reads 0, ended, so it opens nothing, and its client takes another. Safe to run
+		// again. Rolled back, the code before neither reads nor writes it.
+		const tickets = yield* sql<{ readonly name: string }>`
+			SELECT name FROM pragma_table_info('event_tickets') WHERE name = 'until'
+		`;
+
+		if (tickets.length === 0) {
+			yield* sql`ALTER TABLE event_tickets ADD COLUMN until INTEGER DEFAULT 0`;
+		}
+
+		// When each thread's room has sockets to close, in ms: a row for each such moment, written as a
+		// socket is admitted and deleted once the room has closed those that ended by then. The store's
+		// alarm reads the soonest of them (`roomSocketsJob`). Only a person's store writes any. Safe to
+		// run again. Rolled back, the code before neither reads nor writes it.
+		yield* sql`
+			CREATE TABLE IF NOT EXISTS room_ends (
+				at INTEGER NOT NULL,
+				ask_id TEXT NOT NULL,
+				PRIMARY KEY (at, ask_id)
+			) WITHOUT ROWID
+		`;
+	}),
 };
 
 /** The migrations as Effect's migrator runs them, those newer than the newest a store recorded. */

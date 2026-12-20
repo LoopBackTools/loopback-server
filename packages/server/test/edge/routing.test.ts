@@ -41,13 +41,13 @@ const routed: Array<[string, Access | null]> = [];
 /** The request each of the deployment's cores was asked for, in order, by its id. */
 const requests: Array<string> = [];
 
-/** Opens the owner's space in workspace `acme`, for a token that runs out at once. */
+/** Opens the owner's space in workspace `acme`, for a token that runs out soon. */
 const acme: Gate = {
 	authenticate: () =>
 		Effect.succeed<Admitted>({
 			access: ACME,
-			// A wait answers before the token runs out, so an agent's call returns at once.
-			expiresAt: Date.now() + 50,
+			// A wait answers before the token runs out, so an agent's call returns in a moment.
+			expiresAt: Date.now() + 2000,
 			freshUntil: "unbounded",
 			claims: {},
 		}),
@@ -131,7 +131,7 @@ describe("a call reaches its workspace's core", () => {
 	});
 
 	it("for an event socket, the workspace its ticket names", async () => {
-		const issued = await core().EventTickets_issue(OWNER, { feed: "own" });
+		const issued = await core().EventTickets_issue(OWNER, { feed: "own", until: null });
 
 		if (issued.status !== 201) {
 			throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);

@@ -227,13 +227,13 @@ export const holdLeavingRooms = (space: string): (() => void) => {
 };
 
 /** A call on a room here that a test can have fail, or the deletion of a room by its store. */
-type RoomCall = "documents" | "drop" | "dropAllBut" | "finish" | "remove" | "reset";
+type RoomCall = "closeEnded" | "documents" | "drop" | "dropAllBut" | "finish" | "remove" | "reset";
 
 /** The room calls that fail the next time they are made, once each. */
 const roomCallsFailing = new Set<RoomCall>();
 
 /**
- * Has the next of each call named fail once: a room's `documents`, `drop`, `dropAllBut`, `finish` or
+ * Has the next of each call named fail once: a room's `closeEnded`, `documents`, `drop`, `dropAllBut`, `finish` or
  * `reset`, or a store's deletion of a room (`remove`), as a call to a room can.
  */
 export const failNextRoomCall = (...calls: ReadonlyArray<RoomCall>): void => {
@@ -773,6 +773,25 @@ export const holdNextRoomDrop = () => {
 	};
 };
 
+let endsHeld: OpenHold | undefined;
+
+/**
+ * Holds the next room's close of its sockets that ended (`closeEnded`) once it has closed them, until
+ * the test lets go: where the store's alarm waits on the room's answer, for a socket to be admitted
+ * meanwhile. Answers when the hold is reached, and what lets it go.
+ */
+export const holdNextRoomEnds = () => {
+	const hold: OpenHold = { reached: false, released: false };
+	endsHeld = hold;
+
+	return {
+		reached: until(() => hold.reached),
+		release: () => {
+			hold.released = true;
+		},
+	};
+};
+
 let workingHeld: OpenHold | undefined;
 
 /**
@@ -861,6 +880,19 @@ export class Room extends CoreRoom {
 		super.dropAllBut(keep);
 		const hold = dropHeld;
 		dropHeld = undefined;
+
+		if (hold !== undefined) {
+			hold.reached = true;
+			await until(() => hold.released);
+		}
+	}
+
+	// oxlint-disable-next-line typescript/no-misused-promises -- the room's close of its sockets that ended is called over RPC, which awaits whatever it answers: this one waits on a test's hold once it has closed them, which the base's synchronous close never does
+	override async closeEnded(): Promise<void> {
+		failingRoomCall("closeEnded");
+		super.closeEnded();
+		const hold = endsHeld;
+		endsHeld = undefined;
 
 		if (hold !== undefined) {
 			hold.reached = true;

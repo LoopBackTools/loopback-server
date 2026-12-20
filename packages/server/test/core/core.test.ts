@@ -374,7 +374,7 @@ describe("the core, through its binding", () => {
 
 	it("accepts an inbox's socket by ticket, sending the space first", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const issued = await core().EventTickets_issue(caller, { feed: "own" });
+		const issued = await core().EventTickets_issue(caller, { feed: "own", until: null });
 
 		if (issued.status !== 201) {
 			throw new Error(String(issued.status));
@@ -405,7 +405,7 @@ describe("the core, through its binding", () => {
 
 	it("reads its own ticket, refusing one it can't read as one it didn't issue", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const issued = await core().EventTickets_issue(caller, { feed: "own" });
+		const issued = await core().EventTickets_issue(caller, { feed: "own", until: null });
 
 		if (issued.status !== 201) {
 			throw new Error(String(issued.status));
@@ -439,6 +439,7 @@ describe("the core, through its binding", () => {
 	it("answers any address but its socket's as no route", async () => {
 		const issued = await core().EventTickets_issue(callerIn(crypto.randomUUID()), {
 			feed: "own",
+			until: null,
 		});
 
 		if (issued.status !== 201) {

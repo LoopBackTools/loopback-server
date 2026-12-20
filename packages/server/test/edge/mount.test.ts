@@ -1,4 +1,9 @@
-import { BUILD_HEADER, NO_ROUTE, REVISION_HEADER } from "@loopbacktools/contract";
+import {
+	BUILD_HEADER,
+	NO_ROUTE,
+	REVISION_HEADER,
+	SOCKET_LASTS_HEADER,
+} from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { Predicate } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -278,6 +283,7 @@ describe("a mount's paths", () => {
 			"Retry-After",
 			REVISION_HEADER,
 			BUILD_HEADER,
+			SOCKET_LASTS_HEADER,
 		]);
 	});
 });

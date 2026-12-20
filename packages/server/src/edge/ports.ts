@@ -25,16 +25,26 @@ export interface Access {
 
 /**
  * A caller the gate let in, when the credential that let them in runs out, in ms since the epoch, and
- * what that credential says. A call answers before it runs out, so a call that waits never outlives
- * its credential: the next one is checked again, against whatever the login then says of the caller.
+ * what that credential says. A call acts for the caller only while it lasts: the edge looks at its end
+ * again once the request is in, and each time the call goes to its core (`stillIn`, `looking`), and a
+ * call that waits answers before it. The next call is checked again, against whatever the login then
+ * says of the caller.
  */
 export interface Admitted {
 	readonly access: Access;
 	/**
 	 * `Infinity` for a credential that never runs out, as the token gate's tokens don't. A JWT gate's
-	 * is the token's `exp`, which it refuses a token without.
+	 * is the token's `exp`, which it refuses a token without. Anything else that is no time, as `NaN`
+	 * is, counts as run out.
 	 */
 	readonly expiresAt: number;
+	/**
+	 * The challenge of the 401 the caller is answered once the credential has run out, as its call goes
+	 * on: the `WWW-Authenticate` value the gate answers that credential with when it comes again, where
+	 * it names one (`Unauthorized.challenge`), as a JWT gate does for a token sent as DPoP. Absent, the
+	 * edge's own `Bearer` challenge.
+	 */
+	readonly challenge?: string;
 	/**
 	 * How recent the person's sign-in is, for an operation that deletes, or changes who holds
 	 * authority, as the gate read it off the credential (`Freshness`): an instant, `"never"` for one

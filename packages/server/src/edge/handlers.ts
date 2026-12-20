@@ -13,6 +13,7 @@ import type { Access } from "./ports.ts";
 import { Refused } from "./problems.ts";
 import { COMMIT, VERSION } from "../log/generated/version.gen.ts";
 import { edgeRuntime, logUnsaid, noCore, run } from "./run.ts";
+import { socketUntil } from "./sockets.ts";
 import { waitOn } from "./wait.ts";
 
 /** Where the gate opened a gated operation's call, which it always has. */
@@ -143,7 +144,7 @@ const agentOf = (call: EdgeCall): AgentCaller => {
 		feedback: call.feedback,
 		run: (effect) => run(edgeRuntime, call.signal, call.requestId, effect),
 		// An HTTP caller hears nothing until the reply: its wait only says whether it is still there.
-		wait: waitOn(call),
+		wait: (keptMs = 0) => waitOn({ ...call, expiresAt: call.expiresAt - keptMs }),
 		failed: (error) => {
 			throw error;
 		},
@@ -188,10 +189,14 @@ export const HANDLERS = {
 
 		return { ...answered, body: { ...answered.body, credential: accessOf(call).as } };
 	},
-	// The browser's ticket names its workspace, which the socket is routed by.
+	// The browser's ticket names its workspace, which the socket is routed by. The socket lasts as long
+	// as the credential its ticket is asked for with, as a room's does.
 	EventTickets_issue: async (call, input) => {
 		const access = accessOf(call);
-		const issued = await (await call.core(access.workspace)).EventTickets_issue(call.caller, input);
+
+		const issued = await (
+			await call.core(access.workspace)
+		).EventTickets_issue(call.caller, { ...input, until: socketUntil(call) });
 
 		return issued.status === 201 ? wrapped(access.workspace, issued) : issued;
 	},
@@ -204,6 +209,7 @@ export const HANDLERS = {
 			const issued = await core.RoomTickets_issue(call.caller, {
 				...input,
 				hz: call.budgets.roomHz,
+				until: socketUntil(call),
 			});
 
 			return issued.status === 201 ? wrapped(accessOf(call).workspace, issued) : issued;

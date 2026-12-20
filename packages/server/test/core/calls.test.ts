@@ -690,7 +690,7 @@ const CASES: Cases = {
 			given: async (space) => {
 				const ada = adaIn(space);
 
-				return () => core().EventTickets_issue(ada, { feed: "own" });
+				return () => core().EventTickets_issue(ada, { feed: "own", until: null });
 			},
 		},
 	],
@@ -701,7 +701,7 @@ const CASES: Cases = {
 				const ada = adaIn(space);
 				const id = await asked(ada, "Talk it over in the room?");
 
-				return () => core().RoomTickets_issue(ada, { id, owner: "ada", hz: 10 });
+				return () => core().RoomTickets_issue(ada, { id, owner: "ada", hz: 10, until: null });
 			},
 		},
 	],

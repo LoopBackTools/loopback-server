@@ -381,7 +381,7 @@ const key = (id: string, owner: string) => askKey({ id, owner });
 
 /** A ticket onto one of the caller's feeds, as an edge asks the core for one. */
 const ticketFor = async (caller: Caller, feed: Feed) => {
-	const issued = await core().EventTickets_issue(caller, { feed });
+	const issued = await core().EventTickets_issue(caller, { feed, until: null });
 
 	if (issued.status !== 201) {
 		throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);

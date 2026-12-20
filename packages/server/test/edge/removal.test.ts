@@ -150,7 +150,7 @@ const handedOver = (space: string, person: string) =>
 
 /** An inbox socket on one of the caller's feeds, opened through the core, and what it hears. */
 const follow = async (caller: Caller, feed: "own" | "workspace") => {
-	const issued = await core().EventTickets_issue(caller, { feed });
+	const issued = await core().EventTickets_issue(caller, { feed, until: null });
 
 	if (issued.status !== 201) {
 		throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
@@ -548,7 +548,7 @@ describe("removing a person from a workspace", () => {
 		const space = crypto.randomUUID();
 		const ada = callerIn(space, "ada");
 		await asked(ada, "Ada's: known to the registry?");
-		const issued = await core().EventTickets_issue(ada, { feed: "workspace" });
+		const issued = await core().EventTickets_issue(ada, { feed: "workspace", until: null });
 
 		if (issued.status !== 201) {
 			throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
@@ -582,7 +582,7 @@ describe("removing a person from a workspace", () => {
 		// Passes she was issued before she left, onto both feeds, which no gate checks again.
 		const tickets = await Promise.all(
 			(["workspace", "own"] as const).map(async (feed) => {
-				const issued = await core().EventTickets_issue(ada, { feed });
+				const issued = await core().EventTickets_issue(ada, { feed, until: null });
 
 				if (issued.status !== 201) {
 					throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
@@ -623,7 +623,7 @@ describe("removing a person from a workspace", () => {
 		try {
 			await Effect.runPromise(workspace.beginRemoval("ada"));
 
-			const fromCore = await core().EventTickets_issue(ada, { feed: "workspace" });
+			const fromCore = await core().EventTickets_issue(ada, { feed: "workspace", until: null });
 			expect(fromCore).toMatchObject({ status: 401, body: { code: "auth.unauthorized" } });
 
 			// The browser's pass, fetched to be spent later, and the socket that is issued one and
@@ -654,7 +654,9 @@ describe("removing a person from a workspace", () => {
 			// own feed would need the store to join the registry again, which refuses her.
 			await exports.Person.getByName(personName("default", "ada")).erase();
 
-			const ownFromCore = await settled(core().EventTickets_issue(ada, { feed: "own" }));
+			const ownFromCore = await settled(
+				core().EventTickets_issue(ada, { feed: "own", until: null }),
+			);
 
 			expect(ownFromCore).toMatchObject({ status: 401, body: { code: "auth.unauthorized" } });
 

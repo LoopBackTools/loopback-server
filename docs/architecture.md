@@ -228,8 +228,9 @@ feed as `/api/v1/events?feed=`. A ticket without a feed is refused by the contra
   the core can't read is refused with 401, and so is one another store issued, or one spent or
   past its minute, unspent where it was issued, each in the same words (`TICKET_REFUSED`). Nothing
   outside a store redeems a ticket.
-- **The socket keeps who it is for.** Its attachment is `{ kind: "inbox", revision, build, actor,
-  principals }`: the ticket's actor, and the principals they hold (`readerPrincipals`). On the
+- **The socket keeps who it is for, and when it ends.** Its attachment is `{ kind: "inbox", revision,
+  build, actor, principals, until }`: the ticket's actor, the principals they hold
+  (`readerPrincipals`), and the end of the credential the ticket was asked for with (below). On the
   workspace's store those include each group the store finds them in as the socket opens (its
   `groupsOf`); a person's store holds no groups. A person is in at most a hundred groups
   (`MAX_GROUPS_PER_PERSON`): the workspace's page runs a statement for each principal of its
@@ -237,6 +238,33 @@ feed as `/api/v1/events?feed=`. A ticket without a feed is refused by the contra
   (`MAX_GROUPS_PER_WORKSPACE`), as they are listed whole in one answer. An attachment may hold
   16,384 bytes; a hundred groups' are under 2,048. A wait socket's is `{ kind: "wait", askId,
   revision, build }`.
+- **A socket ends as the credential it was opened with runs out** (`SocketEnd`,
+  `src/core/domain/ends.ts`). The edge says when that is as it asks for a ticket, a feed's or a
+  room's (`until`, null for a credential that never runs out), the store keeps it with the ticket
+  (`event_tickets.until`) and then with the socket, and a ticket whose socket would have ended opens
+  none. Every frame looks at the end first, one sent the socket and, in a room, one it sends
+  (`#standing`, in `space/sockets.ts` and `space/room.ts`), so nothing passes from that moment on.
+  The socket is closed then with 4002 (`SOCKET_ENDED_CODE`): by the frame that finds it ended, or by
+  the store's alarm (`sockets`, and `room-sockets` for a person's rooms, which have no alarm of their
+  own: the store keeps when each has sockets to close, in `room_ends`). The alarm runs on whole five seconds (`closedAt`), so a store with many inboxes open closes
+  those that end together in one run. While a deployment is updated, a ticket its edge asks for
+  without an end opens a socket that lasts five minutes (`socketEnd`), and a ticket or a socket kept
+  in an earlier shape opens none, or is closed with 1012 as it is found: each client connects again.
+- **The client has its next socket open before that** (`followed`, `packages/client/src/socket.ts`).
+  The ticket's answer says how many seconds its socket lasts, in the header `Loopback-Socket-Lasts`,
+  so a client's own clock needs to be right by no one else's. Half a minute before the end, or
+  halfway through a socket that lasts less than a minute, it asks for a ticket with the credential it
+  holds by then, and opens a socket with it. A feed hears the one in use until the server ends it,
+  then carries on with the next from the frame the first stopped at: each change is heard once, the
+  next one's first frame isn't, as all it says is known, and the loaded pages stay. It starts afresh
+  from that frame instead when the one in use closed with any other code, or ended before the next
+  had begun, as something may have been missed then. A room moves to the next as it is admitted on it.
+  A next socket that can't be opened, or would end no later, as with a credential that isn't renewed,
+  changes nothing: the one in use is heard until it ends, and the client connects again as after any
+  close, which is also all that a client does that doesn't know the header.
+  Messages' clients open no second connection, as each asks again from its cursor and is sent what
+  it missed, while a feed has no cursor and begins with a whole snapshot, which lets go of every
+  loaded page: so the two differ on purpose.
 - **A change in someone's groups closes their workspace sockets.** Setting a group's members closes
   the workspace sockets of the people it added or removed, and removing a group those of everyone
   who was in it, with 4001 "Your groups changed." (`Host.regrouped`). Each reconnects holding the
@@ -400,9 +428,10 @@ and nothing routes to it by a ref of its own.
   every edit it holds back to back. A `hello` names at most 200 documents, and the room answers each
   once; it is counted toward the 1008 close, as each one ahead of the room draws a whole source,
   though a client says one as it is admitted and a canvas may say another to catch up. Whatever
-  reaches the room from a socket it has closed, with 4001, 1008, 1012 or 1000, is heard no more: the
-  room marks the socket's attachment as it closes it (`closeFromRoom`), so a client that never
-  answers the close edits nothing with what it may no longer do.
+  reaches the room from a socket it has closed, with 4001, 4002, 1008, 1012 or 1000, is heard no
+  more: the room marks the socket's attachment as it closes it (`Room.#close`), so a client that
+  never answers the close edits nothing with what it may no longer do. Whatever it closed one for, it
+  tells the others at once who is left (`#tellWhoLeft`), without waiting for that answer.
 - **An agent's read reads what the room holds, and never makes a room.** While it is the person's
   move on a review with a diagram, `read_ask` (`readAsk`, `core/agent.ts`) asks the owner's store
   what people are editing in it, at the version it read (`workingOf(askId, version)`,
@@ -422,9 +451,11 @@ and nothing routes to it by a ref of its own.
 - **The client joins a room with `room(ask, { revs })`** (`packages/client/src/client.ts`), on the
   socket a feed's is opened on (`ticketedSocket`) and with its reconnects (`RECONNECT`), each with a
   fresh pass. Once admitted it says `hello` with what `revs()` says then, on every reconnect too, and
-  it drops what it is given to send while it is away. It reconnects after any close but the room's
-  1000, a 4001, a 1012 and a 1008 among them, and ends at a 1000, on `close()`, or when a pass is
-  refused with 403, 404 or 409, which no wait would change: its `state()` says which.
+  it drops what it is given to send while it is away. Before its socket ends it is admitted on the
+  next, says `hello` there and closes the one before, `open` throughout ("Live updates"). It
+  reconnects after any close but the room's 1000, a 4001, a 4002, a 1012 and a 1008 among them, and
+  ends at a 1000, on `close()`, or when a pass is refused with 403, 404 or 409, which no wait would
+  change: its `state()` says which.
 
 ## An ask's audience
 
@@ -666,7 +697,8 @@ every time.
   the reason the caller is told and, when the gate names one, its 401's challenge (`challenge`, the
   `WWW-Authenticate` value), which the edge sends in place of its own `Bearer realm="loopback"`.
   `Admitted` holds the `access` (`workspace`, `space`, `actor`, `role` and `as`), when the credential
-  runs out, and the verified token's `claims`. `role` is what the caller is in the workspace,
+  runs out, the challenge of the 401 its caller is answered from then on, where the gate names one
+  (`challenge`), and the verified token's `claims`. `role` is what the caller is in the workspace,
   `owner`, `admin` or `member`, which `whoami` answers and the core reads for who may manage groups.
   `as` is `"person"` for the person's own credential, as their inbox holds, and `"agent"` for one
   their agents hold (see "Only the person answers", below).
@@ -857,8 +889,9 @@ the inbox's: a mount's tools are served to a caller it refused, as to any caller
 
 `@loopbacktools/server/edge` publishes what a mount's part builds its tools from, so it builds none
 of its own: `MountRequest`; `waitOn` and `checkOn`, which take the request as it is, with
-`Departure`, `Departed`, `Wait` and `CallerGone`; and `agentRefusal` and `AgentRefusal`, the refusal
-an agent reads.
+`Departure`, `Departed`, `Wait` and `CallerGone`; `stillIn`, `looking` and `Looking`, which hold a call
+to the end of its caller's credential ("While the credential lasts"); and `agentRefusal` and
+`AgentRefusal`, the refusal an agent reads.
 
 A request to a mount's path is the edge's to authenticate, with its own gate: one the gate refuses
 is answered the edge's 401, whose challenge names the MCP server's resource metadata where the gate
@@ -874,6 +907,37 @@ of the inbox's. What a mount throws is logged and answered as what a route throw
 
 A workspace names the core that holds it. A space is where its asks live. Every gate in this
 repository sets the workspace to the space.
+
+### While the credential lasts
+
+The gate judges a request as it begins, before its body is read, so what it refuses costs nothing
+more. A request's body may be long in coming, and a call may wait on a core or on the person. So the
+edge looks at the end of the credential again (`Admitted.expiresAt`), by the clock of that moment:
+
+- **once the whole of the request is in,** as its call is made (`Deployment.call`, in
+  `src/edge/deployment.ts`): for a caller whose credential has run out by then no call is made, on a
+  route, on `/mcp` or on a mount's path;
+- **each time the call goes to what it acts through:** its core, the people, the feedback sink and the
+  inbox's addresses. Each is a `Looking` (`src/edge/looking.ts`), whose every method looks first;
+- **before a reply is handed to a call that waited:** the wait's `progress` says the caller has gone,
+  `credential` ("A caller that has gone"), and the reply is left for the caller's retry.
+
+A socket's end goes along with its ticket: the store looks at it before each frame, and closes the
+socket then ("Live updates").
+
+A caller it refuses then is answered as the gate answers one who comes with that credential: 401
+`auth.unauthorized`, with the challenge the gate named for them, or the edge's own. A tool that was
+running already answers it as an agent reads a refusal, and a hook's answers nothing, as it does of any
+failure. It is no failure of the edge's, and no line is written of it. It looks at the end the gate
+gave, and never at the credential again: who a caller is stays the gate's to say. A request with no
+credential, as an upload to an address that is one, has no end to look at, and its core checks the
+upload as it begins and as it ends.
+
+A deployment's ports are in its calls and nowhere else, so a new route or tool has no way to one that
+doesn't look (`test/edge/call.types.ts`), and every operation of the contract is named, as one that is
+refused then or as one that acts for nobody (`test/edge/run-out.test.ts`). A mount reaches its own core
+itself, and looks the same way: `stillIn(admitted)` as it begins a call, once the request is in, and
+`looking(core, look)` for the core it goes to, as Messages' does.
 
 ### Only the person answers
 
@@ -910,8 +974,8 @@ over. A caller that has gone leaves the reply undelivered, and its retry with th
 rejoins the ask and gets it.
 
 A callback the core makes into a request whose client has left may still answer, so its answering
-proves nothing. `progress` throws `CallerGone` once the edge has heard its client go, by either of
-two signals:
+proves nothing. `progress` throws `CallerGone` once the caller's credential has run out ("While the
+credential lasts"), and once the edge has heard its client go, by either of two signals:
 
 - the `signal` of the request the runtime handed the edge, on every surface. It catches a client
   gone before the MCP SDK listens for it, as the SDK's 2025-era server does only once it is built;
@@ -922,7 +986,8 @@ two signals:
 The core notes each caller that left in one line, a fact (`core.caller_left`): the ask, the lap,
 whether a reply was about to be handed over, and what told it the caller had gone
 (`loopback.departure`). `CallerGone`'s message is one of `DEPARTURES`' fixed texts in `src/rpc/`,
-`signal` or `sdk`, which the core names by key: it never writes the message. A call cancelled on
+`signal`, `sdk`, `stream` or `credential`, which the core names by key: it never writes the message. A
+core older than one of them notes that departure as `refused`. A call cancelled on
 another request is `cancelled`, and a callback that refused for any other reason `refused`. The line
 holds no failure, not even the rejection's type: `loopback.departure` says all of it.
 

@@ -414,12 +414,13 @@ const agentOf = (request: McpRequest, context: ServerContext): AgentCaller => {
 	return {
 		...(client === undefined ? reached : { ...reached, client }),
 		terminal: terminalOf(request, context),
-		wait: toolWait(
-			handed,
-			context,
-			"Waiting for the person to reply",
-			session === undefined ? undefined : callName(session, context.mcpReq.id),
-		),
+		wait: (keptMs = 0) =>
+			toolWait(
+				{ ...handed, expiresAt: handed.expiresAt - keptMs },
+				context,
+				"Waiting for the person to reply",
+				session === undefined ? undefined : callName(session, context.mcpReq.id),
+			),
 		failed: handed.failed,
 		unsaid: (cause) => logUnsaid(cause, call.requestId),
 		refuse: (said) => refusingWith(said)(),
@@ -864,33 +865,40 @@ export const mcpOf = (budgets: Budgets, mounts: McpMounts) => {
 		{ responseMode: "sse", keepAliveMs: budgets.keepAliveMs },
 	);
 
-	// `call` is `request`'s, built from the request as the runtime handed it to the edge.
+	// `callOf` makes `request`'s call, from the request as the runtime handed it to the edge, and
+	// `partsOf` the parts its caller is served: each is asked once the request's body is in, so a caller
+	// whose credential ran out meanwhile is refused at the request, with the 401 that sends an MCP
+	// client to sign in again, where a tool's refusal would only be read by its agent.
 	return async (
 		request: Request,
-		call: McpCall,
+		callOf: () => McpCall,
 		refused: Refusal | undefined,
-		parts: ReadonlyArray<ServedPart>,
+		partsOf: () => ReadonlyArray<ServedPart>,
 	): Promise<Response> => {
+		const sent: unknown =
+			request.method === "POST"
+				? await request
+						.clone()
+						.json()
+						.catch(() => undefined)
+				: undefined;
+
+		const call = callOf();
+
 		// The answer to a box in the client's terminal is the store's, never the SDK's, which would drop it:
 		// the call that raised the box is held on another request, perhaps in another isolate.
-		if (request.method === "POST") {
-			const answer = boxReplySchema.safeParse(
-				await request
-					.clone()
-					.json()
-					.catch(() => undefined),
-			);
+		const answer = boxReplySchema.safeParse(sent);
 
-			if (answer.success) {
-				const { id, result } = answer.data;
-				const end = result === undefined ? "cancel" : BOX_ENDS[result.action];
-				const reached = await coreOnFirstUse(() => call.core(call.access.workspace))();
-				await reached.elicitationAnswered(call.caller, id, end);
+		if (answer.success) {
+			const { id, result } = answer.data;
+			const end = result === undefined ? "cancel" : BOX_ENDS[result.action];
+			const reached = await call.core(call.access.workspace);
+			await reached.elicitationAnswered(call.caller, id, end);
 
-				return new Response(null, { status: 202 });
-			}
+			return new Response(null, { status: 202 });
 		}
 
+		const parts = partsOf();
 		const authInfo: AuthInfo = { token: "", clientId: call.access.actor.id, scopes: [] };
 		const ended = new AbortController();
 		const outlet = outletOf();

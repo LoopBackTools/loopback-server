@@ -92,7 +92,7 @@ describe("a host's call to the core, its answer taken a moment late", () => {
 	it("ends as answered when the core answers a socket's upgrade 503, its store unanswered", async () => {
 		const space = answering();
 		const caller = { ...OWNER, space };
-		const issued = await core().EventTickets_issue(caller, { feed: "workspace" });
+		const issued = await core().EventTickets_issue(caller, { feed: "workspace", until: null });
 
 		if (issued.status !== 201) {
 			throw new Error(`The ticket was refused: ${issued.status}`);
@@ -115,7 +115,11 @@ describe("a host's call to the core, its answer taken a moment late", () => {
 
 	it("ends as answered when a core whose call died answers a socket's upgrade 500", async () => {
 		const space = answering();
-		const issued = await core().EventTickets_issue({ ...OWNER, space }, { feed: "own" });
+
+		const issued = await core().EventTickets_issue(
+			{ ...OWNER, space },
+			{ feed: "own", until: null },
+		);
 
 		if (issued.status !== 201) {
 			throw new Error(`The ticket was refused: ${issued.status}`);

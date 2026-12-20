@@ -1,4 +1,5 @@
 import { agentRefusal, CORE_BEHIND, RetryLater } from "@loopbacktools/server/edge";
+import type { Looking } from "@loopbacktools/server/edge";
 import { CallFailed, CODE_TEXT, isCallFailed, SafeMessage } from "@loopbacktools/server/log";
 import { Schema } from "effect";
 import { problem } from "../contract/index.ts";
@@ -65,11 +66,14 @@ export interface MessagesCall {
 	 * calls it, as one listing its tools, never asks the deployment for it (`MessagesCores.of`), once
 	 * it speaks the edge's revision of Messages' contract or a later one: one still behind is refused,
 	 * thrown as the server's edge throws it (`RetryLater`), as the server's edge checks its own core
-	 * (`revisionCheck`).
+	 * (`revisionCheck`). Each call to it is refused once the caller's credential has run out, however
+	 * long the call has gone on (`Looking`).
 	 */
-	readonly core: () => Promise<MessagesCoreCalls>;
+	readonly core: () => Promise<Looking<MessagesCoreCalls>>;
 	/** When the caller's credential runs out, in epoch milliseconds: `Infinity` for one that never does. */
 	readonly expiresAt: number;
+	/** Throws the edge's refusal once the caller's credential has run out (`stillIn`). */
+	readonly look: () => void;
 	/** The wait one blocking call hands the core, made as the call is. */
 	readonly wait: () => Wait;
 }

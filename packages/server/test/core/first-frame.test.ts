@@ -88,7 +88,7 @@ const seeded = async ({ open, recent, shows, answered = false }: Seeded): Promis
 
 /** The first frame of the caller's own inbox socket, as it was sent, and what it holds. */
 const firstFrame = async (caller: Caller) => {
-	const issued = await core().EventTickets_issue(caller, { feed: "own" });
+	const issued = await core().EventTickets_issue(caller, { feed: "own", until: null });
 
 	if (issued.status !== 201) {
 		throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);

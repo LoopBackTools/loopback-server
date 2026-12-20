@@ -1671,7 +1671,7 @@ describe("an agent over HTTP", () => {
 						role: "owner",
 						as: "agent",
 					},
-					expiresAt: Date.now() + 50,
+					expiresAt: Date.now() + 2000,
 					freshUntil: "unbounded",
 					claims: {},
 				}),
@@ -1690,7 +1690,7 @@ describe("an agent over HTTP", () => {
 			edge: deploy({ gate: () => expiring }),
 		});
 
-		expect(Date.now() - started).toBeLessThan(1000);
+		expect(Date.now() - started).toBeLessThan(8000);
 		expect(answered.status).toBe(200);
 		expect(await answered.json()).toMatchObject({
 			reply: null,

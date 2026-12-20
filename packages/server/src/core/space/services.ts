@@ -10,6 +10,7 @@ import type {
 import { Context, Schema } from "effect";
 import type { Effect } from "effect";
 import { SafeMessage } from "../../log/index.ts";
+import type { SocketEnd } from "../domain/ends.ts";
 import type {
 	AskChanged,
 	AskClosed,
@@ -274,13 +275,15 @@ export interface OwnerStore {
 	/** An upload's type and size, if the reader may see an ask that shows it. */
 	readonly findUpload: (uploadId: string) => Effect.Effect<UploadReceipt, UploadNotFound>;
 	/**
-	 * A pass onto the thread's room for the reader, by the name they go by there and at the rate the
-	 * room holds their presence to, if they may see the thread and it is open (`roomTicket`).
+	 * A pass onto the thread's room for the reader, by the name they go by there, at the rate the room
+	 * holds their presence to and until their socket there ends, if they may see the thread and it is
+	 * open (`roomTicket`).
 	 */
 	readonly roomTicket: (
 		askId: string,
 		name: string,
 		hz: number,
+		until?: SocketEnd,
 	) => Effect.Effect<IssuedTicket, AskNotFound | AskClosed>;
 	/**
 	 * Closes the room sockets each of `people` holds on the threads named, and voids their passes

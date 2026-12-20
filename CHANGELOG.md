@@ -13,6 +13,33 @@
   to among them. Without the option nothing changes, and a deployment has nothing to set: the gate takes
   `EdDSA`, `ES256` and `RS256`, as before. With it, the Worker needs that flag, and one without it answers such
   a token with 500 `server.not_configured`, and never a 401.
+- **The edge looks at the end of a caller's credential again as their call goes on.** The gate still refuses a
+  request before its body is read. Once the whole request is in, and each time the call then goes to its core,
+  the people, the feedback sink or the inbox's addresses, the edge looks whether the credential still lasts. One
+  that has run out is refused as the gate refuses it, 401 `auth.unauthorized` with the gate's challenge, with
+  nothing done. Messages' calls are held to the same. A deployment has nothing to set.
+- **A reply is handed only to a caller whose credential still lasts.** One that lands at the very end of a wait
+  is kept for the same call made again, as it is for a caller that has left. The core's line
+  `core.caller_left` names it `credential`. A wait is now counted from when the call reaches its core.
+- **An inbox and a room renew their connection themselves.** `@loopbacktools/client` opens the next socket before
+  the one in use ends, with the token it has by then, so an inbox stays `live`, hears each change once and keeps
+  the pages it loaded, and a room stays `open`. Give `token` as a function that answers a renewed token once the
+  one it gave has less than half a minute left.
+- **A ticket's answer says how long its socket lasts,** in whole seconds, in the new header
+  `Loopback-Socket-Lasts`, and the socket is closed at its end with the new code 4002 (`SOCKET_ENDED_CODE`). A
+  client on an earlier release connects again then, as after any other close. The stores gain a column, added as
+  each wakes. A ticket issued before the update opens no socket after it, and its client asks for another.
+- **A room tells the others at once when it closes someone's socket,** without waiting for that client's answer.
+- **For a deployment that calls its core itself:** `EventTickets_issue` and `RoomTickets_issue` take `until`, when the
+  socket ends, in ms since the epoch, or `null` for one with no end. It has to be given.
+- **For a gate of a deployment's own:** `Admitted` may name a `challenge`, the `WWW-Authenticate` value of the 401
+  its caller is answered once the credential has run out. `jwtGate` names it for a token sent as DPoP. Without
+  it, the edge answers with its own `Bearer` challenge. `Admitted.expiresAt` is a time in ms or `Infinity`: a
+  caller whose gate gives neither is answered that 401.
+- **For a mount of a deployment's own:** `stillIn` and `looking` are published, so a mount holds its calls to the
+  caller's credential as the edge does. A mount that calls a core of its own should use them.
+- **`AgentCaller.wait` is a function,** which makes the wait as the call goes to its core. Only a deployment that
+  runs `AGENT_OPERATIONS` itself is affected: give `wait: () => waitOn(call)` where it gave `wait: waitOn(call)`.
 
 ## [0.12.2] - 2026-12-18
 

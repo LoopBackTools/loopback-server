@@ -1,6 +1,7 @@
 import { MAX_ASK_BYTES } from "@loopbacktools/contract";
 import type { Change } from "@loopbacktools/contract/room";
 import { MAX_EDIT_INSERT_BYTES } from "@loopbacktools/contract/room";
+import type { SocketEnd } from "./ends.ts";
 
 /**
  * How many recent updates the room keeps of each document, for a client that reconnects to catch up
@@ -26,8 +27,8 @@ export const peerName = (name: string): string => Array.from(name).slice(0, PEER
 
 /**
  * Whom a room's parent admits: a person, by their id and name, whether they may edit, their epoch,
- * and how many pointer frames, and as many selection frames, the room relays from their socket a
- * second (`hz`, the deployment's `Budgets.roomHz`).
+ * how many pointer frames, and as many selection frames, the room relays from their socket a
+ * second (`hz`, the deployment's `Budgets.roomHz`), and when their socket ends (`until`).
  */
 export interface AdmitPeer {
 	readonly id: string;
@@ -36,6 +37,7 @@ export interface AdmitPeer {
 	readonly canEdit: boolean;
 	readonly epoch: number;
 	readonly hz: number;
+	readonly until: SocketEnd;
 }
 
 /**

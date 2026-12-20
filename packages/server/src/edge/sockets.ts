@@ -2,6 +2,21 @@ import { EVENTS_PROTOCOL, TICKET_PROTOCOL_PREFIX, TICKET_REFUSED } from "@loopba
 import type { Problem } from "@loopbacktools/contract";
 import { eventsUpgrade } from "../rpc/types.ts";
 import type { CoreCalls } from "../rpc/types.ts";
+import type { EdgeCall } from "./call.ts";
+
+/**
+ * When a socket opened for a call's caller ends, as the core is told it: as their credential runs out,
+ * in ms since the epoch, or null for one that never does, which `Infinity` alone says. A moment that
+ * is no time, as `NaN` is, counts as one that has been, as everywhere at the edge (`lastsFor`), so it
+ * is told as the first there is: a room is told its sockets' ends as JSON, which has no `NaN`.
+ */
+export const socketUntil = ({ expiresAt }: Pick<EdgeCall, "expiresAt">): number | null => {
+	if (expiresAt === Number.POSITIVE_INFINITY) {
+		return null;
+	}
+
+	return Number.isFinite(expiresAt) ? expiresAt : 0;
+};
 
 /** The subprotocols a socket upgrade offers, in its order. */
 const offeredProtocols = (request: Request): Array<string> =>

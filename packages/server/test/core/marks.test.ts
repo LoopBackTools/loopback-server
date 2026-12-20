@@ -184,7 +184,7 @@ const inbox = async (
 	headers: Record<string, string> = {},
 	feed: Feed = "workspace",
 ) => {
-	const issued = await core().EventTickets_issue(caller, { feed });
+	const issued = await core().EventTickets_issue(caller, { feed, until: null });
 
 	if (issued.status !== 201) {
 		throw new Error(String(issued.status));

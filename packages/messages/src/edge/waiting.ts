@@ -63,10 +63,11 @@ const decodeStarted = Schema.decodeUnknownSync(StartedWait);
 
 /**
  * The caller's wait task `taskId` as the core answers it, once its check, held as `wait` allows, is
- * done; `null` for no such task of the caller's person's. The core refuses a check nothing.
+ * done; `null` for no such task of the caller's person's. The core refuses a check nothing. The wait is
+ * made as the check goes to the core, as what is left of the caller's credential is counted from then.
  */
-const stateOf = (call: Served, taskId: string, wait: Wait) =>
-	unrefused(call, (core) => core.checkWait(call.caller, taskId, wait));
+const stateOf = (call: Served, taskId: string, wait: () => Wait) =>
+	unrefused(call, (core) => core.checkWait(call.caller, taskId, wait()));
 
 /**
  * What a completed wait task came to, as `wait_for_messages` answers a blocking call that came to
@@ -144,7 +145,7 @@ export const taskStoreFor = (call: Served, request: MountRequest): TaskStore => 
 		},
 		get: (taskId) =>
 			onCore(async (): Promise<DetailedTask | undefined> => {
-				const state = await stateOf(call, taskId, request.check());
+				const state = await stateOf(call, taskId, request.check);
 
 				if (state === null) {
 					return undefined;
@@ -173,7 +174,8 @@ export const taskStoreFor = (call: Served, request: MountRequest): TaskStore => 
 		/** An acknowledgement: a wait task asks the client nothing, so it holds nothing. */
 		update: (taskId) =>
 			onCore(
-				async () => (await stateOf(call, taskId, { ...request.check(), budgetMs: 0 })) !== null,
+				async () =>
+					(await stateOf(call, taskId, () => ({ ...request.check(), budgetMs: 0 }))) !== null,
 			),
 		cancel: (taskId) =>
 			onCore(

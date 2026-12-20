@@ -2,7 +2,6 @@ import type {
 	ActionInput,
 	Audience,
 	CloseAskInput,
-	Feed,
 	PermissionDeniedInput,
 	PermissionInput,
 	PlanReviewInput,
@@ -377,8 +376,11 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		return this.#result("Session_whoami", caller, whoami(caller));
 	}
 
-	EventTickets_issue(caller: WireCaller, input: { readonly feed: Feed }) {
-		return this.#result("EventTickets_issue", caller, issueTicket(caller, input.feed));
+	EventTickets_issue(
+		caller: WireCaller,
+		input: Parameters<InboxOperations["EventTickets_issue"]>[1],
+	) {
+		return this.#result("EventTickets_issue", caller, issueTicket(caller, input.feed, input.until));
 	}
 
 	RoomTickets_issue(
@@ -388,7 +390,7 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		return this.#result(
 			"RoomTickets_issue",
 			caller,
-			issueRoomTicket(caller, input.id, input.owner, input.hz),
+			issueRoomTicket(caller, input.id, input.owner, input.hz, input.until),
 		);
 	}
 

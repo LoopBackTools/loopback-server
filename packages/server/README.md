@@ -184,7 +184,9 @@ tools, to a caller the mount serves: its tools, its tasks under the server's one
 each by the ids it `owns`, and its skills. A 2025-era client's cancel of one of its calls reaches
 nothing: the call answers, and the client drops the answer. The edge hands it each request as a
 `MountRequest`, and publishes what its tools are built from as the inbox's are: `waitOn`, `checkOn`,
-`Departure`, `CallerGone` and `agentRefusal`. See the architecture's "The ports" and "MCP Tasks".
+`Departure`, `CallerGone` and `agentRefusal`. A mount reaches its own core itself, and holds each call to
+the end of its caller's credential as the edge holds its own, with `stillIn` and `looking`. See the
+architecture's "The ports", "While the credential lasts" and "MCP Tasks".
 
 The edge `createEdge` makes says which paths it serves, its mounts' among them. A Worker that serves
 its inbox as its static assets gives them the edge's `workerFirst` as their `run_worker_first`,

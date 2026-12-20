@@ -1036,7 +1036,7 @@ describe("a blocking call", () => {
 						role: "owner",
 						as: "agent",
 					},
-					expiresAt: Date.now() + 50,
+					expiresAt: Date.now() + 2000,
 					freshUntil: "unbounded",
 					claims: {},
 				}),
@@ -1056,7 +1056,7 @@ describe("a blocking call", () => {
 			},
 		});
 
-		expect(Date.now() - started).toBeLessThan(1000);
+		expect(Date.now() - started).toBeLessThan(8000);
 		expect(result.isError ?? false).toBe(false);
 		expect(toldIn(result)).toMatch(
 			/^No reply yet: question "Before the token runs out, over MCP\?" \([a-z2-7]{8}\)\.\n/,

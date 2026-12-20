@@ -1,10 +1,11 @@
 import type { Ask } from "@loopbacktools/contract";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import type { Tool } from "@modelcontextprotocol/client";
+import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { budgetsFor } from "../../src/edge/index.ts";
 import { HOOK_OPERATIONS } from "../../src/edge/plugin.ts";
-import { TEST_BUDGETS } from "./deployment.ts";
+import { PORTS, TEST_BUDGETS } from "./deployment.ts";
 import {
 	BASE,
 	breaking,
@@ -268,6 +269,33 @@ describe("a Codex permission prompt whose wait runs out", () => {
 		expect(withdrawn).toBeDefined();
 		// Denied as the box goes, with no wait after it: nothing is handed back to wait on.
 		expect(result.at - (withdrawn?.at ?? -Infinity)).toBeLessThan(2000);
+		expect(await standing((await asked()).id)).toMatchObject(CLOSED_UNANSWERED);
+	}, 30_000);
+
+	it("does all of that while the credential that cut the wait short still lasts", async () => {
+		const edge = deploy({
+			budgets: () => budgetsFor("free", { ...TEST_BUDGETS, waitMs: 30_000 }),
+			gate: (env) => {
+				const gate = PORTS.gate(env);
+
+				return {
+					...gate,
+					authenticate: (request) =>
+						Effect.map(gate.authenticate(request), (admitted) => ({
+							...admitted,
+							expiresAt: Date.now() + 4000,
+						})),
+				};
+			},
+		});
+
+		const { ask, asked, seen, answered } = await codex({ answer: "never", edge });
+		const start = Date.now();
+		const result = await ask().then(answered);
+
+		expect(result.content).toEqual([{ type: "text", text: NOT_ANSWERED }]);
+		expect(Date.now() - start).toBeLessThan(10_000);
+		expect(seen.some(({ what }) => what === "box withdrawn")).toBe(true);
 		expect(await standing((await asked()).id)).toMatchObject(CLOSED_UNANSWERED);
 	}, 30_000);
 

@@ -72,7 +72,7 @@ const attachments = (space: string) =>
 
 /** A ticket onto the caller's workspace feed, as an edge asks the core for one. */
 const ticketFor = async (caller: Caller) => {
-	const issued = await core().EventTickets_issue(caller, { feed: "workspace" });
+	const issued = await core().EventTickets_issue(caller, { feed: "workspace", until: null });
 
 	if (issued.status !== 201) {
 		throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);

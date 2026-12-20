@@ -1,4 +1,4 @@
-import { MAX_HOLD_MS, revisionCheck, waitOn } from "@loopbacktools/server/edge";
+import { looking, MAX_HOLD_MS, revisionCheck, stillIn, waitOn } from "@loopbacktools/server/edge";
 import type { Admitted, Budgets, EdgeEnv, Mount, RevisionCheck } from "@loopbacktools/server/edge";
 import { Hono } from "hono";
 import { RegExpRouter } from "hono/router/reg-exp-router";
@@ -70,9 +70,13 @@ declare module "./generated/runtime.gen.ts" {
 
 /**
  * A request's call, for the caller the mount serves: over HTTP, a wait tells its client nothing
- * until it answers, and hears it go from the request's signal, as the edge's own routes' waits do.
+ * until it answers, and hears it go from the request's signal, as the edge's own routes' waits do. It
+ * is made once the request's body is in, and for a caller whose credential has run out by then it
+ * isn't, as the edge's own calls aren't.
  */
 const callOf = (request: Request, { served, budgets }: Serving): MessagesCall => {
+	served.look();
+
 	// A held wait is answered within 50 s of the call's arrival, or by the credential's end.
 	const until = Math.min(Date.now() + MAX_HOLD_MS, served.expiresAt);
 
@@ -161,16 +165,22 @@ registerRoutes(app, () => operations, deps);
  * core of their workspace, reached from `cores` as a call first needs it, once `check` finds it speaks
  * this edge's revision of Messages' contract or a later one. Its adapter's lines name the request,
  * `requestId`, whose id an incident its caller is told names, and `cores` is handed it with the
- * workspace, for the lines of an adapter the deployment reads the core through itself.
+ * workspace, for the lines of an adapter the deployment reads the core through itself. Each call to the
+ * core looks first whether the caller's credential still lasts (`looking`), as the edge's own do.
  */
 const servedTo = (
-	{ access, expiresAt }: Admitted,
+	admitted: Admitted,
 	cores: () => MessagesCores,
 	check: RevisionCheck,
 	requestId: string,
 ): Served => {
+	const { access, expiresAt } = admitted;
 	const { id, name } = access.actor;
 	let core: MessagesCoreCalls | undefined;
+
+	const look = () => {
+		stillIn(admitted);
+	};
 
 	return {
 		// The revision of Messages' contract this edge reads, which its core answers at.
@@ -194,9 +204,10 @@ const servedTo = (
 			});
 			await check(access.workspace, core, access);
 
-			return core;
+			return looking(core, look);
 		},
 		expiresAt,
+		look,
 	};
 };
 

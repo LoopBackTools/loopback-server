@@ -187,6 +187,8 @@ logic changes as well as shapes. A tab only has to read the messages.
 
 - **Every REST response carries the server's revision and build,** as the `Loopback-Revision` and
   `Loopback-Build` headers, refusals and 404s included.
+- **A ticket's answer says how long its socket lasts,** as `Loopback-Socket-Lasts`, in whole seconds. It
+  is a header and no member of the answer, as a revision's messages never change.
 - **Every socket connection begins with one:** the SDK fetches a one-time ticket before each connect
   and reconnect, so it hears the server's version every time it connects.
 - **Headers alone are not enough where the edge and the core are deployed apart.** Take a
