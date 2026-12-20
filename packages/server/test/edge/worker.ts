@@ -38,10 +38,33 @@ import type { CoreRpc } from "../../src/rpc/wire.ts";
 import { storeClock } from "../core/clock.ts";
 import { flaky } from "../core/r2.ts";
 import { PORTS } from "./deployment.ts";
+import { fixture } from "./fixture-mount.ts";
 
 export default createEdge(PORTS);
 
 export { Core } from "../../src/core/index.ts";
+
+/** The edge with a mount, which answers how the request it was handed came: its method and its body. */
+const mounted = createEdge(PORTS, [
+	fixture(undefined, async (request) => {
+		const hasBody = request.body !== null;
+
+		return Response.json({
+			method: request.method,
+			hasBody,
+			length: request.headers.get("Content-Length"),
+			pieces: request.headers.get("Transfer-Encoding"),
+			text: await request.text(),
+		});
+	}).mount,
+]);
+
+/** The edge with a mount, as another Worker reaches it. */
+export class MountedEdge extends WorkerEntrypoint<Env> {
+	override async fetch(request: Request) {
+		return mounted.fetch(request, this.env, this.ctx);
+	}
+}
 
 /** A thread's room, counting each socket's frames by the moment a test holds it at (`./room-clock.ts`). */
 export class Room extends SharedRoom {

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	budgetsFor,
 	holdFor,
+	MAX_BODY_MS,
 	MAX_HOLD_MS,
 	MAX_KEEP_ALIVE_MS,
 	PLANS,
@@ -15,6 +16,8 @@ describe("the Workers plan a deployment runs on", () => {
 		expect(() => budgetsFor("paid", { keepAliveMs: MAX_KEEP_ALIVE_MS + 1 })).toThrow("keepAliveMs");
 		expect(() => budgetsFor("paid", { holdMs: 0 })).toThrow("holdMs");
 		expect(() => budgetsFor("paid", { holdMs: MAX_HOLD_MS + 1 })).toThrow("holdMs");
+		expect(() => budgetsFor("paid", { bodyMs: 0 })).toThrow("bodyMs");
+		expect(() => budgetsFor("paid", { bodyMs: MAX_BODY_MS + 1 })).toThrow("bodyMs");
 	});
 
 	it("relays 20 pointer and 20 selection frames a second from each room socket on Paid, and 10 on Free, as a deployment may say otherwise", () => {
@@ -33,6 +36,13 @@ describe("the Workers plan a deployment runs on", () => {
 		expect(PLANS.free.holdMs).toBe(30_000);
 		expect(PLANS.paid.holdMs).toBe(30_000);
 		expect(MAX_HOLD_MS).toBeLessThan(60_000);
+	});
+});
+
+describe("how long a request's body may take", () => {
+	it("is 60 s on either plan", () => {
+		expect(PLANS.free.bodyMs).toBe(60_000);
+		expect(PLANS.paid.bodyMs).toBe(60_000);
 	});
 });
 

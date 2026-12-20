@@ -17,6 +17,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { RegExpRouter } from "hono/router/reg-exp-router";
 import { UPLOADS_PATH, unwrapTicket } from "./addresses.ts";
+import { takeIn } from "./bodies.ts";
 import type { EdgeCall } from "./call.ts";
 import { API_CORS, cors, mountCors } from "./cors.ts";
 import { callFor } from "./deployment.ts";
@@ -230,6 +231,23 @@ const callOf = (c: Context<AppEnv>, admitted: Admitted | null): EdgeCall => {
 	return refusedAll === undefined ? call : { ...call, refusedAll };
 };
 
+/**
+ * Takes in this request's body (`takeIn`), and puts the request with it in memory in the place of the
+ * one that came, as Hono's own body limit does, for whatever reads it next. The refusal to answer
+ * with when the body is too large, too slow or broken off; otherwise nothing.
+ */
+const takeBody = async (c: Context<AppEnv>): Promise<Response | undefined> => {
+	const taken = await takeIn(c.req.raw, c.get("deployment").budgets.bodyMs);
+
+	if ("refused" in taken) {
+		return c.json(problem("request.invalid", taken.refused.message), taken.refused.status);
+	}
+
+	c.req.raw = taken.request;
+
+	return undefined;
+};
+
 const deps: RouteDeps<AppEnv, EdgeCall> = {
 	authorize: (requirements) => async (c, next) => {
 		// Every gated operation asks for a bearer token and nothing else; the gate decides what one is.
@@ -247,6 +265,14 @@ const deps: RouteDeps<AppEnv, EdgeCall> = {
 
 		if (refused !== undefined) {
 			return refusedWith(refused);
+		}
+
+		// Only now, so nobody the gate or the deployment turns away has a body read. An upload asks for
+		// no bearer token, so it never comes through here: its body stays a stream.
+		const unread = await takeBody(c);
+
+		if (unread !== undefined) {
+			return unread;
 		}
 
 		c.set("admitted", admitted.success);
@@ -585,7 +611,11 @@ export const appOf = (
 			c.get("requestId"),
 		);
 
-		return served === undefined ? c.json(NO_ROUTE, 404) : served.fetch(c.req.raw);
+		if (served === undefined) {
+			return c.json(NO_ROUTE, 404);
+		}
+
+		return (await takeBody(c)) ?? served.fetch(c.req.raw);
 	});
 
 	return registerRoutes(app, handlersFor, deps);

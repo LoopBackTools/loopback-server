@@ -1,3 +1,4 @@
+import { withoutStrayBody } from "../body.ts";
 import { deploymentFrom } from "./deployment.ts";
 import type { Deployment } from "./deployment.ts";
 import { appOf, OWN_PATHS } from "./http.ts";
@@ -79,5 +80,8 @@ export const createEdge = <E extends EdgeEnv>(
 		headers,
 	);
 
-	return new Edge(async (request, env, ctx) => app.fetch(request, env, ctx), paths);
+	return new Edge(
+		async (request, env, ctx) => app.fetch(withoutStrayBody(request), env, ctx),
+		paths,
+	);
 };

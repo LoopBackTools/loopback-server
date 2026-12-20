@@ -23,6 +23,11 @@ export interface Budgets {
 	 */
 	readonly holdMs: number;
 	/**
+	 * How long a request's body may take to arrive, once the gate let its caller in. It ends with the
+	 * body: how long the answer then takes is the call's, whose wait is `waitMs`.
+	 */
+	readonly bodyMs: number;
+	/**
 	 * How many pointer frames, and as many selection frames, a thread's room relays from each of its
 	 * sockets a second. Each kind's bucket holds a second's worth and refills as it goes; a frame
 	 * past it is dropped, and a socket whose pointers, selections and hellos in one second come to
@@ -50,12 +55,18 @@ export const MAX_KEEP_ALIVE_MS = 50_000;
 export const MAX_HOLD_MS = 50_000;
 
 /**
+ * The longest a request's body may take to arrive, which is as long as a client waits for an answer's
+ * first byte. Published for a deployment that chooses its own, which `budgetsFor` holds to it.
+ */
+export const MAX_BODY_MS = 60_000;
+
+/**
  * Each Workers plan's budgets, which `budgetsFor` starts from. Published for a deployment that
  * reports the budgets its plan gives, or checks its own against them.
  */
 export const PLANS: Readonly<Record<WorkersPlan, Budgets>> = {
-	paid: { waitMs: Infinity, keepAliveMs: 25_000, holdMs: 30_000, roomHz: 20 },
-	free: { waitMs: 600_000, keepAliveMs: 25_000, holdMs: 30_000, roomHz: 10 },
+	paid: { waitMs: Infinity, keepAliveMs: 25_000, holdMs: 30_000, bodyMs: MAX_BODY_MS, roomHz: 20 },
+	free: { waitMs: 600_000, keepAliveMs: 25_000, holdMs: 30_000, bodyMs: MAX_BODY_MS, roomHz: 10 },
 };
 
 const positive = (name: string, value: number) => {
@@ -70,6 +81,7 @@ export const budgetsFor = (plan: WorkersPlan, overrides: Partial<Budgets> = {}):
 	positive("waitMs", budgets.waitMs);
 	positive("keepAliveMs", budgets.keepAliveMs);
 	positive("holdMs", budgets.holdMs);
+	positive("bodyMs", budgets.bodyMs);
 
 	// Carried to the room as JSON, which has no Infinity.
 	if (!(budgets.roomHz > 0) || !Number.isFinite(budgets.roomHz)) {
@@ -87,6 +99,12 @@ export const budgetsFor = (plan: WorkersPlan, overrides: Partial<Budgets> = {}):
 	if (budgets.holdMs > MAX_HOLD_MS) {
 		throw new Error(
 			`Loopback's holdMs budget is at most ${MAX_HOLD_MS} ms: a client gives up after 60 s without an answer.`,
+		);
+	}
+
+	if (budgets.bodyMs > MAX_BODY_MS) {
+		throw new Error(
+			`Loopback's bodyMs budget is at most ${MAX_BODY_MS} ms: a client gives up after 60 s without an answer.`,
 		);
 	}
 

@@ -15,6 +15,7 @@
 	],
 	"type": "module",
 	"exports": {
+		"./body": "./src/body.ts",
 		"./core": "./src/core/index.ts",
 		"./edge": "./src/edge/index.ts",
 		"./log": "./src/log/index.ts",
@@ -26,6 +27,10 @@
 	},
 	"publishConfig": {
 		"exports": {
+			"./body": {
+				"types": "./dist/src/body.d.ts",
+				"default": "./dist/src/body.js"
+			},
 			"./core": {
 				"types": "./dist/src/core/index.d.ts",
 				"default": "./dist/src/core/index.js"

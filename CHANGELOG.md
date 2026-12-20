@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+Loopback's contract is unchanged, at revision 6, Messages' at revision 2, and the cores' RPC at revision 2.
+A deployment on 0.12.2 has nothing to set, and its edge serves cores on 0.12.2 as they are.
+
+- **The edge takes in a request's body once, whole, up to 4 MiB and within 60 seconds**, at the contract's
+  routes, at `/mcp` and at a mount's paths, after the gate let the caller in. A larger body is answered 413,
+  one that takes longer 408, and one that ends before all of it was sent 400, each as `request.invalid`, and
+  on `/mcp` as a JSON-RPC error. The time ends with the body, so a call waits for its reply as long as ever.
+  Uploads stay streams, with their own limits. A GET or a HEAD is answered without any body it came with,
+  which no mount is handed.
+- **`Budgets` gains `bodyMs`**, how long a body may take to arrive: 60 seconds on either plan, and at most
+  that (`MAX_BODY_MS`). `budgetsFor` fills it in.
+- **`@loopbacktools/server/body` is a new entry point**, with `readBody`: a request's body read whole, held to
+  a size and a time, with what went wrong answered and never thrown; and `withoutStrayBody`, a GET or a HEAD
+  without the body it came with.
+
 ## [0.12.2] - 2026-12-18
 
 Loopback's contract is unchanged, at revision 6, Messages' at revision 2, and the cores' RPC at revision 2.

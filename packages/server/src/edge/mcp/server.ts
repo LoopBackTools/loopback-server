@@ -11,9 +11,11 @@ import { agentRefusal, narrowListing } from "@loopbacktools/contract";
 import type { Refused } from "@loopbacktools/contract";
 import { z } from "zod";
 import { Predicate } from "effect";
+import type { Schema } from "effect";
 import type { CoreCalls, Wait } from "../../rpc/types.ts";
 import { AGENT_OPERATIONS, coreOnFirstUse, hookText, NO_DECISION } from "../agent.ts";
 import type { AgentCaller, Terminal } from "../agent.ts";
+import { takeIn } from "../bodies.ts";
 import type { Budgets } from "../budgets.ts";
 import type { EdgeCall } from "../call.ts";
 import { boxes, recognised } from "../clients/profiles.ts";
@@ -828,6 +830,30 @@ const handedFor = (call: McpCall, budgets: Budgets, streamEnded: AbortSignal): M
 	};
 };
 
+/** A POST's body, parsed, or nothing when it is no JSON. */
+const parsed = (bytes: Uint8Array): Schema.Json | undefined => {
+	try {
+		// oxlint-disable-next-line typescript/no-unsafe-assignment -- conflict: JSON.parse returns any, and what it parses is JSON
+		const body: Schema.Json = JSON.parse(new TextDecoder().decode(bytes));
+
+		return body;
+	} catch {
+		return undefined;
+	}
+};
+
+/**
+ * The answer to a request whose body couldn't be taken in: a JSON-RPC error, as the MCP SDK answers a
+ * body it won't take, which a client shows its agent: one that broke off is no JSON (-32700, JSON-RPC
+ * 2.0's parse error), and the others are refused by the server (-32000). It names no request, as none
+ * was read.
+ */
+const unreadAnswer = ({ status, message }: { readonly status: number; readonly message: string }) =>
+	Response.json(
+		{ jsonrpc: "2.0", error: { code: status === 400 ? -32_700 : -32_000, message }, id: null },
+		{ status },
+	);
+
 /**
  * The MCP endpoint, for a deployment's budgets and the edge's mounts: built once for each
  * environment, by the deployment that environment reads as. Each request is served by a server built
@@ -864,31 +890,33 @@ export const mcpOf = (budgets: Budgets, mounts: McpMounts) => {
 		{ responseMode: "sse", keepAliveMs: budgets.keepAliveMs },
 	);
 
-	// `call` is `request`'s, built from the request as the runtime handed it to the edge.
+	// `call` is `asked`'s, built from the request as the runtime handed it to the edge.
 	return async (
-		request: Request,
+		asked: Request,
 		call: McpCall,
 		refused: Refusal | undefined,
 		parts: ReadonlyArray<ServedPart>,
 	): Promise<Response> => {
+		const taken = await takeIn(asked, budgets.bodyMs);
+
+		if ("refused" in taken) {
+			return unreadAnswer(taken.refused);
+		}
+
+		const { request, bytes } = taken;
+		const body = request.method === "POST" ? parsed(bytes) : undefined;
+
 		// The answer to a box in the client's terminal is the store's, never the SDK's, which would drop it:
 		// the call that raised the box is held on another request, perhaps in another isolate.
-		if (request.method === "POST") {
-			const answer = boxReplySchema.safeParse(
-				await request
-					.clone()
-					.json()
-					.catch(() => undefined),
-			);
+		const answer = boxReplySchema.safeParse(body);
 
-			if (answer.success) {
-				const { id, result } = answer.data;
-				const end = result === undefined ? "cancel" : BOX_ENDS[result.action];
-				const reached = await coreOnFirstUse(() => call.core(call.access.workspace))();
-				await reached.elicitationAnswered(call.caller, id, end);
+		if (answer.success) {
+			const { id, result } = answer.data;
+			const end = result === undefined ? "cancel" : BOX_ENDS[result.action];
+			const reached = await coreOnFirstUse(() => call.core(call.access.workspace))();
+			await reached.elicitationAnswered(call.caller, id, end);
 
-				return new Response(null, { status: 202 });
-			}
+			return new Response(null, { status: 202 });
 		}
 
 		const authInfo: AuthInfo = { token: "", clientId: call.access.actor.id, scopes: [] };
@@ -911,13 +939,14 @@ export const mcpOf = (budgets: Budgets, mounts: McpMounts) => {
 		requests.set(authInfo, served);
 
 		const response = await servingSessions(
-			request,
+			body,
 			{
 				session,
 				cancel: async (named) => (await served.core()).cancelCall(call.caller, named),
 				requestId: call.requestId,
 			},
-			() => handler.fetch(request, { authInfo }),
+			// The SDK answers a body that is no JSON itself, so it is handed one only when there is one.
+			() => handler.fetch(request, { authInfo, ...(body !== undefined && { parsedBody: body }) }),
 		);
 
 		return streaming(response, ended, outlet);

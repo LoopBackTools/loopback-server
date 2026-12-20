@@ -50,80 +50,20 @@ export const callName = (session: string, id: string | number): string =>
 	JSON.stringify([session, id]);
 
 /**
- * The most the edge reads of a request's body ahead of the SDK, to find what the protocol's plumbing
- * says in it: an `initialize`, or a cancel, each a few hundred bytes. A longer body is a tool call,
- * such as a review, which the edge leaves to the SDK.
+ * The most messages a batch may carry, which is the most the MCP SDK takes: it refuses a longer batch
+ * whole, so nothing in one is acted on here either. A test holds the two to each other.
  */
-const PEEK_BYTES = 64 * 1024;
+export const BATCH_MAX = 100;
 
-/**
- * The text of a copy of `request`'s body, or none: when it is longer than `PEEK_BYTES`, or can't be
- * read, as when its client disconnected while sending it. The SDK reads the request itself, and
- * answers it as it would have without the edge's look: the copy's stream is the request's own, teed.
- */
-const peek = async (request: Request): Promise<string | undefined> => {
-	// SAFETY: a request's body is a byte stream, whose every chunk is a Uint8Array; the platform's
-	// types give it as `ReadableStream<any>`.
-	const body = request.clone().body as ReadableStream<Uint8Array> | null;
-	const reader = body?.getReader();
+/** The JSON-RPC messages in a POST's body, as it was parsed: none in one that is no JSON. */
+const messagesIn = (body: Schema.Json | undefined): ReadonlyArray<Schema.JsonObject> => {
+	const messages = Array.isArray(body) ? body : [body];
 
-	if (reader === undefined) {
-		return undefined;
-	}
-
-	const decoder = new TextDecoder();
-	let text = "";
-	let read = 0;
-
-	try {
-		for (;;) {
-			// oxlint-disable-next-line no-await-in-loop -- a stream is read a chunk at a time, each read after the last
-			const { done, value } = await reader.read();
-
-			if (done) {
-				return text + decoder.decode();
-			}
-
-			read += value.byteLength;
-
-			if (read > PEEK_BYTES) {
-				break;
-			}
-
-			text += decoder.decode(value, { stream: true });
-		}
-
-		// Longer than the edge reads: the copy is let go, and the SDK reads the request whole.
-		await reader.cancel();
-
-		return undefined;
-	} catch {
-		return undefined;
-	}
-};
-
-/** The JSON-RPC messages a POST carries, or none when the edge can't read them ahead of the SDK. */
-const messagesIn = async (request: Request): Promise<ReadonlyArray<Schema.JsonObject>> => {
-	if (request.method.toUpperCase() !== "POST" || request.body === null) {
-		return [];
-	}
-
-	const text = await peek(request);
-
-	if (text === undefined) {
-		return [];
-	}
-
-	try {
-		const body: unknown = JSON.parse(text);
-		const messages = Array.isArray(body) ? body : [body];
-
-		return messages.filter((message): message is Schema.JsonObject =>
-			Predicate.isObjectOrArray(message),
-		);
-	} catch {
-		return [];
-	}
+	return messages.length > BATCH_MAX
+		? []
+		: messages.filter((message): message is Schema.JsonObject =>
+				Predicate.isObjectOrArray(message),
+			);
 };
 
 /** The requests a 2025-era client's `notifications/cancelled` cancel, by their JSON-RPC ids. */
@@ -168,8 +108,8 @@ export interface Cancelling {
 }
 
 /**
- * Serves an MCP request with `serve`, the SDK, hearing what a 2025-era client says around it: a
- * cancel in its session is passed on to the inbox's core first, and the answer to its `initialize`
+ * Serves an MCP request with `serve`, the SDK, hearing what a 2025-era client says around it in its
+ * `body`, as it was parsed: a cancel in its session is passed on to the inbox's core first, and the answer to its `initialize`
  * gives it a session. Every caller's cancels are passed on, one the deployment refuses everything
  * included: a cancel opens nothing, and only stops a call that may have begun before the refusal,
  * keeping its reply. A cancel the core can't be told of is logged as a warning, every other is told
@@ -177,11 +117,11 @@ export interface Cancelling {
  * heard.
  */
 export const servingSessions = async (
-	request: Request,
+	body: Schema.Json | undefined,
 	{ session, cancel, requestId }: Cancelling,
 	serve: () => Promise<Response>,
 ): Promise<Response> => {
-	const messages = await messagesIn(request);
+	const messages = messagesIn(body);
 
 	if (session !== undefined) {
 		await Promise.all(

@@ -61,6 +61,7 @@ export {
 	type Budgets,
 	budgetsFor,
 	holdFor,
+	MAX_BODY_MS,
 	MAX_HOLD_MS,
 	MAX_KEEP_ALIVE_MS,
 	PLANS,

@@ -464,7 +464,7 @@ export const question = async (text: string) => {
 };
 
 /** A core that counts the calls made on it, and passes each one on. */
-export const counted = <T extends object>(counting: T, calls: Array<string>): T =>
+export const counted = <T extends object>(counting: T, calls: Pick<Array<string>, "push">): T =>
 	new Proxy(counting, {
 		get(target, name) {
 			// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
