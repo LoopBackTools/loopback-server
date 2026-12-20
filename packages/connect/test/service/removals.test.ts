@@ -847,15 +847,30 @@ describe("removing a device", () => {
 		expect(await again.take()).toEqual(removal);
 	});
 
-	it("still waits when the device is registered again", async () => {
-		const { ada, phone } = await household();
+	it("still waits when the device is registered again, and its answer leaves that registration be", async () => {
+		const { ada, phone, mac } = await household();
+		const listed = async () => (await ada.devices()).devices.find(({ id }) => id === phone.id);
+		const first = await listed();
+		const line = await mac.connect();
+		await line.take();
 		await ada.remove({ device: phone.id });
+		const removal = removalIn(await line.take());
+		moveOn(ada.store, 1000);
 		expect((await ada.register(phone)).status).toBe(200);
 
-		const { devices, removals } = await ada.devices();
+		const again = await listed();
+		expect(again?.leaving).toBe(false);
+		expect(Date.parse(again?.registeredAt ?? "")).toBeGreaterThan(
+			Date.parse(first?.registeredAt ?? ""),
+		);
+		expect((await ada.devices()).removals).toMatchObject([{ device: phone.id }]);
+		expect((await ada.devices()).removals[0]).not.toHaveProperty("finished");
 
-		expect(devices.find(({ id }) => id === phone.id)?.leaving).toBe(false);
-		expect(removals).toHaveLength(1);
+		line.say(await removedFor(mac, removal, [phone], await mac.seen(1)));
+		await line.take();
+
+		expect((await ada.devices()).removals).toMatchObject([{ finished: { out: 1 } }]);
+		expect(await listed()).toEqual(again);
 	});
 
 	it("takes a removed device's place: it may come back under another name", async () => {

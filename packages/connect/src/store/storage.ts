@@ -1,6 +1,6 @@
 import { SafeMessage } from "@loopbacktools/server/log";
 import { platformRetryable } from "@loopbacktools/server/restart";
-import { Effect, Schema } from "effect";
+import { Effect, Exit, Schema } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
 
 /**
@@ -45,6 +45,19 @@ export const change = <A, E, R>(
 	effect: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E, R | SqlClient.SqlClient> =>
 	Effect.flatMap(SqlClient.SqlClient, (sql) => stored<A, E, R>(sql.withTransaction(effect)));
+
+/**
+ * Does `work` for each of these, one after another. One that dies keeps none of the rest from its turn: what
+ * died does so once all have had theirs, together.
+ */
+export const eachByItself = <A, R>(
+	items: Iterable<A>,
+	work: (item: A) => Effect.Effect<unknown, never, R>,
+): Effect.Effect<void, never, R> =>
+	Effect.flatMap(
+		Effect.forEach(items, (item) => Effect.exit(work(item))),
+		(exits) => Exit.asVoidAll(exits),
+	);
 
 /** The store's SQL, as a query whose failing is a defect. */
 export const query = <Row extends object>(

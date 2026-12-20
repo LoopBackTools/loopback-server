@@ -9,40 +9,64 @@ import type { Effect } from "effect";
 /** There is no room for another tunnel. */
 export class TunnelsFull extends Data.TaggedError("TunnelsFull") {}
 
-/** It couldn't be done now, or a later `rest` or `remove` of the same tunnel won. */
+/** It couldn't be done now. */
 export class TunnelsUnavailable extends Data.TaggedError("TunnelsUnavailable") {}
 
-/** Our tunnels, each by a name the store made, which is never used again once removed. */
+/** Something else was asked of this tunnel since (`Turn`). Nothing was done. */
+export class TunnelsOvertaken extends Data.TaggedError("TunnelsOvertaken") {}
+
+/** This tunnel was removed, and is never made again by that name. Nothing was done. */
+export class TunnelsGone extends Data.TaggedError("TunnelsGone") {}
+
+/** Why a call isn't taken that came by a tunnel's turn. */
+type NotTaken = TunnelsGone | TunnelsOvertaken;
+
+/**
+ * Which tunnel, by the name the store made for it, and which of its turns: a number that goes up whenever
+ * something else is wanted of that tunnel. The store stops listening to a call that takes too long, and
+ * makes another, so an earlier one may come late. One with a lower `turn` than was taken before is to change
+ * nothing, and answer `TunnelsOvertaken`. The same one comes again with each try.
+ */
+export interface Turn {
+	readonly name: string;
+	readonly turn: number;
+}
+
+/** Our tunnels. A name is never used again once its tunnel was removed, so nothing makes that one again. */
 export interface Tunnels {
 	/**
 	 * Makes a tunnel, or answers the one there is. The same name always has the same address, a host name
 	 * with no `https://`.
 	 */
-	readonly make: (of: {
-		readonly name: string;
-	}) => Effect.Effect<
+	readonly make: (
+		of: Turn,
+	) => Effect.Effect<
 		{ readonly address: string; readonly key: string },
-		TunnelsFull | TunnelsUnavailable
+		TunnelsFull | NotTaken | TunnelsUnavailable
 	>;
 	/**
 	 * Gives it another key, after which no new connection reaches whoever held the old one. One that is open
 	 * may go on, for as long as the devices at its ends let it.
 	 */
-	readonly replaceKey: (of: {
-		readonly name: string;
-	}) => Effect.Effect<{ readonly key: string }, TunnelsUnavailable>;
+	readonly replaceKey: (
+		of: Turn,
+	) => Effect.Effect<{ readonly key: string }, NotTaken | TunnelsUnavailable>;
 	/** Lets go of the tunnel and keeps its address, until `make`. */
-	readonly rest: (of: { readonly name: string }) => Effect.Effect<void, TunnelsUnavailable>;
-	/** Removes both. Removing one that isn't there succeeds. */
-	readonly remove: (of: {
-		readonly name: string;
-		/**
-		 * Whether the person's account is stopped as this is asked (`stopAccount`). A removal that is tried
-		 * again says it afresh, and the newest counts. Where all removals share what may be asked at once,
-		 * those of a stopped account are to leave the last of it to everybody else's.
-		 */
-		readonly isStopped: boolean;
-	}) => Effect.Effect<void, TunnelsUnavailable>;
+	readonly rest: (of: Turn) => Effect.Effect<void, NotTaken | TunnelsUnavailable>;
+	/**
+	 * Removes both, for good. It waits for no other call, so a `make` of the same tunnel may be under way
+	 * still. Removing one that isn't there succeeds, and no `turn` is too low to remove one.
+	 */
+	readonly remove: (
+		of: Turn & {
+			/**
+			 * Whether the person's account is stopped as this is asked (`stopAccount`). A removal that is tried
+			 * again says it afresh, and the newest counts. Where all removals share what may be asked at once,
+			 * those of a stopped account are to leave the last of it to everybody else's.
+			 */
+			readonly isStopped: boolean;
+		},
+	) => Effect.Effect<void, TunnelsUnavailable>;
 }
 
 /** The phone couldn't be told now. */

@@ -3,7 +3,7 @@ import { TELL_FOR, TOLD_KEPT, WAITING_AN_HOUR, WAITING_MAX } from "../domain/lim
 import { refuseFor } from "../domain/refusals.ts";
 import { EVENTS } from "../log/index.ts";
 import { stillTheirs } from "./macs.ts";
-import { outside, waitAfter } from "./outside.ts";
+import { dueOnceDone, outside, start, waitAfter } from "./outside.ts";
 import { PhoneUnavailable } from "./ports.ts";
 import type { Phone } from "./ports.ts";
 import { change, query } from "./storage.ts";
@@ -201,7 +201,18 @@ const written = ({ mac, id, stage, turn, tries, until }: WaitingRow, done: boole
 		}
 	});
 
-/** Tells the phone everything that is due. */
+/** What telling the phone of one that waits goes by, while it is under way. */
+const callOf = ({ mac, id }: Pick<WaitingRow, "mac" | "id">) => `waiting ${mac} ${id}`;
+
+/** When each one is next to be seen to. */
+export const waitingNext = Effect.flatMap(
+	query<Pick<WaitingRow, "mac" | "id"> & { readonly at: number }>`
+		SELECT mac, id, due_at AS at FROM waiting
+	`,
+	(rows) => dueOnceDone(rows.map((row) => ({ name: callOf(row), at: row.at }))),
+);
+
+/** Has the phone told everything that is due. */
 export const runWaiting = Effect.fn("Connect.waiting")(function* (now: number) {
 	const { port } = yield* PersonsPhone;
 	yield* query`DELETE FROM waiting WHERE stage = 'told' AND due_at <= ${now}`;
@@ -215,11 +226,14 @@ export const runWaiting = Effect.fn("Connect.waiting")(function* (now: number) {
 	yield* Effect.forEach(
 		due,
 		(row) =>
-			told(port, row).pipe(
-				Effect.as(true),
-				Effect.catchTag("PhoneUnavailable", () => Effect.succeed(false)),
-				Effect.flatMap((done) => written(row, done)),
+			start(
+				callOf(row),
+				told(port, row).pipe(
+					Effect.as(true),
+					Effect.catchTag("PhoneUnavailable", () => Effect.succeed(false)),
+					Effect.flatMap((done) => written(row, done)),
+				),
 			),
-		{ concurrency: "unbounded", discard: true },
+		{ discard: true },
 	);
 });

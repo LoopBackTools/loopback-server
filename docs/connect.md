@@ -184,6 +184,14 @@ away.
   `isStopped` whether the account is stopped then (below). Where all your tunnels share what may be asked of
   Cloudflare, keep the last of it for the removals of accounts that aren't. Without a budget of your own,
   ignore it.
+  - **Each call says its `turn`,** a number that goes up whenever something else is wanted of that tunnel. The
+    store gives up on a call after 30 seconds, so an older one may reach you late. Keep the highest you were
+    told. A `make`, a `rest` or a `replaceKey` with a lower one does nothing and answers `TunnelsOvertaken`.
+    The same number comes again with each try.
+  - **A `remove` is never refused,** whatever its `turn`, and may come while a `make` of the same tunnel is
+    still under way. From then on that name is gone for good: answer anything but `remove` with `TunnelsGone`.
+  - After either of those two answers the store says again what it wants, by a higher `turn`, or lets the Mac
+    start another tunnel. So a store that was put back to an earlier time mends itself.
 - **`phone`** tells a person's phones that something on a Mac needs them. It is given the sign-ins that
   registered their phones, the Mac's id, and an id the Mac made up. It never gets a name, or a word about
   what it is. Without it, nothing is told and nothing is kept.

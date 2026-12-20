@@ -7,7 +7,7 @@ import { refuse } from "../domain/refusals.ts";
 import type { BySignIn } from "./calls.ts";
 import { stillGood } from "./ended.ts";
 import { close, countSaid, send, Sockets } from "./sockets.ts";
-import { change, query } from "./storage.ts";
+import { change, eachByItself, query } from "./storage.ts";
 
 /**
  * Pairing windows. What passes between the two sides is for them alone: it is counted and measured here,
@@ -138,7 +138,7 @@ export const endWindows = (now: number) =>
 			SELECT id FROM windows WHERE closes_at <= ${now}
 		`;
 
-		yield* Effect.forEach(rows, ({ id }) => end(id, CLOSE.ended, ENDED));
+		yield* eachByItself(rows, ({ id }) => end(id, CLOSE.ended, ENDED));
 	});
 
 /**

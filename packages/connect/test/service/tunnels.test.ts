@@ -1,7 +1,8 @@
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
-import { Predicate } from "effect";
+import { Effect, Predicate } from "effect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Tunnel } from "../../src/contract/index.ts";
+import { TunnelsOvertaken } from "../../src/store/index.ts";
 import { remove } from "../../src/store/removals.ts";
 import { replaceTunnelKey, startTunnel } from "../../src/store/tunnels.ts";
 import { madeId } from "../devices/between.ts";
@@ -9,7 +10,7 @@ import { moveOn } from "./clock.ts";
 import { macOn, newPerson, refusal, until } from "./service.ts";
 import type { Person } from "./service.ts";
 import { inside } from "./steps.ts";
-import { CLOUD, keyOf, resetCloud } from "./tunnels.ts";
+import { CLOUD, keyOf, resetCloud, tunnels as standIn } from "./tunnels.ts";
 
 type Mac = ReturnType<typeof macOn>;
 
@@ -226,6 +227,21 @@ describe("a tunnel of ours", () => {
 		expect(replaced).toEqual({ ...tunnel, key: keyOf(nameIn(tunnel)) });
 		expect(replaced.key).not.toBe(tunnel.key);
 		expect(await tunnelOf(mac)).toEqual(replaced);
+	});
+
+	it("keeps the key it was given last, though an earlier change comes to the tunnels after it", async () => {
+		const { mac, name } = await withTunnel();
+		const made = CLOUD.turns.get(name) ?? 0;
+		await mac.call("POST", "/tunnel/replace");
+		const first = CLOUD.turns.get(name) ?? 0;
+		const last: Tunnel = await (await mac.call("POST", "/tunnel/replace")).json();
+
+		expect(first).toBeGreaterThan(made);
+		expect(CLOUD.turns.get(name)).toBeGreaterThan(first);
+		expect(
+			await Effect.runPromise(Effect.flip(standIn.replaceKey({ name, turn: first }))),
+		).toBeInstanceOf(TunnelsOvertaken);
+		expect(await tunnelOf(mac)).toEqual(last);
 	});
 
 	it("has no key to change until it is ready, and says so", async () => {
@@ -605,6 +621,17 @@ describe("what is wanted of a tunnel", () => {
 		},
 	);
 
+	it("comes back by itself once its Mac asked for another key, though that was refused", async () => {
+		const { ada, mac, name } = await withTunnel();
+		moveOn(ada.store, 31 * DAY);
+		await ada.alarm();
+		expect(callsOf(name).at(-1)).toBe(`rest ${name}`);
+
+		expect(await refusal(await mac.call("POST", "/tunnel/replace"))).toBe("503 retry_later");
+		await ada.alarm();
+		expect(callsOf(name).at(-1)).toBe(`make ${name}`);
+	});
+
 	it("isn't changed by a `rest` that can't be done, until the Mac comes back", async () => {
 		const { ada, mac, name } = await withTunnel();
 		moveOn(ada.store, 31 * DAY);
@@ -717,5 +744,133 @@ describe("what is wanted of a tunnel", () => {
 		await expect.poll(() => CLOUD.removed.has(name)).toBe(true);
 		await evictDurableObject(ada.stub());
 		await expect.poll(async () => alarmIn(ada)).toBeNull();
+	});
+});
+
+/** Logged errors that a tunnel knew of something its store doesn't, until the test ends. */
+const logged = () => {
+	const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+	return {
+		lines: () =>
+			errors.mock.calls
+				.map((each) => JSON.stringify(each))
+				.filter((each) => each.includes("connect.tunnel_overtaken")),
+		end: () => {
+			errors.mockRestore();
+		},
+	};
+};
+
+describe("a store that was put back to an earlier time", () => {
+	it("has its tunnel again, by a new turn, where that was asked for something since", async () => {
+		const log = logged();
+		const { ada, mac, name, tunnel } = await withTunnel();
+		const turn = CLOUD.turns.get(name) ?? 0;
+		expect(turn).toBeGreaterThan(Date.now() - 60_000);
+		CLOUD.turns.set(name, turn + 1);
+
+		expect(await refusal(await mac.call("GET", "/tunnel"))).toBe("503 retry_later");
+		expect(log.lines()).toHaveLength(1);
+		expect(log.lines()[0]).not.toContain(name);
+		expect(await tunnelOf(mac)).toEqual(tunnel);
+		expect(CLOUD.turns.get(name)).toBeGreaterThan(turn);
+
+		// And so where the store itself asks, as it rests.
+		CLOUD.turns.set(name, (CLOUD.turns.get(name) ?? 0) + 32 * DAY);
+		moveOn(ada.store, 31 * DAY);
+		await ada.alarm();
+		expect(log.lines()).toHaveLength(2);
+		expect(CLOUD.made.get(name)?.up).toBe(true);
+
+		// The tunnel's turn is of a time still to come, so it's caught up with once that has passed.
+		moveOn(ada.store, 2 * DAY);
+		await ada.alarm();
+		expect(log.lines()).toHaveLength(3);
+		moveOn(ada.store, DAY);
+		await ada.alarm();
+		expect(CLOUD.made.get(name)?.up).toBe(false);
+		log.end();
+	});
+
+	it("gives up a tunnel that was removed since, and its Mac starts another", async () => {
+		const log = logged();
+		const { ada, mac, name } = await withTunnel();
+		const line = await mac.connect();
+		await line.take();
+		CLOUD.made.delete(name);
+		CLOUD.removed.add(name);
+
+		expect(await refusal(await mac.call("GET", "/tunnel"))).toBe("503 retry_later");
+		expect(await line.take()).toEqual({ type: "tunnel" });
+		expect(await refusal(await mac.call("GET", "/tunnel"))).toBe("404 tunnel.not_found");
+		expect(log.lines()).toHaveLength(1);
+		await expect.poll(async () => namesOf(ada)).toEqual([]);
+
+		expect((await mac.call("POST", "/tunnel")).status).toBe(202);
+		expect(nameIn(await comes(mac, { status: "ready" }))).not.toBe(name);
+		log.end();
+	});
+
+	it("keeps the tunnel its Mac has, where the one it was moving to was removed since", async () => {
+		const log = logged();
+		const { ada, mac, tunnel, name } = await withTunnel();
+		const hangs = Promise.withResolvers<void>();
+		CLOUD.hung.set("make", hangs.promise);
+		expect((await mac.call("POST", "/tunnel/move")).status).toBe(202);
+		await expect.poll(async () => namesOf(ada)).toHaveLength(2);
+		const next = (await namesOf(ada)).find((each) => each !== name) ?? "";
+		CLOUD.removed.add(next);
+		hangs.resolve();
+
+		await expect.poll(async () => namesOf(ada)).toEqual([name]);
+		expect(await tunnelOf(mac)).toEqual(tunnel);
+		expect(log.lines()).toHaveLength(1);
+		log.end();
+	});
+
+	it("leaves its Mac the tunnel it has, where that was still being made when the store was put back to", async () => {
+		const log = logged();
+		const { ada, mac, name } = await withTunnel();
+		expect((await mac.call("POST", "/tunnel/move")).status).toBe(202);
+		await expect.poll(async () => nameIn(await tunnelOf(mac))).not.toBe(name);
+		const has = await tunnelOf(mac);
+
+		// The Mac is there by now, and the old one is gone. The store is put back to before it knew of either.
+		CLOUD.made.delete(name);
+		CLOUD.removed.add(name);
+		await runInDurableObject(ada.stub(), (_store, { storage }) => {
+			storage.sql.exec(
+				"UPDATE tunnels SET status = 'making', address = NULL, due_at = ? WHERE part = 'next'",
+				Date.now() + DAY,
+			);
+		});
+
+		expect(await refusal(await mac.call("GET", "/tunnel"))).toBe("503 retry_later");
+		expect(await comes(mac, { status: "ready" })).toEqual({
+			status: has.status,
+			address: has.address,
+			key: has.key,
+		});
+		await expect.poll(async () => namesOf(ada)).toEqual([nameIn(has)]);
+		expect(log.lines()).toHaveLength(1);
+		log.end();
+	});
+
+	it("logs nothing where it wants something else by now", async () => {
+		const log = logged();
+		const { mac, name } = await withTunnel();
+		const hangs = Promise.withResolvers<void>();
+		CLOUD.hung.set("make", hangs.promise);
+		CLOUD.calls = [];
+		const asking = mac.call("GET", "/tunnel");
+		await expect.poll(() => callsOf(name)).toEqual([`make ${name}`]);
+		await mac.call("DELETE", "/tunnel");
+		await expect.poll(() => CLOUD.removed.has(name)).toBe(true);
+		hangs.resolve();
+
+		expect(await refusal(await asking)).toBe("503 retry_later");
+		expect(log.lines()).toEqual([]);
+		log.end();
 	});
 });

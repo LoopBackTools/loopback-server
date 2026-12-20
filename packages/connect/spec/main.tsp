@@ -36,7 +36,8 @@ using OpenAPI;
  * message couldn't be read, so connect again, waiting longer each time; 4006 when this Mac was
  * removed, so don't connect again until the person adds it back; and 4009 when this Mac said more than
  * 120 messages in a minute, so connect again, waiting longer each time. Its answers to removals it was
- * sent, and its `ping`s, aren't counted.
+ * sent, and its `ping`s, aren't counted. They close with 1011 (RFC 6455) when something went wrong on the
+ * server, or when a Mac left something it was sent unanswered for a minute, so connect again.
  */
 @versioned(Revisions)
 @service(#{ title: "Loopback Connect" })

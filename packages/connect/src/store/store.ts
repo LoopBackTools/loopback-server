@@ -38,6 +38,7 @@ import { hear, leftLive, openLive } from "./live.ts";
 import { admitMac } from "./macs.ts";
 import { MIGRATIONS } from "./migrations.ts";
 import type { Phone, Tunnels } from "./ports.ts";
+import { UnderWay } from "./outside.ts";
 import { removalAnswer, remove } from "./removals.ts";
 import { endSignIn } from "./sign-ins.ts";
 import { carriedBy, giveUp, isClosedHere, macTag, Sockets, socketsOf } from "./sockets.ts";
@@ -71,7 +72,7 @@ interface Ports {
 /** Where the class a deployment makes gives the store its ports. */
 const portsHook: unique symbol = Symbol("loopback/connect/ports");
 
-type Services = SqlClient.SqlClient | Sockets | OurTunnels | PersonsPhone;
+type Services = SqlClient.SqlClient | Sockets | OurTunnels | PersonsPhone | UnderWay;
 
 const NO_MAC = REFUSED(refuse("mac.unknown"));
 
@@ -98,8 +99,10 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 	readonly #outdatedFor: (caller: Calling | undefined) => boolean;
 	/** Messages are taken one at a time, in the order they came. */
 	readonly #inOrder = Semaphore.makeUnsafe(1);
+	/** The alarm is set for one call at a time, or one that looked earlier could set it later than another. */
+	readonly #settingAlarm = Semaphore.makeUnsafe(1);
 	/**
-	 * How many calls and alarms are under way. An alarm empties the store only where it is the one thing that
+	 * How many calls, alarms and calls to a port are under way. The store is emptied only by the one thing that
 	 * is, as anything else may be writing in it.
 	 */
 	#underWay = 0;
@@ -130,7 +133,7 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 
 	/** Makes the store's tables, or brings them up to date, before it takes another call. */
 	async #open(): Promise<ManagedRuntime.ManagedRuntime<Services, never>> {
-		const runtime = ManagedRuntime.make(
+		const runtime: ManagedRuntime.ManagedRuntime<Services, never> = ManagedRuntime.make(
 			SqliteMigrator.layer({ loader: Migrator.fromRecord(MIGRATIONS) }).pipe(
 				Layer.provideMerge(SqliteClient.layer({ storage: this.ctx.storage })),
 				Layer.merge(Layer.succeed(Sockets, socketsOf(this.ctx))),
@@ -138,6 +141,14 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 					Layer.succeed(OurTunnels, { port: this[portsHook]().tunnels, changing: new Map() }),
 				),
 				Layer.merge(Layer.succeed(PersonsPhone, { port: this[portsHook]().phone })),
+				Layer.merge(
+					Layer.succeed(UnderWay, {
+						names: new Set<string>(),
+						start: (work) => {
+							this.ctx.waitUntil(this.#byItself(runtime, work));
+						},
+					}),
+				),
 				Layer.merge(loggerLayer(CONNECT)),
 				Layer.orDie,
 			),
@@ -180,7 +191,7 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 
 	/**
 	 * Runs `effect` in the store, which may still be being made, sets the alarm for what it left to do, and
-	 * answers what it came to.
+	 * answers what it came to. One that is refused or dies may have left something too, in a change before.
 	 */
 	async #run<A, C extends ProblemCode>(
 		call: string,
@@ -196,10 +207,10 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 
 			const exit = await runtime.runPromiseExit(
 				effect.pipe(
-					Effect.tap(() => this.#setAlarm()),
-					Effect.provideService(Clock.Clock, this[clockHook]()),
 					Effect.map((value) => ({ value })),
 					Effect.catchTag("Refusal", (refusal) => Effect.succeed(REFUSED(refusal))),
+					Effect.ensuring(this.#setAlarm()),
+					Effect.provideService(Clock.Clock, this[clockHook]()),
 					Effect.catchCause((cause) => failed(call, cause)),
 				),
 			);
@@ -210,19 +221,71 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 		}
 	}
 
+	/** Sets the alarm for what is due next. Where that can't be read, it comes a minute later at the latest. */
 	#setAlarm(): Effect.Effect<void, never, Services> {
+		return this.#settingAlarm.withPermit(
+			Effect.gen({ self: this }, function* () {
+				const due = yield* nextDue();
+				const set = yield* storedCall(async () => this.ctx.storage.getAlarm());
+
+				if (due === undefined) {
+					if (set !== null) {
+						yield* storedCall(async () => this.ctx.storage.deleteAlarm());
+					}
+				} else if (set !== due) {
+					yield* storedCall(async () => this.ctx.storage.setAlarm(due));
+				}
+			}).pipe(Effect.catchCause((cause) => this.#inAMinute(cause))),
+		);
+	}
+
+	/**
+	 * Logs why the alarm couldn't do its work or be set for it, and has it come a minute later at the latest.
+	 * All that was due is due still, and isn't tried again at once. It belongs under `#settingAlarm`.
+	 */
+	#inAMinute(cause: Cause.Cause<never>): Effect.Effect<void> {
 		return Effect.gen({ self: this }, function* () {
-			const due = yield* nextDue();
+			yield* Effect.logError("A store's alarm failed, and is set again", cause).pipe(
+				Effect.annotateLogs({ event: EVENTS.alarmFailed }),
+			);
+
+			const again = Date.now() + ALARM_AGAIN_MS;
 			const set = yield* storedCall(async () => this.ctx.storage.getAlarm());
 
-			if (due === undefined) {
-				if (set !== null) {
-					yield* storedCall(async () => this.ctx.storage.deleteAlarm());
-				}
-			} else if (set !== due) {
-				yield* storedCall(async () => this.ctx.storage.setAlarm(due));
+			if ((set ?? Infinity) > again) {
+				yield* storedCall(async () => this.ctx.storage.setAlarm(again));
 			}
 		});
+	}
+
+	/**
+	 * Does something that nobody waits for, an alarm's work or a call to a port, and sets the alarm for what
+	 * it left to do.
+	 */
+	async #byItself(
+		runtime: ManagedRuntime.ManagedRuntime<Services, never>,
+		work: Effect.Effect<void, never, Services>,
+	): Promise<void> {
+		this.#underWay += 1;
+
+		try {
+			const isDone = await runtime.runPromise(
+				work.pipe(
+					Effect.matchCauseEffect({
+						onFailure: (cause) =>
+							Effect.as(this.#settingAlarm.withPermit(this.#inAMinute(cause)), false),
+						onSuccess: () => Effect.as(this.#setAlarm(), true),
+					}),
+					Effect.provideService(Clock.Clock, this[clockHook]()),
+				),
+			);
+
+			if (isDone) {
+				await this.#emptyIfSpent(runtime);
+			}
+		} finally {
+			this.#underWay -= 1;
+		}
 	}
 
 	/**
@@ -462,8 +525,7 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 			return;
 		}
 
-		// One closed here already, as when its Mac was removed, has nothing more to say.
-		if (this.#runtime === undefined || isClosedHere(socket)) {
+		if (this.#runtime === undefined) {
 			return;
 		}
 
@@ -471,7 +533,17 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 			"message",
 			this.#runtime,
 			this.#inOrder.withPermit(
-				tag.startsWith(macTag("")) ? hear(socket, tag, message) : passOn(socket, tag, message),
+				Effect.suspend(() => {
+					// One closed here, as when its Mac was removed, has nothing more to say. It may have been only
+					// now, by a message before this one.
+					if (isClosedHere(socket)) {
+						return Effect.void;
+					}
+
+					return tag.startsWith(macTag(""))
+						? hear(socket, tag, message)
+						: passOn(socket, tag, message);
+				}),
 			),
 		);
 
@@ -513,29 +585,7 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 			return;
 		}
 
-		this.#underWay += 1;
-
-		try {
-			const exit = await runtime.runPromiseExit(
-				runDue().pipe(
-					Effect.andThen(this.#setAlarm()),
-					Effect.provideService(Clock.Clock, this[clockHook]()),
-					Effect.tapCause((cause) =>
-						Effect.logError("A store's alarm failed, and is set again", cause).pipe(
-							Effect.annotateLogs({ event: EVENTS.alarmFailed }),
-						),
-					),
-				),
-			);
-
-			if (Exit.isFailure(exit)) {
-				await this.ctx.storage.setAlarm(Date.now() + ALARM_AGAIN_MS);
-			} else {
-				await this.#emptyIfSpent(runtime);
-			}
-		} finally {
-			this.#underWay -= 1;
-		}
+		await this.#byItself(runtime, runDue());
 	}
 }
 

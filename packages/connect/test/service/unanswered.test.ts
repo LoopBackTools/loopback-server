@@ -3,11 +3,14 @@
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RemovalMessage, Seen, ToMac, Tunnel } from "../../src/contract/index.ts";
+import { openLive } from "../../src/store/live.ts";
+import { cutOffLate } from "../../src/store/unanswered.ts";
 import { b64u, randomBytes } from "../devices/keys.ts";
 import { askedIn } from "../devices/signed.ts";
 import { moveOn } from "./clock.ts";
 import { macOn, newPerson, refusal } from "./service.ts";
 import type { Person } from "./service.ts";
+import { inside } from "./steps.ts";
 import { CLOUD, resetCloud } from "./tunnels.ts";
 import { LIMITED } from "./worker.ts";
 
@@ -436,5 +439,53 @@ describe("a `tunnel` that a connected Mac doesn't answer", () => {
 		expect(await refusal(await mac.call("GET", "/tunnel"))).toBe("429 rate.limited");
 		expect(await refusal(await mac.call("DELETE", "/tunnel"))).toBe("429 rate.limited");
 		expect(await (await mac.connect()).take()).toMatchObject({ type: "seen" });
+	});
+});
+
+describe("a Mac that connects again just as it is found to be late", () => {
+	it("keeps its new connection, whenever between the two that comes", async () => {
+		const warnings = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+		const { ada, device, mac } = await household();
+		const other = await ada.add("mac", "Work Mac");
+		const lines = [await mac.connect(), await macOn(ada, other).connect()];
+		await ada.remove({ device: b64u(randomBytes(32)) });
+
+		const lost = new Array<number>();
+
+		for (let turns = 0; turns < 60; turns += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- one race after another
+			await runInDurableObject(ada.stub(), (_store, { storage }) => {
+				storage.sql.exec("UPDATE orders SET sent_at = 1, place = 1");
+			});
+
+			// oxlint-disable-next-line no-await-in-loop -- as above
+			const isKept = await inside(ada, async ({ take, rows }) => {
+				const cutting = take(cutOffLate(Date.now()));
+
+				for (let turn = 0; turn < turns; turn += 1) {
+					// oxlint-disable-next-line no-await-in-loop -- so many turns later
+					await Promise.resolve();
+				}
+
+				const by = { key: "", nonce: "n", created: Date.now() };
+				await Promise.all([cutting, take(openLive(device.id, by, Date.now()))]);
+
+				return (rows()["orders"] ?? []).some(
+					(row) =>
+						"mac" in row && row.mac === device.id && "sent_at" in row && row.sent_at !== null,
+				);
+			});
+
+			if (!isKept) {
+				lost.push(turns);
+			}
+		}
+
+		warnings.mockRestore();
+		expect(lost).toEqual([]);
+
+		for (const line of lines) {
+			line.socket.close();
+		}
 	});
 });

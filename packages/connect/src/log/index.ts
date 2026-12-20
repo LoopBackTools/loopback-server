@@ -30,6 +30,11 @@ export const EVENTS = {
 	saidTooMuch: "connect.said_too_much",
 	/** A tunnel hasn't become what it should for a day, and is still being tried: an error, once. */
 	tunnelStuck: "connect.tunnel_stuck",
+	/**
+	 * A tunnel was asked for something since, or removed, that its store doesn't know of, as where the store
+	 * was put back to an earlier time: an error. It is asked again for what the store wants, or given up.
+	 */
+	tunnelOvertaken: "connect.tunnel_overtaken",
 	/** A call to the tunnels died, and is tried again as one that was unavailable: an error. */
 	tunnelDied: "connect.tunnel_died",
 	/** A call to the person's phone died, and is tried again as one that was unavailable: an error. */

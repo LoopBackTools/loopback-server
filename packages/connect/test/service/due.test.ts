@@ -1,14 +1,16 @@
-import { evictDurableObject, runInDurableObject } from "cloudflare:test";
+import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ERASED_KEPT } from "../../src/domain/limits.ts";
 import type { DUE } from "../../src/store/due.ts";
 import { newDevice } from "../devices/device.ts";
 import type { Device } from "../devices/device.ts";
 import { madeId } from "../devices/between.ts";
 import { moveOn, timeOf } from "./clock.ts";
 import { PHONE, resetPhone } from "./phone.ts";
-import { macOn, newPerson, stranger } from "./service.ts";
+import { left, macOn, newPerson, NOTHING, rowsOf, stranger } from "./service.ts";
 import type { Person } from "./service.ts";
 import { CLOUD, resetCloud } from "./tunnels.ts";
+import { isDone } from "./worker.ts";
 
 beforeEach(() => {
 	resetCloud();
@@ -193,7 +195,7 @@ describe("a Mac that was removed", () => {
 	it("is named nowhere in the store once its removal is forgotten, whatever was counted of it", async () => {
 		const ada = newPerson();
 		const gone = await ada.add("mac", "Study Mac");
-		const left = macOn(ada, await ada.add("mac", "Laptop"));
+		const laptop = macOn(ada, await ada.add("mac", "Laptop"));
 		const mac = macOn(ada, gone);
 		await up({ ada, device: gone, mac });
 
@@ -209,13 +211,13 @@ describe("a Mac that was removed", () => {
 			expect.arrayContaining(["key_changes", "macs_new", "nonces", "waiting_new"]),
 		);
 
-		const line = await left.connect();
+		const line = await laptop.connect();
 		await line.take();
 		const ask = madeId();
 		const { orders } = await ada.remove({ ask, device: gone.id });
 		const asked = { order: orders[0]?.id ?? "", ask, device: gone.id };
-		const seen = await left.seen(1);
-		const signature = await left.removed(asked, [], seen);
+		const seen = await laptop.seen(1);
+		const signature = await laptop.removed(asked, [], seen);
 		line.say({ type: "removed", ...asked, out: [], seen, signature });
 		await line.take();
 		expect(await line.take()).toEqual({ type: "seen" });
@@ -232,15 +234,384 @@ describe("a Mac that was removed", () => {
 	});
 });
 
+const WAITING = "a".repeat(32);
+
+/** The store's alarm, run without waiting for what it starts. */
+const alarmOf = async (ada: Person) => runDurableObjectAlarm(ada.stub());
+
+const alarmAt = async (ada: Person) =>
+	runInDurableObject(ada.stub(), async (_store, { storage }) => storage.getAlarm());
+
+/** What the tunnels were asked, whichever it was about. */
+const askedOf = () => CLOUD.calls.map((call) => call.split(" ")[0]);
+
+const toldOf = () => PHONE.calls.map(({ what }) => what);
+
+describe("a call outside that hangs", () => {
+	it("holds up no removal, not even that of the tunnel it is about, and no connection's end", async () => {
+		const warnings = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+		const ada = newPerson();
+		const stolen = await ada.add("mac", "Stolen Mac");
+		const mac = macOn(ada, stolen);
+		const other = macOn(ada, await ada.add("mac", "Study Mac"));
+		const line = await other.connect();
+		await line.take();
+
+		const hangs = Promise.withResolvers<void>();
+		CLOUD.hung.set("make", hangs.promise);
+		PHONE.until = hangs.promise;
+		await mac.call("POST", "/waiting", { id: WAITING });
+		await mac.call("POST", "/tunnel");
+		await expect.poll(() => [toldOf(), CLOUD.calls.length]).toEqual([["waiting"], 1]);
+		const name = CLOUD.calls[0]?.replace("make ", "") ?? "";
+
+		await ada.remove({ device: stolen.id });
+		await expect.poll(() => CLOUD.calls).toEqual([`make ${name}`, `remove ${name}`]);
+		expect(await line.take()).toMatchObject({ type: "removal", device: stolen.id });
+
+		// That is lost on its way, as far as the store can tell.
+		moveOn(ada.store, 60_500);
+		await alarmOf(ada);
+		expect(await line.closed).toBe(1011);
+
+		hangs.resolve();
+		await isDone(ada.store);
+		await ada.alarm();
+		warnings.mockRestore();
+		expect(toldOf()).toEqual(["waiting", "settled"]);
+		expect(CLOUD.calls).toHaveLength(2);
+		expect(CLOUD.made.has(name)).toBe(false);
+
+		expect((await ada.everything()).filter(({ table }) => table === "tunnels")).toEqual([
+			{ table: "tunnels", rows: [] },
+		]);
+	});
+
+	it("is the only one there is for its tunnel until it ends, but for a removal", async () => {
+		const ada = newPerson();
+		const device = await ada.add("mac", "Study Mac");
+		const mac = macOn(ada, device);
+		await up({ ada, device, mac });
+		const hangs = Promise.withResolvers<void>();
+		CLOUD.hung.set("rest", hangs.promise);
+		CLOUD.calls = [];
+		moveOn(ada.store, 31 * 86_400_000);
+		await alarmOf(ada);
+
+		await expect.poll(askedOf).toEqual(["rest"]);
+
+		// The Mac is here again, so its tunnel is wanted after all.
+		expect(await (await mac.call("GET", "/tunnel")).json()).toEqual({ status: "making" });
+		await alarmOf(ada);
+		expect(askedOf()).toEqual(["rest"]);
+		const next = await alarmAt(ada);
+		expect(next).toBeGreaterThan(timeOf(ada.store));
+		expect(next).toBeLessThanOrEqual(timeOf(ada.store) + 60_000);
+
+		hangs.resolve();
+		await isDone(ada.store);
+		await ada.alarm();
+		expect(askedOf()).toEqual(["rest", "make"]);
+		expect(await (await mac.call("GET", "/tunnel")).json()).toMatchObject({ status: "ready" });
+	});
+
+	it("is written down before a store that nothing else needs is emptied", async () => {
+		const ada = newPerson();
+		const mac = macOn(ada, await ada.add("mac", "Study Mac"));
+		const hangs = Promise.withResolvers<void>();
+		PHONE.until = hangs.promise;
+		await mac.call("POST", "/waiting", { id: WAITING });
+		await expect.poll(toldOf).toEqual(["waiting"]);
+		await ada.erase();
+		moveOn(ada.store, ERASED_KEPT + 1000);
+		await alarmOf(ada);
+		expect((await left(ada)).tables).toContain("person");
+
+		hangs.resolve();
+		await isDone(ada.store);
+		expect(await left(ada)).toEqual(NOTHING);
+	});
+
+	it("is made again by a store that stopped in the middle of it, though nobody calls", async () => {
+		const ada = newPerson();
+		const mac = macOn(ada, await ada.add("mac", "Study Mac"));
+		PHONE.until = Promise.withResolvers<void>().promise;
+		const before = Date.now();
+		await mac.call("POST", "/waiting", { id: WAITING });
+		await expect.poll(toldOf).toEqual(["waiting"]);
+
+		// What wakes the next one is stored before this one stops.
+		await expect.poll(async () => alarmAt(ada)).toBeGreaterThan(before + 30_000);
+		expect(await alarmAt(ada)).toBeLessThanOrEqual(Date.now() + 60_000);
+
+		await runInDurableObject(ada.stub(), (_store, state) => {
+			state.abort("Stopped, as a deploy would.");
+		}).catch(() => undefined);
+
+		// The call that stopped with it is never done, so nothing here waits for that.
+		PHONE.until = Promise.resolve();
+		await alarmOf(ada);
+		await expect.poll(toldOf).toEqual(["waiting", "waiting"]);
+	});
+});
+
+describe("the store's one alarm", () => {
+	it("is set for the earliest there is, though one that looked before is slower to set it", async () => {
+		const ada = newPerson();
+		const phone = await ada.add("phone", "iPhone");
+
+		const [set, closes] = await runInDurableObject(ada.stub(), async (store, { storage }) => {
+			const getAlarm = storage.getAlarm.bind(storage);
+			const isAsked = Promise.withResolvers<void>();
+			const goOn = Promise.withResolvers<void>();
+
+			const asking = vi.spyOn(storage, "getAlarm").mockImplementationOnce(async () => {
+				isAsked.resolve();
+				await goOn.promise;
+
+				return getAlarm();
+			});
+
+			// Due in ten minutes, and a window in five.
+			const later = store.endSignIn("s9", {});
+			await isAsked.promise;
+
+			const sooner = store.openWindow(
+				{ signIn: `${ada.name}-app`, expiresAt: Infinity },
+				phone.id,
+				{},
+			);
+
+			await Promise.race([sooner, scheduler.wait(500)]);
+			goOn.resolve();
+			await Promise.all([later, sooner]);
+			asking.mockRestore();
+
+			const [window] = storage.sql
+				.exec<{ at: number }>("SELECT closes_at AS at FROM windows")
+				.toArray();
+
+			return [await getAlarm(), window?.at] as const;
+		});
+
+		expect(set).toBe(closes);
+	});
+});
+
+/** Takes a table from a store, so that whatever needs it fails. */
+const losing = async (ada: Person, table: string) =>
+	runInDurableObject(ada.stub(), (_store, { storage }) => {
+		storage.sql.exec(`ALTER TABLE ${table} RENAME TO ${table}_gone`);
+	});
+
+/** Has a store refuse one change of one row, as a fault in that row alone would. */
+const stuckAt = async (ada: Person, change: string, row: string) =>
+	runInDurableObject(ada.stub(), (_store, { storage }) => {
+		storage.sql.exec(
+			`CREATE TRIGGER stuck BEFORE ${change} WHEN ${row} BEGIN SELECT RAISE(ABORT, 'Stuck.'); END`,
+		);
+	});
+
+const tunnelsOf = async (ada: Person) =>
+	runInDurableObject(ada.stub(), (_store, { storage }) =>
+		storage.sql
+			.exec<{ name: string }>("SELECT name FROM tunnels")
+			.toArray()
+			.map(({ name }) => name),
+	);
+
+/** Keeps what's logged on purpose out of the run's output, until the function it answers is called. */
+const quiet = () => {
+	const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+	const warnings = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+	return () => {
+		errors.mockRestore();
+		warnings.mockRestore();
+	};
+};
+
+describe("one thing that fails", () => {
+	it("keeps no other kind from its turn: a removed Mac's tunnel goes, and one that lost its removal is cut off", async () => {
+		const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+		const warnings = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+		const ada = newPerson();
+		const stolen = await ada.add("mac", "Stolen Mac");
+		const line = await macOn(ada, await ada.add("mac", "Study Mac")).connect();
+		await line.take();
+		await up({ ada, device: stolen, mac: macOn(ada, stolen) });
+		const [name = ""] = await tunnelsOf(ada);
+		CLOUD.down = true;
+		await ada.remove({ device: stolen.id });
+		expect(await line.take()).toMatchObject({ type: "removal" });
+		expect(CLOUD.removed.has(name)).toBe(false);
+		await losing(ada, "windows");
+		CLOUD.down = false;
+		moveOn(ada.store, 60_500);
+		await ada.alarm();
+
+		expect(CLOUD.removed.has(name)).toBe(true);
+		expect(await line.closed).toBe(1011);
+		expect(JSON.stringify(errors.mock.calls)).toContain("connect.alarm_failed");
+		expect(await alarmAt(ada)).toBeLessThanOrEqual(Date.now() + 60_000);
+		errors.mockRestore();
+		warnings.mockRestore();
+	});
+
+	it("keeps no tunnel from its removal: not one that can't be rested", async () => {
+		const loud = quiet();
+		const ada = newPerson();
+		const stolen = await ada.add("mac", "Stolen Mac");
+		await up({ ada, device: stolen, mac: macOn(ada, stolen) });
+		const [gone = ""] = await tunnelsOf(ada);
+		CLOUD.down = true;
+		await ada.remove({ device: stolen.id });
+
+		// After enough tries in vain the next is an hour away, so it doesn't come before the test asks for it.
+		for (let tries = 0; tries < 9; tries += 1) {
+			moveOn(ada.store, 3_600_000);
+			// oxlint-disable-next-line no-await-in-loop -- one try after another
+			await ada.alarm();
+		}
+
+		CLOUD.down = false;
+		const study = macOn(ada, await ada.add("mac", "Study Mac"));
+		await study.call("POST", "/tunnel");
+		await ada.alarm();
+		expect(await (await study.call("GET", "/tunnel")).json()).toMatchObject({ status: "ready" });
+		expect(CLOUD.removed.has(gone)).toBe(false);
+		await stuckAt(ada, "UPDATE ON tunnels", "NEW.wanted = 'rest'");
+		moveOn(ada.store, 31 * 24 * 3_600_000);
+		await ada.alarm();
+		loud();
+
+		expect(CLOUD.removed.has(gone)).toBe(true);
+	});
+
+	// Either may come first, so each is the one that fails once.
+	describe.each([0, 1])("where it is the one of two at %i", (at) => {
+		it("is a Mac whose connection can't be ended, and the other's ends", async () => {
+			const loud = quiet();
+			const ada = newPerson();
+			const macs = [await ada.add("mac", "Study Mac"), await ada.add("mac", "Work Mac")];
+			const lines = [];
+
+			for (const mac of macs) {
+				// oxlint-disable-next-line no-await-in-loop -- one after another
+				const line = await macOn(ada, mac).connect();
+				// oxlint-disable-next-line no-await-in-loop -- as above
+				await line.take();
+				lines.push(line);
+			}
+
+			await ada.remove({ device: stranger() });
+			await stuckAt(ada, "UPDATE ON macs", `OLD.device = '${macs[at]?.id}'`);
+			moveOn(ada.store, 60_500);
+			await ada.alarm();
+			loud();
+
+			expect(await lines[1 - at]?.closed).toBe(1011);
+			expect(lines[at]?.socket.readyState).toBe(WebSocket.OPEN);
+		});
+
+		it("is a window that can't be closed, and the other closes", async () => {
+			const loud = quiet();
+			const ada = newPerson();
+			const phone = await ada.add("phone", "iPhone");
+			const windows = [(await ada.openWindow(phone)).id, (await ada.openWindow(phone)).id];
+			await stuckAt(ada, "DELETE ON windows", `OLD.id = '${windows[at]}'`);
+			moveOn(ada.store, 3_600_000);
+			await ada.alarm();
+			loud();
+
+			expect((await rowsOf(ada))["windows"]).toMatchObject([{ id: windows[at] }]);
+		});
+	});
+});
+
 describe("an alarm that fails", () => {
+	it("is set for a minute on at the latest by a call too, where what is due can't be read", async () => {
+		const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+		const ada = newPerson();
+		await ada.add("mac", "Study Mac");
+		await losing(ada, "asks");
+		expect(await alarmAt(ada)).toBeNull();
+		expect((await ada.ask("GET", "/devices")).status).toBe(200);
+		errors.mockRestore();
+
+		expect(await alarmAt(ada)).toBeLessThanOrEqual(Date.now() + 60_000);
+		expect(await alarmAt(ada)).not.toBeNull();
+	});
+
+	it("is set for a minute on at the latest where what it started fails", async () => {
+		const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+		const ada = newPerson();
+		const mac = macOn(ada, await ada.add("mac", "Study Mac"));
+		const hangs = Promise.withResolvers<void>();
+		PHONE.until = hangs.promise;
+		await mac.call("POST", "/waiting", { id: WAITING });
+		await expect.poll(toldOf).toEqual(["waiting"]);
+		await losing(ada, "waiting");
+		await runInDurableObject(ada.stub(), async (_store, { storage }) => storage.deleteAlarm());
+		hangs.resolve();
+		await isDone(ada.store);
+		const lines = errors.mock.calls.map((each) => JSON.stringify(each));
+		errors.mockRestore();
+
+		expect(lines.filter((line) => line.includes("connect.alarm_failed"))).toHaveLength(1);
+		expect(await alarmAt(ada)).toBeLessThanOrEqual(Date.now() + 60_000);
+		expect(await alarmAt(ada)).not.toBeNull();
+	});
+
+	it("isn't put off for what a call meanwhile found to be due sooner", async () => {
+		const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+		const ada = newPerson();
+		await ada.openWindow(await ada.add("phone", "iPhone"));
+		await losing(ada, "waiting_new");
+		const soon = Date.now() + 30_000;
+
+		const set = await runInDurableObject(ada.stub(), async (store, { storage }) => {
+			storage.sql.exec("UPDATE windows SET closes_at = ?", soon);
+			await storage.deleteAlarm();
+			const getAlarm = storage.getAlarm.bind(storage);
+			const isAsked = Promise.withResolvers<void>();
+			const goOn = Promise.withResolvers<void>();
+
+			const asking = vi.spyOn(storage, "getAlarm").mockImplementationOnce(async () => {
+				const found = await getAlarm();
+				isAsked.resolve();
+				await goOn.promise;
+
+				return found;
+			});
+
+			const failing = store.alarm();
+			await isAsked.promise;
+
+			const calling = store.devices(
+				{ signIn: `${ada.name}-app`, expiresAt: Infinity },
+				"everything",
+				{},
+			);
+
+			await Promise.race([calling, scheduler.wait(500)]);
+			goOn.resolve();
+			await Promise.all([failing, calling]);
+			asking.mockRestore();
+
+			return getAlarm();
+		});
+
+		errors.mockRestore();
+		expect(set).toBe(soon);
+	});
+
 	it("is set again, for a minute on", async () => {
 		const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
 		const ada = newPerson();
 		const mac = await ada.add("mac", "Study Mac");
 		await ada.openWindow(mac);
-		await runInDurableObject(ada.stub(), (_store, { storage }) => {
-			storage.sql.exec("ALTER TABLE windows RENAME TO windows_gone");
-		});
+		await losing(ada, "windows");
 		const before = Date.now();
 		await ada.alarm();
 
@@ -274,6 +645,7 @@ describe("after an alarm has run, the next is never set for a time already past"
 				async (store, { storage }) => {
 					const set = await storage.getAlarm();
 					await store.alarm();
+					await isDone(ada.store);
 
 					return { before: set, after: await storage.getAlarm(), now: timeOf(ada.store) };
 				},

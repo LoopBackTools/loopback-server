@@ -25,6 +25,7 @@ import { signCall } from "../devices/request.ts";
 import type { Signing } from "../devices/request.ts";
 import type { Removing } from "../devices/signed.ts";
 import { askedAt, timeOf } from "./clock.ts";
+import { isDone } from "./worker.ts";
 import { passFor } from "./passes.ts";
 
 export const ORIGIN = "https://connect.test";
@@ -119,8 +120,13 @@ export const newPerson = () => {
 			Effect.runPromise(
 				liftStop(exports.ConnectStore, { store: stub().id.toString(), saidAt }, {}),
 			),
-		/** Runs the store's alarm now, if one is set. */
-		alarm: async () => runDurableObjectAlarm(stub()),
+		/** Runs the store's alarm now, if one is set, and waits for all that it started. */
+		alarm: async () => {
+			const hasRun = await runDurableObjectAlarm(stub());
+			await runInDurableObject(stub(), async (_store, { id }) => isDone(id.toString()));
+
+			return hasRun;
+		},
 		/** Breaks the store's tables, so that each call it takes from now on dies there. */
 		breakStore: async () =>
 			runInDurableObject(stub(), (_store, { storage }) => {

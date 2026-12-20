@@ -116,11 +116,46 @@ export default {
 		connect.fetch(request, { ...env, CONNECT_KEY: SECRET.key as string }, ctx),
 } satisfies ExportedHandler<Env>;
 
-/** The store, reading the clock a test holds for it. */
+const STARTED = new Map<string, Set<Promise<unknown>>>();
+
+/** What a store started and waits for no more, by the store's address. */
+const startedIn = (store: string) => {
+	const started = STARTED.get(store) ?? new Set();
+	STARTED.set(store, started);
+
+	return started;
+};
+
+/** Waits until a store is done with everything it started, and with what came of that. */
+export const isDone = async (store: string): Promise<void> => {
+	const started = startedIn(store);
+
+	while (started.size > 0) {
+		const now = [...started];
+		// oxlint-disable-next-line no-await-in-loop -- one may start another
+		await Promise.allSettled(now);
+
+		for (const work of now) {
+			started.delete(work);
+		}
+	}
+};
+
+/** The store, reading the clock a test holds for it, and telling when it is done with what it started. */
 export class ConnectStore extends connectStore<Env>({
 	tunnels: () => (CLOUD.deployed ? tunnels : undefined),
 	phone: () => (PHONE.deployed ? phone : undefined),
 }) {
+	constructor(ctx: DurableObjectState, env: Env) {
+		super(ctx, env);
+		const waitUntil = ctx.waitUntil.bind(ctx);
+
+		ctx.waitUntil = (work) => {
+			startedIn(ctx.id.toString()).add(work);
+			waitUntil(work);
+		};
+	}
+
 	protected override [clockHook](): Clock.Clock {
 		return clockOf(() => timeOf(this.ctx.id.toString()));
 	}

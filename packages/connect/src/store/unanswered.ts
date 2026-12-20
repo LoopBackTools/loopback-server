@@ -2,7 +2,7 @@ import { Clock, Effect } from "effect";
 import { ANSWERS_WITHIN } from "../domain/limits.ts";
 import { EVENTS } from "../log/index.ts";
 import { close, macTag, Sockets } from "./sockets.ts";
-import { change, query } from "./storage.ts";
+import { change, eachByItself, query } from "./storage.ts";
 
 /**
  * What a Mac owes an answer to on the connection it has: the `removed` for each removal it was sent on it,
@@ -63,13 +63,21 @@ export const cutOff = (mac: string) =>
 		}),
 	);
 
-/** Ends the connection of each Mac whose answer is late. */
+/** The Macs whose answer is late by now. */
+const late = (now: number) =>
+	Effect.map(unansweredNext, (owing) => owing.filter(({ at }) => at <= now).map(({ mac }) => mac));
+
+/**
+ * Ends the connection of each Mac whose answer is late, each in a change of its own. Whether it is late is
+ * looked up again there, as a Mac that connects again in between would lose its new connection for what it
+ * owed on the old.
+ */
 export const cutOffLate = (now: number) =>
-	Effect.flatMap(unansweredNext, (owing) =>
-		Effect.forEach(
-			owing.filter(({ at }) => at <= now),
-			({ mac }) => cutOff(mac),
-			{ discard: true },
+	Effect.flatMap(late(now), (macs) =>
+		eachByItself(macs, (mac) =>
+			change(
+				Effect.flatMap(late(now), (still) => (still.includes(mac) ? cutOff(mac) : Effect.void)),
+			),
 		),
 	);
 

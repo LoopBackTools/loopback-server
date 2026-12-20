@@ -3,6 +3,7 @@ import { SqliteClient } from "@effect/sql-sqlite-do";
 import { runInDurableObject } from "cloudflare:test";
 import { Effect, Layer } from "effect";
 import type { SqlClient } from "effect/sql";
+import { UnderWay } from "../../src/store/outside.ts";
 import { Sockets, socketsOf } from "../../src/store/sockets.ts";
 import { OurTunnels } from "../../src/store/tunnels.ts";
 import { PersonsPhone } from "../../src/store/waiting.ts";
@@ -10,14 +11,14 @@ import { phone } from "./phone.ts";
 import type { Person } from "./service.ts";
 import { tunnels } from "./tunnels.ts";
 
-export type Services = SqlClient.SqlClient | Sockets | OurTunnels | PersonsPhone;
+export type Services = SqlClient.SqlClient | Sockets | OurTunnels | PersonsPhone | UnderWay;
 
 /** One step of the store's. */
 export type Step = Effect.Effect<unknown, unknown, Services>;
 
 /** What a test does inside a store: takes a step, whatever it answers, and reads every row there is. */
 export interface Inside {
-	/** Takes the step to its end, refused or not. One that dies fails the test. */
+	/** Takes the step to its end, refused or not, and all that it started. One that dies fails the test. */
 	readonly take: (step: Step) => Promise<void>;
 
 	/** The rows of each table that has any. */
@@ -37,8 +38,24 @@ export const inside = async <A>(
 			Layer.succeed(PersonsPhone, { port: phone }),
 		);
 
+		const names = new Set<string>();
+
 		return act({
-			take: async (step) => Effect.runPromise(step.pipe(Effect.provide(services), Effect.ignore)),
+			take: async (step) => {
+				const started = new Array<Promise<void>>();
+
+				const underWay = Layer.succeed(UnderWay, {
+					names,
+					start: (work) => {
+						started.push(Effect.runPromise(work));
+					},
+				});
+
+				await Effect.runPromise(
+					step.pipe(Effect.provide(Layer.merge(services, underWay)), Effect.ignore),
+				);
+				await Promise.all(started);
+			},
 			rows: () =>
 				Object.fromEntries(
 					state.storage.sql

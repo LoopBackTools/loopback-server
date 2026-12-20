@@ -14,11 +14,11 @@ import { refuse, refuseFor } from "../domain/refusals.ts";
 import type { Refusal } from "../domain/refusals.ts";
 import { EVENTS } from "../log/index.ts";
 import { stillTheirs } from "./macs.ts";
-import { outside, waitAfter } from "./outside.ts";
+import { dueOnceDone, outside, start, waitAfter } from "./outside.ts";
 import { TunnelsUnavailable } from "./ports.ts";
-import type { Tunnels, TunnelsFull } from "./ports.ts";
+import type { Tunnels, Turn } from "./ports.ts";
 import { Sockets } from "./sockets.ts";
-import { change, query } from "./storage.ts";
+import { change, eachByItself, query } from "./storage.ts";
 import { askedOfTunnel, tunnelChanged } from "./unanswered.ts";
 
 /**
@@ -28,9 +28,15 @@ import { askedOfTunnel, tunnelChanged } from "./unanswered.ts";
  * tunnel made again, which answers the one there is.
  */
 
+/** A tunnel's key, and the turn it was asked for by. */
+interface KeyOf {
+	readonly key: string;
+	readonly turn: number;
+}
+
 /** What changing a key comes to. */
 type Changing = Deferred.Deferred<
-	{ readonly key: string },
+	KeyOf,
 	Refusal<"mac.unknown" | "tunnel.stopped" | "rate.limited" | "retry_later">
 >;
 
@@ -71,10 +77,13 @@ const rowsOf = (mac: string) =>
 		FROM tunnels WHERE mac = ${mac} AND wanted <> 'gone' ORDER BY part
 	`;
 
-/** Wants something else of one tunnel, from now. */
+/**
+ * Wants something else of one tunnel, from now. Its turn becomes higher than any it had, also where the store
+ * was put back to an earlier time: the tunnel itself wasn't, and takes no lower one (`Turn`).
+ */
 const want = (name: string, wanted: TunnelRow["wanted"], now: number) =>
 	query`
-		UPDATE tunnels SET wanted = ${wanted}, turn = turn + 1, due_at = ${now}, tries = 0,
+		UPDATE tunnels SET wanted = ${wanted}, turn = MAX(turn + 1, ${now}), due_at = ${now}, tries = 0,
 			failing_since = NULL, logged = 0, status = 'making'
 		WHERE name = ${name}
 	`;
@@ -137,8 +146,8 @@ const anew = (mac: string, part: TunnelRow["part"], now: number) =>
 		const name = randomHex(16);
 		yield* query`INSERT INTO tunnel_names (name, made_at) VALUES (${name}, ${now})`;
 		yield* query`
-			INSERT INTO tunnels (name, mac, part, wanted, status, due_at, used_at)
-			VALUES (${name}, ${mac}, ${part}, 'up', 'making', ${now}, ${now})
+			INSERT INTO tunnels (name, mac, part, wanted, turn, status, due_at, used_at)
+			VALUES (${name}, ${mac}, ${part}, 'up', ${now}, 'making', ${now}, ${now})
 		`;
 
 		return undefined;
@@ -279,7 +288,9 @@ export const stop = Effect.fn("Connect.stop")(function* (saidAt: number) {
 			const now = yield* Clock.currentTimeMillis;
 			// One that was going already is asked for again now, and not when its next try is due, as that
 			// may be an hour away and what was asked last said that the account isn't stopped.
-			yield* query`UPDATE tunnels SET turn = turn + 1, due_at = ${now} WHERE wanted = 'gone'`;
+			yield* query`
+				UPDATE tunnels SET turn = MAX(turn + 1, ${now}), due_at = ${now} WHERE wanted = 'gone'
+			`;
 
 			const held = yield* query<Pick<TunnelRow, "mac">>`
 				SELECT DISTINCT mac FROM tunnels WHERE wanted <> 'gone'
@@ -355,36 +366,93 @@ const asked = <A, E>(call: Effect.Effect<A, E | TunnelsUnavailable>) =>
 /** What a try came to. */
 type Came =
 	| { readonly to: "ready"; readonly address: string }
-	| { readonly to: "full" | "unavailable" | "done" };
+	| { readonly to: "full" | "overtaken" | "gone" | "unavailable" | "done" };
 
 const unavailable = () => Effect.succeed<Came>({ to: "unavailable" });
+
+const overtaken = () => Effect.succeed<Came>({ to: "overtaken" });
+
+const gone = () => Effect.succeed<Came>({ to: "gone" });
+
+/**
+ * A tunnel was asked for something since, or removed, that this store doesn't know of, as where it was put
+ * back to an earlier time. What the store wants is what counts, so it is wanted anew, by a higher turn. But
+ * nothing makes one again that was removed. Where its Mac was moving there, only the move ends. Where it was
+ * moving away, the one it moves to is its tunnel from now on, made or still being made. Otherwise the Mac has
+ * none now. It answers whether that is news to the Mac.
+ */
+const caughtUp = ({ name, mac, part }: TunnelRow, to: "overtaken" | "gone") =>
+	Effect.gen(function* () {
+		const now = yield* Clock.currentTimeMillis;
+
+		yield* Effect.logError(
+			to === "overtaken"
+				? "A tunnel was asked for something its store doesn't know of"
+				: "A tunnel was removed that its store still wanted",
+		).pipe(Effect.annotateLogs({ event: EVENTS.tunnelOvertaken }));
+
+		if (to === "overtaken") {
+			yield* query`UPDATE tunnels SET turn = MAX(turn + 1, ${now}) WHERE name = ${name}`;
+
+			return false;
+		}
+
+		if (part === "next") {
+			yield* want(name, "gone", now);
+
+			return true;
+		}
+
+		const next = (yield* rowsOf(mac)).find((row) => row.part === "next");
+
+		if (next === undefined) {
+			yield* loseTunnel(mac, now);
+
+			return true;
+		}
+
+		yield* want(name, "gone", now);
+		// The Mac has no other now, so this one isn't left until its next try is due.
+		yield* query`
+			UPDATE tunnels SET part = 'now', due_at = IIF(status = 'ready', due_at, ${now})
+			WHERE name = ${next.name}
+		`;
+
+		return false;
+	});
 
 /** Does what is wanted of one tunnel now. */
 const tried = (
 	port: Tunnels,
-	{ name, wanted }: TunnelRow,
+	{ name, turn, wanted }: TunnelRow,
 ): Effect.Effect<Came, never, SqlClient.SqlClient> => {
 	switch (wanted) {
 		case "up": {
-			return asked(port.make({ name })).pipe(
+			return asked(port.make({ name, turn })).pipe(
 				Effect.map(({ address }): Came => ({ to: "ready", address: `https://${address}` })),
 				Effect.catchTags({
 					TunnelsFull: () => Effect.succeed<Came>({ to: "full" }),
+					TunnelsOvertaken: overtaken,
+					TunnelsGone: gone,
 					TunnelsUnavailable: unavailable,
 				}),
 			);
 		}
 
 		case "rest": {
-			return asked(port.rest({ name })).pipe(
+			return asked(port.rest({ name, turn })).pipe(
 				Effect.as<Came>({ to: "done" }),
-				Effect.catchTag("TunnelsUnavailable", unavailable),
+				Effect.catchTags({
+					TunnelsOvertaken: overtaken,
+					TunnelsGone: gone,
+					TunnelsUnavailable: unavailable,
+				}),
 			);
 		}
 
 		case "gone": {
 			return isStopped.pipe(
-				Effect.flatMap((stopped) => asked(port.remove({ name, isStopped: stopped }))),
+				Effect.flatMap((stopped) => asked(port.remove({ name, turn, isStopped: stopped }))),
 				Effect.as<Came>({ to: "done" }),
 				Effect.catchTag("TunnelsUnavailable", unavailable),
 			);
@@ -416,6 +484,14 @@ const written = (row: TunnelRow, came: Came) =>
 			`;
 
 			return came.to === "ready" && row.status !== "ready";
+		}
+
+		if (came.to === "gone") {
+			return yield* caughtUp(row, "gone");
+		}
+
+		if (came.to === "overtaken") {
+			yield* caughtUp(row, "overtaken");
 		}
 
 		const tries = row.tries + 1;
@@ -470,46 +546,84 @@ const work = (port: Tunnels | undefined, row: TunnelRow) =>
 		);
 	});
 
-/** Rests each tunnel whose Mac hasn't been heard from for long enough. */
+/** The tunnels that weren't known to be in use for long enough. */
+const unusedBy = (now: number) => query<{
+	readonly name: string;
+	readonly mac: string;
+	readonly usedAt: number;
+	readonly heardAt: number | null;
+}>`
+	SELECT t.name, t.mac, t.used_at AS usedAt, m.heard_at AS heardAt
+	FROM tunnels t LEFT JOIN macs m ON m.device = t.mac
+	WHERE t.wanted = 'up' AND t.used_at <= ${now - TUNNEL_RESTS_AFTER}
+`;
+
+/**
+ * Rests each tunnel whose Mac hasn't been heard from for long enough, each in a change of its own. It is
+ * looked up again there, as it may have been removed in between.
+ */
 const restUnused = (now: number) =>
-	Effect.gen(function* () {
-		const sockets = yield* Sockets;
+	Effect.flatMap(unusedBy(now), (unused) =>
+		eachByItself(unused, ({ name }) =>
+			change(
+				Effect.gen(function* () {
+					const row = (yield* unusedBy(now)).find((each) => each.name === name);
 
-		const unused = yield* query<{
-			readonly name: string;
-			readonly mac: string;
-			readonly usedAt: number;
-			readonly heardAt: number | null;
-		}>`
-			SELECT t.name, t.mac, t.used_at AS usedAt, m.heard_at AS heardAt
-			FROM tunnels t LEFT JOIN macs m ON m.device = t.mac
-			WHERE t.wanted = 'up' AND t.used_at <= ${now - TUNNEL_RESTS_AFTER}
-		`;
+					if (row === undefined) {
+						return;
+					}
 
-		for (const { name, mac, usedAt, heardAt } of unused) {
-			const used = Math.max(usedAt, sockets.heard(mac, heardAt) ?? 0);
+					const sockets = yield* Sockets;
+					const used = Math.max(row.usedAt, sockets.heard(row.mac, row.heardAt) ?? 0);
 
-			if (used <= now - TUNNEL_RESTS_AFTER) {
-				yield* want(name, "rest", now);
-			} else {
-				yield* query`UPDATE tunnels SET used_at = ${used} WHERE name = ${name}`;
-			}
-		}
-	});
+					if (used <= now - TUNNEL_RESTS_AFTER) {
+						yield* want(name, "rest", now);
+					} else {
+						yield* query`UPDATE tunnels SET used_at = ${used} WHERE name = ${name}`;
+					}
+				}),
+			),
+		),
+	);
 
-/** Does everything that is due for every tunnel. */
-export const runTunnels = Effect.fn("Connect.tunnels")(function* (now: number) {
+/**
+ * What a tunnel's call under way goes by. Its removal has a name of its own, and so waits for no other call:
+ * whatever that one still does, a tunnel that was removed stays so (`Tunnels`).
+ */
+const callOf = ({ name, wanted }: Pick<TunnelRow, "name" | "wanted">) =>
+	`tunnel ${wanted === "gone" ? "gone " : ""}${name}`;
+
+/** When each tunnel is next to be seen to. */
+export const tunnelsNext = Effect.gen(function* () {
+	const due = yield* query<Pick<TunnelRow, "name" | "wanted"> & { readonly at: number }>`
+		SELECT name, wanted, due_at AS at FROM tunnels WHERE due_at IS NOT NULL
+	`;
+
+	const unused = yield* query<{ readonly at: number | null }>`
+		SELECT MIN(used_at) + ${TUNNEL_RESTS_AFTER} AS at FROM tunnels WHERE wanted = 'up'
+	`;
+
+	return [
+		...(yield* dueOnceDone(due.map((row) => ({ name: callOf(row), at: row.at })))),
+		...unused,
+	];
+});
+
+/** Starts what is due for each tunnel. */
+const startDue = Effect.fn("Connect.tunnels")(function* (now: number) {
 	const { port } = yield* OurTunnels;
-
-	yield* change(restUnused(now));
 
 	const due = yield* query<TunnelRow>`
 		SELECT name, mac, part, wanted, turn, status, address, tries, failing_since AS failingSince, logged
 		FROM tunnels WHERE due_at <= ${now}
 	`;
 
-	yield* Effect.forEach(due, (row) => work(port, row), { concurrency: "unbounded", discard: true });
+	yield* Effect.forEach(due, (row) => start(callOf(row), work(port, row)), { discard: true });
 });
+
+/** Sees to everything that is due for every tunnel. Those to rest come first, as that is due at once. */
+export const runTunnels = (now: number) =>
+	eachByItself([restUnused, startDue], (step) => step(now));
 
 /** Where a Mac's tunnel stands: the one it should use, and how a move to another is coming along. */
 const standing = (mac: string) =>
@@ -530,14 +644,51 @@ const standing = (mac: string) =>
 /** How long until a key that couldn't be had may be, in seconds: `Tunnels` tries one once a minute at most. */
 const KEY_AGAIN = 60;
 
+/** Catches up with a tunnel whose key was asked for, unless it is wanted otherwise by now. */
+const behind = ({ name, turn }: Turn, to: "overtaken" | "gone") =>
+	change(
+		Effect.gen(function* () {
+			const row = yield* still(name, turn);
+
+			if (row === undefined) {
+				return;
+			}
+
+			if (yield* caughtUp(row, to)) {
+				yield* tunnelChanged(row.mac);
+			}
+		}),
+	);
+
+const askAgain = () => refuseFor("retry_later", KEY_AGAIN);
+
 /** A key asked for while a Mac waits: it asks again later if that can't be done now. */
-const fetched = (call: Effect.Effect<{ readonly key: string }, TunnelsFull | TunnelsUnavailable>) =>
-	asked(call).pipe(Effect.mapError(() => refuseFor("retry_later", KEY_AGAIN)));
+const fetched = (
+	of: Turn,
+	call: ReturnType<Tunnels["make"]> | ReturnType<Tunnels["replaceKey"]>,
+): Effect.Effect<
+	{ readonly key: string },
+	Refusal<"retry_later">,
+	SqlClient.SqlClient | Sockets
+> => {
+	// The next call is by what counts then.
+	const again = (to: "overtaken" | "gone") => () =>
+		Effect.andThen(behind(of, to), refuseFor("retry_later", 1));
+
+	return asked(call).pipe(
+		Effect.catchTags({
+			TunnelsFull: askAgain,
+			TunnelsUnavailable: askAgain,
+			TunnelsOvertaken: again("overtaken"),
+			TunnelsGone: again("gone"),
+		}),
+	);
+};
 
 /** Asks how a Mac's tunnel is, with its key, which `key` gets, once it is ready. */
 const shown = <C extends "mac.unknown" | "tunnel.stopped" | "rate.limited" | "retry_later", R>(
 	mac: string,
-	key: (port: Tunnels, name: string) => Effect.Effect<{ readonly key: string }, Refusal<C>, R>,
+	key: (port: Tunnels, of: Turn) => Effect.Effect<KeyOf, Refusal<C>, R>,
 ) =>
 	Effect.gen(function* () {
 		const { port, row, moving } = yield* change(
@@ -555,11 +706,15 @@ const shown = <C extends "mac.unknown" | "tunnel.stopped" | "rate.limited" | "re
 
 		// The account may have been stopped while the key was fetched. That is the answer then, whatever
 		// came of it.
-		const answer = yield* Effect.tapError(key(port, row.name), () => notStopped);
+		const answer = yield* Effect.tapError(
+			key(port, { name: row.name, turn: row.turn }),
+			() => notStopped,
+		);
+
 		yield* notStopped;
 
-		// The tunnel may have been let go meanwhile. Then the key opens nothing.
-		if ((yield* still(row.name, row.turn)) === undefined) {
+		// The tunnel may have been let go meanwhile, or its key changed again. Then this one opens nothing.
+		if ((yield* still(row.name, answer.turn)) === undefined) {
 			return yield* refuseFor("retry_later", 1);
 		}
 
@@ -576,7 +731,9 @@ export const tunnelOf = (mac: string) =>
 	Effect.andThen(
 		// On its own, and first: the call is the answer to a `tunnel` even where it is refused.
 		askedOfTunnel(mac),
-		shown(mac, (port, name) => fetched(port.make({ name }))),
+		shown(mac, (port, of) =>
+			Effect.map(fetched(of, port.make(of)), ({ key }) => ({ key, turn: of.turn })),
+		),
 	);
 
 /** Forgets what is counted no more: the changes of key, and the tries at one, of an hour ago. */
@@ -636,28 +793,51 @@ const counted = <A, E, R>(mac: string, effect: Effect.Effect<A, E, R>) =>
 	});
 
 /**
+ * Asks for another key, by a turn of its own. A change that was given up on may still be done later, and
+ * would leave the Mac with a key that opens nothing: by an earlier turn, it changes nothing.
+ */
+const another = (port: Tunnels, of: Turn) =>
+	Effect.gen(function* () {
+		const now = yield* Clock.currentTimeMillis;
+
+		const [row] = yield* query<Pick<TunnelRow, "turn">>`
+			UPDATE tunnels SET turn = MAX(turn + 1, ${now})
+			WHERE name = ${of.name} AND turn = ${of.turn} RETURNING turn
+		`;
+
+		if (row === undefined) {
+			return yield* refuseFor("retry_later", 1);
+		}
+
+		const next = { name: of.name, turn: row.turn };
+		const { key } = yield* fetched(next, port.replaceKey(next));
+
+		return { key, turn: next.turn };
+	});
+
+/**
  * Gives a Mac's tunnel another key, so that no new connection reaches whoever held the old one. It happens
  * once at a time: a Mac that asks again meanwhile gets the key the first change came to. A tunnel that isn't
  * ready has none to change. That is refused, or the Mac would take the answer for a key that was changed.
  */
 export const replaceTunnelKey = (mac: string) =>
 	Effect.filterOrFail(
-		shown(mac, (port, name) =>
+		shown(mac, (port, of) =>
 			Effect.gen(function* () {
 				const { changing } = yield* OurTunnels;
-				const under = changing.get(name);
+				const under = changing.get(of.name);
 
 				if (under !== undefined) {
 					return yield* Deferred.await(under);
 				}
 
 				const mine: Changing = Deferred.makeUnsafe();
-				changing.set(name, mine);
+				changing.set(of.name, mine);
 
-				return yield* counted(mac, fetched(port.replaceKey({ name }))).pipe(
+				return yield* counted(mac, another(port, of)).pipe(
 					Effect.onExit((exit) =>
 						Effect.sync(() => {
-							changing.delete(name);
+							changing.delete(of.name);
 						}).pipe(Effect.andThen(Deferred.done(mine, exit))),
 					),
 				);

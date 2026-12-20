@@ -25,6 +25,12 @@ export { ENDED_KEPT } from "../domain/limits.ts";
 
 export { MIGRATIONS } from "./migrations.ts";
 
-export { PhoneUnavailable, TunnelsFull, TunnelsUnavailable } from "./ports.ts";
+export {
+	PhoneUnavailable,
+	TunnelsFull,
+	TunnelsGone,
+	TunnelsOvertaken,
+	TunnelsUnavailable,
+} from "./ports.ts";
 
-export type { Phone, Tunnels } from "./ports.ts";
+export type { Phone, Tunnels, Turn } from "./ports.ts";

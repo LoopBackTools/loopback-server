@@ -174,17 +174,26 @@ describe("a Mac's connection", () => {
 		moveOn(ada.store, 60_000);
 		await says120();
 
-		line.say(state(seen));
+		// As one that talks in a loop would, which has said more before it hears that it was closed.
+		for (let n = 0; n < 50; n += 1) {
+			line.say(state(seen));
+		}
+
 		expect(await line.closed).toBe(4009);
-		const lines = warnings.mock.calls.map((each) => JSON.stringify(each)).join("\n");
-		warnings.mockRestore();
-		expect(lines).toContain("connect.said_too_much");
-		expect(lines).not.toContain("Study Mac");
 
 		const again = await mac.connect();
 		await again.take();
 		again.say(state(seen));
 		expect(await again.take()).toMatchObject({ type: "seen" });
+
+		// That was taken after all of the others, as each is in its turn.
+		const lines = warnings.mock.calls
+			.map((each) => JSON.stringify(each))
+			.filter((each) => each.includes("connect.said_too_much"));
+
+		warnings.mockRestore();
+		expect(lines).toHaveLength(1);
+		expect(lines[0]).not.toContain("Study Mac");
 	});
 
 	it("takes any number of answers to the removals it was sent, and counts one said again", async () => {
@@ -432,15 +441,20 @@ describe("a Mac's connection", () => {
 			if (!isWhole) {
 				// oxlint-disable-next-line no-await-in-loop -- as above
 				const { removals } = await ada.devices();
+
 				// oxlint-disable-next-line no-await-in-loop -- as above
-				const code = await line.closed;
-				ended.add(`${code}, ${removals[0]?.finished === undefined ? "waits" : "finished"}`);
+				const came = await Promise.race([
+					line.closed.then(String),
+					line.take().then(({ type }) => type),
+				]);
+
+				ended.add(`${came}, ${removals[0]?.finished === undefined ? "waits" : "finished"}`);
 			}
 		}
 
 		errors.mockRestore();
-		// What fails after the answer was written, as setting the alarm may, finds the order finished.
-		expect([...ended].toSorted()).toEqual(["1011, finished", "1011, waits"]);
+		// Where only the alarm can't be set for what is due, the answer counts, and the alarm comes in a minute.
+		expect([...ended].toSorted()).toEqual(["1011, waits", "seen, finished"]);
 	});
 
 	it("stays when a call the edge gave up on reaches the store late, which changes nothing", async () => {
