@@ -276,6 +276,39 @@ describe("a tunnel of ours", () => {
 		expect((await replace()).status).toBe(200);
 	});
 
+	it("changes its key 20 times an hour at most, whichever of the person's Macs has it", async () => {
+		const ada = newPerson();
+
+		/** A Mac that has the tunnel now, and has changed its key `times` times. */
+		const after = async (times: number) => {
+			const device = await ada.add("mac", "A Mac");
+			const mac = macOn(ada, device);
+			expect((await mac.call("POST", "/tunnel")).status).toBe(202);
+			await comes(mac, { status: "ready" });
+
+			for (let n = 0; n < times; n += 1) {
+				// oxlint-disable-next-line no-await-in-loop -- one after another
+				expect((await mac.call("POST", "/tunnel/replace")).status).toBe(200);
+			}
+
+			return { device, mac };
+		};
+
+		// Neither giving the tunnel up nor being removed brings any back.
+		const { mac: first } = await after(10);
+		expect((await first.call("DELETE", "/tunnel")).status).toBe(204);
+		const { device } = await after(9);
+		await ada.remove({ device: device.id });
+		const { mac } = await after(1);
+
+		const refused = await mac.call("POST", "/tunnel/replace");
+
+		expect(Number(refused.headers.get("Retry-After"))).toBeGreaterThan(3400);
+		expect(await refusal(refused)).toBe("429 rate.limited");
+		moveOn(ada.store, 3_601_000);
+		expect((await mac.call("POST", "/tunnel/replace")).status).toBe(200);
+	});
+
 	it("has a change of its key tried 30 times an hour at most, though none comes to anything", async () => {
 		const { ada, mac, name } = await withTunnel();
 		const replace = async () => mac.call("POST", "/tunnel/replace");

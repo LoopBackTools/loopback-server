@@ -4,6 +4,7 @@ import type { AddressRequest, Tunnel, TunnelStatus } from "../contract/index.ts"
 import { randomHex } from "../domain/bytes.ts";
 import {
 	KEY_CHANGES_AN_HOUR,
+	KEY_CHANGES_OF_ALL_AN_HOUR,
 	KEY_TRIES_AN_HOUR,
 	TUNNEL_RESTS_AFTER,
 	TUNNELS_AN_HOUR,
@@ -583,9 +584,11 @@ export const forgetOldChanges = (now: number) =>
 	query`DELETE FROM key_changes WHERE at <= ${now - HOUR}`;
 
 /**
- * Runs `effect` as one of the changes of key a Mac may have in an hour. One that came to nothing doesn't
- * count as a change, so a Mac can try again while the tunnels are out of reach, but it does as a try:
- * each is asked of `Tunnels`, which everybody shares, and may have been done there though none was told.
+ * Runs `effect` as one of the changes of key a Mac may have in an hour, and a person whichever of their
+ * Macs had the tunnel then. One that came to nothing doesn't count as a change, so a Mac can try again
+ * while the tunnels are out of reach, but it does as a try: each is asked of `Tunnels`, which everybody
+ * shares, and may have been done there though none was told. A person's limit may be passed by a few, as a
+ * Mac that moves has two tunnels, and one that gave its tunnel up may have a change of it still under way.
  */
 const counted = <A, E, R>(mac: string, effect: Effect.Effect<A, E, R>) =>
 	Effect.gen(function* () {
@@ -596,14 +599,19 @@ const counted = <A, E, R>(mac: string, effect: Effect.Effect<A, E, R>) =>
 				yield* notStopped;
 				yield* forgetOldChanges(now);
 
-				const tries = yield* query<{ readonly at: number; readonly changed: number }>`
-					SELECT at, changed FROM key_changes WHERE mac = ${mac} ORDER BY at
-				`;
+				const all = yield* query<{
+					readonly mac: string;
+					readonly at: number;
+					readonly changed: number;
+				}>`SELECT mac, at, changed FROM key_changes ORDER BY at`;
 
-				const changes = tries.filter(({ changed }) => changed !== 0);
+				const changesOfAll = all.filter(({ changed }) => changed !== 0);
+				const changes = changesOfAll.filter((one) => one.mac === mac);
+				const tries = all.filter((one) => one.mac === mac);
 
 				const full = [
 					...(changes.length >= KEY_CHANGES_AN_HOUR ? changes.slice(0, 1) : []),
+					...(changesOfAll.length >= KEY_CHANGES_OF_ALL_AN_HOUR ? changesOfAll.slice(0, 1) : []),
 					...(tries.length >= KEY_TRIES_AN_HOUR ? tries.slice(0, 1) : []),
 				];
 

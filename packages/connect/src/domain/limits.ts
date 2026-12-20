@@ -72,11 +72,13 @@ export const FINISHED_EACH_MAC = 10;
 
 /**
  * Tunnels of ours: new ones an hour, how many may still be going before another is made, how often a
- * Mac's key changes in an hour and how often that is tried, and how long one goes unused before it rests.
+ * Mac's key changes in an hour, how often those of all the person's Macs do together, how often a change is
+ * tried for one Mac, and how long a tunnel goes unused before it rests.
  */
 export const TUNNELS_AN_HOUR = 5;
 export const TUNNELS_GOING_MAX = 5;
 export const KEY_CHANGES_AN_HOUR = 10;
+export const KEY_CHANGES_OF_ALL_AN_HOUR = 20;
 export const KEY_TRIES_AN_HOUR = 30;
 export const TUNNEL_RESTS_AFTER = 30 * DAY;
 
