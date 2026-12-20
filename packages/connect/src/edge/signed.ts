@@ -3,8 +3,8 @@ import { PASS_HEADER } from "../contract/index.ts";
 import { readPass } from "../domain/pass.ts";
 import type { PassKeys } from "../domain/pass.ts";
 import { Refusal, refuse, refuseFor } from "../domain/refusals.ts";
-import { readClaimed, readSigned } from "../domain/signature.ts";
-import type { Signed } from "../domain/signature.ts";
+import { prove, readClaimed, readSigned } from "../domain/signature.ts";
+import type { SignatureClock, Signed } from "../domain/signature.ts";
 import { FLAG_UNSET } from "../domain/keys.ts";
 import type { Counted, Limit, OfKey } from "./caller.ts";
 
@@ -38,11 +38,19 @@ interface Checks {
 	readonly limit: Limit;
 }
 
+/** What a call is refused with that wasn't signed as it came, or not now. Both are looked at twice. */
+const notSigned = {
+	SignatureInvalid: () => Effect.fail(refuse("signature.invalid")),
+	SignatureClock: ({ now }: SignatureClock) =>
+		Effect.fail(new Refusal<"signature.clock">({ code: "signature.clock", now })),
+};
+
 /**
  * A Mac's call to the store at `store`, checked as far as it can be without that store: its pass, then the
- * signature's time, its digest and the signature itself, then how often the key calls. Anybody can sign
- * with new keys without end, and only the pass tells those from a Mac's: so it is first, and nobody
- * without one wakes a store, or has us check a signature.
+ * signature and its time, then how often the key calls, and its body last. Anybody can sign with new keys
+ * without end, and only the pass tells those from a Mac's: so it is first, and nobody without one wakes a
+ * store, or has us check a signature. A body is held in memory until all of it has come, so none is read
+ * for a call that wasn't counted.
  */
 export const signedCall = (
 	request: Request,
@@ -81,20 +89,24 @@ export const signedCall = (
 			return yield* refuse("pass.invalid");
 		}
 
-		const signed = yield* readSigned(request, claimed).pipe(
+		const proven = yield* prove(request, claimed).pipe(
 			Effect.catchTags({
+				...notSigned,
 				SignatureUnknown: () => Effect.fail(refuse("keys.unknown")),
-				SignatureInvalid: () => Effect.fail(refuse("signature.invalid")),
 				CannotCheck: () => Effect.fail(refuse("server.not_configured", FLAG_UNSET)),
-				SignatureClock: ({ now }) =>
-					Effect.fail(new Refusal<"signature.clock">({ code: "signature.clock", now })),
+			}),
+		);
+
+		yield* counted(limit, { per: "key", id: proven.key.id, of });
+
+		const signed = yield* readSigned(request, proven).pipe(
+			Effect.catchTags({
+				...notSigned,
 				BodyTooLarge: () => Effect.fail(refuse("request.invalid", "The body is too large.")),
 				BodyLost: () => Effect.fail(refuse("request.invalid", "The body was broken off.")),
 				BodyLate: () => Effect.fail(refuse("request.timeout")),
 			}),
 		);
-
-		yield* counted(limit, { per: "key", id: signed.key.id, of });
 
 		return { ...signed, hasOlderPass: shown === "older" };
 	});

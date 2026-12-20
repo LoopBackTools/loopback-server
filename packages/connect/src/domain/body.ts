@@ -13,18 +13,29 @@ export class BodyLost extends Data.TaggedError("BodyLost") {}
 export class BodyLate extends Data.TaggedError("BodyLate") {}
 
 /**
+ * `taken`, with room for `length` bytes at least. It doubles each time it is full, so a body in many small
+ * pieces is copied only a few times over, and one that hardly sends anything holds hardly any memory.
+ */
+const roomFor = (taken: Uint8Array<ArrayBuffer>, length: number): Uint8Array<ArrayBuffer> =>
+	length <= taken.length
+		? taken
+		: new Uint8Array(taken.buffer.transfer(Math.min(BODY_MAX, Math.max(length, taken.length * 2))));
+
+/**
  * Reads a request's body, stopping as soon as it is too large or has taken too long: what the request says
- * of its own length isn't believed, and bytes that keep coming don't buy it more time.
+ * of its own length isn't believed, and bytes that keep coming don't buy it more time. `most` is how many
+ * bytes it may have.
  */
 export const readBody = (
 	request: Request,
+	most = BODY_MAX,
 ): Effect.Effect<Uint8Array<ArrayBuffer>, BodyTooLarge | BodyLost | BodyLate> =>
 	Effect.gen(function* () {
-		const all = new Uint8Array(BODY_MAX);
+		let all = new Uint8Array(0);
 		let length = 0;
 
 		if (request.body === null) {
-			return all.slice(0, 0);
+			return all;
 		}
 
 		// oxlint-disable-next-line typescript/no-unsafe-assignment -- a request's body is bytes, which the platform's types leave as any
@@ -44,12 +55,13 @@ export const readBody = (
 					return all.slice(0, length);
 				}
 
-				if (length + next.value.length > BODY_MAX) {
+				if (length + next.value.length > most) {
 					yield* drop;
 
 					return yield* new BodyTooLarge();
 				}
 
+				all = roomFor(all, length + next.value.length);
 				all.set(next.value, length);
 				length += next.value.length;
 			}

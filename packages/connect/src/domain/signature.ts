@@ -38,13 +38,19 @@ export interface Claimed {
 	readonly signature: string;
 }
 
-/** A request whose signature is good. */
-export interface Signed {
+/** A request whose signature is good. Of its body nothing is known yet but what it has to be. */
+export interface Proven {
 	readonly key: PublicKey;
 	/** Its number, to be used once. */
 	readonly nonce: string;
 	/** When it was signed, in milliseconds. */
 	readonly created: number;
+	/** The digest its body has to have, as its `Content-Digest` says, or none where it has no body. */
+	readonly digest: string | undefined;
+}
+
+/** A request whose signature is good, with the body that was signed. */
+export interface Signed extends Proven {
 	readonly body: Uint8Array<ArrayBuffer>;
 }
 
@@ -101,24 +107,14 @@ const signedLately = (created: number) =>
 	);
 
 /**
- * Checks a request's signature as it was `claimed`. What costs least is asked first, so one signed at
- * another time has none of its body read. Its age is looked at again once the body is there, which may
- * have taken a while. The signature was checked with the key it names when
- * this succeeds.
+ * Checks a request's signature as it was `claimed`, and reads nothing of its body: what was signed is the
+ * digest in its header, and whether the body is that one is asked by `readSigned` (RFC 9421, 7.2.5). What
+ * costs least is asked first. The signature was checked with the key it names when this succeeds.
  */
-export const readSigned = (
+export const prove = (
 	request: Request,
 	{ alg, keyid, nonce, created, hasDigest, parameters, signature }: Claimed,
-): Effect.Effect<
-	Signed,
-	| SignatureUnknown
-	| SignatureInvalid
-	| SignatureClock
-	| CannotCheck
-	| BodyTooLarge
-	| BodyLost
-	| BodyLate
-> =>
+): Effect.Effect<Proven, SignatureUnknown | SignatureInvalid | SignatureClock | CannotCheck> =>
 	Effect.gen(function* () {
 		if (alg !== CALL_ALG) {
 			return yield* new SignatureUnknown();
@@ -130,16 +126,9 @@ export const readSigned = (
 			Effect.catchTag("KeyInvalid", () => Effect.fail(new SignatureInvalid())),
 		);
 
-		const body = yield* readBody(request);
-		yield* signedLately(created);
-		const digest = request.headers.get("Content-Digest");
-		const hasBody = body.length > 0;
+		const digest = hasDigest ? request.headers.get("Content-Digest") : undefined;
 
-		if (hasBody !== hasDigest) {
-			return yield* new SignatureInvalid();
-		}
-
-		if (hasBody && digest !== (yield* Effect.promise(async () => digestOf(body)))) {
+		if (digest === null) {
 			return yield* new SignatureInvalid();
 		}
 
@@ -147,7 +136,7 @@ export const readSigned = (
 			`"@method": ${request.method}`,
 			// As the Mac called it, over TLS: a proxy in front that ended that asks here without.
 			`"@target-uri": ${request.url.replace(/^http:/, "https:")}`,
-			...(hasBody ? [`"content-digest": ${digest}`] : []),
+			...(digest === undefined ? [] : [`"content-digest": ${digest}`]),
 			`"@signature-params": ${parameters}`,
 		].join("\n");
 
@@ -157,5 +146,29 @@ export const readSigned = (
 			new Uint8Array(new TextEncoder().encode(base)),
 		);
 
-		return good ? { key, nonce, created, body } : yield* new SignatureInvalid();
+		return good ? { key, nonce, created, digest } : yield* new SignatureInvalid();
+	});
+
+/**
+ * Reads the body of a request whose signature was `proven`, and refuses another than was signed. How long
+ * ago it was signed is looked at again once the body is there, which may have taken a while.
+ */
+export const readSigned = (
+	request: Request,
+	proven: Proven,
+): Effect.Effect<Signed, SignatureInvalid | SignatureClock | BodyTooLarge | BodyLost | BodyLate> =>
+	Effect.gen(function* () {
+		// Where no digest was signed there is no body either, so the first byte of one is refused.
+		const body = yield* proven.digest === undefined
+			? readBody(request, 0).pipe(
+					Effect.catchTag("BodyTooLarge", () => Effect.fail(new SignatureInvalid())),
+				)
+			: readBody(request);
+
+		yield* signedLately(proven.created);
+
+		const digest =
+			body.length === 0 ? undefined : yield* Effect.promise(async () => digestOf(body));
+
+		return digest === proven.digest ? { ...proven, body } : yield* new SignatureInvalid();
 	});

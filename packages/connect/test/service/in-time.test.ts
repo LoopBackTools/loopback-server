@@ -166,6 +166,50 @@ describe("a call whose body doesn't end", () => {
 			}),
 	};
 
+	it.each([
+		["its signature isn't good", true, "401 signature.invalid", 0],
+		["its key has called too often", false, "429 rate.limited", 1],
+	] as const)(
+		"is asked for none of it, where a Mac's is refused before: %s",
+		async (why, allowed, refused, counts) => {
+			const limiter = vi.fn<Limit>(() => Effect.succeed(allowed));
+			const { call, fetch } = beforeStore(limiter);
+			const asked = vi.fn<() => void>();
+			// One that keeps nothing ready: it is asked for bytes only as somebody reads it.
+			const body = new ReadableStream<Uint8Array>({ pull: asked }, { highWaterMark: 0 });
+			const request = await callOf["a Mac's"](body);
+
+			if (why === "its signature isn't good") {
+				request.headers.set("Content-Digest", `sha-256=:${btoa("another body's")}:`);
+			}
+
+			expect(await refusal(await call(request))).toBe(refused);
+			expect(asked).not.toHaveBeenCalled();
+			expect(limiter).toHaveBeenCalledTimes(counts);
+			expect(fetch).not.toHaveBeenCalled();
+		},
+	);
+
+	it("is counted before any of it is read, also where it turns out to be another than was signed", async () => {
+		const counted = vi.fn<(when: string) => void>();
+		const { call, fetch } = beforeStore(() => Effect.sync(() => (counted("the key"), true)));
+
+		const body = new ReadableStream<Uint8Array>(
+			{
+				pull: (controller) => {
+					counted("the body");
+					controller.enqueue(new TextEncoder().encode(JSON_TEXT.replace("0", "1")));
+					controller.close();
+				},
+			},
+			{ highWaterMark: 0 },
+		);
+
+		expect(await refusal(await call(await callOf["a Mac's"](body)))).toBe("401 signature.invalid");
+		expect(counted.mock.calls.flat()).toEqual(["the key", "the body"]);
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
 	it.each(["a Mac's", "a person's"] as const)(
 		"is refused 30 seconds on, however steadily it arrives, and never reaches the store: %s",
 		async (whose) => {
