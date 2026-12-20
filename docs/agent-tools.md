@@ -1142,7 +1142,10 @@ plugin puts to the person before Claude Code's own check:
   every Bash command; the server alone decides which are put to the person: those `OUTWARD_COMMANDS`
   names (`src/edge/outward.ts`), matched in every command of the line, past assignments, `command`,
   `env` and the other wrappers, by the program's name, through `bash -c`, git's global options and
-  each program's own, as whole words. Every other call from PreToolUse, and every other tool, is
+  each program's own, as whole words. A command it can't read is put to the person too: one longer
+  than 65,536 characters, one that nests scripts, `env`'s splits or substitutions more than eight deep or
+  takes more than 262,144 characters of reading, what is read again counted again, or a Bash call that
+  names no command. Every other call from PreToolUse, and every other tool, is
   answered no opinion, `{}`, by the edge, in memory: no core, store, meter or line hears of it, and
   nothing of the command comes back. Claude Code reads it as no decision, and its own flow runs:
   2.1.333 and 2.1.335 act on `{}` there as on the empty answer, and as on no hook at all.

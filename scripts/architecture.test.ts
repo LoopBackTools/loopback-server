@@ -9,10 +9,11 @@ import type { Import } from "../tools/architecture/imports.ts";
  *
  *     server/core        →  contract, server/rpc, server/log, server/restart.ts
  *     server/rpc         →  contract, server/log
- *     server/edge        →  contract, server/rpc, server/log, server/names.ts, server/restart.ts,
- *                           server/composite.ts
+ *     server/edge        →  contract, server/rpc, server/log, server/names.ts, server/body.ts,
+ *                           server/restart.ts, server/composite.ts
  *     server/log         →  nothing of the workspace
  *     server/names.ts    →  nothing at all
+ *     server/body.ts     →  nothing at all
  *     server/restart.ts  →  nothing of the workspace
  *     server/composite.ts →  nothing at all
  *     server/release     →  Node's own modules, and semver once it has verified it
@@ -56,7 +57,8 @@ import type { Import } from "../tools/architecture/imports.ts";
  * run through `restart.ts`, which is how a store meets newer code, and `rpc/` brings only the line's
  * leaf its answers are carried in. `names.ts` is the rule a display name is held to, and
  * `composite.ts` the joined signature a token can be signed with: the edge's gate and a login import
- * both, so they import nothing.
+ * both, so they import nothing, and nor does `body.ts`, how a request's body is read, which the edge
+ * and any Worker beside it import.
  *
  * What crosses each core's binding, its answers' envelope and the `rpc` every call names, is its
  * RPC's `wire.ts`, which only the modules that read it or answer it import (`WIRE_READERS`): the
@@ -99,11 +101,12 @@ const EDGE = `${SERVER_SRC}/edge`;
 const LOG = `${SERVER_SRC}/log`;
 const RELEASE = `${SERVER_SRC}/release`;
 const NAMES = `${SERVER_SRC}/names.ts`;
+const BODY = `${SERVER_SRC}/body.ts`;
 const RESTART = `${SERVER_SRC}/restart.ts`;
 const COMPOSITE = `${SERVER_SRC}/composite.ts`;
 
 /** The server's parts, by the folder or file each one's source is in. Every module is in one. */
-const SERVER_PARTS = [CORE, RPC, EDGE, LOG, RELEASE, NAMES, RESTART, COMPOSITE];
+const SERVER_PARTS = [CORE, RPC, EDGE, LOG, RELEASE, NAMES, BODY, RESTART, COMPOSITE];
 
 const MESSAGES_SRC = "packages/messages/src";
 
@@ -124,6 +127,7 @@ const ALLOWED: Reach = {
 	[EDGE]: ["@loopbacktools/contract"],
 	[LOG]: [],
 	[NAMES]: [],
+	[BODY]: [],
 	[RESTART]: [],
 	[COMPOSITE]: [],
 	"packages/client/src": ["@loopbacktools/contract"],
@@ -209,10 +213,11 @@ const ALLOWED_REACH: Reach = {
 	// line's helper, which the edge writes through, and which names that version; the rule its gate
 	// holds a display name to; the joined signature it checks a token's with; and the build it runs,
 	// read as a store reads its own.
-	[EDGE]: [RPC, LOG, NAMES, RESTART, COMPOSITE],
+	[EDGE]: [RPC, LOG, NAMES, BODY, RESTART, COMPOSITE],
 	[LOG]: [],
 	[RELEASE]: [],
 	[NAMES]: [],
+	[BODY]: [],
 	[RESTART]: [],
 	[COMPOSITE]: [],
 };
@@ -222,7 +227,7 @@ const ALLOWED_REACH: Reach = {
  * its names to the gate's rule costs it no more than the rule, and a script that imports the joined
  * signature to sign with brings none of the server.
  */
-const NOTHING = [NAMES, COMPOSITE];
+const NOTHING = [NAMES, BODY, COMPOSITE];
 
 /**
  * The parts that import nothing but Node's own modules (`node:*`) and their own files, and the

@@ -181,6 +181,20 @@ describe("the display-name rule", () => {
 	});
 });
 
+describe("the reader of a request's body", () => {
+	it("is published at `/body`, alone, so a Worker that imports it takes nothing else", async () => {
+		expect(manifest.exports["./body"]).toBe("./src/body.ts");
+		expect(manifest.publishConfig.exports["./body"]).toEqual({
+			types: "./dist/src/body.d.ts",
+			default: "./dist/src/body.js",
+		});
+		expect(Object.keys(await import("../../src/body.ts")).toSorted()).toEqual([
+			"readBody",
+			"withoutStrayBody",
+		]);
+	});
+});
+
 /** A deployment whose calls wait 300 ms for the person, so a hook's call answers soon. */
 const impatient = () =>
 	deploy({ budgets: () => budgetsFor("free", { ...TEST_BUDGETS, waitMs: 300 }) });

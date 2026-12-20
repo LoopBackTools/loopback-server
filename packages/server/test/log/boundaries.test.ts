@@ -126,16 +126,11 @@ const until = async (ready: () => boolean, what: string) => {
 const later = () => new RetryLater("This workspace's core is being updated. Try again.");
 
 /** A 2025-era client's cancel of its call 3, in its session. */
-const cancelling = () =>
-	new Request("https://loopback.test/mcp", {
-		method: "POST",
-		headers: { "Content-Type": "application/json", "Mcp-Session-Id": "session-1" },
-		body: JSON.stringify({
-			jsonrpc: "2.0",
-			method: "notifications/cancelled",
-			params: { requestId: 3 },
-		}),
-	});
+const cancelling = {
+	jsonrpc: "2.0",
+	method: "notifications/cancelled",
+	params: { requestId: 3 },
+};
 
 const serve = async () => new Response(null, { status: 202 });
 
@@ -1000,7 +995,7 @@ describe("a failure at a boundary", () => {
 		] as const) {
 			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const answered = await servingSessions(
-				cancelling(),
+				cancelling,
 				{
 					session: "session-1",
 					requestId,

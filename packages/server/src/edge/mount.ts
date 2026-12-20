@@ -69,7 +69,10 @@ export interface Mount<E extends EdgeEnv> {
 
 /** What a mount serves one caller: its paths, and its part of the MCP server. */
 export interface MountServed {
-	/** Answers the caller's request to one of the mount's paths. */
+	/**
+	 * Answers the caller's request to one of the mount's paths. Its body is in memory, at most 4 MiB:
+	 * the edge took it in (`takeIn`), and refused one it couldn't.
+	 */
 	fetch(request: Request): Promise<Response>;
 	readonly mcp: McpPart;
 }

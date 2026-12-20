@@ -1327,7 +1327,7 @@ describe("what the edge reads of an MCP request before the SDK does", () => {
 		expect(ask.kind === "review" && ask.prompt.content).toEqual([{ type: "markdown", text }]);
 	});
 
-	it("answers a request whose body fails as it is read as the SDK answers it, not as a fault of its own", async () => {
+	it("answers a request whose body fails as it is read with the error the SDK has for it, not as a fault of its own", async () => {
 		const ctx = createExecutionContext();
 
 		const response = await deploy({}).fetch(
@@ -1355,7 +1355,10 @@ describe("what the edge reads of an MCP request before the SDK does", () => {
 			body: {
 				jsonrpc: "2.0",
 				id: null,
-				error: { code: -32_700, message: expect.stringMatching(/^Parse error/) },
+				error: {
+					code: -32_700,
+					message: "The request ended before all of it was sent. Send it again.",
+				},
 			},
 		});
 	});

@@ -27,7 +27,7 @@ line and how a store meets newer code.
 `scripts/architecture.test.ts` and `packages/server/test/arch` hold the direction. The edge
 reaches the core only through `rpc/`, and the core knows nothing of the edge or the release check.
 
-## The nine entry points of `server`
+## The 10 entry points of `server`
 
 | Entry point                       | Runs in          | What it is                                                                                                                                                                                                                                                                                                                  |
 | --------------------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -35,6 +35,7 @@ reaches the core only through `rpc/`, and the core knows nothing of the edge or 
 | `@loopbacktools/server/rpc`       | an edge          | `CoreCalls`, typed with the contract's messages, and `coreCalls`, the adapter every caller reads a core through; `CORE_CALLS`, `REPEATABLE_CALLS`, `RAW_CALLS`, `OPERATIONS` and `eventsUpgrade`; and the treaty its answers are carried in (`ServiceResult`, `CallFailed`, `answerOf`, `RPC_REVISION`).                    |
 | `@loopbacktools/server/wire`      | an edge          | `CoreRpc`: the core's calls as they cross the binding, each naming `rpc` and answering a `ServiceResult`, for the adapter, the core and a deployment's ports alone.                                                                                                                                                         |
 | `@loopbacktools/server/edge`      | an edge Worker   | `createEdge`, the ports and mounts it takes, the gates, budgets and addresses it uses, and which tools answer with a task.                                                                                                                                                                                                  |
+| `@loopbacktools/server/body`      | any Worker       | `readBody` and its `BodyLimits`: a request's body read whole, at most so long and for no longer than it may take, with why it wasn't (`BodyUnread`) answered and never thrown. It imports nothing.                                                                                                                          |
 | `@loopbacktools/server/log`       | any Worker       | The one log line (`log`, `loggerLayer`, `SafeMessage`), its boundaries (`resultAt` for an RPC call, `answeredAt` for an HTTP request, `isRemote`, `local`), the treaty a Worker answers an RPC call in, and the server's `EVENTS`.                                                                                          |
 | `@loopbacktools/server/names`     | any Worker       | `nameProblem` and `NAME_MAX`: the rule `jwtGate` holds a display name to, with the reason, for a login to refuse at save. It imports nothing.                                                                                                                                                                               |
 | `@loopbacktools/server/release`   | Node             | `packRelease`, `checkReleases`: release lines, the check that an install is them, and the readers of the pin and the vendor note.                                                                                                                                                                                           |
@@ -937,6 +938,25 @@ never aborts the request's signal when a client disconnects. The test Worker set
 (`test/edge/cloudflare.config.ts`). Check a deployment's handling of a departed agent on a deployed
 stage, never only locally, where workerd also breaks a callback's stub when its client aborts.
 
+### A request's body
+
+The edge takes in each request's body once, whole, before anything reads it (`takeIn`,
+`src/edge/bodies.ts`): at most 4 MiB, within the deployment's `bodyMs` (`Budgets`, 60 s on either
+plan). It does so only after the gate and the deployment's admission let the caller in, so nobody
+turned away has a body read; on `/mcp`, where a caller the deployment refuses is still served, after
+the gate alone. What reads the body next, a generated route, the MCP SDK or a mount, reads it from
+memory. The time is the body's alone: a call then waits for the person as long as its wait allows.
+
+A body that isn't taken in is answered, and nothing is logged of it: 413 when it is too large, 408 when it
+took too long, and 400 when it ended before all of it was sent. Each is a `request.invalid` problem,
+and on `/mcp` a JSON-RPC error.
+
+An upload is the one operation that takes a body and asks for no bearer token. Its body is never
+taken in: it stays a stream, which the core holds to the ticket's own limits (see "Uploads and tickets").
+
+`@loopbacktools/server/body` is the reader itself, for a Worker beside the edge that takes bodies of
+its own.
+
 ### A caller that cancels without leaving
 
 An MCP client of the 2025 era, which is the SDK's default, cancels a tool call without leaving. It
@@ -961,9 +981,10 @@ Only the inbox's calls are named. A mount's tool call names no call (`MountReque
 2025-era client's cancel of one reaches nothing: the call goes on to answer, and the client drops the
 answer.
 
-The edge finds these by reading at most 64 KiB of a POST from a copy of its body, ahead of the SDK
-(`src/edge/mcp/cancel.ts`). A longer body, such as a large review, and one that fails as it is read,
-are left to the SDK, which answers them as it would without the edge's look.
+The edge finds these in the body it took in (see "A request's body"), parsed once and handed on to the
+SDK parsed (`src/edge/mcp/cancel.ts`). A body that is no JSON is left to the SDK to answer, and so is a
+batch longer than the SDK takes (`BATCH_MAX`, 100 messages), which it refuses whole: the core is told of
+none of its cancels.
 
 The core keeps a call under a hash of the caller's actor and its name, in the caller's own store.
 When a call is cancelled, its wait stops at once, or as it opens, if the cancel came first. A reply is

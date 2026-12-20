@@ -18,6 +18,34 @@
   `EdDSA`, `ES256` and `RS256`, as before. With it, the Worker needs that flag, and one without it answers such
   a token with 500 `server.not_configured`, and never a 401.
 
+## [0.12.3] - 2026-12-20
+
+Loopback's contract is unchanged, at revision 6, Messages' at revision 2, and the cores' RPC at revision 2.
+A deployment on 0.12.2 has nothing to set, and its edge serves cores on 0.12.2 as they are.
+
+- **The edge takes in a request's body once, whole, up to 4 MiB and within 60 seconds**, at the contract's
+  routes, at `/mcp` and at a mount's paths, after the gate let the caller in. A larger body is answered 413,
+  one that takes longer 408, and one that ends before all of it was sent 400, each as `request.invalid`, and
+  on `/mcp` as a JSON-RPC error. The time ends with the body, so a call waits for its reply as long as ever.
+  Uploads stay streams, with their own limits. A GET or a HEAD is answered without any body it came with,
+  which no mount is handed.
+- **A hook's call to `/agent/*` over HTTP may have at most 4 MiB, like any other body.** One that is larger
+  is answered 413, and no longer cut to the most an ask holds. A hook that is answered with an error gives no
+  decision, so the session carries on as it would without the hook. Loopback's plugins call through `/mcp`,
+  which took at most 4 MiB before too.
+- **`Budgets` gains `bodyMs`**, how long a body may take to arrive: 60 seconds on either plan, and at most
+  that (`MAX_BODY_MS`). `budgetsFor` fills it in.
+- **`@loopbacktools/server/body` is a new entry point**, with `readBody`: a request's body read whole, held to
+  a size and a time, with what went wrong answered and never thrown; and `withoutStrayBody`, a GET or a HEAD
+  without the body it came with.
+- **A command the edge can't read is put to the person.** `ask_permission` from PreToolUse asks for a Bash
+  command of more than 65,536 characters, for one that nests scripts, `env`'s splits or substitutions more
+  than eight deep or takes more than 262,144 characters of reading, and for a Bash call that names no
+  command, as it asks for an outward one. It reads `env`'s `-S` in each way env takes it.
+- **The contract package's `shellCommands` answers nothing for a line that nests substitutions more than
+  eight deep**, or past the most that is read of one command (`SHELL_READING_MOST`), which the lines of one
+  command share by its new second argument, a `ShellReading`.
+
 ## [0.12.2] - 2026-12-18
 
 Loopback's contract is unchanged, at revision 6, Messages' at revision 2, and the cores' RPC at revision 2.

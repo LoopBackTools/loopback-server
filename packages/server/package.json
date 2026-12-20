@@ -1,6 +1,6 @@
 {
 	"name": "@loopbacktools/server",
-	"version": "0.12.2",
+	"version": "0.12.3",
 	"description": "The Loopback server: the core that holds every space's asks, its RPC, the edge every deployment serves in front of it, and the check that an install is the release.",
 	"homepage": "https://github.com/LoopBackTools/loopback-server/tree/main/packages/server#readme",
 	"license": "MIT",
@@ -15,6 +15,7 @@
 	],
 	"type": "module",
 	"exports": {
+		"./body": "./src/body.ts",
 		"./composite": "./src/composite.ts",
 		"./core": "./src/core/index.ts",
 		"./edge": "./src/edge/index.ts",
@@ -27,6 +28,10 @@
 	},
 	"publishConfig": {
 		"exports": {
+			"./body": {
+				"types": "./dist/src/body.d.ts",
+				"default": "./dist/src/body.js"
+			},
 			"./composite": {
 				"types": "./dist/src/composite.d.ts",
 				"default": "./dist/src/composite.js"

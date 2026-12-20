@@ -80,6 +80,8 @@ describe("the server line, as pnpm pack:release packs it", () => {
 			"@loopbacktools/server": [
 				"dist/src/edge/generated/",
 				"dist/src/log/generated/",
+				"dist/src/body.d.ts",
+				"dist/src/body.js",
 				"dist/src/composite.d.ts",
 				"dist/src/composite.js",
 				"dist/src/core/index.d.ts",

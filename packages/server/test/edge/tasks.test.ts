@@ -1245,11 +1245,11 @@ describe("the auto-mode hook's tool", () => {
 			sent.set(name, sentId(answer));
 		}
 
-		// Over HTTP the same: a block just too large is cut, not refused; and so is one past the 8 MB a
-		// store's row may hold, which MCP's 4 MiB never lets through.
+		// Over HTTP the same: a block just too large is cut, not refused; and so is one of megabytes,
+		// under the 4 MiB a request's body may have there too.
 		const routes = {
 			routed: `${"x".repeat(room)}y`,
-			routedPastARow: "x".repeat(9 * 1024 ** 2),
+			routedMegabytes: "x".repeat(3 * 1024 ** 2),
 		};
 
 		for (const [name, content] of Object.entries(routes)) {
@@ -1279,7 +1279,7 @@ describe("the auto-mode hook's tool", () => {
 		expect(bytes(promptOf("fits"))).toBe(MAX_ASK_BYTES);
 
 		// The most that fits, to the byte.
-		for (const name of ["over", "megabytes", "routed", "routedPastARow"]) {
+		for (const name of ["over", "megabytes", "routed", "routedMegabytes"]) {
 			expect(promptOf(name), name).toEqual(shown("x".repeat(cutRoom), true));
 		}
 
