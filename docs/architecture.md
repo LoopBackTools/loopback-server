@@ -853,12 +853,20 @@ units of the deployment's served behind the edge, which the edge names nowhere. 
 mount's take; the headers its paths speak, `headers`, each by its name with the value every answer
 to its paths names, as Messages' `Loopback-Messages-Revision`; its skill files, `skills`, each skill
 in a folder of its own; the names of the tools its part registers, `tools`; the MCP extensions its
-part serves beside its tools, `extensions`, by their ids; and `serve(admitted, env, ctx, budgets, requestId)`, what it serves a caller the gate let in, a
-`MountServed`, or `undefined` for one it serves nothing, handed the deployment's budgets, so a call
-to its paths waits as long as its part's calls do and the mount reads no setting of its own, and the
-request's id, which a line the mount writes of the request names, as the incident its caller is told
-does. A
-`MountServed` is the `fetch` that answers the caller's requests to the mount's paths, and `mcp`, the
+part serves beside its tools, `extensions`, by their ids; `cores(env)`, how its cores are read from
+the environment, each then asked for by the caller's access and the request's id; `serves(env)`,
+whom of the callers the gate let in it serves, everyone without it; and `serve(call)`, what it serves
+one of them with, a `MountServed`.
+
+The edge reads a mount's `cores` and `serves` from the environment, once, as a request first needs
+them, and the mount is handed the caller's call alone (`MountCall`), never the environment: who the
+gate let in and until when; the request's id, which a line the mount writes of the request names, as
+the incident its caller is told does; `waitUntil`; the deployment's budgets, so a call to its paths
+waits as long as its part's calls do and the mount reads no setting of its own; and `core()`, the core
+of the caller's workspace, which looks at the end of their credential as every call of the edge's own
+does ("While the credential lasts").
+
+A `MountServed` is the `fetch` that answers the caller's requests to the mount's paths, and `mcp`, the
 mount's part of the MCP server, a `McpPart`. `createEdge` refuses, `NotConfigured`, two mounts of one
 name, a path in neither form, a path another pattern takes too, a skill in a folder the inbox's
 skills or another mount's hold, a tool the inbox has (one it withholds from some callers included),
@@ -891,9 +899,8 @@ the inbox's: a mount's tools are served to a caller it refused, as to any caller
 
 `@loopbacktools/server/edge` publishes what a mount's part builds its tools from, so it builds none
 of its own: `MountRequest`; `waitOn` and `checkOn`, which take the request as it is, with
-`Departure`, `Departed`, `Wait` and `CallerGone`; `stillIn`, `looking` and `Looking`, which hold a call
-to the end of its caller's credential ("While the credential lasts"); and `agentRefusal` and
-`AgentRefusal`, the refusal an agent reads.
+`Departure`, `Departed`, `Wait` and `CallerGone`; `revisionCheck`, which holds a core to the revision
+its caller writes; and `agentRefusal` and `AgentRefusal`, the refusal an agent reads.
 
 A request to a mount's path is the edge's to authenticate, with its own gate: one the gate refuses
 is answered the edge's 401, whose challenge names the MCP server's resource metadata where the gate
@@ -937,9 +944,11 @@ upload as it begins and as it ends.
 
 A deployment's ports are in its calls and nowhere else, so a new route or tool has no way to one that
 doesn't look (`test/edge/call.types.ts`), and every operation of the contract is named, as one that is
-refused then or as one that acts for nobody (`test/edge/run-out.test.ts`). A mount reaches its own core
-itself, and looks the same way: `stillIn(admitted)` as it begins a call, once the request is in, and
-`looking(core, look)` for the core it goes to, as Messages' does.
+refused then or as one that acts for nobody (`test/edge/run-out.test.ts`). A mount is handed no way
+around it either: its caller's call is all it has, and the call's core looks as it is reached and at
+each call to it (`serving`, in `src/edge/deployment.ts`), and is methods alone (`MountMethods`). What a
+mount opens that outlives its request, as Messages' live socket, it opens with the end the call names
+(`MountCall.admitted.expiresAt`).
 
 ### Only the person answers
 

@@ -1,5 +1,5 @@
 import { agentRefusal, CORE_BEHIND, RetryLater } from "@loopbacktools/server/edge";
-import type { Looking } from "@loopbacktools/server/edge";
+import type { MountCall } from "@loopbacktools/server/edge";
 import { CallFailed, CODE_TEXT, isCallFailed, SafeMessage } from "@loopbacktools/server/log";
 import { Schema } from "effect";
 import { problem } from "../contract/index.ts";
@@ -62,18 +62,16 @@ export interface MessagesCall {
 	/** The workspace the gate let them into, whose core `core` reaches. */
 	readonly workspace: string;
 	/**
-	 * The core of the caller's workspace, reached as a call first needs it, so a caller who never
-	 * calls it, as one listing its tools, never asks the deployment for it (`MessagesCores.of`), once
-	 * it speaks the edge's revision of Messages' contract or a later one: one still behind is refused,
-	 * thrown as the server's edge throws it (`RetryLater`), as the server's edge checks its own core
-	 * (`revisionCheck`). Each call to it is refused once the caller's credential has run out, however
-	 * long the call has gone on (`Looking`).
+	 * The core of the caller's workspace, as the edge hands it the mount (`MountCall.core`): reached as
+	 * a call first needs it, so a caller who never calls it, as one listing its tools, never asks the
+	 * deployment for it (`MessagesCores.of`), once it speaks the edge's revision of Messages' contract
+	 * or a later one: one still behind is refused, thrown as the server's edge throws it
+	 * (`RetryLater`). It is refused, as each call to it is, once the caller's credential has run out,
+	 * however long the call has gone on.
 	 */
-	readonly core: () => Promise<Looking<MessagesCoreCalls>>;
+	readonly core: MountCall<MessagesCoreCalls>["core"];
 	/** When the caller's credential runs out, in epoch milliseconds: `Infinity` for one that never does. */
 	readonly expiresAt: number;
-	/** Throws the edge's refusal once the caller's credential has run out (`stillIn`). */
-	readonly look: () => void;
 	/** The wait one blocking call hands the core, made as the call is. */
 	readonly wait: () => Wait;
 }

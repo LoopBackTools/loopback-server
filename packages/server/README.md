@@ -172,10 +172,36 @@ no route of the edge's or other mount's takes, the `headers` its paths speak, ea
 every answer to them names, which the edge's CORS lets the inbox's origin send and read, its
 `skills`, each in a folder of its own, the
 `tools` its part registers, none the inbox's and each declared by one mount, the MCP `extensions`
-its part serves, each declared by one mount, and `serve(admitted, env, ctx, budgets, requestId)`,
-what it serves a caller the gate let in, handed the deployment's budgets and the request's id, which
-its lines name, or `undefined` for one it serves nothing, whose requests to its
-paths then answer 404. A caller the gate refuses gets the edge's 401, the deployment's admission
+its part serves, each declared by one mount, `cores(env)`, how its cores are read from the
+environment, `serves(env)`, whom of the callers the gate let in it serves, everyone without it, and
+`serve(call)`, what it serves one of them with. A caller it doesn't serve is answered 404 on its
+paths. The edge reads `cores` and `serves` from the environment, and hands the mount the caller's call
+alone (`MountCall`): who they are and until when, the request's id, which its lines name, `waitUntil`,
+the deployment's budgets, and `core()`, the core of their workspace:
+
+```ts
+const notes: Mount<Env, NotesCalls> = {
+	name: "notes",
+	paths: ["/notes/*"],
+	headers: {},
+	skills: {},
+	tools: ["read_notes"],
+	extensions: [],
+	cores: (env) => (access, requestId) => notesCalls(env.NOTES_CORE, access.workspace, requestId),
+	serves: (env) => (admitted) => env.NOTES_FOR.includes(admitted.access.workspace),
+	serve: (call) => ({
+		fetch: async (request) => answerNotes(request, await call.core()),
+		mcp: notesPart(call),
+	}),
+};
+```
+
+The call's core is refused, with the edge's own 401, once the caller's credential has run out, as the
+edge reaches it and at each call to it. So it is methods alone (`MountMethods`), and whatever else the
+mount acts through, as a bucket, is reached by one of them. What a mount opens that outlives the
+request, as a live socket, it opens to end at `call.admitted.expiresAt`.
+
+A caller the gate refuses gets the edge's 401, the deployment's admission
 isn't asked, and the answers name neither the inbox's revision nor its build: see the architecture's
 "The ports".
 
@@ -184,9 +210,8 @@ tools, to a caller the mount serves: its tools, its tasks under the server's one
 each by the ids it `owns`, and its skills. A 2025-era client's cancel of one of its calls reaches
 nothing: the call answers, and the client drops the answer. The edge hands it each request as a
 `MountRequest`, and publishes what its tools are built from as the inbox's are: `waitOn`, `checkOn`,
-`Departure`, `CallerGone` and `agentRefusal`. A mount reaches its own core itself, and holds each call to
-the end of its caller's credential as the edge holds its own, with `stillIn` and `looking`. See the
-architecture's "The ports", "While the credential lasts" and "MCP Tasks".
+`Departure`, `CallerGone` and `agentRefusal`. See the architecture's "The ports", "While the credential
+lasts" and "MCP Tasks".
 
 The edge `createEdge` makes says which paths it serves, its mounts' among them. A Worker that serves
 its inbox as its static assets gives them the edge's `workerFirst` as their `run_worker_first`,

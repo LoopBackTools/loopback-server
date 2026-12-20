@@ -66,12 +66,9 @@ export interface Deployment {
 	readonly mcp: ReturnType<typeof mcpOf>;
 	/**
 	 * The edge's mounts, by their names, in the order the deployment gave them: what each serves a
-	 * caller the gate let in, in this environment, or `undefined` for one it serves nothing.
+	 * caller the gate let in, in this environment, or `undefined` for one it serves nothing (`serving`).
 	 */
-	readonly mounts: ReadonlyMap<
-		string,
-		(admitted: Admitted, ctx: ExecutionContext, requestId: string) => MountServed | undefined
-	>;
+	readonly mounts: ReadonlyMap<string, Serving>;
 	/**
 	 * When the deploy of this edge was made, its version metadata's timestamp (`buildOf`), if its
 	 * environment says: what the edge names itself by on every answer (`Loopback-Build`), to the core
@@ -79,6 +76,59 @@ export interface Deployment {
 	 */
 	readonly build: string | undefined;
 }
+
+/** What a mount serves a caller the gate let in, for one request, or `undefined` for nothing. */
+type Serving = (admitted: Admitted, scope: RequestScope) => MountServed | undefined;
+
+/** What `read` gives, read as it is first needed and then kept: one that throws is read again. */
+const once = <A>(read: () => A): (() => A) => {
+	let kept: { readonly value: A } | undefined;
+
+	return () => {
+		kept ??= { value: read() };
+
+		return kept.value;
+	};
+};
+
+/**
+ * How a mount serves each caller in `env`: whom it serves and its cores are read from the environment
+ * here, and the mount is handed the caller's call, whose core looks whether they are still let in, as
+ * it is reached and at each call to it (`Looking`). It looks first itself, as the edge's own calls do
+ * (`callsOf`): who a caller is comes before what they may do, so one whose credential ran out during
+ * the request is answered the edge's 401, and the mount is asked nothing.
+ */
+const serving = <E extends EdgeEnv>(mount: Mount<E>, env: E, budgets: Budgets): Serving => {
+	const serves = once(() => mount.serves?.(env));
+	const cores = once(() => mount.cores(env));
+
+	return (admitted, scope) => {
+		const look = () => {
+			stillIn(admitted);
+		};
+
+		look();
+
+		if (serves()?.(admitted) === false) {
+			return undefined;
+		}
+
+		let reached: object | undefined;
+
+		return mount.serve({
+			...scope,
+			admitted,
+			budgets,
+			core: async () => {
+				look();
+
+				reached ??= await cores()(admitted.access, scope.requestId);
+
+				return looking(reached, look);
+			},
+		});
+	};
+};
 
 /**
  * Reads each of a deployment's ports from an environment, once, and builds what they shape, its
@@ -112,12 +162,7 @@ export const deploymentFrom = <E extends EdgeEnv>(
 			build,
 		}),
 		mcp: mcpOf(budgets, mcpMounts),
-		mounts: new Map(
-			mounts.map((mount) => [
-				mount.name,
-				(admitted, ctx, requestId) => mount.serve(admitted, env, ctx, budgets, requestId),
-			]),
-		),
+		mounts: new Map(mounts.map((mount) => [mount.name, serving(mount, env, budgets)])),
 		build,
 	};
 };

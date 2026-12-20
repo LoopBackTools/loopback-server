@@ -38,8 +38,52 @@
   its caller is answered once the credential has run out. `jwtGate` names it for a token sent as DPoP. Without
   it, the edge answers with its own `Bearer` challenge. `Admitted.expiresAt` is a time in ms or `Infinity`: a
   caller whose gate gives neither is answered that 401.
-- **For a mount of a deployment's own:** `stillIn` and `looking` are published, so a mount holds its calls to the
-  caller's credential as the edge does. A mount that calls a core of its own should use them.
+- **A mount is handed its caller's call, and no environment** (`MountCall`). The edge reads the mount's cores from the
+  environment, and the call's `core()` looks at the end of the caller's credential as it is reached and at each call
+  to it, as the edge's own do. A caller whose credential has run out by the time the mount would be handed their call
+  is answered the edge's 401. A deployment that mounts only Messages has nothing to change.
+- **For a mount of a deployment's own, `Mount` changes.** `serve(admitted, env, ctx, budgets, requestId)` is `serve(call)`,
+  and two members say what it read from the environment: `cores`, how its cores are read, and `serves`, whom it serves,
+  which can be left out where that is everyone. Before:
+
+  ```ts
+  const notes: Mount<Env> = {
+  	// name, paths, headers, skills, tools and extensions, as they are
+  	serve: (admitted, env, ctx, budgets, requestId) => {
+  		if (!env.NOTES_FOR.includes(admitted.access.workspace)) {
+  			return undefined;
+  		}
+
+  		const core = notesCalls(env.NOTES_CORE, admitted.access.workspace, requestId);
+
+  		return {
+  			fetch: (request) => answerNotes(request, admitted, core, budgets, ctx),
+  			mcp: notesPart(admitted, core),
+  		};
+  	},
+  };
+  ```
+
+  After:
+
+  ```ts
+  const notes: Mount<Env, NotesCalls> = {
+  	// name, paths, headers, skills, tools and extensions, as they are
+  	cores: (env) => (access, requestId) => notesCalls(env.NOTES_CORE, access.workspace, requestId),
+  	serves: (env) => (admitted) => env.NOTES_FOR.includes(admitted.access.workspace),
+  	serve: (call) => ({
+  		fetch: async (request) =>
+  			answerNotes(request, call.admitted, await call.core(), call.budgets),
+  		mcp: notesPart(call),
+  	}),
+  };
+  ```
+
+  - `Mount` names the core's type second, `Mount<Env, NotesCalls>`, and `call.core()` answers it. Whatever else the mount
+    acts through, as a bucket, it reaches by a method of what `cores` gives: a core is methods alone (`MountMethods`).
+  - `admitted`, `budgets` and `requestId` are the call's, and `ctx.waitUntil` is `call.waitUntil`.
+  - What outlives the request, as a live socket, is opened to end at `call.admitted.expiresAt`.
+
 - **`AgentCaller.wait` is a function,** which makes the wait as the call goes to its core. Only a deployment that
   runs `AGENT_OPERATIONS` itself is affected: give `wait: () => waitOn(call)` where it gave `wait: waitOn(call)`.
 

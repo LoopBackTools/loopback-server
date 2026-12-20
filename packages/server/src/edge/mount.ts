@@ -6,15 +6,23 @@ import type { Budgets } from "./budgets.ts";
 import { TOOL_NAMES } from "./generated/mcp.gen.ts";
 import { TASKS_EXTENSION_ID } from "./generated/mcp-runtime.gen.ts";
 import type { TasksExtension, TaskStore } from "./generated/mcp-runtime.gen.ts";
-import type { Admitted, EdgeEnv } from "./ports.ts";
+import type { Looking } from "./looking.ts";
+import type { Access, Admitted, EdgeEnv, RequestScope } from "./ports.ts";
 import { NotConfigured } from "./problems.ts";
 
 /**
  * A unit a deployment serves behind the edge, which the edge names nowhere: paths of its own, which
  * the edge answers behind its gate, a part of the edge's MCP server, and skill files beside the
  * inbox's. A deployment hands each to `createEdge`, after its ports.
+ *
+ * The environment the Worker was handed is the edge's to read, as it reads its ports: the mount says
+ * how its cores are read from it (`cores`), and whom it serves (`serves`), and what it serves a caller
+ * with is their call alone (`MountCall`), whose core looks by itself whether the caller is still let
+ * in. A mount that reads the environment itself, as from `cloudflare:workers`, acts outside its
+ * caller's call, and nothing looks at their credential's end for it. `Core` is its core, as the mount calls it: everything it acts through for a caller, each way a
+ * method of it (`MountMethods`).
  */
-export interface Mount<E extends EdgeEnv> {
+export interface Mount<E extends EdgeEnv, Core extends MountMethods<Core> = object> {
 	/** What the mount is called: its own among an edge's mounts, as `messages`. */
 	readonly name: string;
 	/**
@@ -51,20 +59,67 @@ export interface Mount<E extends EdgeEnv> {
 	 */
 	readonly extensions: ReadonlyArray<string>;
 	/**
-	 * What it serves a caller the gate let in, in the environment the Worker was handed, or
-	 * `undefined` for a caller it serves nothing. `budgets` are the deployment's, read from that
-	 * environment once (`EdgePorts.budgets`): how long a call to its paths may wait, as its part's
-	 * calls are told by their request (`MountRequest.budgets`), so a mount reads no setting of its own.
-	 * `requestId` is the request's id, which every line logged of it, and every incident its caller is
-	 * told, names: a line the mount writes of the request names it too.
+	 * Its cores, as the environment the Worker was handed gives them. The edge reads them once for each
+	 * environment, as a call first needs a core: one that can't be read, as where the deployment lacks a
+	 * setting, fails that call alone, and the next reads it again.
 	 */
-	serve(
-		admitted: Admitted,
-		env: E,
-		ctx: ExecutionContext,
-		budgets: Budgets,
-		requestId: string,
-	): MountServed | undefined;
+	readonly cores: (env: E) => MountCores<Core>;
+	/**
+	 * Whom it serves, as the environment the Worker was handed says, read from it once too: to a caller
+	 * the gate let in and it doesn't serve, its paths are ones no one serves, and none of its tools or
+	 * skills is listed. Without it, it serves everyone the gate lets in.
+	 */
+	readonly serves?: (env: E) => (admitted: Admitted) => boolean;
+	/** What it serves a caller with, for one request: their call is all it is handed. */
+	serve(call: MountCall<Core>): MountServed;
+}
+
+/**
+ * What a mount's core may be: methods alone. Each looks, as it is called, whether the caller is still
+ * let in (`Looking`), which a thing the core held beside them, as a bucket, wouldn't: such a thing is
+ * reached by a method.
+ */
+export type MountMethods<Core> = object & {
+	// oxlint-disable-next-line anti-slop/no-unknown-returns, quality/no-unknown-returns -- a constraint that takes any method, whatever it answers: the core's own type names each answer, and that is what a mount reads
+	readonly [Name in keyof Core]: (...args: never) => unknown;
+};
+
+/**
+ * The core that holds the workspace `access` opens, for a caller the gate let in to it, as the mount
+ * calls it: read through the mount's adapter, and checked to speak its revision (`revisionCheck`),
+ * where its contract has one. `requestId` is the request's, which every line logged of it, and every
+ * incident its caller is told, names: a line written of the core's calls names it too. One that can't
+ * be reached throws, as `RetryLater` while it is made or updated, or `NotConfigured`, which the edge
+ * answers as it answers its own.
+ */
+export type MountCores<Core extends MountMethods<Core>> = (
+	access: Access,
+	requestId: string,
+) => Core | Promise<Core>;
+
+/**
+ * One caller's call, as the edge hands it a mount for one request: everything the mount serves them
+ * with, and all it is handed (`test/edge/call.types.ts`). A mount acts for a caller only through their
+ * call's core, which looks first whether the credential that let them in still lasts, as the calls of
+ * the edge's own routes do (`EdgeCall`).
+ */
+export interface MountCall<Core extends MountMethods<Core>> extends RequestScope {
+	/**
+	 * Who the gate let in, and until when (`expiresAt`): a wait ends before then, and what outlives the
+	 * request, as a live socket, is opened to end then, as its core is told with the call that opens it.
+	 */
+	readonly admitted: Admitted;
+	/**
+	 * The deployment's budgets, read from its environment once (`EdgePorts.budgets`): how long a call to
+	 * the mount's paths may wait, as its part's calls are told by their request (`MountRequest.budgets`).
+	 */
+	readonly budgets: Budgets;
+	/**
+	 * The core of the caller's workspace (`Mount.cores`), reached as a call first needs it and kept for
+	 * the request: one that couldn't be reached is asked for again. Both this and each call to the core
+	 * it gives are refused, with the edge's own 401, once the caller's credential has run out.
+	 */
+	readonly core: () => Promise<Looking<Core>>;
 }
 
 /** What a mount serves one caller: its paths, and its part of the MCP server. */

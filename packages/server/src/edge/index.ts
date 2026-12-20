@@ -7,7 +7,16 @@
  */
 export { createEdge } from "./edge.ts";
 
-export type { McpPart, Mount, MountRequest, MountServed, MountTasks } from "./mount.ts";
+export type {
+	McpPart,
+	Mount,
+	MountCall,
+	MountCores,
+	MountMethods,
+	MountRequest,
+	MountServed,
+	MountTasks,
+} from "./mount.ts";
 
 // What a mount's part of the MCP server builds its tools' waits and answers from, as the inbox's
 // tools are built: a wait bound to the request (`MountRequest`), and the refusal an agent reads.
@@ -16,10 +25,6 @@ export { CallerGone, checkOn, type Departure, waitOn } from "./wait.ts";
 export type { Departed, Wait } from "../rpc/types.ts";
 
 export { type AgentRefusal, agentRefusal } from "@loopbacktools/contract";
-
-// How a mount holds its calls to the end of their caller's credential, as the edge holds its own: it
-// looks once a request is in, and each time a call goes to what it acts on.
-export { type Looking, looking, stillIn } from "./looking.ts";
 
 export {
 	type Access,

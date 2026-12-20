@@ -5,13 +5,14 @@ import {
 	SOCKET_LASTS_HEADER,
 } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
-import { Predicate } from "effect";
+import { Effect, Predicate } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
-import { createEdge, NotConfigured } from "../../src/edge/index.ts";
-import type { Admit, Mount } from "../../src/edge/index.ts";
+import { createEdge, NotConfigured, RetryLater } from "../../src/edge/index.ts";
+import type { Admit, EdgePorts, Mount, MountCall } from "../../src/edge/index.ts";
 import { PORTS, TEST_BUDGETS } from "./deployment.ts";
-import { fixture } from "./fixture-mount.ts";
+import { fixture, fixtureCore } from "./fixture-mount.ts";
+import type { FixtureCore } from "./fixture-mount.ts";
 import { BASE, deploy, fetchEdge, jwtDeployment, ORIGIN, TOKENS } from "./helpers.ts";
 import type { JsonObject } from "../json.ts";
 
@@ -51,13 +52,23 @@ describe("a mount's paths", () => {
 		expect(asked.map(({ access }) => access.workspace)).toEqual(["acme"]);
 	});
 
-	it("hands the mount the deployment's budgets with each caller it asks about", async () => {
-		const { mount, budgets } = fixture();
+	it("hands the mount a caller's call and nothing else: who they are, the request's id, the deployment's budgets, work after the answer, and their core", async () => {
+		const { mount, asked, calls } = fixture();
+		const ray = "8f1c2d3e4a5b6c7d-LHR";
+		const headers = { ...OWNER, "CF-Ray": ray };
 
-		const response = await fetchEdge(AT, { headers: OWNER }, deploy({}, [mount]));
+		const response = await fetchEdge(AT, { headers }, deploy({}, [mount]));
 
 		expect(response.status).toBe(200);
-		expect(budgets).toEqual([TEST_BUDGETS]);
+		expect(calls).toEqual([
+			{
+				admitted: asked[0],
+				requestId: ray,
+				budgets: TEST_BUDGETS,
+				waitUntil: expect.any(Function),
+				core: expect.any(Function),
+			},
+		]);
 	});
 
 	it("answers 404 NO_ROUTE when the mount serves nobody for this caller", async () => {
@@ -285,6 +296,238 @@ describe("a mount's paths", () => {
 			BUILD_HEADER,
 			SOCKET_LASTS_HEADER,
 		]);
+	});
+});
+
+/** A gate that lets callers in until `over`, when their credential runs out. */
+const ending = () => {
+	let expiresAt = Number.POSITIVE_INFINITY;
+
+	const gate: EdgePorts<Env>["gate"] = (env) => {
+		const own = PORTS.gate(env);
+
+		return {
+			...own,
+			authenticate: (request) =>
+				Effect.map(own.authenticate(request), (admitted) => ({
+					...admitted,
+					get expiresAt() {
+						return expiresAt;
+					},
+				})),
+		};
+	};
+
+	return {
+		gate,
+		over: () => {
+			expiresAt = Date.now();
+		},
+	};
+};
+
+/** What a caller is told whose credential has run out, as a JWT gate tells one who comes with it. */
+const RUN_OUT = { code: "auth.unauthorized", message: "The token has expired." };
+
+/** Answers with what the caller's core says. */
+const saying = async (_request: Request, call: MountCall<FixtureCore>) =>
+	Response.json(await (await call.core()).say("hello"));
+
+/** A gate whose credential runs out as it lets the caller in, as one long in answering would. */
+const runningOut: EdgePorts<Env>["gate"] = (env) => {
+	const own = PORTS.gate(env);
+
+	return {
+		...own,
+		authenticate: (request) =>
+			Effect.map(own.authenticate(request), (admitted) => ({ ...admitted, expiresAt: Date.now() })),
+	};
+};
+
+describe("a mount's core", () => {
+	it("isn't handed to a caller whose credential ran out before the mount was handed their call: they're answered the edge's 401, and the mount is asked nothing", async () => {
+		const { mount, asked, calls } = fixture();
+
+		const response = await fetchEdge(AT, { headers: OWNER }, deploy({ gate: runningOut }, [mount]));
+
+		expect({
+			status: response.status,
+			body: await response.json(),
+			asked: asked.length,
+			handed: calls.length,
+		}).toEqual({ status: 401, body: RUN_OUT, asked: 0, handed: 0 });
+	});
+
+	it("is refused once the caller's credential has run out, with the edge's 401, and isn't reached", async () => {
+		const { gate, over } = ending();
+		let reached = 0;
+
+		const { mount } = fixture(
+			undefined,
+			async (request, call) => {
+				over();
+
+				return saying(request, call);
+			},
+			undefined,
+			() => () => {
+				reached += 1;
+
+				return fixtureCore();
+			},
+		);
+
+		const response = await fetchEdge(AT, { headers: OWNER }, deploy({ gate }, [mount]));
+
+		expect({ status: response.status, body: await response.json(), reached }).toEqual({
+			status: 401,
+			body: RUN_OUT,
+			reached: 0,
+		});
+	});
+
+	it("takes a call only while the caller's credential lasts, however long the mount has held it", async () => {
+		const { gate, over } = ending();
+		const told: Array<string> = [];
+
+		const { mount } = fixture(
+			undefined,
+			async (_request, call) => {
+				const core = await call.core();
+				await core.say("while it lasts");
+				over();
+
+				return Response.json(await core.say("after"));
+			},
+			undefined,
+			() => () => fixtureCore(told),
+		);
+
+		const response = await fetchEdge(AT, { headers: OWNER }, deploy({ gate }, [mount]));
+
+		expect({ status: response.status, body: await response.json(), told }).toEqual({
+			status: 401,
+			body: RUN_OUT,
+			told: ["while it lasts"],
+		});
+	});
+
+	it("is for the workspace the gate let the caller in to, and the request they came with", async () => {
+		const asked: Array<readonly [string, string]> = [];
+		const ray = "8f1c2d3e4a5b6c7d-LHR";
+
+		const { mount } = fixture(undefined, saying, undefined, () => ({ workspace }, requestId) => {
+			asked.push([workspace, requestId]);
+
+			return fixtureCore();
+		});
+
+		const { edge, token } = await jwtDeployment({}, {}, [mount]);
+
+		const headers = {
+			Authorization: `Bearer ${await token({ workspace: "acme" })}`,
+			"CF-Ray": ray,
+		};
+
+		const response = await fetchEdge(AT, { headers }, edge);
+
+		expect(await response.json()).toBe("hello");
+		expect(asked).toEqual([["acme", ray]]);
+	});
+
+	it("is reached once for a request, however often its calls need it, and again where it couldn't be", async () => {
+		const reached: Array<string> = [];
+
+		const { mount } = fixture(
+			undefined,
+			async (request, call) => {
+				await expect(call.core()).rejects.toThrow(RetryLater);
+				await saying(request, call);
+
+				return saying(request, call);
+			},
+			undefined,
+			() => (_access, requestId) => {
+				reached.push(requestId);
+
+				if (reached.length === 1) {
+					throw new RetryLater("Being made.");
+				}
+
+				return fixtureCore();
+			},
+		);
+
+		const response = await fetchEdge(AT, { headers: OWNER }, deploy({}, [mount]));
+
+		expect(await response.json()).toBe("hello");
+		expect(reached).toHaveLength(2);
+	});
+
+	it("is read from the environment once, as whom the mount serves is, and not before a call needs it", async () => {
+		const read = { serves: 0, cores: 0 };
+
+		const { mount } = fixture(
+			undefined,
+			async (request, call) =>
+				new URL(request.url).pathname === "/fixture/idle" ? new Response() : saying(request, call),
+			undefined,
+			() => {
+				read.cores += 1;
+
+				return () => fixtureCore();
+			},
+		);
+
+		const edge = deploy({}, [
+			{
+				...mount,
+				serves: () => {
+					read.serves += 1;
+
+					return () => true;
+				},
+			},
+		]);
+
+		const ask = async (path: string) => {
+			expect((await fetchEdge(`${ORIGIN}${path}`, { headers: OWNER }, edge)).status).toBe(200);
+
+			return { ...read };
+		};
+
+		expect(await ask("/fixture/idle")).toEqual({ serves: 1, cores: 0 });
+		expect(await ask("/fixture/hello")).toEqual({ serves: 1, cores: 1 });
+		expect(await ask("/fixture/hello")).toEqual({ serves: 1, cores: 1 });
+	});
+
+	it("that can't be read fails the calls that need it and nothing else, and is read again by the next", async () => {
+		let lacking = true;
+
+		const { mount } = fixture(undefined, saying, undefined, () => {
+			if (lacking) {
+				throw new NotConfigured("The fixture's core isn't set.");
+			}
+
+			return () => fixtureCore();
+		});
+
+		const edge = deploy({}, [mount]);
+		const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+		const ask = async (url: string) => (await fetchEdge(url, { headers: OWNER }, edge)).status;
+
+		expect(await ask(AT)).toBe(500);
+		expect(await ask(`${BASE}/whoami`)).toBe(200);
+		lacking = false;
+		expect(await ask(AT)).toBe(200);
+		errors.mockRestore();
+	});
+
+	it("is every caller's the gate lets in, where the mount doesn't say whom it serves", async () => {
+		const { serves: _, ...everyone } = fixture(undefined, saying).mount;
+		const response = await fetchEdge(AT, { headers: OWNER }, deploy({}, [everyone]));
+
+		expect(await response.json()).toBe("hello");
 	});
 });
 

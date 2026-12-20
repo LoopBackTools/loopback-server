@@ -143,7 +143,7 @@ const authenticate = (c: Context<AppEnv>) => {
 	);
 };
 
-/** What a request offers the deployment: a way to do work after the answer, and its id. */
+/** What a request offers the deployment and its mounts: a way to do work after the answer, and its id. */
 const scopeOf = (c: Context<AppEnv>): RequestScope => ({
 	requestId: c.get("requestId"),
 	waitUntil: (promise) => c.executionCtx.waitUntil(promise),
@@ -301,15 +301,6 @@ const protectedResource = async (c: Context<AppEnv>) => {
 		resource_name: "Loopback",
 	});
 };
-
-/**
- * The request's execution context, as the runtime handed it to the edge's `fetch`.
- *
- * SAFETY: the app is handed the context the edge's `fetch` was, which Hono types with an interface
- * of its own, with fewer members than the runtime's.
- */
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Hono's context type is its own, narrower than the runtime's; the object is the runtime's, as the edge's fetch handed it on
-const executionContextOf = (c: Context<AppEnv>) => c.executionCtx as ExecutionContext;
 
 /** A Ray ID as Cloudflare writes one: sixteen hex digits, then the data center's three letters. */
 const RAY = /^[0-9a-f]{16}-[A-Z]{3}$/;
@@ -584,7 +575,6 @@ export const appOf = (
 
 		const refused = await admit(c, admitted.success);
 		const deployment = c.get("deployment");
-		const ctx = executionContextOf(c);
 
 		return deployment.mcp(
 			c.req.raw,
@@ -596,7 +586,7 @@ export const appOf = (
 			refused,
 			() =>
 				[...deployment.mounts].flatMap(([mount, serve]) => {
-					const served = serve(admitted.success, ctx, c.get("requestId"));
+					const served = serve(admitted.success, scopeOf(c));
 
 					return served === undefined ? [] : [{ mount, mcp: served.mcp }];
 				}),
@@ -622,11 +612,7 @@ export const appOf = (
 			return admitted.failure;
 		}
 
-		const served = c.get("deployment").mounts.get(mount)?.(
-			admitted.success,
-			executionContextOf(c),
-			c.get("requestId"),
-		);
+		const served = c.get("deployment").mounts.get(mount)?.(admitted.success, scopeOf(c));
 
 		return served === undefined ? c.json(NO_ROUTE, 404) : served.fetch(c.req.raw);
 	});

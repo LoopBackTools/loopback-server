@@ -578,8 +578,8 @@ serves it as it serves every mount (architecture, "The ports"):
 - on the edge's one `/mcp`, after the inbox's tools: the five tools (`MESSAGES_TOOLS`), their wait
   tasks under the edge's one Tasks extension, MCP Events, and its skill, `messages`, listed beside
   the inbox's skills in name order;
-- behind the edge's gate, which says who is calling, and with the deployment's budgets, which say how
-  long a wait may hold.
+- behind the edge's gate, which says who is calling and until when, and which each call to the core is
+  held to, and with the deployment's budgets, which say how long a wait may hold.
 
 Its one port, `cores`, reaches the Messages core of each workspace, which holds the `Board` and
 `Directory` objects. The edge decides what only an agent may do, and refuses a person's own
@@ -761,8 +761,8 @@ this section and the server's code differ, the server's code is the reference
   from `/rpc`, in the RPC, the answers' shape (`Answer`), a wait's departures (`DEPARTURES`,
   `Departed`), and the adapter its own is built on (`adapter`, `CallFailed`); and from `/edge` the
   mount's interface (`Mount`,
-  `McpPart`, `MountRequest`) and what every mount waits and refuses with (`waitOn`, `holdFor`,
-  `stillIn`, `looking`, `NotConfigured`). Nothing of the inbox's core or edge code is. The
+  `MountCall`, `McpPart`, `MountRequest`) and what every mount waits and refuses with (`waitOn`, `holdFor`,
+  `revisionCheck`, `NotConfigured`). Nothing of the inbox's core or edge code is. The
   development edge is the one exception, as a composition root: like a deployment's Worker, it
   builds the inbox's edge in front of the inbox's core with Messages mounted, so it imports
   `@loopbacktools/server/core` and the edge's `createEdge`, which no part of Messages' source may

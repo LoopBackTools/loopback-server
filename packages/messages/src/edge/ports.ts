@@ -3,8 +3,8 @@ import type { MessagesCoreRpc } from "../rpc/wire.ts";
 
 /**
  * What a deployment hands Messages' mount (docs/architecture.md, "The ports"), beside what its edge
- * hands every mount: the core of each caller's workspace, read from the deployment's environment once
- * per environment, as the edge reads its own ports. Who is calling, and how long they may wait, are
+ * hands every mount: the core of each caller's workspace, which the edge reads from the deployment's
+ * environment once per environment, as it reads its own ports. Who is calling, and how long they may wait, are
  * the edge's: its gate let the caller in, and its budgets hold every call it serves.
  */
 
@@ -20,7 +20,7 @@ export interface MessagesCores {
 	 * mount reads every call through its adapter (`messagesCalls`).
 	 *
 	 * `requestId` is the id of the request the core is asked for, as the edge hands it the mount
-	 * (`Mount.serve`'s `requestId`): the one every edge line names it by and its client is told in an
+	 * (`MountCores`): the one every edge line names it by and its client is told in an
 	 * incident, its Ray where it came with one. It is for the lines: an adapter the deployment reads
 	 * the core through itself, as a router that waits for a core to serve and pages a defect it meets
 	 * there, writes those lines with no sight of the mount's or the edge's, so a line it writes for
