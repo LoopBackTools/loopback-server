@@ -1,6 +1,6 @@
 import { SqliteClient } from "@effect/sql-sqlite-do";
 import { log, loggerLayer, SafeMessage } from "@loopbacktools/server/log";
-import { buildOf, Outdated, restarter } from "@loopbacktools/server/restart";
+import { alarmTime, buildOf, Outdated, restarter } from "@loopbacktools/server/restart";
 import type { Calling, Running } from "@loopbacktools/server/restart";
 import { DurableObject } from "cloudflare:workers";
 import {
@@ -94,17 +94,6 @@ class AlarmFailed extends Error {
 }
 
 /**
- * The last moment the board sets its alarm for: the start of 2189. `setAlarm` refuses a date after
- * 2189 ("This API doesn't support dates after 2189.", measured locally: it threw at 9.3e12 ms), and
- * the time a lease ends is read from the clock, so every time the alarm is set for is held to this
- * first: one it refused would fail every change that sets it.
- */
-const LAST_ALARM = Date.UTC(2189, 0, 1);
-
-/** The time `at` the alarm is set for, held to the last it takes. */
-const bounded = (at: number) => Math.min(at, LAST_ALARM);
-
-/**
  * How long a board's alarm that failed waits before it runs again, as the server's stores wait
  * (`RETRY_AFTER_MS` in packages/server/src/core/space/alarm.ts).
  */
@@ -142,14 +131,15 @@ export const leaseOf = (env: unknown): number => {
 };
 
 /**
- * What a board's names need of it (`Host`): its alarm, held to the last date it takes, and how long a
- * lease runs (`leaseOf`).
+ * What a board's names need of it (`Host`): its alarm, held to the last moment the platform takes
+ * (`alarmTime`), as the time a lease ends is read from the clock, and how long a lease runs
+ * (`leaseOf`).
  */
 const hostOf = ({ storage }: DurableObjectState, lease: number) =>
 	Host.of({
 		arm: (at) =>
 			storedCall(async () => {
-				const due = bounded(at);
+				const due = alarmTime(at);
 				const set = await storage.getAlarm();
 
 				if (set === null || set > due) {
@@ -157,7 +147,7 @@ const hostOf = ({ storage }: DurableObjectState, lease: number) =>
 				}
 			}),
 		schedule: (at) =>
-			storedCall(() => (at === null ? storage.deleteAlarm() : storage.setAlarm(bounded(at)))),
+			storedCall(() => (at === null ? storage.deleteAlarm() : storage.setAlarm(alarmTime(at)))),
 		lease,
 	});
 
@@ -617,7 +607,7 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 
 		try {
 			// Outside the board's runtime, which may be what failed: setting it needs nothing of it.
-			await this.ctx.storage.setAlarm(bounded(this.#now() + RETRY_AFTER_MS));
+			await this.ctx.storage.setAlarm(alarmTime(this.#now() + RETRY_AFTER_MS));
 		} catch {
 			throw new AlarmFailed();
 		}

@@ -1,5 +1,6 @@
 import { Effect, Exit } from "effect";
 import { EVENTS } from "../../log/events.ts";
+import { alarmTime } from "../../restart.ts";
 import { storedCall } from "./storage.ts";
 
 /** One thing a store's alarm does when its time comes. */
@@ -30,14 +31,14 @@ export const RETRY_AFTER_MS = 10_000;
 
 /**
  * A store's one alarm, shared by its jobs. It keeps each job's next time in memory and sets the
- * storage alarm for the earliest of them, later as well as earlier, and deletes it when no job has
- * a time. When it fires it runs every job whose time has come, and every job that has not told it a
- * time since the object started, which is how a restarted object finds what it was woken for. A job
- * that can say its time without running (`next`) is asked for it as soon as another tells its own,
- * or the store is first entered on a wake (`wake`), whichever comes first. All of it runs in the
- * fiber that asks it, so a job's time set inside a change's transaction asks the other jobs theirs
- * through that transaction: a statement on another fiber would wait for the transaction to end,
- * which waits on it.
+ * storage alarm for the earliest of them, held to the last moment the platform takes (`alarmTime`),
+ * later as well as earlier, and deletes it when no job has a time. When it fires it runs every job
+ * whose time has come, and every job that has not told it a time since the object started, which is
+ * how a restarted object finds what it was woken for. A job that can say its time without running
+ * (`next`) is asked for it as soon as another tells its own, or the store is first entered on a wake
+ * (`wake`), whichever comes first. All of it runs in the fiber that asks it, so a job's time set
+ * inside a change's transaction asks the other jobs theirs through that transaction: a statement on
+ * another fiber would wait for the transaction to end, which waits on it.
  */
 export class Alarm<R> {
 	readonly #storage: AlarmStorage;
@@ -101,12 +102,14 @@ export class Alarm<R> {
 				this.#set = yield* storedCall(() => this.#storage.getAlarm());
 			}
 
-			if (this.#set !== null && this.#set <= at) {
+			const due = alarmTime(at);
+
+			if (this.#set !== null && this.#set <= due) {
 				return;
 			}
 
-			yield* storedCall(() => this.#storage.setAlarm(at));
-			this.#set = at;
+			yield* storedCall(() => this.#storage.setAlarm(due));
+			this.#set = due;
 		},
 	);
 
@@ -147,7 +150,7 @@ export class Alarm<R> {
 	 * what it is set for isn't read from storage, which may be what failed.
 	 */
 	readonly retry = Effect.fnUntraced({ self: this }, function* (): Effect.fn.Return<void> {
-		const at = this.#now() + RETRY_AFTER_MS;
+		const at = alarmTime(this.#now() + RETRY_AFTER_MS);
 
 		if (this.#set !== undefined && this.#set !== null && this.#set <= at) {
 			return;
@@ -222,7 +225,8 @@ export class Alarm<R> {
 	 */
 	readonly #schedule = Effect.fnUntraced({ self: this }, function* (): Effect.fn.Return<void> {
 		const times = [...this.#times.values()].filter((time) => time !== null);
-		const earliest = times.length === 0 ? null : Math.min(...times);
+		// Held before it's compared with the alarm as set, which is held too, so it's set once.
+		const earliest = times.length === 0 ? null : alarmTime(Math.min(...times));
 		const unknown = this.#jobs().some((job) => !this.#times.has(job.name));
 
 		if (this.#set === undefined) {

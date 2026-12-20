@@ -1066,4 +1066,51 @@ describe("a socket open as the credential it was opened with runs out", () => {
 
 		expect(await told(lasting(Number.POSITIVE_INFINITY).edge)).toEqual([null, null, null]);
 	});
+
+	it("is opened, both feeds, for a credential that lasts past the last moment a store's alarm takes, and the stores answer after", async () => {
+		const { token } = workspace();
+		const headers = { Authorization: `Bearer ${token("ada", "person")}` };
+		// Until 2286, as a sign-in that writes "never" as `exp: 9999999999` lets someone in.
+		const { edge } = lasting(9_999_999_999_000 - Date.now());
+
+		const feed = async (name: string) => {
+			const ticket = await fetchEdge(
+				`${BASE}/events/tickets?feed=${name}`,
+				{ method: "POST", headers },
+				edge,
+			);
+
+			expect(ticket.headers.get(SOCKET_LASTS_HEADER)).toMatch(/^\d+$/);
+
+			return heardOn(await offered(ticket, edge));
+		};
+
+		const own = await feed("own");
+		const theirs = await feed("workspace");
+		await vi.waitFor(
+			() => expect([own, theirs].map(({ frames }) => frames.length > 0)).toEqual([true, true]),
+			3000,
+		);
+
+		expect((await fetchEdge(`${BASE}/asks`, { headers }, edge)).status).toBe(200);
+		own.socket.close();
+		theirs.socket.close();
+	});
+
+	it("is told how long it lasts in plain digits, however far off its end", async () => {
+		const { token } = workspace();
+		const headers = { Authorization: `Bearer ${token("ada", "person")}` };
+		// Five times 10^21 seconds, which `String` writes as `5e+21`.
+		const { edge } = lasting(5e24);
+
+		const ticket = await fetchEdge(
+			`${BASE}/events/tickets?feed=own`,
+			{ method: "POST", headers },
+			edge,
+		);
+
+		expect(ticket.status).toBe(201);
+		const lasts = ticket.headers.get(SOCKET_LASTS_HEADER);
+		expect(lasts).toMatch(/^\d{22}$/);
+	});
 });

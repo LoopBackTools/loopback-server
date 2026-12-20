@@ -1660,6 +1660,16 @@ describe("a thread's room as the thread moves", () => {
 /** The moment the tests of a room socket's end hold their workspaces at: a whole minute, a day from now. */
 const START = Math.ceil(Date.now() / 60_000) * 60_000 + DAY;
 
+/** The start of 2189, the last moment a store's alarm is set for. */
+const LAST_ALARM = Date.UTC(2189, 0, 1);
+
+/** A socket's end past it: 2286, as a token whose `exp` is `9999999999` lasts until. */
+const FAR_END = 9_999_999_999_000;
+
+/** When a store's alarm is set for, if it is. */
+const alarmOf = (stub: DurableObjectStub) =>
+	runInDurableObject(stub, (_object, state) => state.storage.getAlarm());
+
 describe("a thread's room socket that ends", () => {
 	it("is heard no more from its end, and told nothing, its edits among them, and the others go on", async () => {
 		const { space, ada } = fresh();
@@ -1841,6 +1851,43 @@ describe("a thread's room socket that ends", () => {
 		} finally {
 			releaseWorkspace(space);
 		}
+	});
+
+	it("is let in for a credential that lasts past the last moment an alarm takes, and its store answers every call after", async () => {
+		const { space, ada, stub } = fresh();
+		const askId = await review(ada);
+		holdWorkspace(space, START);
+		const near = await enter(await run(ada.roomTicket(askId, "Ada", HZ, START + 10_000)));
+		const far = await enter(await run(ada.roomTicket(askId, "Ada", HZ, FAR_END)));
+		holdRoomSocket(near.admitted.client, START + 10_000);
+		holdWorkspace(space, START + 10_000);
+
+		try {
+			expect(await runDurableObjectAlarm(stub)).toBe(true);
+			expect(await closedWithin(near.closed)).toBe(4002);
+			expect(await alarmOf(stub)).toBe(LAST_ALARM);
+
+			await evictDurableObject(stub);
+			await run(ada.roomTicket(askId, "Ada", HZ, null));
+			expect(await closedWithin(far.closed, 100)).toBe("open");
+		} finally {
+			releaseRoomSocket(near.admitted.client);
+			releaseWorkspace(space);
+			far.socket.close();
+		}
+	});
+
+	it("answers again by itself where its store kept a socket's end past the last moment an alarm takes", async () => {
+		const { ada, stub } = fresh();
+		const askId = await review(ada);
+
+		await runInDurableObject(stub, (_object, state) => {
+			state.storage.sql.exec("INSERT INTO room_ends (at, ask_id) VALUES (?, ?)", FAR_END, askId);
+		});
+		await evictDurableObject(stub);
+
+		await run(ada.roomTicket(askId, "Ada", HZ, null));
+		expect(await alarmOf(stub)).toBeLessThanOrEqual(LAST_ALARM);
 	});
 
 	it("isn't opened once it would have ended", async () => {

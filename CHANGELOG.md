@@ -30,6 +30,8 @@
   client on an earlier release connects again then, as after any other close. The stores gain a column, added as
   each wakes. A ticket issued before the update opens no socket after it, and its client asks for another.
 - **A room tells the others at once when it closes someone's socket,** without waiting for that client's answer.
+- **`alarmTime`, in `@loopbacktools/server/restart`,** holds the time a store's alarm is set for to the last the
+  platform takes, the start of 2189. The server's stores and Messages' boards set theirs by it.
 - **For a deployment that calls its core itself:** `EventTickets_issue` and `RoomTickets_issue` take `until`, when the
   socket ends, in ms since the epoch, or `null` for one with no end. It has to be given.
 - **For a gate of a deployment's own:** `Admitted` may name a `challenge`, the `WWW-Authenticate` value of the 401

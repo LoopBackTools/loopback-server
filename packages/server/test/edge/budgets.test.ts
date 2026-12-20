@@ -45,6 +45,10 @@ describe("how long a task's check may be held", () => {
 		expect(holdFor(PLANS.paid, 10_000, 4000)).toBe(6000);
 		expect(holdFor(PLANS.free, 0, 5)).toBe(0);
 	});
+
+	it("is the plan's hold for a token that lasts longer than a timer waits, as one until 2286", () => {
+		expect(holdFor(PLANS.paid, 9_999_999_999_000)).toBe(30_000);
+	});
 });
 
 describe("how long a call may wait", () => {

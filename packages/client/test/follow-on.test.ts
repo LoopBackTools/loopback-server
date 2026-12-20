@@ -42,8 +42,11 @@ const snapshot = (...ids: ReadonlyArray<string>) => ({
 	snapshot: { open: ids.map(ask), recent: [] },
 });
 
-/** What a ticket's answer is: how many seconds its socket lasts, none for no end, or a refusal. */
-type Issued = number | undefined | Response;
+/**
+ * What a ticket's answer is: how many seconds its socket lasts, as a number or as its header writes
+ * them, none for no end, or a refusal.
+ */
+type Issued = number | string | undefined | Response;
 
 /**
  * A server whose nth ticket, for each path that issues them, is the nth of `issued`, and the last of
@@ -142,6 +145,28 @@ const following = ({ client }: ReturnType<typeof serverOf>) => {
 };
 
 describe("a feed whose socket is about to end", () => {
+	it.each([
+		["for 30 days, longer than a timer waits", 30 * 24 * 60 * 60],
+		["until 2286", 8_200_000_000],
+		["for more seconds than a number writes without an exponent", "1000000000000000000000"],
+		["for a time written with an exponent, which isn't whole seconds", "1e+21"],
+	])(
+		"stays live on the one socket, asking for no other, while its credential lasts %s",
+		async (_, lasts) => {
+			const server = serverOf([lasts]);
+			const heard = following(server);
+			const first = await socketOf("own", 1);
+			first.receive(snapshot());
+			await pause(500);
+			first.receive(opened("a"));
+
+			await expect.poll(() => heard.at(-1)).toBe("ask.opened a");
+			expect(heard).toEqual(["snapshot", "ask.opened a"]);
+			expect(server.asked("own")).toBe(1);
+			expect(first.readyState).toBe(FakeSocket.OPEN);
+		},
+	);
+
 	it("hears each change once and in order, with the next socket open before the one in use ends, and starts nothing afresh", async () => {
 		const server = serverOf([2, undefined]);
 		const heard = following(server);

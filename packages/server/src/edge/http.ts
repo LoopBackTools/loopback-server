@@ -449,7 +449,8 @@ export const appOf = (
 
 			if (c.res.status === 201 && until !== null) {
 				const seconds = Math.max(0, Math.floor((until - Date.now()) / 1000));
-				c.res.headers.set(SOCKET_LASTS_HEADER, String(seconds));
+				// In plain digits, however far off the end: `String` writes 1e21 and more with an exponent.
+				c.res.headers.set(SOCKET_LASTS_HEADER, BigInt(seconds).toString());
 			}
 		});
 	}

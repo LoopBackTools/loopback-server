@@ -11,7 +11,8 @@ import type { Exit } from "effect";
  * (`restarter`); its caller makes the call again until it is answered (`OUTDATED_RETRY`), and tells
  * a call that met the restart itself by the reason the store aborted with (`isRestart`). A call a
  * store never answered, as one the platform reset, is made again where running it twice is safe, and
- * is otherwise a store that never answered (`storeCalls`).
+ * is otherwise a store that never answered (`storeCalls`). A store's alarm is set no later than the
+ * platform takes (`alarmTime`).
  *
  * One implementation, which the server's core and edge import, and Messages' core: it knows Effect
  * and nothing else, so it loads in any of them.
@@ -29,6 +30,19 @@ export const buildOf = (env: unknown): string | undefined => {
 
 	return Predicate.isString(metadata?.timestamp) ? metadata.timestamp : undefined;
 };
+
+/**
+ * The last moment a store's alarm is set for: the start of 2189. `setAlarm` refuses a date after 2189
+ * ("This API doesn't support dates after 2189.", measured locally: it threw at 9.3e12 ms).
+ */
+const LAST_ALARM = Date.UTC(2189, 0, 1);
+
+/**
+ * The moment a store's alarm is set for, to run at `at` (ms since the epoch): `at`, held to the last
+ * moment the platform takes. What is due later, as a socket whose credential lasts until 2286, is
+ * looked at then, and set for again.
+ */
+export const alarmTime = (at: number): number => Math.min(at, LAST_ALARM);
 
 /** Whether a build is from a later deploy than another; unknown when either is. */
 export const isLater = (build: string | undefined, than: string | undefined): boolean =>
