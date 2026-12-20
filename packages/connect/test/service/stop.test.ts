@@ -72,6 +72,9 @@ const saidOn = async ({ socket, next, closed }: Awaited<ReturnType<Mac["connect"
 /** What a Mac is told when its tunnel changed, and when it is sent this removal, as they cross. */
 const TUNNEL = JSON.stringify({ type: "tunnel" });
 
+/** What every connection begins with, where no removal waits. */
+const SEEN = JSON.stringify({ type: "seen", waiting: 0 });
+
 const removalOf = (asked: Removing) => JSON.stringify({ type: "removal", ...asked });
 
 /** Every call about a tunnel but the one that lets it go. */
@@ -242,6 +245,17 @@ describe("an account that we stopped", () => {
 		expect(await saidOn(others)).toEqual([]);
 	});
 
+	it("has a Mac that was away told as it comes back, until it has asked", async () => {
+		const { ada, mac } = await withTunnel();
+		await ada.stop();
+
+		expect(await saidOn(await mac.connect())).toEqual([SEEN, TUNNEL]);
+		// It slept before it had asked.
+		expect(await saidOn(await mac.connect())).toEqual([SEEN, TUNNEL]);
+		expect(await refusal(await mac.call("GET", "/tunnel"))).toBe("403 tunnel.stopped");
+		expect(await saidOn(await mac.connect())).toEqual([SEEN]);
+	});
+
 	it("doesn't get an address back by a Mac that hasn't heard of the stop yet, and says its old one", async () => {
 		const { ada, device, mac, tunnel } = await withTunnel();
 		const line = await mac.connect();
@@ -319,6 +333,7 @@ describe("an account that we stopped", () => {
 		expect(await saidOn(await mac.connect())).toEqual([
 			JSON.stringify({ type: "seen", waiting: 1 }),
 			removalOf({ order: orders[0]?.id ?? "", ask, device: phone.id }),
+			TUNNEL,
 		]);
 	});
 
@@ -439,6 +454,23 @@ describe("a stop that was lifted", () => {
 		expect(again.tunnel.address).not.toBe(tunnel.address);
 		expect((await mac.call("POST", "/tunnel/replace")).status).toBe(200);
 		expect((await mac.call("POST", "/tunnel/move")).status).toBe(202);
+	});
+
+	it("is told to every Mac, one that has asked for a tunnel in vain as well, and one that was away", async () => {
+		const { ada, mac } = await withTunnel();
+		const other = macOn(ada, await ada.add("mac", "Work Mac"));
+		await ada.stop();
+		expect(await refusal(await other.call("POST", "/tunnel"))).toBe("403 tunnel.stopped");
+		const line = await other.connect();
+		expect(await saidOn(line)).toEqual([SEEN]);
+		await ada.lift();
+
+		expect(await saidOn(line)).toEqual([TUNNEL]);
+		await ada.lift();
+		expect(await saidOn(line)).toEqual([]);
+		expect(await saidOn(await mac.connect())).toEqual([SEEN, TUNNEL]);
+		expect(await refusal(await mac.call("GET", "/tunnel"))).toBe("404 tunnel.not_found");
+		expect(await saidOn(await mac.connect())).toEqual([SEEN]);
 	});
 
 	it("twice is as once, and changes nothing of an account that never was stopped", async () => {

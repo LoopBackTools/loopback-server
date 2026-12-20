@@ -73,10 +73,15 @@ export const cutOffLate = (now: number) =>
 		),
 	);
 
-/** Says to a Mac that its tunnel changed, if it is connected. It answers by asking how that is. */
-export const tellOfTunnel = (mac: string) =>
+/**
+ * Notes that a Mac's tunnel changed, and says so if the Mac is connected. One that isn't, or that the
+ * message doesn't reach, is told on its next connection, until it asks how its tunnel is. It is noted on the
+ * Mac and not on the tunnel, as the change may be that there is none any more.
+ */
+export const tunnelChanged = (mac: string) =>
 	Effect.gen(function* () {
 		const sockets = yield* Sockets;
+		yield* query`UPDATE macs SET tunnel_news = 1 WHERE device = ${mac}`;
 
 		if (sockets.under(macTag(mac)).length > 0) {
 			const now = yield* Clock.currentTimeMillis;
@@ -85,6 +90,16 @@ export const tellOfTunnel = (mac: string) =>
 		}
 	});
 
+/** Whether a Mac that connects now is to be told that its tunnel changed, which it then owes an answer to. */
+export const tunnelNewsAfresh = (mac: string, now: number) =>
+	Effect.map(
+		query<{ readonly news: number }>`
+			UPDATE macs SET told_at = CASE tunnel_news WHEN 1 THEN ${now} END WHERE device = ${mac}
+			RETURNING tunnel_news AS news
+		`,
+		([row]) => row?.news === 1,
+	);
+
 /** A Mac asked how its tunnel is, which answers every `tunnel` it was sent, whatever comes of the call. */
 export const askedOfTunnel = (mac: string) =>
-	query`UPDATE macs SET told_at = NULL, silent = 0 WHERE device = ${mac}`;
+	query`UPDATE macs SET tunnel_news = 0, told_at = NULL, silent = 0 WHERE device = ${mac}`;

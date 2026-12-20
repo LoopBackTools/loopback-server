@@ -42,14 +42,14 @@ export const MIGRATIONS = {
 		`;
 		// What each Mac last said of itself, when it was last heard from, the `seen` it last gave, and how many
 		// answers it owes for the removals it was sent on the connection it has. Then when it last answered one,
-		// since when it was told of its tunnel and hasn't asked, and whether it was cut off since for saying
-		// nothing.
+		// whether its tunnel changed since it last asked how that is, since when it was told so on that
+		// connection, and whether it was cut off since for saying nothing.
 		yield* sql`
 			CREATE TABLE macs (
 				device TEXT PRIMARY KEY, way TEXT, address TEXT, version TEXT, doing TEXT,
 				said_at INTEGER, heard_at INTEGER, seen_number INTEGER, seen_print TEXT, seen_sig TEXT,
-				owed INTEGER NOT NULL DEFAULT 0, answered_at INTEGER, told_at INTEGER,
-				silent INTEGER NOT NULL DEFAULT 0
+				owed INTEGER NOT NULL DEFAULT 0, answered_at INTEGER,
+				tunnel_news INTEGER NOT NULL DEFAULT 0, told_at INTEGER, silent INTEGER NOT NULL DEFAULT 0
 			)
 		`;
 		// Each removal for one Mac, of an entry or of a device, the number that whoever asked for it drew, how
@@ -85,7 +85,7 @@ export const MIGRATIONS = {
 				name TEXT PRIMARY KEY, mac TEXT NOT NULL, part TEXT NOT NULL, wanted TEXT NOT NULL,
 				turn INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, address TEXT, due_at INTEGER,
 				tries INTEGER NOT NULL DEFAULT 0, failing_since INTEGER, logged INTEGER NOT NULL DEFAULT 0,
-				news INTEGER NOT NULL DEFAULT 0, used_at INTEGER NOT NULL
+				used_at INTEGER NOT NULL
 			)
 		`;
 		// Each name made in the last hour, to limit how many are.

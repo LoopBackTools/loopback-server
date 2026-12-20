@@ -338,6 +338,26 @@ describe("a `tunnel` that a connected Mac doesn't answer", () => {
 		await isQuiet(third);
 	});
 
+	it("comes on the next connection too where it was a stop's, which left no tunnel", async () => {
+		const { ada, mac, line } = await told();
+		await tunnelOf(mac);
+		await ada.stop();
+		// Lost on its way, as nobody here takes it.
+		await after(ada, 61);
+		expect(await line.closed).toBe(1011);
+
+		const again = await mac.connect();
+		await again.take();
+		expect(await again.take()).toEqual(TUNNEL);
+		expect(await refusal(await mac.call("GET", "/tunnel"))).toBe("403 tunnel.stopped");
+
+		// Once it has asked, there is nothing more to say.
+		const third = await mac.connect();
+		await third.take();
+		await after(ada, 120);
+		await isQuiet(third);
+	});
+
 	it("isn't hidden by removals that go on being answered", async () => {
 		const { ada, mac, line } = await told();
 		await removalsOf(ada, 6);
@@ -380,6 +400,7 @@ describe("a `tunnel` that a connected Mac doesn't answer", () => {
 		await isQuiet(line);
 
 		await ada.lift();
+		expect(await line.take()).toEqual(TUNNEL);
 		expect((await mac.call("POST", "/tunnel")).status).toBe(202);
 		// The store's time is ahead of the platform's here, which would run this minutes from now.
 		await ada.alarm();
@@ -387,6 +408,7 @@ describe("a `tunnel` that a connected Mac doesn't answer", () => {
 		await ada.stop();
 		expect(await line.take()).toEqual(TUNNEL);
 		await ada.lift();
+		expect(await line.take()).toEqual(TUNNEL);
 		expect(await refusal(await mac.call("GET", "/tunnel"))).toBe("404 tunnel.not_found");
 		await after(ada, 120);
 		await isQuiet(line);

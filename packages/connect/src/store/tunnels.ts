@@ -18,7 +18,7 @@ import { TunnelsUnavailable } from "./ports.ts";
 import type { Tunnels, TunnelsFull } from "./ports.ts";
 import { Sockets } from "./sockets.ts";
 import { change, query } from "./storage.ts";
-import { askedOfTunnel, tellOfTunnel } from "./unanswered.ts";
+import { askedOfTunnel, tunnelChanged } from "./unanswered.ts";
 
 /**
  * Our tunnels for the person's Macs. The store writes down what it wants of each one, and everything that
@@ -264,15 +264,15 @@ const sayStopped = (isNow: boolean, saidAt: number) =>
 
 /**
  * Stops the account: every tunnel there is goes, and neither a new one nor a new key is to be had until
- * that is lifted. Done twice, it is as done once. Each Mac that lost one is told, if it is connected.
+ * that is lifted. Done twice, it is as done once. Each Mac that lost one is told.
  */
 export const stop = Effect.fn("Connect.stop")(function* (saidAt: number) {
-	const { word, macs } = yield* change(
+	return yield* change(
 		Effect.gen(function* () {
 			const told = yield* sayStopped(true, saidAt);
 
 			if (!told.isNews) {
-				return { word: told.word, macs: [] };
+				return told.word;
 			}
 
 			const now = yield* Clock.currentTimeMillis;
@@ -286,22 +286,28 @@ export const stop = Effect.fn("Connect.stop")(function* (saidAt: number) {
 
 			for (const { mac } of held) {
 				yield* loseTunnel(mac, now);
+				yield* tunnelChanged(mac);
 			}
 
-			return { word: told.word, macs: held.map(({ mac }) => mac) };
+			return told.word;
 		}),
 	);
-
-	yield* Effect.forEach(macs, tellOfTunnel, { discard: true });
-
-	return word;
 });
 
-/** Lifts the stop. A Mac may then ask for a tunnel, and gets a new one. */
+/** Lifts the stop. Each Mac is told, as any may then ask for a tunnel, and gets a new one. */
 export const lift = Effect.fn("Connect.lift")(function* (saidAt: number) {
-	const { word } = yield* change(sayStopped(false, saidAt));
+	return yield* change(
+		Effect.gen(function* () {
+			const told = yield* sayStopped(false, saidAt);
 
-	return word;
+			if (told.isNews) {
+				const macs = yield* query<{ readonly mac: string }>`SELECT device AS mac FROM macs`;
+				yield* Effect.forEach(macs, ({ mac }) => tunnelChanged(mac), { discard: true });
+			}
+
+			return told.word;
+		}),
+	);
 });
 
 /** Sets an address of the person's own, in place of any tunnel of ours. */
@@ -452,31 +458,16 @@ const work = (port: Tunnels | undefined, row: TunnelRow) =>
 	Effect.gen(function* () {
 		const came = yield* port === undefined ? unavailable() : tried(port, row);
 
-		const news = yield* change(
+		yield* change(
 			Effect.gen(function* () {
 				const now = yield* still(row.name, row.turn);
 
-				if (now === undefined || !(yield* written(now, came))) {
-					return false;
+				if (now !== undefined && (yield* written(now, came))) {
+					yield* tunnelChanged(row.mac);
 				}
-
-				yield* query`UPDATE tunnels SET news = 1 WHERE name = ${row.name}`;
-
-				return true;
 			}),
 		);
-
-		if (news) {
-			yield* tellOfTunnel(row.mac);
-		}
 	});
-
-/** Whether a Mac's tunnel changed since the Mac last asked how it is. */
-export const hasTunnelNews = (mac: string) =>
-	Effect.map(
-		query`SELECT 1 FROM tunnels WHERE mac = ${mac} AND wanted <> 'gone' AND news = 1 LIMIT 1`,
-		(rows) => rows.length > 0,
-	);
 
 /** Rests each tunnel whose Mac hasn't been heard from for long enough. */
 const restUnused = (now: number) =>
@@ -552,7 +543,6 @@ const shown = <C extends "mac.unknown" | "tunnel.stopped" | "rate.limited" | "re
 			Effect.gen(function* () {
 				const there = yield* ours;
 				yield* wakeTunnels(mac, yield* Clock.currentTimeMillis);
-				yield* query`UPDATE tunnels SET news = 0 WHERE mac = ${mac}`;
 
 				return { port: there, ...(yield* standing(mac)) };
 			}),

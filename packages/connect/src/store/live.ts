@@ -13,8 +13,8 @@ import { answered, removalsAfresh, takeOwed } from "./removals.ts";
 import type { Removed } from "./removals.ts";
 import { close, isNewer, macTag, send, Sockets } from "./sockets.ts";
 import { change, query } from "./storage.ts";
-import { hasTunnelNews, reachedAt, wakeTunnels } from "./tunnels.ts";
-import { cutOff } from "./unanswered.ts";
+import { reachedAt, wakeTunnels } from "./tunnels.ts";
+import { cutOff, tunnelNewsAfresh } from "./unanswered.ts";
 
 /**
  * A Mac's one connection. It is told the last `seen` it gave before anything else, so a Mac whose list
@@ -77,9 +77,7 @@ export const openLive = Effect.fn("Connect.live")(function* (
 
 			const seen = yield* seenOf(mac);
 			const removals = yield* removalsAfresh(mac);
-			const tunnel = yield* hasTunnelNews(mac);
-
-			yield* query`UPDATE macs SET told_at = ${tunnel ? now : null} WHERE device = ${mac}`;
+			const tunnel = yield* tunnelNewsAfresh(mac, now);
 
 			const { client, ours } = sockets.accept(macTag(mac), called);
 

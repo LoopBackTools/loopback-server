@@ -293,6 +293,8 @@ a lift that came after it. Give the time of the command, and not of each try. Ea
 - **It stays stopped when the account is deleted,** until its last tunnel is gone. You can also stop one that
   was deleted already, while its tunnels are still being removed.
 - **Once you lift it,** a Mac that asks for a tunnel gets a new one, at a new address.
+- **Its Macs hear of both on their connection,** or on the next one if they're away: each that loses a tunnel as
+  you stop the account, and every one as you lift that.
 
 ## If you put a store back to an earlier time
 
