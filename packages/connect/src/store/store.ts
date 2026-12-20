@@ -40,7 +40,7 @@ import { MIGRATIONS } from "./migrations.ts";
 import type { Phone, Tunnels } from "./ports.ts";
 import { removalAnswer, remove } from "./removals.ts";
 import { endSignIn } from "./sign-ins.ts";
-import { carriedBy, close, isClosedHere, macTag, Sockets, socketsOf } from "./sockets.ts";
+import { carriedBy, giveUp, isClosedHere, macTag, Sockets, socketsOf } from "./sockets.ts";
 import { change, storedCall } from "./storage.ts";
 import {
 	lift,
@@ -454,7 +454,13 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 	}
 
 	override async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
-		const { tag } = carriedBy(socket);
+		const tag = carriedBy(socket)?.tag;
+
+		if (tag === undefined) {
+			giveUp(socket);
+
+			return;
+		}
 
 		// One closed here already, as when its Mac was removed, has nothing more to say.
 		if (this.#runtime === undefined || isClosedHere(socket)) {
@@ -471,15 +477,15 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 
 		// It failed here, not there: the Mac connects again and says it again.
 		if ("refused" in answer) {
-			close(socket, 1011, "Something went wrong here. Connect again.");
+			giveUp(socket);
 		}
 	}
 
 	override async webSocketClose(socket: WebSocket, code: number, reason: string): Promise<void> {
-		const { tag } = carriedBy(socket);
+		const tag = carriedBy(socket)?.tag;
 		const pinged = this.ctx.getWebSocketAutoResponseTimestamp(socket)?.getTime();
 
-		if (this.#runtime !== undefined) {
+		if (this.#runtime !== undefined && tag !== undefined) {
 			await this.#run(
 				"left",
 				this.#runtime,

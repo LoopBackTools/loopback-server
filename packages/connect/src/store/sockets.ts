@@ -1,4 +1,4 @@
-import { Context, Schema } from "effect";
+import { Context, Option, Schema } from "effect";
 import type { ToMac } from "../contract/index.ts";
 import { MINUTE, SAID_A_MINUTE } from "../domain/limits.ts";
 import { Called } from "./calls.ts";
@@ -46,20 +46,24 @@ const Carried = Schema.Struct({
 	closedHere: Schema.optional(Schema.Literal(true)),
 });
 
-const readCarried = Schema.decodeUnknownSync(Carried);
+const readCarried = Schema.decodeUnknownOption(Carried);
 
-/** What a socket of the store's carries. */
-export const carriedBy = (socket: WebSocket): typeof Carried.Type =>
-	readCarried(socket.deserializeAttachment());
+/** What a socket of the store's carries, or nothing where other code wrote it, in a form we can't read. */
+export const carriedBy = (socket: WebSocket): typeof Carried.Type | undefined =>
+	Option.getOrUndefined(readCarried(socket.deserializeAttachment()));
 
-/** Has a socket carry something more, or something else. */
+/** Has a socket carry something more, or something else. One that can't be read carries what it did. */
 const carry = (socket: WebSocket, more: Partial<typeof Carried.Type>): void => {
-	socket.serializeAttachment({ ...carriedBy(socket), ...more });
+	const carried = carriedBy(socket);
+
+	if (carried !== undefined) {
+		socket.serializeAttachment({ ...carried, ...more });
+	}
 };
 
 /** Counts one message more on a window's socket, and answers how many that makes. */
 export const countSaid = (socket: WebSocket): number => {
-	const said = (carriedBy(socket).said ?? 0) + 1;
+	const said = (carriedBy(socket)?.said ?? 0) + 1;
 	carry(socket, { said });
 
 	return said;
@@ -69,7 +73,7 @@ export const countSaid = (socket: WebSocket): number => {
  * Whether a socket was closed here. What comes on it after that is too late to count. One that the other
  * end closed is another matter: what it said first still counts, and may be heard only as it closes.
  */
-export const isClosedHere = (socket: WebSocket): boolean => carriedBy(socket).closedHere === true;
+export const isClosedHere = (socket: WebSocket): boolean => carriedBy(socket)?.closedHere === true;
 
 /**
  * Whether a Mac's open connection was opened by a newer call than this one: one signed later, or, where
@@ -77,7 +81,7 @@ export const isClosedHere = (socket: WebSocket): boolean => carriedBy(socket).cl
  * Mac's network can hold one back.
  */
 export const isNewer = (socket: WebSocket, { signed, taken }: Called): boolean => {
-	const { called } = carriedBy(socket);
+	const called = carriedBy(socket)?.called;
 
 	return (
 		called !== undefined &&
@@ -87,12 +91,18 @@ export const isNewer = (socket: WebSocket, { signed, taken }: Called): boolean =
 
 /** Closes a socket, which may be closing already. */
 export const close = (socket: WebSocket, code: number, reason: string): void => {
+	carry(socket, { closedHere: true });
+
 	try {
-		carry(socket, { closedHere: true });
 		socket.close(code, reason);
 	} catch {
 		// Closing already.
 	}
+};
+
+/** Closes a socket that we can't go on with. Nothing is lost: whoever it is of connects again. */
+export const giveUp = (socket: WebSocket): void => {
+	close(socket, 1011, "Something went wrong here. Connect again.");
 };
 
 /** Sends on a socket, which may be closing already: then nobody is there to hear it. */
@@ -105,8 +115,21 @@ export const send = (socket: WebSocket, text: string): void => {
 };
 
 export const socketsOf = (ctx: DurableObjectState): OpenSockets => {
+	// One that can't be read is closed as it is found, and is nobody's from then on.
 	const open = (tag?: string) =>
-		ctx.getWebSockets(tag).filter(({ readyState }) => readyState === WebSocket.OPEN);
+		ctx.getWebSockets(tag).filter((socket) => {
+			if (socket.readyState !== WebSocket.OPEN) {
+				return false;
+			}
+
+			if (carriedBy(socket) === undefined) {
+				giveUp(socket);
+
+				return false;
+			}
+
+			return true;
+		});
 
 	const under = (tag: string) => open(tag);
 	const said = new Map<string, { readonly since: number; readonly times: number }>();

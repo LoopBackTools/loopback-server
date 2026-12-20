@@ -50,7 +50,7 @@ export const erase = Effect.fn("Connect.erase")(function* () {
 	);
 
 	for (const socket of sockets.open()) {
-		const isMac = carriedBy(socket).tag.startsWith(macTag(""));
+		const isMac = carriedBy(socket)?.tag.startsWith(macTag("")) === true;
 		close(socket, isMac ? CLOSE.removed : CLOSE.left, GONE);
 	}
 });

@@ -360,6 +360,46 @@ describe("a Mac's connection", () => {
 		expect(await (await mac.connect()).take()).toEqual({ type: "seen", waiting: 1 });
 	});
 
+	it.each<[string, (home: Awaited<ReturnType<typeof connected>>) => Promise<void>]>([
+		[
+			"it says something",
+			async ({ mac, line }) => {
+				line.say(state(await mac.seen(1)));
+			},
+		],
+		[
+			"its Mac connects again",
+			async ({ mac }) => {
+				await mac.connect();
+			},
+		],
+		[
+			"its Mac is removed",
+			async ({ ada, device }) => {
+				await ada.remove({ device: device.id });
+			},
+		],
+		[
+			"a removal is to be sent on it",
+			async ({ ada, device }) => {
+				await ada.remove({ mac: device.id, device: stranger() });
+			},
+		],
+	])(
+		"is closed, where other code of ours opened it and we can't read whose it is, as %s",
+		async (_when, finds) => {
+			const home = await connected();
+			await runInDurableObject(home.ada.stub(), (_store, storeState) => {
+				for (const socket of storeState.getWebSockets()) {
+					socket.serializeAttachment({ signed: 1, taken: 1 });
+				}
+			});
+
+			await finds(home);
+			expect(await home.line.closed).toBe(1011);
+		},
+	);
+
 	it("is closed where the store fails on what it said, so that its Mac says it again", async () => {
 		const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
 		const ended = new Set<string>();
