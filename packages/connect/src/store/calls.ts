@@ -18,7 +18,6 @@ import type {
 import { REVISION } from "../contract/schema.ts";
 import type { May } from "../domain/may.ts";
 import { Refusal, refuseFor } from "../domain/refusals.ts";
-import type { Erased } from "./erasure.ts";
 
 /**
  * How the edge and the store call each other, inside the one Worker that serves both. Everything that
@@ -41,6 +40,15 @@ export type StopWord = "stands" | "late";
 export const Called = Schema.Struct({ signed: Schema.Number, taken: Schema.Number });
 
 export type Called = typeof Called.Type;
+
+/**
+ * What an erased store still has to do: `left` while a tunnel of the person's isn't gone yet. It goes on with
+ * that by itself. What it only keeps until its time is up, the mark that refuses every call and the sign-ins
+ * that were ended, is no work, and is never `left`.
+ */
+export interface Erased {
+	readonly left: boolean;
+}
 
 /** What a person's call came by: one of their sign-ins, and when its token ends (`Caller`). */
 const BySignIn = Schema.Struct({ signIn: Schema.String, expiresAt: Schema.Number });

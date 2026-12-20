@@ -2,9 +2,8 @@ import { SafeMessage } from "@loopbacktools/server/log";
 import { Clock, Data, Effect } from "effect";
 import { LAST_ALARM } from "../domain/limits.ts";
 import { storeOf } from "./calls.ts";
-import type { StoreStub, StubOptions } from "./calls.ts";
+import type { Erased, StoreStub, StubOptions } from "./calls.ts";
 import { refusedUntil } from "./ended.ts";
-import type { Erased } from "./erasure.ts";
 
 /** The stores, as a Durable Object's namespace gives them by a person. */
 interface ByPerson {

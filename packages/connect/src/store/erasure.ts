@@ -2,6 +2,7 @@ import { Clock, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { CLOSE } from "../contract/index.ts";
 import { refusedUntil } from "./ended.ts";
+import type { Erased } from "./calls.ts";
 import { carriedBy, close, macTag, Sockets } from "./sockets.ts";
 import { change, query, stored } from "./storage.ts";
 import { everyTunnelGoes } from "./tunnels.ts";
@@ -14,15 +15,6 @@ import { everyTunnelGoes } from "./tunnels.ts";
  */
 
 const GONE = "This account was deleted.";
-
-/**
- * What an erased store still has to do: `left` while a tunnel of the person's isn't gone yet. It goes on with
- * that by itself. What it only keeps until its time is up, the mark that refuses every call and the sign-ins
- * that were ended, is no work, and is never `left`.
- */
-export interface Erased {
-	readonly left: boolean;
-}
 
 /** The tables that aren't emptied: each is seen to by itself. Any other is, one added later too. */
 const KEPT = new Set(["person", "tunnels", "ended_sign_ins", "effect_sql_migrations"]);

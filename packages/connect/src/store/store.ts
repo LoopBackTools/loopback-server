@@ -29,12 +29,19 @@ import { refuse, refuseFor } from "../domain/refusals.ts";
 import type { Refusal } from "../domain/refusals.ts";
 import { CONNECT, EVENTS } from "../log/index.ts";
 import { clockHook, DIAL_HEADER, Dialling, REFUSED, RESTART_REASON } from "./calls.ts";
-import type { Answer, BySignIn, MacRefuses, Registrar, SignedBy, StoreStub } from "./calls.ts";
+import type {
+	Answer,
+	BySignIn,
+	Erased,
+	MacRefuses,
+	Registrar,
+	SignedBy,
+	StoreStub,
+} from "./calls.ts";
 import { checked, listed, otherMacs, register } from "./devices.ts";
 import { nextDue, runDue } from "./due.ts";
 import { isGoodAt } from "./ended.ts";
 import { erase, isSpent } from "./erasure.ts";
-import type { Erased } from "./erasure.ts";
 import { hear, leftLive, openLive } from "./live.ts";
 import { admitMac } from "./macs.ts";
 import { MIGRATIONS } from "./migrations.ts";
