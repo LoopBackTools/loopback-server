@@ -16,6 +16,13 @@ A deployment on 0.12.2 has nothing to set, and its edge serves cores on 0.12.2 a
 - **`@loopbacktools/server/body` is a new entry point**, with `readBody`: a request's body read whole, held to
   a size and a time, with what went wrong answered and never thrown; and `withoutStrayBody`, a GET or a HEAD
   without the body it came with.
+- **A command the edge can't read is put to the person.** `ask_permission` from PreToolUse asks for a Bash
+  command of more than 65,536 characters, for one that nests scripts, `env`'s splits or substitutions more
+  than eight deep or takes more than 262,144 characters of reading, and for a Bash call that names no
+  command, as it asks for an outward one. It reads `env`'s `-S` in each way env takes it.
+- **The contract package's `shellCommands` answers nothing for a line that nests substitutions more than
+  eight deep**, or past the most that is read of one command (`SHELL_READING_MOST`), which the lines of one
+  command share by its new second argument, a `ShellReading`.
 
 ## [0.12.2] - 2026-12-18
 

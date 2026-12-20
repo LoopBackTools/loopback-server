@@ -58,6 +58,10 @@ describe("a line", () => {
 		["through command", "command git push"],
 		["through env, with its flags and assignments", "env -i -u HOME FOO=1 git push"],
 		["through env -S", "env -S 'git push' origin"],
+		["through env -S, in one word", "env '-Sgit push' origin"],
+		["through env -S, after another of its options", "env -i -S 'git push'"],
+		["through env -S, with options of env's in its text", "env -S '-u HOME FOO=1 git push'"],
+		["through env --split-string", "env --split-string='git push'"],
 		["through exec, nohup, time and sudo", "sudo -u ada nohup time exec git push"],
 		["in bash -c", "bash -c 'git push origin main'"],
 		["in sh -c", 'sh -c "cd x && pnpm publish"'],
@@ -108,10 +112,141 @@ describe("a tool call", () => {
 		expect(outwardCall("Bash", JSON.stringify({ command: "git status" }))).toBe(false);
 	});
 
-	it("is never outward for another tool, or input that isn't a command", () => {
+	it("is never outward for another tool", () => {
 		expect(outwardCall("Write", JSON.stringify({ command: "git push" }))).toBe(false);
-		expect(outwardCall("Bash", "git push")).toBe(false);
-		expect(outwardCall("Bash", JSON.stringify(["git push"]))).toBe(false);
-		expect(outwardCall("Bash", JSON.stringify({ command: 1 }))).toBe(false);
+	});
+
+	it.each(["git push", JSON.stringify(["git status"]), JSON.stringify({ command: 1 }), "{}"])(
+		"is put to the person when it is Bash and names no command to read: %s",
+		(input) => {
+			expect(outwardCall("Bash", input)).toBe(true);
+		},
+	);
+});
+
+/** A line that runs `command` inside `depth` scripts, each a shell's in the one before. */
+const scripts = (command: string, depth: number): string =>
+	Array.from({ length: depth }).reduce<string>(
+		(line) => `sh -c "${line.replaceAll(/["\\]/g, String.raw`\$&`)}"`,
+		command,
+	);
+
+/** A line that runs `command` inside `depth` substitutions, each in the double quotes of the last. */
+const substitutions = (command: string, depth: number): string =>
+	Array.from({ length: depth }).reduce<string>((line) => `echo "$(${line})"`, command);
+
+describe("a nested line", () => {
+	it.each([
+		["scripts", scripts],
+		["substitutions", substitutions],
+	])("is read eight %s deep, and put to the person any deeper, whatever it runs", (_, nested) => {
+		expect(outwardCommand(nested("git push", 8))).toBe(true);
+		expect(outwardCommand(nested("git status", 8))).toBe(false);
+		expect(outwardCommand(nested("git push", 9))).toBe(true);
+		expect(outwardCommand(nested("git status", 9))).toBe(true);
+	});
+
+	it("is put to the person where env splits a text too deep to read", () => {
+		expect(outwardCommand(`env -S '${substitutions("git status", 8)}'`)).toBe(false);
+		expect(outwardCommand(`env -S '${substitutions("git status", 9)}'`)).toBe(true);
+	});
+});
+
+/** The longest command that is read. */
+const LONGEST = 65_536;
+
+/** A line of `unit` again and again between `head` and `tail`, as long as a command may be. */
+const filled = (head: string, unit: string, tail = ""): string => {
+	const room = LONGEST - head.length - tail.length;
+
+	return `${head}${unit.repeat(Math.ceil(room / unit.length)).slice(0, room)}${tail}`;
+};
+
+/** One text that env splits, whose words it splits again, `depth` deep. */
+const splits = (command: string, depth: number) => `env '${"-S".repeat(depth)}${command}'`;
+
+/**
+ * What reading `line` takes, in milliseconds: the least of three tries, as a busy machine only ever adds to
+ * one (Python's `timeit`, on `repeat`).
+ */
+const leastOf = (line: string): number =>
+	Math.min(
+		...[1, 2, 3].map(() => {
+			const from = performance.now();
+			outwardCommand(line);
+
+			return performance.now() - from;
+		}),
+	);
+
+describe("env's splits", () => {
+	it("are read eight deep, and put to the person any deeper, whatever they run", () => {
+		expect(outwardCommand(splits("git push", 8))).toBe(true);
+		expect(outwardCommand(splits("git status", 8))).toBe(false);
+		expect(outwardCommand(splits("git push", 9))).toBe(true);
+		expect(outwardCommand(splits("git status", 9))).toBe(true);
+	});
+
+	it("are as many as there are, beside each other", () => {
+		expect(outwardCommand(`env ${"-S -i ".repeat(100)}git status`)).toBe(false);
+		expect(outwardCommand(`env ${"-S -i ".repeat(100)}git push`)).toBe(true);
+	});
+
+	it("count with the scripts around them and in them", () => {
+		expect(outwardCommand(splits(scripts("git status", 4), 4))).toBe(false);
+		expect(outwardCommand(scripts(splits("git status", 5), 4))).toBe(true);
+		expect(outwardCommand(splits(scripts("git status", 5), 4))).toBe(true);
+	});
+});
+
+describe("a long command", () => {
+	it("is read up to 65,536 characters, and put to the person past them, whatever it runs", () => {
+		expect(outwardCommand(filled("git status ", "a"))).toBe(false);
+		expect(outwardCommand(filled("git push ", "a"))).toBe(true);
+		expect(outwardCommand(`${filled("git status ", "a")}a`)).toBe(true);
+	});
+
+	it("is read in a script in a script too", () => {
+		expect(outwardCommand(filled(`sh -c "sh -c 'echo `, "a", `'"`))).toBe(false);
+		expect(outwardCommand(filled(`sh -c "sh -c 'echo `, "a", `; git push'"`))).toBe(true);
+	});
+
+	it("is read with the scripts in it for 262,144 characters in all", () => {
+		/** The longest command that runs `git status` inside `depth` scripts. */
+		const longest = (depth: number) => {
+			const room = LONGEST - scripts("git status ", depth).length;
+
+			return scripts(`git status ${"a".repeat(room)}`, depth);
+		};
+
+		expect(longest(3)).toHaveLength(LONGEST);
+		expect(outwardCommand(longest(3))).toBe(false);
+		expect(outwardCommand(longest(4))).toBe(true);
+	});
+
+	/** A shell whose script is what a substitution says, each in the one before, seven deep. */
+	const doubled = (inner: string) => filled('sh -c "$('.repeat(7), inner, ')"'.repeat(7));
+
+	it.each([
+		["an option of a shell's", filled("bash -", "c", "! x"), false],
+		["substitutions left open", filled("", '"$('), true],
+		["substitutions left open in one", filled('"', "$(\\"), false],
+		["backticks left open", filled("", '"`'), false],
+		["parentheses", filled("", "("), false],
+		["env's splits beside each other", filled("env ", "-S x "), false],
+		["a push after env's splits", filled("env ", "-S -i ", " git push"), true],
+		["a split in a split, again and again", filled("env ", "-S"), true],
+		["a split behind a letter, again and again", filled("env -", "iS-"), true],
+		["a long split in a split", filled("env ", "--split-string="), true],
+		["a split before a long rest", filled(`env ${"-S".repeat(8)}`, " a"), false],
+		["variable assignments", filled("", "A=1 ", "git push"), true],
+		["wrappers", filled("", "nohup ", "  git push"), true],
+		["scripts that substitutions say", doubled("a "), true],
+		["scripts that substitutions say, of many", doubled("sh -c a;"), true],
+		["scripts that substitutions say, of many more", doubled('"$(a)" '), true],
+	])("is answered at once, with %s", (_, line, asks) => {
+		expect(line).toHaveLength(LONGEST);
+		expect(outwardCommand(line)).toBe(asks);
+		expect(leastOf(line)).toBeLessThan(600);
 	});
 });

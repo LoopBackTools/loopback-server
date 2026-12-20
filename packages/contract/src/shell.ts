@@ -10,6 +10,17 @@ export interface ShellCommand {
 	readonly words: ReadonlyArray<string>;
 }
 
+/** How deep substitutions may nest in double quotes and still be read, each as a line of its own. */
+const MAX_DEPTH = 8;
+
+/** How much is still read of one command, in characters, where a text counts as often as it is read. */
+export interface ShellReading {
+	left: number;
+}
+
+/** The most that is read of one command, in characters, counted the same. */
+export const SHELL_READING_MOST = 256 * 1024;
+
 /** Where a quoted substitution's `$(` that opens at `from` closes: its `)`, or the line's end. */
 const closing = (line: string, from: number): number => {
 	let depth = 1;
@@ -45,9 +56,27 @@ const closing = (line: string, from: number): number => {
  * The commands of a shell line, each its words as the shell reads them: quotes and escapes taken off,
  * a comment left out, and a new command at each operator, parenthesis, `$(` and backtick. What a
  * substitution in double quotes runs is a command of its own, after the line's, and stays in its word
- * as written.
+ * as written. Nothing when such substitutions nest deeper than `MAX_DEPTH`, or when no more of the
+ * command is read (`reading`, which a command's every line shares): the line can't be read, which says
+ * nothing of what it runs.
  */
-export const shellCommands = (line: string): Array<ShellCommand> => {
+export const shellCommands = (
+	line: string,
+	reading: ShellReading = { left: SHELL_READING_MOST },
+): Array<ShellCommand> | undefined => commandsAt(line, 0, reading);
+
+/** The commands of a line `depth` substitutions deep, as `shellCommands` reads them. */
+const commandsAt = (
+	line: string,
+	depth: number,
+	reading: ShellReading,
+): Array<ShellCommand> | undefined => {
+	reading.left -= line.length;
+
+	if (depth > MAX_DEPTH || reading.left < 0) {
+		return undefined;
+	}
+
 	const commands: Array<ShellCommand> = [];
 	const substituted: Array<string> = [];
 	let words: Array<string> = [];
@@ -137,5 +166,17 @@ export const shellCommands = (line: string): Array<ShellCommand> => {
 
 	endCommand();
 
-	return [...commands, ...substituted.flatMap((inner) => shellCommands(inner))];
+	for (const inner of substituted) {
+		const run = commandsAt(inner, depth + 1, reading);
+
+		if (run === undefined) {
+			return undefined;
+		}
+
+		for (const command of run) {
+			commands.push(command);
+		}
+	}
+
+	return commands;
 };
