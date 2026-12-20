@@ -1,7 +1,9 @@
 import { SafeMessage } from "@loopbacktools/server/log";
-import { Data, Effect } from "effect";
+import { Clock, Data, Effect } from "effect";
+import { LAST_ALARM } from "../domain/limits.ts";
 import { storeOf } from "./calls.ts";
 import type { StoreStub, StubOptions } from "./calls.ts";
+import { refusedUntil } from "./ended.ts";
 
 /** The stores, as a Durable Object's namespace gives them by a person. */
 interface ByPerson {
@@ -34,8 +36,8 @@ export interface StillGood {
 
 /** The same in milliseconds. A time that is none would let a token back in, so nothing is done by it. */
 const millisecondsOf = ({ goodForSeconds }: StillGood) =>
-	Effect.suspend(() =>
-		Number.isFinite(goodForSeconds) && goodForSeconds >= 0
+	Effect.flatMap(Clock.currentTimeMillis, (now) =>
+		goodForSeconds >= 0 && refusedUntil(now, goodForSeconds * 1000) < LAST_ALARM
 			? Effect.succeed(goodForSeconds * 1000)
 			: Effect.die(
 					new RangeError(

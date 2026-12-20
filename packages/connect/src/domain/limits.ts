@@ -110,6 +110,9 @@ export const ACTS_WITHIN = 5 * MINUTE;
 export const REFUSED_BEYOND = 5 * MINUTE;
 export const REFUSED_AT_LEAST = 10 * MINUTE;
 
+/** The platform sets no alarm for after this, so a store could never forget what it keeps for longer. */
+export const LAST_ALARM = Date.UTC(2189, 0, 1);
+
 /**
  * How long opening a Mac's connection may take, all of it. Well under the 10 seconds after which a Mac
  * that has heard nothing takes the service to be out of reach, and goes by its own list.

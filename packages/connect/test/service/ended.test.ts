@@ -161,7 +161,7 @@ describe("a sign-in that was ended", () => {
 		expect(await asks(ada, LOST)).toBe(UNAUTHORIZED);
 	});
 
-	it.each([Infinity, Number.NaN, -1])(
+	it.each([Infinity, Number.MAX_SAFE_INTEGER, Number.NaN, -1])(
 		"isn't written down as ended, nor an account as deleted, for %d seconds",
 		async (goodForSeconds) => {
 			const { ada } = await household();
