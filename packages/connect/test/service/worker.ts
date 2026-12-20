@@ -1,20 +1,20 @@
 // The Worker the service's tests run against: the edge and the store as a deployment composes them, in
 // one Worker, so every request a test sends crosses the handler, a real binding and a real store.
-import { env as deployed } from "cloudflare:workers";
+import { env as deployed, exports } from "cloudflare:workers";
 import { Effect } from "effect";
 import type { Clock } from "effect";
 import { CannotSay, createConnect, Unauthorized } from "../../src/edge/index.ts";
 import type { Callers, Stores } from "../../src/edge/index.ts";
 import type { StoreStub } from "../../src/store/calls.ts";
 import { clockHook, connectStore } from "../../src/store/index.ts";
-import { clockFor } from "./clock.ts";
+import { askedAt, clockOf, timeOf } from "./clock.ts";
 import { phone, PHONE } from "./phone.ts";
 import { CLOUD, tunnels } from "./tunnels.ts";
 
 /**
  * Who a test's request is from: `Bearer ada` is Ada, in an app of theirs, `Bearer ada.s2` is in an app
  * by the sign-in `s2`, `Bearer ada.web` is on the web, and `Bearer ada.w2` is there by the session `w2`.
- * `Bearer unreachable` is one whose sign-in can't be checked now.
+ * `Bearer ada.s0` is an app of theirs whose token never ends. `Bearer unreachable` is one whose sign-in can't be checked now.
  */
 const callers: Callers = (request) => {
 	if (request.headers.get("Authorization") === "Bearer unreachable") {
@@ -31,8 +31,19 @@ const callers: Callers = (request) => {
 				person,
 				may: signIn?.startsWith("w") === true ? "list-and-remove" : "everything",
 				signIn: signIn === undefined || signIn === "web" ? `${person}-${signIn ?? "app"}` : signIn,
+				// Made for this call, as good as a token ever is.
+				expiresAt:
+					signIn === "s0"
+						? Infinity
+						: askedAt(exports.ConnectStore.idFromName(person).toString()) + TOKEN_LASTS,
 			});
 };
+
+/** How long a token is good for, as hosted's are. */
+const TOKEN_LASTS = 5 * 60_000;
+
+/** How many times the edge looked at the time for a call to a store, by the store's address. */
+export const JUDGED = new Map<string, number>();
 
 /** How many times the edge reached a store, by the store's address. */
 export const REACHED = new Map<string, number>();
@@ -86,6 +97,12 @@ const counting = (stores: Stores): Stores => ({
 const connect = createConnect<Omit<Env, "CONNECT_KEY"> & { readonly CONNECT_KEY: string }>({
 	store: (_env, ctx) => counting(ctx.exports.ConnectStore),
 	callers: () => callers,
+	[clockHook]: (store) =>
+		clockOf(() => {
+			JUDGED.set(store, (JUDGED.get(store) ?? 0) + 1);
+
+			return askedAt(store);
+		}),
 	limit: () => (counted) =>
 		UNASKED.has(counted.id)
 			? Effect.fail(new CannotSay())
@@ -105,6 +122,6 @@ export class ConnectStore extends connectStore<Env>({
 	phone: () => (PHONE.deployed ? phone : undefined),
 }) {
 	protected override [clockHook](): Clock.Clock {
-		return clockFor(this.ctx.id.toString());
+		return clockOf(() => timeOf(this.ctx.id.toString()));
 	}
 }

@@ -302,7 +302,12 @@ describe("a GET that comes with a body", () => {
 		const connect = createConnect<Env>({
 			store: () => exports.ConnectStore,
 			callers: () => () =>
-				Effect.succeed({ person: ada.name, may: "everything", signIn: "an app" } as const),
+				Effect.succeed({
+					person: ada.name,
+					may: "everything",
+					signIn: "an app",
+					expiresAt: Infinity,
+				} as const),
 		});
 
 		const body = "{}";

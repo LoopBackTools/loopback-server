@@ -24,7 +24,7 @@ import { b64u, fields, fromB64u, randomBytes } from "../devices/keys.ts";
 import { signCall } from "../devices/request.ts";
 import type { Signing } from "../devices/request.ts";
 import type { Removing } from "../devices/signed.ts";
-import { timeOf } from "./clock.ts";
+import { askedAt, timeOf } from "./clock.ts";
 import { passFor } from "./passes.ts";
 
 export const ORIGIN = "https://connect.test";
@@ -207,6 +207,7 @@ export const signed = async (
 	const [, , store = ""] = path.split("/");
 
 	const { url, headers } = await signCall(ORIGIN, device, path, {
+		at: askedAt(store),
 		...signing,
 		pass: pass === false ? undefined : (pass ?? (await passFor(store, device))),
 	});

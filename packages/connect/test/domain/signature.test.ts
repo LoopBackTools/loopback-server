@@ -1,8 +1,9 @@
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
-import { Effect, Exit, Cause } from "effect";
+import { Cause, Clock, Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
 import { readClaimed, readSigned } from "../../src/domain/signature.ts";
 import { BODY_MAX } from "../../src/domain/limits.ts";
+import { clockOf } from "../service/clock.ts";
 import { vectors } from "./vectors.ts";
 
 const { method, url, body, headers } = vectors.request;
@@ -25,15 +26,17 @@ const requestOf = ({ body: sent, ...parts }: Parts) =>
 	});
 
 /** Reads a request's signature whole: what it claims, and then whether that holds. */
-const reading = (parts: Parts, now = NOW) => {
-	const request = requestOf(parts);
-
-	return Effect.flatMap(readClaimed(request), (claimed) => readSigned(request, claimed, now));
-};
+const reading = (request: Request, now = NOW) =>
+	Effect.flatMap(readClaimed(request), (claimed) => readSigned(request, claimed)).pipe(
+		Effect.provideService(
+			Clock.Clock,
+			clockOf(() => now),
+		),
+	);
 
 /** What reading a request came to: `ok`, or the tag of its refusal. */
-const read = async (parts: Parts, now = NOW): Promise<string> => {
-	const exit = await Effect.runPromiseExit(reading(parts, now));
+const readIt = async (request: Request, now = NOW): Promise<string> => {
+	const exit = await Effect.runPromiseExit(reading(request, now));
 
 	if (Exit.isSuccess(exit)) {
 		return "ok";
@@ -43,6 +46,8 @@ const read = async (parts: Parts, now = NOW): Promise<string> => {
 
 	return failed === undefined ? "died" : failed.error._tag;
 };
+
+const read = async (parts: Parts, now = NOW) => readIt(requestOf(parts), now);
 
 const input = headers["Signature-Input"] ?? "";
 const signature = headers["Signature"] ?? "";
@@ -99,7 +104,7 @@ const NO_BODY = '"@method" "@target-uri"';
 
 describe("a Mac's signed request", () => {
 	it("passes as the shared values have it, and says who signed it", async () => {
-		const signed = await Effect.runPromise(reading(shared));
+		const signed = await Effect.runPromise(reading(requestOf(shared)));
 
 		expect(signed.key.id).toBe(vectors.keys.mac.machine.id);
 		expect(new TextDecoder().decode(signed.body)).toBe(body);
@@ -144,7 +149,7 @@ describe("a Mac's signed request", () => {
 		expect(await read(shared, NOW + 61_000)).toBe("SignatureClock");
 		expect(await read(shared, NOW - 61_000)).toBe("SignatureClock");
 
-		const refusal = await Effect.runPromise(Effect.flip(reading(shared, NOW + 61_000)));
+		const refusal = await Effect.runPromise(Effect.flip(reading(requestOf(shared), NOW + 61_000)));
 
 		expect(refusal).toMatchObject({ now: NOW + 61_000 });
 	});
@@ -152,6 +157,15 @@ describe("a Mac's signed request", () => {
 	it("is refused with a body its signature leaves out", async () => {
 		expect(await read(signedHere(NO_BODY, shared))).toBe("SignatureInvalid");
 		expect(await read({ ...shared, headers: noDigest })).toBe("SignatureInvalid");
+	});
+
+	it("has none of its body read where it was signed over a minute ago, and is read where it wasn't", async () => {
+		const [old, good] = [requestOf(shared), requestOf(shared)];
+
+		expect(await readIt(old, NOW + 61_000)).toBe("SignatureClock");
+		expect(old.bodyUsed).toBe(false);
+		expect(await readIt(good)).toBe("ok");
+		expect(good.bodyUsed).toBe(true);
 	});
 
 	it("is refused for another purpose, with any other part, or with another order", async () => {

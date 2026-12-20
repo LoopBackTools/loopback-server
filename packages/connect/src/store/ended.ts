@@ -1,6 +1,8 @@
 import { Clock, Effect } from "effect";
 import { ENDED_KEPT } from "../domain/limits.ts";
 import { refuse } from "../domain/refusals.ts";
+import type { BySignIn } from "./calls.ts";
+import { notErased } from "./erased.ts";
 import { query } from "./storage.ts";
 
 /**
@@ -11,13 +13,27 @@ import { query } from "./storage.ts";
  * it had let in, and nothing a caller sends writes one. So a limit would only let one of them back in.
  */
 
+/** Whether a person's call may still act at `now`. */
+export const isGoodAt = ({ expiresAt }: Pick<BySignIn, "expiresAt">, now: number) =>
+	now < expiresAt;
+
 /**
- * Refuses a sign-in that was ended, with nothing to tell it from any other that isn't taken. It belongs in
- * the change it allows. One that is still written down is refused, whatever the clock says by now.
+ * Refuses a person's call that isn't good any more: their account was deleted, its sign-in has ended, or its
+ * time is over. The last two are refused alike, with nothing to tell them from any other that isn't taken.
+ *
+ * It was good when it came, but a call is judged when it acts. So this belongs in the change it allows.
+ * What is written down of the first two is forgotten only once no call that was let in before may act any
+ * more (`ACTS_WITHIN`), so one of them always holds, however long the call was on its way.
  */
-export const notEnded = (signIn: string) =>
+export const stillGood = (by: BySignIn) =>
 	Effect.gen(function* () {
-		const ended = yield* query`SELECT 1 FROM ended_sign_ins WHERE sign_in = ${signIn}`;
+		yield* notErased;
+
+		if (!isGoodAt(by, yield* Clock.currentTimeMillis)) {
+			return yield* refuse("auth.unauthorized");
+		}
+
+		const ended = yield* query`SELECT 1 FROM ended_sign_ins WHERE sign_in = ${by.signIn}`;
 
 		return ended.length > 0 ? yield* refuse("auth.unauthorized") : undefined;
 	});

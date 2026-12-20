@@ -301,7 +301,13 @@ describe("a tunnel of ours", () => {
 		const { ada, device } = await withMac();
 
 		const tunnels = await inside(ada, async ({ take, rows }) => {
-			await take(remove("another", { ask: madeId(), device: device.id }, "everything"));
+			await take(
+				remove(
+					{ signIn: "another", expiresAt: Infinity },
+					{ ask: madeId(), device: device.id },
+					"everything",
+				),
+			);
 			await take(startTunnel(device.id));
 
 			return rows()["tunnels"];
@@ -316,7 +322,13 @@ describe("a tunnel of ours", () => {
 		const changes = await inside(ada, async ({ take, rows }) => {
 			await Promise.all([
 				take(replaceTunnelKey(device.id)),
-				take(remove("another", { ask: madeId(), device: device.id }, "everything")),
+				take(
+					remove(
+						{ signIn: "another", expiresAt: Infinity },
+						{ ask: madeId(), device: device.id },
+						"everything",
+					),
+				),
 			]);
 
 			return rows()["key_changes"];

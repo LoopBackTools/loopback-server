@@ -73,10 +73,11 @@ const callersOf =
 				({ access }) => access.as === "person",
 				() => new Unauthorized({}),
 			),
-			Effect.map(({ access: { actor } }) => ({
+			Effect.map(({ access: { actor }, expiresAt }) => ({
 				person: actor.id,
 				may: "everything" as const,
 				signIn: actor.id,
+				expiresAt,
 			})),
 		);
 ```
@@ -86,6 +87,11 @@ token. Each sign-in has limits of its own. So whoever holds a stolen phone can't
 needs to remove it from somewhere else. The token gate gives each person one token of their own, so above
 that is their one sign-in. With a login that keeps a session for each device, name the session, as a JWT's
 `sid` does. A login that can't say which sign-in a token is from isn't one for Connect.
+
+**Every caller says when its token ends,** in milliseconds since 1970, or `Infinity` for one that never does, as
+one in `LOOPBACK_TOKENS`. The inbox's gates say it as `expiresAt`. Your `callers` looks at a token when the call
+comes, and its body may take a while longer. So the person's store looks again, by its own clock, as it makes the
+change. No call acts later than five minutes after it came, whatever its token says.
 
 A sign-in that isn't tied to one device, as a website's isn't, gets `may: "list-and-remove"`. It can then
 list devices and remove them, and nothing else.

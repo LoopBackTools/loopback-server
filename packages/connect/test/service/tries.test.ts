@@ -51,7 +51,13 @@ const madeFor = async (request: Request) => {
 
 	const connect = createConnect({
 		store: () => namespace,
-		callers: () => () => Effect.succeed({ person: "Ada", may: "everything", signIn: "a sign-in" }),
+		callers: () => () =>
+			Effect.succeed({
+				person: "Ada",
+				may: "everything",
+				signIn: "a sign-in",
+				expiresAt: Infinity,
+			}),
 	});
 
 	const context = createExecutionContext();

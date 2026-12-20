@@ -28,20 +28,20 @@ import type { May } from "../domain/may.ts";
 import { refuse, refuseFor } from "../domain/refusals.ts";
 import type { Refusal } from "../domain/refusals.ts";
 import { CONNECT, EVENTS } from "../log/index.ts";
-import { DIAL_HEADER, Dialling, REFUSED, RESTART_REASON } from "./calls.ts";
-import type { Answer, Registrar, StoreStub } from "./calls.ts";
+import { clockHook, DIAL_HEADER, Dialling, REFUSED, RESTART_REASON } from "./calls.ts";
+import type { Answer, BySignIn, MacRefuses, Registrar, SignedBy, StoreStub } from "./calls.ts";
 import { checked, listed, otherMacs, register } from "./devices.ts";
 import { nextDue, runDue } from "./due.ts";
-import { erase, isSpent, notErased } from "./erasure.ts";
+import { isGoodAt } from "./ended.ts";
+import { erase, isSpent } from "./erasure.ts";
 import { hear, leftLive, openLive } from "./live.ts";
 import { admitMac } from "./macs.ts";
-import type { SignedBy } from "./macs.ts";
 import { MIGRATIONS } from "./migrations.ts";
 import type { Phone, Tunnels } from "./ports.ts";
 import { removalAnswer, remove } from "./removals.ts";
 import { endSignIn } from "./sign-ins.ts";
 import { close, isClosedHere, macTag, Sockets, socketsOf } from "./sockets.ts";
-import { storedCall } from "./storage.ts";
+import { change, storedCall } from "./storage.ts";
 import {
 	lift,
 	moveTunnel,
@@ -62,9 +62,6 @@ export interface ConnectPorts<Env> {
 	readonly phone?: (env: Env) => Phone | undefined;
 }
 
-/** Where a test gives the store a clock of its own. */
-export const clockHook: unique symbol = Symbol("loopback/connect/clock");
-
 /** A store's ports, as its deployment has them. */
 interface Ports {
 	readonly tunnels: Tunnels | undefined;
@@ -77,6 +74,8 @@ const portsHook: unique symbol = Symbol("loopback/connect/ports");
 type Services = SqlClient.SqlClient | Sockets | OurTunnels | PersonsPhone;
 
 const NO_MAC = REFUSED(refuse("mac.unknown"));
+
+const OVER = REFUSED(refuse("auth.unauthorized"));
 
 /** How long after a failed alarm the store tries again. */
 const ALARM_AGAIN_MS = 60_000;
@@ -243,26 +242,35 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 		return this.#runtime === undefined ? nobody : this.#run(call, this.#runtime, effect);
 	}
 
-	/** Answers one call of the person's, or of a Mac's, as `#ifMade` does, unless they were deleted. */
-	async #serve<A, C extends ProblemCode>(
+	/** Answers a person's call, as `#ifMade` does. Where there is no store, its time is all there is to judge. */
+	async #servePerson<A, C extends ProblemCode>(
 		call: string,
 		calling: Calling,
+		by: BySignIn,
 		nobody: Answer<A, C>,
-		effect: () => Effect.Effect<A, Refusal<C>, Services>,
-	): Promise<Answer<A, C | "account.deleted">> {
-		return this.#ifMade<A, C | "account.deleted">(
+		effect: Effect.Effect<A, Refusal<C | "auth.unauthorized">, Services>,
+	): Promise<Answer<A, C | "auth.unauthorized">> {
+		return this.#ifMade<A, C | "auth.unauthorized">(
 			call,
 			calling,
-			nobody,
-			Effect.flatMap(notErased, effect),
+			this.#isGood(by) ? nobody : OVER,
+			effect,
 		);
 	}
 
-	async devices(signIn: string, may: May, calling: Calling): ReturnType<StoreStub["devices"]> {
+	#isGood(by: BySignIn): boolean {
+		return isGoodAt(by, this[clockHook]().currentTimeMillisUnsafe());
+	}
+
+	async devices(by: BySignIn, may: May, calling: Calling): ReturnType<StoreStub["devices"]> {
 		const store = this.ctx.id.toString();
 
-		return this.#serve("devices", calling, { value: { store, ...EMPTY } }, () =>
-			listed(store, signIn, may),
+		return this.#servePerson(
+			"devices",
+			calling,
+			by,
+			{ value: { store, ...EMPTY } },
+			change(listed(store, by, may)),
 		);
 	}
 
@@ -289,6 +297,11 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 
 		if ("refused" in read) {
 			return read;
+		}
+
+		// Judged again in the change itself. Here it keeps a call that came too late from making a store.
+		if (!this.#isGood(by)) {
+			return OVER;
 		}
 
 		return this.#run("register", this.#made(), register(store, by, read.device));
@@ -324,7 +337,7 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 	}
 
 	async remove(
-		signIn: string,
+		by: BySignIn,
 		removal: RemovalRequest,
 		may: May,
 		calling: Calling,
@@ -332,26 +345,30 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 		const noEntry = may === "everything" ? NO_DEVICE : REFUSED(refuse("auth.not_allowed"));
 		const nobody = removal.device === undefined ? noEntry : { value: { orders: [] } };
 
-		return this.#serve("remove", calling, nobody, () => remove(signIn, removal, may));
+		return this.#servePerson("remove", calling, by, nobody, remove(by, removal, may));
 	}
 
 	async removal(
-		signIn: string,
+		by: BySignIn,
 		order: string,
 		may: May,
 		calling: Calling,
 	): ReturnType<StoreStub["removal"]> {
-		return this.#serve("removal", calling, REFUSED(refuse("removal.not_found")), () =>
-			removalAnswer(signIn, order, may),
+		return this.#servePerson(
+			"removal",
+			calling,
+			by,
+			REFUSED(refuse("removal.not_found")),
+			change(removalAnswer(by, order, may)),
 		);
 	}
 
 	async openWindow(
-		signIn: string,
+		by: BySignIn,
 		holder: string,
 		calling: Calling,
 	): ReturnType<StoreStub["openWindow"]> {
-		return this.#serve("openWindow", calling, NO_DEVICE, () => openWindow(signIn, holder));
+		return this.#servePerson("openWindow", calling, by, NO_DEVICE, openWindow(by, holder));
 	}
 
 	/** Answers one call of a Mac's, which it signed: `effect`, of the Mac whose key that was. */
@@ -360,8 +377,11 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 		calling: Calling,
 		by: SignedBy,
 		effect: (mac: string) => Effect.Effect<A, Refusal<C>, Services>,
-	): Promise<Answer<A, C | "mac.unknown" | "signature.used" | "account.deleted">> {
-		return this.#serve<A, C | "mac.unknown" | "signature.used">(call, calling, NO_MAC, () =>
+	): Promise<Answer<A, C | MacRefuses>> {
+		return this.#ifMade<A, C | MacRefuses>(
+			call,
+			calling,
+			NO_MAC,
 			Effect.flatMap(admitMac(by), effect),
 		);
 	}
@@ -375,7 +395,7 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 	}
 
 	async macs(by: SignedBy, calling: Calling): ReturnType<StoreStub["macs"]> {
-		return this.#serveMac("macs", calling, by, otherMacs);
+		return this.#serveMac("macs", calling, by, (mac) => change(otherMacs(mac)));
 	}
 
 	async makeTunnel(by: SignedBy, calling: Calling): ReturnType<StoreStub["makeTunnel"]> {
@@ -415,11 +435,15 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 
 		const answer =
 			dial.to === "window"
-				? await this.#serve("pair", calling, REFUSED(refuse("not_found")), () =>
-						pair(dial.signIn, dial.window, dial.seat),
+				? await this.#servePerson(
+						"pair",
+						calling,
+						dial.by,
+						REFUSED(refuse("not_found")),
+						pair(dial.by, dial.window, dial.seat),
 					)
 				: await this.#serveMac("live", calling, dial.by, (mac) =>
-						openLive(mac, dial.by.nonce, dial.called, dial.pass),
+						openLive(mac, dial.by, dial.taken, dial.pass),
 					);
 
 		return "value" in answer

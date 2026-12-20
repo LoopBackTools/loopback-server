@@ -5,7 +5,7 @@ import { passOf } from "../domain/pass.ts";
 import type { PassKeys } from "../domain/pass.ts";
 import { refused, refuse } from "../domain/refusals.ts";
 import type { Refusal, Refused } from "../domain/refusals.ts";
-import type { Store } from "../store/calls.ts";
+import type { BySignIn, SignedBy, Store } from "../store/calls.ts";
 import type { Operations } from "./generated/app.gen.ts";
 import type { Caller } from "./caller.ts";
 
@@ -22,7 +22,7 @@ export type Call =
 	| {
 			readonly by: "mac";
 			readonly store: Store;
-			readonly signed: { readonly key: string; readonly nonce: string };
+			readonly signed: SignedBy;
 	  };
 
 type PersonCall = Extract<Call, { readonly by: "person" }>;
@@ -69,6 +69,12 @@ const done = async <C extends ProblemCode, const S extends number>(
 		),
 	);
 
+/** What a person's call came by, for the store to judge as it acts on it. */
+export const calledBy = ({ signIn, expiresAt }: Caller): BySignIn => ({
+	signIn,
+	expiresAt,
+});
+
 /** Runs `ask` for a person whose sign-in allows everything. */
 const fully = <A, C extends ProblemCode>(
 	{ caller }: PersonCall,
@@ -88,7 +94,7 @@ const withPass = (passKeys: PassKeys, store: string, machine: string | undefined
 export const operations: Operations<Call> = {
 	Person_devices: async (call) => {
 		const { store, caller, passKeys } = person(call);
-		const listed = store.devices(caller.signIn, caller.may);
+		const listed = store.devices(calledBy(caller), caller.may);
 
 		// The store has no key to make a pass with, so each Mac's is put in here, and the machine key it is made
 		// with goes no further. The web has no Mac to hand one to, and is given none.
@@ -110,13 +116,16 @@ export const operations: Operations<Call> = {
 	},
 	Person_register: async (call, registration) => {
 		const by = person(call);
-		const { person: id, signIn } = by.caller;
+		const { person: id } = by.caller;
 
 		return settle(
 			200,
 			fully(by, () =>
 				Effect.gen(function* () {
-					const registered = yield* by.store.register({ person: id, signIn }, registration);
+					const registered = yield* by.store.register(
+						{ person: id, ...calledBy(by.caller) },
+						registration,
+					);
 
 					const { machine } = registration.statement.keys;
 
@@ -128,19 +137,19 @@ export const operations: Operations<Call> = {
 	Person_remove: async (call, removal) => {
 		const { store, caller } = person(call);
 
-		return settle(200, store.remove(caller.signIn, removal, caller.may));
+		return settle(200, store.remove(calledBy(caller), removal, caller.may));
 	},
 	Person_removal: async (call, { order }) => {
 		const { store, caller } = person(call);
 
-		return settle(200, store.removal(caller.signIn, order, caller.may));
+		return settle(200, store.removal(calledBy(caller), order, caller.may));
 	},
 	Person_openWindow: async (call, { holder }) => {
 		const by = person(call);
 
 		return settle(
 			200,
-			fully(by, () => by.store.openWindow(by.caller.signIn, holder)),
+			fully(by, () => by.store.openWindow(calledBy(by.caller), holder)),
 		);
 	},
 	// A WebSocket is opened before the generated routes (index.ts): one that comes this far isn't one.

@@ -4,7 +4,7 @@ import { change } from "./storage.ts";
 import { forgetWindowsBy, hangUpOn } from "./windows.ts";
 
 /**
- * Ends one of the person's sign-ins: nothing more is taken from it (`notEnded`), and each pairing window
+ * Ends one of the person's sign-ins: nothing more is taken from it (`stillGood`), and each pairing window
  * it has a part in closes. Nothing else of theirs changes, what it registered included. Done twice, the
  * ten minutes go by the later.
  */

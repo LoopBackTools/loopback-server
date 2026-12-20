@@ -4,7 +4,8 @@ import { CLOSE } from "../contract/index.ts";
 import { hex, randomHex, sha256 } from "../domain/bytes.ts";
 import { MESSAGE_MAX, MESSAGES_EACH, WINDOW_OPEN, WINDOWS_MAX } from "../domain/limits.ts";
 import { refuse } from "../domain/refusals.ts";
-import { notEnded } from "./ended.ts";
+import type { BySignIn } from "./calls.ts";
+import { stillGood } from "./ended.ts";
 import { close, send, Sockets } from "./sockets.ts";
 import { change, query } from "./storage.ts";
 
@@ -62,17 +63,14 @@ export const windowsListed = () =>
  * Opens a window for one of the person's devices, by one of their sign-ins, and answers the seat only its
  * holder is given.
  */
-export const openWindow = Effect.fn("Connect.openWindow")(function* (
-	signIn: string,
-	holder: string,
-) {
+export const openWindow = Effect.fn("Connect.openWindow")(function* (by: BySignIn, holder: string) {
 	const id = randomHex(16);
 	const seat = randomHex(32);
 	const hash = yield* seatHash(seat);
 
 	return yield* change(
 		Effect.gen(function* () {
-			yield* notEnded(signIn);
+			yield* stillGood(by);
 			const closesAt = (yield* Clock.currentTimeMillis) + WINDOW_OPEN;
 
 			const [held] = yield* query`SELECT 1 FROM devices WHERE id = ${holder} AND leaving = 0`;
@@ -87,7 +85,7 @@ export const openWindow = Effect.fn("Connect.openWindow")(function* (
 
 			yield* query`
 				INSERT INTO windows (id, holder, seat, closes_at, opened_by)
-				VALUES (${id}, ${holder}, ${hash}, ${closesAt}, ${signIn})
+				VALUES (${id}, ${holder}, ${hash}, ${closesAt}, ${by.signIn})
 			`;
 
 			return { id, seat, closesAt: new Date(closesAt).toISOString() } satisfies WindowOpened;
@@ -148,7 +146,7 @@ export const endWindows = (now: number) =>
  * seat it is the holder, once; without it, the joiner, once. Nobody is told which of the two was taken.
  */
 export const pair = Effect.fn("Connect.pair")(function* (
-	signIn: string,
+	by: BySignIn,
 	window: string,
 	seat: string | undefined,
 ) {
@@ -157,7 +155,7 @@ export const pair = Effect.fn("Connect.pair")(function* (
 
 	return yield* change(
 		Effect.gen(function* () {
-			yield* notEnded(signIn);
+			yield* stillGood(by);
 
 			const [row] = yield* query<{
 				readonly seat: string;
@@ -183,8 +181,8 @@ export const pair = Effect.fn("Connect.pair")(function* (
 			}
 
 			yield* side === "holder"
-				? query`UPDATE windows SET held_by = ${signIn}, waiting = NULL WHERE id = ${window}`
-				: query`UPDATE windows SET joined_by = ${signIn}, waiting = NULL WHERE id = ${window}`;
+				? query`UPDATE windows SET held_by = ${by.signIn}, waiting = NULL WHERE id = ${window}`
+				: query`UPDATE windows SET joined_by = ${by.signIn}, waiting = NULL WHERE id = ${window}`;
 
 			const { client, ours } = sockets.accept(tagFor(window, side));
 			ours.serializeAttachment(0);

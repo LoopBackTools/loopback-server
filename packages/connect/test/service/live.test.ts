@@ -9,7 +9,7 @@ import { askedIn } from "../devices/signed.ts";
 import type { Removing } from "../devices/signed.ts";
 import type { Device } from "../devices/device.ts";
 import { b64u, newKey, randomBytes } from "../devices/keys.ts";
-import { moveOn } from "./clock.ts";
+import { askedAt, comesLate, moveOn } from "./clock.ts";
 import {
 	failingAt,
 	fetchIt,
@@ -65,7 +65,11 @@ const openedBy = async (person: Person, mac: Device, called: Called, nonce: stri
 			headers: {
 				Upgrade: "websocket",
 				[DIAL_HEADER]: Schema.encodeSync(Dialling)({
-					dial: { to: "live", by: { key: machineOf(mac).id, nonce }, called },
+					dial: {
+						to: "live",
+						by: { key: machineOf(mac).id, nonce, created: called.signed },
+						taken: called.taken,
+					},
 					calling: {},
 				}),
 			},
@@ -454,7 +458,7 @@ describe("a Mac's connection", () => {
 
 	it("is replaced by a call signed later, or in the same second and taken no earlier, after a sleep too", async () => {
 		const { ada, device, line } = await connected();
-		const soon = Date.now() + 60_000;
+		const soon = Date.now() + 30_000;
 		const by = async (called: Called, nonce: string) => openedBy(ada, device, called, nonce);
 
 		const first = listen(await by({ signed: soon, taken: soon }, "first"));
@@ -528,7 +532,7 @@ describe("a Mac's connection", () => {
 });
 
 describe("whether a Mac can be reached", () => {
-	it("isn't said by a call that its store opens long after it was made", async () => {
+	it("is said by when its call was made, and not by when its store came to it", async () => {
 		const { ada, device, mac, line } = await connected();
 		line.say(state(await mac.seen(1)));
 		await line.take();
@@ -537,11 +541,11 @@ describe("whether a Mac can be reached", () => {
 		expect(await macIn(ada, device.id)).toMatchObject({ presence: "offline" });
 
 		// The Mac gave up on it, and went to sleep without a word. The edge hangs up on it.
-		const late = listen(
-			await openedBy(ada, device, { signed: Date.now(), taken: Date.now() }, "late"),
-		);
-
+		const made = askedAt(ada.store);
+		comesLate(ada.store, 50_000);
+		const late = listen(await openedBy(ada, device, { signed: made, taken: made }, "late"));
 		late.socket.close(1001, "This end stopped waiting.");
+		moveOn(ada.store, 27_000);
 		expect(await macIn(ada, device.id)).toMatchObject({ presence: "offline" });
 	});
 

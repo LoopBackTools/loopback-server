@@ -23,6 +23,7 @@ const MINUTE = 60_000;
 
 /** The sign-in that is ended here, and another of the same person's. */
 const LOST = "s1";
+const BY_LOST = { signIn: LOST, expiresAt: Infinity };
 const KEPT = "s2";
 
 const UNAUTHORIZED = "401 auth.unauthorized";
@@ -346,7 +347,12 @@ const registeredAsItEnds = async (turns: number) => {
 			return at;
 		});
 
-		const registering = store.register({ person: ada.name, signIn: KEPT }, body, {});
+		const registering = store.register(
+			{ person: ada.name, signIn: KEPT, expiresAt: Infinity },
+			body,
+			{},
+		);
+
 		await isChecked.promise;
 		const ending = store.alarm();
 		await isRead.promise;
@@ -505,17 +511,18 @@ describe("what a sign-in asks in the very moment it ends", () => {
 			const body = await registrationOf(await newDevice("mac", "Their Mac"), ada.store);
 			const device = await Effect.runPromise(checked(ada.store, body));
 
-			return register(ada.store, { person: ada.name, signIn: LOST }, device);
+			return register(ada.store, { person: ada.name, ...BY_LOST }, device);
 		},
 		"a device registered again": async ({ ada, phone }) => {
 			const body = await registrationOf(phone, ada.store);
 			const device = await Effect.runPromise(checked(ada.store, body));
 
-			return register(ada.store, { person: ada.name, signIn: LOST }, device);
+			return register(ada.store, { person: ada.name, ...BY_LOST }, device);
 		},
-		"a removal": async ({ work }) => remove(LOST, { ask: madeId(), device: work.id }, "everything"),
-		"a window opened": async ({ phone }) => openWindow(LOST, phone.id),
-		"a window joined": async ({ window }) => pair(LOST, window, undefined),
+		"a removal": async ({ work }) =>
+			remove(BY_LOST, { ask: madeId(), device: work.id }, "everything"),
+		"a window opened": async ({ phone }) => openWindow(BY_LOST, phone.id),
+		"a window joined": async ({ window }) => pair(BY_LOST, window, undefined),
 	} satisfies Record<string, (scene: Scene) => Promise<Effect.Effect<unknown, Refusal, Services>>>;
 
 	it.each<[string, (scene: Scene) => Promise<Effect.Effect<unknown, Refusal, Services>>]>(

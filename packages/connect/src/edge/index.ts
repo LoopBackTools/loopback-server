@@ -6,7 +6,7 @@ import { RegExpRouter } from "hono/router/reg-exp-router";
 import { API_PATH, PREFIX, REVISION_HEADER, SEAT_HEADER } from "../contract/index.ts";
 import { REVISION } from "../contract/schema.ts";
 import { readBody } from "../domain/body.ts";
-import { LIVE_WITHIN } from "../domain/limits.ts";
+import { ACTS_WITHIN, LIVE_WITHIN } from "../domain/limits.ts";
 import { passOf } from "../domain/pass.ts";
 import type { PassKeys } from "../domain/pass.ts";
 import { FLAG_UNSET } from "../domain/keys.ts";
@@ -14,12 +14,12 @@ import { refuse, refused, refuseFor } from "../domain/refusals.ts";
 import type { Refusal } from "../domain/refusals.ts";
 import { hasUnknownKeys } from "../domain/statement.ts";
 import { CONNECT, EVENTS } from "../log/index.ts";
-import { storeOf } from "../store/calls.ts";
+import { clockHook, storeOf } from "../store/calls.ts";
 import type { Dial, Store, StoreStub, StubOptions } from "../store/calls.ts";
 import type { Callers, Limit, OfKey } from "./caller.ts";
 import { registerRoutes } from "./generated/app.gen.ts";
 import type { AppEnv, RouteDeps } from "./generated/runtime.gen.ts";
-import { operations } from "./handlers.ts";
+import { calledBy, operations } from "./handlers.ts";
 import type { Call } from "./handlers.ts";
 import { KEY_UNSET, passKeysOf } from "./passes.ts";
 import type { ConnectBindings } from "./passes.ts";
@@ -55,6 +55,8 @@ export interface ConnectOptions<Env> {
 	readonly callers: (env: Env) => Callers;
 	/** Without one, no call is limited here. */
 	readonly limit?: (env: Env) => Limit;
+	/** Where a test gives the calls to one store a clock of its own, as it gives the store. */
+	readonly [clockHook]?: (store: string) => Clock.Clock;
 }
 
 /** Connect, as a deployment serves it. */
@@ -72,6 +74,9 @@ interface Serving {
 	readonly callers: Callers;
 	readonly limit: Limit;
 	readonly passKeys: PassKeys;
+	/** The clock that a call is judged by here, for a Mac's by its store's address and for a person's by them. */
+	readonly clockAt: (address: string) => Clock.Clock;
+	readonly clockOf: (person: string) => Clock.Clock;
 }
 
 declare module "./generated/runtime.gen.ts" {
@@ -131,7 +136,9 @@ const REMOVALS = `${API_PATH}/removals`;
  */
 const personCall = (c: Context<AppEnv>) =>
 	Effect.gen(function* () {
-		const caller = yield* c.env.callers(c.req.raw);
+		const said = yield* c.env.callers(c.req.raw);
+		const now = yield* c.env.clockOf(said.person).currentTimeMillis;
+		const caller = { ...said, expiresAt: Math.min(said.expiresAt, now + ACTS_WITHIN) };
 		const of = c.req.path === REMOVALS ? "removals" : "calls";
 		yield* counted(c.env.limit, { per: "sign-in", id: caller.signIn, of });
 		const sent = yield* readBody(c.req.raw);
@@ -161,6 +168,7 @@ const personCall = (c: Context<AppEnv>) =>
 /** A Mac's call: its pass and its signature checked, and the store it names one of ours. */
 const macCall = (c: Context<AppEnv>, of: OfKey) =>
 	Effect.gen(function* () {
+		const taken = yield* Clock.currentTimeMillis;
 		const address = c.req.param("store") ?? "";
 		const signed = yield* signedCall(c.req.raw, c.env, address, of);
 		const store = c.env.storeAt(address);
@@ -174,8 +182,9 @@ const macCall = (c: Context<AppEnv>, of: OfKey) =>
 		return {
 			by: "mac" as const,
 			store,
-			signed: { key: signed.key.id, nonce: signed.nonce },
-			created: signed.created,
+			signed: { key: signed.key.id, nonce: signed.nonce, created: signed.created },
+			/** When the call came. */
+			taken,
 			// Its new one, for the first `seen` to carry, where the key has changed since it was given the last.
 			pass: signed.hasOlderPass
 				? yield* passOf(c.env.passKeys, { store: address, machine: signed.key.bytes })
@@ -190,6 +199,7 @@ const macCall = (c: Context<AppEnv>, of: OfKey) =>
 			}),
 		),
 		Effect.catchTag("Refusal", (refusal) => turnAway(refusal)),
+		Effect.provideService(Clock.Clock, c.env.clockAt(c.req.param("store") ?? "")),
 	);
 
 /** Whether a Mac asks how its tunnel is, which is its answer to having been told that it changed. */
@@ -260,7 +270,7 @@ app.get(`${API_PATH}/windows/:window/live`, async (c, next) => {
 					caller.may === "everything"
 						? dialled(store, {
 								to: "window",
-								signIn: caller.signIn,
+								by: calledBy(caller),
 								window,
 								...(seat !== undefined && { seat }),
 							})
@@ -274,13 +284,12 @@ app.get(`${API_PATH}/stores/:store/live`, async (c, next) =>
 	isUpgrade(c.req.raw) && /^[0-9a-f]{64}$/.test(c.req.param("store"))
 		? answered(
 				Effect.gen(function* () {
-					const taken = yield* Clock.currentTimeMillis;
-					const { store, signed, created, pass } = yield* macCall(c, "live");
+					const { store, signed, taken, pass } = yield* macCall(c, "live");
 
 					return yield* dialled(store, {
 						to: "live",
 						by: signed,
-						called: { signed: created, taken },
+						taken,
 						...(pass !== undefined && { pass }),
 					});
 				}).pipe(
@@ -309,6 +318,8 @@ const failed = (cause: unknown): Response => {
 app.onError(failed);
 
 const ALLOW_ALL: Limit = () => Effect.succeed(true);
+
+const systemClock = () => Clock.Clock.defaultValue();
 
 /**
  * An answer as it leaves: it names the latest revision this code speaks, and nobody keeps a copy, as it
@@ -361,6 +372,8 @@ export const createConnect = <Env extends ConnectBindings>(
 
 		const stores = options.store(env, ctx);
 
+		const clockAt = options[clockHook] ?? systemClock;
+
 		const stubOf = (id: DurableObjectId, stubOptions?: StubOptions) =>
 			// SAFETY: the namespace is of the class `connectStore` answers, which is a `StoreStub`.
 			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as above: the platform's own types for a stub can't be named here
@@ -388,6 +401,8 @@ export const createConnect = <Env extends ConnectBindings>(
 				},
 				...parts,
 				passKeys,
+				clockAt,
+				clockOf: (person) => clockAt(stores.idFromName(person).toString()),
 			},
 			ctx,
 		);

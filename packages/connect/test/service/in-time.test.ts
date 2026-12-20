@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createConnect } from "../../src/edge/index.ts";
 import type { Limit } from "../../src/edge/index.ts";
+import { API_PATH } from "../../src/contract/index.ts";
 import { newDevice } from "../devices/device.ts";
 import { signCall } from "../devices/request.ts";
 import { passFor } from "./passes.ts";
@@ -26,9 +27,16 @@ const beforeStore = (limit: Limit = () => Effect.succeed(true)) => {
 		store: () => ({
 			idFromName: (name) => exports.ConnectStore.idFromName(name),
 			idFromString: (id) => exports.ConnectStore.idFromString(id),
-			get: () => ({ fetch }),
+			// Whatever is asked of the store, so that nothing reaches it unseen.
+			get: () => ({ fetch, register: fetch, waiting: fetch }),
 		}),
-		callers: () => () => Effect.die("no person calls here"),
+		callers: () => () =>
+			Effect.succeed({
+				person: "ada",
+				signIn: "a sign-in of hers",
+				expiresAt: Infinity,
+				may: "everything",
+			}),
 		limit: () => limit,
 	});
 
@@ -37,6 +45,7 @@ const beforeStore = (limit: Limit = () => Effect.succeed(true)) => {
 	return {
 		fetch,
 		context,
+		call: async (request: Request) => connect.fetch(request, env, context),
 		/** The code the store's own end is closed with. */
 		closed: closed.promise,
 		open: () => {
@@ -130,4 +139,65 @@ describe("a Mac's connection, where what it waits for doesn't answer", () => {
 		expect(webSocket?.readyState).toBe(WebSocket.OPEN);
 		webSocket?.close();
 	});
+});
+
+describe("a call whose body doesn't end", () => {
+	const JSON_TEXT = JSON.stringify({ id: "0".repeat(32) });
+
+	const callOf = {
+		"a Mac's": async (body: ReadableStream) => {
+			const mac = await newDevice("mac", "Study Mac");
+			const store = STORE.toString();
+
+			const { url, headers } = await signCall(
+				"https://loopback.test",
+				mac,
+				`/stores/${store}/waiting`,
+				{ method: "POST", body: JSON_TEXT, pass: await passFor(store, mac) },
+			);
+
+			return new Request(url, { method: "POST", headers, body });
+		},
+		"a person's": async (body: ReadableStream) =>
+			new Request(`https://loopback.test${API_PATH}/devices`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body,
+			}),
+	};
+
+	it.each(["a Mac's", "a person's"] as const)(
+		"is refused 30 seconds on, however steadily it arrives, and never reaches the store: %s",
+		async (whose) => {
+			const { call, fetch } = beforeStore();
+			const dropped = vi.fn<() => void>();
+			let feed: ReadableStreamDefaultController<Uint8Array> | undefined;
+
+			const body = new ReadableStream<Uint8Array>({
+				start: (controller) => {
+					feed = controller;
+				},
+				cancel: dropped,
+			});
+
+			const answered = vi.fn<(response: Response) => void>();
+			void call(await callOf[whose](body)).then(answered);
+
+			for (const byte of new TextEncoder().encode(JSON_TEXT).slice(0, 6)) {
+				feed?.enqueue(new Uint8Array([byte]));
+				// oxlint-disable-next-line no-await-in-loop -- a byte, and then five seconds
+				await scheduler.wait(5);
+				expect(answered).not.toHaveBeenCalled();
+				// oxlint-disable-next-line no-await-in-loop -- as above
+				await vi.advanceTimersByTimeAsync(5000);
+			}
+
+			await comes(() => answered.mock.calls.length === 1);
+			expect(await refusal(answered.mock.lastCall?.[0] ?? new Response())).toBe(
+				"400 request.invalid",
+			);
+			expect(dropped).toHaveBeenCalledOnce();
+			expect(fetch).not.toHaveBeenCalled();
+		},
+	);
 });

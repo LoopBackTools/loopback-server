@@ -7,7 +7,7 @@ import { refuseFor } from "../domain/refusals.ts";
 import { isName, removedBytes, seenBytes, targetOf } from "../domain/statement.ts";
 import type { Target } from "../domain/statement.ts";
 import { EVENTS } from "../log/index.ts";
-import type { Called } from "./calls.ts";
+import type { Called, SignedBy } from "./calls.ts";
 import { keepSeen, seenOf, stillTheirs } from "./macs.ts";
 import { answered, removalsAfresh, takeOwed } from "./removals.ts";
 import type { Removed } from "./removals.ts";
@@ -40,8 +40,8 @@ const seenMessage = (seen: SeenMessage["seen"], waiting?: number, pass?: string)
 	} satisfies SeenMessage);
 
 /**
- * Opens a Mac's connection, by the call with this `nonce`, made when `called` says, closing the one it
- * had, and answers the caller's end of it. The first thing it is told is the `seen` we hold and how many
+ * Opens a Mac's connection, by the call it signed, which the edge took at `taken`, closing the one it had,
+ * and answers the caller's end of it. The first thing it is told is the `seen` we hold and how many
  * removals wait, and then those, oldest first: its door stays closed until it has carried them out. They
  * are read, and sent, in one step with the socket's opening, so a removal asked for meanwhile is either
  * counted or sent after, and never lost. With that `seen` goes its new `pass`, if the edge made one.
@@ -52,10 +52,11 @@ const seenMessage = (seen: SeenMessage["seen"], waiting?: number, pass?: string)
  */
 export const openLive = Effect.fn("Connect.live")(function* (
 	mac: string,
-	nonce: string,
-	called: Called,
+	{ nonce, created }: SignedBy,
+	taken: number,
 	pass?: string,
 ) {
+	const called: Called = { signed: created, taken };
 	const sockets = yield* Sockets;
 
 	return yield* change(

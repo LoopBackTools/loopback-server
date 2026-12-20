@@ -1,4 +1,4 @@
-import { Clock, Effect } from "effect";
+import { Effect } from "effect";
 import { PASS_HEADER } from "../contract/index.ts";
 import { readPass } from "../domain/pass.ts";
 import type { PassKeys } from "../domain/pass.ts";
@@ -80,7 +80,7 @@ export const signedCall = (
 			return yield* refuse("pass.invalid");
 		}
 
-		const signed = yield* readSigned(request, claimed, yield* Clock.currentTimeMillis).pipe(
+		const signed = yield* readSigned(request, claimed).pipe(
 			Effect.catchTags({
 				SignatureUnknown: () => Effect.fail(refuse("keys.unknown")),
 				SignatureInvalid: () => Effect.fail(refuse("signature.invalid")),

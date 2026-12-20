@@ -6,8 +6,12 @@ export const DAY = 24 * 60 * MINUTE;
 /** A name's length, in Unicode code points, as it came. */
 export const NAME_MAX = 64;
 
-/** A request's body, in bytes. */
+/**
+ * A request's body, in bytes, and how long all of it may take to arrive, so that nobody holds our calls
+ * open. Nothing else rests on that time: the store judges a call as it acts on it.
+ */
 export const BODY_MAX = 64 * 1024;
+export const BODY_WITHIN = 30 * SECOND;
 
 /** How far a signature's time may be from ours, and how long its number is refused again. */
 export const SIGNED_WITHIN = 60 * SECOND;
@@ -84,6 +88,12 @@ export const WAITING_MAX = 50;
 export const WAITING_AN_HOUR = 30;
 export const TELL_FOR = 60 * MINUTE;
 export const TOLD_KEPT = 7 * DAY;
+
+/**
+ * How long a person's call may act after it was let in, whatever its token says, as one may never end. It is
+ * less than the two below, so what they refuse is over before they forget it.
+ */
+export const ACTS_WITHIN = 5 * MINUTE;
 
 /** How long an erased store refuses its person before nothing of it is left: past any token's life. */
 export const ERASED_KEPT = 10 * MINUTE;

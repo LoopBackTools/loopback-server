@@ -79,14 +79,19 @@ const STEPS = {
 		const body = await registrationOf(await newDevice("phone", "New"), ada.store);
 
 		return Effect.flatMap(checked(ada.store, body), (device) =>
-			register(ada.store, { person: ada.name, signIn: "another" }, device),
+			register(ada.store, { person: ada.name, signIn: "another", expiresAt: Infinity }, device),
 		);
 	},
 	"the same Mac again": async ({ ada, study }) =>
 		Effect.flatMap(checked(ada.store, await registrationOf(study, ada.store)), (device) =>
-			register(ada.store, { person: ada.name, signIn: `${ada.name}-app` }, device),
+			register(
+				ada.store,
+				{ person: ada.name, signIn: `${ada.name}-app`, expiresAt: Infinity },
+				device,
+			),
 		),
-	"a Mac let in": ({ study }) => admitMac({ key: machineOf(study).id, nonce: "n" }),
+	"a Mac let in": ({ study }) =>
+		admitMac({ key: machineOf(study).id, nonce: "n", created: Date.now() }),
 	"a tunnel": ({ study }) => startTunnel(study.id),
 	"a tunnel moved": ({ study }) => moveTunnel(study.id),
 	"a tunnel's new key": ({ study }) => replaceTunnelKey(study.id),
@@ -94,15 +99,22 @@ const STEPS = {
 	"a tunnel removed": ({ study }) => removeTunnel(study.id),
 	"an address": ({ study }) =>
 		setAddress(study.id, { way: "your-address", address: "https://mine.example" }),
-	"a connection": ({ study }) => openLive(study.id, "n", { signed: Date.now(), taken: Date.now() }),
+	"a connection": ({ study }) =>
+		openLive(study.id, { key: "", nonce: "n", created: Date.now() }, Date.now()),
 	"a connection that ended": ({ study }) => leftLive(macTag(study.id), Date.now()),
 	"something waiting": ({ study }) => needsPerson(study.id, "b".repeat(32)),
 	"something settled": ({ study }) => settled(study.id, WAITING),
-	"a window": ({ iPhone }) => openWindow("another", iPhone.id),
-	"a place in a window": ({ window }) => pair("another", window.id, undefined),
+	"a window": ({ iPhone }) => openWindow({ signIn: "another", expiresAt: Infinity }, iPhone.id),
+	"a place in a window": ({ window }) =>
+		pair({ signIn: "another", expiresAt: Infinity }, window.id, undefined),
 	"a word in a window": ({ window }) => passOn(deafSocket(), `window:${window.id}:joiner`, "hello"),
 	"a window left": ({ window }) => leftWindow(`window:${window.id}:holder`),
-	"a removal": ({ study }) => remove("another", { ask: madeId(), device: study.id }, "everything"),
+	"a removal": ({ study }) =>
+		remove(
+			{ signIn: "another", expiresAt: Infinity },
+			{ ask: madeId(), device: study.id },
+			"everything",
+		),
 } satisfies Record<string, (scene: Scene) => Promise<Step> | Step>;
 
 /** The one that changes nothing in this scene whether or not the account goes. */

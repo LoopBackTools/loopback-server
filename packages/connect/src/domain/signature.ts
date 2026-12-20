@@ -1,4 +1,4 @@
-import { Data, Effect } from "effect";
+import { Clock, Data, Effect } from "effect";
 import { readBody } from "./body.ts";
 import type { BodyLost, BodyTooLarge } from "./body.ts";
 import { base64url, fromBase64url, sha256 } from "./bytes.ts";
@@ -92,15 +92,23 @@ export const readClaimed = ({ headers }: Request): Effect.Effect<Claimed, Signat
 			});
 };
 
+/** Refuses a signature made over a minute from now. */
+const signedLately = (created: number) =>
+	Effect.flatMap(Clock.currentTimeMillis, (now) =>
+		Math.abs(now - created) <= SIGNED_WITHIN
+			? Effect.void
+			: Effect.fail(new SignatureClock({ now })),
+	);
+
 /**
- * Checks a request's signature as it was `claimed`, at `now`. What costs least is asked first, so one
- * signed at another time has none of its body read. The signature was checked with the key it names when
+ * Checks a request's signature as it was `claimed`. What costs least is asked first, so one signed at
+ * another time has none of its body read. Its age is looked at again once the body is there, which may
+ * have taken a while. The signature was checked with the key it names when
  * this succeeds.
  */
 export const readSigned = (
 	request: Request,
 	{ alg, keyid, nonce, created, hasDigest, parameters, signature }: Claimed,
-	now: number,
 ): Effect.Effect<
 	Signed,
 	SignatureUnknown | SignatureInvalid | SignatureClock | CannotCheck | BodyTooLarge | BodyLost
@@ -110,15 +118,14 @@ export const readSigned = (
 			return yield* new SignatureUnknown();
 		}
 
-		if (Math.abs(now - created) > SIGNED_WITHIN) {
-			return yield* new SignatureClock({ now });
-		}
+		yield* signedLately(created);
 
 		const key = yield* publicKey(keyid).pipe(
 			Effect.catchTag("KeyInvalid", () => Effect.fail(new SignatureInvalid())),
 		);
 
 		const body = yield* readBody(request);
+		yield* signedLately(created);
 		const digest = request.headers.get("Content-Digest");
 		const hasBody = body.length > 0;
 

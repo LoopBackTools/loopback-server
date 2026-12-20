@@ -16,12 +16,12 @@ import { refuse, refuseFor } from "../domain/refusals.ts";
 import { readStatement, registering } from "../domain/statement.ts";
 import type { Stated } from "../domain/statement.ts";
 import { EVENTS } from "../log/index.ts";
-import type { Listed, Registrar } from "./calls.ts";
-import { notEnded } from "./ended.ts";
-import { notErased } from "./erasure.ts";
+import type { BySignIn, Listed, Registrar } from "./calls.ts";
+import { stillGood } from "./ended.ts";
 import { presenceOf } from "./presence.ts";
 import { removalsListed } from "./removals.ts";
 import { Sockets } from "./sockets.ts";
+import { stillTheirs } from "./macs.ts";
 import { change, query } from "./storage.ts";
 import { windowsListed } from "./windows.ts";
 
@@ -139,13 +139,13 @@ const countMac = (signIn: string, mac: string, now: number) =>
  */
 export const register = Effect.fn("Connect.register")(function* (
 	store: string,
-	{ person, signIn }: Registrar,
+	by: Registrar,
 	device: Stated,
 ) {
 	yield* change(
 		Effect.gen(function* () {
-			yield* notErased;
-			yield* notEnded(signIn);
+			yield* stillGood(by);
+			const { person, signIn } = by;
 			const now = yield* Clock.currentTimeMillis;
 			const every = yield* rows();
 			const held = every.find(({ id }) => id === device.id);
@@ -239,6 +239,7 @@ const macOf = (row: DeviceRow, heardAt: number | null, may: May, now: number): M
 
 /** Where the person's other Macs are, for `mac`, which asks. */
 export const otherMacs = Effect.fn("Connect.macs")(function* (mac: string) {
+	yield* stillTheirs(mac);
 	const now = yield* Clock.currentTimeMillis;
 	const sockets = yield* Sockets;
 
@@ -256,10 +257,10 @@ export const otherMacs = Effect.fn("Connect.macs")(function* (mac: string) {
 /** The person's devices, and all that is under way between them, as this sign-in, that `may`, sees them. */
 export const listed = Effect.fn("Connect.devices")(function* (
 	store: string,
-	signIn: string,
+	by: BySignIn,
 	may: May,
 ) {
-	yield* notEnded(signIn);
+	yield* stillGood(by);
 	const now = yield* Clock.currentTimeMillis;
 	const sockets = yield* Sockets;
 

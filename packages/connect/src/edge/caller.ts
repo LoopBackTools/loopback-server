@@ -16,6 +16,12 @@ export interface Caller {
 	 * what it added. It opens nothing.
 	 */
 	readonly signIn: string;
+	/**
+	 * When the token this call came by ends, in milliseconds, as a gate of the inbox's says it: `Infinity`
+	 * for one that never does. The store looks at it again as it acts on the call, which may have been a long
+	 * time on its way.
+	 */
+	readonly expiresAt: number;
 }
 
 /** No sign-in, or one the deployment doesn't take. `challenge` is for `WWW-Authenticate`. */

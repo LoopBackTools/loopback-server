@@ -2,7 +2,6 @@ import { Clock, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { CLOSE } from "../contract/index.ts";
 import { ERASED_KEPT } from "../domain/limits.ts";
-import { refuse } from "../domain/refusals.ts";
 import { close, macTag, Sockets } from "./sockets.ts";
 import { change, query, stored } from "./storage.ts";
 import { everyTunnelGoes } from "./tunnels.ts";
@@ -18,17 +17,6 @@ const GONE = "This account was deleted.";
 
 /** The tables that aren't emptied: each is seen to by itself. Any other is, one added later too. */
 const KEPT = new Set(["person", "tunnels", "ended_sign_ins", "effect_sql_migrations"]);
-
-/** Refuses a person whose account was deleted. */
-export const notErased = Effect.gen(function* () {
-	const erased = yield* query`SELECT 1 FROM person WHERE erased_at IS NOT NULL`;
-
-	if (erased.length > 0) {
-		return yield* refuse("account.deleted");
-	}
-
-	return undefined;
-});
 
 /**
  * Erases the person, in one change. Done twice, it is as done once. An account that was stopped stays so,

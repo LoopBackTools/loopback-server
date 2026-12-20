@@ -18,12 +18,14 @@ import type {
 import { REVISION } from "../contract/schema.ts";
 import type { May } from "../domain/may.ts";
 import { Refusal, refuseFor } from "../domain/refusals.ts";
-import type { SignedBy } from "./macs.ts";
 
 /**
  * How the edge and the store call each other, inside the one Worker that serves both. Everything that
  * crosses is plain data: the store answers a value or a refusal, and never throws.
  */
+
+/** Where a test gives the store, and the edge for the calls to it, a clock of its own. */
+export const clockHook: unique symbol = Symbol("loopback/connect/clock");
 
 /**
  * What became of a word that stops an account, or lifts its stop: it stands, or it came too late, as
@@ -39,24 +41,41 @@ export const Called = Schema.Struct({ signed: Schema.Number, taken: Schema.Numbe
 
 export type Called = typeof Called.Type;
 
+/** What a person's call came by: one of their sign-ins, and when its token ends (`Caller`). */
+const BySignIn = Schema.Struct({ signIn: Schema.String, expiresAt: Schema.Number });
+
+export type BySignIn = typeof BySignIn.Type;
+
 /** Who registers a device: the person, and by which of their sign-ins. */
-export interface Registrar {
+export interface Registrar extends BySignIn {
 	readonly person: string;
-	readonly signIn: string;
 }
+
+/**
+ * What a Mac's call came by, once its signature was checked: the key that made it, the number it may use
+ * once, and when the Mac signed it, in milliseconds.
+ */
+const SignedBy = Schema.Struct({
+	key: Schema.String,
+	nonce: Schema.String,
+	created: Schema.Number,
+});
+
+export type SignedBy = typeof SignedBy.Type;
 
 /** Everything the store opens a WebSocket for. */
 const DialTo = Schema.Union([
 	Schema.Struct({
 		to: Schema.Literal("window"),
-		signIn: Schema.String,
+		by: BySignIn,
 		window: Schema.String,
 		seat: Schema.optionalKey(Schema.String),
 	}),
 	Schema.Struct({
 		to: Schema.Literal("live"),
-		by: Schema.Struct({ key: Schema.String, nonce: Schema.String }),
-		called: Called,
+		by: SignedBy,
+		/** When the edge took the call. */
+		taken: Schema.Number,
 		/** The Mac's new pass, where the one it called with is of an older key. */
 		pass: Schema.optionalKey(Schema.String),
 	}),
@@ -81,6 +100,7 @@ export type DialRefuses =
 	| "not_found"
 	| "window.closed"
 	| "mac.unknown"
+	| "signature.clock"
 	| "signature.used"
 	| "account.deleted";
 
@@ -88,7 +108,7 @@ export type DialRefuses =
 type PersonRefuses = "auth.unauthorized" | "account.deleted";
 
 /** The refusals any call of a Mac's may be answered with. */
-type MacRefuses = "mac.unknown" | "signature.used" | "account.deleted";
+export type MacRefuses = "mac.unknown" | "signature.clock" | "signature.used" | "account.deleted";
 
 /** The refusals any call about a tunnel of ours may be answered with, but the one that lets it go. */
 type TunnelRefuses = MacRefuses | "tunnel.unavailable" | "tunnel.stopped";
@@ -98,6 +118,7 @@ interface Refusing<C extends ProblemCode> {
 	readonly code: C;
 	readonly told?: string;
 	readonly retryAfter?: number;
+	readonly now?: number;
 }
 
 interface Refused<C extends ProblemCode> {
@@ -121,11 +142,13 @@ export const REFUSED = <C extends ProblemCode>({
 	code,
 	told,
 	retryAfter,
+	now,
 }: Refusal<C>): Refused<C> => ({
 	refused: {
 		code,
 		...(told !== undefined && { told }),
 		...(retryAfter !== undefined && { retryAfter }),
+		...(now !== undefined && { now }),
 	},
 });
 
@@ -150,7 +173,7 @@ export interface Listed extends Devices {
  */
 export interface StoreStub {
 	readonly devices: (
-		signIn: string,
+		by: BySignIn,
 		may: May,
 		calling: Calling,
 	) => Promise<Answer<Listed, PersonRefuses>>;
@@ -171,7 +194,7 @@ export interface StoreStub {
 		>
 	>;
 	readonly remove: (
-		signIn: string,
+		by: BySignIn,
 		removal: RemovalRequest,
 		may: May,
 		calling: Calling,
@@ -187,13 +210,13 @@ export interface StoreStub {
 		>
 	>;
 	readonly removal: (
-		signIn: string,
+		by: BySignIn,
 		order: string,
 		may: May,
 		calling: Calling,
 	) => Promise<Answer<RemovalAnswer, "removal.not_found" | PersonRefuses>>;
 	readonly openWindow: (
-		signIn: string,
+		by: BySignIn,
 		holder: string,
 		calling: Calling,
 	) => Promise<Answer<WindowOpened, "device.not_found" | "windows.full" | PersonRefuses>>;
@@ -316,16 +339,16 @@ export const storeOf = (
 		later(answer(async () => send(stub(options)), safeTwice, exitOf<A, C>));
 
 	return {
-		devices: (signIn: string, may: May) =>
-			ask(async (store) => store.devices(signIn, may, calling), true),
+		devices: (by: BySignIn, may: May) =>
+			ask(async (store) => store.devices(by, may, calling), true),
 		register: (by: Registrar, registration: Registration) =>
 			ask(async (store) => store.register(by, registration, calling), true),
-		remove: (signIn: string, removal: RemovalRequest, may: May) =>
-			ask(async (store) => store.remove(signIn, removal, may, calling), true),
-		removal: (signIn: string, order: string, may: May) =>
-			ask(async (store) => store.removal(signIn, order, may, calling), true),
-		openWindow: (signIn: string, holder: string) =>
-			ask(async (store) => store.openWindow(signIn, holder, calling), false),
+		remove: (by: BySignIn, removal: RemovalRequest, may: May) =>
+			ask(async (store) => store.remove(by, removal, may, calling), true),
+		removal: (by: BySignIn, order: string, may: May) =>
+			ask(async (store) => store.removal(by, order, may, calling), true),
+		openWindow: (by: BySignIn, holder: string) =>
+			ask(async (store) => store.openWindow(by, holder, calling), false),
 		// A Mac's call carries a number that is taken once, so none of them is ever asked twice.
 		setAddress: (by: SignedBy, address: AddressRequest) =>
 			ask(async (store) => store.setAddress(by, address, calling), false),

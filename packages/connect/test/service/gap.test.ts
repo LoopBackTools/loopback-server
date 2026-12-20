@@ -5,9 +5,11 @@ import type { SqlClient } from "effect/sql";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ProblemCode } from "../../src/contract/index.ts";
 import type { Refusal } from "../../src/domain/refusals.ts";
+import { otherMacs } from "../../src/store/devices.ts";
 import { openLive } from "../../src/store/live.ts";
 import { admitMac } from "../../src/store/macs.ts";
 import { Sockets, socketsOf } from "../../src/store/sockets.ts";
+import { change } from "../../src/store/storage.ts";
 import { OurTunnels, startTunnel } from "../../src/store/tunnels.ts";
 import { needsPerson, PersonsPhone } from "../../src/store/waiting.ts";
 import { machineOf } from "../devices/device.ts";
@@ -26,7 +28,8 @@ beforeEach(() => {
 const BEGINS = {
 	"a tunnel": (mac) => startTunnel(mac),
 	"a connection": (mac) =>
-		Effect.asVoid(openLive(mac, "n", { signed: Date.now(), taken: Date.now() })),
+		Effect.asVoid(openLive(mac, { key: "", nonce: "n", created: Date.now() }, Date.now())),
+	"being told of the other Macs": (mac) => Effect.asVoid(change(otherMacs(mac))),
 	"something that needs the person": (mac) => needsPerson(mac, "7".padStart(32, "0")),
 } satisfies Record<string, (mac: string) => Effect.Effect<void, Refusal<ProblemCode>, Services>>;
 
@@ -56,7 +59,10 @@ describe("a Mac removed after its call was let in, and before what it asked was 
 				),
 			);
 
-		const admitted = await inStore(admitMac({ key: machineOf(mac).id, nonce: "n" }));
+		const admitted = await inStore(
+			admitMac({ key: machineOf(mac).id, nonce: "n", created: Date.now() }),
+		);
+
 		await ada.remove({ device: mac.id });
 		const begun = await inStore<void, Refusal<ProblemCode>>(begins(mac.id));
 

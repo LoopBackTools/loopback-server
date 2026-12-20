@@ -11,7 +11,9 @@ export { liftStop, stopAccount, StoreNotFound } from "./stop.ts";
 
 export type { Stopping } from "./stop.ts";
 
-export { clockHook, ConnectStore, connectStore } from "./store.ts";
+export { clockHook } from "./calls.ts";
+
+export { ConnectStore, connectStore } from "./store.ts";
 
 export type { ConnectPorts } from "./store.ts";
 

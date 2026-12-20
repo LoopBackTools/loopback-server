@@ -1,3 +1,4 @@
+import type { Gate } from "@loopbacktools/server/edge";
 import { RetryLater, tokensGate, Unauthorized as NotSignedIn } from "@loopbacktools/server/edge";
 import { Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
@@ -7,7 +8,7 @@ import { CannotSay, Unauthorized } from "../../src/edge/index.ts";
 const request = new Request("https://loopback.test/connect/v1/devices");
 
 /** What the sample says of a call for which its gate answers `answer`. */
-const said = async (answer: Effect.Effect<never, NotSignedIn>) =>
+const said = async (answer: ReturnType<Gate["authenticate"]>) =>
 	Effect.runPromiseExit(
 		callersOf({ authenticate: () => answer, authorizationServers: Effect.succeed([]) })(request),
 	);
@@ -25,9 +26,35 @@ describe("who a self-hosted call is from", () => {
 			);
 
 		expect(await by(inbox)).toEqual(
-			Exit.succeed({ person: "ada", may: "everything", signIn: "ada" }),
+			Exit.succeed({ person: "ada", may: "everything", signIn: "ada", expiresAt: Infinity }),
 		);
 		expect(await by(agents)).toEqual(Exit.fail(new Unauthorized({})));
+	});
+
+	it("is good for as long as the gate says the token is", async () => {
+		const access = {
+			workspace: "ada",
+			space: "ada",
+			actor: { id: "ada" },
+			role: "member",
+			as: "person",
+		} as const;
+
+		const answer = {
+			access,
+			expiresAt: 1_700_000_300_000,
+			freshUntil: "unbounded",
+			claims: {},
+		} as const;
+
+		expect(await said(Effect.succeed(answer))).toEqual(
+			Exit.succeed({
+				person: "ada",
+				may: "everything",
+				signIn: "ada",
+				expiresAt: answer.expiresAt,
+			}),
+		);
 	});
 
 	it("is asked to try again where the gate's sign-in is out of reach, and is let in by nothing else", async () => {
