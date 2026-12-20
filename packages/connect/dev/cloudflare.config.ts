@@ -11,6 +11,8 @@ export default defineConfig({
 		compatibilityDate: "2026-10-30",
 		// The last is what checks a signature of Connect's.
 		compatibilityFlags: ["nodejs_compat", "enable_request_signal", "webcrypto_modern_algorithms"],
+		// How long one call may keep the processor, which the others wait for. It holds only where deployed.
+		limits: { cpuMs: 2000 },
 		env: {
 			// Who may use it: each person's two tokens, as self-hosted Loopback takes them.
 			LOOPBACK_TOKENS: bindings.secret(),

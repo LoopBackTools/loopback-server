@@ -118,6 +118,19 @@ compatibilityFlags: ["nodejs_compat", "enable_request_signal", "webcrypto_modern
 A device's keys are ML-DSA-87, which Workers check only with that flag. Without it, each call that has a
 signature to check is answered with `server.not_configured`, and the log has an error that names the flag.
 
+And it limits how long one call may keep the processor:
+
+```ts
+limits: { cpuMs: 2000 },
+```
+
+Without it, Cloudflare lets a call compute for 30 seconds, and the calls beside it wait for that long. A Mac that
+gets no answer for 10 seconds takes it for an outage, and lets in the devices on the list it has, though one of
+them may have been removed since. The limit covers the Worker's stores as well: their messages and alarms. It makes
+such a wait unlikely and doesn't rule it out, as Cloudflare lets a Worker go over it now and then. A call that is
+stopped gets Cloudflare's error 1102. So look at your Worker's longest calls first, under "CPU time" in its metrics,
+and stay well above them.
+
 Node 22 and its tools are enough to build and serve it. Only Connect's own tests need Node 24 or later, as they
 make such keys, which a server never does.
 
