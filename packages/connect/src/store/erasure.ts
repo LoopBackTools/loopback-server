@@ -2,7 +2,7 @@ import { Clock, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { CLOSE } from "../contract/index.ts";
 import { ERASED_KEPT } from "../domain/limits.ts";
-import { close, macTag, Sockets } from "./sockets.ts";
+import { carriedBy, close, macTag, Sockets } from "./sockets.ts";
 import { change, query, stored } from "./storage.ts";
 import { everyTunnelGoes } from "./tunnels.ts";
 
@@ -50,7 +50,7 @@ export const erase = Effect.fn("Connect.erase")(function* () {
 	);
 
 	for (const socket of sockets.open()) {
-		const isMac = sockets.tagOf(socket)?.startsWith(macTag("")) === true;
+		const isMac = carriedBy(socket).tag.startsWith(macTag(""));
 		close(socket, isMac ? CLOSE.removed : CLOSE.left, GONE);
 	}
 });

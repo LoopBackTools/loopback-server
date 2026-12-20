@@ -1,7 +1,7 @@
 import { evictDurableObject } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
 import { moveOn } from "./clock.ts";
-import { listen, newPerson, refusal } from "./service.ts";
+import { failingAt, listen, newPerson, nextDealtWith, refusal } from "./service.ts";
 
 /** Ada, with a Mac that has opened a window. */
 const opened = async () => {
@@ -38,6 +38,21 @@ describe("a pairing window", () => {
 
 		expect(await holder.next()).toBe("the last word");
 		expect(await holder.closed).toBe(4002);
+	});
+
+	it("is over where a side leaves at the moment the store closes it, as its message couldn't be passed on", async () => {
+		const { ada, holder, joiner } = await paired();
+
+		const failed = await failingAt(ada, 1, async () => {
+			const { dealtWith } = await nextDealtWith(ada);
+			joiner.socket.send("a message");
+			joiner.socket.close(1000);
+			await dealtWith;
+		});
+
+		expect(await holder.closed).toBe(4002);
+		expect(failed).toContain("FROM windows");
+		expect((await ada.devices()).windows).toEqual([]);
 	});
 
 	it("keeps the first message for a side that hasn't come yet", async () => {

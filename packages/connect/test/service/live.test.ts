@@ -18,6 +18,7 @@ import {
 	newPerson,
 	nextDealtWith,
 	refusal,
+	rowsOf,
 	signed,
 	until,
 } from "./service.ts";
@@ -528,6 +529,21 @@ describe("a Mac's connection", () => {
 		line.socket.send("ping");
 
 		expect(await line.next()).toBe("pong");
+	});
+
+	it("leaves behind when it last pinged, also where the Mac hangs up at the moment the store does", async () => {
+		const { ada, device, line } = await connected();
+		const before = Date.now();
+		await scheduler.wait(5);
+		line.socket.send("ping");
+		expect(await line.next()).toBe("pong");
+		// The store closes it for the first, with the second on its way already.
+		line.socket.send("{}");
+		line.socket.close();
+
+		await expect
+			.poll(async () => (await rowsOf(ada))["macs"])
+			.toMatchObject([{ device: device.id, heard_at: expect.toSatisfy((at) => at > before) }]);
 	});
 });
 

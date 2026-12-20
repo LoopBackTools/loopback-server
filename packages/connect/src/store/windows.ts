@@ -1,4 +1,4 @@
-import { Clock, Effect, Option, Predicate, Schema } from "effect";
+import { Clock, Effect, Predicate } from "effect";
 import type { Window, WindowOpened } from "../contract/index.ts";
 import { CLOSE } from "../contract/index.ts";
 import { hex, randomHex, sha256 } from "../domain/bytes.ts";
@@ -6,7 +6,7 @@ import { MESSAGE_MAX, MESSAGES_EACH, WINDOW_OPEN, WINDOWS_MAX } from "../domain/
 import { refuse } from "../domain/refusals.ts";
 import type { BySignIn } from "./calls.ts";
 import { stillGood } from "./ended.ts";
-import { close, send, Sockets } from "./sockets.ts";
+import { close, countSaid, send, Sockets } from "./sockets.ts";
 import { change, query } from "./storage.ts";
 
 /**
@@ -185,7 +185,6 @@ export const pair = Effect.fn("Connect.pair")(function* (
 				: query`UPDATE windows SET joined_by = ${by.signIn}, waiting = NULL WHERE id = ${window}`;
 
 			const { client, ours } = sockets.accept(tagFor(window, side));
-			ours.serializeAttachment(0);
 
 			// What the other side sent before this one came: nobody else could have left it.
 			if (row.waiting !== null) {
@@ -196,8 +195,6 @@ export const pair = Effect.fn("Connect.pair")(function* (
 		}),
 	);
 });
-
-const Sent = Schema.decodeUnknownOption(Schema.Number);
 
 /** Passes one side's message to the other as it came, or ends the window if it can't be one. */
 export const passOn = (socket: WebSocket, tag: string, message: string | ArrayBuffer) =>
@@ -228,8 +225,7 @@ export const passOn = (socket: WebSocket, tag: string, message: string | ArrayBu
 			return true;
 		}
 
-		const sent = Sent(socket.deserializeAttachment());
-		const count = Option.getOrElse(sent, () => MESSAGES_EACH) + 1;
+		const count = countSaid(socket);
 		const [to] = sockets.under(tagFor(window, other(seat)));
 
 		const taken =
@@ -244,8 +240,6 @@ export const passOn = (socket: WebSocket, tag: string, message: string | ArrayBu
 
 			return true;
 		}
-
-		socket.serializeAttachment(count);
 
 		if (to === undefined) {
 			yield* query`UPDATE windows SET waiting = ${message} WHERE id = ${window}`;

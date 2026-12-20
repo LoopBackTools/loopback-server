@@ -1,4 +1,4 @@
-import { Context, Option, Schema } from "effect";
+import { Context, Schema } from "effect";
 import type { ToMac } from "../contract/index.ts";
 import { MINUTE, SAID_A_MINUTE } from "../domain/limits.ts";
 import { Called } from "./calls.ts";
@@ -17,8 +17,6 @@ export interface OpenSockets {
 	readonly under: (tag: string) => ReadonlyArray<WebSocket>;
 	/** Every open socket. */
 	readonly open: () => ReadonlyArray<WebSocket>;
-	/** The tag of a socket. */
-	readonly tagOf: (socket: WebSocket) => string | undefined;
 	/** When a Mac was last heard from: `stored`, or its last `ping`, which wakes nothing. */
 	readonly heard: (mac: string, stored: number | null) => number | null;
 	/**
@@ -36,33 +34,61 @@ export class Sockets extends Context.Service<Sockets, OpenSockets>()("loopback/c
 /** A Mac's own tag. */
 export const macTag = (mac: string): string => `mac:${mac}`;
 
-/** What a socket carries once it was closed here. */
-const CLOSED_HERE = "closed here";
+/**
+ * What a socket carries, from its opening to its last event: whose it is, the call that opened a Mac's, how
+ * much was said on a window's, and whether it was closed here. Its tags say whose it is too, but only while it
+ * is open: where both ends close at once, the platform has let them go before it says that it closed.
+ */
+const Carried = Schema.Struct({
+	tag: Schema.String,
+	called: Schema.optional(Called),
+	said: Schema.optional(Schema.Number),
+	closedHere: Schema.optional(Schema.Literal(true)),
+});
+
+const readCarried = Schema.decodeUnknownSync(Carried);
+
+/** What a socket of the store's carries. */
+export const carriedBy = (socket: WebSocket): typeof Carried.Type =>
+	readCarried(socket.deserializeAttachment());
+
+/** Has a socket carry something more, or something else. */
+const carry = (socket: WebSocket, more: Partial<typeof Carried.Type>): void => {
+	socket.serializeAttachment({ ...carriedBy(socket), ...more });
+};
+
+/** Counts one message more on a window's socket, and answers how many that makes. */
+export const countSaid = (socket: WebSocket): number => {
+	const said = (carriedBy(socket).said ?? 0) + 1;
+	carry(socket, { said });
+
+	return said;
+};
 
 /**
  * Whether a socket was closed here. What comes on it after that is too late to count. One that the other
  * end closed is another matter: what it said first still counts, and may be heard only as it closes.
  */
-export const isClosedHere = (socket: WebSocket): boolean =>
-	socket.deserializeAttachment() === CLOSED_HERE;
-
-const openedBy = Schema.decodeUnknownOption(Called);
+export const isClosedHere = (socket: WebSocket): boolean => carriedBy(socket).closedHere === true;
 
 /**
  * Whether a Mac's open connection was opened by a newer call than this one: one signed later, or, where
  * both were signed in the same second, taken later. When a call is taken isn't enough, as somebody on the
  * Mac's network can hold one back.
  */
-export const isNewer = (socket: WebSocket, { signed, taken }: Called): boolean =>
-	Option.match(openedBy(socket.deserializeAttachment()), {
-		onNone: () => false,
-		onSome: (by) => by.signed > signed || (by.signed === signed && by.taken > taken),
-	});
+export const isNewer = (socket: WebSocket, { signed, taken }: Called): boolean => {
+	const { called } = carriedBy(socket);
+
+	return (
+		called !== undefined &&
+		(called.signed > signed || (called.signed === signed && called.taken > taken))
+	);
+};
 
 /** Closes a socket, which may be closing already. */
 export const close = (socket: WebSocket, code: number, reason: string): void => {
 	try {
-		socket.serializeAttachment(CLOSED_HERE);
+		carry(socket, { closedHere: true });
 		socket.close(code, reason);
 	} catch {
 		// Closing already.
@@ -89,18 +115,13 @@ export const socketsOf = (ctx: DurableObjectState): OpenSockets => {
 		accept: (tag, called) => {
 			const { 0: client, 1: ours } = new WebSocketPair();
 			ctx.acceptWebSocket(ours, [tag]);
-
-			if (called !== undefined) {
-				ours.serializeAttachment(called);
-			}
-
+			ours.serializeAttachment({ tag, called } satisfies typeof Carried.Type);
 			said.delete(tag);
 
 			return { client, ours };
 		},
 		under,
 		open: () => open(),
-		tagOf: (socket) => ctx.getTags(socket)[0],
 		heard: (mac, stored) => {
 			const pings = under(macTag(mac)).flatMap(
 				(socket) => ctx.getWebSocketAutoResponseTimestamp(socket)?.getTime() ?? [],
