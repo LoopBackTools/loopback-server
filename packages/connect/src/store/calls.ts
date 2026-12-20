@@ -18,6 +18,7 @@ import type {
 import { REVISION } from "../contract/schema.ts";
 import type { May } from "../domain/may.ts";
 import { Refusal, refuseFor } from "../domain/refusals.ts";
+import type { Erased } from "./erasure.ts";
 
 /**
  * How the edge and the store call each other, inside the one Worker that serves both. Everything that
@@ -250,7 +251,7 @@ export interface StoreStub {
 		calling: Calling,
 	) => Promise<Answer<void, MacRefuses>>;
 	/** `goodFor` is for how many milliseconds more a token may still be let in. So it is of `endSignIn`. */
-	readonly erase: (goodFor: number, calling: Calling) => Promise<Answer<void>>;
+	readonly erase: (goodFor: number, calling: Calling) => Promise<Answer<Erased>>;
 	readonly endSignIn: (signIn: string, goodFor: number, calling: Calling) => Promise<Answer<void>>;
 	readonly stop: (saidAt: number, calling: Calling) => Promise<Answer<StopWord, "not_found">>;
 	readonly lift: (saidAt: number, calling: Calling) => Promise<Answer<StopWord, "not_found">>;

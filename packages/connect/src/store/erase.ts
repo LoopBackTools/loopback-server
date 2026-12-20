@@ -4,6 +4,7 @@ import { LAST_ALARM } from "../domain/limits.ts";
 import { storeOf } from "./calls.ts";
 import type { StoreStub, StubOptions } from "./calls.ts";
 import { refusedUntil } from "./ended.ts";
+import type { Erased } from "./erasure.ts";
 
 /** The stores, as a Durable Object's namespace gives them by a person. */
 interface ByPerson {
@@ -51,6 +52,10 @@ const millisecondsOf = ({ goodForSeconds }: StillGood) =>
  * `connectStore` answered, for a Worker whose environment is `env`. For as long as `good` says, and five
  * minutes more, it refuses whatever still comes from them, and for ten minutes at the least. It is never
  * served over HTTP.
+ *
+ * Where the answer says that something is `left`, a tunnel of theirs isn't gone yet. The store goes on with
+ * that by its alarm, which the platform drops where no code of yours runs for minutes. So ask again in a day,
+ * for as long as something is left: that sets it going again, and erased twice is as erased once.
  */
 export const eraseFrom = (
 	stores: ByPerson,
@@ -58,7 +63,7 @@ export const eraseFrom = (
 	good: StillGood,
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- as in `of`
 	env: unknown,
-): Effect.Effect<void, StoreUnreachable> =>
+): Effect.Effect<Erased, StoreUnreachable> =>
 	Effect.flatMap(millisecondsOf(good), (goodFor) =>
 		Effect.mapError(of(stores, person, env).erase(goodFor), () => new StoreUnreachable()),
 	);

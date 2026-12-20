@@ -281,6 +281,11 @@ gives unless you say otherwise.
 deleted. It is safe to repeat, and is never served over HTTP. Everything goes at once but the names of tunnels
 that are still up, until they are gone too, and the ids of sign-ins that ended a few minutes ago (below).
 
+**It answers `{ left }`: whether a tunnel of theirs isn't gone yet.** The store goes on with that by its alarm. The
+platform drops an alarm that has failed for a few minutes, as while no code of yours starts, and nobody calls the
+store of a person who is gone. So for as long as something is `left`, ask again a day later, which sets it going
+again.
+
 **`goodForSeconds` is how much longer a token of theirs may still be let in.** A token that was given out before
 can't always be called back, and one that is let in later would begin a new, empty store. So the store refuses
 that person for as long as you say and five minutes more, and for ten minutes at the least:

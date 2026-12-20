@@ -1,4 +1,4 @@
-import { evictDurableObject } from "cloudflare:test";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Tunnel } from "../../src/contract/index.ts";
 import { newDevice } from "../devices/device.ts";
@@ -203,7 +203,7 @@ describe("an account that is deleted", () => {
 
 	it("that never used Connect can't begin to, and leaves nothing behind", async () => {
 		const ada = newPerson();
-		await ada.erase();
+		expect(await ada.erase()).toEqual({ left: false });
 		moveOn(ada.store, 5 * MINUTE);
 
 		expect(await refusal(await ada.register(await newDevice("mac", "Study Mac")))).toBe(
@@ -212,6 +212,26 @@ describe("an account that is deleted", () => {
 		moveOn(ada.store, 5 * MINUTE);
 		await ada.alarm();
 		expect(await left(ada)).toEqual(NOTHING);
+	});
+
+	it("says whether a tunnel of theirs is left, and goes on with it when asked again, also without its alarm", async () => {
+		const { ada, isUp } = await withEverything();
+		CLOUD.down = true;
+		expect(await ada.erase()).toEqual({ left: true });
+		await ada.alarm();
+		await runInDurableObject(ada.stub(), async (_store, { storage }) => storage.deleteAlarm());
+		CLOUD.down = false;
+		moveOn(ada.store, 24 * 60 * MINUTE);
+		expect(await ada.alarm()).toBe(false);
+		expect(isUp()).toBe(true);
+
+		expect(await ada.erase()).toEqual({ left: true });
+		expect(await ada.alarm()).toBe(true);
+		await expect.poll(isUp).toBe(false);
+
+		// The mark that refuses every call stands still, and is no work.
+		expect(await ada.erase()).toEqual({ left: false });
+		expect(Object.keys(await rowsOf(ada))).toEqual(["person"]);
 	});
 
 	it("tells the person's phone nothing more", async () => {

@@ -9,6 +9,8 @@ export { endSignIn, eraseFrom, StoreUnreachable } from "./erase.ts";
 
 export type { StillGood } from "./erase.ts";
 
+export type { Erased } from "./erasure.ts";
+
 export { liftStop, stopAccount, StoreNotFound } from "./stop.ts";
 
 export type { Stopping } from "./stop.ts";

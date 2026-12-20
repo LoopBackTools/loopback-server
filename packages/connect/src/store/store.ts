@@ -34,6 +34,7 @@ import { checked, listed, otherMacs, register } from "./devices.ts";
 import { nextDue, runDue } from "./due.ts";
 import { isGoodAt } from "./ended.ts";
 import { erase, isSpent } from "./erasure.ts";
+import type { Erased } from "./erasure.ts";
 import { hear, leftLive, openLive } from "./live.ts";
 import { admitMac } from "./macs.ts";
 import { MIGRATIONS } from "./migrations.ts";
@@ -374,7 +375,7 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 	 * Erases the person, whose account was deleted. One who never used Connect is written down as erased
 	 * too, or a token they still hold could begin a store that nobody would ever erase.
 	 */
-	async erase(goodFor: number, calling: Calling): Promise<Answer<void>> {
+	async erase(goodFor: number, calling: Calling): Promise<Answer<Erased>> {
 		return this.#outdatedFor(calling)
 			? { outdated: true }
 			: this.#run("erase", this.#made(), erase(goodFor));

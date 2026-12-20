@@ -15,13 +15,23 @@ import { everyTunnelGoes } from "./tunnels.ts";
 
 const GONE = "This account was deleted.";
 
+/**
+ * What an erased store still has to do: `left` while a tunnel of the person's isn't gone yet. It goes on with
+ * that by itself. What it only keeps until its time is up, the mark that refuses every call and the sign-ins
+ * that were ended, is no work, and is never `left`.
+ */
+export interface Erased {
+	readonly left: boolean;
+}
+
 /** The tables that aren't emptied: each is seen to by itself. Any other is, one added later too. */
 const KEPT = new Set(["person", "tunnels", "ended_sign_ins", "effect_sql_migrations"]);
 
 /**
  * Erases the person, in one change. Done twice, it lasts until the later of the two
  * ends. An account that was stopped stays so,
- * as each removal of its tunnels that is still to be tried says whether it is.
+ * as each removal of its tunnels that is still to be tried says whether it is. It answers whether anything
+ * is left to do (`Erased`).
  */
 export const erase = Effect.fn("Connect.erase")(function* (goodFor: number) {
 	const sockets = yield* Sockets;
@@ -55,6 +65,10 @@ export const erase = Effect.fn("Connect.erase")(function* (goodFor: number) {
 		const isMac = carriedBy(socket)?.tag.startsWith(macTag("")) === true;
 		close(socket, isMac ? CLOSE.removed : CLOSE.left, GONE);
 	}
+
+	const tunnels = yield* query`SELECT 1 FROM tunnels LIMIT 1`;
+
+	return { left: tunnels.length > 0 } satisfies Erased;
 });
 
 /**
