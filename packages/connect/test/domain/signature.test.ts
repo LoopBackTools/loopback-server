@@ -1,8 +1,6 @@
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
-import { setImmediate } from "node:timers/promises";
-import { Cause, Clock, Effect, Exit, Fiber } from "effect";
+import { Cause, Clock, Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
-import { readBody } from "../../src/domain/body.ts";
 import { prove, readClaimed, readSigned } from "../../src/domain/signature.ts";
 import { BODY_MAX } from "../../src/domain/limits.ts";
 import { clockOf } from "../service/clock.ts";
@@ -248,52 +246,5 @@ describe("a Mac's signed request", () => {
 
 		expect(await read(signedHere(ALL, most))).toBe("ok");
 		expect(await read(signedHere(ALL, { ...most, body: `${most.body}a` }))).toBe("BodyTooLarge");
-	});
-});
-
-/** A request whose body comes in `pieces`, and ends after them unless it is `open`. */
-const sending = (pieces: Iterable<Uint8Array>, open = false) => {
-	const from = pieces[Symbol.iterator]();
-
-	const sent = new ReadableStream<Uint8Array>({
-		pull: (controller) => {
-			const next = from.next();
-
-			if (!(next.done ?? false)) {
-				controller.enqueue(next.value);
-			} else if (!open) {
-				controller.close();
-			}
-		},
-	});
-
-	// What Node asks of a body that is sent while the answer may already come.
-	return new Request(url, { method: "POST", body: sent, duplex: "half" });
-};
-
-describe("a request's body", () => {
-	it("is whole, however small the pieces it comes in", async () => {
-		const sent = Uint8Array.from({ length: BODY_MAX }, (_, at) => at % 251);
-		const pieces = Array.from(sent, (byte) => Uint8Array.of(byte));
-		const uneven = [sent.slice(0, 1), sent.slice(1, 40_000), sent.slice(40_000)];
-
-		expect(await Effect.runPromise(readBody(sending(pieces)))).toEqual(sent);
-		expect(await Effect.runPromise(readBody(sending(uneven)))).toEqual(sent);
-		expect(await Effect.runPromise(readBody(sending([])))).toEqual(new Uint8Array());
-	});
-
-	it("takes memory for what has come, and not for the most it may be", async () => {
-		const OPEN = 200;
-		const before = process.memoryUsage().arrayBuffers;
-
-		const reads = Array.from({ length: OPEN }, () =>
-			Effect.runFork(readBody(sending([new Uint8Array(10)], true))),
-		);
-
-		await setImmediate();
-		const taken = process.memoryUsage().arrayBuffers - before;
-		await Promise.all(reads.map(async (one) => Effect.runPromise(Fiber.interrupt(one))));
-
-		expect(taken).toBeLessThan(OPEN * 1024);
 	});
 });

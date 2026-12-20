@@ -144,7 +144,7 @@ const ALLOWED: Reach = {
 	"packages/messages/src/edge": ["@loopbacktools/server/log", "@loopbacktools/server/edge"],
 	"packages/messages/src/client": [],
 	"packages/connect/src/contract": [],
-	"packages/connect/src/domain": [],
+	"packages/connect/src/domain": ["@loopbacktools/server/body"],
 	"packages/connect/src/log": ["@loopbacktools/server/log"],
 	"packages/connect/src/store": ["@loopbacktools/server/log", "@loopbacktools/server/restart"],
 	"packages/connect/src/edge": ["@loopbacktools/server/log"],

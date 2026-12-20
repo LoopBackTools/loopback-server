@@ -6,7 +6,7 @@ import { ImportReader, within } from "../../../../tools/architecture/imports.ts"
  * Connect's layers. Every module in `src` is in one of them, and each imports only what is named here.
  *
  * - The contract is what the TypeSpec definition generates, and the wire.
- * - The domain is bytes, keys and rules: the runtime's own crypto, Effect and the contract.
+ * - The domain is bytes, keys and rules: the runtime's own crypto, Effect, the contract and how a body is read.
  * - The store is the one Durable Object, the only part that reaches the Workers runtime's modules.
  * - The edge is the fetch handler in front of it. It knows the store's calls as types and no more.
  *
@@ -30,7 +30,7 @@ interface Layers {
 
 const LAYERS: Layers = {
 	"src/contract": { reaches: ["openapi"], packages: ["effect"] },
-	"src/domain": { reaches: ["src/contract"], packages: ["effect"] },
+	"src/domain": { reaches: ["src/contract"], packages: ["effect", "@loopbacktools/server/body"] },
 	"src/log": { reaches: [], packages: ["effect", "@loopbacktools/server/log"] },
 	"src/store": {
 		reaches: ["src/contract", "src/domain", "src/log"],
