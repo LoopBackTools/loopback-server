@@ -277,6 +277,9 @@ export const listen = (response: Response) => {
 	};
 };
 
+/** An id that no device was ever registered by: one only a Mac's own list could name. */
+export const stranger = () => b64u(randomBytes(32));
+
 /** A Mac that keeps its list's number and print, as far as the service can tell. */
 export const macOn = (person: Person, device: Device) => {
 	const key = machineOf(device);
@@ -289,7 +292,7 @@ export const macOn = (person: Person, device: Device) => {
 	});
 
 	const removed = async (
-		{ order, ask, device: asked, entry = "" }: Removing,
+		{ order, ask, device: asked }: Removing,
 		out: ReadonlyArray<{ readonly id: string; readonly name: string }>,
 		at: Seen,
 		by = key,
@@ -299,7 +302,7 @@ export const macOn = (person: Person, device: Device) => {
 				"loopback-connect/removed/1",
 				order,
 				ask,
-				...(asked === undefined ? ["entry", entry] : ["device", asked]),
+				asked,
 				...out.flatMap(({ id, name }) => [id, name]),
 				String(at.number),
 				fromB64u(at.print),

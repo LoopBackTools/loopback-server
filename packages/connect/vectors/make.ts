@@ -301,12 +301,11 @@ const askBefore = hex(randomOf("ask before"));
 const out = [{ id: idOf(other), name: other.name }];
 
 /** What a Mac signs of a removal: the app's number and what was to go stand before those it shut out. */
-const removedOf = (by: string, what: "device" | "entry", id: string, gone: typeof out) =>
+const removedOf = (by: string, id: string, gone: typeof out) =>
 	fields(
 		"loopback-connect/removed/1",
 		order,
 		by,
-		what,
 		id,
 		...gone.flatMap((each) => [each.id, each.name]),
 		String(after.number),
@@ -389,7 +388,6 @@ const keysOf = (device: Device) =>
 
 // --- the messages of a Mac's WebSocket ---
 
-const byEntry = { entry: otherEntry.entry };
 const byDevice = { device: idOf(other) };
 const removedBy = (bytes: Buffer) => made(machineOf(mac), bytes);
 
@@ -400,15 +398,7 @@ const removed = {
 		...byDevice,
 		out,
 		seen: after,
-		...removedBy(removedOf(ask, "device", byDevice.device, out)),
-	},
-	entry: {
-		order,
-		ask,
-		...byEntry,
-		out,
-		seen: after,
-		...removedBy(removedOf(ask, "entry", byEntry.entry, out)),
+		...removedBy(removedOf(ask, byDevice.device, out)),
 	},
 	another: {
 		about:
@@ -418,7 +408,7 @@ const removed = {
 		device: idOf(phone),
 		out: [],
 		seen: after,
-		...removedBy(removedOf(ask, "device", idOf(phone), [])),
+		...removedBy(removedOf(ask, idOf(phone), [])),
 	},
 	earlier: {
 		about:
@@ -428,7 +418,7 @@ const removed = {
 		...byDevice,
 		out,
 		seen: after,
-		...removedBy(removedOf(askBefore, "device", byDevice.device, out)),
+		...removedBy(removedOf(askBefore, byDevice.device, out)),
 	},
 };
 
@@ -458,12 +448,7 @@ const messages = {
 			message: { type: "seen", seen },
 		},
 		{
-			about: "a removal by entry",
-			first: false,
-			message: { type: "removal", order, ask, ...byEntry },
-		},
-		{
-			about: "a removal by device",
+			about: "a removal",
 			first: false,
 			message: { type: "removal", order, ask, ...byDevice },
 		},
@@ -493,32 +478,18 @@ const messages = {
 				signature: removed.device.signature,
 			},
 		},
-		{
-			about: "an entry's removal carried out",
-			message: {
-				type: "removed",
-				order,
-				ask,
-				...byEntry,
-				out,
-				seen: after,
-				held: seen.print,
-				signature: removed.entry.signature,
-			},
-		},
 	],
 	badlyFormed: [
-		{
-			about: "a removal with both names",
-			first: false,
-			message: { type: "removal", order, ask, ...byEntry, ...byDevice },
-		},
 		{
 			about: "a removal without the number of whoever asked",
 			first: false,
 			message: { type: "removal", order, ...byDevice },
 		},
-		{ about: "a removal with neither", first: false, message: { type: "removal", order, ask } },
+		{
+			about: "a removal that names no device, but an entry",
+			first: false,
+			message: { type: "removal", order, ask, entry: otherEntry.entry },
+		},
 		{
 			about: "a first that doesn't say how many wait",
 			first: true,

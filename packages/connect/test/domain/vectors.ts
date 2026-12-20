@@ -36,8 +36,7 @@ interface ToMacExample extends Example {
 interface Removed extends Made {
 	readonly order: string;
 	readonly ask: string;
-	readonly device?: string;
-	readonly entry?: string;
+	readonly device: string;
 	readonly out: ReadonlyArray<{ readonly id: string; readonly name: string }>;
 	readonly seen: { readonly number: number; readonly print: string; readonly sig: string };
 }
@@ -64,8 +63,8 @@ interface Vectors {
 	};
 	/** The specification's own test vector for a signed call's kind of signature. */
 	readonly theirs: { readonly public: string; readonly base: string; readonly signature: string };
-	/** Of a device and of an entry, and two an app must turn down though the Mac signed them. */
-	readonly removed: Readonly<Record<"device" | "entry" | "another" | "earlier", Removed>>;
+	/** One that is good, and two an app must turn down though the Mac signed them. */
+	readonly removed: Readonly<Record<"device" | "another" | "earlier", Removed>>;
 	readonly list: {
 		readonly seen: { readonly number: number; readonly print: string; readonly sig: string };
 	};

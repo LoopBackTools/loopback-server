@@ -8,7 +8,6 @@ import { madeId } from "./between.ts";
 import { machineOf } from "./device.ts";
 import type { Device } from "./device.ts";
 import { removedBytes, verified } from "./signed.ts";
-import type { Removing } from "./signed.ts";
 
 export type Told = ReadonlyArray<ShutOut> | "not confirmed";
 
@@ -16,14 +15,14 @@ export type Told = ReadonlyArray<ShutOut> | "not confirmed";
 export class Press {
 	readonly ask = madeId();
 	readonly #macs: ReadonlyArray<Device>;
-	readonly #target: Pick<Removing, "device" | "entry">;
+	readonly #device: string;
 
 	/** Whom each Mac shut out, by its id and for this press alone: the service may use an order twice. */
 	readonly #checked = new Map<string, ReadonlyArray<ShutOut>>();
 
-	constructor(macs: ReadonlyArray<Device>, target: Pick<Removing, "device" | "entry">) {
+	constructor(macs: ReadonlyArray<Device>, device: string) {
 		this.#macs = [...macs];
-		this.#target = target;
+		this.#device = device;
 	}
 
 	/**
@@ -40,7 +39,7 @@ export class Press {
 
 				if (!this.#checked.has(mac.id) && order !== undefined) {
 					const { out = [], proof } = (await answerTo(order)) ?? {};
-					const asked = { order, ask: this.ask, ...this.#target };
+					const asked = { order, ask: this.ask, device: this.#device };
 
 					if (
 						proof !== undefined &&

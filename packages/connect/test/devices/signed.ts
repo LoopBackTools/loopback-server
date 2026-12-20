@@ -235,34 +235,25 @@ export const seenBytes = (number: number, print: string) =>
 	fields("loopback-connect/seen/1", String(number), fromB64u(print));
 
 /**
- * A removal as a Mac was asked for it: its order, the number drawn by whoever asked for it, and the one
- * device or entry that is to go.
+ * A removal as a Mac was asked for it: its order, the number drawn by whoever asked for it, and the
+ * device that is to go.
  */
 export interface Removing {
 	readonly order: string;
 	readonly ask: string;
-	readonly device?: string | undefined;
-	readonly entry?: string | undefined;
+	readonly device: string;
 }
 
 /** Those of a removal, or of an answer to one, without whatever else is beside them. */
-export const askedIn = ({ order, ask, device, entry }: Removing) => ({
-	order,
-	ask,
-	...(device !== undefined && { device }),
-	...(entry !== undefined && { entry }),
-});
+export const askedIn = ({ order, ask, device }: Removing): Removing => ({ order, ask, device });
 
-/** Whether both are the same removal: another number or another thing under its order is another one. */
+/** Whether both are the same removal: another number or another device under its order is another one. */
 export const isSameAsked = (one: Removing, other: Removing) =>
-	one.order === other.order &&
-	one.ask === other.ask &&
-	one.device === other.device &&
-	one.entry === other.entry;
+	one.order === other.order && one.ask === other.ask && one.device === other.device;
 
-/** What a Mac signs of a removal: which it was and what was to go, whom it shut out, and its `seen`. */
+/** What a Mac signs of a removal: which it was and which device was to go, whom it shut out, and its `seen`. */
 export const removedBytes = (
-	{ order, ask, device, entry = "" }: Removing,
+	{ order, ask, device }: Removing,
 	out: ReadonlyArray<{ readonly id: string; readonly name: string }>,
 	seen: { readonly number: number; readonly print: string; readonly sig: string },
 ) =>
@@ -270,7 +261,7 @@ export const removedBytes = (
 		"loopback-connect/removed/1",
 		order,
 		ask,
-		...(device === undefined ? ["entry", entry] : ["device", device]),
+		device,
 		...out.flatMap(({ id, name }) => [id, name]),
 		String(seen.number),
 		fromB64u(seen.print),

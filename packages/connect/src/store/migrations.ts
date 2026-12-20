@@ -52,18 +52,25 @@ export const MIGRATIONS = {
 				tunnel_news INTEGER NOT NULL DEFAULT 0, told_at INTEGER, silent INTEGER NOT NULL DEFAULT 0
 			)
 		`;
-		// Each removal for one Mac, of an entry or of a device, the number that whoever asked for it drew, how
+		// Each removal of a device for one Mac, the number that whoever asked for it drew, how
 		// often it was sent again on the Mac's connection, when it was last sent on it and after how many others,
 		// where an answer is owed, and what the Mac answered.
 		yield* sql`
 			CREATE TABLE orders (
-				id TEXT PRIMARY KEY, mac TEXT NOT NULL, ask TEXT NOT NULL, entry TEXT, device TEXT, asked_at INTEGER NOT NULL,
+				id TEXT PRIMARY KEY, mac TEXT NOT NULL, ask TEXT NOT NULL, device TEXT NOT NULL, asked_at INTEGER NOT NULL,
 				again INTEGER NOT NULL DEFAULT 0, sent_at INTEGER, place INTEGER, answered_at INTEGER,
 				shut_out TEXT, seen_number INTEGER, seen_print TEXT, seen_sig TEXT, signature TEXT
 			)
 		`;
 		yield* sql`
 			CREATE INDEX orders_waiting ON orders (mac) WHERE answered_at IS NULL
+		`;
+		// Each number a removal was lately asked for with, the device, the Mac if one was named, and whether
+		// the person had that device then: the first answer stays the answer, also where it made no order.
+		yield* sql`
+			CREATE TABLE asks (
+				ask TEXT PRIMARY KEY, device TEXT NOT NULL, mac TEXT, was_registered INTEGER NOT NULL, until INTEGER NOT NULL
+			)
 		`;
 		// The machine key of each Mac with an answer above, and its kind. It stays while the answer does, though
 		// the Mac was removed, as nobody could check the answer without it.

@@ -6,7 +6,7 @@ import type { Device } from "../devices/device.ts";
 import { madeId } from "../devices/between.ts";
 import { moveOn, timeOf } from "./clock.ts";
 import { PHONE, resetPhone } from "./phone.ts";
-import { macOn, newPerson } from "./service.ts";
+import { macOn, newPerson, stranger } from "./service.ts";
 import type { Person } from "./service.ts";
 import { CLOUD, resetCloud } from "./tunnels.ts";
 
@@ -48,11 +48,11 @@ const WAYS: Record<keyof typeof DUE, Readonly<Record<string, Leaves>>> = {
 		"a removal finished long ago": async ({ ada, device, mac }) => {
 			const line = await mac.connect();
 			await line.take();
-			const entry = crypto.randomUUID();
+			const never = stranger();
 			const ask = madeId();
-			const { orders } = await ada.remove({ ask, mac: device.id, entry });
+			const { orders } = await ada.remove({ ask, mac: device.id, device: never });
 			const seen = await mac.seen(1);
-			const asked = { order: orders[0]?.id ?? "", ask, entry };
+			const asked = { order: orders[0]?.id ?? "", ask, device: never };
 			line.say({
 				type: "removed",
 				...asked,
@@ -62,6 +62,11 @@ const WAYS: Record<keyof typeof DUE, Readonly<Record<string, Leaves>>> = {
 			});
 			await line.take();
 			await line.take();
+		},
+		"a removal's number that no order is left of": async ({ ada, device }) => {
+			const phone = await ada.add("phone", "iPhone");
+			await ada.remove({ device: phone.id });
+			await ada.remove({ device: device.id });
 		},
 	},
 	unanswered: {
@@ -216,17 +221,14 @@ describe("a Mac that was removed", () => {
 		expect(await line.take()).toEqual({ type: "seen" });
 		line.socket.close();
 
-		await expect
-			.poll(
-				async () => {
-					moveOn(ada.store, 86_400_000);
-					await ada.alarm();
+		// Counted in days and never by this Mac's clock: a finished removal is listed for 30.
+		for (let day = 0; day < 32; day += 1) {
+			moveOn(ada.store, 86_400_000);
+			// oxlint-disable-next-line no-await-in-loop -- one day after another
+			await ada.alarm();
+		}
 
-					return tablesNaming();
-				},
-				{ interval: 1 },
-			)
-			.toEqual([]);
+		expect(await tablesNaming()).toEqual([]);
 	});
 });
 

@@ -85,10 +85,6 @@ scalar Pass extends string;
 @pattern("^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$")
 scalar DeviceId extends string;
 
-/** An entry in a Mac's list: a random UUID, in lowercase, made by that Mac at each approval. */
-@pattern("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-scalar EntryId extends string;
-
 /** The address of a person's store. It opens nothing. */
 const storePattern = "^[0-9a-f]{64}$";
 
@@ -313,10 +309,9 @@ model RemovalAnswer {
 	/** The number that whoever asked for the removal drew for it. */
 	ask: MadeId;
 
-	/** What it says it was asked to remove: a device, or one entry on its list. Always one of the two. */
-	entry?: EntryId;
+	/** What it says it was asked to remove. */
+	device: DeviceId;
 
-	device?: DeviceId;
 	at: utcDateTime;
 
 	/** Every device it shut out: the one removed, and those it had approved, and those they had. */
@@ -324,7 +319,7 @@ model RemovalAnswer {
 
 	/**
 	 * What to check it with, before anything in it is shown. The order in it has to be the one that was
-	 * asked about, the `ask` the one the app drew, and the device or the entry the one it named: a service
+	 * asked about, the `ask` the one the app drew, and the device the one it named: a service
 	 * that lies could have had the Mac remove another, or show an answer from before. The web is given none, as it knows no Mac's key.
 	 */
 	proof?: RemovalProof;
@@ -343,10 +338,9 @@ model Removal {
 	id: MadeId;
 	mac: DeviceId;
 
-	/** The entry to take out, or the device, whatever entry it holds there. One of the two. */
-	entry?: EntryId;
+	/** The device to take out, whatever entry it holds there. */
+	device: DeviceId;
 
-	device?: DeviceId;
 	askedAt: utcDateTime;
 
 	/** Absent until the Mac has answered. `GET /removals/{order}` has the answer itself. */
@@ -381,19 +375,24 @@ model Registered {
 }
 
 /**
- * What to remove: one `entry` on one `mac`, or a `device` on every Mac the person has. Any other mix is
- * refused.
+ * What to remove. With `mac`, the device stays registered and only that Mac is asked. Without it, the
+ * device leaves the account and every Mac is asked.
  */
 model RemovalRequest {
 	/**
 	 * Drawn anew by whoever calls, for each removal a person asks for. Each Mac signs it with its answer, so
-	 * no earlier answer can pass for that. The same one again answers the same orders and makes none.
+	 * no earlier answer can pass for that. The same one again answers as it did before and does nothing, for
+	 * 10 minutes and for as long as an order of it is left.
 	 */
 	ask: MadeId;
 
+	/**
+	 * Never an entry on a Mac's list: that is one approval, and a device that was approved again has a new
+	 * one. So an order for the old one would find nobody, though the device is listed.
+	 */
+	device: DeviceId;
+
 	mac?: DeviceId;
-	entry?: EntryId;
-	device?: DeviceId;
 }
 
 /** An order for one Mac. */
@@ -402,8 +401,15 @@ model Order {
 	mac: DeviceId;
 }
 
+/** What was begun by a removal. With no orders there is no Mac to tell, and that is all it says. */
 model Removals {
 	orders: Order[];
+
+	/**
+	 * Whether the person had the device when this `ask` first came. One on its way out already, as a Mac has
+	 * still to answer, is theirs no more.
+	 */
+	wasRegistered: boolean;
 }
 
 /** Opens a pairing window for a device the person already has. */
@@ -502,9 +508,8 @@ model SeenMessage {
 }
 
 /**
- * Take a device out of the list, and all it approved. Sent until a `removed` finishes it. It names
- * exactly one of `entry` and `device`. With both, or neither, it is badly formed, and the Mac closes the
- * connection.
+ * Take a device out of the list, whatever entry it holds as this arrives, and all it approved. Sent until
+ * a `removed` finishes it. Without a `device` it is badly formed, and the Mac closes the connection.
  */
 model RemovalMessage {
 	type: "removal";
@@ -513,8 +518,7 @@ model RemovalMessage {
 	/** The number that whoever asked for the removal drew for it. */
 	ask: MadeId;
 
-	entry?: EntryId;
-	device?: DeviceId;
+	device: DeviceId;
 }
 
 /** The Mac's tunnel changed: ask for it again. */
@@ -552,10 +556,9 @@ model RemovedMessage {
 	/** The order's own. */
 	ask: MadeId;
 
-	/** What the order said was to go, as it said it: always one of the two, and another one is refused. */
-	entry?: EntryId;
+	/** The order's own: one with another is refused. */
+	device: DeviceId;
 
-	device?: DeviceId;
 	@maxItems(64) out: ShutOut[];
 	seen: Seen;
 
@@ -563,8 +566,8 @@ model RemovedMessage {
 	held?: Hash;
 
 	/**
-	 * The machine key over `loopback-connect/removed/1`, the order, the `ask`, the word `device` or
-	 * `entry` and its id, each id and name in `out`, `seen`.
+	 * The machine key over `loopback-connect/removed/1`, the order, the `ask`, the device, each id and name
+	 * in `out`, `seen`.
 	 */
 	signature: Signature;
 }
@@ -885,8 +888,8 @@ interface Person {
 	): Registered | BadRequest | Unauthorized | Forbidden | Conflict | Gone | TooManyRequests | NotConfigured | Unavailable;
 
 	/**
-	 * Removes an entry from one Mac, or a device from every Mac. Removing a Mac forgets it here at once.
-	 * The web may remove a registered device, and nothing else.
+	 * Removes a device, from every Mac or from one. Removing a Mac from every Mac forgets it here at once.
+	 * The web may remove a registered device from every Mac, and nothing else.
 	 */
 	@route("/removals")
 	@post

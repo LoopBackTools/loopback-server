@@ -4,8 +4,7 @@ import { CLOSE } from "../contract/index.ts";
 import { FromMac } from "../contract/schema.ts";
 import { publicKey, verify } from "../domain/keys.ts";
 import { refuseFor } from "../domain/refusals.ts";
-import { isName, removedBytes, seenBytes, targetOf } from "../domain/statement.ts";
-import type { Target } from "../domain/statement.ts";
+import { isName, removedBytes, seenBytes } from "../domain/statement.ts";
 import { EVENTS } from "../log/index.ts";
 import type { Called, SignedBy } from "./calls.ts";
 import { keepSeen, seenOf, stillTheirs } from "./macs.ts";
@@ -140,10 +139,10 @@ const state = (mac: string, message: State, seenIsGood: boolean) =>
 const decode = Schema.decodeUnknownOption(Schema.fromJsonString(FromMac));
 
 /** Whether both of a `removed`'s signatures are the Mac's own. */
-const removedIsGood = (key: Parameters<typeof verify>[0], message: Removed, target: Target) =>
+const removedIsGood = (key: Parameters<typeof verify>[0], message: Removed) =>
 	Effect.zipWith(
 		verify(key, message.seen.sig, seenBytes(message.seen)),
-		verify(key, message.signature, removedBytes(message, target, message.out, message.seen)),
+		verify(key, message.signature, removedBytes(message, message.out, message.seen)),
 		(seen, removed) => seen && removed,
 	);
 
@@ -190,21 +189,18 @@ export const hear = (socket: WebSocket, tag: string, text: string | ArrayBuffer)
 			}
 
 			case "removed": {
-				const target = targetOf(message);
-
 				if (
-					target === undefined ||
 					message.out.some(({ name }) => !isName(name)) ||
-					!(yield* removedIsGood(key, message, target))
+					!(yield* removedIsGood(key, message))
 				) {
 					close(socket, CLOSE.unreadable, UNREADABLE);
 
 					return;
 				}
 
-				const answer = yield* answered(mac, message, target);
+				const answer = yield* answered(mac, message);
 
-				// It says it was asked for something else. A Mac repeats what it was sent, so this is none of ours.
+				// It says it was asked for another device. A Mac repeats what it was sent, so this is none of ours.
 				if (answer === undefined) {
 					close(socket, CLOSE.unreadable, UNREADABLE);
 

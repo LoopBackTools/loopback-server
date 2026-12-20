@@ -3951,18 +3951,17 @@ describe("an order that comes again", () => {
 		expect(item(mac).answers).toEqual([{ order: first, ask, device, out: names }]);
 	});
 
-	it("is answered with its own names, where another thing is to go under the same number", async () => {
+	it("is answered with its own names, where another device is to go under the same number", async () => {
 		const { mac, phone, wire, between, time, keeper } = await macWithPhone();
 		const tablet = await newPhone(between, time, "Tablet");
 		await pair(mac, tablet, [mac]);
 		await wire.quiet();
 		wire.onSaid(() => undefined);
 		const [order, ask, another] = [madeId(), madeId(), madeId()];
-		const { entry } = entryOf(mac, tablet.device);
 
 		const [first, second, third] = [
 			{ ask, device: phone.device.id },
-			{ ask, entry },
+			{ ask, device: tablet.device.id },
 			{ ask: another, device: phone.device.id },
 		];
 
@@ -3980,7 +3979,7 @@ describe("an order that comes again", () => {
 			{ ...second, out: [{ id: tablet.device.id, name: "Tablet" }] },
 		];
 
-		// The third is the first thing again by another number, and the phone has gone by then.
+		// The third is the first device again by another number, and the phone has gone by then.
 		const nobody = { ...third, out: [] };
 		expect(answers).toMatchObject([...each, nobody, ...each, nobody]);
 		expect(item(mac).answers).toEqual(each.map((one) => ({ order, ...one })));

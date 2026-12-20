@@ -342,8 +342,10 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 		may: May,
 		calling: Calling,
 	): ReturnType<StoreStub["remove"]> {
-		const noEntry = may === "everything" ? NO_DEVICE : REFUSED(refuse("auth.not_allowed"));
-		const nobody = removal.device === undefined ? noEntry : { value: { orders: [] } };
+		const noMac = may === "everything" ? NO_DEVICE : REFUSED(refuse("auth.not_allowed"));
+
+		const nobody =
+			removal.mac === undefined ? { value: { orders: [], wasRegistered: false } } : noMac;
 
 		return this.#servePerson("remove", calling, by, nobody, remove(by, removal, may));
 	}

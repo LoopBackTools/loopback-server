@@ -2518,20 +2518,19 @@ export class Mac implements Target {
 	// --- removing -------------------------------------------------------------------------------------
 
 	/**
-	 * Carries out an order, each time it comes: what it names goes if it is on the list now. Then every
+	 * Carries out an order, each time it comes: the device goes if it is on the list now, whatever entry
+	 * it holds there. Then every
 	 * name it has shut out is signed with the `seen` as it is now, as a kept signature would name an old
 	 * one. Whether it could be.
 	 */
 	async #carryOut(connection: Connection, removal: Removal): Promise<boolean> {
-		const { order, entry, device } = removal;
+		const { order, device } = removal;
 		const asked = askedIn(removal);
 
 		// No agent here reaches for a Mac that was removed.
-		if (device !== undefined) {
-			this.macs.forget(device);
-		}
+		this.macs.forget(device);
 
-		const took = await this.#takeOut((one) => one.entry === entry || one.id === device, asked);
+		const took = await this.#takeOut((one) => one.id === device, asked);
 
 		if (took === UNREADABLE || took === BEHIND) {
 			return false;

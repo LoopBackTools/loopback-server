@@ -46,12 +46,18 @@ export const SAID_A_MINUTE = 120;
 export const UPDATING_FOR = 5 * MINUTE;
 
 /**
- * How long a finished removal is listed, how many may wait for devices that aren't registered, or for
- * entries on one Mac, and how many orders for one of those, or for one device, may wait for a Mac.
+ * How long a finished removal is listed, how many devices that aren't registered may wait to be removed at
+ * one Mac, and how many orders for one device may wait there.
  */
 export const REMOVAL_KEPT = 30 * DAY;
 export const STRANGERS_MAX = 50;
 export const ORDERS_EACH_MAX = 8;
+
+/**
+ * How long the number of a removal is known again at least, though no order of it is left: well past the 2
+ * minutes for which one is sent again.
+ */
+export const ASK_KEPT = 10 * MINUTE;
 
 /** How long a Mac that owes us an answer on its connection may say nothing, before that is closed. */
 export const ANSWERS_WITHIN = MINUTE;

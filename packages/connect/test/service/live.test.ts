@@ -20,6 +20,7 @@ import {
 	refusal,
 	rowsOf,
 	signed,
+	stranger,
 	until,
 } from "./service.ts";
 import type { Person } from "./service.ts";
@@ -107,12 +108,12 @@ describe("a Mac's connection", () => {
 		line.say(state(ours));
 		await line.take();
 
-		const stranger = await newKey();
+		const another = await newKey();
 
 		for (const [what, seen, held] of [
 			["a lower number", await mac.seen(4), ours.print],
 			["the same number, another print", await mac.seen(5), ours.print],
-			["another's signature", await mac.seen(6, undefined, stranger), ours.print],
+			["another's signature", await mac.seen(6, undefined, another), ours.print],
 			["another print named", await mac.seen(6), (await mac.seen(1)).print],
 			["ours named as empty", await mac.seen(6), undefined],
 		] as const) {
@@ -192,7 +193,7 @@ describe("a Mac's connection", () => {
 		let last = {};
 
 		const asked = async () => {
-			await ada.remove({ mac: device.id, entry: crypto.randomUUID() });
+			await ada.remove({ mac: device.id, device: stranger() });
 			const message = await line.take();
 
 			return askedOf(message);

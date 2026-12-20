@@ -21,6 +21,7 @@ describe("a person's devices", () => {
 		});
 		expect(await ada.remove({ device: (await newDevice("phone", "Phone")).id })).toEqual({
 			orders: [],
+			wasRegistered: false,
 		});
 		expect(
 			await runInDurableObject(ada.stub(), (_store, { storage }) =>
@@ -225,11 +226,11 @@ describe("a sign-in", () => {
 			(await ada.ask("POST", "/removals", { ask: madeId(), device: phone.id }, true)).status,
 		).toBe(200);
 
-		// A registered device is all the web may remove: it never sees a Mac's own list.
+		// The web removes a registered device from every Mac: it never sees a Mac's own list.
 		const stranger = { ask: madeId(), device: (await newDevice("phone", "Nobody's")).id };
-		const entry = { ask: madeId(), mac: mac.id, entry: "0f8fad5b-d9cb-469f-a165-70867728950e" };
+		const fromOne = { ask: madeId(), mac: mac.id, device: phone.id };
 
-		expect(await refusal(await ada.ask("POST", "/removals", entry, true))).toBe(
+		expect(await refusal(await ada.ask("POST", "/removals", fromOne, true))).toBe(
 			"403 auth.not_allowed",
 		);
 
@@ -240,12 +241,15 @@ describe("a sign-in", () => {
 			// oxlint-disable-next-line no-await-in-loop -- one after another
 			const response = await person.ask("POST", "/removals", stranger, true);
 			// oxlint-disable-next-line no-await-in-loop -- as above
-			expect([response.status, await response.json()]).toEqual([200, { orders: [] }]);
+			expect([response.status, await response.json()]).toEqual([
+				200,
+				{ orders: [], wasRegistered: false },
+			]);
 		}
 
 		expect((await ada.devices()).removals.map(({ device }) => device)).toEqual([phone.id]);
 		expect((await ada.remove({ ...stranger, ask: madeId() })).orders).toHaveLength(1);
-		expect((await ada.ask("POST", "/removals", entry)).status).toBe(200);
+		expect((await ada.ask("POST", "/removals", fromOne)).status).toBe(200);
 		expect((await ada.remove({ device: gone.id })).orders).toHaveLength(1);
 
 		const more = await newDevice("phone", "Another");

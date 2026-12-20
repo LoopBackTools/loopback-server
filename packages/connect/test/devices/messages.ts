@@ -6,7 +6,6 @@
 import { Option, Schema } from "effect";
 import type { PairingMessage, Seen } from "../../src/contract/index.ts";
 import { ALG, b64u, fromB64u, PUBLIC_LENGTH, SIGNATURE_LENGTH } from "./keys.ts";
-import type { Removing } from "./signed.ts";
 
 /** Bytes in base64url, or nothing unless it is their one exact form. */
 export const exactly = (text: string, length: number): Uint8Array<ArrayBuffer> | undefined => {
@@ -32,8 +31,6 @@ const Signature = bytesOf(SIGNATURE_LENGTH);
 const PublicKey = bytesOf(PUBLIC_LENGTH);
 
 const Made = written(/^[0-9a-f]{32}$/);
-
-const EntryId = written(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
 
 const Count = Schema.Number.check(
 	Schema.makeFilter((number) => Number.isSafeInteger(number) && number >= 0),
@@ -95,17 +92,10 @@ const LaterSeen = Schema.Struct({
 const WHICH = {
 	order: Made,
 	ask: Made,
-	entry: Schema.optionalKey(EntryId),
-	device: Schema.optionalKey(Hash),
+	device: Hash,
 };
 
-/** One of the two is named, and never both. */
-const namesOne = Schema.makeFilter(
-	({ entry, device }: Pick<Removing, "entry" | "device">) =>
-		(entry === undefined) !== (device === undefined),
-);
-
-const RemovalMessage = Schema.Struct({ type: Schema.Literal("removal"), ...WHICH }).check(namesOne);
+const RemovalMessage = Schema.Struct({ type: Schema.Literal("removal"), ...WHICH });
 
 const TunnelMessage = Schema.Struct({ type: Schema.Literal("tunnel") });
 
@@ -213,7 +203,7 @@ const FromMac = Schema.Union([
 		seen: AnySeen,
 		held: Schema.optionalKey(Hash),
 		signature: Signature,
-	}).check(namesOne),
+	}),
 ]);
 
 /** What a Mac said to the service, which the tester reads as the service would. */

@@ -109,12 +109,12 @@ describe("a reader", () => {
 		expect(toMac({ type: "tunnel", since: 1 })).toEqual({ type: "tunnel" });
 	});
 
-	it("takes an entry's id in lowercase alone, as every side signs it", () => {
+	it("takes a removal that names a device, and none that names an entry on a Mac's list", () => {
 		const removal = { type: "removal", order: "0".repeat(32), ask: "1".repeat(32) };
-		const entry = "0f8fad5b-d9cb-469f-a165-70867728950e";
+		const device = "A".repeat(43);
 
-		expect(toMac({ ...removal, entry })).toEqual({ ...removal, entry });
-		expect(() => toMac({ ...removal, entry: entry.toUpperCase() })).toThrow();
+		expect(toMac({ ...removal, device })).toEqual({ ...removal, device });
+		expect(() => toMac({ ...removal, entry: crypto.randomUUID() })).toThrow();
 	});
 
 	it("knows every type of this revision, so none of them is ever passed over", () => {

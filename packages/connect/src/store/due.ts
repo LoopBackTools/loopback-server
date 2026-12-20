@@ -5,7 +5,7 @@ import { forgetOldMacs } from "./devices.ts";
 import { endedNext, forgetEnded } from "./ended.ts";
 import { spentAt } from "./erasure.ts";
 import { forgetOldNonces } from "./macs.ts";
-import { letSignersGo } from "./removals.ts";
+import { forgetOldAsks, letSignersGo } from "./removals.ts";
 import type { Sockets } from "./sockets.ts";
 import { query } from "./storage.ts";
 import { forgetOldChanges, runTunnels } from "./tunnels.ts";
@@ -43,12 +43,19 @@ export const DUE = {
 		run: endWindows,
 	},
 	removals: {
-		next: query`SELECT MIN(answered_at) + ${REMOVAL_KEPT} AS at FROM orders`,
+		next: query`
+			SELECT MIN(at) AS at FROM (
+				SELECT MIN(answered_at) + ${REMOVAL_KEPT} AS at FROM orders
+				UNION ALL SELECT MIN(until) FROM asks WHERE ask NOT IN (SELECT ask FROM orders)
+			)
+		`,
 		run: (now) =>
-			Effect.andThen(
+			Effect.all([
 				query`DELETE FROM orders WHERE answered_at <= ${now - REMOVAL_KEPT}`,
+				// After those, as a number is kept for as long as an order of it is.
+				forgetOldAsks(now),
 				letSignersGo(),
-			),
+			]),
 	},
 	unanswered: {
 		next: unansweredNext,

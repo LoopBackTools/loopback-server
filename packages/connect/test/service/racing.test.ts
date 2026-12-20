@@ -21,7 +21,7 @@ import { leftWindow, openWindow, pair, passOn } from "../../src/store/windows.ts
 import { machineOf, newDevice, registrationOf } from "../devices/device.ts";
 import { madeId } from "../devices/between.ts";
 import { PHONE, resetPhone } from "./phone.ts";
-import { macOn, newPerson } from "./service.ts";
+import { macOn, newPerson, stranger } from "./service.ts";
 import { inside } from "./steps.ts";
 import type { Step } from "./steps.ts";
 import { CLOUD, resetCloud } from "./tunnels.ts";
@@ -60,10 +60,10 @@ const underWay = async () => {
 		.toMatchObject({ status: "ready" });
 	await mac.call("POST", "/waiting", { id: WAITING });
 	const window = await ada.openWindow(iPhone);
-	const entry = crypto.randomUUID();
+	const device = stranger();
 	const ask = madeId();
-	const { orders } = await ada.remove({ ask, mac: study.id, entry });
-	const asked = { order: orders[0]?.id ?? "", ask, entry };
+	const { orders } = await ada.remove({ ask, mac: study.id, device });
+	const asked = { order: orders[0]?.id ?? "", ask, device };
 
 	return { ada, study, iPhone, mac, window, asked };
 };

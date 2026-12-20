@@ -6,7 +6,7 @@ import { madeId } from "../devices/between.ts";
 import type { Device } from "../devices/device.ts";
 import { moveOn } from "./clock.ts";
 import { PHONE, resetPhone } from "./phone.ts";
-import { left, listen, macOn, newPerson, NOTHING, refusal, rowsOf } from "./service.ts";
+import { left, listen, macOn, newPerson, NOTHING, refusal, rowsOf, stranger } from "./service.ts";
 import type { Person } from "./service.ts";
 import { CLOUD, resetCloud } from "./tunnels.ts";
 
@@ -19,10 +19,10 @@ const MINUTE = 60_000;
 
 /** Has a Mac asked to remove a phone, which it answers, so that the store keeps the answer and the Mac's key. */
 const answersOne = async (ada: Person, study: Device, mac: ReturnType<typeof macOn>) => {
-	const entry = crypto.randomUUID();
+	const device = stranger();
 	const ask = madeId();
-	const { orders } = await ada.remove({ ask, mac: study.id, entry });
-	const asked = { order: orders[0]?.id ?? "", ask, entry };
+	const { orders } = await ada.remove({ ask, mac: study.id, device });
+	const asked = { order: orders[0]?.id ?? "", ask, device };
 	const out = [{ id: "A".repeat(43), name: "Ada\u2019s old iPhone" }];
 	const seen = await mac.seen(1);
 	const line = await mac.connect();
@@ -54,7 +54,7 @@ const withEverything = async () => {
 	moveOn(ada.store, 10 * MINUTE);
 	await mac.call("POST", "/tunnel/replace");
 	await mac.call("POST", "/waiting", { id: "a".repeat(32) });
-	await ada.remove({ mac: work.id, entry: crypto.randomUUID() });
+	await ada.remove({ mac: work.id, device: stranger() });
 	const { id: window, seat } = await ada.openWindow(phone);
 	const tunnel: Tunnel = await (await mac.call("GET", "/tunnel")).json();
 	const name = new URL(tunnel.address ?? "").hostname.replace(".mac.test", "");
