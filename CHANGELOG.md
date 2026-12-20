@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.12.3] - 2026-12-20
+
 Loopback's contract is unchanged, at revision 6, Messages' at revision 2, and the cores' RPC at revision 2.
 A deployment on 0.12.2 has nothing to set, and its edge serves cores on 0.12.2 as they are.
 
@@ -11,6 +13,10 @@ A deployment on 0.12.2 has nothing to set, and its edge serves cores on 0.12.2 a
   on `/mcp` as a JSON-RPC error. The time ends with the body, so a call waits for its reply as long as ever.
   Uploads stay streams, with their own limits. A GET or a HEAD is answered without any body it came with,
   which no mount is handed.
+- **A hook's call to `/agent/*` over HTTP may have at most 4 MiB, like any other body.** One that is larger
+  is answered 413, and no longer cut to the most an ask holds. A hook that is answered with an error gives no
+  decision, so the session carries on as it would without the hook. Loopback's plugins call through `/mcp`,
+  which took at most 4 MiB before too.
 - **`Budgets` gains `bodyMs`**, how long a body may take to arrive: 60 seconds on either plan, and at most
   that (`MAX_BODY_MS`). `budgetsFor` fills it in.
 - **`@loopbacktools/server/body` is a new entry point**, with `readBody`: a request's body read whole, held to
