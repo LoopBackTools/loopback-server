@@ -118,7 +118,7 @@ export default {
 
 const STARTED = new Map<string, Set<Promise<unknown>>>();
 
-/** What a store started and waits for no more, by the store's address. */
+/** What a store started that nobody waits for, its alarms among it, by the store's address. */
 const startedIn = (store: string) => {
 	const started = STARTED.get(store) ?? new Set();
 	STARTED.set(store, started);
@@ -141,19 +141,66 @@ export const isDone = async (store: string): Promise<void> => {
 	}
 };
 
+/** The alarm each store set that hasn't begun, by the store's address. */
+const AHEAD = new Map<string, PromiseWithResolvers<void>>();
+
+const begun = (store: string): void => {
+	AHEAD.get(store)?.resolve();
+	AHEAD.delete(store);
+};
+
+/**
+ * Waits until the alarm that a store set has begun. The runtime runs one that is due by itself, and there
+ * is a moment in which it has taken it, so that none is set any more, and hasn't begun it yet.
+ */
+export const alarmBegins = async (store: string): Promise<void> => AHEAD.get(store)?.promise;
+
+/** A store's state, telling of each alarm that is set. */
+const watched = (ctx: DurableObjectState): DurableObjectState => {
+	const { storage } = ctx;
+	const store = ctx.id.toString();
+	const setAlarm = storage.setAlarm.bind(storage);
+	const deleteAlarm = storage.deleteAlarm.bind(storage);
+	// One that the store set before it stopped is set anew as it starts.
+	begun(store);
+
+	storage.setAlarm = async (...given) => {
+		if (!AHEAD.has(store)) {
+			AHEAD.set(store, Promise.withResolvers());
+		}
+
+		await setAlarm(...given);
+	};
+
+	storage.deleteAlarm = async (...given) => {
+		begun(store);
+		await deleteAlarm(...given);
+	};
+
+	return ctx;
+};
+
 /** The store, reading the clock a test holds for it, and telling when it is done with what it started. */
 export class ConnectStore extends connectStore<Env>({
 	tunnels: () => (CLOUD.deployed ? tunnels : undefined),
 	phone: () => (PHONE.deployed ? phone : undefined),
 }) {
 	constructor(ctx: DurableObjectState, env: Env) {
-		super(ctx, env);
+		super(watched(ctx), env);
 		const waitUntil = ctx.waitUntil.bind(ctx);
 
 		ctx.waitUntil = (work) => {
 			startedIn(ctx.id.toString()).add(work);
 			waitUntil(work);
 		};
+	}
+
+	override async alarm(): Promise<void> {
+		const work = super.alarm();
+		const store = this.ctx.id.toString();
+		startedIn(store).add(work);
+		begun(store);
+		await work;
 	}
 
 	protected override [clockHook](): Clock.Clock {
