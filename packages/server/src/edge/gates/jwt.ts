@@ -207,6 +207,9 @@ class KeySetUnreached extends Error {
  */
 const outOfReach = [errors.JWKSTimeout, KeySetUnreached];
 
+/** A fetch refused because one that failed a moment ago still stands for it: no new failure. */
+class KeySetStillUnreached extends KeySetUnreached {}
+
 /**
  * How long a fetch of the login's key set may take: 3 seconds. Loopback's own login answers within 2,
  * with the key set it reads or the last it read, so a fetch still out after 3 isn't coming. jose's
@@ -292,7 +295,8 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 		return Math.min(signedIn * 1000, now) + maxAuthAgeSeconds * 1000;
 	};
 
-	// Until when a fetch of the key set that failed stands for the next one, in ms since 1970.
+	// Until when a read of the key set that failed stands for the next fetch, in ms since 1970: set where
+	// every way a read fails meets (in `authenticate`), and checked where jose would fetch.
 	let failedUntil = 0;
 
 	const keys = createRemoteJWKSet(new URL(options.jwksUrl), {
@@ -301,21 +305,12 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 		// lacks. A token whose key is in a copy still fresh is checked without it, failed fetch or not.
 		[customFetch]: async (url, init) => {
 			if (Date.now() < failedUntil) {
-				throw new KeySetUnreached("The login's key set couldn't be fetched a moment ago.");
+				throw new KeySetStillUnreached("The login's key set couldn't be fetched a moment ago.");
 			}
 
 			try {
-				const answer = await (fetcher === undefined ? fetch(url, init) : fetcher.fetch(url, init));
-
-				// jose turns this into its own error once it has it; it stands for the next fetch too.
-				if (answer.status !== 200) {
-					failedUntil = Date.now() + KEY_SET_FAILED_KEPT_MS;
-				}
-
-				return answer;
+				return await (fetcher === undefined ? fetch(url, init) : fetcher.fetch(url, init));
 			} catch (error) {
-				failedUntil = Date.now() + KEY_SET_FAILED_KEPT_MS;
-
 				// Once jose's own timeout has fired, the failure is that: jose names it `JWKSTimeout`.
 				if (init.signal.aborted) {
 					throw error;
@@ -387,6 +382,14 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 						// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances, by its code, which no subclass of it shares
 						(error instanceof errors.JOSEError && error.code === errors.JOSEError.code)
 					) {
+						// Every way a read of the key set fails meets here, and only those: a 200 that isn't a key set's
+						// JSON among them, never a token's own fault, each of which is a subclass with its own code. It
+						// stands for the next fetch, but one refused for a failure kept already doesn't stand again.
+						// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances
+						if (!(error instanceof KeySetStillUnreached)) {
+							failedUntil = Date.now() + KEY_SET_FAILED_KEPT_MS;
+						}
+
 						return Effect.die(new RetryLater(KEYS_OUT_OF_REACH, { cause: error }));
 					}
 

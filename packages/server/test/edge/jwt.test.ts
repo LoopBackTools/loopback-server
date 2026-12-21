@@ -753,6 +753,81 @@ describe("a JWT gate", () => {
 		expect(fetched).toEqual([JWKS_URL, JWKS_URL]);
 	});
 
+	it("keeps a key set that answered 200 with something that isn't its JSON for 30 seconds too", async () => {
+		const gate = jwtGate(OPTIONS);
+		const now = Date.now();
+		const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+		keySet = async () => new Response("<html>down</html>", { status: 200 });
+
+		for (let at = 0; at < 5; at += 1) {
+			clock.mockReturnValue(now + at * 5000);
+			// oxlint-disable-next-line no-await-in-loop -- one request after another, as they come
+			expect(defectOf(await asked(gate, await token()))).toBeInstanceOf(RetryLater);
+		}
+
+		expect(fetched).toEqual([JWKS_URL]);
+	});
+
+	it("doesn't make a kept failure stand longer each time it answers for it", async () => {
+		const gate = jwtGate(OPTIONS);
+		const now = Date.now();
+		const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+		keySet = async () => new Response("down", { status: 503 });
+		await asked(gate, await token());
+		clock.mockReturnValue(now + 29_000);
+		await asked(gate, await token());
+
+		keySet = async () => Response.json(jwks);
+		clock.mockReturnValue(now + 30_001);
+		expect(Exit.isSuccess(await asked(gate, await token()))).toBe(true);
+		expect(fetched).toEqual([JWKS_URL, JWKS_URL]);
+	});
+
+	it("keeps no failure for tokens that fail their own checks, so a token of a new key is still fetched for", async () => {
+		const gate = jwtGate(OPTIONS);
+		const now = Date.now();
+		const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+		expect(Exit.isSuccess(await asked(gate, await token()))).toBe(true);
+
+		clock.mockReturnValue(now + 20_000);
+
+		for (const bad of [
+			await token({}, { key: stranger.privateKey }),
+			await token({}, { audience: "https://elsewhere.test" }),
+			await token({}, { issuer: "https://another.test" }),
+			await token(
+				{},
+				{ expires: Math.floor(now / 1000) - 60, issued: Math.floor(now / 1000) - 120 },
+			),
+		]) {
+			// oxlint-disable-next-line no-await-in-loop -- one request after another, as they come
+			expect(refusal(await asked(gate, bad))).toHaveProperty("_tag", "Unauthorized");
+		}
+
+		// The login has a new key, past jose's wait for a key its copy lacks.
+		keySet = async () =>
+			Response.json({
+				keys: [
+					...jwks.keys,
+					{ ...(await exportJWK(stranger.publicKey)), kid: "login-2", alg: "EdDSA" },
+				],
+			});
+
+		clock.mockReturnValue(now + 31_000);
+
+		const renewed = await new SignJWT({ workspace: "acme", name: "Ada", kind: "person" })
+			.setProtectedHeader({ alg: "EdDSA", kid: "login-2" })
+			.setIssuer(ISSUER)
+			.setAudience(AUDIENCE)
+			.setSubject("person-1")
+			.setIssuedAt(Math.floor((now + 31_000) / 1000))
+			.setExpirationTime(Math.floor((now + 31_000) / 1000) + 300)
+			.sign(stranger.privateKey);
+
+		expect(Exit.isSuccess(await asked(gate, renewed))).toBe(true);
+		expect(fetched).toEqual([JWKS_URL, JWKS_URL]);
+	});
+
 	it("lets a token in whose key its copy holds, while a fetch that failed is kept", async () => {
 		const gate = jwtGate(OPTIONS);
 		const now = Date.now();
