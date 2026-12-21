@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	COMPOSITE_JOSE_ALG,
 	COMPOSITE_LABEL,
@@ -20,6 +20,7 @@ import type {
 	CompositePublicJwk,
 	CompositeUnsupported,
 } from "../../src/composite.ts";
+import signatures from "./fixtures/der-forms.json" with { type: "json" };
 import rfc from "./fixtures/rfc10073.json" with { type: "json" };
 import places from "./fixtures/two-places.json" with { type: "json" };
 
@@ -275,45 +276,38 @@ describe("the second half's DER", () => {
 		expect(await under(half)).toBe(false);
 	});
 
-	it("holds every signature we make, the short ones too", { timeout: 60_000 }, async () => {
-		const { subtle } = crypto;
-		const p384 = { name: "ECDSA", namedCurve: "P-384" };
-		const pair = await subtle.generateKey(p384, true, ["sign", "verify"]);
+	describe("as a signature is made", () => {
+		const sign = crypto.subtle.sign.bind(crypto.subtle);
 
-		if (!("privateKey" in pair)) {
-			throw new Error("Expected a pair of keys.");
-		}
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
 
-		const { mldsa } = await privateKey();
-		const point = await subtle.exportKey("raw", pair.publicKey);
+		// Web Crypto draws a new k for each signature, so a key never signs a message alike twice, and one
+		// whose DER is a byte short comes about once in 500. So each form is a real signature of
+		// `OURS.message` by the RFC's key, found once (fixtures/der-forms.json), which the signer is handed
+		// in place of a new one, for `compositeSign` to write.
+		it.each<[keyof typeof signatures.forms, number]>([
+			["r a byte short", 101],
+			["r with a zero in front, then a byte of 0x80 or more", 102],
+			["s a byte short", 101],
+			["s with a zero in front, then a byte of 0x80 or more", 102],
+			["both a byte short", 100],
+			["both with a sign byte, the longest", 104],
+		])("is written for %s in %i bytes, and read back", async (form, length) => {
+			const found = signatures.forms[form];
 
-		if (!("byteLength" in point)) {
-			throw new Error("Expected the key's bytes.");
-		}
+			vi.spyOn(crypto.subtle, "sign").mockImplementation(async (algorithm, key, data) =>
+				key.algorithm.name === "ECDSA"
+					? concat(bytes(found.r), bytes(found.s)).buffer
+					: sign(algorithm, key, data),
+			);
 
-		const key = defined(
-			await importCompositePublicKey(
-				jwk(concat(RFC.pub.slice(0, MLDSA_PUBLIC), new Uint8Array(point))),
-			),
-		);
+			const signature = await compositeSign(await privateKey(), OURS.message);
 
-		/** A signature of each length met, until a short one comes: about one in 130 has a number a byte short. */
-		const met = new Map<number, Uint8Array>();
-
-		for (let round = 0; round < 4000 && Math.min(...met.keys()) > 101; round += 1) {
-			// oxlint-disable-next-line no-await-in-loop -- one after another, until a short one comes
-			const signature = await compositeSign({ mldsa, ecdsa: pair.privateKey }, OURS.message);
-
-			met.set(signature.length - MLDSA_SIGNATURE, signature);
-		}
-
-		expect(Math.min(...met.keys())).toBeLessThanOrEqual(101);
-
-		expect(
-			await Promise.all(
-				Array.from(met.values(), (signature) => compositeVerify(key, signature, OURS.message)),
-			),
-		).not.toContain(false);
+			expect(signature.length - MLDSA_SIGNATURE).toBe(length);
+			expect(await compositeVerify(await publicKey(), signature, OURS.message)).toBe(true);
+		});
 	});
 });
 

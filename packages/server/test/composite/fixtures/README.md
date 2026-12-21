@@ -8,3 +8,5 @@ Every value is base64.
 - **`two-places.json`** is a pair whose halves were made apart, and signed apart. The ML-DSA-87 half was made in a Mac's Secure
   Enclave and signed there with CryptoKit, and the P-384 half was made and signed with OpenSSL. `prepared` is the one file both
   signed. Neither private half was kept.
+- **`der-forms.json`** is one P-384 signature for each form its DER takes, by `rfc10073.json`'s key, of `two-places.json`'s
+  `message`. Its header says how they were found, and that none can be made again.
