@@ -176,7 +176,7 @@ describe("a Mac's connection", () => {
 		expect(await ownAnswer).toBe(4000);
 	});
 
-	it("is closed with 1009 where it refuses a message while open, and the refusal is logged", async () => {
+	it("is closed with 1011 where it refuses a message while open, and the refusal is logged", async () => {
 		const { ada, mac, line } = await connected();
 		// The store's end of the connection refuses the next message, as the platform refuses one too large.
 		await runInDurableObject(ada.stub(), (_store, held) => {
@@ -192,7 +192,7 @@ describe("a Mac's connection", () => {
 			const answer = answered(line.closed);
 			line.say(state(await mac.seen(1)));
 
-			expect(await answer).toBe(1009);
+			expect(await answer).toBe(1011);
 
 			const refused = logged.mock.calls.filter(([written]) => {
 				const read: { event?: unknown } | undefined = written;

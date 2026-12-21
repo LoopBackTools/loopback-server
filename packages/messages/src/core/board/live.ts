@@ -125,10 +125,10 @@ const closing = (socket: WebSocket, code: number, reason: string) => {
 };
 
 /**
- * The close code a live socket that refused a frame while open is closed with: Message Too Big, as the
- * platform refuses a message larger than it takes.
+ * The close code a live socket that refused a frame while open is closed with: 1011, as the fault is the
+ * server's own (RFC 6455, section 7.4.1). 1009 would tell the client that it sent too much.
  */
-const SEND_REFUSED = 1009;
+const SEND_REFUSED = 1011;
 
 /**
  * Sends a live socket a frame. One no longer open misses it. One still open that refuses it, as the

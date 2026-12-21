@@ -307,7 +307,7 @@ describe("an inbox's socket", () => {
 		}
 	});
 
-	it("closes a socket that refuses a frame while open, with 1009, and logs why", async () => {
+	it("closes a socket that refuses a frame while open, with 1011, and logs why", async () => {
 		const space = crypto.randomUUID();
 		const ada = callerFor("ada", space);
 		const adas = await follow(ada, "own");
@@ -328,7 +328,7 @@ describe("an inbox's socket", () => {
 
 		try {
 			await ask(ada);
-			expect(await adas.closedSoon()).toBe(1009);
+			expect(await adas.closedSoon()).toBe(1011);
 
 			// Logged once, as an error, with the refusal's type and frames: never its message, which
 			// a foreign error could fill with anything.
@@ -575,7 +575,7 @@ describe("the version an inbox socket hears", () => {
 		}
 	});
 
-	it("closes a socket that can't keep a later build it is told of, with 1009, and logs why", async () => {
+	it("closes a socket that can't keep a later build it is told of, with 1011, and logs why", async () => {
 		const space = crypto.randomUUID();
 		const ada = callerFor("ada", space);
 		const own = await follow(ada, "own");
@@ -598,7 +598,7 @@ describe("the version an inbox socket hears", () => {
 		try {
 			const later = buildAfter(1);
 			expect((await core().Snapshots_read(through(ada, later), {})).status).toBe(200);
-			expect(await own.closedSoon()).toBe(1009);
+			expect(await own.closedSoon()).toBe(1011);
 			expect(buildsHeard(own)).toEqual([buildOf(env)]);
 
 			const refused = logged.mock.calls.filter(([line]) => {

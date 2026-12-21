@@ -305,7 +305,7 @@ describe("a live socket its client closes", () => {
 });
 
 describe("a live socket that refuses a frame while open", () => {
-	it.live("is closed with 1009, and the refusal logged", () =>
+	it.live("is closed with 1011, and the refusal logged", () =>
 		Effect.gen(function* () {
 			const space = freshSpace();
 			holdWorkspace(space, Date.now() + DAY);
@@ -333,7 +333,7 @@ describe("a live socket that refuses a frame while open", () => {
 			try {
 				const answer = closeAnswered(socket);
 				yield* postVia(bo, { as: writer, text: "First", to: ["reviewer"] });
-				expect(yield* Effect.promise(() => answer)).toBe(1009);
+				expect(yield* Effect.promise(() => answer)).toBe(1011);
 
 				const refused = logged.mock.calls.filter(
 					([line]) => Predicate.hasProperty(line, "event") && line.event === EVENTS.frameRefused,

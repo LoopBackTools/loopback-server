@@ -109,15 +109,9 @@ export const giveUp = (socket: WebSocket): void => {
 };
 
 /**
- * The close code a socket that refused a message while open is closed with: Message Too Big, as the
- * platform refuses a message larger than it takes.
- */
-const SEND_REFUSED = 1009;
-
-/**
  * Sends on a socket. One no longer open misses it: nobody is there to hear it. One still open that
  * refuses it, as the platform refuses a message too large to take, would stay open having missed it:
- * the refusal is logged, and the socket closed with `SEND_REFUSED`, so whoever it is of connects again.
+ * the refusal is logged, and the socket given up (`giveUp`), so whoever it is of connects again.
  */
 export const send = (socket: WebSocket, text: string): void => {
 	if (socket.readyState !== WebSocket.OPEN) {
@@ -128,7 +122,7 @@ export const send = (socket: WebSocket, text: string): void => {
 		socket.send(text);
 	} catch (error) {
 		write.error(EVENTS.frameRefused, "A socket refused a message, so it's closed", {}, error);
-		close(socket, SEND_REFUSED, "A message couldn't be sent.");
+		giveUp(socket);
 	}
 };
 

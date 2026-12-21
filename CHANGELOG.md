@@ -10,6 +10,9 @@
   back, and with the client's own where it may. They share how, at a new entry point,
   `@loopbacktools/server/sockets` (`answerClose`). A store that can't answer logs
   `core.socket_answer_failed`.
+- **A socket that refuses a frame while it's open is closed with 1011, and the refusal is logged,** by the
+  server's stores (`core.frame_refused`), Messages' boards (`messages.frame_refused`) and Connect's stores
+  (`connect.frame_refused`). The code says that the fault is the server's own, and the client connects again.
 - **`@loopbacktools/connect` joins the line.** It is how a person's devices find their Macs, pair with them
   and are removed, through a service that can take access away and never give it. A deployment
   that doesn't mount it has nothing to set, and runs as before. One that checks the line (`checkReleases`)
