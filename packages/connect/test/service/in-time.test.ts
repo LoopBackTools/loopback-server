@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createConnect } from "../../src/edge/index.ts";
 import type { Limit } from "../../src/edge/index.ts";
 import { API_PATH } from "../../src/contract/index.ts";
+import type { Problem } from "../../src/contract/index.ts";
 import { newDevice } from "../devices/device.ts";
 import { signCall } from "../devices/request.ts";
 import { passFor } from "./passes.ts";
@@ -241,6 +242,27 @@ describe("a call whose body doesn't end", () => {
 				"408 request.timeout",
 			);
 			expect(dropped).toHaveBeenCalledOnce();
+			expect(fetch).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each(["a Mac's", "a person's"] as const)(
+		"is refused as broken off where it ends before all of it came, and never reaches the store: %s",
+		async (whose) => {
+			const { call, fetch } = beforeStore();
+
+			const body = new ReadableStream<Uint8Array>({
+				start: (controller) => {
+					controller.enqueue(new TextEncoder().encode(JSON_TEXT).slice(0, 6));
+					controller.error(new Error("The client left."));
+				},
+			});
+
+			const answer = await call(await callOf[whose](body));
+			const told: Problem = await answer.clone().json();
+
+			expect(await refusal(answer)).toBe("400 request.invalid");
+			expect(told.message).toBe("The body was broken off.");
 			expect(fetch).not.toHaveBeenCalled();
 		},
 	);
