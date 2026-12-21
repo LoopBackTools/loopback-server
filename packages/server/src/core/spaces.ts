@@ -195,7 +195,8 @@ export interface StoreAccess {
 	 * begun, counting it as their leaving, drops their pointers, the marks they made and those on
 	 * their asks, and their place in groups, tells the people their shared asks reached that each
 	 * is gone, closes their workspace sockets, and names the asks shared with them by name
-	 * (`beginRemoval`); then each of those asks' owners' stores takes them out of its audience
+	 * (`beginRemoval`); then each of those asks' owners' stores takes them out of its audience,
+	 * where a share made before the removal began names them, and not where one made since does
 	 * (`removeSharee`), called as its owner, as many at once as `UNSHARING`, every one tried before
 	 * the removal fails as the first that failed did; one erased meanwhile, as its owner was
 	 * removed, is passed over, and never made to learn whose it is. Then their own store is erased,
@@ -482,12 +483,12 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 					alongside: (ref: string) => Effect.Effect<void>,
 				) {
 					const workspace = spaceClient(() => workspaceStub(space), envelope(NO_READER, { space }));
-					const { registered, sharedWith } = yield* workspace.beginRemoval(person);
+					const { registered, sharedWith, epoch } = yield* workspace.beginRemoval(person);
 
 					// An owner's store erased with its owner, which doesn't know whose it is, holds none.
 					yield* eachOwner(sharedWith, new Set(), UNSHARING, (owner, ids) =>
 						personOf(space, owner, { id: owner, groups: [] }, false)
-							.removeSharee(person, ids)
+							.removeSharee(person, ids, epoch)
 							.pipe(
 								Effect.asVoid,
 								Effect.catchTag("SpaceErasing", () => Effect.void),

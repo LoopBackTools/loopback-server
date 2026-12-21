@@ -467,9 +467,9 @@ describe("the ask-events port", () => {
 		};
 
 		await run(store.setAudience(asked.id, shared, ADA_IN_PERSON, true));
-		await run(store.removeSharee("bo", [asked.id]));
+		await run(store.removeSharee("bo", [asked.id], 1));
 		// Again, it finds him gone, and records nothing.
-		await run(store.removeSharee("bo", [asked.id]));
+		await run(store.removeSharee("bo", [asked.id], 1));
 		await drain(recorded.stub, "outbox");
 		expect((await changes(recorded)).slice(2)).toEqual([
 			expect.objectContaining({

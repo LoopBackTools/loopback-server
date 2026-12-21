@@ -125,7 +125,10 @@ people's asks can share one: outside its store an ask is named by its owner and 
   sockets are closed with 4001. The same transaction reads the asks shared with them by name, those
   their own principal (`u:<person>`) points at, leaving out an owner whose own removal has begun,
   and the core has each owner's store take them out of those asks' audiences (`removeSharee`),
-  called as the owner and never making a store learn whose it is: the change is the owner's, an
+  called as the owner and never making a store learn whose it is, and only where a share made
+  before the removal began names them: the call carries their count as the removal leaves it, and
+  a share stamped with it or above, made with them once they are back, stands however late the
+  call lands ("Stamps"). The change is the owner's, an
   `unshared` of `u:<person>` alone, relayed and heard on the owner's inboxes as any share undone
   is, asking no recent sign-in and made while the owner's asks are paused too. Their own pointers
   stay meanwhile, showing them nothing, so a run that stops before every owner's store heard reads
@@ -573,7 +576,9 @@ someone else's reply names them (`replies.ts`).
   a page never shows them a share made before they last left, even while its audience still names
   them. A stamp or a count that isn't there is 0: an audience set before stamps stamps everyone 0,
   so someone who has left before gets no pointer and is let go; and a reader from a workspace's
-  store on older code, which has counted no one leaving, is at 0.
+  store on older code, which has counted no one leaving, is at 0. Their removal's calls of the
+  owners' stores carry their count as the removal leaves it, which `beginRemoval` answers, and
+  `removeSharee` takes them out only of a share whose stamp is below it.
 - **The page.** The workspace's page for a reader (`sharedPage`, served as its `page` and its
   sockets' first frame) is one scan of `shared` per principal the reader holds (`readerPrincipals`):
   their own, `u:<me>`, which holds only what others shared with them by name, as no ask points at

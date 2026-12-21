@@ -41,6 +41,10 @@
   every store, one still on the release before keeps its relay until it moves onto this one. A store refuses a
   call from older code whose arguments it can't read as `Outdated`, and `isOlder`, in
   `@loopbacktools/server/restart`, says whether a call is from older code than a store's own.
+- **A removal's call that lands late no longer takes the person out of a share made with them since they came
+  back.** Each owner's store is handed the count of times they have left as the removal began, and takes them
+  out only of a share made before it. While the update reaches every store, a removal that a Worker on the
+  release before begins fails at a store on this one, as `Outdated`, and a run on this release finishes it.
 - **For a deployment that calls its core itself:** `EventTickets_issue` and `RoomTickets_issue` take `until`, when the
   socket ends, in ms since the epoch, or `null` for one with no end. It has to be given.
 - **For a gate of a deployment's own:** `Admitted` may name a `challenge`, the `WWW-Authenticate` value of the 401

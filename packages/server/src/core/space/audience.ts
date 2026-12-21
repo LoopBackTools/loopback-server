@@ -297,13 +297,17 @@ const takeOut = Effect.fnUntraced(function* (
 /**
  * Takes `person`, whose removal from the workspace has begun, out of the audience of each of the
  * asks named whose people include them (`takeOut`), as `Spaces.removePerson` asks, naming the asks
- * the workspace's store points them at. Safe to run again.
+ * the workspace's store points them at, but only from an ask that stamps them below `epoch`, the
+ * count of departures the removal began at (`beginRemoval`): a share made before it. One made with
+ * them since, once the removal was done and they had come back, is stamped with that count or
+ * above, and stands, however late the call lands. Safe to run again.
  */
 export const removeSharee = Effect.fn("Space.removeSharee")(function* (
 	person: string,
 	askIds: ReadonlyArray<string>,
+	epoch: number,
 ) {
-	return yield* takeOut(person, askIds, () => true);
+	return yield* takeOut(person, askIds, (found) => epochOf(found.audienceEpochs, person) < epoch);
 });
 
 /**

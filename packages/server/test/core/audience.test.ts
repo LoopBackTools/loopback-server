@@ -2612,7 +2612,10 @@ const intercepting = (
 	space: string,
 	person: string,
 	method: string,
-	handle: (call: () => Promise<ExitJson>) => Promise<ExitJson>,
+	handle: (
+		call: (...sent: Parameters<StoreStub["call"]>) => Promise<ExitJson>,
+		...given: Parameters<StoreStub["call"]>
+	) => Promise<ExitJson>,
 ) => {
 	const down = personName(space, person);
 
@@ -2628,20 +2631,17 @@ const intercepting = (
 			}
 
 			return (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
-				// SAFETY: a store's stub serves the store's call, fetch and erase, each taking what the
-				// client hands it.
-				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the stub is read for the calls the wrapper forwards, with whatever the client called them with: typing it by the store's own signatures would fix what each forwards
-				const stub = target.getByName(name, options) as {
-					call: (...args: Array<unknown>) => Promise<ExitJson>;
+				const stub: {
+					call: StoreStub["call"];
 					fetch: (request: Request) => Promise<Response>;
 					erase: () => Promise<void>;
-				};
+				} = target.getByName(name, options);
 
 				return {
-					call: (...args: Array<unknown>) =>
-						name === down && args[0] === method
-							? handle(() => stub.call(...args))
-							: stub.call(...args),
+					call: (...given: Parameters<StoreStub["call"]>) =>
+						name === down && given[0] === method
+							? handle((...sent) => stub.call(...sent), ...given)
+							: stub.call(...given),
 					erase: () => stub.erase(),
 					fetch: (request: Request) => stub.fetch(request),
 				};
@@ -2670,10 +2670,10 @@ const unansweringFor = (space: string, person: string, method: string) =>
  * of `method` reaches it only once `before` has run, as a call held up on its way may.
  */
 const lateFor = (space: string, person: string, method: string, before: () => Promise<void>) =>
-	intercepting(space, person, method, async (call) => {
+	intercepting(space, person, method, async (call, ...given) => {
 		await before();
 
-		return call();
+		return call(...given);
 	});
 
 describe("an ask shared with a person who leaves the workspace", () => {
@@ -2816,6 +2816,119 @@ describe("an ask shared with a person who leaves the workspace", () => {
 		expect((await read(ada, hers, "ada")).audience).toEqual(UNSHARED);
 		expect(await heldBy(space, "u:bo")).toEqual([]);
 		expect(await identityOf(space, "bo")).toEqual([]);
+	});
+
+	it("leaves a share made with them since they came back to a call of their removal that lands only then", async () => {
+		const { space, ada, bo } = await world();
+		const id = await asked(ada, "Bo's before he left, and again since?");
+		await share(ada, id, withPeople(["bo"]));
+		await relayedFrom(ada);
+		let held: (() => Promise<ExitJson>) | undefined;
+
+		// A first run's call to her store is held on its way, and the run fails without its answer.
+		const stopped = await Effect.runPromiseExit(
+			Effect.gen(function* () {
+				yield* (yield* Spaces).removePerson(space, "bo", () => Effect.void);
+			}).pipe(
+				Effect.provide(
+					intercepting(space, "ada", "removeSharee", (call, ...given) => {
+						held ??= () => call(...given);
+
+						return Promise.reject(new Error("Ada's store didn't answer in time."));
+					}),
+				),
+			),
+		);
+
+		expect(Exit.isFailure(stopped)).toBe(true);
+		// The run after it finishes his removal; he comes back, and she shares it with him anew.
+		await core().removePerson(space, "bo");
+		expect((await read(ada, id, "ada")).audience).toEqual(UNSHARED);
+		await share(ada, id, withPeople(["bo"]));
+		await relayedFrom(ada);
+		expect((await heldBy(space, "u:bo")).map(({ askId }) => askId)).toEqual([id]);
+
+		if (held === undefined) {
+			throw new Error("The first run made no call of her store.");
+		}
+
+		// Only now does the first run's call land: it takes him out of nothing, and writes nothing.
+		expect(await held()).toEqual(encodeExit(Exit.succeed(null)));
+		expect(await relayRows(ada)).toEqual([]);
+		expect((await read(ada, id, "ada")).audience).toEqual(withPeople(["bo"]));
+		expect((await heldBy(space, "u:bo")).map(({ askId }) => askId)).toEqual([id]);
+		expect((await read(bo, id, "ada")).permissions.see).toBe(true);
+	});
+
+	it("takes them out, by one call of their removal, of each share made before it began, and of none made since they came back", async () => {
+		const { space, ada } = await world();
+		const before = await asked(ada, "Shared with bo before he left?");
+		const since = await asked(ada, "Shared with bo since he came back?");
+		const store = personClientFor(space, "ada");
+		// Each stamped as the core stamps a share: with how many times he had left as it was made.
+		await Effect.runPromise(
+			store.setAudience(before, withPeople(["bo"]), { id: "ada" }, true, { bo: 0 }),
+		);
+		await Effect.runPromise(
+			store.setAudience(since, withPeople(["bo"]), { id: "ada" }, true, { bo: 1 }),
+		);
+		// A call of the removal that counted his first leaving, naming both.
+		await Effect.runPromise(store.removeSharee("bo", [before, since], 1));
+		expect((await read(ada, before, "ada")).audience).toEqual(UNSHARED);
+		expect((await read(ada, since, "ada")).audience).toEqual(withPeople(["bo"]));
+	});
+
+	it("keeps them in its audience while a Worker on the build before counts calls her store, which refuses the call as `Outdated`, and takes them out once the newer Worker's run calls it", async () => {
+		const { space, ada } = await world();
+		const id = await asked(ada, "Bo's, while a deploy runs?");
+		await share(ada, id, withPeople(["bo"]));
+		await relayedFrom(ada);
+		const answers: Array<ExitJson> = [];
+		let sentAs: CallEnvelope | undefined;
+
+		// As a Worker on the build before counts calls it, during a deploy: from its build, with no
+		// count, every sleep between its tries over at once.
+		const stopped = await Effect.runPromiseExit(
+			instantly(
+				Effect.gen(function* () {
+					yield* (yield* Spaces).removePerson(space, "bo", () => Effect.void);
+				}),
+			).pipe(
+				Effect.provide(
+					intercepting(space, "ada", "removeSharee", async (call, calledFor, args, envelope) => {
+						sentAs = envelope;
+
+						const answer = await call(calledFor, args.slice(0, 2), {
+							...envelope,
+							build: EARLIER_BUILD,
+						});
+
+						answers.push(answer);
+
+						return answer;
+					}),
+				),
+			),
+		);
+
+		// Every try was refused, running nothing, until the store client stopped waiting.
+		expect(Exit.isFailure(stopped)).toBe(true);
+		expect(answers).toHaveLength(7);
+		expect(answers.every(isOutdated)).toBe(true);
+		expect((await read(ada, id, "ada")).audience).toEqual(withPeople(["bo"]));
+
+		if (sentAs === undefined) {
+			throw new Error("The run made no call of her store.");
+		}
+
+		// From no earlier build, the same arguments are a defect, as ever, and never `Outdated`.
+		const same = await personStub(space, "ada").call("removeSharee", ["bo", [id]], sentAs);
+		expect(isOutdated(same)).toBe(false);
+		expect(JSON.stringify(same)).toContain("Store.removeSharee can't read its arguments");
+		expect((await read(ada, id, "ada")).audience).toEqual(withPeople(["bo"]));
+		// The newer Worker's run takes him out.
+		await core().removePerson(space, "bo");
+		expect((await read(ada, id, "ada")).audience).toEqual(UNSHARED);
 	});
 
 	it("takes them out of it while its owner's asks are paused", async () => {

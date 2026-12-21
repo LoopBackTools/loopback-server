@@ -23,8 +23,10 @@ import { TicketStore } from "./store.ts";
  * Begins removing the person from the workspace, whether or not the registry holds them, as an
  * admin can put someone in a group before they ever open Loopback; and answers whether it does,
  * which is whether they have a store to erase (`registered`): their files are erased either way, as
- * their host may have kept a picture of theirs; and the asks shared with them by name whose owners'
- * stores must take them out of their audiences (`sharedWith`). It marks
+ * their host may have kept a picture of theirs; the asks shared with them by name whose owners'
+ * stores must take them out of their audiences (`sharedWith`); and their count of departures as it
+ * leaves it (`epoch`), below which each of those stores takes them out of a share's audience, and
+ * not at it, so a call of theirs that lands late leaves a share made with them since. It marks
  * them first and counts their leaving (`PeopleStore.beginRemoval`), so from then on nothing is
  * shared from them or marked by them, nothing is shared with them anew (the core refuses a share
  * naming them, and a relay naming them sets no pointer of theirs and has its owner's store let them
@@ -57,7 +59,7 @@ export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (person: s
 
 	// The groups they are in as it begins are kept with its mark, so a run of it after one that
 	// stopped, once they had left them, finds the threads whose rooms they may be in by a group.
-	const { registered, groups } = yield* registry.beginRemoval(
+	const { registered, groups, epoch } = yield* registry.beginRemoval(
 		person,
 		yield* now,
 		yield* (yield* GroupStore).groupsOf(person),
@@ -136,7 +138,7 @@ export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (person: s
 		]),
 	);
 
-	return { registered, sharedWith };
+	return { registered, sharedWith, epoch };
 });
 
 /**

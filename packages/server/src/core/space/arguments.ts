@@ -210,7 +210,7 @@ const taking = {
 	unknownGroups: Schema.Tuple([Schema.Array(Id)]),
 	// A core on a build before stamps names no counts: everyone the share names anew is stamped 0.
 	setAudience: Schema.Tuple([Id, Audience, Actor, Schema.Boolean, Schema.optional(Epochs)]),
-	removeSharee: Schema.Tuple([Id, Schema.Array(Id)]),
+	removeSharee: Schema.Tuple([Id, Schema.Array(Id), Count]),
 	findMany: Schema.Tuple([Schema.Array(Id)]),
 	applyShares: Schema.Tuple([Id, Schema.Array(RelayedAsk)]),
 	readTheirs: Schema.Tuple([Id, Id]),

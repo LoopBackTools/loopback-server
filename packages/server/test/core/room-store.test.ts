@@ -615,7 +615,7 @@ describe("a thread's room as access changes", () => {
 		await shareWithBo(space, ada, askId, false);
 		const bo = await enter(await boTicket(space, askId));
 
-		await run(ada.removeSharee("bo", [askId]));
+		await run(ada.removeSharee("bo", [askId], 1));
 
 		expect(await closedWithin(bo.closed)).toBe(4001);
 	});
