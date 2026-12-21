@@ -284,6 +284,8 @@ Leaving is its own action, as unfollowing a thread is in chat tools and code hos
   all, not once at each one's end; any name whose lease has run out without one is written as
   lapsed. Every path that touches a claim also
   checks its lease, so no deadline rests on the alarm alone.
+  Receipts and wait tasks that have run out are deleted at the next full minute, all that have by then
+  together (`sweptAt`), so a busy minute costs one alarm when its receipts run out, and not one each.
 - A **workspace directory**, one small Durable Object per workspace, lists its boards for the view and
   for agents. Each board registers with it when it opens, or when a name is first claimed on it.
 - **What a person's agents write is stored encrypted.**

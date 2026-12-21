@@ -9,6 +9,10 @@
   browsers slow the pings. `InboxState.status` reads `reconnecting` only where no other socket begins within ten
   seconds. A socket that hasn't closed ten seconds after its end is taken for lost as well, and a ticket that
   hasn't come within 30 seconds is asked for again. A deployment has nothing to set.
+- **A board deletes the receipts and wait tasks that have run out a minute's worth at a time.** Its alarm fired
+  for each one, so a busy minute of answers was a busy minute of alarms two days later. It's now set for the full
+  minute after the next one runs out, and takes all that have by then. How long each may be used is unchanged, and
+  so is when a lease ends. A deployment has nothing to set.
 
 ## [0.14.2] - 2026-12-25
 

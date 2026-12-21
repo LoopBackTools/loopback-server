@@ -9,6 +9,7 @@ import {
 	CATCH_UP_CHUNK,
 	READ_PAGE,
 	REMOVED_KEEP_MS,
+	sweptAt,
 	WAIT_TASK_KEEP_MS,
 } from "../../domain/limits.ts";
 import { EVENTS } from "../../log/index.ts";
@@ -1033,7 +1034,8 @@ export const waited = Effect.fn("Board.waited")(function* (input: typeof WaitedA
  * Starts the wait `input` asks for as a task, to complete once its predicate holds (`checkWait`), and
  * answers its id, the board's name, a dot, and 32 random bytes, so the core finds its board by it,
  * and when it was started. Its first transaction acknowledges `ack`, replaces the holder's older r2
- * wait, and keeps the task's form with it. It is kept a day, which the alarm is set for.
+ * wait, and keeps the task's form with it. It is kept a day, and the alarm is set for the full minute
+ * after (`sweptAt`).
  */
 export const startWait = Effect.fn("Board.startWait")(function* (input: typeof WaitInput.Type) {
 	const { person, reads } = yield* Caller;
@@ -1088,7 +1090,7 @@ export const startWait = Effect.fn("Board.startWait")(function* (input: typeof W
 				},
 				now,
 			);
-			yield* host.arm(now + WAIT_TASK_KEEP_MS);
+			yield* host.arm(sweptAt(now + WAIT_TASK_KEEP_MS));
 
 			return { taskId: id, createdAt: now, replacedOne, name: waitFor.name };
 		}),

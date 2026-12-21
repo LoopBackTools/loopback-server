@@ -81,6 +81,16 @@ export const WAIT_TASK_KEEP_MS = 86_400_000;
 export const RECEIPT_KEEP_MS = 2 * 86_400_000;
 
 /**
+ * How far apart a board deletes receipts and wait tasks that have run out: a minute, so one alarm takes
+ * all that ran out within it, rather than an alarm for each. None waits longer than that, and none
+ * answers for it meanwhile, as every read of one asks its age itself.
+ */
+export const SWEEP_EVERY_MS = 60_000;
+
+/** When what runs out at `at` (ms since the epoch) is deleted: at the next full minute, or then itself. */
+export const sweptAt = (at: number): number => Math.ceil(at / SWEEP_EVERY_MS) * SWEEP_EVERY_MS;
+
+/**
  * The most entries one run of the catch-up projects, in one transaction: a fixed handful of
  * statements, each reading in proportion to it, so the input gate is held for tens of milliseconds.
  */

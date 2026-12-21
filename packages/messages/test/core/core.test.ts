@@ -8,7 +8,7 @@ import { Boards, Claimed, Posted, ThreadClaimed } from "../../src/contract/schem
 import { leaseOf } from "../../src/core/board/object.ts";
 import { BoardInvalid, NameNotHeld } from "../../src/domain/errors.ts";
 import { refusalOf as refusalAnswer } from "../../src/domain/refusals.ts";
-import { NAME_LEASE_MS, RECEIPT_KEEP_MS } from "../../src/domain/limits.ts";
+import { NAME_LEASE_MS, RECEIPT_KEEP_MS, sweptAt } from "../../src/domain/limits.ts";
 import { claimedText } from "../../src/domain/text.ts";
 import { MessagesCore } from "../../src/core/core.ts";
 import { liveUpgrade } from "../../src/rpc/index.ts";
@@ -362,7 +362,7 @@ describe("the core", () => {
 			expect(yield* Effect.promise(() => runDurableObjectAlarm(board))).toBe(true);
 			// Set for nothing but the claim's receipt, kept two days.
 			expect(yield* kinds()).toEqual({
-				alarm: start + RECEIPT_KEEP_MS,
+				alarm: sweptAt(start + RECEIPT_KEEP_MS),
 				kinds: ["claimed", "lapsed"],
 			});
 		}),

@@ -6,6 +6,7 @@ import {
 	ENDED_TOKEN_KEEP_MS,
 	NAME_LEASE_MS,
 	RECEIPT_KEEP_MS,
+	SWEEP_EVERY_MS,
 	WAIT_TASK_KEEP_MS,
 } from "../../src/domain/limits.ts";
 import type { MessagesCaller } from "../../src/rpc/index.ts";
@@ -23,6 +24,7 @@ import {
 	waitVia,
 } from "./messages.ts";
 import {
+	alarmOf,
 	boardOf,
 	claimNow,
 	heldOpen,
@@ -344,6 +346,99 @@ describe("receipts", () => {
 				expect(next.ackUnknown).toBeUndefined();
 			}),
 		30_000,
+	);
+});
+
+describe("receipts and wait tasks that have run out", () => {
+	/**
+	 * A board whose clock is held from the start of a full minute a day ahead, that minute, and what
+	 * moves the clock to so many ms after it.
+	 */
+	const fromAMinute = () => {
+		const space = freshSpace();
+		const minute = Math.ceil((Date.now() + DAY) / SWEEP_EVERY_MS) * SWEEP_EVERY_MS;
+		const at = (ms: number) => Effect.sync(() => holdWorkspace(space, minute + ms));
+
+		return { ada: r2In(space, ADA), b: boardOf(space, "b"), minute, at };
+	};
+
+	/** When each receipt the board keeps was made, in ms after `minute`, oldest first. */
+	const madeAt = (board: ReturnType<typeof boardOf>, minute: number) =>
+		Effect.map(query(board, "SELECT made_at FROM receipts ORDER BY made_at"), (rows) =>
+			rows.map((row) => Number(row["made_at"]) - minute),
+		);
+
+	it.effect("go together, by one alarm at the full minute after, none before its time is up", () =>
+		Effect.gen(function* () {
+			const { ada, b, minute, at } = fromAMinute();
+
+			for (const [name, made] of [
+				["one", 10_000],
+				["two", 20_000],
+				["three", 50_000],
+			] as const) {
+				yield* at(made);
+				yield* claimNow(ada, "b", name);
+			}
+
+			// The leases run out, and the alarm is left for the receipts alone.
+			yield* at(50_000 + NAME_LEASE_MS);
+			yield* runAlarm(b);
+			expect(yield* alarmOf(b)).toBe(minute + RECEIPT_KEEP_MS + SWEEP_EVERY_MS);
+
+			// Run early, it takes those whose two days are up, and no other.
+			yield* at(RECEIPT_KEEP_MS + 20_000);
+			yield* runAlarm(b);
+			expect(yield* madeAt(b, minute)).toEqual([50_000]);
+			expect(yield* alarmOf(b)).toBe(minute + RECEIPT_KEEP_MS + SWEEP_EVERY_MS);
+
+			yield* at(RECEIPT_KEEP_MS + SWEEP_EVERY_MS);
+			yield* runAlarm(b);
+			expect(yield* madeAt(b, minute)).toEqual([]);
+			expect(yield* alarmOf(b)).toBeNull();
+		}),
+	);
+
+	it.effect("take one alarm for all the wait tasks of a minute", () =>
+		Effect.gen(function* () {
+			const { ada, b, minute, at } = fromAMinute();
+			yield* at(10_000);
+			const me = yield* session(ada, "implementer");
+			yield* startWaitVia(ada, { as: me.token, ack: me.receipt });
+			yield* at(40_000);
+			yield* startWaitVia(ada, { as: me.token, ack: me.receipt });
+
+			yield* at(40_000 + NAME_LEASE_MS);
+			yield* runAlarm(b);
+			expect(yield* alarmOf(b)).toBe(minute + WAIT_TASK_KEEP_MS + SWEEP_EVERY_MS);
+
+			yield* at(WAIT_TASK_KEEP_MS + SWEEP_EVERY_MS);
+			yield* runAlarm(b);
+			expect(yield* query(b, "SELECT id FROM wait_tasks")).toEqual([]);
+		}),
+	);
+
+	it.effect("leave a lease that ends in the same minute its own time", () =>
+		Effect.gen(function* () {
+			const { ada, b, minute, at } = fromAMinute();
+			yield* at(50_000);
+			yield* claimNow(ada, "b", "early");
+			yield* at(50_000 + NAME_LEASE_MS);
+			yield* runAlarm(b);
+
+			// A lease that ends 45 s into the minute the first receipt goes in.
+			const ends = RECEIPT_KEEP_MS + 45_000;
+			yield* at(ends - NAME_LEASE_MS);
+			yield* claimNow(ada, "b", "late");
+			expect(yield* alarmOf(b)).toBe(minute + ends);
+
+			yield* at(ends);
+			yield* runAlarm(b);
+			expect(
+				(yield* query(b, "SELECT kind FROM entries ORDER BY seq")).map(({ kind }) => kind),
+			).toEqual(["claimed", "lapsed", "claimed", "lapsed"]);
+			expect(yield* alarmOf(b)).toBe(minute + RECEIPT_KEEP_MS + SWEEP_EVERY_MS);
+		}),
 	);
 });
 

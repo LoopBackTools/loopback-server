@@ -5,7 +5,12 @@ import { vi } from "vitest";
 import { Page } from "../../src/contract/schema.ts";
 import { ClaimLost, RateLimited } from "../../src/domain/errors.ts";
 import { refusalOf as refusalAnswer } from "../../src/domain/refusals.ts";
-import { NAME_LEASE_MS, RECEIPT_KEEP_MS, WAIT_TASK_KEEP_MS } from "../../src/domain/limits.ts";
+import {
+	NAME_LEASE_MS,
+	RECEIPT_KEEP_MS,
+	sweptAt,
+	WAIT_TASK_KEEP_MS,
+} from "../../src/domain/limits.ts";
 import { WaitFor } from "../../src/core/waiting.ts";
 import { EVENTS } from "../../src/log/index.ts";
 import { WaitTaskState } from "../../src/rpc/index.ts";
@@ -686,7 +691,7 @@ describe("waiting", () => {
 				"claimed",
 				"lapsed",
 			]);
-			expect(yield* alarmOf(alpha)).toBe(start + WAIT_TASK_KEEP_MS);
+			expect(yield* alarmOf(alpha)).toBe(sweptAt(start + WAIT_TASK_KEEP_MS));
 			expect(yield* rowsOf(alpha, "wait_tasks")).toHaveLength(1);
 
 			// A day on, it is no task, and the alarm deletes it, set for nothing after.
@@ -697,7 +702,7 @@ describe("waiting", () => {
 			expect(yield* runAlarm(alpha)).toBe(true);
 			expect(yield* rowsOf(alpha, "wait_tasks")).toEqual([]);
 			// The claim's receipt is kept two days from its making, so the alarm is set for that.
-			expect(yield* alarmOf(alpha)).toBe(start + RECEIPT_KEEP_MS);
+			expect(yield* alarmOf(alpha)).toBe(sweptAt(start + RECEIPT_KEEP_MS));
 		}),
 	);
 });
