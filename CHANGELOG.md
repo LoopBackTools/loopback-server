@@ -13,6 +13,11 @@
   for each one, so a busy minute of answers was a busy minute of alarms two days later. It's now set for the full
   minute after the next one runs out, and takes all that have by then. How long each may be used is unchanged, and
   so is when a lease ends. A deployment has nothing to set.
+- **An upload ends when its bytes stop coming.** Each 5 MiB of a file may take a minute to arrive, as long as
+  any other request's body may, and so may the file's end once all of it has come. One that takes longer is
+  refused with 422 `upload.incomplete`, in words that say to ask for a new upload URL and send the file again.
+  None of it is kept, and what the core held of it is let go at once. A line that sends 0.7 Mbit/s is fast enough,
+  for a video of 50 MB too. The contract is unchanged, and a deployment has nothing to set.
 
 ## [0.14.2] - 2026-12-25
 

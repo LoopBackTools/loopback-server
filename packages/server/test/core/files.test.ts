@@ -407,6 +407,93 @@ describe("files on R2 that fails now and then", () => {
 		expect(r2FailedIn(warned)).toEqual([]);
 	});
 
+	describe("where each part may take a second", () => {
+		const WITHIN_MS = 1000;
+
+		/** Stores `body` as a file of `size` bytes, and answers how it ended and whether it was let go. */
+		const putInTime = async (size: number, chunks: ReadonlyArray<Uint8Array>, everyMs?: number) => {
+			const key = `spaces/in-time-${crypto.randomUUID()}/one`;
+			const coming = [...chunks];
+			let letGo = false;
+
+			// Sends each chunk, `everyMs` apart where given, and then neither another nor its end.
+			const body = new ReadableStream<Uint8Array>({
+				pull: async (controller) => {
+					const chunk = coming.shift();
+
+					if (chunk === undefined) {
+						return Promise.withResolvers<void>().promise;
+					}
+
+					if (everyMs !== undefined) {
+						await new Promise((resolve) => {
+							setTimeout(resolve, everyMs);
+						});
+					}
+
+					if (letGo) {
+						return;
+					}
+
+					controller.enqueue(chunk);
+
+					if (coming.length === 0 && everyMs !== undefined) {
+						controller.close();
+					}
+				},
+				cancel: () => {
+					letGo = true;
+				},
+			});
+
+			const ended = await Effect.runPromise(
+				Effect.gen(function* () {
+					return yield* (yield* Files).put(key, body, size, "video/mp4").pipe(
+						Effect.as("stored"),
+						Effect.catchTag("UploadTooSlow", () => Effect.succeed("too slow")),
+					);
+				}).pipe(Effect.provide(Files.layer(flaky(env.FILES, 0), WITHIN_MS))),
+			);
+
+			return { ended, letGo, kept: (await env.FILES.head(key))?.size };
+		};
+
+		it.each([
+			{ stops: "in its only part", size: 10, sent: 1 },
+			{ stops: "in its second part", size: 2 * PART, sent: PART + 1 },
+			{ stops: "after its last byte, before its end", size: 10, sent: 10 },
+			{ stops: "after its last part, before its end", size: PART + 10, sent: PART + 10 },
+		])("lets go of a file that stops $stops, keeping none of it", async ({ size, sent }) => {
+			expect(await putInTime(size, [patterned(sent)])).toEqual({
+				ended: "too slow",
+				letGo: true,
+				kept: undefined,
+			});
+			expect(unfinished).toEqual(new Set());
+		});
+
+		it("lets go of a part whose bytes keep coming past its time", async () => {
+			const drips = Array.from({ length: 40 }, () => new Uint8Array(1));
+
+			expect(await putInTime(drips.length, drips, 100)).toEqual({
+				ended: "too slow",
+				letGo: true,
+				kept: undefined,
+			});
+		});
+
+		it("stores a file that takes longer than one part may, each of its parts in time", async () => {
+			const file = patterned(4 * PART);
+			const parts = Array.from({ length: 4 }, (_, at) => file.slice(at * PART, (at + 1) * PART));
+
+			expect(await putInTime(file.byteLength, parts, 400)).toEqual({
+				ended: "stored",
+				letGo: false,
+				kept: file.byteLength,
+			});
+		});
+	});
+
 	it("stores a picture whose first try failed, and leaves one already there as it was", async () => {
 		const key = `spaces/pictures-${crypto.randomUUID()}/one.webp`;
 

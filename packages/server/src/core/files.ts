@@ -1,7 +1,7 @@
 import { Context, Data, Effect, Layer, Option, Schedule } from "effect";
 import { EVENTS } from "../log/events.ts";
 import { SafeMessage } from "../log/index.ts";
-import { UploadIncomplete } from "./domain/errors.ts";
+import { UploadIncomplete, UploadTooSlow } from "./domain/errors.ts";
 
 /**
  * R2 failing a file's store, read, delete or erasure, as it does now and then under load, which is
@@ -56,23 +56,34 @@ const tried = <A>(attempt: () => Promise<A>): Effect.Effect<A> =>
  * as the body it came from is a stream, read once. Every upload an isolate is storing holds its own,
  * so a dozen or so large ones at once could run it out of its 128 MB.
  */
-const PART_BYTES = 5 * 1024 * 1024;
+export const PART_BYTES = 5 * 1024 * 1024;
 
 /**
- * An upload's body, read a part at a time, and held to the length it was sent with. One that fails
- * partway, as where its sender is cut off, ended before its length: what the client sent, and no fault
- * of the core's or R2's.
+ * How long each part of an upload may take to arrive, and its end once every part has: a minute, as
+ * long as any other request's body may take (`MAX_BODY_MS`, ../edge/budgets.ts). A part comes in that
+ * on a line that sends 0.7 Mbit/s. It is each part's own, so a video of 50 MB has ten of them, and the
+ * same line sends that too. Only waiting for the body counts, never R2 storing what came.
+ */
+export const PART_WITHIN_MS = 60_000;
+
+/**
+ * An upload's body, read a part at a time, and held to the length it was sent with and to the time each
+ * part may take (`PART_WITHIN_MS`). One that fails partway, as where its sender is cut off, ended
+ * before its length: what the client sent, and no fault of the core's or R2's.
  */
 interface Sent {
-	/** The next `size` bytes; fails where the body ends before them. */
-	readonly next: (size: number) => Effect.Effect<Uint8Array, UploadIncomplete>;
-	/** Fails where the body runs past its length: read once every part is, before the file is kept. */
-	readonly ended: Effect.Effect<void, UploadIncomplete>;
+	/** The next `size` bytes; fails where the body ends before them, or they take too long. */
+	readonly next: (size: number) => Effect.Effect<Uint8Array, UploadIncomplete | UploadTooSlow>;
+	/**
+	 * Fails where the body runs past its length, or doesn't end in time: read once every part is, before
+	 * the file is kept.
+	 */
+	readonly ended: Effect.Effect<void, UploadIncomplete | UploadTooSlow>;
 	/** Lets go of what is left of the body, so the stream the edge is sending it from ends. */
 	readonly letGo: () => Promise<void>;
 }
 
-const readerOf = (body: ReadableStream<Uint8Array>): Sent => {
+const readerOf = (body: ReadableStream<Uint8Array>, withinMs: number): Sent => {
 	const reader = body.getReader();
 	// What the last chunk read held past the part it was read for.
 	let over: Uint8Array = new Uint8Array();
@@ -105,8 +116,14 @@ const readerOf = (body: ReadableStream<Uint8Array>): Sent => {
 		return at;
 	};
 
+	// The time ends whatever still comes: bytes that keep coming buy the part no more.
 	const filled = (part: Uint8Array) =>
-		Effect.tryPromise({ try: () => fill(part), catch: () => new UploadIncomplete() });
+		Effect.tryPromise({ try: () => fill(part), catch: () => new UploadIncomplete() }).pipe(
+			Effect.timeoutOrElse({
+				duration: withinMs,
+				orElse: () => Effect.fail(new UploadTooSlow()),
+			}),
+		);
 
 	return {
 		next: Effect.fnUntraced(function* (size: number) {
@@ -193,14 +210,15 @@ export class Files extends Context.Service<
 		 * Stores exactly `length` bytes from `body`, and nothing of one that turns out longer or shorter
 		 * than it declared, so the size limit holds whatever the client claims. It's read a part at a
 		 * time (`PART_BYTES`), each held until R2 has it, so R2 failing one is tried again, and then a
-		 * defect: nothing the client sent caused it.
+		 * defect: nothing the client sent caused it. A part that takes too long to arrive
+		 * (`PART_WITHIN_MS`) ends the upload there: what is left of the body is let go, and nothing is kept.
 		 */
 		readonly put: (
 			key: string,
 			body: ReadableStream<Uint8Array>,
 			length: number,
 			contentType: string,
-		) => Effect.Effect<void, UploadIncomplete>;
+		) => Effect.Effect<void, UploadIncomplete | UploadTooSlow>;
 		/**
 		 * Stores `bytes` only if nothing is stored at `key`: R2's own precondition (`If-None-Match: *`),
 		 * so one file under a key is never replaced, and never restamped. R2 answers null where a file
@@ -269,7 +287,8 @@ export class Files extends Context.Service<
 		readonly erase: (storeRef: string) => Effect.Effect<void>;
 	}
 >()("loopback/Files") {
-	static readonly layer = (bucket: R2Bucket) =>
+	/** The files `bucket` holds, each part of an upload arriving within `withinMs`. */
+	static readonly layer = (bucket: R2Bucket, withinMs: number = PART_WITHIN_MS) =>
 		Layer.succeed(
 			Files,
 			Files.of({
@@ -279,7 +298,7 @@ export class Files extends Context.Service<
 					length: number,
 					contentType: string,
 				) {
-					const sent = readerOf(body);
+					const sent = readerOf(body, withinMs);
 
 					yield* (
 						length <= PART_BYTES

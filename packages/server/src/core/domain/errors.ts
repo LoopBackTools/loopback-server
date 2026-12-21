@@ -181,6 +181,9 @@ export class UploadIncomplete extends Schema.TaggedError<UploadIncomplete>()(
 	{},
 ) {}
 
+/** A part of the upload's body, or its end, took longer to arrive than it may. */
+export class UploadTooSlow extends Schema.TaggedError<UploadTooSlow>()("UploadTooSlow", {}) {}
+
 /** The upload's content type is not the one its ticket was issued for. */
 export class UploadRejected extends Schema.TaggedError<UploadRejected>()("UploadRejected", {
 	reason: Schema.String,
