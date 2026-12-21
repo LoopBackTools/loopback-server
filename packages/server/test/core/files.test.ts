@@ -472,6 +472,13 @@ describe("files on R2 that fails now and then", () => {
 			expect(unfinished).toEqual(new Set());
 		});
 
+		it("makes room for a part only as its bytes come", async () => {
+			const room = vi.spyOn(ArrayBuffer.prototype, "transfer");
+
+			expect(await putInTime(PART, [new Uint8Array(1)])).toMatchObject({ ended: "too slow" });
+			expect(room.mock.calls).toEqual([[1]]);
+		});
+
 		it("lets go of a part whose bytes keep coming past its time", async () => {
 			const drips = Array.from({ length: 40 }, () => new Uint8Array(1));
 

@@ -89,13 +89,15 @@ const readerOf = (body: ReadableStream<Uint8Array>, withinMs: number): Sent => {
 	let over: Uint8Array = new Uint8Array();
 
 	/**
-	 * Fills `part` from what comes next, and answers how much of it is filled: all, unless the body
-	 * ends first. A loop, as a body may come in chunks of a byte, and a call for each would hold them all.
+	 * The next `size` bytes, or fewer where the body ends first. Room is made for them as they come,
+	 * doubling each time it is full, so a body that hardly sends anything holds hardly any memory. A
+	 * loop, as a body may come in chunks of a byte, and a call for each would hold them all.
 	 */
-	const fill = async (part: Uint8Array): Promise<number> => {
+	const take = async (size: number): Promise<Uint8Array> => {
+		let part = new Uint8Array(0);
 		let at = 0;
 
-		while (at < part.byteLength) {
+		while (at < size) {
 			if (over.byteLength === 0) {
 				// oxlint-disable-next-line no-await-in-loop -- a stream's chunks come one after another
 				const { done, value } = await reader.read();
@@ -107,18 +109,25 @@ const readerOf = (body: ReadableStream<Uint8Array>, withinMs: number): Sent => {
 				over = value;
 			}
 
-			const taken = over.subarray(0, part.byteLength - at);
-			part.set(taken, at);
-			over = over.subarray(taken.byteLength);
-			at += taken.byteLength;
+			const next = over.subarray(0, size - at);
+			const length = at + next.byteLength;
+
+			if (length > part.byteLength) {
+				const room = Math.min(size, Math.max(length, part.byteLength * 2));
+				part = new Uint8Array(part.buffer.transfer(room));
+			}
+
+			part.set(next, at);
+			over = over.subarray(next.byteLength);
+			at = length;
 		}
 
-		return at;
+		return part.subarray(0, at);
 	};
 
 	// The time ends whatever still comes: bytes that keep coming buy the part no more.
-	const filled = (part: Uint8Array) =>
-		Effect.tryPromise({ try: () => fill(part), catch: () => new UploadIncomplete() }).pipe(
+	const taken = (size: number) =>
+		Effect.tryPromise({ try: () => take(size), catch: () => new UploadIncomplete() }).pipe(
 			Effect.timeoutOrElse({
 				duration: withinMs,
 				orElse: () => Effect.fail(new UploadTooSlow()),
@@ -127,12 +136,12 @@ const readerOf = (body: ReadableStream<Uint8Array>, withinMs: number): Sent => {
 
 	return {
 		next: Effect.fnUntraced(function* (size: number) {
-			const part = new Uint8Array(size);
+			const part = yield* taken(size);
 
-			return (yield* filled(part)) === size ? part : yield* new UploadIncomplete();
+			return part.byteLength === size ? part : yield* new UploadIncomplete();
 		}),
 		ended: Effect.gen(function* () {
-			if ((yield* filled(new Uint8Array(1))) > 0) {
+			if ((yield* taken(1)).byteLength > 0) {
 				return yield* new UploadIncomplete();
 			}
 		}),
