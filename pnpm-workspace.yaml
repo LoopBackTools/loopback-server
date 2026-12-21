@@ -1,6 +1,11 @@
 packages:
   - packages/*
 
+# Every install is the one asked for, offline from the lockfile: a script run where node_modules is
+# out of date is refused, not followed by an install of pnpm's own. pnpm's default, `install`, runs
+# one before `pnpm run` and `pnpm exec` (pnpm, Settings, "verifyDepsBeforeRun").
+verifyDepsBeforeRun: error
+
 # The OpenAPI generator's Node platform would otherwise resolve releases built for a different Effect.
 overrides:
   "@effect/platform-node": 4.2.0
