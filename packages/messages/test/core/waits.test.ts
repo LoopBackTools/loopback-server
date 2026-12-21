@@ -721,6 +721,25 @@ const starts = (
 ) => Effect.forEach(Array.from({ length: count }), () => startOn(board, input), { discard: true });
 
 describe("starting wait tasks", () => {
+	it.effect(
+		"sets a board that has no alarm one for the full minute after the task has run out, for a wait as no name",
+		() =>
+			Effect.gen(function* () {
+				const board = freshBoard();
+				expect(yield* alarmOf(board)).toBeNull();
+
+				// No name is held, so no lease sets an alarm that would work this one out again.
+				const { createdAt } = yield* call(
+					board,
+					"startWait",
+					{ everything: true },
+					Schema.Struct({ createdAt: Schema.Number }),
+				);
+
+				expect(yield* alarmOf(board)).toBe(sweptAt(createdAt + WAIT_TASK_KEEP_MS));
+			}),
+	);
+
 	it.effect("counts each start as a write of its name's, refusing the 61st in a minute", () =>
 		Effect.gen(function* () {
 			const board = freshBoard();
