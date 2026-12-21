@@ -5,6 +5,9 @@ packages:
 # out of date is refused, not followed by an install of pnpm's own. pnpm's default, `install`, runs
 # one before `pnpm run` and `pnpm exec` (pnpm, Settings, "verifyDepsBeforeRun").
 verifyDepsBeforeRun: error
+# Off, as pnpm has it: packages stay in node_modules/.pnpm. Named, because pnpm records it only where
+# `CI` is set, and the check above would take a run with `CI` after an install without it as a change.
+enableGlobalVirtualStore: false
 
 # The OpenAPI generator's Node platform would otherwise resolve releases built for a different Effect.
 overrides:
