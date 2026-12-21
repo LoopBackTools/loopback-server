@@ -29,7 +29,7 @@ import type { CallEnvelope, ExitJson, OperationName } from "../../src/core/space
 import { SpaceUnreachable } from "../../src/core/space/services.ts";
 import type { StoreNamespaces } from "../../src/core/spaces.ts";
 import type { PauseWord } from "../../src/rpc/index.ts";
-import { heldClock, isHeld, storeClock } from "./clock.ts";
+import { heldClock, isHeld, storeClock, until } from "./clock.ts";
 import { pausesHeard } from "./heard.ts";
 import { images } from "./images.ts";
 import { roomSocketNow } from "./room-clock.ts";
@@ -62,7 +62,7 @@ export interface Recording {
 	hinting: boolean;
 	/** What the attention port awaits as it takes its next batch, once: a move landing meanwhile. */
 	whileHinting: (() => Promise<void>) | undefined;
-	/** Whether the attention port never answers, as one that hangs. */
+	/** Whether neither port answers, as ones that hang. */
 	stalling: boolean;
 	/** Whether the attention port dies of a defect of its own as it is handed a batch. */
 	dying: boolean;
@@ -91,18 +91,25 @@ const recording: Recording = {
 	roll: undefined,
 };
 
-/** An ask-events port that keeps each batch it is handed, or refuses it while it isn't accepting. */
+/**
+ * An ask-events port that keeps each batch it is handed, refuses it while it isn't accepting, and
+ * never answers while it is stalling.
+ */
 const recorder = Layer.succeed(
 	AskEvents,
 	AskEvents.of({
 		publish: (changes) =>
-			Effect.suspend(() =>
-				recording.accepting
+			Effect.suspend(() => {
+				if (recording.stalling) {
+					return Effect.never;
+				}
+
+				return recording.accepting
 					? Effect.sync(() => {
 							recording.published.push([...changes]);
 						})
-					: Effect.fail(new AskEventsUnavailable({ reason: "The recording port is refusing." })),
-			),
+					: Effect.fail(new AskEventsUnavailable({ reason: "The recording port is refusing." }));
+			}),
 	}),
 );
 
@@ -223,6 +230,22 @@ export const holdLeavingRooms = (space: string): (() => void) => {
 
 	return () => {
 		leavingHeld.delete(space);
+	};
+};
+
+/** The people's stores that are silent to each call to close someone's room sockets, by their names. */
+const leavingSilent = new Set<string>();
+
+/**
+ * Has the person's store named `name` be silent to each call to close someone's room sockets
+ * (`leaveRooms`) it is made from here on, as a store that never answers is: such a call runs nothing,
+ * then or later. Answers what has it run the calls it is made after.
+ */
+export const silenceLeavingRooms = (name: string): (() => void) => {
+	leavingSilent.add(name);
+
+	return () => {
+		leavingSilent.delete(name);
 	};
 };
 
@@ -396,6 +419,14 @@ export class Person extends CorePerson {
 		}
 
 		if (method === "leaveRooms") {
+			const name = this.ctx.id.name ?? "";
+
+			if (leavingSilent.has(name)) {
+				await until(() => !leavingSilent.has(name));
+
+				throw new Error("This store never ran the call.");
+			}
+
 			await until(() => !leavingHeld.has(space));
 		}
 
@@ -724,18 +755,6 @@ interface OpenHold {
 }
 
 let openHeld: OpenHold | undefined;
-
-/**
- * Resolves once `done` holds, looking every few milliseconds on timers of the context that waits:
- * a hold is shared between a test and a room as flags, never as a promise one makes and the other
- * awaits, which the runtime refuses across Durable Objects.
- */
-const until = (done: () => boolean): Promise<void> =>
-	done()
-		? Promise.resolve()
-		: new Promise<void>((resolve) => {
-				setTimeout(resolve, 5);
-			}).then(() => until(done));
 
 /**
  * Holds the next room's seeding (`open`) until the test lets go: where a socket's admission waits

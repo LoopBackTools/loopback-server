@@ -13,13 +13,14 @@ import { env } from "cloudflare:workers";
 import { Effect, Exit } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { ADMIT_HEADER } from "../../src/core/domain/room.ts";
-import { personRef } from "../../src/core/space/rpc.ts";
+import { ANSWER_MS } from "../../src/core/space/alarm.ts";
+import { personName, personRef } from "../../src/core/space/rpc.ts";
 import { buildOf } from "../../src/restart.ts";
 import { EVENTS } from "../../src/log/events.ts";
 import { eventsUpgrade } from "../../src/rpc/index.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
-import { holdWorkspace, releaseWorkspace } from "./clock.ts";
+import { holdSleeps, holdWorkspace, releaseWorkspace } from "./clock.ts";
 import { holdRoomSocket, releaseRoomSocket } from "./room-clock.ts";
 import { HZ, listen, settled } from "./room-helpers.ts";
 import {
@@ -36,6 +37,7 @@ import {
 	roomCountsIn,
 	roomEnds,
 	roomUpgrades,
+	silenceLeavingRooms,
 } from "./worker.ts";
 import type { Room } from "./worker.ts";
 import { drain, personClientFor, personStub, spaceClientFor, workspaceStub } from "./stores.ts";
@@ -822,6 +824,77 @@ describe("a thread's room as access changes", () => {
 		}
 
 		expect(await bo.closed).toBe(4001);
+	});
+
+	it("closes the room sockets on another owner's threads while one owner's store never answers, and asks that store again once its time is up", async () => {
+		const { space, ada } = fresh();
+		const cy = personClientFor(space, "cy");
+		const askId = await review(ada);
+		const group = await sharedWithBosGroup(space, ada, askId);
+
+		const { id: cysId } = await run(
+			cy.open({
+				actor: { id: "cy" },
+				kind: "review",
+				input: REVIEWING,
+				client: "Claude Code",
+				asTask: true,
+			}),
+		);
+
+		await run(
+			cy.setAudience(
+				cysId,
+				{ workspace: false, groups: [group], canDecide: false },
+				{ id: "cy" },
+				true,
+			),
+		);
+		await drain(personStub(space, "cy"), "relay");
+
+		const onAdas = await enter(await boTicket(space, askId));
+
+		const onCys = await enter(
+			await run(
+				spaceClientFor(space, { id: "bo", groups: [] }).roomTicketTheirs("cy", cysId, "Bo", HZ),
+			),
+		);
+
+		const at = Date.now() + DAY;
+		// The workspace's store's alarm runs only as the test runs it.
+		holdWorkspace(space, at);
+		const answers = silenceLeavingRooms(personName(space, "ada"));
+		const sleeps = holdSleeps(space);
+
+		try {
+			await run(spaceClientFor(space, AS_ADA).setMembers(group, []));
+			const ran = runDurableObjectAlarm(workspaceStub(space));
+
+			// Cy's store is reached in the same round, though Ada's is silent.
+			expect(await closedWithin(onCys.closed)).toBe(4001);
+			expect(sleeps.asked).toContain(ANSWER_MS);
+			sleeps.end();
+			await ran;
+			expect(await closedWithin(onAdas.closed, 100)).toBe("open");
+
+			// The first back-off, spread: over half of 10 s, and no more than 10 s.
+			const retry =
+				(await runInDurableObject(workspaceStub(space), (_object, state) =>
+					state.storage.getAlarm(),
+				)) ?? 0;
+
+			expect(retry).toBeGreaterThan(at + 5000);
+			expect(retry).toBeLessThanOrEqual(at + 10_000);
+
+			answers();
+			holdWorkspace(space, at + 60_000);
+			await runDurableObjectAlarm(workspaceStub(space));
+			expect(await closedWithin(onAdas.closed)).toBe(4001);
+		} finally {
+			answers();
+			sleeps.end();
+			releaseWorkspace(space);
+		}
 	});
 
 	it("closes the room socket of each member of a group the thread was shared with as the group is removed, and not the owner's", async () => {

@@ -8,6 +8,7 @@ import type { AskRecord } from "../domain/ask.ts";
 import { drawRetryAfter, firstBatch } from "../domain/batches.ts";
 import { StoreOwner } from "../domain/reader.ts";
 import type { Reader } from "../domain/reader.ts";
+import { ANSWER_MS } from "./alarm.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { findAsk, view } from "./asks.ts";
 import { letGo } from "./audience.ts";
@@ -77,10 +78,15 @@ const unreadable = (cause: Cause.Cause<unknown>) => {
 };
 
 /**
- * Whether the workspace's store never answered a call (`SpaceUnreachable`): every try at it met a
- * reset, an overload or a broken transport, so the store said nothing of what was sent.
+ * Whether the workspace's store never answered a call: every try at it met a reset, an overload or
+ * a broken transport (`SpaceUnreachable`), or its time was up (`ANSWER_MS`), so the store said
+ * nothing of what was sent.
  */
 const unanswered = (cause: Cause.Cause<unknown>) => {
+	if (Option.exists(Cause.findErrorOption(cause), Cause.isTimeoutError)) {
+		return true;
+	}
+
 	const defect = Cause.findDefect(cause);
 
 	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
@@ -264,10 +270,12 @@ export const relayJob: AlarmJob<
 
 		if (batch.length > 0) {
 			const sent = yield* Effect.exit(
-				(yield* Workspace).applyShares(
-					person,
-					batch.map((item) => item.sent),
-				),
+				(yield* Workspace)
+					.applyShares(
+						person,
+						batch.map((item) => item.sent),
+					)
+					.pipe(Effect.timeout(ANSWER_MS)),
 			);
 
 			if (Exit.isFailure(sent)) {

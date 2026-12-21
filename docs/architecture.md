@@ -407,17 +407,17 @@ and nothing routes to it by a ref of its own.
   change names only those it took out, as being put in a group takes nothing from anyone, and owes
   each owner's store a leave, kept in `room_leaves` in the change's own transaction: the change never
   waits on an owner's store, and the workspace's store's alarm delivers each leave (`leavesJob`),
-  logging an owner's store that doesn't answer (`core.rooms_unreached`) and trying it again, backing
-  off from 5–10 s to five minutes, until it does. A pass issued before the change admits its holder
-  until the leave lands, which then closes their socket. The change sets the alarm for its own
-  moment, so while the owners' stores answer the leave lands as soon as the platform runs it: the
-  code adds no wait but a round of calls for each 16 owners queued ahead, milliseconds locally. An
-  owner's store that doesn't answer, or whose room's close fails, holds the socket open until it
-  does, and then up to five minutes more, the longest wait between tries. A removal reaches the
-  owners' stores last, once its own side is done, which never waits on one: every one is tried, and
-  then it fails as the first that failed did, to be run again. Its mark keeps the groups the person
-  was in as it began, so the run after finds the threads they had by a group, though they have left
-  them by then.
+  logging an owner's store that doesn't answer within 30 seconds (`ANSWER_MS`,
+  `core.rooms_unreached`) and trying it again, backing off from 5–10 s to five minutes, until it
+  does. A pass issued before the change admits its holder until the leave lands, which then closes
+  their socket. The change sets the alarm for its own moment, so while the owners' stores answer the
+  leave lands as soon as the platform runs it: the code adds no wait but a round of calls for each
+  16 owners queued ahead, milliseconds locally. An owner's store that doesn't answer, or whose
+  room's close fails, holds the socket open until it does, and then up to five minutes more, the
+  longest wait between tries. A removal reaches the owners' stores last, once its own side is done,
+  which never waits on one: every one is tried, and then it fails as the first that failed did, to
+  be run again. Its mark keeps the groups the person was in as it began, so the run after finds the
+  threads they had by a group, though they have left them by then.
 - **A room holds each socket's presence to the plan's rate,** `Budgets.roomHz`: 20 frames a second
   on Paid and 10 on Free. The edge adds it to `RoomTickets_issue`, the pass carries it, and the room
   keeps it on the socket and says it in `admitted.hz`, so the canvas throttles to it. Each socket's
@@ -527,16 +527,17 @@ agent of someone else's reply names them (`replies.ts`).
   it is logged and dropped, and the asks behind it go on. Only the store's answer is a refusal, a
   failure it gave or a defect it returned: a call it never answered, every try rejected by the
   platform as the object reset or was overloaded or the transport failed (`callSpace` dies with
-  `SpaceUnreachable` once its tries are spent), or refused as `Outdated` until the client stopped
-  waiting for the store to move onto its code (`SpaceUnreachable` too), backs off the same way and
-  counts toward no refusal, as does an ask the person's store couldn't read for now, so an outage of
-  the workspace's store drops nothing, however long. There `applyShares` sets each current
-  principal's pointer and drops each dropped principal the ask no longer reaches, so a share undone
-  and done again before the relay ran keeps its pointer. Once the workspace's erasure has begun, or
-  the person's removal, it refuses (`SpaceErasing`), and the relay keeps its rows, dropping none.
-  That check and every pointer the batch moves are one transaction, so a removal never lands between
-  them, and a batch that fails partway moves none. The relay is not the ask-events port: it runs
-  whether or not the host gives that port.
+  `SpaceUnreachable` once its tries are spent), or none answered within 30 seconds (`ANSWER_MS`), or
+  refused as `Outdated` until the client stopped waiting for the store to move onto its code
+  (`SpaceUnreachable` too), backs off the same way and counts toward no refusal, as does an ask the
+  person's store couldn't read for now, so an outage of the workspace's store drops nothing, however
+  long. There `applyShares` sets each current principal's pointer and drops each dropped principal
+  the ask no longer reaches, so a share undone and done again before the relay ran keeps its
+  pointer. Once the workspace's erasure has begun, or the person's removal, it refuses
+  (`SpaceErasing`), and the relay keeps its rows, dropping none. That check and every pointer the
+  batch moves are one transaction, so a removal never lands between them, and a batch that fails
+  partway moves none. The relay is not the ask-events port: it runs whether or not the host gives
+  that port.
 - **Stamps.** A share by name outlives no departure. The workspace's store counts each person's
   departures (`departures`): `beginRemoval` adds one, from 0 for someone who has never left, unless
   no share has named them since they last left, so a removal begun again, or a retry of one that is
@@ -1158,15 +1159,17 @@ order, deleting them once the port takes them, and runs again at once while any 
 the last change the port took as the outbox's first row, and skips it after, so the highest `seq`
 used is always there for SQLite to number the next row one past; before the port took any, a row
 the outbox's migration writes, with no change, holds that place. So handing a change over deletes
-one row, as it always did. A batch the port refuses (`AskEventsUnavailable`) is logged and kept,
-and handed over again 5 to 10 s on, doubling to five minutes; a change made meanwhile waits for that
-retry, the alarm already set for it. No crash leaves a change without the alarm that hands it over:
-a store reset as a change commits wakes for it.
+one row, as it always did. A batch the port refuses (`AskEventsUnavailable`), or hasn't answered for
+within 30 seconds (`ANSWER_MS`), is logged and kept, and handed over again 5 to 10 s on, doubling to
+five minutes; a change made meanwhile waits for that retry, the alarm already set for it. No crash
+leaves a change without the alarm that hands it over: a store reset as a change commits wakes for
+it.
 
 **The port's contract (RV-24).** `publish` takes any batch the core hands it, all or none, at least
-once: a batch handed over again after a failure or a crash carries the same change ids. A change
-the adapter can't deliver is its own to dead-letter, never to refuse for good, as a refused batch
-stops the person's outbox behind it; `AskEventsUnavailable` means only "not now".
+once: a batch handed over again after a failure, a crash or 30 seconds without an answer carries the
+same change ids. A change the adapter can't deliver is its own to dead-letter, never to refuse for
+good, as a refused batch stops the person's outbox behind it; `AskEventsUnavailable` means only "not
+now".
 
 ## The attention port
 
@@ -1210,11 +1213,11 @@ anyone else, which goes at once, however many it can't take; and a new hint for 
 changes nothing, so they are offered once in each back-off, however often they are hinted. The port
 answers only people it expects to take later, and drops those it never will: the store keeps handing
 over whoever it answers until it takes them or is erased. A batch the port refuses whole
-(`AttentionUnavailable`, or a defect) is kept as it was, and the store hands nothing over until a
-back-off as long has passed, kept in its memory, which a move meanwhile waits for too. Someone
-already due is written nothing more, so a move made again leaves the store as it was; someone made
-due again while a batch naming them is out with the port has their row's count raised, so the
-batch's taking leaves their new hint.
+(`AttentionUnavailable`, or a defect), or hasn't answered for within 30 seconds, is kept as it was,
+and the store hands nothing over until a back-off as long has passed, kept in its memory, which a
+move meanwhile waits for too. Someone already due is written nothing more, so a move made again
+leaves the store as it was; someone made due again while a batch naming them is out with the port
+has their row's count raised, so the batch's taking leaves their new hint.
 
 **An erasure never fails or stops for the port, and waits on it at most about 11 s for each store.**
 Its hints would go with the stores, so each store, as it erases itself, hands everyone it holds due

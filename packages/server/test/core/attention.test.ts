@@ -6,11 +6,12 @@ import { exports } from "cloudflare:workers";
 import { Effect, Layer, Predicate } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { Attention } from "../../src/core/domain/attention.ts";
+import { ANSWER_MS } from "../../src/core/space/alarm.ts";
 import { ATTENTION_BATCH, AttentionStore, peopleUnder } from "../../src/core/space/attention.ts";
 import { GroupStore, PeopleStore } from "../../src/core/space/groups-store.ts";
 import { EVENTS } from "../../src/log/events.ts";
 import { personClient, personName } from "../../src/core/space/rpc.ts";
-import { heldAt, holdWorkspace } from "./clock.ts";
+import { heldAt, holdSleeps, holdWorkspace } from "./clock.ts";
 import { ok } from "./answered.ts";
 import { core, rawCore } from "./binding.ts";
 import { callerFor } from "./caller.ts";
@@ -105,6 +106,12 @@ const hinting = ({ stub }: Recorded, takes: boolean) =>
 const rolling = ({ stub }: Recorded, roll: number) =>
 	runInDurableObject(stub, (object: RecordingPerson) => {
 		object.recording.roll = roll;
+	});
+
+/** Whether the attention port never answers, as every store here shares it. */
+const portStalls = (space: string, stalls: boolean) =>
+	runInDurableObject(workspaceStub(space), (object: Space) => {
+		object.recording.stalling = stalls;
 	});
 
 /** When the store's alarm is set for, if it is. */
@@ -552,6 +559,40 @@ describe("the workspace's store's hints to the attention port", () => {
 
 		const refused = refusedIn(errors.mock.calls);
 		errors.mockRestore();
+		expect(await dueIn(space)).toEqual(["ada", "ben"]);
+		expect(await alarmIn(space)).toBe(heldAt(space) + 7500);
+		expect(refused).toEqual([
+			expect.objectContaining({ "loopback.people": 2, "loopback.attempt": 1 }),
+		]);
+
+		holdWorkspace(space, heldAt(space) + 7500);
+		await handOver(space);
+		expect(await hintedSince(space, mark, ["ada", "ben"])).toEqual(["ada", "ben"]);
+	});
+
+	it("hands a batch over again once the port that never answered for it has had its time", async () => {
+		const space = await workspaceOf("ada", "ben");
+		const id = await askedBy(space, "ben");
+		const mark = await hintsTaken(space);
+		const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+		await benShares(space, id, { workspace: true });
+		await portStalls(space, true);
+		await rollsAt(space, 0.5);
+		const sleeps = holdSleeps(space);
+
+		try {
+			const ran = runDurableObjectAlarm(workspaceStub(space));
+			await vi.waitFor(() => expect(sleeps.asked).toContain(ANSWER_MS), { timeout: 3000 });
+			sleeps.end();
+			await ran;
+		} finally {
+			sleeps.end();
+			await portStalls(space, false);
+			await rollsAt(space, undefined);
+		}
+
+		const refused = refusedIn(warned.mock.calls);
+		warned.mockRestore();
 		expect(await dueIn(space)).toEqual(["ada", "ben"]);
 		expect(await alarmIn(space)).toBe(heldAt(space) + 7500);
 		expect(refused).toEqual([
@@ -1024,12 +1065,6 @@ const hintedSince = (space: string, mark: number, people: ReadonlyArray<string>)
 			.filter((person) => people.includes(person))
 			.toSorted(),
 	);
-
-/** Whether the attention port never answers, as every store here shares it. */
-const portStalls = (space: string, stalls: boolean) =>
-	runInDurableObject(workspaceStub(space), (object: Space) => {
-		object.recording.stalling = stalls;
-	});
 
 /** A line the core wrote that a store erased hints it couldn't hand over, and how many. */
 interface DroppedLine {

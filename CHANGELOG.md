@@ -32,6 +32,9 @@
 - **A room tells the others at once when it closes someone's socket,** without waiting for that client's answer.
 - **`alarmTime`, in `@loopbacktools/server/restart`,** holds the time a store's alarm is set for to the last the
   platform takes, the start of 2189. The server's stores and Messages' boards set theirs by it.
+- **A store's alarm gives each call out of it 30 seconds to be answered.** Another store, or a port of the host's
+  (`AskEvents`, `Attention`), that hasn't answered by then is asked again after the usual wait, and the rest of what
+  the alarm does goes on. A port that takes longer is handed the same batch again, with the same ids.
 - **For a deployment that calls its core itself:** `EventTickets_issue` and `RoomTickets_issue` take `until`, when the
   socket ends, in ms since the epoch, or `null` for one with no end. It has to be given.
 - **For a gate of a deployment's own:** `Admitted` may name a `challenge`, the `WWW-Authenticate` value of the 401

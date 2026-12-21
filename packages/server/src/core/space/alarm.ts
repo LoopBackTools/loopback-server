@@ -30,6 +30,15 @@ export interface AlarmStorage {
 export const RETRY_AFTER_MS = 10_000;
 
 /**
+ * How long a job gives another store, or a port of its host's, to answer what it sends, in ms: past
+ * it, the job goes on as from one that never answered, which says nothing of what was sent, so it
+ * is sent again later. The alarm runs its jobs one at a time, so one that never answers holds the
+ * others up for this long and no longer. It is as long as the runtime lets a store hold everything
+ * else up as it gets ready.
+ */
+export const ANSWER_MS = 30_000;
+
+/**
  * A store's one alarm, shared by its jobs. It keeps each job's next time in memory and sets the
  * storage alarm for the earliest of them, held to the last moment the platform takes (`alarmTime`),
  * later as well as earlier, and deletes it when no job has a time. When it fires it runs every job

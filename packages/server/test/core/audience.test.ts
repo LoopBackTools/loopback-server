@@ -18,13 +18,14 @@ import {
 import { exports } from "cloudflare:workers";
 import { SqliteClient } from "@effect/sql-sqlite-do";
 import { REVISION } from "@loopbacktools/contract/schema";
-import { Cause, Clock, Effect, Exit, Layer, Option, Predicate } from "effect";
+import { Cause, Clock, Duration, Effect, Exit, Layer, Option, Predicate } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { retryAfter } from "../../src/core/domain/batches.ts";
 import { SpaceErasing } from "../../src/core/domain/errors.ts";
 import { Reader, StoreOwner } from "../../src/core/domain/reader.ts";
 import type { Reading } from "../../src/core/domain/reader.ts";
 import { setAudience } from "../../src/core/inbox.ts";
+import { ANSWER_MS } from "../../src/core/space/alarm.ts";
 import { markShared } from "../../src/core/space/audience.ts";
 import { PeopleStore, RoomLeaves } from "../../src/core/space/groups-store.ts";
 import { JobStreaks } from "../../src/core/space/job-streaks.ts";
@@ -290,9 +291,10 @@ const relayedBy = (space: string, person: string) =>
 
 /**
  * Runs an effect with the time as it is and every sleep over at once, so a store client's tries at
- * a call come one straight after another.
+ * a call come one straight after another: but the time a call is given to be answered in
+ * (`ANSWER_MS`), which is over at once only where nothing `answers`.
  */
-const instantly = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+const instantly = <A, E, R>(effect: Effect.Effect<A, E, R>, answers = true) =>
 	Clock.clockWith((clock) =>
 		Effect.provideService(effect, Clock.Clock, {
 			currentTimeMillisUnsafe: () => clock.currentTimeMillisUnsafe(),
@@ -301,7 +303,8 @@ const instantly = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 			currentTimeNanos: clock.currentTimeNanos,
 			monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
 			monotonicTimeNanos: clock.monotonicTimeNanos,
-			sleep: () => Effect.void,
+			sleep: (duration) =>
+				answers && Duration.toMillis(duration) === ANSWER_MS ? clock.sleep(duration) : Effect.void,
 		}),
 	);
 
@@ -489,12 +492,17 @@ const page = (letter: string): Array<Block> => [
 /**
  * Ada's three asks shared with everyone and queued for her relay, which is then run inside her
  * store for `outage` runs against a workspace's store that never answers on the merits: every try
- * at a call to it, through its store client called as ada, gets what `tryAt(run)` gives. Then the
+ * at a call to it, through its store client called as ada, gets what `tryAt(run)` gives, or, unless
+ * it `answers` at all, is still out as its time is up. Then the
  * store answers again, and the relay runs until it has nothing left. Answers the asks, and per
  * run of the outage the tries, how long the job was put off, and every batch sent, with what was
  * queued after the outage and after the store answered again.
  */
-const throughOutage = async (outage: number, tryAt: (run: number) => Promise<ExitJson>) => {
+const throughOutage = async (
+	outage: number,
+	tryAt: (run: number) => Promise<ExitJson>,
+	answers = true,
+) => {
 	const { space, ada } = await world();
 
 	const ids = [
@@ -547,7 +555,9 @@ const throughOutage = async (outage: number, tryAt: (run: number) => Promise<Exi
 		);
 
 		const relayOnce = () =>
-			Effect.runPromise(instantly(relayJob.run).pipe(Effect.provide(services)));
+			Effect.runPromise(
+				instantly(relayJob.run, answers || run >= outage).pipe(Effect.provide(services)),
+			);
 
 		const queued = () =>
 			state.storage.sql
@@ -1824,6 +1834,23 @@ describe("an ask's audience", () => {
 		await keptThrough(seen, outage);
 		// Each call tried as the store client tries any: an overload once, the others until spent.
 		expect(seen.tries).toEqual(Array.from({ length: outage }, (_, at) => [1, 6, 6][at % 3]));
+	});
+
+	it("drops nothing while the workspace's store lets each call's time run out, however long, and relays every queued ask once it answers", async () => {
+		const outage = 9;
+
+		const seen = await throughOutage(
+			outage,
+			() =>
+				new Promise<never>(() => {
+					// Never settled: the store says nothing.
+				}),
+			false,
+		);
+
+		await keptThrough(seen, outage);
+		// Each call made once: nothing came back to try it again on.
+		expect(seen.tries).toEqual(Array.from({ length: outage }, () => 1));
 	});
 
 	it("drops nothing while the workspace's store never moves onto this code, however long, and relays every queued ask once it does", async () => {

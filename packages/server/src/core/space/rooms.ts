@@ -10,7 +10,7 @@ import { permissionsOn } from "../domain/reader.ts";
 import type { Reading } from "../domain/reader.ts";
 import { ADMIT_HEADER } from "../domain/room.ts";
 import type { AdmitPeer } from "../domain/room.ts";
-import { RETRY_AFTER_MS } from "./alarm.ts";
+import { ANSWER_MS, RETRY_AFTER_MS } from "./alarm.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { askOwner } from "./asks.ts";
 import { RoomLeaves } from "./groups-store.ts";
@@ -1038,9 +1038,10 @@ const leavesDue = Effect.gen(function* () {
  * called as its owner to close the room sockets of the people its leave names on its threads
  * (`leaveRooms`), and forgets each once its store has taken it. One whose store refuses as
  * `SpaceErasing`, as it is erased with its owner, holds no room, and is taken. A leave an owner's
- * store didn't take is logged, kept, and delivered again 5 to 10 s on, its own wait doubling each
- * time in a row up to five minutes, whatever becomes of the others. Its count and its time are kept
- * with it, so a store that restarts or sleeps carries on where it was. The job is due when the first is.
+ * store didn't take, or didn't answer for in its time (`ANSWER_MS`), is logged, kept, and delivered
+ * again 5 to 10 s on, its own wait doubling each time in a row up to five minutes, whatever becomes
+ * of the others. Its count and its time are kept with it, so a store that restarts or sleeps
+ * carries on where it was. The job is due when the first is.
  */
 export const leavesJob: AlarmJob<RoomLeaves | Owners> = {
 	name: LEAVES_JOB,
@@ -1056,6 +1057,7 @@ export const leavesJob: AlarmJob<RoomLeaves | Owners> = {
 					.of(owner, { id: owner, groups: [], epoch: 0 })
 					.leaveRooms(people, askIds)
 					.pipe(
+						Effect.timeout(ANSWER_MS),
 						Effect.andThen(leaves.done(id)),
 						Effect.catchCause((cause) =>
 							Effect.andThen(
