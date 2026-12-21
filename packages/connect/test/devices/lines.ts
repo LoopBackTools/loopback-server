@@ -45,6 +45,22 @@ export const refusedWith = (
 	};
 };
 
+/**
+ * `response`, where it is an answer the test expected: a refusal fails there, by its method, path,
+ * status and code, and its body is never read as what the test expected instead.
+ */
+export const expectedFrom = (response: Response, method: string, path: string): Response => {
+	if (response.ok) {
+		return response;
+	}
+
+	const { code } = refusedWith(response.status, (name) => response.headers.get(name) ?? undefined);
+
+	throw new Error(
+		`${method} ${path} was refused: ${String(response.status)} ${code === "" ? "with no code of the service's" : code}`,
+	);
+};
+
 /** The service took a registration, and gave a Mac its pass. */
 export interface Registered {
 	readonly done: true;

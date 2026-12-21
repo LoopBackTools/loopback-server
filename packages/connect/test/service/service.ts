@@ -18,6 +18,7 @@ import type {
 } from "../../src/contract/index.ts";
 import { endSignIn, eraseFrom, liftStop, stopAccount } from "../../src/store/index.ts";
 import { madeId } from "../devices/between.ts";
+import { expectedFrom } from "../devices/lines.ts";
 import { machineOf, newDevice, registrationOf } from "../devices/device.ts";
 import type { Device } from "../devices/device.ts";
 import { b64u, fields, fromB64u, randomBytes } from "../devices/keys.ts";
@@ -75,14 +76,19 @@ export const newPerson = () => {
 		ask,
 		store: stub().id.toString(),
 		stub,
-		devices: async (): Promise<Devices> => (await ask("GET", "/devices")).json(),
+		devices: async (): Promise<Devices> =>
+			expectedFrom(await ask("GET", "/devices"), "GET", "/devices").json(),
 		/** Registers a device, by one of this person's sign-ins if it matters which. */
 		register: async (device: Device, signIn: string | false = false) =>
 			ask("POST", "/devices", await registrationOf(device, stub().id.toString()), signIn),
 		remove: async (body: Readonly<Record<string, string | undefined>>): Promise<Removals> =>
-			(await ask("POST", "/removals", { ask: madeId(), ...body })).json(),
+			expectedFrom(
+				await ask("POST", "/removals", { ask: madeId(), ...body }),
+				"POST",
+				"/removals",
+			).json(),
 		openWindow: async (holder: Device): Promise<WindowOpened> =>
-			(await ask("POST", "/windows", { holder: holder.id })).json(),
+			expectedFrom(await ask("POST", "/windows", { holder: holder.id }), "POST", "/windows").json(),
 		/** One window's WebSocket, or the refusal in its place, by one of their sign-ins if it matters which. */
 		join: async (window: string, seat?: string, signIn?: string) =>
 			send(`/windows/${window}/live`, {

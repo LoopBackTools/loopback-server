@@ -6,7 +6,7 @@ import type { Registration } from "../../src/contract/index.ts";
 import { Devices, OtherMacs, Registered, WindowOpened } from "../../src/contract/schema.ts";
 import { madeId } from "../devices/between.ts";
 import type { Device } from "../devices/device.ts";
-import { refusedWith } from "../devices/lines.ts";
+import { expectedFrom, refusedWith } from "../devices/lines.ts";
 import type { Called, Heard, Line, Service } from "../devices/lines.ts";
 import { signCall } from "../devices/request.ts";
 import type { Signing } from "../devices/request.ts";
@@ -132,7 +132,9 @@ export const overNet = async (origin: string, caller: Caller) => {
 		});
 	};
 
-	const devices = async () => read(Devices, await ask("GET", "/devices"));
+	const devices = async () =>
+		read(Devices, expectedFrom(await ask("GET", "/devices"), "GET", "/devices"));
+
 	const { store } = await devices();
 
 	const service: Service = {
@@ -168,7 +170,10 @@ export const overNet = async (origin: string, caller: Caller) => {
 			return { macs: macs.map(({ id, registeredAt }) => ({ id, registeredAt })) };
 		},
 		openWindow: async (holder) =>
-			read(WindowOpened, await ask("POST", "/windows", { holder: holder.id })),
+			read(
+				WindowOpened,
+				expectedFrom(await ask("POST", "/windows", { holder: holder.id }), "POST", "/windows"),
+			),
 		joinWindow: async (window, seat) => {
 			const url = `${origin}${API_PATH}/windows/${window}/live`;
 
@@ -178,9 +183,14 @@ export const overNet = async (origin: string, caller: Caller) => {
 			});
 		},
 		remove: async (device) => {
-			await ask("POST", "/removals", { ask: madeId(), device });
+			expectedFrom(await ask("POST", "/removals", { ask: madeId(), device }), "POST", "/removals");
 		},
-		devices: async () => (await devices()).devices,
+		// Nothing where it gave no good answer, as the Service says.
+		devices: async () => {
+			const response = await ask("GET", "/devices");
+
+			return response.ok ? (await read(Devices, response)).devices : undefined;
+		},
 	};
 
 	return {
