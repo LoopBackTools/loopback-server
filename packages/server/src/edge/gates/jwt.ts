@@ -207,6 +207,22 @@ class KeySetUnreached extends Error {
  */
 const outOfReach = [errors.JWKSTimeout, KeySetUnreached];
 
+/**
+ * How long a fetch of the login's key set may take: 3 seconds. Loopback's own login answers within 2,
+ * with the key set it reads or the last it read, so a fetch still out after 3 isn't coming. jose's
+ * own default is 5.
+ */
+const KEY_SET_WITHIN_MS = 3000;
+
+/**
+ * How long a fetch of the key set that failed stands for the next: 30 seconds, jose's own wait between
+ * fetches for a key its copy lacks. Meanwhile a call that would fetch is answered at once as the failed
+ * fetch was, and fetches nothing. It's kept as a time, never as the fetch itself: on Workers a fetch
+ * begun in one request can't be awaited from another once that request has ended (jose drops a shared
+ * fetch there for that reason).
+ */
+const KEY_SET_FAILED_KEPT_MS = 30_000;
+
 /** What a caller is told while the login's key set is out of reach. */
 const KEYS_OUT_OF_REACH =
 	"This deployment's sign-in keys can't be read just now: try again in a moment.";
@@ -276,11 +292,30 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 		return Math.min(signedIn * 1000, now) + maxAuthAgeSeconds * 1000;
 	};
 
+	// Until when a fetch of the key set that failed stands for the next one, in ms since 1970.
+	let failedUntil = 0;
+
 	const keys = createRemoteJWKSet(new URL(options.jwksUrl), {
+		timeoutDuration: KEY_SET_WITHIN_MS,
+		// Asked only where jose would fetch: a copy that has grown old, or a token whose key the copy
+		// lacks. A token whose key is in a copy still fresh is checked without it, failed fetch or not.
 		[customFetch]: async (url, init) => {
+			if (Date.now() < failedUntil) {
+				throw new KeySetUnreached("The login's key set couldn't be fetched a moment ago.");
+			}
+
 			try {
-				return await (fetcher === undefined ? fetch(url, init) : fetcher.fetch(url, init));
+				const answer = await (fetcher === undefined ? fetch(url, init) : fetcher.fetch(url, init));
+
+				// jose turns this into its own error once it has it; it stands for the next fetch too.
+				if (answer.status !== 200) {
+					failedUntil = Date.now() + KEY_SET_FAILED_KEPT_MS;
+				}
+
+				return answer;
 			} catch (error) {
+				failedUntil = Date.now() + KEY_SET_FAILED_KEPT_MS;
+
 				// Once jose's own timeout has fired, the failure is that: jose names it `JWKSTimeout`.
 				if (init.signal.aborted) {
 					throw error;

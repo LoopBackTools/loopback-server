@@ -115,6 +115,14 @@ const admit = (bearer: string | null, options: JwtGateOptions = OPTIONS) =>
 		),
 	);
 
+/** `bearer` asked of one gate, `gate`, which keeps what it fetched between requests. */
+const asked = (gate: ReturnType<typeof jwtGate>, bearer: string) =>
+	Effect.runPromiseExit(
+		gate.authenticate(
+			new Request("https://edge.test/whoami", { headers: { Authorization: `Bearer ${bearer}` } }),
+		),
+	);
+
 const refusal = (exit: Exit.Exit<unknown, unknown>) => {
 	if (Exit.isSuccess(exit)) {
 		throw new Error("expected a failure");
@@ -720,6 +728,62 @@ describe("a JWT gate", () => {
 		keySet = async () => Response.json({ keys: "none" });
 		const invalid = defectOf(await admit(await token()));
 		expect(invalid).toBeInstanceOf(errors.JWKSInvalid);
+	});
+
+	it("doesn't fetch a key set that couldn't be fetched again for 30 seconds, and answers meanwhile as out of reach, never refusing", async () => {
+		const gate = jwtGate(OPTIONS);
+		const now = Date.now();
+		const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+		keySet = async () => new Response("down", { status: 503 });
+
+		for (let at = 0; at < 5; at += 1) {
+			clock.mockReturnValue(now + at * 5000);
+			// oxlint-disable-next-line no-await-in-loop -- one request after another, as they come
+			const died = defectOf(await asked(gate, await token()));
+
+			expect(died).toBeInstanceOf(RetryLater);
+			expect(died).toMatchObject({ message: KEYS_OUT_OF_REACH });
+		}
+
+		expect(fetched).toEqual([JWKS_URL]);
+
+		keySet = async () => Response.json(jwks);
+		clock.mockReturnValue(now + 30_001);
+		expect(Exit.isSuccess(await asked(gate, await token()))).toBe(true);
+		expect(fetched).toEqual([JWKS_URL, JWKS_URL]);
+	});
+
+	it("lets a token in whose key its copy holds, while a fetch that failed is kept", async () => {
+		const gate = jwtGate(OPTIONS);
+		const now = Date.now();
+		const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+		expect(Exit.isSuccess(await asked(gate, await token()))).toBe(true);
+
+		// Past jose's wait for a key its copy lacks, and well inside the copy's own life.
+		clock.mockReturnValue(now + 60_000);
+		keySet = async () => new Response("down", { status: 503 });
+
+		const unknown = await new SignJWT({ workspace: "acme", kind: "person" })
+			.setProtectedHeader({ alg: "EdDSA", kid: "login-2" })
+			.setIssuer(ISSUER)
+			.setAudience(AUDIENCE)
+			.setSubject("person-1")
+			.setIssuedAt()
+			.setExpirationTime("5m")
+			.sign(stranger.privateKey);
+
+		expect(defectOf(await asked(gate, unknown))).toBeInstanceOf(RetryLater);
+		expect(fetched).toEqual([JWKS_URL, JWKS_URL]);
+
+		expect(Exit.isSuccess(await asked(gate, await token()))).toBe(true);
+		expect(fetched).toEqual([JWKS_URL, JWKS_URL]);
+	});
+
+	it("gives a fetch of the key set 3 seconds, as Loopback's own login answers within 2", async () => {
+		const waits = vi.spyOn(AbortSignal, "timeout");
+		await admit(await token());
+
+		expect(waits).toHaveBeenCalledWith(3000);
 	});
 
 	it("fetches the key set through the `fetcher` it is given, and never through global fetch", async () => {
