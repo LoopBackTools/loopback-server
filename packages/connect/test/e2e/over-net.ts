@@ -1,23 +1,24 @@
 /** A service at a real address, as the test devices reach it from Node, each call over a real socket. */
 import { Schema } from "effect";
+import { WebSocket } from "ws";
 import { API_PATH } from "../../src/contract/index.ts";
 import type { Registration } from "../../src/contract/index.ts";
-import {
-	Devices,
-	OtherMacs,
-	Problem,
-	Registered,
-	WindowOpened,
-} from "../../src/contract/schema.ts";
+import { Devices, OtherMacs, Registered, WindowOpened } from "../../src/contract/schema.ts";
 import { madeId } from "../devices/between.ts";
 import type { Device } from "../devices/device.ts";
+import { refusedWith } from "../devices/lines.ts";
 import type { Called, Heard, Line, Service } from "../devices/lines.ts";
 import { signCall } from "../devices/request.ts";
 import type { Signing } from "../devices/request.ts";
 
+/**
+ * A device's end of a real socket, held to `Line`: once it is closed, whatever had come by then, and then
+ * the close, each time it is asked again.
+ */
 const lineOver = (socket: WebSocket): Line => {
 	const came: Array<Heard> = [];
 	let taker: ((heard: Heard) => void) | undefined;
+	let closed: Heard | undefined;
 
 	const hear = (heard: Heard) => {
 		if (taker === undefined) {
@@ -29,11 +30,13 @@ const lineOver = (socket: WebSocket): Line => {
 		}
 	};
 
-	socket.addEventListener("message", ({ data }) => {
-		hear({ said: String(data) });
+	// Text comes as its bytes, in one Buffer, which is how `ws` gives a message unless asked otherwise.
+	socket.on("message", (data, isBinary) => {
+		hear(isBinary || !Buffer.isBuffer(data) ? { binary: true } : { said: data.toString() });
 	});
-	socket.addEventListener("close", ({ code, reason }) => {
-		hear({ closed: code, reason });
+	socket.on("close", (code, reason) => {
+		closed = { closed: code, reason: reason.toString() };
+		hear(closed);
 	});
 
 	return {
@@ -45,6 +48,10 @@ const lineOver = (socket: WebSocket): Line => {
 
 			if (first !== undefined) {
 				return first;
+			}
+
+			if (closed !== undefined) {
+				return closed;
 			}
 
 			const { promise, resolve } = Promise.withResolvers<Heard>();
@@ -59,21 +66,39 @@ const lineOver = (socket: WebSocket): Line => {
 };
 
 /**
- * Opens a WebSocket with `headers`. Node says of a refusal only that the connection failed, so to the
- * device it is as if nothing had come back.
+ * Opens a WebSocket with `headers`: the line, or the refusal that came in its place, or nothing where no
+ * answer came at all. By `ws`, as a daemon's client has to tell the last two apart and the WebSocket API
+ * says the same of both (WHATWG WebSockets, "fail the WebSocket connection").
  */
-const opened = async (url: string, headers: Readonly<Record<string, string>>): Promise<Called> => {
+export const opened = async (
+	url: string,
+	headers: Readonly<Record<string, string>>,
+): Promise<Called> => {
 	const socket = new WebSocket(url.replace(/^http/, "ws"), { headers });
 	const line = lineOver(socket);
-	const { promise, resolve } = Promise.withResolvers<boolean>();
-	socket.addEventListener("open", () => {
-		resolve(true);
+	const { promise, resolve } = Promise.withResolvers<Called>();
+
+	socket.on("open", () => {
+		resolve({ line });
 	});
-	socket.addEventListener("error", () => {
-		resolve(false);
+	socket.on("unexpected-response", (request, response) => {
+		const { statusCode = 0, headers: answered } = response;
+
+		resolve(
+			refusedWith(statusCode, (name) => {
+				const said = answered[name.toLowerCase()];
+
+				return Array.isArray(said) ? said.join(", ") : said;
+			}),
+		);
+		request.destroy();
+	});
+	// Also what `ws` says once a refused call is let go, when its answer has been given already.
+	socket.on("error", () => {
+		resolve({ silent: true });
 	});
 
-	return (await promise) ? { line } : { silent: true };
+	return promise;
 };
 
 /** What an answer says, held to the contract. */
@@ -82,11 +107,8 @@ const read = async <S extends Schema.Top & { readonly DecodingServices: never }>
 	response: Response,
 ): Promise<S["Type"]> => Schema.decodeUnknownPromise(of)(await response.json());
 
-const refusedBy = async (response: Response): Promise<Called> => {
-	const { code, now } = await read(Problem, response);
-
-	return { status: response.status, code, now };
-};
+const refusedBy = (response: Response): Called =>
+	refusedWith(response.status, (name) => response.headers.get(name) ?? undefined);
 
 /** How one device of the person's calls the service: its credential, and the proof beside it if any. */
 export interface Caller {

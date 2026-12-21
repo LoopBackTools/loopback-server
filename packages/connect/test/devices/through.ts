@@ -3,6 +3,7 @@ import { Predicate } from "effect";
 import type { OtherMacs, Registered } from "../../src/contract/index.ts";
 import type { Person } from "../service/service.ts";
 import { fetchIt, signed } from "../service/service.ts";
+import { refusedWith } from "./lines.ts";
 import type { Called, Heard, Line, Service } from "./lines.ts";
 
 /** A device's end of a real WebSocket. */
@@ -57,17 +58,7 @@ export const calledBy = (response: Response): Called => {
 		return { line: lineOver(response.webSocket) };
 	}
 
-	// From the headers and never the body, which a client may not be given. What stands in front of the
-	// service refuses with neither.
-	const { status, headers } = response;
-	const refusal = headers.get("Loopback-Connect-Refusal");
-
-	return {
-		status,
-		// One that is there and says nothing is still the service's own.
-		code: refusal === "" ? "unreadable" : (refusal ?? ""),
-		now: headers.get("Loopback-Connect-Now") ?? undefined,
-	};
+	return refusedWith(response.status, (name) => response.headers.get(name) ?? undefined);
 };
 
 export const through = (person: Person): Service => ({

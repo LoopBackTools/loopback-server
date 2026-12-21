@@ -101,6 +101,10 @@ catalog:
   # Vite already resolves here, and the builder hosted's deploy bundles a core with.
   rolldown: 1.2.19
   "@types/node": 24.19.2
+  # The WebSocket client Connect's end-to-end tests call the service with, as a Mac's does: it says what a
+  # refused handshake was answered with, which Node's own can't. The release the plugin above serves with.
+  ws: 8.23.0
+  "@types/ws": 8.18.2
   "@types/semver": 7.8.0
   # Messages' development edge, served locally by Vite with the Cloudflare plugin
   # (packages/messages/dev/vite.config.ts). vite is the one the workspace's vitest already

@@ -71,6 +71,7 @@
 		"@effect/openapi-generator": "catalog:",
 		"@effect/vitest": "catalog:",
 		"@types/node": "catalog:",
+		"@types/ws": "catalog:",
 		"@typespec/compiler": "catalog:",
 		"@typespec/http": "catalog:",
 		"@typespec/openapi": "catalog:",
@@ -84,7 +85,8 @@
 		"typespec-http-zod": "catalog:",
 		"typespec-openapi-document": "catalog:",
 		"vite": "catalog:",
-		"vitest": "catalog:"
+		"vitest": "catalog:",
+		"ws": "catalog:"
 	},
 	"peerDependencies": {
 		"effect": "^4.2.0"

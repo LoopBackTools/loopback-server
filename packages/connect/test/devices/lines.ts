@@ -27,6 +27,24 @@ export type Called =
 	| { readonly status: number; readonly code: string; readonly now?: string | undefined }
 	| { readonly silent: true };
 
+/**
+ * A refusal, from its status and headers and never the body, which a client that opens a WebSocket may
+ * not be given. What stands in front of the service refuses with neither header.
+ */
+export const refusedWith = (
+	status: number,
+	header: (name: string) => string | undefined,
+): Extract<Called, { readonly status: number }> => {
+	const refusal = header("Loopback-Connect-Refusal");
+
+	return {
+		status,
+		// One that is there and says nothing is still the service's own.
+		code: refusal === "" ? "unreadable" : (refusal ?? ""),
+		now: header("Loopback-Connect-Now"),
+	};
+};
+
 /** The service took a registration, and gave a Mac its pass. */
 export interface Registered {
 	readonly done: true;
