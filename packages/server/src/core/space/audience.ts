@@ -332,13 +332,19 @@ export const letGo = Effect.fn("Space.letGo")(function* (
  * shared with before they last left aside, whose stamp in it isn't how many times they have left
  * now (`departures`), as that share is never theirs again, whoever joins by their id; and none for
  * each it was dropped from that it no longer reaches, as a share undone and done again before the
- * relay ran must keep its pointer. A head that carries no stamps, from a person's store on older
- * code during a deploy, stamps everyone 0: someone who has left before gets no pointer, and is let
- * go. Only the person's own store relays their asks, as them. Refused as `SpaceErasing` once the
- * workspace's erasure has begun, or the person's removal, writing nothing: a removed person's relay
- * keeps its rows until their store is erased. The check and every pointer the batch moves are one
- * transaction, which nothing else in the store interleaves with, so a removal that begins as a
- * batch lands finds it all written or none of it; a batch that fails partway writes nothing.
+ * relay ran must keep its pointer. Only the person's own store relays their asks, as them. Refused
+ * as `SpaceErasing` once the workspace's erasure has begun, or the person's removal, writing
+ * nothing: a removed person's relay keeps its rows until their store is erased. The check and every
+ * pointer the batch moves are one transaction, which nothing else in the store interleaves with, so
+ * a removal that begins as a batch lands finds it all written or none of it; a batch that fails
+ * partway writes nothing.
+ *
+ * A head is taken only from a read numbered at or above the latest of its ask's taken before
+ * (`RelayedAsk.head.version`, `SharedStore.versions`), whose number it then keeps, in the same
+ * transaction: one numbered below it, as a batch whose wait ran out before it landed, after the
+ * batch sent in its place, moves nothing, tells no one and names no one, and is answered as taken,
+ * so its relay, if it still waits, forgets it. One of the same number is the same batch tried again,
+ * and is taken again, so its answer names whom to let go as the first did.
  *
  * Then it tells the workspace sockets of the people each reaches (`tellSharees`): those who may see
  * it hear it changed, and those it was dropped from who no longer may see it hear it is gone. It
@@ -368,6 +374,15 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 			if ((yield* registry.erasing) || (yield* registry.removing(person))) {
 				return yield* new SpaceErasing();
 			}
+
+			// One read for the latest read of each ask a head was taken from: a head read before it is
+			// passed over.
+			const kept = yield* shared.versions(
+				person,
+				asks.map(({ head }) => head.id),
+			);
+
+			const behind = ({ head }: RelayedAsk) => head.version < (kept.get(head.id) ?? 0);
 
 			// One read for every group the batch names: those removed since an ask was shared with them.
 			const gone = new Set(
@@ -402,6 +417,10 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 							`${JSON.stringify(person)} relayed an ask of ${JSON.stringify(head.owner)}'s.`,
 						),
 					);
+				}
+
+				if (behind(relayed)) {
+					continue;
 				}
 
 				const createdAt = Date.parse(head.createdAt);
@@ -467,6 +486,11 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 
 				told.push({ relayed, reached, repointed, lost, left });
 			}
+
+			yield* shared.took(
+				person,
+				told.map(({ relayed: { head } }) => [head.id, head.version] as const),
+			);
 
 			// Everyone each ask reaches, and everyone it no longer does, may have a new Your turn: its
 			// owner's store made its owner due as the change was made. A relay that only tells of an

@@ -489,9 +489,8 @@ follows, one telling of a call auto mode blocked: `permissionsOf` gives no one `
 `Shareable.unheard`, which the store's record says (`unheard`: an update that keeps a tool call in
 `hook_request`), and the store refuses a question back on it with 422 `reply.invalid` before it asks
 who may (`checkHeard`). A relayed ask's head carries `hook` and `unheard`, so the workspace's store
-stamps a sharee's frames as the owner's store stamps their reads; a head without `unheard`, from a
-person's store on older code during a deploy, is taken as one an agent hears. Whatever reaches an
-agent of someone else's reply names them (`replies.ts`).
+stamps a sharee's frames as the owner's store stamps their reads. Whatever reaches an agent of
+someone else's reply names them (`replies.ts`).
 
 - **Pointers.** The workspace's store lists a shared ask from `shared`: one pointer for each
   principal it reaches (`w`, `g:<group>`, `u:<person>` for each person it names; never `u:<owner>`,
@@ -533,11 +532,22 @@ agent of someone else's reply names them (`replies.ts`).
   person's store couldn't read for now, so an outage of the workspace's store drops nothing, however
   long. There `applyShares` sets each current principal's pointer and drops each dropped principal
   the ask no longer reaches, so a share undone and done again before the relay ran keeps its
-  pointer. Once the workspace's erasure has begun, or the person's removal, it refuses
-  (`SpaceErasing`), and the relay keeps its rows, dropping none. That check and every pointer the
-  batch moves are one transaction, so a removal never lands between them, and a batch that fails
-  partway moves none. The relay is not the ask-events port: it runs whether or not the host gives
-  that port.
+  pointer. Each run takes the number of its read before it reads any ask (`RelayStore.readNumber`,
+  one row of `relay_reads`, raised by one each time), and every head it sends carries it; a row's
+  own version can't serve, as it begins again at 1 once the row is deleted. The call leaves only
+  once the number is stored (the output gate), so none is given out twice. `applyShares` takes a
+  head only from a read at or above the latest it took of that ask, which it keeps by owner and ask
+  (`shared_versions`) in the pointers' transaction: one below, as a batch whose 30 seconds ran out
+  and that landed after the one sent in its place, moves nothing, tells no one, names no one, and
+  is answered as taken; one at it is the same batch tried again, taken again so that its answer
+  names whom to let go. Those numbers go with the owner's pointers as their removal begins. A head
+  with no number, from a person's store on the release before during a deploy, is refused as
+  `Outdated` ([versioned messages](versioned-messages.md), section 1), and the relay keeps it until
+  that store's newer code sends it. Once the workspace's erasure has begun, or the person's
+  removal, it refuses (`SpaceErasing`), and the relay keeps its rows, dropping none. That check
+  and every pointer the batch moves are one transaction, so a removal never lands between them, and
+  a batch that fails partway moves none. The relay is not the ask-events port: it runs whether or
+  not the host gives that port.
 - **Stamps.** A share by name outlives no departure. The workspace's store counts each person's
   departures (`departures`): `beginRemoval` adds one, from 0 for someone who has never left, unless
   no share has named them since they last left, so a removal begun again, or a retry of one that is
@@ -561,10 +571,9 @@ agent of someone else's reply names them (`replies.ts`).
   only when their stamp in it is that count (`audienceFor`, the audience `permissionsOn` hands
   `permissionsOf` for every read there and every ask it serves), so a read by id, a reply, a file or
   a page never shows them a share made before they last left, even while its audience still names
-  them. A stamp or a count that isn't there is 0: a head from a person's store on older code during
-  a deploy, or an audience set before stamps, stamps everyone 0, so someone who has left before gets
-  no pointer and is let go; and a reader from a workspace's store on older code, which has counted
-  no one leaving, is at 0.
+  them. A stamp or a count that isn't there is 0: an audience set before stamps stamps everyone 0,
+  so someone who has left before gets no pointer and is let go; and a reader from a workspace's
+  store on older code, which has counted no one leaving, is at 0.
 - **The page.** The workspace's page for a reader (`sharedPage`, served as its `page` and its
   sockets' first frame) is one scan of `shared` per principal the reader holds (`readerPrincipals`):
   their own, `u:<me>`, which holds only what others shared with them by name, as no ask points at

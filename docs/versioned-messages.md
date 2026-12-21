@@ -180,8 +180,17 @@ logic changes as well as shapes. A tab only has to read the messages.
   fails the call.
 - **Each operation decodes its arguments** with the generated schemas before running
   (`space/arguments.ts`). Arguments that don't decode, or that decode to an `unknown` member, are a
-  fault in the caller: the call dies unread, and nothing is kept. The compiler checks that every
-  operation has a schema and that none refuses what its operation accepts.
+  fault in the caller: the call dies unread, and nothing is kept. From older code than the store's
+  own (`isOlder`, `src/restart.ts`), arguments that don't decode are refused as `Outdated` instead,
+  running nothing: they are what that code wrote and this code no longer reads, and the caller's
+  newer code makes the call again. The compiler checks that every operation has a schema and that
+  none refuses what its operation accepts.
+- **A relayed head carries the number of its relay's read, and no head without one is read.** Here
+  the inbox's stores go further than rule 3. A person's store on the release before numbers no
+  head, and the workspace's store on this one refuses its batches as `Outdated`, so its relay keeps
+  them, as it keeps any call refused so, and sends them again from its newer code, numbered. A head
+  without a number can't be held behind a later one, so none is taken ([architecture](architecture.md),
+  "The relay").
 
 ### 2. Space and server → inbox
 

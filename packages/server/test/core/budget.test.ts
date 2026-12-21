@@ -1049,6 +1049,9 @@ describe("what sharing and the port cost a change", () => {
 			}).open({ actor: OWNER, kind: "question", input: colour }),
 		);
 
+		// Each relay from a read after the one before, as the owner's store numbers them.
+		let reads = 0;
+
 		const relay = (audience: Audience, closed: boolean, dropped: ReadonlyArray<string> = []) =>
 			rowsDuring(stub, () =>
 				Effect.runPromise(
@@ -1059,6 +1062,7 @@ describe("what sharing and the port cost a change", () => {
 								: { ...ask, audience },
 							{ ...ask, hook: null, hookRequest: null, audienceEpochs: {} },
 							dropped,
+							(reads += 1),
 						),
 					]),
 				),

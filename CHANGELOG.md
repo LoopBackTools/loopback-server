@@ -35,6 +35,12 @@
 - **A store's alarm gives each call out of it 30 seconds to be answered.** Another store, or a port of the host's
   (`AskEvents`, `Attention`), that hasn't answered by then is asked again after the usual wait, and the rest of what
   the alarm does goes on. A port that takes longer is handed the same batch again, with the same ids.
+- **A relay of a share that lands late no longer undoes a later one.** Each batch a person's store relays
+  carries the number of the read it came from, and the workspace's store moves no pointer for a batch read
+  before the last it took of that ask. The stores gain two tables, added as each wakes. While the update reaches
+  every store, one still on the release before keeps its relay until it moves onto this one. A store refuses a
+  call from older code whose arguments it can't read as `Outdated`, and `isOlder`, in
+  `@loopbacktools/server/restart`, says whether a call is from older code than a store's own.
 - **For a deployment that calls its core itself:** `EventTickets_issue` and `RoomTickets_issue` take `until`, when the
   socket ends, in ms since the epoch, or `null` for one with no end. It has to be given.
 - **For a gate of a deployment's own:** `Admitted` may name a `challenge`, the `WWW-Authenticate` value of the 401

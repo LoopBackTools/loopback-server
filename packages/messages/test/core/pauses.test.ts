@@ -341,9 +341,9 @@ describe("the host's words", () => {
 
 				expect(here({ said, revision }), JSON.stringify([pause, revision])).toBe(taken);
 
-				// As the server's own stores read the same word.
+				// As the server's own stores read the same word, from code of their own build.
 				const there = yield* Effect.exit(
-					Effect.suspend(() => readArguments("setPauses", [said, revision])),
+					Effect.suspend(() => readArguments("setPauses", [said, revision], false)),
 				);
 
 				expect(Exit.isSuccess(there), JSON.stringify([pause, revision])).toBe(taken);

@@ -65,8 +65,10 @@ export interface Running {
 }
 
 /**
- * A store's refusal of a call from newer code than its own: it ran nothing, and restarts onto the new
- * code a moment later. The caller makes the call again, whatever it is, and never hands this on.
+ * A store's refusal of a call, having run nothing: from newer code than its own, which it restarts
+ * onto a moment later; or, in the inbox's stores, from older code, with arguments its own no longer
+ * reads (`isOlder`), which reach it again from the caller's newer code once that has moved on. The
+ * caller makes the call again, whatever it is, and never hands this on.
  */
 export class Outdated extends Schema.TaggedError<Outdated>()("Outdated", {}) {}
 
@@ -101,6 +103,13 @@ export const restartReason = (store: string): string =>
  */
 export const isRestart = (cause: unknown, reason: string): boolean =>
 	Predicate.hasProperty(cause, "message") && cause.message === reason;
+
+/**
+ * Whether `caller` is older code than the store running `own`: from an earlier build, or writing an
+ * earlier revision of the contract. One that names neither, as in local tests, is not.
+ */
+export const isOlder = (caller: Calling | undefined, own: Running): boolean =>
+	(caller?.revision ?? own.revision) < own.revision || isLater(own.build, caller?.build);
 
 /**
  * A store's rule for newer code, for the store running `own`, which `restart` aborts: whether to

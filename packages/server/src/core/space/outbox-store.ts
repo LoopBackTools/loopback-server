@@ -99,6 +99,14 @@ export class RelayStore extends Context.Service<
 		readonly done: (askId: string, version: number) => Effect.Effect<void>;
 		/** Whether any ask is queued. */
 		readonly waiting: Effect.Effect<boolean>;
+		/**
+		 * The number of the relay's next read of the queued asks, which every head it sends carries
+		 * (`RelayedAsk.head.version`): one above the last given out, which is kept, so a restart, or a
+		 * rollback and a roll forward, carries on above it. A row's own version can't be it: it begins
+		 * again at 1 once the row is forgotten. It is written before any call goes out, and the call
+		 * leaves only once the write is stored, so no number is given out twice.
+		 */
+		readonly readNumber: Effect.Effect<number>;
 	}
 >()("loopback/RelayStore") {
 	static readonly layer = Layer.effect(
@@ -170,6 +178,18 @@ export class RelayStore extends Context.Service<
 				waiting: sql`SELECT 1 FROM relay LIMIT 1`.pipe(
 					Effect.map((rows) => rows.length > 0),
 					stored,
+				),
+				readNumber: sql<{ readonly last: number }>`
+					INSERT INTO relay_reads (id, last) VALUES (1, 1)
+					ON CONFLICT (id) DO UPDATE SET last = relay_reads.last + 1
+					RETURNING last
+				`.pipe(
+					stored,
+					Effect.flatMap(([read]) =>
+						read === undefined
+							? Effect.die(new Error("The relay's read number was written, but none came back."))
+							: Effect.succeed(read.last),
+					),
 				),
 			});
 		}),

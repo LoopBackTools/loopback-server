@@ -85,7 +85,7 @@ describe("a relayed ask", () => {
 		const large = review(Math.ceil(1.1 * MiB));
 		expect(JSON.stringify(large).length).toBeGreaterThan(RELAY_ASK_BYTES);
 		expect(
-			relayed(large, { ...large, hook: null, hookRequest: null, audienceEpochs: {} }, ["g:g1"]),
+			relayed(large, { ...large, hook: null, hookRequest: null, audienceEpochs: {} }, ["g:g1"], 7),
 		).toEqual({
 			head: {
 				id: "abcdefgh",
@@ -95,13 +95,14 @@ describe("a relayed ask", () => {
 				unheard: false,
 				createdAt: "2026-11-18T10:00:00.000Z",
 				closedAt: "2026-11-18T11:00:00.000Z",
+				version: 7,
 			},
 			ask: null,
 			dropped: ["g:g1"],
 		});
 		const small = review(10 * KiB);
 		expect(
-			relayed(small, { ...small, hook: null, hookRequest: null, audienceEpochs: {} }, []),
+			relayed(small, { ...small, hook: null, hookRequest: null, audienceEpochs: {} }, [], 7),
 		).toEqual({
 			head: {
 				id: "abcdefgh",
@@ -111,6 +112,7 @@ describe("a relayed ask", () => {
 				unheard: false,
 				createdAt: "2026-11-18T10:00:00.000Z",
 				closedAt: "2026-11-18T11:00:00.000Z",
+				version: 7,
 			},
 			ask: small,
 			dropped: [],
@@ -122,7 +124,7 @@ describe("a relayed ask", () => {
 		const call = { tool: "Bash", input: '{"command":"rm -rf build"}', cwd: "/w" };
 
 		const headOf = (record: Pick<AskRecord, "kind" | "hook" | "hookRequest">) => {
-			const { hook, unheard } = relayed(small, { ...record, audienceEpochs: {} }, []).head;
+			const { hook, unheard } = relayed(small, { ...record, audienceEpochs: {} }, [], 1).head;
 
 			return { hook, unheard };
 		};

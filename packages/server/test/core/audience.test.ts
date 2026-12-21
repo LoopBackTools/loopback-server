@@ -15,7 +15,7 @@ import {
 	runDurableObjectAlarm,
 	runInDurableObject,
 } from "cloudflare:test";
-import { exports } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { SqliteClient } from "@effect/sql-sqlite-do";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { Cause, Clock, Duration, Effect, Exit, Layer, Option, Predicate } from "effect";
@@ -38,8 +38,8 @@ import {
 } from "../../src/core/space/relay.ts";
 import { leavesJob, Rooms, roomsJob } from "../../src/core/space/rooms.ts";
 import { encodeExit, personName, spaceClient } from "../../src/core/space/rpc.ts";
-import { Outdated } from "../../src/restart.ts";
-import type { ExitJson } from "../../src/core/space/rpc.ts";
+import { buildOf, Outdated } from "../../src/restart.ts";
+import type { CallEnvelope, ExitJson, StoreStub } from "../../src/core/space/rpc.ts";
 import { Host, noLeases, Owners, Waiting, Workspace } from "../../src/core/space/services.ts";
 import type { OwnerStore, RelayedAsk } from "../../src/core/space/services.ts";
 import { SharedMarkStore } from "../../src/core/space/shared-store.ts";
@@ -610,6 +610,78 @@ const keptThrough = async (seen: Awaited<ReturnType<typeof throughOutage>>, outa
 	expect(seen.left).toEqual([]);
 	expect((await pointers(seen.space)).map((pointer) => pointer.askId).toSorted()).toEqual(sorted);
 };
+
+/** Whether a call's encoded answer is the store refusing it as `Outdated`. */
+const isOutdated = (json: ExitJson) => JSON.stringify(json).includes('"_tag":"Outdated"');
+
+/** A relayed ask as a store on the build before read numbers sends it: its head carries none. */
+const numberless = ({ head: { version: _version, ...head }, ...rest }: RelayedAsk) => ({
+	...rest,
+	head,
+});
+
+/**
+ * Runs ada's store's relay `runs` times, inside it, one run after another as its alarm would, with
+ * every sleep over at once, each try at each batch it sends made to the workspace's store as `sent`
+ * makes it of that batch and the call's envelope. Answers the ids of each batch sent and the answer
+ * to each try.
+ */
+const relayRuns = (
+	space: string,
+	runs: number,
+	sent: (
+		asks: ReadonlyArray<RelayedAsk>,
+		envelope: CallEnvelope,
+	) => readonly [args: ReadonlyArray<unknown>, envelope: CallEnvelope],
+) =>
+	runInDurableObject(personStub(space, "ada"), async (_object, state) => {
+		const batches: Array<Array<string>> = [];
+		const answers: Array<ExitJson> = [];
+		let sending: ReadonlyArray<RelayedAsk> = [];
+
+		const client = spaceClient(
+			() => ({
+				call: async (method, _args, envelope) => {
+					const [args, sentAs] = sent(sending, envelope);
+					const answer = await workspaceStub(space).call(method, args, sentAs);
+					answers.push(answer);
+
+					return answer;
+				},
+			}),
+			{ revision: REVISION, reader: { id: "ada", groups: [] }, store: { space } },
+		);
+
+		const services = relayServices(
+			state,
+			"ada",
+			Workspace.of({
+				register: () => Effect.succeed(null),
+				applyShares: (person, asks) =>
+					Effect.andThen(
+						Effect.sync(() => {
+							sending = asks;
+							batches.push(asks.map((relayedAsk) => relayedAsk.head.id));
+						}),
+						client.applyShares(person, asks),
+					),
+			}),
+		);
+
+		for (let run = 0; run < runs; run += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- each run starts once the one before it has finished, as a store's alarm and the jobs it runs do
+			await Effect.runPromise(instantly(relayJob.run).pipe(Effect.provide(services)));
+		}
+
+		return { batches, answers };
+	});
+
+/** The build of the test Worker's stores, and one a minute before it. */
+const OWN_BUILD = buildOf(env);
+const EARLIER_BUILD = new Date(Date.parse(OWN_BUILD ?? "") - 60_000).toISOString();
+
+/** What the owner's store records of an ask beside what it reads as: no hook, and no stamps. */
+const UNHOOKED = { hook: null, hookRequest: null, audienceEpochs: {} };
 
 describe("an ask's audience", () => {
 	it("lets the asker share an ask with a group, and tells her own inboxes", async () => {
@@ -1867,48 +1939,283 @@ describe("an ask's audience", () => {
 		expect(seen.tries).toEqual(Array.from({ length: outage }, () => 7));
 	});
 
-	it("takes a batch from a store still on the build before `unheard`, whose heads leave it out, as asks an agent hears", async () => {
-		const { space, ada, bo } = await world();
-		const theirs = await follow(bo, "workspace");
-		const id = await asked(ada, "Relayed from the older build?");
+	it("keeps a batch from a store on the build before read numbers, which the workspace's store refuses as `Outdated`, running nothing, and relays it once that store's newer code sends them", async () => {
+		const { space, ada } = await world();
+
+		const ids = [
+			await asked(ada, "Sent from the build before?"),
+			await asked(ada, "Behind it?"),
+			await asked(ada, "And behind that?"),
+		];
+
 		holdTheRelay(space);
-		await share(ada, id, everyone());
-		const ask = await read(ada, id, "ada");
 
-		const { head, dropped } = relayed(
-			ask,
-			{ ...ask, hook: null, hookRequest: null, audienceEpochs: {} },
-			[],
-		);
+		for (const id of ids) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			await share(ada, id, everyone());
+		}
 
-		// The head as a store on the build before it sends it, during a deploy: with no `unheard`.
-		const older: RelayedAsk = {
-			head: {
-				id: head.id,
-				owner: head.owner,
-				audience: head.audience,
-				hook: head.hook,
-				createdAt: head.createdAt,
-				closedAt: head.closedAt,
-			},
-			ask,
-			dropped,
-		};
+		const sorted = ids.toSorted();
+		// Far more runs than sending the first ask alone and dropping it takes, twice over.
+		const runs = 2 * (RELAY_ALONE_AFTER + 1) + 1;
 
-		await Effect.runPromise(
-			spaceClientFor(space, { id: "ada", groups: [] }).applyShares("ada", [older]),
-		);
+		// As a store on the build before read numbers sends each batch, during a deploy: from its
+		// build, its heads with none.
+		const before = await relayRuns(space, runs, (asks, envelope) => [
+			["ada", asks.map(numberless)],
+			{ ...envelope, build: EARLIER_BUILD },
+		]);
 
-		expect(await pointers(space)).toMatchObject([{ principal: "w", askId: id, owner: "ada" }]);
+		// Every run sent every ask, never the first alone, and every try was refused, until the store
+		// client stopped waiting: each one kept, and none taken.
+		expect(before.batches).toEqual(Array.from({ length: runs }, () => sorted));
+		expect(before.answers).toHaveLength(runs * 7);
+		expect(before.answers.every(isOutdated)).toBe(true);
+		expect((await relayRows(ada)).map(({ askId }) => askId)).toEqual(sorted);
+		expect(await pointers(space)).toEqual([]);
 
-		const heard = () =>
-			theirs.frames.findLast(
-				(frame) => frame.type === "ask.updated" && frame.ask.id === id && frame.ask.owner === "ada",
+		// Its newer code sends them with their numbers, and the workspace's store takes them.
+		const after = await relayRuns(space, 1, (asks, envelope) => [["ada", asks], envelope]);
+		expect(after.batches).toEqual([sorted]);
+		expect(await relayRows(ada)).toEqual([]);
+		expect((await pointers(space)).map(({ askId }) => askId).toSorted()).toEqual(sorted);
+	});
+
+	it("drops an ask whose head its own build sends with no read number once the workspace's store refuses it alone, and relays the asks behind it", async () => {
+		const { space, ada } = await world();
+
+		const ids = [
+			await asked(ada, "Sent without its number?"),
+			await asked(ada, "Behind it?"),
+			await asked(ada, "And behind that?"),
+		];
+
+		holdTheRelay(space);
+
+		for (const id of ids) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			await share(ada, id, everyone());
+		}
+
+		const sorted = ids.toSorted();
+		const [poison, ...rest] = sorted;
+
+		// From the workspace store's own build, the first ask's head with no number: a fault, which no
+		// newer code of the sender's will mend, so it is refused as a defect, never as `Outdated`.
+		const seen = await relayRuns(space, 5, (asks, envelope) => [
+			[
+				"ada",
+				asks.map((relayedAsk) =>
+					relayedAsk.head.id === poison ? numberless(relayedAsk) : relayedAsk,
+				),
+			],
+			{ ...envelope, build: OWN_BUILD },
+		]);
+
+		expect(seen.batches).toEqual([sorted, sorted, sorted, [poison], rest]);
+		expect(seen.answers.some(isOutdated)).toBe(false);
+		expect(await relayRows(ada)).toEqual([]);
+		expect((await pointers(space)).map(({ askId }) => askId).toSorted()).toEqual(rest);
+	});
+
+	it("numbers each read above the last, through a restart of its store and after the ask's row is forgotten", async () => {
+		const { space, ada } = await world();
+		const id = await asked(ada, "Numbered anew each time?");
+		holdTheRelay(space);
+		const numbers: Array<number> = [];
+
+		for (const audience of [everyone(), everyone(true)]) {
+			// oxlint-disable-next-line no-await-in-loop -- each change is made once the relay before it has run, so each finds the ask's row forgotten
+			await share(ada, id, audience);
+
+			// oxlint-disable-next-line no-await-in-loop -- each run starts once the one before it has finished, as a store's alarm and the jobs it runs do
+			await runInDurableObject(personStub(space, "ada"), (_object, state) =>
+				Effect.runPromise(
+					relayJob.run.pipe(
+						Effect.provide(
+							relayServices(
+								state,
+								"ada",
+								Workspace.of({
+									register: () => Effect.succeed(null),
+									applyShares: (_person, asks) =>
+										Effect.sync(() => {
+											numbers.push(...asks.map(({ head }) => head.version));
+
+											return [];
+										}),
+								}),
+							),
+						),
+					),
+				),
 			);
 
-		await until(() => heard() !== undefined);
-		expect(heard()).toMatchObject({ ask: { permissions: { see: true, askBack: true } } });
-		theirs.socket.close();
+			// oxlint-disable-next-line no-await-in-loop -- the row is looked at once the run that sent it has finished
+			expect(await relayRows(ada)).toEqual([]);
+			// oxlint-disable-next-line no-await-in-loop -- the store restarts once the run has finished
+			await evictDurableObject(personStub(space, "ada"));
+		}
+
+		const [before, after] = numbers;
+		expect(numbers).toHaveLength(2);
+		expect(after).toBeGreaterThan(before ?? Number.POSITIVE_INFINITY);
+	});
+
+	it("never lets a batch that lands after the one sent in its place put back a pointer that one dropped", async () => {
+		const { space, ada, g1 } = await world();
+		const id = await asked(ada, "Unshared while its relay was late?");
+		holdTheRelay(space);
+		await share(ada, id, withGroups([g1]));
+
+		// The relay's first batch is sent, but no answer comes back within its time: the relay keeps the
+		// ask, and the batch lands later.
+		const late = await runInDurableObject(personStub(space, "ada"), async (_object, state) => {
+			const calls: Array<Parameters<StoreStub["call"]>> = [];
+
+			const client = spaceClient(
+				() => ({
+					call: (method, args, envelope) => {
+						calls.push([method, args, envelope]);
+
+						return new Promise<never>(() => {
+							// Never settled: its answer never comes back.
+						});
+					},
+				}),
+				{
+					revision: REVISION,
+					build: OWN_BUILD,
+					reader: { id: "ada", groups: [] },
+					store: { space },
+				},
+			);
+
+			await Effect.runPromise(
+				instantly(relayJob.run, false).pipe(
+					Effect.provide(
+						relayServices(
+							state,
+							"ada",
+							Workspace.of({
+								register: () => Effect.succeed(null),
+								applyShares: (person, asks) => client.applyShares(person, asks),
+							}),
+						),
+					),
+				),
+			);
+
+			return calls;
+		});
+
+		expect((await relayRows(ada)).map(({ askId }) => askId)).toEqual([id]);
+
+		// She unshares it, and the batch the relay sends next, in the first one's place, lands.
+		await share(ada, id, UNSHARED);
+		await relayRuns(space, 1, (asks, envelope) => [["ada", asks], envelope]);
+		expect(await relayRows(ada)).toEqual([]);
+		expect(await pointers(space)).toEqual([]);
+
+		// Then the first lands, sharing it with g1 as it was read: taken, naming no one, and moving
+		// nothing.
+		expect(late).toHaveLength(1);
+		const [landing] = late;
+
+		if (landing === undefined) {
+			throw new Error("No batch was sent.");
+		}
+
+		expect(await workspaceStub(space).call(...landing)).toEqual(encodeExit(Exit.succeed([])));
+		expect(await pointers(space)).toEqual([]);
+	});
+
+	it("never moves a pointer back to where its ask was open once a later read closed it", async () => {
+		const { space, ada } = await world();
+		const id = await asked(ada, "Closed before its earlier read lands?");
+		holdTheRelay(space);
+		await share(ada, id, everyone());
+		const open = await read(ada, id, "ada");
+		expect(await core().closeAsk(ada, { askId: id, reason: "Done." })).toMatchObject({
+			outcome: "done",
+		});
+		const closed = await read(ada, id, "ada");
+		const workspace = spaceClientFor(space, { id: "ada", groups: [] });
+
+		await Effect.runPromise(
+			workspace.applyShares("ada", [relayed(closed, { ...closed, ...UNHOOKED }, [], 2)]),
+		);
+
+		const moved = await pointers(space);
+		expect(moved).toMatchObject([{ principal: "w", askId: id, state: 1 }]);
+
+		await Effect.runPromise(
+			workspace.applyShares("ada", [relayed(open, { ...open, ...UNHOOKED }, [], 1)]),
+		);
+
+		expect(await pointers(space)).toEqual(moved);
+	});
+
+	it("never takes back what a later read let its sharees decide", async () => {
+		const { space, ada } = await world();
+		const id = await asked(ada, "Theirs to decide before its earlier read lands?");
+		holdTheRelay(space);
+		await share(ada, id, everyone());
+		const seeing = await read(ada, id, "ada");
+		await share(ada, id, everyone(true));
+		const deciding = await read(ada, id, "ada");
+		const workspace = spaceClientFor(space, { id: "ada", groups: [] });
+
+		await Effect.runPromise(
+			workspace.applyShares("ada", [relayed(deciding, { ...deciding, ...UNHOOKED }, [], 2)]),
+		);
+
+		expect(await pointers(space)).toMatchObject([{ principal: "w", askId: id, canDecide: 1 }]);
+
+		await Effect.runPromise(
+			workspace.applyShares("ada", [relayed(seeing, { ...seeing, ...UNHOOKED }, [], 1)]),
+		);
+
+		expect(await pointers(space)).toMatchObject([{ principal: "w", askId: id, canDecide: 1 }]);
+	});
+
+	it("holds each ask to its own reads, so a later read of one holds back no other", async () => {
+		const { space, ada } = await world();
+		const early = await asked(ada, "Its later read landed first?");
+		const other = await asked(ada, "Read in between?");
+		holdTheRelay(space);
+		await share(ada, early, everyone());
+		await share(ada, other, everyone());
+		const earlyShared = await read(ada, early, "ada");
+		const otherShared = await read(ada, other, "ada");
+		await share(ada, early, UNSHARED);
+		await share(ada, other, UNSHARED);
+		const earlyUnshared = await read(ada, early, "ada");
+		const otherUnshared = await read(ada, other, "ada");
+		const workspace = spaceClientFor(space, { id: "ada", groups: [] });
+
+		// The first ask's head from the relay's fifth read lands, and then the other's from its second.
+		await Effect.runPromise(
+			workspace.applyShares("ada", [relayed(earlyShared, { ...earlyShared, ...UNHOOKED }, [], 5)]),
+		);
+		await Effect.runPromise(
+			workspace.applyShares("ada", [relayed(otherShared, { ...otherShared, ...UNHOOKED }, [], 2)]),
+		);
+
+		expect((await pointers(space)).map(({ askId }) => askId).toSorted()).toEqual(
+			[early, other].toSorted(),
+		);
+
+		// One batch from its third read, both unshared: the first ask's head is behind its fifth, and
+		// moves nothing, and the other's is taken.
+		await Effect.runPromise(
+			workspace.applyShares("ada", [
+				relayed(earlyUnshared, { ...earlyUnshared, ...UNHOOKED }, ["w"], 3),
+				relayed(otherUnshared, { ...otherUnshared, ...UNHOOKED }, ["w"], 3),
+			]),
+		);
+
+		expect((await pointers(space)).map(({ askId }) => askId)).toEqual([early]);
 	});
 
 	it("moves the pointers a relayed batch names together, or none of them", async () => {
@@ -1925,13 +2232,19 @@ describe("an ask's audience", () => {
 			secondAsk,
 			{ ...secondAsk, hook: null, hookRequest: null, audienceEpochs: {} },
 			[],
+			1,
 		);
 
 		// The batch's second ask names another owner, which the workspace's store refuses as a defect
 		// after the first ask's pointers are set: they go with the refusal.
 		const exit = await Effect.runPromiseExit(
 			spaceClientFor(space, { id: "ada", groups: [] }).applyShares("ada", [
-				relayed(firstAsk, { ...firstAsk, hook: null, hookRequest: null, audienceEpochs: {} }, []),
+				relayed(
+					firstAsk,
+					{ ...firstAsk, hook: null, hookRequest: null, audienceEpochs: {} },
+					[],
+					1,
+				),
 				{ ...sent, head: { ...sent.head, owner: "bo" } },
 			]),
 		);
@@ -2665,35 +2978,31 @@ describe("an ask shared with a person before they left the workspace", () => {
 		expect((await read(bo, id, "ada")).id).toBe(id);
 	});
 
-	it("takes a batch from a store on the build before stamps as stamping everyone 0, pointing no one who has left at it and answering them", async () => {
+	it("takes a batch again at its read's number, answering again whom to let go, and names no one from an earlier read", async () => {
 		const { space, ada } = await world();
-		const id = await asked(ada, "Relayed from the build before stamps?");
+		const id = await asked(ada, "Relayed again at its number?");
 		// Bo has left once and is back; cy never left.
 		await core().removePerson(space, "bo");
 		holdTheRelay(space);
 		await share(ada, id, withPeople(["bo", "cy"]));
 		const ask = await read(ada, id, "ada");
 
-		// The head as a store on the build before stamps sends it, during a deploy: with no `epochs`.
-		const older: RelayedAsk = {
-			head: {
-				id: ask.id,
-				owner: ask.owner,
-				audience: ask.audience,
-				hook: false,
-				unheard: false,
-				createdAt: ask.createdAt,
-				closedAt: ask.closedAt ?? null,
-			},
-			ask,
-			dropped: [],
-		};
+		// Its head as a read from before bo left would carry it: each of them stamped 0.
+		const head = (version: number) =>
+			relayed(
+				ask,
+				{ ...ask, hook: null, hookRequest: null, audienceEpochs: { bo: 0, cy: 0 } },
+				[],
+				version,
+			);
 
-		const answered = await Effect.runPromise(
-			spaceClientFor(space, { id: "ada", groups: [] }).applyShares("ada", [older]),
-		);
-
-		expect(answered).toEqual([{ person: "bo", asks: [id] }]);
+		const workspace = spaceClientFor(space, { id: "ada", groups: [] });
+		const letGo = [{ person: "bo", asks: [id] }];
+		expect(await Effect.runPromise(workspace.applyShares("ada", [head(3)]))).toEqual(letGo);
+		// The same batch tried again, its first answer lost: taken again, and answered alike.
+		expect(await Effect.runPromise(workspace.applyShares("ada", [head(3)]))).toEqual(letGo);
+		// One from an earlier read, landing late: taken, naming no one.
+		expect(await Effect.runPromise(workspace.applyShares("ada", [head(2)]))).toEqual([]);
 		expect(await heldBy(space, "u:bo")).toEqual([]);
 		expect((await heldBy(space, "u:cy")).map(({ askId }) => askId)).toEqual([id]);
 	});

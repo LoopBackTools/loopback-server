@@ -105,11 +105,28 @@ export class SharedStore extends Context.Service<
 		/**
 		 * Drops every pointer to an ask of `owner`'s, in one statement, as they are removed from the
 		 * workspace, answering each as it was: the ask, by its id, and the principal that held it.
-		 * Nothing keys the pointers by owner, so it reads them all, once.
+		 * Nothing keys the pointers by owner, so it reads them all, once. The number of the latest read
+		 * of each of their asks taken (`versions`) goes with them.
 		 */
 		readonly dropOwner: (
 			owner: string,
 		) => Effect.Effect<ReadonlyArray<{ readonly principal: string; readonly askId: string }>>;
+		/**
+		 * The number of the latest read of each of `owner`'s asks named that a head was taken from
+		 * (`RelayedAsk.head.version`), by the ask's id, in one read; none for an ask none was taken of.
+		 */
+		readonly versions: (
+			owner: string,
+			askIds: ReadonlyArray<string>,
+		) => Effect.Effect<ReadonlyMap<string, number>>;
+		/**
+		 * Records that a head of each of `owner`'s asks named was taken from the read numbered beside
+		 * it, in one statement, keeping the higher of it and the number kept.
+		 */
+		readonly took: (
+			owner: string,
+			versions: ReadonlyArray<readonly [askId: string, version: number]>,
+		) => Effect.Effect<void>;
 	}
 >()("loopback/SharedStore") {
 	static readonly layer = Layer.effect(
@@ -302,9 +319,39 @@ export class SharedStore extends Context.Service<
 						stored,
 					),
 				dropOwner: (owner) =>
-					sql<{ readonly principal: string; readonly askId: string }>`
-						DELETE FROM shared WHERE owner = ${owner} RETURNING principal, ask_id AS askId
-					`.pipe(stored),
+					Effect.gen(function* () {
+						const dropped = yield* sql<{ readonly principal: string; readonly askId: string }>`
+							DELETE FROM shared WHERE owner = ${owner} RETURNING principal, ask_id AS askId
+						`;
+
+						// By the owner, the key's first column.
+						yield* sql`DELETE FROM shared_versions WHERE owner = ${owner}`;
+
+						return dropped;
+					}).pipe(stored),
+				// By the owner and each ask's id, the whole key. The asks travel as one JSON parameter.
+				versions: (owner, askIds) =>
+					askIds.length === 0
+						? Effect.succeed(new Map())
+						: sql<{ readonly askId: string; readonly version: number }>`
+								SELECT ask_id AS askId, version FROM shared_versions
+								WHERE owner = ${owner}
+									AND ask_id IN (SELECT value FROM json_each(${JSON.stringify(askIds)}))
+							`.pipe(
+								Effect.map((rows) => new Map(rows.map((row) => [row.askId, row.version]))),
+								stored,
+							),
+				took: (owner, versions) =>
+					versions.length === 0
+						? Effect.void
+						: sql`
+								INSERT INTO shared_versions (owner, ask_id, version)
+								SELECT ${owner}, json_extract(value, '$[0]'), json_extract(value, '$[1]')
+								FROM json_each(${JSON.stringify(versions)})
+								WHERE true
+								ON CONFLICT (owner, ask_id) DO UPDATE SET version = excluded.version
+								WHERE excluded.version > shared_versions.version
+							`.pipe(Effect.asVoid, stored),
 			});
 		}),
 	);

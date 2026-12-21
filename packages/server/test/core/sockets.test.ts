@@ -1215,6 +1215,9 @@ describe("a workspace socket being opened", () => {
 		}
 
 		await relayedFrom(ada);
+		// The relay of her reply below waits, so the batch that read the ask before it is the latest the
+		// workspace's store is sent.
+		holdTheRelay(space);
 
 		const readAsAda = async (id: string) => {
 			const read = await core().Asks_read(ada, { id, owner: "ada" });
@@ -1237,20 +1240,24 @@ describe("a workspace socket being opened", () => {
 				})
 			).status,
 		).toBe(200);
-		await relayedFrom(ada);
 		const newer = await readAsAda(stale);
 		expect(Date.parse(newer.updatedAt)).toBeGreaterThan(Date.parse(older.updatedAt));
 		const cys = readsOf("cy", true);
 		const adas = readsOf("ada", false);
 		const bos = await opening(bo);
 		await Promise.all([cys.arrived(), adas.answered()]);
-		// A relay batch that read the ask before her reply lands while bo's first frame is read, after
-		// that frame's read of ada's store, with the other ask as it stands.
+		// A relay batch that read the ask before her reply, the relay's second read, lands while bo's
+		// first frame is read, after that frame's read of ada's store, with the other ask as it stands.
 		const standing = await readAsAda(current);
 		await Effect.runPromise(
 			spaceClientFor(space, { id: "ada", groups: [] }).applyShares("ada", [
-				relayed(older, { ...older, hook: null, hookRequest: null, audienceEpochs: {} }, []),
-				relayed(standing, { ...standing, hook: null, hookRequest: null, audienceEpochs: {} }, []),
+				relayed(older, { ...older, hook: null, hookRequest: null, audienceEpochs: {} }, [], 2),
+				relayed(
+					standing,
+					{ ...standing, hook: null, hookRequest: null, audienceEpochs: {} },
+					[],
+					2,
+				),
 			]),
 		);
 		expect(bos.accepting()).toBe(true);
@@ -1421,7 +1428,7 @@ describe("a workspace socket being opened", () => {
 			spaceClientFor(space, { id: "ada", groups: [] }).applyShares(
 				"ada",
 				large.map((each) =>
-					relayed(each, { ...each, hook: null, hookRequest: null, audienceEpochs: {} }, []),
+					relayed(each, { ...each, hook: null, hookRequest: null, audienceEpochs: {} }, [], 1),
 				),
 			),
 		);

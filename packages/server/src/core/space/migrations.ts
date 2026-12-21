@@ -762,6 +762,33 @@ export const MIGRATIONS = {
 			) WITHOUT ROWID
 		`;
 	}),
+	"0038_relay_versions": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+
+		// The number of the last read a person's store's relay gave out (`RelayStore.readNumber`),
+		// which every head it sends carries: one row, written as the first is given out. Only a
+		// person's store writes it. Safe to run again. Rolled back, the code before neither reads nor
+		// writes it, and rolled forward again, the reads carry on above it.
+		yield* sql`
+			CREATE TABLE IF NOT EXISTS relay_reads (
+				id INTEGER PRIMARY KEY CHECK (id = 1),
+				last INTEGER NOT NULL
+			)
+		`;
+		// The number of the latest read the workspace's store took a head of each shared ask from, by
+		// its owner and id, as ids are unique only within a store (`SharedStore.versions`): a head read
+		// before it moves nothing. Written with the pointers the head moves, and dropped with the
+		// owner's as their removal begins. Only the workspace's store writes it. Safe to run again.
+		// Rolled back, the code before neither reads nor writes it, and takes every head as it lands.
+		yield* sql`
+			CREATE TABLE IF NOT EXISTS shared_versions (
+				owner TEXT NOT NULL,
+				ask_id TEXT NOT NULL,
+				version INTEGER NOT NULL,
+				PRIMARY KEY (owner, ask_id)
+			) WITHOUT ROWID
+		`;
+	}),
 };
 
 /** The migrations as Effect's migrator runs them, those newer than the newest a store recorded. */

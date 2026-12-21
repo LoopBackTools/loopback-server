@@ -28,7 +28,7 @@ import { IdentityStore } from "./outbox-store.ts";
 import { pausedShared } from "./paused-feed.ts";
 import { PauseWords } from "./pauses.ts";
 import { leavesJob } from "./rooms.ts";
-import { buildOf, Outdated, platformRetryable, restarter } from "../../restart.ts";
+import { buildOf, isOlder, Outdated, platformRetryable, restarter } from "../../restart.ts";
 import type { Calling } from "../../restart.ts";
 import {
 	encodeExit,
@@ -624,6 +624,8 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 	/**
 	 * Runs one of the store's operations on the arguments it decodes them to, and answers with its
 	 * Exit, encoded for the trip back. The operation runs as the envelope's reader reads this store.
+	 * Arguments from older code than its own that it can't read, it refuses as `Outdated`, as that
+	 * code makes the call again once it is newer (`readArguments`).
 	 * The store first meets the build of the edge whose call it is, when the envelope names one: a later
 	 * one than any it has met is told to its inbox sockets that heard an earlier one (`Inboxes.meet`).
 	 */
@@ -671,7 +673,14 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 					this.#alarm.wake(),
 					Effect.flatMap(this[readingHook](envelope.reader), (reader) =>
 						this.#readAs(
-							Effect.flatMap(readArguments(method, args), (read) => operation(...read)),
+							Effect.flatMap(
+								readArguments(
+									method,
+									args,
+									isOlder(envelope, { revision: REVISION, build: this.#ownBuild }),
+								),
+								(read) => operation(...read),
+							),
 							reader,
 						),
 					),
