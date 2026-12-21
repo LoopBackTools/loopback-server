@@ -178,13 +178,12 @@ export class Waiting extends Context.Service<
 /** What a wait's opening found: its claim ended, something it waits for there already, or neither. */
 export type Opening = "ended" | "matched" | "waiting";
 
-/** Closes a socket, which may be closing already. */
+/**
+ * Closes a socket. One closing or closed already, as the board's erasure closes every socket, is left
+ * as it is, as `close` leaves it.
+ */
 const closing = (socket: WebSocket, code: number, reason: string) => {
-	try {
-		socket.close(code, reason);
-	} catch {
-		// Closing already, as the board's erasure closes every socket.
-	}
+	socket.close(code, reason);
 };
 
 /**
@@ -205,11 +204,10 @@ export class Waits {
 				wake: (matches) => this.#wake(matches),
 				wakeAs: (name) =>
 					Effect.sync(() => {
+						// One no longer open misses the frame; its check finds the task as it stands.
 						for (const socket of this.#open(waitTag(name))) {
-							try {
+							if (socket.readyState === WebSocket.READY_STATE_OPEN) {
 								socket.send(WAKE_FRAME);
-							} catch {
-								// A socket that is closing misses the frame; its check finds the task as it stands.
 							}
 						}
 					}),
@@ -290,12 +288,9 @@ export class Waits {
 	#wake<R>(matches: (waitFor: WaitFor) => Effect.Effect<boolean, never, R>) {
 		return Effect.gen({ self: this }, function* () {
 			for (const { socket, waitFor } of this.#waits()) {
-				if (yield* matches(waitFor)) {
-					try {
-						socket.send(WAKE_FRAME);
-					} catch {
-						// A socket that is closing misses the frame; its agent's next wait finds what came.
-					}
+				// One no longer open misses the frame; its agent's next wait finds what came.
+				if ((yield* matches(waitFor)) && socket.readyState === WebSocket.READY_STATE_OPEN) {
+					socket.send(WAKE_FRAME);
 				}
 			}
 		});
@@ -375,11 +370,10 @@ export const openWait = Effect.fn("Waiting.openWait")(function* (
 
 	const waiter: Waiter = {
 		next: Queue.take(opened.said),
+		// One no longer open isn't pinged: `next` says it closed.
 		ping: Effect.sync(() => {
-			try {
+			if (opened.socket.readyState === WebSocket.READY_STATE_OPEN) {
 				opened.socket.send("ping");
-			} catch {
-				// Closing: `next` says so.
 			}
 		}),
 	};

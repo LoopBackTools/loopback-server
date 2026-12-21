@@ -24,7 +24,7 @@ export const serverLine = (root: string): PackOptions => ({
 	// src/log, so a change to what a package ships could leave either behind without anything failing.
 	// A deployment imports each of the server's subpaths by name, and each of Messages', so every one
 	// ships its types and its code, as publishConfig.exports names them: the server's /body, /composite,
-	// /core, /edge, /log, /names, /release, /restart, /rpc and /wire, and Messages' /client, /contract,
+	// /core, /edge, /log, /names, /release, /restart, /rpc, /sockets and /wire, and Messages' /client, /contract,
 	// /contract/document, /contract/schema, /core, /edge, /rpc and /wire, and Connect's /contract,
 	// /contract/document, /contract/schema, /edge and /store. Messages' contract document, and Connect's,
 	// imports the OpenAPI document of each of its revisions, which its build copies into dist/openapi.
@@ -54,6 +54,8 @@ export const serverLine = (root: string): PackOptions => ({
 			"dist/src/rpc/index.js",
 			"dist/src/rpc/wire.d.ts",
 			"dist/src/rpc/wire.js",
+			"dist/src/sockets.d.ts",
+			"dist/src/sockets.js",
 		],
 		"@loopbacktools/messages": [
 			"dist/openapi/",

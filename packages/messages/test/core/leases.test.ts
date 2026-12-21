@@ -620,6 +620,63 @@ describe("a name's lease", () => {
 	);
 
 	it.effect(
+		"throws only fixed text, with no cause, for a failing alarm that can't be set again, and logs why in its one line",
+		() =>
+			Effect.gen(function* () {
+				const { board, start } = heldBoard();
+				yield* claim(board, "reviewer");
+				yield* holdAt(board, start + NAME_LEASE_MS);
+				const words = `words-${crypto.randomUUID()}`;
+
+				// The board's names can't be read, so the alarm fails, and its storage refuses the alarm
+				// too, with an error quoting the words.
+				yield* Effect.promise(() =>
+					runInDurableObject(stubOf(board), (_board, state) => {
+						state.storage.sql.exec("ALTER TABLE names RENAME TO names_away");
+						Object.assign(state.storage, {
+							setAlarm: async () => {
+								throw new Error(`No alarm for ${words}`);
+							},
+						});
+					}),
+				);
+
+				// Caught, not written: the line is the test's to read.
+				const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+				// What the alarm threw, as the cause of the failure Effect wraps it in.
+				const { cause: thrown } = yield* Effect.flip(
+					Effect.tryPromise(() => runDurableObjectAlarm(stubOf(board))),
+				);
+
+				const failed = logged.mock.calls.filter(
+					([line]) => Predicate.hasProperty(line, "event") && line.event === EVENTS.alarmFailed,
+				);
+
+				logged.mockRestore();
+
+				expect(failed).toEqual([
+					[
+						expect.objectContaining({
+							message: "A board's alarm failed, and is tried again",
+							// Why it couldn't be set again, first: the error the storage threw here.
+							"exception.type": "Error",
+							"exception.stacktrace": expect.stringMatching(/^Error\n +at [^\n]*leases\.test\.ts/),
+							"loopback.failures": 2,
+						}),
+					],
+				]);
+				expect(JSON.stringify(failed)).not.toContain(words);
+				// The runtime is handed fixed text alone: no cause, which it may report too.
+				expect(thrown).toMatchObject({
+					name: "AlarmFailed",
+					message: "A board's alarm failed. The board logged why.",
+				});
+				expect(thrown).not.toHaveProperty("cause");
+			}),
+	);
+
+	it.effect(
 		"keeps with a lapse how many messages were waiting, from a call and from the alarm",
 		() =>
 			Effect.gen(function* () {

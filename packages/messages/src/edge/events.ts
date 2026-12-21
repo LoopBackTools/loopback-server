@@ -479,11 +479,8 @@ const stream = async (
 				signal.removeEventListener("abort", finish);
 			}
 
-			try {
-				socket.close(1000, "The stream ended.");
-			} catch {
-				// Closed already, by the board.
-			}
+			// One closed already, by the board, is left as it is, as `close` leaves it.
+			socket.close(1000, "The stream ended.");
 
 			resolve();
 		};

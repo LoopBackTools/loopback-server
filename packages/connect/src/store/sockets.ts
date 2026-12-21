@@ -1,7 +1,12 @@
+import { log } from "@loopbacktools/server/log";
 import { Context, Option, Schema } from "effect";
 import type { ToMac } from "../contract/index.ts";
 import { MINUTE, SAID_A_MINUTE } from "../domain/limits.ts";
+import { CONNECT, EVENTS } from "../log/index.ts";
 import { Called } from "./calls.ts";
+
+/** The store's writer, for what its sockets log outside Effect. */
+const write = log(CONNECT);
 
 /**
  * The store's open WebSockets, which the platform keeps while the store sleeps. Each carries a tag
@@ -89,15 +94,13 @@ export const isNewer = (socket: WebSocket, { signed, taken }: Called): boolean =
 	);
 };
 
-/** Closes a socket, which may be closing already. */
+/**
+ * Closes a socket. One closing or closed already is left as it is, as `close` leaves it, and marked
+ * closed here all the same.
+ */
 export const close = (socket: WebSocket, code: number, reason: string): void => {
 	carry(socket, { closedHere: true });
-
-	try {
-		socket.close(code, reason);
-	} catch {
-		// Closing already.
-	}
+	socket.close(code, reason);
 };
 
 /** Closes a socket that we can't go on with. Nothing is lost: whoever it is of connects again. */
@@ -105,12 +108,27 @@ export const giveUp = (socket: WebSocket): void => {
 	close(socket, 1011, "Something went wrong here. Connect again.");
 };
 
-/** Sends on a socket, which may be closing already: then nobody is there to hear it. */
+/**
+ * The close code a socket that refused a message while open is closed with: Message Too Big, as the
+ * platform refuses a message larger than it takes.
+ */
+const SEND_REFUSED = 1009;
+
+/**
+ * Sends on a socket. One no longer open misses it: nobody is there to hear it. One still open that
+ * refuses it, as the platform refuses a message too large to take, would stay open having missed it:
+ * the refusal is logged, and the socket closed with `SEND_REFUSED`, so whoever it is of connects again.
+ */
 export const send = (socket: WebSocket, text: string): void => {
+	if (socket.readyState !== WebSocket.OPEN) {
+		return;
+	}
+
 	try {
 		socket.send(text);
-	} catch {
-		// Closing already.
+	} catch (error) {
+		write.error(EVENTS.frameRefused, "A socket refused a message, so it's closed", {}, error);
+		close(socket, SEND_REFUSED, "A message couldn't be sent.");
 	}
 };
 

@@ -27,7 +27,7 @@ line and how a store meets newer code.
 `scripts/architecture.test.ts` and `packages/server/test/arch` hold the direction. The edge
 reaches the core only through `rpc/`, and the core knows nothing of the edge or the release check.
 
-## The 10 entry points of `server`
+## The 11 entry points of `server`
 
 | Entry point                       | Runs in          | What it is                                                                                                                                                                                                                                                                                                                  |
 | --------------------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -40,6 +40,7 @@ reaches the core only through `rpc/`, and the core knows nothing of the edge or 
 | `@loopbacktools/server/names`     | any Worker       | `nameProblem` and `NAME_MAX`: the rule `jwtGate` holds a display name to, with the reason, for a login to refuse at save. It imports nothing.                                                                                                                                                                               |
 | `@loopbacktools/server/release`   | Node             | `packRelease`, `checkReleases`: release lines, the check that an install is them, and the readers of the pin and the vendor note.                                                                                                                                                                                           |
 | `@loopbacktools/server/restart`   | any Worker       | How a store meets newer code, and how each call to one is made (`buildOf`, `isLater`, `Outdated`, `OUTDATED_RETRY`, `RESTART_DELAY_MS`, `restarter`, `restartReason`, `isRestart`, `storeCalls`, `platformRetryable`, `alarmTime`, and the types `Calling` and `Running`), for the server's stores and Messages'.           |
+| `@loopbacktools/server/sockets`   | any Worker       | `answerClose`: how a Durable Object's `webSocketClose` answers a socket's Close with one of its own (RFC 6455, section 5.5.1), with the client's code where it may be sent back and 1000 where it may not (section 7.4.1), for the server's stores and rooms, Messages' boards and Connect's stores. It imports nothing.    |
 | `@loopbacktools/server/composite` | any Worker, Node | The joined signature of RFC 10073, ML-DSA-87 with ECDSA P-384, good only where both halves are: pairs, signatures under a context, compact JWS, and halves made in two places. It imports nothing. A Worker needs the flag `webcrypto_modern_algorithms`, and Node 24.7 or later; anywhere else it answers `"unsupported"`. |
 
 The core holds each person's asks in a `Person` Durable Object of their own, and each workspace's

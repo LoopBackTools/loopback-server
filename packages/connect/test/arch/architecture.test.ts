@@ -40,6 +40,7 @@ const LAYERS: Layers = {
 			"cloudflare:workers",
 			"@loopbacktools/server/log",
 			"@loopbacktools/server/restart",
+			"@loopbacktools/server/sockets",
 		],
 	},
 	"src/edge": {

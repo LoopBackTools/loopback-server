@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- **A socket its client closes with no code is answered at once.** RFC 6455 has an endpoint answer a Close with
+  one of its own, and a client that closes with no code, as `@loopbacktools/client` does, sends none, which
+  arrives as 1005: no endpoint may send that back, so the answer was never sent. The client's socket stayed
+  closing, and the calls it came through stayed open, until its connection dropped. The server's stores and
+  rooms, Messages' boards and Connect's stores now answer with 1000 where the client's code may not be sent
+  back, and with the client's own where it may. They share how, at a new entry point,
+  `@loopbacktools/server/sockets` (`answerClose`). A store that can't answer logs
+  `core.socket_answer_failed`.
 - **`@loopbacktools/connect` joins the line.** It is how a person's devices find their Macs, pair with them
   and are removed, through a service that can take access away and never give it. A deployment
   that doesn't mount it has nothing to set, and runs as before. One that checks the line (`checkReleases`)

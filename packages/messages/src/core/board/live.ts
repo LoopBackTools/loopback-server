@@ -1,4 +1,4 @@
-import { Clock, Context, Effect, Layer, Option, Schema, Semaphore } from "effect";
+import { Cause, Clock, Context, Effect, Layer, Option, Schema, Semaphore } from "effect";
 import type { Entry } from "../../contract/schema.ts";
 import { checkHolder } from "../../domain/claims.ts";
 import { CursorAhead, ThreadNotFound } from "../../domain/errors.ts";
@@ -116,14 +116,47 @@ export class Following extends Context.Service<
 /** What opening a socket needs: who opens it, beside what following needs. */
 type OpenServices = LiveServices | Caller;
 
-/** Closes a socket, which may be closing already. */
+/**
+ * Closes a socket. One closing or closed already, as the board's erasure closes every socket, is left
+ * as it is, as `close` leaves it.
+ */
 const closing = (socket: WebSocket, code: number, reason: string) => {
-	try {
-		socket.close(code, reason);
-	} catch {
-		// Closing already, as the board's erasure closes every socket.
-	}
+	socket.close(code, reason);
 };
+
+/**
+ * The close code a live socket that refused a frame while open is closed with: Message Too Big, as the
+ * platform refuses a message larger than it takes.
+ */
+const SEND_REFUSED = 1009;
+
+/**
+ * Sends a live socket a frame. One no longer open misses it. One still open that refuses it, as the
+ * platform refuses a message too large to take, would stay open having missed it: the refusal is
+ * logged, and the socket closed with `SEND_REFUSED`, so its client reconnects, as the server's inbox
+ * sockets are (packages/server/src/core/space/sockets.ts).
+ */
+const sendFrame = (socket: WebSocket, frame: string) =>
+	Effect.suspend(() => {
+		if (socket.readyState !== WebSocket.READY_STATE_OPEN) {
+			return Effect.void;
+		}
+
+		try {
+			socket.send(frame);
+
+			return Effect.void;
+		} catch (error) {
+			closing(socket, SEND_REFUSED, "A frame couldn't be sent.");
+
+			return Effect.logError(
+				"A board's live socket refused a frame, so it's closed",
+				Cause.die(error),
+			).pipe(
+				Effect.annotateLogs({ event: EVENTS.frameRefused, "loopback.frame.chars": frame.length }),
+			);
+		}
+	});
 
 /** Whether the credential a socket was opened with has run out by `now`. */
 const ranOut = ({ until }: Follow, now: number) => until !== null && until <= now;
@@ -197,11 +230,10 @@ const frameTo = (socket: WebSocket, follow: Follow) =>
 		const last = read.found.rows.at(-1)?.seq;
 
 		if (opened.length > 0) {
-			try {
-				socket.send(JSON.stringify({ type: "entries", entries: opened, head: read.head }));
-			} catch {
-				// A socket that is closing misses the frame.
-			}
+			yield* sendFrame(
+				socket,
+				JSON.stringify({ type: "entries", entries: opened, head: read.head }),
+			);
 		}
 
 		const { more } = read.found;

@@ -2,6 +2,7 @@ import { SqliteClient, SqliteMigrator } from "@effect/sql-sqlite-do";
 import { loggerLayer } from "@loopbacktools/server/log";
 import { buildOf, restarter } from "@loopbacktools/server/restart";
 import type { Calling } from "@loopbacktools/server/restart";
+import { answerClose } from "@loopbacktools/server/sockets";
 import { DurableObject } from "cloudflare:workers";
 import {
 	Cause,
@@ -575,11 +576,7 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 			);
 		}
 
-		try {
-			socket.close(code, reason);
-		} catch {
-			// Already closed, as it is on compatibility dates that answer a close by themselves.
-		}
+		answerClose(socket, code, reason);
 	}
 
 	override async webSocketError(socket: WebSocket): Promise<void> {

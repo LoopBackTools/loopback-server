@@ -81,12 +81,10 @@ export class Waits {
 			server.serializeAttachment(accepted);
 
 			// Never handed over, so never counted as an agent waiting.
+			// One closing already, as the store's erasure closes every socket, is left as it is, as `close`
+			// leaves it.
 			const unstarted = Effect.sync(() => {
-				try {
-					server.close(1000, "No wait was started.");
-				} catch {
-					// Closing already, as the store's erasure closes every socket.
-				}
+				server.close(1000, "No wait was started.");
 			});
 
 			const started = yield* startWaiting(askId, afterSeq).pipe(
@@ -133,27 +131,29 @@ export class Waits {
 			);
 	}
 
-	/** Sends each of these waits the reply frame: its call takes its reply, or learns why it can't. */
+	/**
+	 * Sends each of these waits the reply frame: its call takes its reply, or learns why it can't. One
+	 * that is no longer open misses it, and its agent's next wait finds the reply.
+	 */
 	#wake(waiters: ReadonlyArray<WebSocket>): Effect.Effect<void> {
 		return Effect.sync(() => {
 			for (const socket of waiters) {
-				try {
+				if (socket.readyState === WebSocket.READY_STATE_OPEN) {
 					socket.send(REPLY_FRAME);
-				} catch {
-					// A socket that is closing misses the frame; its agent's next wait finds the reply.
 				}
 			}
 		});
 	}
 
-	/** Tells every wait of the named blocking call `call` that its caller cancelled it. */
+	/**
+	 * Tells every wait of the named blocking call `call` that its caller cancelled it. One that is no
+	 * longer open has stopped waiting already.
+	 */
 	#leave(call: string): Effect.Effect<void> {
 		return Effect.sync(() => {
 			for (const socket of this.#ctx.getWebSockets(callTag(call))) {
-				try {
+				if (socket.readyState === WebSocket.READY_STATE_OPEN) {
 					socket.send(LEFT_FRAME);
-				} catch {
-					// A socket that is closing has stopped waiting already.
 				}
 			}
 		});

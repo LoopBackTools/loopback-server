@@ -307,6 +307,17 @@ describe("a room's relay", () => {
 	});
 });
 
+/** The code a socket's Close is answered with, or that none came within a second of listening. */
+const answered = (socket: WebSocket) =>
+	Promise.race([
+		new Promise<number>((resolve) => {
+			socket.addEventListener("close", (event) => resolve(event.code));
+		}),
+		new Promise<"unanswered">((resolve) => {
+			setTimeout(() => resolve("unanswered"), 1000);
+		}),
+	]);
+
 describe("a room as its sockets close", () => {
 	it("tells the others when a person's only socket closes", async () => {
 		const room = freshRoom();
@@ -334,6 +345,21 @@ describe("a room as its sockets close", () => {
 
 		expect(peersOf(told)).toHaveLength(2);
 		expect(peersOf(told).find((peer) => peer.id === "ann")?.clients).toEqual([a1.admitted.client]);
+	});
+
+	it("answers a client that closes its socket with no code with a Close of 1000, and one that closes with 4000 with 4000", async () => {
+		const room = freshRoom();
+		const a = await open(room, admit("ann"));
+		const b = await open(room, admit("bob"));
+		const ann = answered(a.socket);
+		const bob = answered(b.socket);
+
+		// A Close with no code arrives as 1005, which no endpoint may send back.
+		a.socket.close();
+		b.socket.close(4000, "The client's own.");
+
+		expect(await ann).toBe(1000);
+		expect(await bob).toBe(4000);
 	});
 
 	it("stores no peer or presence, only its documents and agents", async () => {

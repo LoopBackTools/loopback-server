@@ -436,23 +436,19 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 
 							return { socket, said };
 						}),
+						// One closing or closed already is left as it is, as `close` leaves it.
 						({ socket }) =>
 							Effect.sync(() => {
-								try {
-									socket.close(1000, "The agent stopped waiting.");
-								} catch {
-									// Already closed.
-								}
+								socket.close(1000, "The agent stopped waiting.");
 							}),
 					);
 
 					const waiter: Waiter = {
 						next: Queue.take(opened.said),
+						// One no longer open isn't pinged: `next` says it closed.
 						ping: Effect.sync(() => {
-							try {
+							if (opened.socket.readyState === WebSocket.READY_STATE_OPEN) {
 								opened.socket.send("ping");
-							} catch {
-								// Closing: `next` says so.
 							}
 						}),
 					};

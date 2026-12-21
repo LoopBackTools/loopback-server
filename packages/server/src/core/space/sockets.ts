@@ -156,12 +156,7 @@ const sendQuietly = (socket: WebSocket, frame: string) => {
 			{ "loopback.frame.chars": frame.length },
 			error,
 		);
-
-		try {
-			socket.close(SEND_REFUSED, "A frame couldn't be sent.");
-		} catch {
-			// Closing already.
-		}
+		socket.close(SEND_REFUSED, "A frame couldn't be sent.");
 	}
 };
 
@@ -314,8 +309,16 @@ export class Inboxes {
 
 			try {
 				socket.serializeAttachment({ ...inbox, edgeBuild: build });
-			} catch {
-				// Closing: its reconnect is told after its first frame.
+			} catch (error) {
+				// A socket closing or closed keeps its attachment all the same: only one past what the
+				// platform keeps is refused. It's closed, and its reconnect is told after its first frame.
+				write.error(
+					EVENTS.attachmentRefused,
+					"An inbox socket couldn't keep the build it was to be told of, so it's closed",
+					{},
+					error,
+				);
+				socket.close(SEND_REFUSED, "A frame couldn't be sent.");
 				continue;
 			}
 
@@ -575,13 +578,12 @@ export class Inboxes {
 		}
 	}
 
-	/** Closes an inbox socket that other code accepted: it reconnects, onto this code. */
+	/**
+	 * Closes an inbox socket that other code accepted: it reconnects, onto this code. One closing or
+	 * closed already is left as it is, as `close` leaves it.
+	 */
 	#reconnect(socket: WebSocket) {
-		try {
-			socket.close(RECONNECT_ONTO_NEW_CODE, "Loopback was updated.");
-		} catch {
-			// Already closing.
-		}
+		socket.close(RECONNECT_ONTO_NEW_CODE, "Loopback was updated.");
 	}
 
 	/**
@@ -771,7 +773,10 @@ export class Inboxes {
 		this.#close(inboxes, socket, principals, START_AFRESH, reason);
 	}
 
-	/** Lets go of an inbox socket, and closes it with `code`, saying why. */
+	/**
+	 * Lets go of an inbox socket, and closes it with `code`, saying why. One closing or closed already
+	 * is left as it is, as `close` leaves it.
+	 */
 	#close(
 		inboxes: Map<string, Set<WebSocket>>,
 		socket: WebSocket,
@@ -780,12 +785,7 @@ export class Inboxes {
 		reason: string,
 	) {
 		this.#release(inboxes, socket, principals);
-
-		try {
-			socket.close(code, reason);
-		} catch {
-			// Already closing.
-		}
+		socket.close(code, reason);
 	}
 
 	/**

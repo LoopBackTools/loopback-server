@@ -28,6 +28,11 @@ export const EVENTS = {
 	unanswered: "connect.unanswered",
 	/** A Mac said too much in a minute, as one caught in a loop would, so it was cut off: a warning. */
 	saidTooMuch: "connect.said_too_much",
+	/**
+	 * A socket refused a message while open, as one too large, so it was closed for whoever it is of
+	 * to connect again: an error.
+	 */
+	frameRefused: "connect.frame_refused",
 	/** A tunnel hasn't become what it should for a day, and is still being tried: an error, once. */
 	tunnelStuck: "connect.tunnel_stuck",
 	/**

@@ -52,6 +52,11 @@ export const EVENTS = {
 	 */
 	liveFailed: "messages.live_failed",
 	/**
+	 * A board's live socket refused a frame while open, as one too large, so it's closed for its client
+	 * to reconnect: an error.
+	 */
+	frameRefused: "messages.frame_refused",
+	/**
 	 * A board's projection passed over an entry it can't decode (a claim's holder, a post's or a
 	 * reply's addressees), named by its seq and kind alone, never its content: a warning, once, and
 	 * the checkpoint moves past it.

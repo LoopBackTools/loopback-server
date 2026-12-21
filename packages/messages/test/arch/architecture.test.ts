@@ -123,7 +123,7 @@ const LAYERS: Layers = {
 		packages: ["effect"],
 	},
 	"src/core": {
-		what: "the domain, the contract, the RPC, the line, how a store meets newer code, Effect, SQLite on Durable Objects and the Workers runtime",
+		what: "the domain, the contract, the RPC, the line, how a store meets newer code, how a socket's Close is answered, Effect, SQLite on Durable Objects and the Workers runtime",
 		reaches: ["src/domain", "src/contract", "src/rpc", "src/log"],
 		packages: [
 			"effect",
@@ -131,6 +131,7 @@ const LAYERS: Layers = {
 			"cloudflare:workers",
 			"@loopbacktools/server/log",
 			"@loopbacktools/server/restart",
+			"@loopbacktools/server/sockets",
 		],
 	},
 	// The routes and tools generated into the edge's own `generated/` are written with zod, Hono's

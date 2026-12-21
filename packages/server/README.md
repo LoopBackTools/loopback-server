@@ -1,6 +1,6 @@
 # @loopbacktools/server
 
-The [Loopback](https://github.com/LoopBackTools/loopback) server, in 10 entry points:
+The [Loopback](https://github.com/LoopBackTools/loopback) server, in 11 entry points:
 
 | Entry point                       | What it is                                                                                                                                                                                                                                                                                                                                      |
 | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -13,6 +13,7 @@ The [Loopback](https://github.com/LoopBackTools/loopback) server, in 10 entry po
 | `@loopbacktools/server/names`     | `nameProblem`, `NAME_MAX`: the rule the JWT gate holds a display name to, with the reason, for a login to refuse at save. It imports nothing.                                                                                                                                                                                                   |
 | `@loopbacktools/server/release`   | `packRelease`, `checkReleases`: release lines, the check that an install is them, and the readers of the pin and the vendor note.                                                                                                                                                                                                               |
 | `@loopbacktools/server/restart`   | `buildOf`, `isLater`, `Outdated`, `OUTDATED_RETRY`, `RESTART_DELAY_MS`, `restarter`, `restartReason`, `isRestart`, `storeCalls`, `platformRetryable`, `alarmTime` and the types `Calling` and `Running`: how a store meets newer code, how each call to one is made, and when its alarm is set for, for the server's stores and Messages'.      |
+| `@loopbacktools/server/sockets`   | `answerClose`: how a Durable Object's `webSocketClose` answers a socket's Close with one of its own, as RFC 6455 says it must, with the client's code where it may be sent back and 1000 where it may not. It imports nothing.                                                                                                                  |
 | `@loopbacktools/server/composite` | `generateCompositeKeyPair`, `compositeSign`, `compositeVerify`, `signCompactJws`, `verifyCompactJws`, `joinCompositeSignature` and the rest: the joined signature of RFC 10073, ML-DSA-87 with ECDSA P-384, good only where both halves are: pairs, signatures under a context, compact JWS, and halves made in two places. It imports nothing. |
 
 ```sh

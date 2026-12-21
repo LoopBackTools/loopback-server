@@ -453,6 +453,38 @@ describe("an inbox's socket", () => {
 		inbox.socket.close();
 		waiting.webSocket?.close();
 	});
+
+	it("answers a client that closes its socket with no code with a Close of 1000, at once", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const own = await follow(ada, "own");
+		const workspace = await follow(ada, "workspace");
+		await caughtUp(own, workspace);
+
+		// A Close with no code arrives as 1005, which no endpoint may send back.
+		own.socket.close();
+		workspace.socket.close();
+
+		expect(await own.closedSoon()).toBe(1000);
+		expect(await workspace.closedSoon()).toBe(1000);
+	});
+
+	it("answers a client's Close with the client's own code, where it may be sent back", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const normal = await follow(ada, "own");
+		const going = await follow(ada, "own");
+		const own = await follow(ada, "own");
+		await caughtUp(normal, going, own);
+
+		normal.socket.close(1000, "Done.");
+		going.socket.close(1001, "Going away.");
+		own.socket.close(4000, "The client's own.");
+
+		expect(await normal.closedSoon()).toBe(1000);
+		expect(await going.closedSoon()).toBe(1001);
+		expect(await own.closedSoon()).toBe(4000);
+	});
 });
 
 /** A build `minutes` after this deploy's, as a later edge's is; before it, for fewer than none. */
@@ -540,6 +572,53 @@ describe("the version an inbox socket hears", () => {
 
 		for (const each of [own, workspace, bos]) {
 			each.socket.close();
+		}
+	});
+
+	it("closes a socket that can't keep a later build it is told of, with 1009, and logs why", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const own = await follow(ada, "own");
+		await own.untilAll(2);
+		// The store's end of her socket refuses its next attachment, as the platform refuses one past
+		// what it keeps.
+		await runInDurableObject(personStub(space, "ada"), (_object, state) => {
+			const [socket] = state.getWebSockets();
+
+			if (socket === undefined) {
+				throw new Error("No socket held.");
+			}
+
+			socket.serializeAttachment = () => {
+				throw new RangeError("The attachment is too large.");
+			};
+		});
+		const logged = vi.spyOn(console, "error");
+
+		try {
+			const later = buildAfter(1);
+			expect((await core().Snapshots_read(through(ada, later), {})).status).toBe(200);
+			expect(await own.closedSoon()).toBe(1009);
+			expect(buildsHeard(own)).toEqual([buildOf(env)]);
+
+			const refused = logged.mock.calls.filter(([line]) => {
+				const written: { event?: unknown } | undefined = line;
+
+				return written?.event === "core.attachment_refused";
+			});
+
+			expect(refused).toEqual([
+				[
+					expect.objectContaining({
+						message: "An inbox socket couldn't keep the build it was to be told of, so it's closed",
+						"service.name": "loopback-core",
+						"exception.type": "RangeError",
+					}),
+				],
+			]);
+			expect(JSON.stringify(refused)).not.toContain("The attachment is too large.");
+		} finally {
+			logged.mockRestore();
 		}
 	});
 

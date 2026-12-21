@@ -2,6 +2,7 @@ import { SqliteClient } from "@effect/sql-sqlite-do";
 import { log, loggerLayer, SafeMessage } from "@loopbacktools/server/log";
 import { alarmTime, buildOf, Outdated, restarter } from "@loopbacktools/server/restart";
 import type { Calling, Running } from "@loopbacktools/server/restart";
+import { answerClose } from "@loopbacktools/server/sockets";
 import { DurableObject } from "cloudflare:workers";
 import {
 	Cause,
@@ -82,8 +83,9 @@ class NeedsNewerCode extends Error {
 
 /**
  * What a board's alarm that failed, and couldn't be set again, throws to the runtime, which tries it
- * again: fixed text, so what the runtime records of it holds nothing of what failed, which the board
- * logged, as the server's stores throw theirs (packages/server/src/core/space/object.ts).
+ * again: fixed text alone, with no cause, so what the runtime records of it holds nothing of what
+ * failed, which the board logged, why it couldn't be set again included, as the server's stores
+ * throw theirs (packages/server/src/core/space/object.ts).
  */
 class AlarmFailed extends Error {
 	static readonly [SafeMessage] = "A board's alarm failed. The board logged why.";
@@ -570,16 +572,12 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 	override async webSocketMessage(): Promise<void> {}
 
 	/**
-	 * A wait's socket closed, as its core stopped waiting, or a live socket did. The board keeps
+	 * A wait's socket closed, as its core stopped waiting, or a live socket did. Its Close is answered
+	 * with the board's own (`answerClose`), so the other end's socket closes now. The board keeps
 	 * nothing of either but the socket, so there is nothing to tell.
 	 */
 	override async webSocketClose(socket: WebSocket, code: number, reason: string): Promise<void> {
-		// Completes the close on compatibility dates before automatic replies to a close (2026-04-07).
-		try {
-			socket.close(code, reason);
-		} catch {
-			// Already closed.
-		}
+		answerClose(socket, code, reason);
 	}
 
 	/**
@@ -587,7 +585,8 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 	 * wait tasks a day old, and is set for the next of either (`alarm`); while its stored data needs
 	 * newer code, it runs nothing. One that fails is logged once, here, with what failed, and set again
 	 * ten seconds on, as the server's stores set theirs; one that can't be set again either throws,
-	 * with fixed text, for the runtime to try it again.
+	 * with fixed text, for the runtime to try it again, and its one line holds why it couldn't be set
+	 * again beside what failed.
 	 */
 	override async alarm(): Promise<void> {
 		// Its stored data needs newer code: it runs nothing, and isn't set again until that code is back.
@@ -601,14 +600,26 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 			return;
 		}
 
-		if (!Cause.hasInterruptsOnly(exit.cause)) {
-			write.error(EVENTS.alarmFailed, "A board's alarm failed, and is tried again", {}, exit.cause);
-		}
+		// Why it couldn't be set again, logged and never thrown: the runtime is handed fixed text alone.
+		let unset: { readonly why: unknown } | undefined;
 
 		try {
 			// Outside the board's runtime, which may be what failed: setting it needs nothing of it.
 			await this.ctx.storage.setAlarm(alarmTime(this.#now() + RETRY_AFTER_MS));
-		} catch {
+		} catch (error) {
+			unset = { why: error };
+		}
+
+		if (unset !== undefined || !Cause.hasInterruptsOnly(exit.cause)) {
+			write.error(
+				EVENTS.alarmFailed,
+				"A board's alarm failed, and is tried again",
+				{},
+				unset === undefined ? exit.cause : Cause.combine(Cause.die(unset.why), exit.cause),
+			);
+		}
+
+		if (unset !== undefined) {
 			throw new AlarmFailed();
 		}
 	}
@@ -623,12 +634,9 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 	 */
 	async erase(): Promise<void> {
 		await this.ctx.blockConcurrencyWhile(async () => {
+			// One closing or closed already is left as it is, as `close` leaves it.
 			for (const socket of this.ctx.getWebSockets()) {
-				try {
-					socket.close(1000, "The board was erased.");
-				} catch {
-					// Already closing.
-				}
+				socket.close(1000, "The board was erased.");
 			}
 
 			const erased = this.#runtime;

@@ -7,7 +7,7 @@ import type { Import } from "../tools/architecture/imports.ts";
 /**
  * Every dependency in the workspace points inward, towards the contract:
  *
- *     server/core        →  contract, server/rpc, server/log, server/restart.ts
+ *     server/core        →  contract, server/rpc, server/log, server/restart.ts, server/sockets.ts
  *     server/rpc         →  contract, server/log
  *     server/edge        →  contract, server/rpc, server/log, server/names.ts, server/body.ts,
  *                           server/restart.ts, server/composite.ts
@@ -15,6 +15,7 @@ import type { Import } from "../tools/architecture/imports.ts";
  *     server/names.ts    →  nothing at all
  *     server/body.ts     →  nothing at all
  *     server/restart.ts  →  nothing of the workspace
+ *     server/sockets.ts  →  nothing at all
  *     server/composite.ts →  nothing at all
  *     server/release     →  Node's own modules, and semver once it has verified it
  *     client             →  contract
@@ -22,26 +23,26 @@ import type { Import } from "../tools/architecture/imports.ts";
  *     messages/contract  →  contract, for its rule for writing and reading a revision
  *     messages/rpc       →  server/rpc
  *     messages/log       →  server/log
- *     messages/core      →  server/log, server/restart
+ *     messages/core      →  server/log, server/restart, server/sockets
  *     messages/edge      →  server/log, server/edge
  *     messages/client    →  nothing of the workspace outside Messages
  *     messages/dev       →  server/core, server/edge: the development edge's composition root
  *     connect/contract   →  nothing of the workspace outside Connect
  *     connect/domain     →  nothing of the workspace outside Connect
  *     connect/log        →  server/log
- *     connect/store      →  server/log, server/restart
+ *     connect/store      →  server/log, server/restart, server/sockets
  *     connect/edge       →  server/log
  *     connect/dev        →  server/core, server/edge: self-hosted Loopback with Connect, to try it
  *
  * Connect belongs to a person and not a workspace, so it is behind no gate of the inbox's and shares
- * only the server's line and how a store meets newer code. Which of its own parts each may reach is
+ * only the server's line, how a store meets newer code and how a socket's Close is answered. Which of its own parts each may reach is
  * held inside it, in packages/connect/test/arch.
  *
  * Messages is a product of its own, released in the server line, so it builds on the server only
  * through what the server publishes: the log line its core and its edge write, the server's RPC's
  * answers' shape, a wait's departures, the treaty its answers are carried in and the adapter that
- * reads them, which its own RPC builds on, how its stores meet newer code, as the server's stores do
- * (`restart.ts`), and the gate and budgets its edge unit is mounted behind; and on Loopback's
+ * reads them, which its own RPC builds on, how its stores meet newer code and answer a socket's
+ * Close, as the server's stores do (`restart.ts`, `sockets.ts`), and the gate and budgets its edge unit is mounted behind; and on Loopback's
  * contract only for how a revision is written and read. It holds a copy
  * of none of them (packages/messages/test/arch). The server's parts may import only the contract,
  * so none of them can import Messages. Which of its own parts each of Messages' may reach is held
@@ -104,9 +105,10 @@ const NAMES = `${SERVER_SRC}/names.ts`;
 const BODY = `${SERVER_SRC}/body.ts`;
 const RESTART = `${SERVER_SRC}/restart.ts`;
 const COMPOSITE = `${SERVER_SRC}/composite.ts`;
+const SOCKETS = `${SERVER_SRC}/sockets.ts`;
 
 /** The server's parts, by the folder or file each one's source is in. Every module is in one. */
-const SERVER_PARTS = [CORE, RPC, EDGE, LOG, RELEASE, NAMES, BODY, RESTART, COMPOSITE];
+const SERVER_PARTS = [CORE, RPC, EDGE, LOG, RELEASE, NAMES, BODY, RESTART, COMPOSITE, SOCKETS];
 
 const MESSAGES_SRC = "packages/messages/src";
 
@@ -130,6 +132,7 @@ const ALLOWED: Reach = {
 	[BODY]: [],
 	[RESTART]: [],
 	[COMPOSITE]: [],
+	[SOCKETS]: [],
 	"packages/client/src": ["@loopbacktools/contract"],
 	// Messages reaches the server only by what the server publishes: its core and its log write the
 	// server's line, and answer as its treaty says; its RPC publishes the server's RPC's answers'
@@ -140,13 +143,21 @@ const ALLOWED: Reach = {
 	"packages/messages/src/contract": ["@loopbacktools/contract"],
 	"packages/messages/src/rpc": ["@loopbacktools/server/rpc"],
 	"packages/messages/src/log": ["@loopbacktools/server/log"],
-	"packages/messages/src/core": ["@loopbacktools/server/log", "@loopbacktools/server/restart"],
+	"packages/messages/src/core": [
+		"@loopbacktools/server/log",
+		"@loopbacktools/server/restart",
+		"@loopbacktools/server/sockets",
+	],
 	"packages/messages/src/edge": ["@loopbacktools/server/log", "@loopbacktools/server/edge"],
 	"packages/messages/src/client": [],
 	"packages/connect/src/contract": [],
 	"packages/connect/src/domain": ["@loopbacktools/server/body"],
 	"packages/connect/src/log": ["@loopbacktools/server/log"],
-	"packages/connect/src/store": ["@loopbacktools/server/log", "@loopbacktools/server/restart"],
+	"packages/connect/src/store": [
+		"@loopbacktools/server/log",
+		"@loopbacktools/server/restart",
+		"@loopbacktools/server/sockets",
+	],
 	"packages/connect/src/edge": ["@loopbacktools/server/log"],
 	// The development edge composes a deployment from the parts: the inbox's core and edge, beside
 	// Messages' own, which it reaches inside its package.
@@ -205,8 +216,9 @@ const packageOf = (part: string) => part.split("/").slice(0, 2).join("/");
  * that needs one more adds that entry here.
  */
 const ALLOWED_REACH: Reach = {
-	// The RPC it answers, the line's helper, and how its stores meet newer code.
-	[CORE]: [RPC, LOG, RESTART],
+	// The RPC it answers, the line's helper, how its stores meet newer code, and how they answer a
+	// socket's Close.
+	[CORE]: [RPC, LOG, RESTART, SOCKETS],
 	// The line's leaf its answers are carried in, and the writer its adapter pages with.
 	[RPC]: [LOG],
 	// Not the package's manifest: the version is generated into `log/`, so no package.json ships. The
@@ -220,14 +232,16 @@ const ALLOWED_REACH: Reach = {
 	[BODY]: [],
 	[RESTART]: [],
 	[COMPOSITE]: [],
+	[SOCKETS]: [],
 };
 
 /**
  * The parts that import nothing at all, not even a package or a type: what a login imports to hold
- * its names to the gate's rule costs it no more than the rule, and a script that imports the joined
- * signature to sign with brings none of the server.
+ * its names to the gate's rule costs it no more than the rule, a script that imports the joined
+ * signature to sign with brings none of the server, and a Durable Object that answers a socket's
+ * Close as the server's do takes nothing else.
  */
-const NOTHING = [NAMES, BODY, COMPOSITE];
+const NOTHING = [NAMES, BODY, COMPOSITE, SOCKETS];
 
 /**
  * The parts that import nothing but Node's own modules (`node:*`) and their own files, and the

@@ -1381,11 +1381,26 @@ describe("a failure at a boundary", () => {
 			});
 		});
 
-		expect(named("core.alarm_failed")).toHaveLength(1);
+		// One line, which holds why the alarm couldn't be set again first, beside the failure that ran it.
+		expect(named("core.alarm_failed").map(({ method, line }) => [method, line])).toEqual([
+			[
+				"error",
+				expect.objectContaining({
+					message: "A store's alarm failed, and is tried again",
+					"exception.type": "StorageFailed",
+					"exception.stacktrace": expect.stringMatching(
+						/^StorageFailed: A store's storage failed\.\n[^]*\[cause\]: Error\n +at [^\n]*boundaries\.test\.ts/,
+					),
+					"loopback.failures": 2,
+				}),
+			],
+		]);
+		// The runtime is handed fixed text alone: no cause, which it may report too.
 		expect(thrown).toMatchObject({
 			name: "AlarmFailed",
 			message: "A store's alarm failed. The store logged why.",
 		});
+		expect(thrown).not.toHaveProperty("cause");
 		// SAFETY: what the runtime is handed for a failed alarm is the store's AlarmFailed, an Error.
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- what the alarm threw is read for an error's fields: checking it is one would add a refusal the test doesn't make today
 		const { name, message, stack } = thrown as Error;

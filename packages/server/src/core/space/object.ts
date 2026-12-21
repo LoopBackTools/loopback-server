@@ -30,6 +30,7 @@ import { PauseWords } from "./pauses.ts";
 import { leavesJob } from "./rooms.ts";
 import { buildOf, isOlder, Outdated, platformRetryable, restarter } from "../../restart.ts";
 import type { Calling } from "../../restart.ts";
+import { answerClose } from "../../sockets.ts";
 import {
 	encodeExit,
 	ERASING_STATUS,
@@ -59,8 +60,8 @@ const SOCKETS_JOB = "sockets";
 
 /**
  * What a store's alarm that failed, and couldn't be set again, throws to the runtime, which tries it
- * again: fixed text, so what the runtime records of it holds nothing of what failed, which the store
- * logged.
+ * again: fixed text alone, with no cause, so what the runtime records of it holds nothing of what
+ * failed, which the store logged, why it couldn't be set again included.
  */
 class AlarmFailed extends Error {
 	static readonly [SafeMessage] = "A store's alarm failed. The store logged why.";
@@ -593,12 +594,9 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 				}
 			}
 
+			// One closing or closed already is left as it is, as `close` leaves it.
 			for (const socket of this.ctx.getWebSockets()) {
-				try {
-					socket.close(1000, "The space was erased.");
-				} catch {
-					// Already closing.
-				}
+				socket.close(1000, "The space was erased.");
 			}
 
 			this.#inboxes.forget();
@@ -872,8 +870,9 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 	 * throw as an uncaught exception, and stops trying after a few. One only interrupted, as the
 	 * store's erasure interrupts everything its old runtime runs, is set again the same way, and not
 	 * logged. Only an alarm that can't be set again, its storage failing that too, is thrown, as
-	 * `AlarmFailed`, which says nothing of it, for the runtime to try again. The alarm is told it
-	 * fired before anything that may fail (`Alarm.fired`).
+	 * `AlarmFailed`, which says nothing of it, for the runtime to try again: the one line logs why it
+	 * couldn't be set again first, beside whatever else failed. The alarm is told it fired before
+	 * anything that may fail (`Alarm.fired`).
 	 */
 	override async alarm(): Promise<void> {
 		this.#alarm.fired();
@@ -886,14 +885,26 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 			return;
 		}
 
-		if (!Cause.hasInterruptsOnly(exit.cause)) {
-			write.error(EVENTS.alarmFailed, "A store's alarm failed, and is tried again", {}, exit.cause);
-		}
+		// Why it couldn't be set again, logged and never thrown: the runtime is handed fixed text alone.
+		let unset: { readonly why: unknown } | undefined;
 
 		try {
 			// Outside the store's runtime, which may be what failed: setting it needs nothing of it.
 			await Effect.runPromise(this.#alarm.retry());
-		} catch {
+		} catch (error) {
+			unset = { why: error };
+		}
+
+		if (unset !== undefined || !Cause.hasInterruptsOnly(exit.cause)) {
+			write.error(
+				EVENTS.alarmFailed,
+				"A store's alarm failed, and is tried again",
+				{},
+				unset === undefined ? exit.cause : Cause.combine(Cause.die(unset.why), exit.cause),
+			);
+		}
+
+		if (unset !== undefined) {
 			throw new AlarmFailed();
 		}
 	}
@@ -905,17 +916,17 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 	override async webSocketMessage(): Promise<void> {}
 
 	/**
-	 * A socket closed. An inbox's is no longer sent changes. A wait's closing is what tells inboxes
-	 * its agent has stopped waiting, as the store's own person, whose agent it was. It runs as one of
-	 * the store's entry points (`#enter`): what fails is logged once, and nothing is thrown to the
-	 * runtime, which would record it as an uncaught exception.
+	 * A socket closed. Its Close is answered with the store's own (`answerClose`), so the client's
+	 * socket closes now, and with it the calls it came through. An inbox's is no longer sent changes.
+	 * A wait's closing is what tells inboxes its agent has stopped waiting, as the store's own person,
+	 * whose agent it was. It runs as one of the store's entry points (`#enter`): what fails is logged
+	 * once, and nothing is thrown to the runtime, which would record it as an uncaught exception.
 	 */
 	override async webSocketClose(socket: WebSocket, code: number, reason: string): Promise<void> {
-		// Completes the close on compatibility dates before automatic replies to a close (2026-04-07).
 		try {
-			socket.close(code, reason);
-		} catch {
-			// Already closed.
+			answerClose(socket, code, reason);
+		} catch (error) {
+			write.error(EVENTS.socketAnswerFailed, "A store couldn't answer a socket's Close", {}, error);
 		}
 
 		const accepted = attachmentOf(socket);

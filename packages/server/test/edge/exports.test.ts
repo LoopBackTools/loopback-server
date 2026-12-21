@@ -195,6 +195,17 @@ describe("the reader of a request's body", () => {
 	});
 });
 
+describe("how a socket's Close is answered", () => {
+	it("is published at `/sockets`, alone, so a Durable Object that imports it takes nothing else", async () => {
+		expect(manifest.exports["./sockets"]).toBe("./src/sockets.ts");
+		expect(manifest.publishConfig.exports["./sockets"]).toEqual({
+			types: "./dist/src/sockets.d.ts",
+			default: "./dist/src/sockets.js",
+		});
+		expect(Object.keys(await import("../../src/sockets.ts")).toSorted()).toEqual(["answerClose"]);
+	});
+});
+
 /** A deployment whose calls wait 300 ms for the person, so a hook's call answers soon. */
 const impatient = () =>
 	deploy({ budgets: () => budgetsFor("free", { ...TEST_BUDGETS, waitMs: 300 }) });

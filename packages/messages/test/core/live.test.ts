@@ -2,7 +2,8 @@ import { SqliteClient } from "@effect/sql-sqlite-do";
 import { describe, expect, it } from "@effect/vitest";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { Deferred, Effect, Exit, Fiber, Layer, Schema } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Predicate, Schema } from "effect";
+import { vi } from "vitest";
 import { LiveFrame } from "../../src/contract/schema.ts";
 import { Entries, WriteLock } from "../../src/core/board/entries.ts";
 import { noWakes, Recipients, Wakes } from "../../src/core/board/projection.ts";
@@ -13,6 +14,7 @@ import { Host } from "../../src/core/board/host.ts";
 import { Caller, Names } from "../../src/core/board/names.ts";
 import { Threads } from "../../src/core/board/threads.ts";
 import { Transactions, transaction } from "../../src/core/storage.ts";
+import { EVENTS } from "../../src/log/index.ts";
 import { liveUpgrade } from "../../src/rpc/index.ts";
 import type { LiveInput, MessagesCaller } from "../../src/rpc/index.ts";
 import type { BoardEnvelope } from "../../src/core/rpc.ts";
@@ -249,6 +251,110 @@ const hears = (heard: ReadonlyArray<number>, seq: number) =>
 
 		return heard.includes(seq);
 	});
+
+/** The code a socket's Close is answered with, or that none came within a second of listening. */
+const closeAnswered = (socket: WebSocket) =>
+	Promise.race([
+		new Promise<number>((resolve) => {
+			socket.addEventListener("close", (event) => resolve(event.code));
+		}),
+		new Promise<"unanswered">((resolve) => {
+			setTimeout(() => resolve("unanswered"), 1000);
+		}),
+	]);
+
+/** A live socket opened through the core for `caller`, following `input`, with nothing read of it. */
+const openedThroughCore = (caller: MessagesCaller, input: LiveInput) =>
+	Effect.gen(function* () {
+		const opened = yield* Effect.promise(() =>
+			core().fetch(liveUpgrade({ caller, input, until: Infinity }, { Upgrade: "websocket" })),
+		);
+
+		const socket = opened.webSocket;
+
+		if (opened.status !== 101 || socket === null) {
+			return yield* Effect.die(new Error(`The live socket wasn't opened: ${opened.status}`));
+		}
+
+		socket.accept();
+
+		return socket;
+	});
+
+describe("a live socket its client closes", () => {
+	it.live(
+		"is answered with a Close of 1000 where it closed with no code, and with 4000 where it closed with 4000",
+		() =>
+			Effect.gen(function* () {
+				const space = freshSpace();
+				const ada = callerIn(space, ADA);
+				const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
+				const silent = yield* openedThroughCore(ada, { board: "alpha", for: reviewer });
+				const own = yield* openedThroughCore(ada, { board: "alpha", for: reviewer });
+				const silentAnswer = closeAnswered(silent);
+				const ownAnswer = closeAnswered(own);
+
+				// A Close with no code arrives as 1005, which no endpoint may send back.
+				silent.close();
+				own.close(4000, "The client's own.");
+
+				expect(yield* Effect.promise(() => silentAnswer)).toBe(1000);
+				expect(yield* Effect.promise(() => ownAnswer)).toBe(4000);
+			}),
+	);
+});
+
+describe("a live socket that refuses a frame while open", () => {
+	it.live("is closed with 1009, and the refusal logged", () =>
+		Effect.gen(function* () {
+			const space = freshSpace();
+			holdWorkspace(space, Date.now() + DAY);
+			const ada = callerIn(space, ADA);
+			const bo = callerIn(space, BO);
+			const board = boardIn(space, "alpha");
+			const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
+			const writer = yield* tokenVia(bo, "alpha", "writer");
+			const socket = yield* openedThroughCore(ada, { board: "alpha", for: reviewer });
+
+			// The board's end of the socket refuses the next frame, as the platform refuses one too large.
+			yield* Effect.promise(() =>
+				runInDurableObject(stubOf(board), (_board, state) => {
+					for (const held of state.getWebSockets()) {
+						held.send = () => {
+							throw new TypeError("The message is too large.");
+						};
+					}
+				}),
+			);
+
+			// Caught, not written: the line is the test's to read.
+			const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+			try {
+				const answer = closeAnswered(socket);
+				yield* postVia(bo, { as: writer, text: "First", to: ["reviewer"] });
+				expect(yield* Effect.promise(() => answer)).toBe(1009);
+
+				const refused = logged.mock.calls.filter(
+					([line]) => Predicate.hasProperty(line, "event") && line.event === EVENTS.frameRefused,
+				);
+
+				expect(refused).toEqual([
+					[
+						expect.objectContaining({
+							message: "A board's live socket refused a frame, so it's closed",
+							"exception.type": "TypeError",
+							"loopback.frame.chars": expect.any(Number),
+						}),
+					],
+				]);
+				expect(JSON.stringify(refused)).not.toContain("The message is too large.");
+			} finally {
+				logged.mockRestore();
+			}
+		}),
+	);
+});
 
 describe("a live socket following a name on a board still catching up", () => {
 	it.live(

@@ -48,6 +48,15 @@ const state = (seen: Seen, held?: string, doing: MacDoing = "awake") => ({
 const macIn = async (person: Person, id: string) =>
 	(await person.devices()).devices.find((device) => device.id === id)?.mac;
 
+/** The code a connection's Close is answered with, or that none came within a second of listening. */
+const answered = (closed: Promise<number>) =>
+	Promise.race([
+		closed,
+		new Promise<"unanswered">((resolve) => {
+			setTimeout(() => resolve("unanswered"), 1000);
+		}),
+	]);
+
 /** Ada, with a Mac whose connection has had its first `seen` read. */
 const connected = async () => {
 	const ada = newPerson();
@@ -151,6 +160,58 @@ describe("a Mac's connection", () => {
 		line.socket.close(1000);
 
 		await expect.poll(async () => JSON.stringify(await ada.everything())).toContain(last.print);
+	});
+
+	it("is answered with a Close of 1000 where the Mac closes it with no code, and with 4000 where it closes it with 4000", async () => {
+		const silent = await connected();
+		const own = await connected();
+		const silentAnswer = answered(silent.line.closed);
+		const ownAnswer = answered(own.line.closed);
+
+		// A Close with no code arrives as 1005, which no endpoint may send back.
+		silent.line.socket.close();
+		own.line.socket.close(4000, "The Mac's own.");
+
+		expect(await silentAnswer).toBe(1000);
+		expect(await ownAnswer).toBe(4000);
+	});
+
+	it("is closed with 1009 where it refuses a message while open, and the refusal is logged", async () => {
+		const { ada, mac, line } = await connected();
+		// The store's end of the connection refuses the next message, as the platform refuses one too large.
+		await runInDurableObject(ada.stub(), (_store, held) => {
+			for (const socket of held.getWebSockets()) {
+				socket.send = () => {
+					throw new TypeError("The message is too large.");
+				};
+			}
+		});
+		const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+		try {
+			const answer = answered(line.closed);
+			line.say(state(await mac.seen(1)));
+
+			expect(await answer).toBe(1009);
+
+			const refused = logged.mock.calls.filter(([written]) => {
+				const read: { event?: unknown } | undefined = written;
+
+				return read?.event === "connect.frame_refused";
+			});
+
+			expect(refused).toEqual([
+				[
+					expect.objectContaining({
+						message: "A socket refused a message, so it's closed",
+						"exception.type": "TypeError",
+					}),
+				],
+			]);
+			expect(JSON.stringify(refused)).not.toContain("The message is too large.");
+		} finally {
+			logged.mockRestore();
+		}
 	});
 
 	it("takes 120 messages a minute, and is then closed with 4009 until it is opened again", async () => {

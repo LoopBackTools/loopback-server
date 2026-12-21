@@ -27,6 +27,11 @@ export const EVENTS = {
 	callerLeft: "core.caller_left",
 	/** An inbox socket refused a frame, as one too large, so it's closed for its inbox to reconnect. */
 	frameRefused: "core.frame_refused",
+	/**
+	 * An inbox socket couldn't keep the edge build it was to be told of, as the platform refused its
+	 * attachment, so it's closed for its inbox to reconnect: an error.
+	 */
+	attachmentRefused: "core.attachment_refused",
 	/** A store couldn't open a socket it was asked for, and answered with a 500. */
 	socketFailed: "core.socket_failed",
 	/**
@@ -40,6 +45,11 @@ export const EVENTS = {
 	 * store, which closes its sockets too.
 	 */
 	socketCloseFailed: "core.socket_close_failed",
+	/**
+	 * A store couldn't answer a socket's Close with one of its own, and threw nothing to the runtime:
+	 * an error. The client's socket closes once its connection drops.
+	 */
+	socketAnswerFailed: "core.socket_answer_failed",
 	/**
 	 * A store couldn't encode its answer to a call, as an operation answering with something JSON
 	 * can't carry: an error, and the call dies of `AnswerUnencodable`, which the core logs as a call

@@ -36,6 +36,7 @@ import {
 } from "../domain/room.ts";
 import type { AdmitPeer, Bucket, Window } from "../domain/room.ts";
 import { buildOf } from "../../restart.ts";
+import { answerClose } from "../../sockets.ts";
 
 /** The room's writer, for what it logs outside Effect. */
 const write = log(CORE);
@@ -396,9 +397,8 @@ export class Room extends DurableObject {
 	override webSocketClose(socket: WebSocket, code: number, reason: string): void {
 		try {
 			try {
-				socket.close(code === 1005 || code === 1006 ? 1000 : code, reason);
+				answerClose(socket, code, reason);
 			} catch (error) {
-				// Already closed.
 				write.warn(EVENTS.roomTellFailed, "A room couldn't close a socket that left", {}, error);
 			}
 

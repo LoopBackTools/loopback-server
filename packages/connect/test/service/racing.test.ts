@@ -107,7 +107,10 @@ const STEPS = {
 	"a window": ({ iPhone }) => openWindow({ signIn: "another", expiresAt: Infinity }, iPhone.id),
 	"a place in a window": ({ window }) =>
 		pair({ signIn: "another", expiresAt: Infinity }, window.id, undefined),
-	"a word in a window": ({ window }) => passOn(deafSocket(), `window:${window.id}:joiner`, "hello"),
+	// The socket is made as the step runs, inside the store: one made out here is another context's, which
+	// the store can't close.
+	"a word in a window": ({ window }) =>
+		Effect.suspend(() => passOn(deafSocket(), `window:${window.id}:joiner`, "hello")),
 	"a window left": ({ window }) => leftWindow(`window:${window.id}:holder`),
 	"a removal": ({ study }) =>
 		remove(

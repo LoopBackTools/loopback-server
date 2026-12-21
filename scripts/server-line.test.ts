@@ -100,6 +100,8 @@ describe("the server line, as pnpm pack:release packs it", () => {
 				"dist/src/rpc/index.js",
 				"dist/src/rpc/wire.d.ts",
 				"dist/src/rpc/wire.js",
+				"dist/src/sockets.d.ts",
+				"dist/src/sockets.js",
 			],
 			"@loopbacktools/messages": [
 				"dist/openapi/",

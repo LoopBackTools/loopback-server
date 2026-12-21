@@ -13,8 +13,9 @@ import { SafeMessage } from "../../src/log/safe.ts";
  * The core is the one build every deployment shares, so what it may import is held here. It knows
  * the contract and Effect, and nothing of any edge: no HTTP framework, MCP, gate, or code generated
  * from the contract. Inside it, the domain knows nothing else but the RPC's types, and the space (the
- * Durable Object and its operations) knows only the domain, the RPC's types, the line it writes and
- * how a store meets newer code (`src/restart.ts`), which Messages' stores share.
+ * Durable Object and its operations) knows only the domain, the RPC's types, the line it writes,
+ * how a store meets newer code (`src/restart.ts`), which Messages' stores share, and how a socket's
+ * Close is answered (`src/sockets.ts`), which Messages' and Connect's stores share.
  * `src/rpc` is what edges import, so it brings nothing of the core with it: its own files, the line's
  * leaf it carries its answers in, and Effect. `src/log` is the line the core writes, so it knows only
  * Effect. Where the core may reach in the workspace is held at the root, in
@@ -160,13 +161,20 @@ describe("the core's dependencies", () => {
 		).toEqual([]);
 	});
 
-	it("keep the space to itself, the domain, the RPC's types, the line it writes and how a store meets newer code", async () => {
+	it("keep the space to itself, the domain, the RPC's types, the line it writes, how a store meets newer code and how a socket's Close is answered", async () => {
 		expect(
 			await offenders(
 				"src/core/space",
 				(each) =>
 					each.target === undefined ||
-					reaches(each, "src/core/space", "src/core/domain", "src/log", "src/restart.ts") ||
+					reaches(
+						each,
+						"src/core/space",
+						"src/core/domain",
+						"src/log",
+						"src/restart.ts",
+						"src/sockets.ts",
+					) ||
 					rpcTypes(each),
 			),
 		).toEqual([]);
