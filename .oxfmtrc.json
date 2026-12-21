@@ -13,6 +13,7 @@
 		"packages/contract/revisions",
 		"packages/messages/revisions",
 		"packages/connect/revisions",
+		"packages/connect/vectors/*.json",
 		"tools/oxlint/anti-slop"
 	]
 }
