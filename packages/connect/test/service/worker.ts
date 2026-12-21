@@ -150,8 +150,8 @@ const begun = (store: string): void => {
 };
 
 /**
- * Waits until the alarm that a store set has begun. The runtime runs one that is due by itself, and there
- * is a moment in which it has taken it, so that none is set any more, and hasn't begun it yet.
+ * Waits until the alarm that a store set has begun, for one that is due: the runtime runs it by itself, and
+ * there is a moment in which it has taken it, so that none is set any more, and hasn't begun it yet.
  */
 export const alarmBegins = async (store: string): Promise<void> => AHEAD.get(store)?.promise;
 

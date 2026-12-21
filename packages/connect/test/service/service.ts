@@ -131,7 +131,8 @@ export const newPerson = () => {
 			await runInDurableObject(stub(), async (_store, { id, storage }) => {
 				const store = id.toString();
 
-				if ((await storage.getAlarm()) === null) {
+				// One that is due is the runtime's to run, whether it took it already or it was set again since.
+				if (((await storage.getAlarm()) ?? 0) <= Date.now()) {
 					await alarmBegins(store);
 				}
 

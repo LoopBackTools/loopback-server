@@ -48,7 +48,17 @@ it("pairs a phone with a Mac, and takes it off again", async () => {
 	await expect.poll(() => mac.listed).toEqual([]);
 	await expect.poll(async () => (await devices()).removals[0]?.finished?.out).toBe(1);
 
-	expect(await phone.reach(mac)).toEqual({ why: "not listed" });
+	// Its door waits until the service has given back what it holds now, and lets nobody in meanwhile.
+	const answers: Array<string> = [];
+	await expect
+		.poll(async () => {
+			const came = await phone.reach(mac);
+			answers.push("why" in came ? came.why : "let in");
+
+			return answers.at(-1);
+		})
+		.toBe("not listed");
+	expect(answers).not.toContain("let in");
 	mac.stop();
 });
 
