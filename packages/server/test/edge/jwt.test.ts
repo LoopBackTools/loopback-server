@@ -128,6 +128,14 @@ const admit = (bearer: string | null, options: JwtGateOptions = OPTIONS) =>
 		),
 	);
 
+/** `bearer` asked of one gate, `gate`, which keeps what it fetched between requests. */
+const asked = (gate: ReturnType<typeof jwtGate>, bearer: string) =>
+	Effect.runPromiseExit(
+		gate.authenticate(
+			new Request("https://edge.test/whoami", { headers: { Authorization: `Bearer ${bearer}` } }),
+		),
+	);
+
 /** What the gate did with a token: let it in, handing on until when its sign-in is fresh, or refused it. */
 const freshnessOf = (exit: Exit.Exit<Admitted, unknown>) =>
 	Exit.isSuccess(exit) ? { freshUntil: exit.value.freshUntil } : { refused: refusal(exit) };
@@ -701,6 +709,137 @@ describe("a JWT gate", () => {
 		keySet = async () => Response.json({ keys: "none" });
 		const invalid = defectOf(await admit(await token()));
 		expect(invalid).toBeInstanceOf(errors.JWKSInvalid);
+	});
+
+	it("doesn't fetch a key set that couldn't be fetched again for 30 seconds, and answers meanwhile as out of reach, never refusing", async () => {
+		const gate = jwtGate(OPTIONS);
+		const now = Date.now();
+		const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+		keySet = async () => new Response("down", { status: 503 });
+
+		for (let at = 0; at < 5; at += 1) {
+			clock.mockReturnValue(now + at * 5000);
+			// oxlint-disable-next-line no-await-in-loop -- one request after another, as they come
+			const died = defectOf(await asked(gate, await token()));
+
+			expect(died).toBeInstanceOf(RetryLater);
+			expect(died).toMatchObject({ message: KEYS_OUT_OF_REACH });
+		}
+
+		expect(fetched).toEqual([JWKS_URL]);
+
+		keySet = async () => Response.json(jwks);
+		clock.mockReturnValue(now + 30_001);
+		expect(Exit.isSuccess(await asked(gate, await token()))).toBe(true);
+		expect(fetched).toEqual([JWKS_URL, JWKS_URL]);
+	});
+
+	it("keeps a key set that answered 200 with something that isn't its JSON for 30 seconds too", async () => {
+		const gate = jwtGate(OPTIONS);
+		const now = Date.now();
+		const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+		keySet = async () => new Response("<html>down</html>", { status: 200 });
+
+		for (let at = 0; at < 5; at += 1) {
+			clock.mockReturnValue(now + at * 5000);
+			// oxlint-disable-next-line no-await-in-loop -- one request after another, as they come
+			expect(defectOf(await asked(gate, await token()))).toBeInstanceOf(RetryLater);
+		}
+
+		expect(fetched).toEqual([JWKS_URL]);
+	});
+
+	it("doesn't make a kept failure stand longer each time it answers for it", async () => {
+		const gate = jwtGate(OPTIONS);
+		const now = Date.now();
+		const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+		keySet = async () => new Response("down", { status: 503 });
+		await asked(gate, await token());
+		clock.mockReturnValue(now + 29_000);
+		await asked(gate, await token());
+
+		keySet = async () => Response.json(jwks);
+		clock.mockReturnValue(now + 30_001);
+		expect(Exit.isSuccess(await asked(gate, await token()))).toBe(true);
+		expect(fetched).toEqual([JWKS_URL, JWKS_URL]);
+	});
+
+	it("keeps no failure for tokens that fail their own checks, so a token of a new key is still fetched for", async () => {
+		const gate = jwtGate(OPTIONS);
+		const now = Date.now();
+		const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+		expect(Exit.isSuccess(await asked(gate, await token()))).toBe(true);
+
+		clock.mockReturnValue(now + 20_000);
+
+		for (const bad of [
+			await token({}, { key: stranger.privateKey }),
+			await token({}, { audience: "https://elsewhere.test" }),
+			await token({}, { issuer: "https://another.test" }),
+			await token(
+				{},
+				{ expires: Math.floor(now / 1000) - 60, issued: Math.floor(now / 1000) - 120 },
+			),
+		]) {
+			// oxlint-disable-next-line no-await-in-loop -- one request after another, as they come
+			expect(refusal(await asked(gate, bad))).toHaveProperty("_tag", "Unauthorized");
+		}
+
+		// The login has a new key, past jose's wait for a key its copy lacks.
+		keySet = async () =>
+			Response.json({
+				keys: [
+					...jwks.keys,
+					{ ...(await exportJWK(stranger.publicKey)), kid: "login-2", alg: "EdDSA" },
+				],
+			});
+
+		clock.mockReturnValue(now + 31_000);
+
+		const renewed = await new SignJWT({ workspace: "acme", name: "Ada", kind: "person" })
+			.setProtectedHeader({ alg: "EdDSA", kid: "login-2" })
+			.setIssuer(ISSUER)
+			.setAudience(AUDIENCE)
+			.setSubject("person-1")
+			.setIssuedAt(Math.floor((now + 31_000) / 1000))
+			.setExpirationTime(Math.floor((now + 31_000) / 1000) + 300)
+			.sign(stranger.privateKey);
+
+		expect(Exit.isSuccess(await asked(gate, renewed))).toBe(true);
+		expect(fetched).toEqual([JWKS_URL, JWKS_URL]);
+	});
+
+	it("lets a token in whose key its copy holds, while a fetch that failed is kept", async () => {
+		const gate = jwtGate(OPTIONS);
+		const now = Date.now();
+		const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+		expect(Exit.isSuccess(await asked(gate, await token()))).toBe(true);
+
+		// Past jose's wait for a key its copy lacks, and well inside the copy's own life.
+		clock.mockReturnValue(now + 60_000);
+		keySet = async () => new Response("down", { status: 503 });
+
+		const unknown = await new SignJWT({ workspace: "acme", kind: "person" })
+			.setProtectedHeader({ alg: "EdDSA", kid: "login-2" })
+			.setIssuer(ISSUER)
+			.setAudience(AUDIENCE)
+			.setSubject("person-1")
+			.setIssuedAt()
+			.setExpirationTime("5m")
+			.sign(stranger.privateKey);
+
+		expect(defectOf(await asked(gate, unknown))).toBeInstanceOf(RetryLater);
+		expect(fetched).toEqual([JWKS_URL, JWKS_URL]);
+
+		expect(Exit.isSuccess(await asked(gate, await token()))).toBe(true);
+		expect(fetched).toEqual([JWKS_URL, JWKS_URL]);
+	});
+
+	it("gives a fetch of the key set 3 seconds, as Loopback's own login answers within 2", async () => {
+		const waits = vi.spyOn(AbortSignal, "timeout");
+		await admit(await token());
+
+		expect(waits).toHaveBeenCalledWith(3000);
 	});
 
 	it("fetches the key set through the `fetcher` it is given, and never through global fetch", async () => {
