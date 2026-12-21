@@ -245,6 +245,24 @@ describe("an account that we stopped", () => {
 		expect(await saidOn(others)).toEqual([]);
 	});
 
+	it("has a connected Mac told before its tunnel is removed, while Cloudflare holds the removal", async () => {
+		const { ada, mac } = await withTunnel();
+		const [name] = await namesOf(ada);
+		const line = await mac.connect();
+		await saidOn(line);
+		const held = Promise.withResolvers<void>();
+		CLOUD.hung.set("remove", held.promise);
+
+		await ada.stop();
+		await expect.poll(() => callsOf(name ?? "")).toContain("remove");
+
+		expect(await saidOn(line)).toEqual([TUNNEL]);
+		expect(CLOUD.removed.has(name ?? "")).toBe(false);
+		held.resolve();
+		await expect.poll(() => CLOUD.removed.has(name ?? "")).toBe(true);
+		expect(await saidOn(line)).toEqual([]);
+	});
+
 	it("has a Mac that was away told as it comes back, until it has asked", async () => {
 		const { ada, mac } = await withTunnel();
 		await ada.stop();
