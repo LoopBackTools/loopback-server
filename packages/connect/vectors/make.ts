@@ -1,14 +1,18 @@
 /**
  * Writes `connect-v1.json`: bytes, ids, digits, signatures, messages and a Mac's pass that every side of
  * Connect must agree on, whatever it is written in. Run it by hand, with `node vectors/make.ts`, only when
- * the contract changes.
+ * the contract changes. `vectorsText` makes the file's text and writes nothing; the run writes it.
  *
  * It is written from the contract with Node's `crypto`, and imports nothing of the package, so the
  * package's own code (WebCrypto) is checked against a second writing of the same rules.
  *
  * Every key is made from a phrase in the file: its private key is the SHA-256 of that phrase. They are
- * for tests and open nothing. ML-DSA signatures differ at each run, so a reader verifies the ones here
- * and never expects to make the same.
+ * for tests and open nothing. An ML-DSA signature is made with fresh randomness each time, so the run
+ * reads the file it replaces and keeps, for each signature it needs, the first one written there that
+ * verifies over the same bytes with the same key, signing anew only where none does. Run again on the same
+ * contract, it writes the same file, and test/domain/make.test.ts holds the file to that: a value or a
+ * signature changed by hand makes it write another. A reader verifies the signatures here and never
+ * expects to make the same.
  *
  * One signature here isn't ours: the test vector of the specification that names `ml-dsa-87` for a signed
  * call (httpsig-pq.json), so not every check is of our own making.
@@ -22,7 +26,7 @@ import {
 	verify,
 } from "node:crypto";
 import type { KeyObject } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import theirs from "./httpsig-pq.json" with { type: "json" };
 
@@ -51,6 +55,8 @@ interface Key {
 	readonly id: string;
 	readonly bytes: Buffer;
 	readonly private: KeyObject;
+	/** The public half, as Node verifies with it. */
+	readonly publicKey: KeyObject;
 }
 
 /** The one kind of key a device has, as RFC 9964 names it. */
@@ -76,10 +82,38 @@ const keyOf = (phrase: string): Key => {
 		// RFC 7638: the required members alone, which RFC 9964 gives, in this order, with no spaces.
 		id: b64u(sha256(`{"alg":"${ALG}","kty":"AKP","pub":"${pub}"}`)),
 		private: secret,
+		publicKey: createPublicKey(secret),
 	};
 };
 
-const signed = (key: Key, bytes: Uint8Array) => b64u(sign(null, bytes, key.private));
+/** How many bytes an ML-DSA-87 signature is (FIPS 204): 6,170 characters in base64url. */
+const SIGNATURE_BYTES = 4627;
+
+/**
+ * The signatures written in `text`, in its order: each run of base64 or base64url characters, as in a
+ * value or in a `Signature` header, that reads as a signature's number of bytes.
+ */
+const signaturesIn = (text: string) =>
+	(text.match(/[\w+/-]+={0,2}/g) ?? [])
+		.map((run) => Buffer.from(run, "base64"))
+		.filter((bytes) => bytes.length === SIGNATURE_BYTES);
+
+/** A signature by `key` over `bytes`, in base64url. */
+type Signer = (key: Key, bytes: Uint8Array) => string;
+
+/**
+ * Signs with the first signature written in `previous` that verifies over `bytes` with the key's public
+ * half, and anew only where none does. Verifying is the only test of one kept, never where it was written.
+ */
+const signerFrom = (previous: string | undefined): Signer => {
+	const written = signaturesIn(previous ?? "");
+
+	return (key, bytes) =>
+		b64u(
+			written.find((signature) => verify(null, bytes, key.publicKey, signature)) ??
+				sign(null, bytes, key.private),
+		);
+};
 
 interface Device {
 	readonly kind: "mac" | "phone";
@@ -117,9 +151,6 @@ const statementJson = (side: string, device: Device) => ({
 	name: device.name,
 	keys: { alg: ALG, ...eachKey(device, (key) => key.public) },
 });
-
-const signatures = (device: Device, bytes: Uint8Array) =>
-	eachKey(device, (key) => signed(key, bytes));
 
 const mac: Device = {
 	kind: "mac",
@@ -284,35 +315,11 @@ for (const [index, [listed, shutOut]] of [
 	});
 }
 
-const seenOf = (at: number, print: string) => ({
-	number: at,
-	print,
-	sig: signed(
-		machineOf(mac),
-		fields("loopback-connect/seen/1", String(at), Buffer.from(print, "base64url")),
-	),
-});
-
-const seen = seenOf(2, prints[1]?.print ?? "");
-const after = seenOf(3, prints[2]?.print ?? "");
 const order = hex(randomOf("order"));
 const orderNext = hex(randomOf("next order"));
 const ask = hex(randomOf("ask"));
 const askBefore = hex(randomOf("ask before"));
 const out = [{ id: idOf(other), name: other.name }];
-
-/** What a Mac signs of a removal: the app's number and what was to go stand before those it shut out. */
-const removedOf = (by: string, id: string, gone: typeof out) =>
-	fields(
-		"loopback-connect/removed/1",
-		order,
-		by,
-		id,
-		...gone.flatMap((each) => [each.id, each.name]),
-		String(after.number),
-		Buffer.from(after.print, "base64url"),
-		Buffer.from(after.sig, "base64url"),
-	);
 
 const granted: Entry = {
 	...otherEntry,
@@ -398,131 +405,14 @@ const base = [
 
 const register = fields("loopback-connect/register/1", store, statementOf("device", phone));
 
-/** The bytes signed, and the signature over them. */
-const made = (key: Key, bytes: Uint8Array) => ({
-	bytes: hex(bytes),
-	signature: signed(key, bytes),
-});
-
 const keysOf = (device: Device) =>
 	eachKey(device, (key) => ({ phrase: key.phrase, public: key.public, id: key.id }));
 
 // --- the messages of a Mac's WebSocket ---
 
 const byDevice = { device: idOf(other) };
-const removedBy = (bytes: Buffer) => made(machineOf(mac), bytes);
-
-const removed = {
-	device: {
-		order,
-		ask,
-		...byDevice,
-		out,
-		seen: after,
-		...removedBy(removedOf(ask, byDevice.device, out)),
-	},
-	another: {
-		about:
-			"The same Mac's true answer to the same order, where the service asked it for another device. An app that asked for the one in `device` must turn it down.",
-		order,
-		ask,
-		device: idOf(phone),
-		out: [],
-		seen: after,
-		...removedBy(removedOf(ask, idOf(phone), [])),
-	},
-	earlier: {
-		about:
-			"The same Mac's true answer about the same device under the same order, with another `ask`, as from when the device was removed before. An app that drew the one in `device` must turn it down.",
-		order,
-		ask: askBefore,
-		...byDevice,
-		out,
-		seen: after,
-		...removedBy(removedOf(askBefore, byDevice.device, out)),
-	},
-};
 
 const state = { type: "state", doing: "awake", version: "0.12.2" };
-
-/**
- * Each message, and for one to the Mac whether it is the first on its connection, which says how it has to
- * be read. In the last list is what a Mac closes the connection at: passed over, a removal would be lost.
- */
-const messages = {
-	toMac: [
-		{ about: "the first, with none held", first: true, message: { type: "seen", waiting: [] } },
-		{
-			about: "the first, with the one held, and two removals to come",
-			first: true,
-			message: { type: "seen", seen, waiting: [order, orderNext] },
-		},
-		{
-			about: "the first, with a new pass",
-			first: true,
-			message: { type: "seen", seen, waiting: [], pass: pass.pass },
-		},
-		{ about: "an answer, with none held before", first: false, message: { type: "seen" } },
-		{
-			about: "an answer, with the one held before",
-			first: false,
-			message: { type: "seen", seen },
-		},
-		{
-			about: "a removal",
-			first: false,
-			message: { type: "removal", order, ask, ...byDevice },
-		},
-		{ about: "the Mac's tunnel changed", first: false, message: { type: "tunnel" } },
-	],
-	fromMac: [
-		{ about: "its state, where the service held none", message: { ...state, seen } },
-		{
-			about: "its state, naming the one held, with its address",
-			message: {
-				...state,
-				address: "https://mac.example.com",
-				seen: after,
-				held: seen.print,
-			},
-		},
-		{
-			about: "a removal carried out",
-			message: {
-				type: "removed",
-				order,
-				ask,
-				...byDevice,
-				out,
-				seen: after,
-				held: seen.print,
-				signature: removed.device.signature,
-			},
-		},
-	],
-	badlyFormed: [
-		{
-			about: "a removal without the number of whoever asked",
-			first: false,
-			message: { type: "removal", order, ...byDevice },
-		},
-		{
-			about: "a removal that names no device, but an entry",
-			first: false,
-			message: { type: "removal", order, ask, entry: otherEntry.entry },
-		},
-		{
-			about: "a first that doesn't say which removals wait",
-			first: true,
-			message: { type: "seen", seen },
-		},
-		{
-			about: "a first that says how many wait, and not which",
-			first: true,
-			message: { type: "seen", seen, waiting: 2 },
-		},
-	],
-};
 
 // --- theirs ---
 
@@ -540,172 +430,334 @@ if (
 	throw new Error("The specification's own test vector isn't good here.");
 }
 
-const vectors = {
-	about:
-		"Loopback Connect's shared test values. A key's private half is the SHA-256 of its phrase. `bytes` is hex, and everything else in bytes is base64url without padding. Every key is ML-DSA-87, and its private half is that seed. Signatures are ML-DSA-87 over `bytes`, pure and with an empty context, so check them and never expect to make the same. `theirs` is the test vector of the specification that names `ml-dsa-87` for a signed call: its signature is over `base`, and isn't ours. A pass is an HMAC-SHA-256 over its `bytes`, always the same. A message in `badlyFormed` closes the connection.",
-	keys: { mac: keysOf(mac), phone: keysOf(phone), other: keysOf(other) },
-	fields: [
-		{
-			values: ["loopback-connect/example/1", "ab", "c"],
-			bytes: hex(fields("loopback-connect/example/1", "ab", "c")),
+/**
+ * The text of `connect-v1.json`, made from `previous`, the text it replaces if there is one, whose
+ * signatures it keeps wherever they still verify.
+ */
+export const vectorsText = (previous: string | undefined): string => {
+	const signed = signerFrom(previous);
+
+	const signatures = (device: Device, bytes: Uint8Array) =>
+		eachKey(device, (key) => signed(key, bytes));
+
+	const seenOf = (at: number, print: string) => ({
+		number: at,
+		print,
+		sig: signed(
+			machineOf(mac),
+			fields("loopback-connect/seen/1", String(at), Buffer.from(print, "base64url")),
+		),
+	});
+
+	const seen = seenOf(2, prints[1]?.print ?? "");
+	const after = seenOf(3, prints[2]?.print ?? "");
+
+	/** What a Mac signs of a removal: the app's number and what was to go stand before those it shut out. */
+	const removedOf = (by: string, id: string, gone: typeof out) =>
+		fields(
+			"loopback-connect/removed/1",
+			order,
+			by,
+			id,
+			...gone.flatMap((each) => [each.id, each.name]),
+			String(after.number),
+			Buffer.from(after.print, "base64url"),
+			Buffer.from(after.sig, "base64url"),
+		);
+
+	/** The bytes signed, and the signature over them. */
+	const made = (key: Key, bytes: Uint8Array) => ({
+		bytes: hex(bytes),
+		signature: signed(key, bytes),
+	});
+
+	const removedBy = (bytes: Buffer) => made(machineOf(mac), bytes);
+
+	const removed = {
+		device: {
+			order,
+			ask,
+			...byDevice,
+			out,
+			seen: after,
+			...removedBy(removedOf(ask, byDevice.device, out)),
 		},
-		{
-			values: ["loopback-connect/example/1", "a", "bc"],
-			bytes: hex(fields("loopback-connect/example/1", "a", "bc")),
+		another: {
+			about:
+				"The same Mac's true answer to the same order, where the service asked it for another device. An app that asked for the one in `device` must turn it down.",
+			order,
+			ask,
+			device: idOf(phone),
+			out: [],
+			seen: after,
+			...removedBy(removedOf(ask, idOf(phone), [])),
 		},
-		{
-			values: ["loopback-connect/example/1", null, "Zoe\u0301"],
-			bytes: hex(fields("loopback-connect/example/1", undefined, "Zoe\u0301")),
+		earlier: {
+			about:
+				"The same Mac's true answer about the same device under the same order, with another `ask`, as from when the device was removed before. An app that drew the one in `device` must turn it down.",
+			order,
+			ask: askBefore,
+			...byDevice,
+			out,
+			seen: after,
+			...removedBy(removedOf(askBefore, byDevice.device, out)),
 		},
-	],
-	store,
-	pairing: {
-		window,
-		holder: {
-			statement: statementJson("holder", mac),
-			bytes: hex(holder),
-			random: b64u(holderRandom),
-			commit: commitOf(holder, holderRandom),
-			proof: { bytes: hex(proofOf("holder")), signatures: signatures(mac, proofOf("holder")) },
-		},
-		joiner: {
-			statement: statementJson("joiner", phone),
-			bytes: hex(joiner),
-			random: b64u(joinerRandom),
-			commit: commitOf(joiner, joinerRandom),
-			proof: { bytes: hex(proofOf("joiner")), signatures: signatures(phone, proofOf("joiner")) },
-		},
-		scan: `loopback-connect/scan/1 ${window} ${commitOf(holder, holderRandom)}`,
-		transcript: b64u(transcript),
-		digits: digitsOf("loopback-connect/digits/1", 1_000_000n, 6),
-		digitsBack: digitsOf("loopback-connect/digits-back/1", 1000n, 3),
-		approve: { mac: idOf(mac), number: b64u(number), agents: "no", ...made(mac.approval, approve) },
-		macs: {
-			macs: [mac, other].map((each) => ({
-				id: idOf(each),
-				alg: ALG,
-				name: each.name,
-			})),
-			...made(mac.approval, macs),
-		},
-	},
-	kept: {
-		about:
-			"`approved` named `macs`, in this order, and the joiner's person signs `bytes`. Each in `refused` is a true signature over its own `bytes` by the key it names, and none is good for this `number` and these Macs, in this `store` of this `service`.",
-		holder: { statement: statementJson("holder", phone), random: b64u(holderRandom) },
-		joiner: { statement: statementJson("joiner", other), random: b64u(joinerRandom) },
-		transcript: b64u(addedTranscript),
-		number: b64u(keptNumber),
-		service,
-		store,
-		macs: keptMacs,
-		...made(other.person, kept),
-		refused: [
+	};
+
+	/**
+	 * Each message, and for one to the Mac whether it is the first on its connection, which says how it has to
+	 * be read. In the last list is what a Mac closes the connection at: passed over, a removal would be lost.
+	 */
+	const messages = {
+		toMac: [
+			{ about: "the first, with none held", first: true, message: { type: "seen", waiting: [] } },
 			{
-				about: "one Mac more",
-				by: "person",
-				...made(other.person, keptOf(keptNumber, service, store, [...keptMacs, third.id])),
+				about: "the first, with the one held, and two removals to come",
+				first: true,
+				message: { type: "seen", seen, waiting: [order, orderNext] },
 			},
 			{
-				about: "one Mac fewer",
-				by: "person",
-				...made(other.person, keptOf(keptNumber, service, store, [idOf(mac)])),
+				about: "the first, with a new pass",
+				first: true,
+				message: { type: "seen", seen, waiting: [], pass: pass.pass },
+			},
+			{ about: "an answer, with none held before", first: false, message: { type: "seen" } },
+			{
+				about: "an answer, with the one held before",
+				first: false,
+				message: { type: "seen", seen },
 			},
 			{
-				about: "the same Macs in another order",
-				by: "person",
-				...made(other.person, keptOf(keptNumber, service, store, keptMacs.toReversed())),
+				about: "a removal",
+				first: false,
+				message: { type: "removal", order, ask, ...byDevice },
+			},
+			{ about: "the Mac's tunnel changed", first: false, message: { type: "tunnel" } },
+		],
+		fromMac: [
+			{ about: "its state, where the service held none", message: { ...state, seen } },
+			{
+				about: "its state, naming the one held, with its address",
+				message: {
+					...state,
+					address: "https://mac.example.com",
+					seen: after,
+					held: seen.print,
+				},
 			},
 			{
-				about: "another number of the Mac's",
-				by: "person",
-				...made(
-					other.person,
-					keptOf(sha256("loopback-connect test: another number"), service, store, keptMacs),
-				),
-			},
-			{
-				about: "another service's address",
-				by: "person",
-				...made(other.person, keptOf(keptNumber, "https://loopback.example", store, keptMacs)),
-			},
-			{
-				about: "another store",
-				by: "person",
-				...made(
-					other.person,
-					keptOf(
-						keptNumber,
-						service,
-						hex(sha256("loopback-connect test: another store")),
-						keptMacs,
-					),
-				),
-			},
-			{
-				about: "the approval key in place of the person's",
-				by: "approval",
-				...made(other.approval, kept),
-			},
-			{
-				about: "the joiner's `proof`, which says that it holds its keys and not whom it accepts",
-				by: "person",
-				...made(other.person, addedProof),
+				about: "a removal carried out",
+				message: {
+					type: "removed",
+					order,
+					ask,
+					...byDevice,
+					out,
+					seen: after,
+					held: seen.print,
+					signature: removed.device.signature,
+				},
 			},
 		],
-	},
-	list: {
-		entries: [phoneEntry, otherEntry].map((entry) => ({
-			entry: entryJson(entry),
-			bytes: hex(entryOf(entry)),
-		})),
-		versions: prints,
-		seen,
-		grant: {
-			mac: idOf(mac),
-			number: b64u(number),
-			entry: entryJson(granted),
-			approverName: phone.name,
-			...made(phone.approval, grantOf(granted, phone.name)),
+		badlyFormed: [
+			{
+				about: "a removal without the number of whoever asked",
+				first: false,
+				message: { type: "removal", order, ...byDevice },
+			},
+			{
+				about: "a removal that names no device, but an entry",
+				first: false,
+				message: { type: "removal", order, ask, entry: otherEntry.entry },
+			},
+			{
+				about: "a first that doesn't say which removals wait",
+				first: true,
+				message: { type: "seen", seen },
+			},
+			{
+				about: "a first that says how many wait, and not which",
+				first: true,
+				message: { type: "seen", seen, waiting: 2 },
+			},
+		],
+	};
+
+	const vectors = {
+		about:
+			"Loopback Connect's shared test values. A key's private half is the SHA-256 of its phrase. `bytes` is hex, and everything else in bytes is base64url without padding. Every key is ML-DSA-87, and its private half is that seed. Signatures are ML-DSA-87 over `bytes`, pure and with an empty context, so check them and never expect to make the same. `theirs` is the test vector of the specification that names `ml-dsa-87` for a signed call: its signature is over `base`, and isn't ours. A pass is an HMAC-SHA-256 over its `bytes`, always the same. A message in `badlyFormed` closes the connection.",
+		keys: { mac: keysOf(mac), phone: keysOf(phone), other: keysOf(other) },
+		fields: [
+			{
+				values: ["loopback-connect/example/1", "ab", "c"],
+				bytes: hex(fields("loopback-connect/example/1", "ab", "c")),
+			},
+			{
+				values: ["loopback-connect/example/1", "a", "bc"],
+				bytes: hex(fields("loopback-connect/example/1", "a", "bc")),
+			},
+			{
+				values: ["loopback-connect/example/1", null, "Zoe\u0301"],
+				bytes: hex(fields("loopback-connect/example/1", undefined, "Zoe\u0301")),
+			},
+		],
+		store,
+		pairing: {
+			window,
+			holder: {
+				statement: statementJson("holder", mac),
+				bytes: hex(holder),
+				random: b64u(holderRandom),
+				commit: commitOf(holder, holderRandom),
+				proof: { bytes: hex(proofOf("holder")), signatures: signatures(mac, proofOf("holder")) },
+			},
+			joiner: {
+				statement: statementJson("joiner", phone),
+				bytes: hex(joiner),
+				random: b64u(joinerRandom),
+				commit: commitOf(joiner, joinerRandom),
+				proof: { bytes: hex(proofOf("joiner")), signatures: signatures(phone, proofOf("joiner")) },
+			},
+			scan: `loopback-connect/scan/1 ${window} ${commitOf(holder, holderRandom)}`,
+			transcript: b64u(transcript),
+			digits: digitsOf("loopback-connect/digits/1", 1_000_000n, 6),
+			digitsBack: digitsOf("loopback-connect/digits-back/1", 1000n, 3),
+			approve: {
+				mac: idOf(mac),
+				number: b64u(number),
+				agents: "no",
+				...made(mac.approval, approve),
+			},
+			macs: {
+				macs: [mac, other].map((each) => ({
+					id: idOf(each),
+					alg: ALG,
+					name: each.name,
+				})),
+				...made(mac.approval, macs),
+			},
 		},
-		grantByThisMac: {
-			mac: idOf(mac),
-			number: b64u(number),
-			entry: entryJson(grantedByThisMac),
-			approverName: "",
-			...made(mac.approval, grantOf(grantedByThisMac, "")),
+		kept: {
+			about:
+				"`approved` named `macs`, in this order, and the joiner's person signs `bytes`. Each in `refused` is a true signature over its own `bytes` by the key it names, and none is good for this `number` and these Macs, in this `store` of this `service`.",
+			holder: { statement: statementJson("holder", phone), random: b64u(holderRandom) },
+			joiner: { statement: statementJson("joiner", other), random: b64u(joinerRandom) },
+			transcript: b64u(addedTranscript),
+			number: b64u(keptNumber),
+			service,
+			store,
+			macs: keptMacs,
+			...made(other.person, kept),
+			refused: [
+				{
+					about: "one Mac more",
+					by: "person",
+					...made(other.person, keptOf(keptNumber, service, store, [...keptMacs, third.id])),
+				},
+				{
+					about: "one Mac fewer",
+					by: "person",
+					...made(other.person, keptOf(keptNumber, service, store, [idOf(mac)])),
+				},
+				{
+					about: "the same Macs in another order",
+					by: "person",
+					...made(other.person, keptOf(keptNumber, service, store, keptMacs.toReversed())),
+				},
+				{
+					about: "another number of the Mac's",
+					by: "person",
+					...made(
+						other.person,
+						keptOf(sha256("loopback-connect test: another number"), service, store, keptMacs),
+					),
+				},
+				{
+					about: "another service's address",
+					by: "person",
+					...made(other.person, keptOf(keptNumber, "https://loopback.example", store, keptMacs)),
+				},
+				{
+					about: "another store",
+					by: "person",
+					...made(
+						other.person,
+						keptOf(
+							keptNumber,
+							service,
+							hex(sha256("loopback-connect test: another store")),
+							keptMacs,
+						),
+					),
+				},
+				{
+					about: "the approval key in place of the person's",
+					by: "approval",
+					...made(other.approval, kept),
+				},
+				{
+					about: "the joiner's `proof`, which says that it holds its keys and not whom it accepts",
+					by: "person",
+					...made(other.person, addedProof),
+				},
+			],
 		},
-	},
-	on: { mac: idOf(mac), number: b64u(number), service, store, ...made(mac.approval, on) },
-	nodes: [mac, other].map((each) => ({ id: idOf(each), node: nodeOf(each) })),
-	register: {
-		statement: statementJson("device", phone),
-		bytes: hex(register),
-		signatures: signatures(phone, register),
-	},
-	removed,
-	theirs: {
-		from: theirs.from,
-		public: theirs.public,
-		base: theirs.base,
-		signature: theirs.signature,
-	},
-	pass,
-	messages,
-	request: {
-		method: "PUT",
-		url,
-		body,
-		headers: {
-			"Content-Digest": digest,
-			"Signature-Input": `connect=${parameters}`,
-			Signature: `connect=:${Buffer.from(signed(machineOf(mac), Buffer.from(base)), "base64url").toString("base64")}:`,
+		list: {
+			entries: [phoneEntry, otherEntry].map((entry) => ({
+				entry: entryJson(entry),
+				bytes: hex(entryOf(entry)),
+			})),
+			versions: prints,
+			seen,
+			grant: {
+				mac: idOf(mac),
+				number: b64u(number),
+				entry: entryJson(granted),
+				approverName: phone.name,
+				...made(phone.approval, grantOf(granted, phone.name)),
+			},
+			grantByThisMac: {
+				mac: idOf(mac),
+				number: b64u(number),
+				entry: entryJson(grantedByThisMac),
+				approverName: "",
+				...made(mac.approval, grantOf(grantedByThisMac, "")),
+			},
 		},
-		base,
-	},
+		on: { mac: idOf(mac), number: b64u(number), service, store, ...made(mac.approval, on) },
+		nodes: [mac, other].map((each) => ({ id: idOf(each), node: nodeOf(each) })),
+		register: {
+			statement: statementJson("device", phone),
+			bytes: hex(register),
+			signatures: signatures(phone, register),
+		},
+		removed,
+		theirs: {
+			from: theirs.from,
+			public: theirs.public,
+			base: theirs.base,
+			signature: theirs.signature,
+		},
+		pass,
+		messages,
+		request: {
+			method: "PUT",
+			url,
+			body,
+			headers: {
+				"Content-Digest": digest,
+				"Signature-Input": `connect=${parameters}`,
+				Signature: `connect=:${Buffer.from(signed(machineOf(mac), Buffer.from(base)), "base64url").toString("base64")}:`,
+			},
+			base,
+		},
+	};
+
+	return `${JSON.stringify(vectors, undefined, "\t")}\n`;
 };
 
-writeFileSync(
-	join(import.meta.dirname, "connect-v1.json"),
-	`${JSON.stringify(vectors, undefined, "\t")}\n`,
-);
+if (import.meta.main) {
+	const file = join(import.meta.dirname, "connect-v1.json");
+
+	writeFileSync(file, vectorsText(existsSync(file) ? readFileSync(file, "utf8") : undefined));
+}
