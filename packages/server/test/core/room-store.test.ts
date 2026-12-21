@@ -8,18 +8,20 @@ import type {
 	TerminalAnsweredInput,
 } from "@loopbacktools/contract";
 import type { Peer, ServerFrame } from "@loopbacktools/contract/room";
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { Effect, Exit } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { ADMIT_HEADER } from "../../src/core/domain/room.ts";
-import { personRef } from "../../src/core/space/rpc.ts";
+import { ANSWER_MS } from "../../src/core/space/alarm.ts";
+import { personName, personRef } from "../../src/core/space/rpc.ts";
 import { buildOf } from "../../src/restart.ts";
 import { EVENTS } from "../../src/log/events.ts";
 import { eventsUpgrade } from "../../src/rpc/index.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
-import { holdWorkspace, releaseWorkspace } from "./clock.ts";
+import { holdSleeps, holdWorkspace, releaseWorkspace } from "./clock.ts";
+import { holdRoomSocket, releaseRoomSocket } from "./room-clock.ts";
 import { HZ, listen, settled } from "./room-helpers.ts";
 import {
 	answerLeavingRooms,
@@ -28,12 +30,14 @@ import {
 	failRoomBookkeeping,
 	holdLeavingRooms,
 	holdNextRoomDrop,
+	holdNextRoomEnds,
 	holdNextRoomOpen,
 	refuseLeavingRooms,
 	roomAgents,
 	roomCountsIn,
 	roomEnds,
 	roomUpgrades,
+	silenceLeavingRooms,
 } from "./worker.ts";
 import type { Room } from "./worker.ts";
 import { drain, personClientFor, personStub, spaceClientFor, workspaceStub } from "./stores.ts";
@@ -511,7 +515,7 @@ describe("a thread's room, as its owner's store holds it", () => {
 
 		const issued = await core().RoomTickets_issue(
 			{ ...callerFor("ada", space), actor: { id: "ada", name } },
-			{ id: askId, owner: "ada", hz: HZ },
+			{ id: askId, owner: "ada", hz: HZ, until: null },
 		);
 
 		if (issued.status !== 201) {
@@ -611,7 +615,7 @@ describe("a thread's room as access changes", () => {
 		await shareWithBo(space, ada, askId, false);
 		const bo = await enter(await boTicket(space, askId));
 
-		await run(ada.removeSharee("bo", [askId]));
+		await run(ada.removeSharee("bo", [askId], 1));
 
 		expect(await closedWithin(bo.closed)).toBe(4001);
 	});
@@ -820,6 +824,77 @@ describe("a thread's room as access changes", () => {
 		}
 
 		expect(await bo.closed).toBe(4001);
+	});
+
+	it("closes the room sockets on another owner's threads while one owner's store never answers, and asks that store again once its time is up", async () => {
+		const { space, ada } = fresh();
+		const cy = personClientFor(space, "cy");
+		const askId = await review(ada);
+		const group = await sharedWithBosGroup(space, ada, askId);
+
+		const { id: cysId } = await run(
+			cy.open({
+				actor: { id: "cy" },
+				kind: "review",
+				input: REVIEWING,
+				client: "Claude Code",
+				asTask: true,
+			}),
+		);
+
+		await run(
+			cy.setAudience(
+				cysId,
+				{ workspace: false, groups: [group], canDecide: false },
+				{ id: "cy" },
+				true,
+			),
+		);
+		await drain(personStub(space, "cy"), "relay");
+
+		const onAdas = await enter(await boTicket(space, askId));
+
+		const onCys = await enter(
+			await run(
+				spaceClientFor(space, { id: "bo", groups: [] }).roomTicketTheirs("cy", cysId, "Bo", HZ),
+			),
+		);
+
+		const at = Date.now() + DAY;
+		// The workspace's store's alarm runs only as the test runs it.
+		holdWorkspace(space, at);
+		const answers = silenceLeavingRooms(personName(space, "ada"));
+		const sleeps = holdSleeps(space);
+
+		try {
+			await run(spaceClientFor(space, AS_ADA).setMembers(group, []));
+			const ran = runDurableObjectAlarm(workspaceStub(space));
+
+			// Cy's store is reached in the same round, though Ada's is silent.
+			expect(await closedWithin(onCys.closed)).toBe(4001);
+			expect(sleeps.asked).toContain(ANSWER_MS);
+			sleeps.end();
+			await ran;
+			expect(await closedWithin(onAdas.closed, 100)).toBe("open");
+
+			// The first back-off, spread: over half of 10 s, and no more than 10 s.
+			const retry =
+				(await runInDurableObject(workspaceStub(space), (_object, state) =>
+					state.storage.getAlarm(),
+				)) ?? 0;
+
+			expect(retry).toBeGreaterThan(at + 5000);
+			expect(retry).toBeLessThanOrEqual(at + 10_000);
+
+			answers();
+			holdWorkspace(space, at + 60_000);
+			await runDurableObjectAlarm(workspaceStub(space));
+			expect(await closedWithin(onAdas.closed)).toBe(4001);
+		} finally {
+			answers();
+			sleeps.end();
+			releaseWorkspace(space);
+		}
 	});
 
 	it("closes the room socket of each member of a group the thread was shared with as the group is removed, and not the owner's", async () => {
@@ -1652,5 +1727,249 @@ describe("a thread's room as the thread moves", () => {
 		expect([await closedWithin(first.closed), await closedWithin(second.closed)]).toEqual([
 			1000, 1000,
 		]);
+	});
+});
+
+/** The moment the tests of a room socket's end hold their workspaces at: a whole minute, a day from now. */
+const START = Math.ceil(Date.now() / 60_000) * 60_000 + DAY;
+
+/** The start of 2189, the last moment a store's alarm is set for. */
+const LAST_ALARM = Date.UTC(2189, 0, 1);
+
+/** A socket's end past it: 2286, as a token whose `exp` is `9999999999` lasts until. */
+const FAR_END = 9_999_999_999_000;
+
+/** When a store's alarm is set for, if it is. */
+const alarmOf = (stub: DurableObjectStub) =>
+	runInDurableObject(stub, (_object, state) => state.storage.getAlarm());
+
+describe("a thread's room socket that ends", () => {
+	it("is heard no more from its end, and told nothing, its edits among them, and the others go on", async () => {
+		const { space, ada } = fresh();
+		const askId = await review(ada);
+		await shareWithBo(space, ada, askId, true);
+		const ends = Date.now() + 60 * 60_000;
+
+		const bo = await enter(
+			await run(
+				spaceClientFor(space, { id: "bo", groups: [] }).roomTicketTheirs(
+					"ada",
+					askId,
+					"Bo",
+					HZ,
+					ends,
+				),
+			),
+		);
+
+		const owner = await adaEnters(ada, askId);
+		holdRoomSocket(bo.admitted.client, ends - 1);
+		edit(bo, 1, 2, 0);
+		await owner.heard((frame) => frame.t === "edited" && frame.at.rev === 1);
+		await bo.heard((frame) => frame.t === "edited" && frame.at.rev === 1);
+
+		holdRoomSocket(bo.admitted.client, ends);
+		const heard = bo.frames.length;
+		edit(bo, 1, 2, 1);
+		expect(await closedWithin(bo.closed)).toBe(4002);
+		edit(owner, 1, 3, 0);
+		await settled(owner);
+		expect(bo.frames).toHaveLength(heard);
+
+		const revs = (await heldIn(personStub(space, "ada"), askId)).map(({ block, rev }) => ({
+			block,
+			rev,
+		}));
+
+		expect(revs).toEqual([
+			{ block: 2, rev: 1 },
+			{ block: 3, rev: 1 },
+		]);
+		releaseRoomSocket(bo.admitted.client);
+		owner.socket.close();
+	});
+
+	it("is closed by the store's alarm where nobody says anything, the others are told who has gone, and the alarm is set for the next to end", async () => {
+		const { space, ada, stub } = fresh();
+		const askId = await review(ada);
+		await shareWithBo(space, ada, askId, false);
+		const ends = START + 58_000;
+
+		const boTicketed = await run(
+			spaceClientFor(space, { id: "bo", groups: [] }).roomTicketTheirs(
+				"ada",
+				askId,
+				"Bo",
+				HZ,
+				ends,
+			),
+		);
+
+		const bo = await enter(boTicketed);
+		const owner = await enter(await run(ada.roomTicket(askId, "Ada", HZ, START + 120_000)));
+		await evictDurableObject(stub);
+
+		// Each room socket reads the clock held for it, and its store the workspace's.
+		holdRoomSocket(bo.admitted.client, START + 60_000);
+		holdRoomSocket(owner.admitted.client, START + 60_000);
+		holdWorkspace(space, START + 60_000);
+		expect(await runDurableObjectAlarm(stub)).toBe(true);
+		expect(await closedWithin(bo.closed)).toBe(4002);
+		const left = await owner.heard((frame) => frame.t === "peers" && frame.peers.length === 1);
+		expect(peersOf(left).map(({ id }) => id)).toEqual(["ada"]);
+
+		holdRoomSocket(owner.admitted.client, START + 120_000);
+		holdWorkspace(space, START + 120_000);
+		expect(await runDurableObjectAlarm(stub)).toBe(true);
+		expect(await closedWithin(owner.closed)).toBe(4002);
+		releaseRoomSocket(bo.admitted.client);
+		releaseRoomSocket(owner.admitted.client);
+		releaseWorkspace(space);
+	}, 20_000);
+
+	it("is closed by the store's alarm though the store slept and a call woke it", async () => {
+		const { space, ada, stub } = fresh();
+		const askId = await review(ada);
+		holdWorkspace(space, START);
+		const owner = await enter(await run(ada.roomTicket(askId, "Ada", HZ, START + 60_000)));
+		await evictDurableObject(stub);
+
+		await run(ada.roomTicket(askId, "Ada", HZ));
+		holdRoomSocket(owner.admitted.client, START + 60_000);
+		holdWorkspace(space, START + 60_000);
+
+		try {
+			await runDurableObjectAlarm(stub);
+			expect(await closedWithin(owner.closed)).toBe(4002);
+		} finally {
+			releaseRoomSocket(owner.admitted.client);
+			releaseWorkspace(space);
+		}
+	});
+
+	it("is closed by the store's alarm though it was admitted as the alarm closed another", async () => {
+		const { space, ada, stub } = fresh();
+		const askId = await review(ada);
+		holdWorkspace(space, START);
+		const first = await enter(await run(ada.roomTicket(askId, "Ada", HZ, START + 10_000)));
+		const ticket = await run(ada.roomTicket(askId, "Ada", HZ, START + 40_000));
+		holdRoomSocket(first.admitted.client, START + 10_000);
+		holdWorkspace(space, START + 10_000);
+		const hold = holdNextRoomEnds();
+		const ran = runDurableObjectAlarm(stub);
+		await hold.reached;
+		const second = await enter(ticket);
+		hold.release();
+		await ran;
+
+		holdRoomSocket(second.admitted.client, START + 40_000);
+		holdWorkspace(space, START + 40_000);
+
+		try {
+			await runDurableObjectAlarm(stub);
+			expect(await closedWithin(first.closed)).toBe(4002);
+			expect(await closedWithin(second.closed)).toBe(4002);
+		} finally {
+			releaseRoomSocket(first.admitted.client);
+			releaseRoomSocket(second.admitted.client);
+			releaseWorkspace(space);
+		}
+	});
+
+	it("is closed by the alarm's next run where its room couldn't, and the store keeps no end after it", async () => {
+		const { space, ada, stub } = fresh();
+		const askId = await review(ada);
+		holdWorkspace(space, START);
+		const owner = await enter(await run(ada.roomTicket(askId, "Ada", HZ, START + 10_000)));
+		holdRoomSocket(owner.admitted.client, START + 20_000);
+		holdWorkspace(space, START + 10_000);
+
+		const ends = () =>
+			runInDurableObject(stub, (_object, state) =>
+				state.storage.sql
+					.exec<{ at: number }>("SELECT at FROM room_ends")
+					.toArray()
+					.map(({ at }) => at),
+			);
+
+		try {
+			failNextRoomCall("closeEnded");
+			await runDurableObjectAlarm(stub);
+			expect(await ends()).toEqual([START + 20_000]);
+			expect(await closedWithin(owner.closed, 100)).toBe("open");
+
+			holdWorkspace(space, START + 20_000);
+			await runDurableObjectAlarm(stub);
+			expect(await closedWithin(owner.closed)).toBe(4002);
+			expect(await ends()).toEqual([]);
+		} finally {
+			releaseRoomSocket(owner.admitted.client);
+			releaseWorkspace(space);
+		}
+	});
+
+	it("isn't opened where it has ended by the time its room is ready", async () => {
+		const { space, ada } = fresh();
+		const askId = await review(ada);
+		holdWorkspace(space, START);
+
+		try {
+			const ticket = await run(ada.roomTicket(askId, "Ada", HZ, START + 10_000));
+			const hold = holdNextRoomOpen();
+			const entering = upgradeWith(ticket);
+			await hold.reached;
+			holdWorkspace(space, START + 10_000);
+			hold.release();
+			expect((await entering).status).toBe(401);
+		} finally {
+			releaseWorkspace(space);
+		}
+	});
+
+	it("is let in for a credential that lasts past the last moment an alarm takes, and its store answers every call after", async () => {
+		const { space, ada, stub } = fresh();
+		const askId = await review(ada);
+		holdWorkspace(space, START);
+		const near = await enter(await run(ada.roomTicket(askId, "Ada", HZ, START + 10_000)));
+		const far = await enter(await run(ada.roomTicket(askId, "Ada", HZ, FAR_END)));
+		holdRoomSocket(near.admitted.client, START + 10_000);
+		holdWorkspace(space, START + 10_000);
+
+		try {
+			expect(await runDurableObjectAlarm(stub)).toBe(true);
+			expect(await closedWithin(near.closed)).toBe(4002);
+			expect(await alarmOf(stub)).toBe(LAST_ALARM);
+
+			await evictDurableObject(stub);
+			await run(ada.roomTicket(askId, "Ada", HZ, null));
+			expect(await closedWithin(far.closed, 100)).toBe("open");
+		} finally {
+			releaseRoomSocket(near.admitted.client);
+			releaseWorkspace(space);
+			far.socket.close();
+		}
+	});
+
+	it("answers again by itself where its store kept a socket's end past the last moment an alarm takes", async () => {
+		const { ada, stub } = fresh();
+		const askId = await review(ada);
+
+		await runInDurableObject(stub, (_object, state) => {
+			state.storage.sql.exec("INSERT INTO room_ends (at, ask_id) VALUES (?, ?)", FAR_END, askId);
+		});
+		await evictDurableObject(stub);
+
+		await run(ada.roomTicket(askId, "Ada", HZ, null));
+		expect(await alarmOf(stub)).toBeLessThanOrEqual(LAST_ALARM);
+	});
+
+	it("isn't opened once it would have ended", async () => {
+		const { space, ada } = fresh();
+		const askId = await review(ada);
+		holdWorkspace(space, START);
+		const ticket = await run(ada.roomTicket(askId, "Ada", HZ, START + 10_000));
+		holdWorkspace(space, START + 10_000);
+		expect((await upgradeWith(ticket)).status).toBe(401);
+		releaseWorkspace(space);
 	});
 });

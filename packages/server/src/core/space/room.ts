@@ -1,4 +1,8 @@
-import { EVENTS_PROTOCOL, RECONNECT_ONTO_NEW_CODE } from "@loopbacktools/contract";
+import {
+	EVENTS_PROTOCOL,
+	RECONNECT_ONTO_NEW_CODE,
+	SOCKET_ENDED_CODE,
+} from "@loopbacktools/contract";
 import { DurableObject } from "cloudflare:workers";
 import { Predicate } from "effect";
 import { decodeClientFrame, PALETTE_SIZE } from "@loopbacktools/contract/room";
@@ -18,6 +22,8 @@ import type {
 import { EVENTS } from "../../log/events.ts";
 import { log } from "../../log/index.ts";
 import { CORE } from "../../log/server.ts";
+import { hasEnded, SOCKET_ENDED } from "../domain/ends.ts";
+import type { SocketEnd } from "../domain/ends.ts";
 import {
 	ADMIT_HEADER,
 	applyChanges,
@@ -72,15 +78,17 @@ interface Rate {
 }
 
 /**
- * What a socket keeps through hibernation: who it is for, which of their clients it is, and its
- * tone.
+ * What a socket keeps through hibernation: who it is for, when it ends, which of their clients it
+ * is, and its tone.
  */
-interface Attached extends AdmitPeer {
+interface Attached extends Omit<AdmitPeer, "until"> {
+	/** Absent from a socket kept in an earlier shape (`#older`). */
+	readonly until?: SocketEnd;
 	readonly client: string;
 	readonly tone: number;
 	readonly build: string | undefined;
 	/**
-	 * Set as the room closes the socket (`closeFromRoom`): a frame that reaches the room after, as
+	 * Set as the room closes the socket (`Room.#close`): a frame that reaches the room after, as
 	 * from a client that never answers the close, is heard no more. Kept with the attachment, so it
 	 * holds through hibernation.
 	 */
@@ -102,7 +110,9 @@ const isAdmit = (value: unknown): value is AdmitPeer =>
 	"hz" in value &&
 	Predicate.isNumber(value.hz) &&
 	Number.isFinite(value.hz) &&
-	value.hz > 0;
+	value.hz > 0 &&
+	"until" in value &&
+	(value.until === null || Predicate.isNumber(value.until));
 
 const admitOf = (request: Request): AdmitPeer | undefined => {
 	const header = request.headers.get(ADMIT_HEADER);
@@ -128,26 +138,6 @@ const attachedOf = (socket: WebSocket): Attached | undefined => {
 	const attached = socket.deserializeAttachment() as Attached | null;
 
 	return attached ?? undefined;
-};
-
-/**
- * Closes a socket the room ends, marked closed first (`Attached.closed`), so whatever its client
- * sends after, as one that never answers the close with what it still may do, is heard no more. A
- * socket the room closed already is left as it is.
- */
-const closeFromRoom = (socket: WebSocket, code: number, reason: string): void => {
-	const attached = attachedOf(socket);
-
-	if (attached?.closed === true) {
-		return;
-	}
-
-	if (attached !== undefined) {
-		const closed: Attached = { ...attached, closed: true };
-		socket.serializeAttachment(closed);
-	}
-
-	socket.close(code, reason);
 };
 
 type Writable<T> = { -readonly [K in keyof T]: T[K] };
@@ -256,6 +246,8 @@ export class Room extends DurableObject {
 	readonly #build: string | undefined;
 	/** Each socket's presence budgets, as it sends its pointers and selections. */
 	readonly #rates = new WeakMap<WebSocket, Rate>();
+	/** Whether the room has closed a socket since it last told those in it who is (`#tellWhoLeft`). */
+	#closedOne = false;
 
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the env a deployment's stores take as unknown: a narrower type would refuse a subclass that passes it on
 	constructor(ctx: DurableObjectState, env: unknown) {
@@ -279,7 +271,10 @@ export class Room extends DurableObject {
 		sql.exec("CREATE TABLE IF NOT EXISTS frozen (version INTEGER PRIMARY KEY)");
 	}
 
-	/** The time `socket`'s frame is counted at: the platform's clock, unless a subclass holds it. */
+	/**
+	 * The time `socket`'s frame is counted at, and its end read against (`SocketEnd`): the platform's
+	 * clock, unless a subclass holds it.
+	 */
 	protected [roomNowHook](_socket: { readonly client: string }): number {
 		return Date.now();
 	}
@@ -311,6 +306,7 @@ export class Room extends DurableObject {
 			canEdit: admit.canEdit,
 			epoch: admit.epoch,
 			hz: admit.hz,
+			until: admit.until,
 			client: crypto.randomUUID(),
 			tone: this.#toneFor(admit.id),
 			build: this.#build,
@@ -353,17 +349,9 @@ export class Room extends DurableObject {
 
 	override webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): void {
 		try {
-			const attached = attachedOf(socket);
+			const attached = this.#standing(socket);
 
-			// None from a socket the room has closed: its holder may no longer do what it was admitted
-			// for.
-			if (attached === undefined || attached.closed === true) {
-				return;
-			}
-
-			if (this.#older(attached)) {
-				closeFromRoom(socket, RECONNECT_ONTO_NEW_CODE, "Loopback was updated.");
-
+			if (attached === undefined) {
 				return;
 			}
 
@@ -400,6 +388,8 @@ export class Room extends DurableObject {
 		} catch (error) {
 			// A frame that fails is its sender's alone: the room and its other sockets carry on.
 			write.error(EVENTS.roomFrameFailed, "A room couldn't handle a client's frame", {}, error);
+		} finally {
+			this.#tellWhoLeft();
 		}
 	}
 
@@ -421,6 +411,46 @@ export class Room extends DurableObject {
 
 	override webSocketError(socket: WebSocket): void {
 		this.webSocketClose(socket, 1011, "error");
+	}
+
+	/**
+	 * Closes a socket the room ends, marked closed first (`Attached.closed`), so whatever its client
+	 * sends after, as one that never answers the close with what it still may do, is heard no more. A
+	 * socket the room closed already is left as it is. The others are still to be told who is left,
+	 * so whatever may close a socket ends by telling them (`#tell`, `#tellWhoLeft`), but the room's own
+	 * end, which leaves no one.
+	 */
+	#close(socket: WebSocket, code: number, reason: string): void {
+		const attached = attachedOf(socket);
+
+		if (attached?.closed === true) {
+			return;
+		}
+
+		if (attached !== undefined) {
+			const closed: Attached = { ...attached, closed: true };
+			socket.serializeAttachment(closed);
+		}
+
+		this.#closedOne = true;
+		socket.close(code, reason);
+	}
+
+	/**
+	 * Tells everyone in the room who is left, where it has closed a socket since they were last told:
+	 * the platform says that a socket has closed only as its client answers the close, and one that
+	 * never answers would stay among those the others see.
+	 */
+	#tellWhoLeft(): void {
+		if (!this.#closedOne) {
+			return;
+		}
+
+		try {
+			this.#tell(this.#peers());
+		} catch (error) {
+			write.warn(EVENTS.roomTellFailed, "A room couldn't tell the others who left", {}, error);
+		}
 	}
 
 	/**
@@ -453,7 +483,7 @@ export class Room extends DurableObject {
 		rate.window = counted(rate.window, now);
 
 		if (flooded(rate.window, hz)) {
-			closeFromRoom(socket, TOO_MANY_FRAMES, "This socket sent too many frames.");
+			this.#close(socket, TOO_MANY_FRAMES, "This socket sent too many frames.");
 
 			return false;
 		}
@@ -473,15 +503,54 @@ export class Room extends DurableObject {
 	 */
 	#older(attached: Attached): boolean {
 		return (
-			this.#build !== undefined &&
-			attached.build !== undefined &&
-			Date.parse(this.#build) > Date.parse(attached.build)
+			attached.until === undefined ||
+			(this.#build !== undefined &&
+				attached.build !== undefined &&
+				Date.parse(this.#build) > Date.parse(attached.build))
 		);
+	}
+
+	/**
+	 * What a socket keeps, if the room may hear it and tell it things now: none once the room has
+	 * closed it, as its holder may no longer do what it was admitted for. One that code from before
+	 * this room's accepted is closed instead, as it is found, and reconnects onto this code; so is
+	 * one that has ended (`SocketEnd`), with `SOCKET_ENDED_CODE`. Everything a socket sends the room,
+	 * and everything the room sends it, asks this first.
+	 */
+	#standing(socket: WebSocket): Attached | undefined {
+		const attached = attachedOf(socket);
+
+		if (attached === undefined || attached.closed === true) {
+			return undefined;
+		}
+
+		const older = this.#older(attached);
+
+		if (!older && !hasEnded(attached.until ?? null, this[roomNowHook](attached))) {
+			return attached;
+		}
+
+		try {
+			if (older) {
+				this.#close(socket, RECONNECT_ONTO_NEW_CODE, "Loopback was updated.");
+			} else {
+				this.#close(socket, SOCKET_ENDED_CODE, SOCKET_ENDED);
+			}
+		} catch (error) {
+			// It is marked closed all the same, so it is neither heard nor told anything more.
+			write.warn(EVENTS.roomTellFailed, "A room couldn't close a socket that ended", {}, error);
+		}
+
+		return undefined;
 	}
 
 	/** The sockets that are in the room: all but `leaving`, which a close handler still finds. */
 	#present(leaving?: WebSocket): Array<WebSocket> {
-		return this.ctx.getWebSockets().filter((each) => each !== leaving && each.readyState === 1);
+		return this.ctx
+			.getWebSockets()
+			.filter(
+				(each) => each !== leaving && each.readyState === 1 && this.#standing(each) !== undefined,
+			);
 	}
 
 	/** Who is in the room, one `Peer` for each person, with a client for each socket they hold. */
@@ -634,6 +703,8 @@ export class Room extends DurableObject {
 				});
 			}
 		}
+
+		this.#tellWhoLeft();
 	}
 
 	/** The stored document of a version and block, or none the room holds. */
@@ -875,7 +946,7 @@ export class Room extends DurableObject {
 			}
 
 			try {
-				closeFromRoom(socket, ACCESS_CHANGED, "Your access to this room changed.");
+				this.#close(socket, ACCESS_CHANGED, "Your access to this room changed.");
 			} catch (error) {
 				write.warn(
 					EVENTS.roomTellFailed,
@@ -886,7 +957,7 @@ export class Room extends DurableObject {
 			}
 		}
 
-		this.#tell(this.#peers());
+		this.#tellWhoLeft();
 	}
 
 	/**
@@ -904,6 +975,16 @@ export class Room extends DurableObject {
 	 */
 	dropAllBut(keep: string): void {
 		this.#dropWhere((person) => person !== keep);
+	}
+
+	/**
+	 * Closes every socket that has ended (`SocketEnd`), and tells those left who is in the room: asked
+	 * by the store's alarm, as a room has none.
+	 */
+	closeEnded(): void {
+		// Each is looked at, and closed where it has ended.
+		this.#present();
+		this.#tellWhoLeft();
 	}
 
 	/** The documents the room holds, as they stand. Reads only. */
@@ -936,7 +1017,7 @@ export class Room extends DurableObject {
 
 		for (const socket of this.ctx.getWebSockets()) {
 			try {
-				closeFromRoom(socket, 1000, "This round is finished.");
+				this.#close(socket, 1000, "This round is finished.");
 			} catch (error) {
 				write.warn(
 					EVENTS.roomTellFailed,
@@ -952,6 +1033,8 @@ export class Room extends DurableObject {
 
 	/** Tells everyone present, but `except`, who is in the room. */
 	#tell(peers: ReadonlyArray<Peer>, except?: WebSocket): void {
+		this.#closedOne = false;
+
 		for (const socket of this.#present(except)) {
 			this.#send(socket, { v: 1, t: "peers", peers });
 		}

@@ -436,7 +436,7 @@ const refusedNewAsks = (caller: Caller): AgentCaller => ({
 	inbox: { home: (origin) => origin, url: ({ origin }) => origin },
 	feedback: undefined,
 	run: Effect.runPromise,
-	wait: waiting(300),
+	wait: () => waiting(300),
 	failed: (error) => {
 		throw error;
 	},

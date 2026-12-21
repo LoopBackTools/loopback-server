@@ -8,6 +8,7 @@ import {
 	readRevision,
 	RELOAD_CODE,
 	REVISION_HEADER,
+	SOCKET_LASTS_HEADER,
 	TICKET_PROTOCOL_PREFIX,
 	writeRevision,
 } from "@loopbacktools/contract";
@@ -54,7 +55,8 @@ import { applyEvent, initialInbox, mergeInboxes } from "./inbox.ts";
 import { ApiError } from "./errors.ts";
 import { roomOver } from "./room.ts";
 import type { RoomConnection, RoomOptions } from "./room.ts";
-import { reconnecting, SocketClosed } from "./socket.ts";
+import { followed as followedSocket, reconnecting, SocketClosed } from "./socket.ts";
+import type { Opens, OpenSocket } from "./socket.ts";
 import type { FeedEvent, InboxState, PagedAsks } from "./inbox.ts";
 import type { Types } from "effect";
 
@@ -181,6 +183,13 @@ const PING_MS = 25_000;
 
 /** The close code a browser reports for a connection lost, and this client for a socket's error. */
 const ABNORMAL_CLOSURE = 1006;
+
+/**
+ * How long a ticket's socket lasts, in ms, from what its answer's `SOCKET_LASTS_HEADER` says: none
+ * for one that names no end, or not as a number of whole seconds.
+ */
+const lastsOf = (header: string | null): number | undefined =>
+	header !== null && /^\d+$/.test(header) ? Number(header) * 1000 : undefined;
 
 /**
  * Whether Loopback has been updated under this client, so that reloading the page would bring its
@@ -486,8 +495,17 @@ const without = (paged: PagedAsks, ref: AskRef, lists: ReadonlyArray<List>): Pag
 	return kept;
 };
 
-/** A frame as the contract says it is, or none for one that isn't a frame at all. */
-const decodeFrame = Schema.decodeUnknownOption(ServerEvent);
+const decodeFrame = Schema.decodeUnknownOption(Schema.fromJsonString(ServerEvent));
+
+/**
+ * A feed's frame as the contract says it is, or none for one that isn't a frame at all, and for one
+ * of a type this client doesn't know, from a newer revision, which is skipped.
+ */
+const eventOf = (data: string) => {
+	const event = Option.getOrUndefined(decodeFrame(data));
+
+	return event?.type === "unknown" ? undefined : event;
+};
 
 /** `?owner=`, naming the ask's owner, which every call on one ask does. */
 const ownerQuery = ({ owner }: AskRef) => `?${new URLSearchParams({ owner }).toString()}`;
@@ -503,6 +521,19 @@ const unreadable = (response: Response) =>
 		"invalid_body",
 		`Loopback answered ${response.status} with a body that could not be read.`,
 	);
+
+/**
+ * A response body, decoded as the contract says it is rather than cast to it. A message from a
+ * newer revision decodes to the `unknown` member of its union; a body that isn't the contract at
+ * all is refused as `invalid_body`.
+ */
+const decoded =
+	<A, I>(schema: Schema.Codec<A, I>) =>
+	(response: Response) =>
+		Effect.tryPromise((): Promise<Schema.Json> => response.json()).pipe(
+			Effect.flatMap(Schema.decodeUnknownEffect(schema)),
+			Effect.catch(() => unreadable(response)),
+		);
 
 export const make = (config: LoopbackConfig): LoopbackApi => {
 	const base = config.baseUrl.replace(/\/+$/, "");
@@ -595,23 +626,24 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 		);
 	});
 
-	/**
-	 * A response body, decoded as the contract says it is rather than cast to it. A message from a
-	 * newer revision decodes to the `unknown` member of its union; a body that isn't the contract at
-	 * all is refused as `invalid_body`.
-	 */
+	/** Asks for `path`, and reads what it answers as `schema` says it is. */
 	const read =
 		<A, I>(schema: Schema.Codec<A, I>) =>
 		(path: string, init?: RequestInit) =>
-			request(path, init).pipe(
-				Effect.flatMap((response) =>
-					Effect.tryPromise((): Promise<Schema.Json> => response.json()).pipe(
-						Effect.flatMap(Schema.decodeUnknownEffect(schema)),
-						Effect.catch(() => unreadable(response)),
-					),
-				),
-				Effect.scoped,
-			);
+			request(path, init).pipe(Effect.flatMap(decoded(schema)), Effect.scoped);
+
+	/**
+	 * A one-time ticket, read from `ticketPath`, and when the socket it opens ends, by this client's
+	 * clock: counted from before it was asked for, so never later than the server ends it.
+	 */
+	const ticketFrom = Effect.fnUntraced(function* (ticketPath: string) {
+		const asked = yield* Clock.currentTimeMillis;
+		const response = yield* request(ticketPath, { method: "POST" });
+		const { ticket } = yield* decoded(EventTicket)(response);
+		const lasts = lastsOf(response.headers.get(SOCKET_LASTS_HEADER));
+
+		return { ticket, endsAt: lasts === undefined ? undefined : asked + lasts };
+	}, Effect.scoped);
 
 	// Its headers are heard as every response's are, and what it answers as a version frame's build.
 	const recheck = read(ServerVersion)("/version").pipe(
@@ -620,9 +652,10 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 
 	/**
 	 * A socket onto the event socket's route, a feed's or a room's, opened with the one-time ticket
-	 * read from `ticketPath`, which it closes with its scope: the close code it closes with once it
-	 * does, 1006 for an error as a browser reports one, or the `ApiError` its ticket was refused with.
-	 * `receive` is given each text frame it sends but the answer to its keep-alive ping.
+	 * read from `ticketPath`, which it closes with its scope: the socket, when it ends, and the close
+	 * code it closes with once it does, 1006 for an error as a browser reports one; or the `ApiError`
+	 * its ticket was refused with. `receive` is given each text frame it is sent but the answer to
+	 * its keep-alive ping.
 	 */
 	const ticketedSocket = Effect.fnUntraced(function* (
 		ticketPath: string,
@@ -631,7 +664,7 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 		const Socket = socketClass();
 
 		// A refused ticket fails as itself, so the reconnect waits as long as it asked (RECONNECT).
-		const { ticket } = yield* read(EventTicket)(ticketPath, { method: "POST" });
+		const { ticket, endsAt } = yield* ticketFrom(ticketPath);
 
 		const url = `${base.replace(/^http/, "ws")}${EDGE_ROUTES.events}`;
 		const closed = yield* Deferred.make<number>();
@@ -663,36 +696,46 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 		}, PING_MS);
 
 		yield* Effect.addFinalizer(() => Effect.sync(() => clearInterval(ping)));
+		const open: OpenSocket = { socket, endsAt, closed: Deferred.await(closed) };
 
-		return yield* Deferred.await(closed);
+		return open;
 	});
 
 	/**
-	 * One connection to a feed: its frames, then a failure when it closes, or the `ApiError` its
-	 * ticket was refused with. Only a connection that was live reports the drop: the retry's backoff
-	 * starts over whenever the stream emits, so one that never connected must emit nothing for the
-	 * next attempt to wait longer.
+	 * A feed's socket, as `ticketedSocket` opens one. When the store closes it as it moved onto other
+	 * code, "Loopback was updated.", the edge is asked at once, as for a frame naming a later
+	 * revision, since a release rolls the stores before it deploys the edge. Its answer offers the
+	 * reload only where the page it serves is later, before the reconnect would hear it.
+	 */
+	const feedSocket = (feed: Feed, receive: Parameters<Opens>[0]) =>
+		ticketedSocket(`/events/tickets?${new URLSearchParams({ feed }).toString()}`, receive).pipe(
+			Effect.map((opened): OpenSocket => ({
+				...opened,
+				closed: Effect.tap(opened.closed, (code) =>
+					code === RECONNECT_ONTO_NEW_CODE
+						? Effect.sync(() => Effect.runFork(Effect.ignore(recheck)))
+						: Effect.void,
+				),
+			})),
+		);
+
+	/**
+	 * One connection to a feed, over one socket after another, each opened before the one in use ends
+	 * (`followed`): its frames, each change once, then a failure when it closes, or the `ApiError`
+	 * its ticket was refused with. Only a connection that was live reports the drop: the retry's
+	 * backoff starts over whenever the stream emits, so one that never connected must emit nothing
+	 * for the next attempt to wait longer.
 	 */
 	const connection = (feed: Feed) =>
 		Stream.callback<FeedEvent, SocketClosed | ApiError>(
 			Effect.fnUntraced(function* (queue) {
 				let live = false;
 
-				const code = yield* ticketedSocket(
-					`/events/tickets?${new URLSearchParams({ feed }).toString()}`,
-					(data) => {
-						let frame: unknown;
+				yield* followedSocket((receive) => feedSocket(feed, receive), {
+					receive: (data) => {
+						const event = eventOf(data);
 
-						try {
-							frame = JSON.parse(data);
-						} catch {
-							return;
-						}
-
-						// A frame of a type this client doesn't know, from a newer revision, is skipped.
-						const event = decodeFrame(frame);
-
-						if (Option.isNone(event) || event.value.type === "unknown") {
+						if (event === undefined) {
 							return;
 						}
 
@@ -701,10 +744,10 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 						// release rolls the stores before the edge: a reload would load the edge's page again,
 						// hear the frame again and reload again. So a later revision only asks the edge, whose
 						// answer says whether the page it serves is later.
-						if (event.value.type === "version") {
-							Effect.runSync(raise(measured(undefined, event.value.build)));
+						if (event.type === "version") {
+							Effect.runSync(raise(measured(undefined, event.build)));
 
-							if ((event.value.revision ?? REVISION) > REVISION) {
+							if ((event.revision ?? REVISION) > REVISION) {
 								Effect.runFork(Effect.ignore(recheck));
 							}
 
@@ -712,17 +755,11 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 						}
 
 						live = true;
-						Queue.offerUnsafe(queue, { ...event.value, feed });
+						Queue.offerUnsafe(queue, { ...event, feed });
 					},
-				);
-
-				// The store moved onto other code under the socket, "Loopback was updated.": ask the
-				// edge at once, as for a frame naming a later revision, since a release rolls the
-				// stores before it deploys the edge. Its answer offers the reload only where the page
-				// it serves is later, before the reconnect would hear it.
-				if (code === RECONNECT_ONTO_NEW_CODE) {
-					Effect.runFork(Effect.ignore(recheck));
-				}
+					begins: (data) => eventOf(data)?.type === "snapshot",
+					takes: "ended",
+				});
 
 				if (live) {
 					Queue.offerUnsafe(queue, { type: "disconnected", feed });

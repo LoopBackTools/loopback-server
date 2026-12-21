@@ -842,6 +842,24 @@ describe("a JWT gate, for a token bound to a device's key (DPoP, RFC 9449)", () 
 		).toEqual({ admitted: exp * 1000 });
 	});
 
+	it("names the challenge a call is refused with once its token runs out, as it refuses the token then", async () => {
+		const device = await createDpopKey();
+		const exp = Math.floor(Date.now() / 1000) + 300;
+		const bound = await token({ cnf: { jkt: device.jkt } }, { expires: exp });
+		const proof = await dpopProof(device, { htm: "GET", htu: WHOAMI, accessToken: bound });
+
+		const admitted = await authenticate(presenting("DPoP", bound, [proof]));
+		expect(Exit.isSuccess(admitted) && admitted.value.challenge).toBe(INVALID_TOKEN);
+
+		expect(
+			refusal(await authenticate(presenting("DPoP", bound, [proof]), { now: exp * 1000 })),
+		).toMatchObject({ reason: "The token has expired.", challenge: INVALID_TOKEN });
+
+		// One sent as Bearer is refused in the edge's own challenge, then as now.
+		const unbound = await authenticate(presenting("Bearer", await token(), []));
+		expect(Exit.isSuccess(unbound) && "challenge" in unbound.value).toBe(false);
+	});
+
 	it("refuses a bound token sent as Bearer", async () => {
 		const device = await createDpopKey();
 		const bound = await token({ cnf: { jkt: device.jkt } });

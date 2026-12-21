@@ -7,7 +7,16 @@
  */
 export { createEdge } from "./edge.ts";
 
-export type { McpPart, Mount, MountRequest, MountServed, MountTasks } from "./mount.ts";
+export type {
+	McpPart,
+	Mount,
+	MountCall,
+	MountCores,
+	MountMethods,
+	MountRequest,
+	MountServed,
+	MountTasks,
+} from "./mount.ts";
 
 // What a mount's part of the MCP server builds its tools' waits and answers from, as the inbox's
 // tools are built: a wait bound to the request (`MountRequest`), and the refusal an agent reads.

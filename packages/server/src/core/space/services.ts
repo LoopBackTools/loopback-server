@@ -10,6 +10,7 @@ import type {
 import { Context, Schema } from "effect";
 import type { Effect } from "effect";
 import { SafeMessage } from "../../log/index.ts";
+import type { SocketEnd } from "../domain/ends.ts";
 import type {
 	AskChanged,
 	AskClosed,
@@ -149,11 +150,12 @@ export interface RelayedAsk {
 	 * What the pointers need: the ask's id, owner, audience, and when it opened and closed; and
 	 * whether a hook opened it and whether no agent hears a question back on it, which what its
 	 * sharees may do with it reads (`permissionsOf`), and which the ask's wire shape may not show.
-	 * A store still on a build before `unheard`, as one is during a deploy, sends a head without it:
-	 * left out, an agent hears it, as `permissionsOf` reads it. And what each person its audience
-	 * names was stamped with (`epochs`, `AskRecord.audienceEpochs`), left out when it names no one
-	 * person: a store on a build before stamps sends none, and everyone it names is taken as
-	 * stamped 0.
+	 * And what each person its audience names was stamped with (`epochs`,
+	 * `AskRecord.audienceEpochs`), left out when it names no one person. And the number of the
+	 * relay's read it was sent from (`version`, `RelayStore.readNumber`): each read of the person's
+	 * store's asks is numbered above every one before it, so of two heads of an ask, the one with the
+	 * higher number says where it stood later, and the workspace's store takes no head below the
+	 * highest it took of that ask (`applyShares`). One batch's heads share their read's number.
 	 */
 	readonly head: {
 		readonly id: string;
@@ -161,9 +163,10 @@ export interface RelayedAsk {
 		readonly audience: Audience;
 		readonly epochs?: Readonly<Record<string, number>>;
 		readonly hook: boolean;
-		readonly unheard?: boolean;
+		readonly unheard: boolean;
 		readonly createdAt: string;
 		readonly closedAt: string | null;
+		readonly version: number;
 	};
 	/**
 	 * The ask whole, for its sharees' frames; null when it is too large to send whole
@@ -175,7 +178,7 @@ export interface RelayedAsk {
 	/**
 	 * `false` when no change since the last relay may move anyone's Your turn, as an agent starting or
 	 * stopping following it, so the workspace's store hints no one it reaches; left out otherwise,
-	 * and by a store on a build before it, which hints them.
+	 * which hints them.
 	 */
 	readonly turns?: false;
 }
@@ -234,8 +237,8 @@ export class Workspace extends Context.Service<
 		/**
 		 * Moves the pointers of the person's asks named to where each now stands, and answers whom they
 		 * name that it set no pointer for, being removed or shared them before they last left, each
-		 * with the asks naming them so. Safe to send again. Refused once the workspace's erasure has
-		 * begun.
+		 * with the asks naming them so. A head read before the last one taken of its ask moves nothing
+		 * and names no one. Safe to send again. Refused once the workspace's erasure has begun.
 		 */
 		readonly applyShares: (
 			person: string,
@@ -274,13 +277,15 @@ export interface OwnerStore {
 	/** An upload's type and size, if the reader may see an ask that shows it. */
 	readonly findUpload: (uploadId: string) => Effect.Effect<UploadReceipt, UploadNotFound>;
 	/**
-	 * A pass onto the thread's room for the reader, by the name they go by there and at the rate the
-	 * room holds their presence to, if they may see the thread and it is open (`roomTicket`).
+	 * A pass onto the thread's room for the reader, by the name they go by there, at the rate the room
+	 * holds their presence to and until their socket there ends, if they may see the thread and it is
+	 * open (`roomTicket`).
 	 */
 	readonly roomTicket: (
 		askId: string,
 		name: string,
 		hz: number,
+		until?: SocketEnd,
 	) => Effect.Effect<IssuedTicket, AskNotFound | AskClosed>;
 	/**
 	 * Closes the room sockets each of `people` holds on the threads named, and voids their passes

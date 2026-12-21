@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Admitted, Budgets, McpPart, Mount } from "../../src/edge/index.ts";
+import type { Admitted, McpPart, Mount, MountCall, MountCores } from "../../src/edge/index.ts";
 import { declaresTasks } from "../../src/edge/generated/mcp-runtime.gen.ts";
 import type { CreateTaskParams, Task } from "../../src/edge/generated/mcp-runtime.gen.ts";
 
@@ -186,8 +186,25 @@ export interface Answered {
 	readonly path: string;
 }
 
+/** The fixture mount's core: it says what it is told. */
+export interface FixtureCore {
+	readonly say: (what: string) => Promise<string>;
+}
+
+/** A core of the fixture mount's, which keeps what it was told in `told`. */
+export const fixtureCore = (told: Array<string> = []): FixtureCore => ({
+	say: async (what) => {
+		told.push(what);
+
+		return what;
+	},
+});
+
 /** The fixture mount's default answer: the caller it was served for, and the path asked. */
-const answered = async (request: Request, admitted: Admitted): Promise<Response> =>
+const answered = async (
+	request: Request,
+	{ admitted }: MountCall<FixtureCore>,
+): Promise<Response> =>
 	Response.json({
 		workspace: admitted.access.workspace,
 		actor: admitted.access.actor.id,
@@ -198,34 +215,38 @@ const answered = async (request: Request, admitted: Admitted): Promise<Response>
  * A mount for the edge's tests, `fixture`, on `/fixture/*`. It serves the callers `serves` says, every
  * one unless told, and answers each request to its paths as `answer` says, by default with the caller
  * it was served for and the path asked (`Answered`), with `mcp` as its part of the MCP server, which
- * adds nothing unless given, declaring the fixture part's one tool when given a part. Each caller the
- * edge asks it about is kept in `asked`, in order, and the budgets it was handed with each in
- * `budgets`.
+ * adds nothing unless given, declaring the fixture part's one tool when given a part, and `cores` as
+ * its cores, one that says what it is told unless given. Each caller the edge asks it about is kept in
+ * `asked`, in order, and each call it was handed in `calls`.
  */
 export const fixture = (
 	serves: (admitted: Admitted) => boolean = () => true,
-	answer: (request: Request, admitted: Admitted) => Promise<Response> = answered,
+	answer: (request: Request, call: MountCall<FixtureCore>) => Promise<Response> = answered,
 	mcp: McpPart = NO_MCP,
+	cores: (env: Env) => MountCores<FixtureCore> = () => () => fixtureCore(),
 ) => {
 	const asked: Array<Admitted> = [];
-	const budgets: Array<Budgets> = [];
+	const calls: Array<MountCall<FixtureCore>> = [];
 
-	const mount: Mount<Env> = {
+	const mount: Mount<Env, FixtureCore> = {
 		name: "fixture",
 		paths: ["/fixture/*"],
 		headers: {},
 		skills: {},
 		tools: mcp === NO_MCP ? [] : [FIXTURE_TOOL],
 		extensions: [],
-		serve: (admitted, _env, _ctx, handed) => {
+		cores,
+		serves: () => (admitted) => {
 			asked.push(admitted);
-			budgets.push(handed);
 
-			return serves(admitted)
-				? { fetch: async (request) => answer(request, admitted), mcp }
-				: undefined;
+			return serves(admitted);
+		},
+		serve: (call) => {
+			calls.push(call);
+
+			return { fetch: async (request) => answer(request, call), mcp };
 		},
 	};
 
-	return { mount, asked, budgets };
+	return { mount, asked, calls };
 };

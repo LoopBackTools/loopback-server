@@ -1,6 +1,6 @@
 import { DEPARTURES } from "../rpc/types.ts";
 import type { Departed, Wait } from "../rpc/types.ts";
-import { holdFor, waitFor } from "./budgets.ts";
+import { holdFor, lastsFor, waitFor } from "./budgets.ts";
 import type { EdgeCall } from "./call.ts";
 
 /** A way the edge hears that its caller has gone: a signal, and what its aborting means. */
@@ -18,7 +18,7 @@ export interface Departure {
  */
 export class CallerGone extends Error {
 	override readonly name = "CallerGone";
-	constructor(departure: Departure) {
+	constructor(departure: Pick<Departure, "means"> & Partial<Departure>) {
 		super(DEPARTURES[departure.means]);
 	}
 }
@@ -35,6 +35,10 @@ export class CallerGone extends Error {
  * stops waiting, and a reply that lands is left undelivered, for the caller's retry, which rejoins
  * the ask. Until then `progress` tells the client the call is alive with `tell`, which a surface
  * that says nothing until the reply, as HTTP, leaves out.
+ *
+ * A caller whose credential has run out has gone the same way, however near its end the wait was
+ * cut: the core asks `progress` before it hands a reply over, so one that lands after the end is left
+ * for the retry, which comes with a credential the gate checks again.
  *
  * The runtime aborts the request's signal on a client's disconnect only with the
  * `enable_request_signal` compatibility flag, or a compatibility date of 2026-11-17 or later, so a
@@ -57,6 +61,10 @@ export const waitOn = (
 
 		if (gone !== undefined) {
 			throw new CallerGone(gone);
+		}
+
+		if (lastsFor(call.expiresAt) === 0) {
+			throw new CallerGone({ means: "credential" });
 		}
 	};
 

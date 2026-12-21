@@ -303,7 +303,7 @@ describe("a thread's room, from the edge", () => {
 		await drain(personStub(space, "ada"), "relay");
 
 		const issue = (caller: Caller) =>
-			core().RoomTickets_issue(caller, { id, owner: "ada", hz: 10 });
+			core().RoomTickets_issue(caller, { id, owner: "ada", hz: 10, until: null });
 
 		expect([(await issue(ada)).status, (await issue(ben)).status]).toEqual([201, 201]);
 		const refused = { status: 401, body: { code: "auth.unauthorized" } };

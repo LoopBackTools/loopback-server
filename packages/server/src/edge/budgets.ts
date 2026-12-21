@@ -112,13 +112,21 @@ export const budgetsFor = (plan: WorkersPlan, overrides: Partial<Budgets> = {}):
 };
 
 /**
+ * How long a credential that runs out at `expiresAt` still lasts, in ms: `Infinity` for one that never
+ * runs out, which `Infinity` alone says, and nothing for one that has. A moment that is no time, as
+ * `NaN` is, counts as one that has been: a credential lasts only as long as its gate can say.
+ */
+export const lastsFor = (expiresAt: number, now: number = Date.now()): number =>
+	expiresAt > now ? expiresAt - now : 0;
+
+/**
  * How long one call may wait for a caller whose token runs out at `expiresAt`: the plan's wait, cut
  * short so the call answers "no reply yet: call again" before the token expires. The gate checks a
  * token once, so this is what keeps a wait from outliving it. Published for a deployment's own
  * route that waits on its core, which holds its wait to the caller's token as the edge's do.
  */
 export const waitFor = (budgets: Budgets, expiresAt: number, now: number = Date.now()): number =>
-	Math.max(0, Math.min(budgets.waitMs, expiresAt - now));
+	Math.min(budgets.waitMs, lastsFor(expiresAt, now));
 
 /**
  * How long one check of a task may be held for a caller whose token runs out at `expiresAt`: the
@@ -126,4 +134,4 @@ export const waitFor = (budgets: Budgets, expiresAt: number, now: number = Date.
  * (`waitFor`).
  */
 export const holdFor = (budgets: Budgets, expiresAt: number, now: number = Date.now()): number =>
-	Math.max(0, Math.min(budgets.holdMs, expiresAt - now));
+	Math.min(budgets.holdMs, lastsFor(expiresAt, now));

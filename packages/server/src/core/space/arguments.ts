@@ -21,6 +21,7 @@ import {
 import { Effect, Result, Schema } from "effect";
 import { Pause, PauseWord } from "../domain/pause.ts";
 import { PEER_NAME_MAX } from "../domain/room.ts";
+import { Outdated } from "../../restart.ts";
 import { read } from "./read.ts";
 import type { Operations } from "./tables.ts";
 
@@ -36,6 +37,12 @@ const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 /** How many of a kind of frame a second, as a room relays them: a positive, finite number. */
 const Hz = Schema.Finite.check(Schema.isGreaterThan(0));
 
+/**
+ * When the socket a pass opens ends (`SocketEnd`), in ms since the epoch, or null for never. Left out
+ * by a core or an edge still to be updated (`socketEnd`).
+ */
+const Until = Schema.optional(Schema.NullOr(Schema.Finite));
+
 /** The name someone goes by in a room: what fits whom it admits into a socket's attachment. */
 const PeerName = Schema.String.check(Schema.isMaxCodePoints(PEER_NAME_MAX));
 
@@ -49,9 +56,9 @@ const GroupName = GroupInput.fields.name;
 const Epochs = Schema.Record(Id, Count);
 
 /**
- * An ask as a person's store relays it to the workspace's store (`RelayedAsk`). A store still on a
- * build before `unheard` sends heads without it while a deploy reaches every store: left out, an
- * agent hears it. One on a build before stamps sends no `epochs`: everyone it names is stamped 0.
+ * An ask as a person's store relays it to the workspace's store (`RelayedAsk`), with the number of
+ * the read it was sent from, which a store on a build before it sends none of: its heads don't
+ * decode, and are refused as `Outdated` (`readArguments`) until that store's newer code sends them.
  */
 const RelayedAsk = Schema.Struct({
 	head: Schema.Struct({
@@ -60,9 +67,10 @@ const RelayedAsk = Schema.Struct({
 		audience: Audience,
 		epochs: Schema.optionalKey(Epochs),
 		hook: Schema.Boolean,
-		unheard: Schema.optionalKey(Schema.Boolean),
+		unheard: Schema.Boolean,
 		createdAt: Schema.String,
 		closedAt: Schema.NullOr(Schema.String),
+		version: Count,
 	}),
 	ask: Schema.NullOr(Ask),
 	dropped: Schema.Array(Schema.String),
@@ -183,7 +191,7 @@ const taking = {
 	claimUpload: Schema.Tuple([Schema.String, Schema.String]),
 	completeUpload: Schema.Tuple([Id, Count]),
 	findUpload: Schema.Tuple([Id]),
-	issueTicket: Schema.Tuple([Id]),
+	issueTicket: Schema.Tuple([Id, Until]),
 	register: Schema.Tuple([Id]),
 	setPauses: Schema.Tuple([Schema.Array(PauseWord), Count]),
 	people: Schema.Tuple([]),
@@ -202,16 +210,17 @@ const taking = {
 	unknownGroups: Schema.Tuple([Schema.Array(Id)]),
 	// A core on a build before stamps names no counts: everyone the share names anew is stamped 0.
 	setAudience: Schema.Tuple([Id, Audience, Actor, Schema.Boolean, Schema.optional(Epochs)]),
-	removeSharee: Schema.Tuple([Id, Schema.Array(Id)]),
+	removeSharee: Schema.Tuple([Id, Schema.Array(Id), Count]),
 	findMany: Schema.Tuple([Schema.Array(Id)]),
 	applyShares: Schema.Tuple([Id, Schema.Array(RelayedAsk)]),
 	readTheirs: Schema.Tuple([Id, Id]),
 	replyTheirs: Schema.Tuple([Id, Id, Reply, Actor]),
 	fileTheirs: Schema.Tuple([Id, Id]),
 	markShared: Schema.Tuple([Id, Id, Mark]),
-	// A thread's room, the name its reader goes by there, and the rate their presence is held to.
-	roomTicket: Schema.Tuple([Id, PeerName, Hz]),
-	roomTicketTheirs: Schema.Tuple([Id, Id, PeerName, Hz]),
+	// A thread's room, the name its reader goes by there, the rate their presence is held to, and when
+	// their socket ends.
+	roomTicket: Schema.Tuple([Id, PeerName, Hz, Until]),
+	roomTicketTheirs: Schema.Tuple([Id, Id, PeerName, Hz, Until]),
 	readerStands: Schema.Tuple([]),
 	leaveRooms: Schema.Tuple([Schema.Array(Id), Schema.Array(Id)]),
 	finishRooms: Schema.Tuple([]),
@@ -232,12 +241,16 @@ void everyOperationRead;
 /**
  * A call's arguments, decoded for its operation. Arguments that don't decode, or that hold something
  * from a newer revision, are a fault in the caller: the operation never runs on them, and nothing is
- * kept. A caller on a newer revision is refused as `Outdated` before this.
+ * kept. A caller on a newer revision is refused as `Outdated` before this. One on older code than
+ * the store's own (`older`, `isOlder`) whose arguments don't decode is refused as `Outdated` too:
+ * they are what that code wrote and this code no longer reads, as a relayed head without its
+ * `version`, and the call made again from its newer code reads.
  */
 export const readArguments = <K extends keyof Operations>(
 	method: K,
 	args: ReadonlyArray<unknown>,
-): Effect.Effect<Parameters<Operations[K]>> => {
+	older: boolean,
+): Effect.Effect<Parameters<Operations[K]>, Outdated> => {
 	const schema: Schema.Codec<unknown, unknown> = taking[method];
 
 	return Result.match(read(schema, args), {
@@ -247,6 +260,9 @@ export const readArguments = <K extends keyof Operations>(
 			// revision, which the operation's own types leave out.
 			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a schema's type holds the newer revisions' unknown members and readonly arrays, where the operations take the contract's published types; no check narrows readonly to mutable
 			Effect.succeed(decoded as Parameters<Operations[K]>),
-		onFailure: (why) => Effect.die(new Error(`Store.${method} can't read its arguments: ${why}`)),
+		onFailure: (why) =>
+			older
+				? Effect.fail(new Outdated())
+				: Effect.die(new Error(`Store.${method} can't read its arguments: ${why}`)),
 	});
 };

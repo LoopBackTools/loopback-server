@@ -5,6 +5,7 @@ import { drawRetryAfter, firstBatch } from "../domain/batches.ts";
 import { JobStreaks } from "./job-streaks.ts";
 import { AskEvents } from "../domain/events.ts";
 import type { ChangeDraft } from "../domain/events.ts";
+import { ANSWER_MS } from "./alarm.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { attentionDue } from "./attention.ts";
 import type { AttentionStore } from "./attention.ts";
@@ -98,9 +99,10 @@ export const outboxDue: Effect.Effect<void, never, Host | JobStreaks> = Effect.g
  * The outbox job: reads the oldest changes and hands the head of them that fits a batch
  * (`firstBatch`: the first always, then up to `OUTBOX_BATCH` changes and `OUTBOX_BATCH_BYTES`) to
  * the port; the outbox forgets them once it takes them (`done`). It is due again at once while any
- * change is left, and not until asked once none is. A batch the port refuses stays, and is handed
- * over again 5 to 10 s on, the wait doubling with each refusal in a row up to five minutes
- * (`retryAfter`). A store whose host gives no port has nothing to do.
+ * change is left, and not until asked once none is. A batch the port refuses, or doesn't answer for
+ * in its time (`ANSWER_MS`), stays, and is handed over again 5 to 10 s on, the wait doubling with
+ * each refusal in a row up to five minutes (`retryAfter`). A store whose host gives no port has
+ * nothing to do.
  */
 export const outboxJob: AlarmJob<OutboxStore | JobStreaks | Host> = {
 	name: "outbox",
@@ -127,7 +129,9 @@ export const outboxJob: AlarmJob<OutboxStore | JobStreaks | Host> = {
 			return null;
 		}
 
-		const sent = yield* Effect.exit(port.value.publish(batch.map((row) => row.change)));
+		const sent = yield* Effect.exit(
+			port.value.publish(batch.map((row) => row.change)).pipe(Effect.timeout(ANSWER_MS)),
+		);
 
 		if (Exit.isFailure(sent)) {
 			const failed = (yield* streaks.of(OUTBOX_JOB)).failed + 1;

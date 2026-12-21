@@ -250,6 +250,9 @@ archived), `more`, where each list carries on, and `heard`, the asks past where 
 snoozed ask stays in `open` with its `snoozedUntil`, for the page to hide until then. An ask
 someone stops sharing with the person leaves it, from the pages `more` loaded too, as the server
 says (`ask.removed`).
+The inbox stays `live` as the credential its sockets were opened with runs out: the client asks
+`token` for a fresh one and has the next sockets open before then, so give `token` as a function
+that answers a renewed token once the one it gave has less than half a minute left.
 `loopback.more("open")` or `loopback.more("recent")` loads the list's next page into the inbox, and
 does nothing for a list with no more. A page the server stopped short, past many asks the person
 archived, can hold few asks or none and still carry on, so `more` asks on until fifty have come or
@@ -299,14 +302,16 @@ const stop = room.on("pointer", (pointer) => console.log(`${pointer.by} moved`))
 room.on("admitted", () => room.send({ v: 1, t: "pointer", at, x: 120, y: 80 }));
 ```
 
-`room.client()` is the id the room gave the connection's socket, a new one after each reconnect, so
-every id it has held is the page's own. `room.peers()` is who is in the room, as the latest
-`admitted` or `peers` frame said. `room.state()` is `connecting`, `open` while the room has it, or
-`ended`: `closed` by `room.close()`, `finished` once the thread has closed, or `refused` with the
-`ApiError` a pass was refused with that no wait would change, as once the thread is no longer
-shared with the person. `room.onState(fn)` hears each move. It reconnects as the inbox's sockets do,
-with a fresh pass each time, and says `hello` again. A frame sent while it is away is dropped, never
-kept: an edit the room never heard is the page's to send again.
+`room.client()` is the id the room gave the connection's socket, a new one after each reconnect, and
+each time the connection moves to its next socket before the one in use ends, with its credential.
+Every id it has held is the page's own. As it moves, the room stays `open`, and the page hears
+`admitted`, its `hello` sent again with what `revs()` says, as after a reconnect. `room.peers()` is
+who is in the room, as the latest `admitted` or `peers` frame said. `room.state()` is `connecting`,
+`open` while the room has it, or `ended`: `closed` by `room.close()`, `finished` once the thread has
+closed, or `refused` with the `ApiError` a pass was refused with that no wait would change, as once
+the thread is no longer shared with the person. `room.onState(fn)` hears each move. It reconnects as
+the inbox's sockets do, with a fresh pass each time, and says `hello` again. A frame sent while it
+is away is dropped, never kept: an edit the room never heard is the page's to send again.
 
 What a function of yours throws, a watcher of `room.on` or `room.onState`, or `revs`, never stops the
 connection or the other watchers: it is reported as the platform reports an uncaught error, through

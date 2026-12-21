@@ -21,6 +21,7 @@ import { Effect, Option, Predicate } from "effect";
 import { EVENTS } from "../../log/events.ts";
 import { closedBy, epochOf, heardBy, marked } from "../domain/ask.ts";
 import type { AskRecord, Marks } from "../domain/ask.ts";
+import type { SocketEnd } from "../domain/ends.ts";
 import {
 	AskClosed,
 	AskNotFound,
@@ -296,13 +297,17 @@ const takeOut = Effect.fnUntraced(function* (
 /**
  * Takes `person`, whose removal from the workspace has begun, out of the audience of each of the
  * asks named whose people include them (`takeOut`), as `Spaces.removePerson` asks, naming the asks
- * the workspace's store points them at. Safe to run again.
+ * the workspace's store points them at, but only from an ask that stamps them below `epoch`, the
+ * count of departures the removal began at (`beginRemoval`): a share made before it. One made with
+ * them since, once the removal was done and they had come back, is stamped with that count or
+ * above, and stands, however late the call lands. Safe to run again.
  */
 export const removeSharee = Effect.fn("Space.removeSharee")(function* (
 	person: string,
 	askIds: ReadonlyArray<string>,
+	epoch: number,
 ) {
-	return yield* takeOut(person, askIds, () => true);
+	return yield* takeOut(person, askIds, (found) => epochOf(found.audienceEpochs, person) < epoch);
 });
 
 /**
@@ -331,13 +336,19 @@ export const letGo = Effect.fn("Space.letGo")(function* (
  * shared with before they last left aside, whose stamp in it isn't how many times they have left
  * now (`departures`), as that share is never theirs again, whoever joins by their id; and none for
  * each it was dropped from that it no longer reaches, as a share undone and done again before the
- * relay ran must keep its pointer. A head that carries no stamps, from a person's store on older
- * code during a deploy, stamps everyone 0: someone who has left before gets no pointer, and is let
- * go. Only the person's own store relays their asks, as them. Refused as `SpaceErasing` once the
- * workspace's erasure has begun, or the person's removal, writing nothing: a removed person's relay
- * keeps its rows until their store is erased. The check and every pointer the batch moves are one
- * transaction, which nothing else in the store interleaves with, so a removal that begins as a
- * batch lands finds it all written or none of it; a batch that fails partway writes nothing.
+ * relay ran must keep its pointer. Only the person's own store relays their asks, as them. Refused
+ * as `SpaceErasing` once the workspace's erasure has begun, or the person's removal, writing
+ * nothing: a removed person's relay keeps its rows until their store is erased. The check and every
+ * pointer the batch moves are one transaction, which nothing else in the store interleaves with, so
+ * a removal that begins as a batch lands finds it all written or none of it; a batch that fails
+ * partway writes nothing.
+ *
+ * A head is taken only from a read numbered at or above the latest of its ask's taken before
+ * (`RelayedAsk.head.version`, `SharedStore.versions`), whose number it then keeps, in the same
+ * transaction: one numbered below it, as a batch whose wait ran out before it landed, after the
+ * batch sent in its place, moves nothing, tells no one and names no one, and is answered as taken,
+ * so its relay, if it still waits, forgets it. One of the same number is the same batch tried again,
+ * and is taken again, so its answer names whom to let go as the first did.
  *
  * Then it tells the workspace sockets of the people each reaches (`tellSharees`): those who may see
  * it hear it changed, and those it was dropped from who no longer may see it hear it is gone. It
@@ -367,6 +378,15 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 			if ((yield* registry.erasing) || (yield* registry.removing(person))) {
 				return yield* new SpaceErasing();
 			}
+
+			// One read for the latest read of each ask a head was taken from: a head read before it is
+			// passed over.
+			const kept = yield* shared.versions(
+				person,
+				asks.map(({ head }) => head.id),
+			);
+
+			const behind = ({ head }: RelayedAsk) => head.version < (kept.get(head.id) ?? 0);
 
 			// One read for every group the batch names: those removed since an ask was shared with them.
 			const gone = new Set(
@@ -401,6 +421,10 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 							`${JSON.stringify(person)} relayed an ask of ${JSON.stringify(head.owner)}'s.`,
 						),
 					);
+				}
+
+				if (behind(relayed)) {
+					continue;
 				}
 
 				const createdAt = Date.parse(head.createdAt);
@@ -466,6 +490,11 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 
 				told.push({ relayed, reached, repointed, lost, left });
 			}
+
+			yield* shared.took(
+				person,
+				told.map(({ relayed: { head } }) => [head.id, head.version] as const),
+			);
 
 			// Everyone each ask reaches, and everyone it no longer does, may have a new Your turn: its
 			// owner's store made its owner due as the change was made. A relay that only tells of an
@@ -623,7 +652,8 @@ export const readTheirs = Effect.fn("Space.readTheirs")(function* (owner: string
 
 /**
  * A pass onto the room of another person's thread for the call's reader, by the name they go by
- * there and at the rate the room holds their presence to (`hz`), issued by its owner's store, which
+ * there, at the rate the room holds their presence to (`hz`) and until their socket ends (`until`),
+ * issued by its owner's store, which
  * reads them in the groups this store found them in and at how many times they have left the
  * workspace (`asSharee`), as `readTheirs` does: one they may not see is no thread (`AskNotFound`),
  * as is one of someone the workspace's registry doesn't hold (`registered`), and a closed one has
@@ -641,6 +671,7 @@ export const roomTicketTheirs = Effect.fn("Space.roomTicketTheirs")(function* (
 	askId: string,
 	name: string,
 	hz: number,
+	until?: SocketEnd,
 ) {
 	yield* readerAllowed;
 
@@ -654,7 +685,7 @@ export const roomTicketTheirs = Effect.fn("Space.roomTicketTheirs")(function* (
 		return yield* new AskNotFound({ askId });
 	}
 
-	return yield* (yield* Owners).of(owner, reader).roomTicket(askId, name, hz);
+	return yield* (yield* Owners).of(owner, reader).roomTicket(askId, name, hz, until);
 });
 
 /**

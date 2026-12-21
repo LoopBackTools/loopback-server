@@ -56,13 +56,19 @@ export class PeopleStore extends Context.Service<
 		 * before this predates their leaving. It keeps with its mark the groups they are in as it
 		 * begins (`groups`), and answers the groups it keeps: beginning again answers those the first
 		 * run kept, though they have left them since, and one begun on code before this, which kept
-		 * none, those given. Beginning again says the same.
+		 * none, those given. Beginning again says the same. It answers their count as it leaves it
+		 * (`epoch`): every share stamped below it predates this leaving, and none stamped with it
+		 * does.
 		 */
 		readonly beginRemoval: (
 			person: string,
 			at: string,
 			groups: ReadonlyArray<string>,
-		) => Effect.Effect<{ readonly registered: boolean; readonly groups: ReadonlyArray<string> }>;
+		) => Effect.Effect<{
+			readonly registered: boolean;
+			readonly groups: ReadonlyArray<string>;
+			readonly epoch: number;
+		}>;
 		/** Whether the person's removal has begun and isn't done. */
 		readonly removing: (person: string) => Effect.Effect<boolean>;
 		/** Those of `people` whose removal has begun and isn't done, each once, in order. */
@@ -184,11 +190,19 @@ export class PeopleStore extends Context.Service<
 									VALUES (${person}, ${at}, ${JSON.stringify(groups)})
 									ON CONFLICT (person) DO NOTHING
 								`;
+
 								// One more departure, unless they have been away since the last.
-								yield* sql`
+								const [counted] = yield* sql<{ readonly epoch: number }>`
 									INSERT INTO departures (person, epoch, away) VALUES (${person}, 1, 1)
 									ON CONFLICT (person) DO UPDATE SET epoch = epoch + 1 - away, away = 1
+									RETURNING epoch
 								`;
+
+								if (counted === undefined) {
+									return yield* Effect.die(
+										new Error("A departure was counted, but no count came back."),
+									);
+								}
 
 								const [kept] = yield* sql<{ readonly groups: string | null }>`
 									SELECT groups FROM removals WHERE person = ${person}
@@ -197,6 +211,7 @@ export class PeopleStore extends Context.Service<
 								return {
 									registered: registered.length > 0,
 									groups: keptGroups(kept?.groups ?? null) ?? groups,
+									epoch: counted.epoch,
 								};
 							}),
 						)

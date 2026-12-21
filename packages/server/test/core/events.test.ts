@@ -10,16 +10,17 @@ import { AskChange, REVISION } from "@loopbacktools/contract/schema";
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { Clock, Effect, Layer, Predicate, Schema } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AskEvents } from "../../src/core/domain/events.ts";
 import { EXPIRED } from "../../src/core/domain/hooks.ts";
+import { ANSWER_MS } from "../../src/core/space/alarm.ts";
 import { OUTBOX_BATCH, OUTBOX_BATCH_BYTES, outboxJob } from "../../src/core/space/events.ts";
 import { JobStreaks } from "../../src/core/space/job-streaks.ts";
 import { Host } from "../../src/core/space/services.ts";
 import { open } from "../../src/core/space/operations.ts";
 import { OutboxStore } from "../../src/core/space/outbox-store.ts";
 import { personClient, personName } from "../../src/core/space/rpc.ts";
-import { heldAt, holdWorkspace, storeClock } from "./clock.ts";
+import { heldAt, holdSleeps, holdWorkspace, storeClock } from "./clock.ts";
 import { drain, inStore, personClientFor, personStub, waitingIn } from "./stores.ts";
 import type { RecordingPerson } from "./worker.ts";
 
@@ -129,6 +130,12 @@ const accepting = ({ stub }: Recorded, accepts: boolean) =>
 	runInDurableObject(stub, (object: RecordingPerson) => {
 		object.recording.accepting = accepts;
 		object.recording.hinting = accepts;
+	});
+
+/** Whether the store's ports never answer. */
+const stalling = ({ stub }: Recorded, stalls: boolean) =>
+	runInDurableObject(stub, (object: RecordingPerson) => {
+		object.recording.stalling = stalls;
 	});
 
 /** The roll every back-off of the store's queues is drawn by from here on, so a row can say when. */
@@ -460,9 +467,9 @@ describe("the ask-events port", () => {
 		};
 
 		await run(store.setAudience(asked.id, shared, ADA_IN_PERSON, true));
-		await run(store.removeSharee("bo", [asked.id]));
+		await run(store.removeSharee("bo", [asked.id], 1));
 		// Again, it finds him gone, and records nothing.
-		await run(store.removeSharee("bo", [asked.id]));
+		await run(store.removeSharee("bo", [asked.id], 1));
 		await drain(recorded.stub, "outbox");
 		expect((await changes(recorded)).slice(2)).toEqual([
 			expect.objectContaining({
@@ -683,6 +690,37 @@ describe("the ask-events port", () => {
 		expect(batches.map((batch) => batch.map((change) => change.type))).toEqual([
 			["opened", "replied", "closed", "opened"],
 		]);
+		expect(await outboxRows(stub)).toBe(0);
+	});
+
+	it("keeps a batch the port never answers for, and hands it over again once the port's time is up", async () => {
+		const recorded = await recording();
+		holdTheOutbox(recorded.space);
+		const { store, stub } = recorded;
+		await rolling(recorded, 0.5);
+		await run(store.open(question("Ship it?")));
+		await stalling(recorded, true);
+		const sleeps = holdSleeps(recorded.space);
+
+		try {
+			const ran = runDurableObjectAlarm(stub);
+			await vi.waitFor(() => expect(sleeps.asked).toContain(ANSWER_MS), { timeout: 3000 });
+			await stalling(recorded, false);
+			sleeps.end();
+			expect(await ran).toBe(true);
+		} finally {
+			sleeps.end();
+			await stalling(recorded, false);
+		}
+
+		expect(await outboxRows(stub)).toBe(1);
+		expect(await published(recorded)).toEqual([]);
+		const retry = heldAt(recorded.space) + 7500;
+		expect(await alarmOf(recorded)).toBe(retry);
+
+		holdWorkspace(recorded.space, retry);
+		expect(await runDurableObjectAlarm(stub)).toBe(true);
+		expect((await changes(recorded)).map((change) => change.type)).toEqual(["opened"]);
 		expect(await outboxRows(stub)).toBe(0);
 	});
 

@@ -32,6 +32,7 @@ import type {
 	Inbox,
 	Refusal,
 } from "./ports.ts";
+import { turnedAway } from "./run.ts";
 
 /**
  * A client's own terminal, as a held permission call reaches it beside the inbox: a box there that the
@@ -85,8 +86,13 @@ export interface AgentCaller {
 	readonly run: <A>(effect: Effect.Effect<A>) => Promise<A>;
 	/** The MCP client that called, such as `claude-code 2.1.0`, when it says. */
 	readonly client?: string;
-	/** How long the call may wait for the person, and how it tells its client it is alive. */
-	readonly wait: Wait;
+	/**
+	 * How long the call may wait for the person, and how it tells its client it is alive: made as the
+	 * call goes to its core, as what is left of the caller's credential is counted from then. `keptMs`
+	 * of the credential is kept for what the call still has to do once it has waited, as after the
+	 * credential its core refuses it: none unless given.
+	 */
+	readonly wait: (keptMs?: number) => Wait;
 	/** What the surface makes of a call that failed: thrown on, or turned into what the agent is told. */
 	readonly failed: (cause: unknown) => never;
 	/** Logs that the core didn't say something the call asked it, and goes on without. */
@@ -502,6 +508,12 @@ const NOT_ANSWERED = JSON.stringify({
 });
 
 /**
+ * How much of a one-call client's credential its wait leaves for what follows (`AgentCaller.wait`): the
+ * calls that take its box away and close its ask, or read the answer that landed last.
+ */
+const CLOSING_MS = 1000;
+
+/**
  * The permission hook of a client whose hook makes one call on PermissionRequest
  * (`ClientProfile.holdsOnce`): the call is never told to call again. It holds for the person
  * (`holdMs`), with a box in the client's terminal beside it where the client can answer one
@@ -515,7 +527,7 @@ const NOT_ANSWERED = JSON.stringify({
 const heldOnce = async (
 	agent: AgentCaller,
 	input: PermissionInput,
-	wait: Wait,
+	waitOf: (keptMs?: number) => Wait,
 	profile: ClientProfile,
 	{ holdMs }: NonNullable<ClientProfile["holdsOnce"]>,
 ) =>
@@ -523,6 +535,7 @@ const heldOnce = async (
 		const mode = agent.refuseNewAsk === undefined ? undefined : "continue";
 		const box = `lb-elicit-${crypto.randomUUID()}`;
 		const terminal = agent.terminal?.elicits(profile) === true ? agent.terminal : undefined;
+		const wait = waitOf(CLOSING_MS);
 		let raised = false;
 
 		const first = await core.askPermission(
@@ -566,7 +579,7 @@ const heldOnce = async (
 			agent.caller,
 			input,
 			agent.client,
-			{ ...wait, budgetMs: 0 },
+			{ ...waitOf(), budgetMs: 0 },
 			"continue",
 		);
 
@@ -635,20 +648,24 @@ export const coreOnFirstUse = (reach: () => Promise<CoreCalls>): (() => Promise<
 };
 
 /**
- * Runs a call's work on its core, handing a failure to the surface it came through: reaching the
- * core's included, so a core being updated is the call's to answer for.
+ * Runs a call's work, handing a failure to the surface it came through, and a refusal it learned as it
+ * ran as the surface answers one.
  */
-const attempt = async <A>(
-	agent: AgentCaller,
-	work: (core: CoreCalls) => Promise<A>,
-): Promise<A> => {
+const answering = async <A>(agent: AgentCaller, work: () => Promise<A>): Promise<A> => {
 	try {
-		return await work(await agent.core());
+		return await work();
 	} catch (error) {
 		// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
 		return error instanceof Refused ? agent.refuse(error.refusal) : agent.failed(error);
 	}
 };
+
+/**
+ * Runs a call's work on its core, as `answering` runs any: reaching the core's included, so a core being
+ * updated is the call's to answer for.
+ */
+const attempt = <A>(agent: AgentCaller, work: (core: CoreCalls) => Promise<A>): Promise<A> =>
+	answering(agent, async () => work(await agent.core()));
 
 /**
  * How long `open_inbox` waits on its core to say whether the caller's asks are paused: the plugin asks it
@@ -658,7 +675,8 @@ const PAUSED_WITHIN_MS = 1000;
 
 /**
  * The pause the caller's asks are in, as their core says, or none when it can't say in time: every other
- * call is refused by the core itself, so this stops no one finding their inbox as a core is updated.
+ * call is refused by the core itself, so this stops no one finding their inbox as a core is updated. A
+ * caller whose credential ran out before it could say is no failure of the core's, and is thrown on.
  */
 const pausedOf = async (agent: AgentCaller): Promise<Pause | null> => {
 	const asked = (async () => {
@@ -682,6 +700,11 @@ const pausedOf = async (agent: AgentCaller): Promise<Pause | null> => {
 	} catch (error) {
 		// The call may yet answer, to no one.
 		void asked.catch(() => {});
+
+		if (turnedAway(error) !== undefined) {
+			throw error;
+		}
+
 		agent.unsaid(error);
 
 		return null;
@@ -905,7 +928,7 @@ const submitted = async (agent: AgentCaller, sink: FeedbackSink, input: Feedback
 		return feedbackRefusal(agent, 422, "feedback.placeholder", PLACEHOLDER);
 	}
 
-	try {
+	return answering(agent, async () => {
 		const submissionId = crypto.randomUUID();
 		const reporter = await reporterOf(sink.reporterKey, agent.caller.actor.id);
 		const report = reportOf(input, submissionId);
@@ -917,9 +940,7 @@ const submitted = async (agent: AgentCaller, sink: FeedbackSink, input: Feedback
 					status: 200,
 					body: receiptOf(taken.success.submissionId ?? submissionId),
 				} as const);
-	} catch (error) {
-		return agent.failed(error);
-	}
+	});
 };
 
 /**
@@ -932,19 +953,19 @@ export const AGENT_OPERATIONS = {
 	ask_question: (agent, input) =>
 		opening(
 			agent,
-			(core, mode) => core.askQuestion(agent.caller, input, agent.client, agent.wait, mode),
+			(core, mode) => core.askQuestion(agent.caller, input, agent.client, agent.wait(), mode),
 			opened,
 		),
 	request_review: (agent, input) =>
 		opening(
 			agent,
-			(core, mode) => core.requestReview(agent.caller, input, agent.client, agent.wait, mode),
+			(core, mode) => core.requestReview(agent.caller, input, agent.client, agent.wait(), mode),
 			opened,
 		),
 	request_action: (agent, input) =>
 		opening(
 			agent,
-			(core, mode) => core.requestAction(agent.caller, input, agent.client, agent.wait, mode),
+			(core, mode) => core.requestAction(agent.caller, input, agent.client, agent.wait(), mode),
 			opened,
 		),
 	// A blocking call waits for nothing from an update: its wait only names it, and it is answered at
@@ -952,12 +973,12 @@ export const AGENT_OPERATIONS = {
 	send_update: (agent, input) =>
 		opening(
 			agent,
-			(core, mode) => core.sendUpdate(agent.caller, input, agent.client, agent.wait, mode),
+			(core, mode) => core.sendUpdate(agent.caller, input, agent.client, agent.wait(), mode),
 			sent,
 		),
 	update_ask: (agent, input) =>
 		attempt(agent, async (core) =>
-			moved(agent, await core.updateAsk(agent.caller, input, agent.wait)),
+			moved(agent, await core.updateAsk(agent.caller, input, agent.wait())),
 		),
 	close_ask: (agent, input) =>
 		attempt(agent, async (core) => closing(agent, await core.closeAsk(agent.caller, input))),
@@ -988,7 +1009,7 @@ export const AGENT_OPERATIONS = {
 	// a review's room beside the words, when they are (`working`); over MCP the words say it alone.
 	read_ask: (agent, input) =>
 		attempt(agent, async (core) => {
-			const read = await core.readAsk(agent.caller, input, agent.wait);
+			const read = await core.readAsk(agent.caller, input, agent.wait());
 
 			if (read.outcome === "paused") {
 				return pausedCall(read);
@@ -1019,34 +1040,36 @@ export const AGENT_OPERATIONS = {
 	open_inbox: async (agent, input) => {
 		agent.refuseNewAsk?.();
 
-		const pause = await pausedOf(agent);
+		return answering(agent, async () => {
+			const pause = await pausedOf(agent);
 
-		if (pause !== null) {
-			return agent.refuse(refusalOfPause(pause));
-		}
+			if (pause !== null) {
+				throw new Refused(refusalOfPause(pause));
+			}
 
-		const link = {
-			origin: agent.origin,
-			workspace: agent.access.workspace,
-			space: agent.access.space,
-		};
+			const link = {
+				origin: agent.origin,
+				workspace: agent.access.workspace,
+				space: agent.access.space,
+			};
 
-		const url = agent.inbox.url(
-			input.askId === undefined
-				? link
-				: { ...link, askId: input.askId, owner: agent.caller.actor.id },
-		);
+			const url = agent.inbox.url(
+				input.askId === undefined
+					? link
+					: { ...link, askId: input.askId, owner: agent.caller.actor.id },
+			);
 
-		return agent.surface === "mcp"
-			? ({ status: 200, contentType: "text/plain", body: url } as const)
-			: ({ status: 200, contentType: "application/json", body: { url } } as const);
+			return agent.surface === "mcp"
+				? ({ status: 200, contentType: "text/plain", body: url } as const)
+				: ({ status: 200, contentType: "application/json", body: { url } } as const);
+		});
 	},
 	// The plugin's hooks: plan mode's plan, and a tool call's permission, for the person to decide.
 	review_plan: (agent, input) =>
 		deciding(
 			agent,
 			input.v,
-			(core, mode) => core.reviewPlan(agent.caller, input, agent.client, agent.wait, mode),
+			(core, mode) => core.reviewPlan(agent.caller, input, agent.client, agent.wait(), mode),
 			input.promptId,
 		),
 	// The hook before Claude Code's own check sends every command the agent runs: only an outward
@@ -1072,15 +1095,18 @@ export const AGENT_OPERATIONS = {
 		const input = { ...given, input: given.input.trim(), client: profile.name };
 
 		// What the core says to the person in the harness's terminal names it as its profile does.
-		const wait = { ...agent.wait, harness: profile.title };
+		const waitOf = (keptMs?: number): Wait => ({
+			...agent.wait(keptMs),
+			harness: profile.title,
+		});
 
 		const asking = (core: CoreCalls, mode: OpenMode | undefined) =>
-			core.askPermission(agent.caller, input, agent.client, wait, mode);
+			core.askPermission(agent.caller, input, agent.client, waitOf(), mode);
 
 		if (input.event !== "PreToolUse") {
 			return profile.holdsOnce === undefined
 				? deciding(agent, input.v, asking, input.promptId)
-				: heldOnce(agent, input, wait, profile, profile.holdsOnce);
+				: heldOnce(agent, input, waitOf, profile, profile.holdsOnce);
 		}
 
 		if (!outwardCall(input.tool, input.input)) {

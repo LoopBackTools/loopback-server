@@ -88,7 +88,7 @@ const framesOf = <F>(socket: WebSocket, read: (data: string) => F) => {
 
 /** The owner's inbox's event socket on their store, opened with a ticket the store issued. */
 const connect = async (stub: DurableObjectStub, space: ReturnType<typeof fresh>["space"]) => {
-	const { secret } = await Effect.runPromise(space.issueTicket(OWNER.id));
+	const { secret } = await Effect.runPromise(space.issueTicket(OWNER.id, null));
 
 	const response = await stub.fetch(`http://space/events?ticket=${encodeURIComponent(secret)}`, {
 		headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": "loopback.v1" },

@@ -37,6 +37,8 @@ import {
 	updatePrompt,
 } from "../domain/ask.ts";
 import type { AskRecord, Marks } from "../domain/ask.ts";
+import { socketEnd } from "../domain/ends.ts";
+import type { SocketEnd } from "../domain/ends.ts";
 import {
 	AskDenied,
 	AskNotFound,
@@ -88,7 +90,7 @@ import type { IssuedTicket } from "./services.ts";
 import { SharedStore } from "./shared-store.ts";
 import { transaction } from "./storage.ts";
 import { AskStore, MarkStore, TicketStore, UploadStore } from "./store.ts";
-import type { RoomPass, SearchRequest } from "./store.ts";
+import type { KeptTicket, RoomPass, SearchRequest } from "./store.ts";
 
 /** How long an upload ticket stays usable. */
 export const UPLOAD_TTL_MS = 15 * 60 * 1000;
@@ -1249,24 +1251,38 @@ const drawTicket = Effect.gen(function* () {
 
 /**
  * Keeps a pass drawn for `actorId`, onto the event socket or, given `room`, that room, forgetting
- * those expired before it was.
+ * those expired before it was. The socket it opens ends at `until`, as the call said (`socketEnd`).
  */
 const keepTicket = (
 	{ at, hash, issued }: Effect.Success<typeof drawTicket>,
 	actorId: string,
+	until: SocketEnd | undefined,
 	room?: RoomPass,
 ) =>
 	Effect.gen(function* () {
 		const tickets = yield* TicketStore;
 		yield* tickets.purge(at);
-		yield* tickets.insert(hash, actorId, issued.expiresAt, room);
+
+		const kept: KeptTicket = {
+			actorId,
+			expiresAt: issued.expiresAt,
+			until: socketEnd(until, Date.parse(at)),
+		};
+
+		yield* tickets.insert(hash, room === undefined ? kept : { ...kept, room });
 
 		return issued;
 	});
 
-/** Issues a one-time pass onto the event socket, held only as its hash. */
-export const issueTicket = Effect.fn("Space.issueTicket")(function* (actorId: string) {
-	return yield* keepTicket(yield* drawTicket, actorId);
+/**
+ * Issues a one-time pass onto the event socket, held only as its hash. The socket ends at `until`
+ * (`SocketEnd`).
+ */
+export const issueTicket = Effect.fn("Space.issueTicket")(function* (
+	actorId: string,
+	until?: SocketEnd,
+) {
+	return yield* keepTicket(yield* drawTicket, actorId, until);
 });
 
 /**
@@ -1278,6 +1294,7 @@ export const issueTicket = Effect.fn("Space.issueTicket")(function* (actorId: st
  */
 export const issueWorkspaceTicket = Effect.fn("Space.issueWorkspaceTicket")(function* (
 	actorId: string,
+	until?: SocketEnd,
 ) {
 	const drawn = yield* drawTicket;
 
@@ -1287,7 +1304,7 @@ export const issueWorkspaceTicket = Effect.fn("Space.issueWorkspaceTicket")(func
 				return yield* new SpaceErasing();
 			}
 
-			return yield* keepTicket(drawn, actorId);
+			return yield* keepTicket(drawn, actorId, until);
 		}),
 	);
 });
@@ -1296,7 +1313,8 @@ export const issueWorkspaceTicket = Effect.fn("Space.issueWorkspaceTicket")(func
  * Issues the call's reader a one-time pass onto the thread's room, as `issueTicket` does, by the
  * name they go by there (`name`), kept with the thread and the reader as the store read them, in
  * their groups and at their departures (`RoomPass`), so their access is read again as it is spent
- * (`admitRoom`), and with the rate the room holds their pointers and selections to (`hz`). Only
+ * (`admitRoom`), and with the rate the room holds their pointers and selections to (`hz`). Their
+ * socket in the room ends at `until` (`SocketEnd`). Only
  * someone who may see the thread is issued one: the store finds it only for a reader who may
  * (`visible`), and to anyone else it is no thread (`AskNotFound`), as every read of it is. A closed
  * thread has no room (`AskClosed`). Its owner asks their own store; someone it is shared with asks
@@ -1307,6 +1325,7 @@ export const roomTicket = Effect.fn("Space.roomTicket")(function* (
 	askId: string,
 	name: string,
 	hz: number,
+	until?: SocketEnd,
 ) {
 	const reader = yield* Reader;
 	const found = yield* findAsk(askId);
@@ -1327,12 +1346,16 @@ export const roomTicket = Effect.fn("Space.roomTicket")(function* (
 		admit: epoch === undefined ? { name, groups, hz } : { name, groups, epoch, hz },
 	};
 
-	return yield* keepTicket(yield* drawTicket, id, room);
+	return yield* keepTicket(yield* drawTicket, id, until, room);
 });
 
+/** A spent event ticket: who it was issued to, when its socket ends, and the room, for a room's. */
+export type Redeemed = Omit<KeptTicket, "expiresAt">;
+
 /**
- * Spends an event ticket, as the store that issued it opens its socket: who it was issued to, and
- * the room it is onto, for a room's, or `TicketInvalid` when it is unknown here, used or expired.
+ * Spends an event ticket, as the store that issued it opens its socket, or `TicketInvalid` when it is
+ * unknown here, used or expired. Whether its socket would have ended is looked at as the socket is
+ * taken, by the feed (`Inboxes.accept`) or the room (`admitRoom`).
  */
 export const redeemTicket = Effect.fn("Space.redeemTicket")(function* (ticketSecret: string) {
 	const tickets = yield* TicketStore;
@@ -1343,10 +1366,8 @@ export const redeemTicket = Effect.fn("Space.redeemTicket")(function* (ticketSec
 		return yield* new TicketInvalid();
 	}
 
-	const { actorId, room } = taken.value;
-
-	const redeemed: { readonly actorId: string; readonly room?: RoomPass } =
-		room === undefined ? { actorId } : { actorId, room };
+	const { actorId, until, room } = taken.value;
+	const redeemed: Redeemed = room === undefined ? { actorId, until } : { actorId, until, room };
 
 	return redeemed;
 });

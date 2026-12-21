@@ -6,6 +6,8 @@ import { exports } from "cloudflare:workers";
 import { Effect, Exit } from "effect";
 import { HOOK_TTL_MS } from "../../src/core/domain/hooks.ts";
 import { POLL_INTERVALS } from "../../src/core/domain/polling.ts";
+import { Alarm } from "../../src/core/space/alarm.ts";
+import type { AlarmJob, AlarmStorage } from "../../src/core/space/alarm.ts";
 import { runInStore } from "../../src/core/space/object.ts";
 import { personClient, personName } from "../../src/core/space/rpc.ts";
 import { Host } from "../../src/core/space/services.ts";
@@ -70,6 +72,50 @@ const IN_PERSON = { id: OWNER.id, name: "Owner" };
 
 const alarmOf = (stub: DurableObjectStub) =>
 	runInDurableObject(stub, (_object, state) => state.storage.getAlarm());
+
+/** The start of 2189, the last moment a store's alarm is set for. */
+const LAST_ALARM = Date.UTC(2189, 0, 1);
+
+/** A moment past it: 2286, as a token whose `exp` is `9999999999` lasts until. */
+const FAR = 9_999_999_999_000;
+
+/**
+ * An alarm's storage as the platform's: it refuses a date after 2189, as `setAlarm` does, and keeps
+ * each moment it was set for.
+ */
+const platformLike = () => {
+	const set: Array<number> = [];
+	let alarm: number | null = null;
+
+	const storage: AlarmStorage = {
+		getAlarm: async () => alarm,
+		setAlarm: async (at) => {
+			if (at >= Date.UTC(2190, 0, 1)) {
+				throw new Error("This API doesn't support dates after 2189.");
+			}
+
+			set.push(at);
+			alarm = at;
+		},
+		deleteAlarm: async () => {
+			alarm = null;
+		},
+	};
+
+	return { storage, set };
+};
+
+/** A job that has nothing to do. */
+const idle = (name: string): AlarmJob<never> => ({ name, run: Effect.succeed(null) });
+
+/** An alarm with two idle jobs, on `storage`, reading `now`. */
+const alarmOn = (storage: AlarmStorage, now?: () => number) =>
+	new Alarm(
+		storage,
+		() => [idle("gone"), idle("relay")],
+		(effect) => effect,
+		now,
+	);
 
 describe("a store's alarm", () => {
 	it("is set for no task's check, held or an older edge's plain poll, and none cancelling one", async () => {
@@ -376,6 +422,35 @@ describe("a store's alarm", () => {
 		);
 
 		expect(await alarmOf(stub)).toBe(held);
+	});
+
+	it("is set for 2189 where a change arms it for later", async () => {
+		const { storage, set } = platformLike();
+		await Effect.runPromise(alarmOn(storage).arm("relay", FAR));
+
+		expect(set).toEqual([LAST_ALARM]);
+	});
+
+	it("is set for 2189 where the earliest time its jobs tell is later, and only once, however often they tell it", async () => {
+		const { storage, set } = platformLike();
+		const alarm = alarmOn(storage);
+
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				yield* alarm.due("gone", FAR);
+				yield* alarm.due("relay", null);
+				yield* alarm.due("gone", FAR + 1000);
+			}),
+		);
+
+		expect(set).toEqual([LAST_ALARM]);
+	});
+
+	it("is set again no later than 2189 after it failed, whatever its clock says", async () => {
+		const { storage, set } = platformLike();
+		await Effect.runPromise(alarmOn(storage, () => FAR).retry());
+
+		expect(set).toEqual([LAST_ALARM]);
 	});
 
 	it("never pushes an earlier alarm later as it sets a failed one again", async () => {

@@ -42,6 +42,7 @@ describe("CORS for an inbox on another origin", () => {
 		expect(res.headers.get("Vary")).toContain("Origin");
 		expect(res.headers.get("Access-Control-Expose-Headers")).toContain("Retry-After");
 		expect(res.headers.get("Access-Control-Expose-Headers")).toContain("Loopback-Revision");
+		expect(res.headers.get("Access-Control-Expose-Headers")).toContain("Loopback-Socket-Lasts");
 		expect(res.headers.get("Access-Control-Allow-Credentials")).toBeNull();
 	});
 

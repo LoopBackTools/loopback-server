@@ -307,6 +307,48 @@ describe("an upload in flight across its person's erasure", () => {
 		expect(left.objects).toEqual([]);
 	});
 
+	it("answers an upload whose last bytes come after its person's removal with 404, no such upload, and leaves no file", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const upload = issuedUpload(await core().createUpload(ada, "image/png"));
+		// Her first byte is in as she is removed, and her others come after: her ticket was claimed
+		// before, and the file is put once her store and her files are gone.
+		let pulls = 0;
+
+		const body: ReadableStream<Uint8Array> = new ReadableStream({
+			type: "bytes",
+			async pull(controller) {
+				pulls += 1;
+
+				if (pulls === 1) {
+					controller.enqueue(new Uint8Array([1]));
+
+					return;
+				}
+
+				await core().removePerson(space, "ada");
+				controller.enqueue(new Uint8Array([2, 3]));
+				controller.close();
+			},
+		});
+
+		const stored = await core().Uploads_store(ada, {
+			storeRef: upload.storeRef,
+			token: upload.token,
+			"Content-Type": "image/png",
+			length: 3,
+			body,
+		});
+
+		expect(pulls).toBe(2);
+		expect(stored).toEqual({
+			status: 404,
+			body: { code: "upload.not_found", message: "No such upload." },
+		});
+		const left = await env.FILES.list({ prefix: filesOf(refOf(space, "ada")) });
+		expect(left.objects).toEqual([]);
+	});
+
 	it("answers the bytes of an upload sent once its person's removal erased the store with 404, no such upload, not an incident", async () => {
 		const space = crypto.randomUUID();
 		const ada = callerFor("ada", space);

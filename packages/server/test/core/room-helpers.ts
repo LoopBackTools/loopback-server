@@ -28,6 +28,7 @@ export const admit = (id: string, canEdit = true, hz = HZ): AdmitPeer => ({
 	canEdit,
 	epoch: 1,
 	hz,
+	until: null,
 });
 
 export const AT = { block: 0, version: 1, rev: 0 } as const;

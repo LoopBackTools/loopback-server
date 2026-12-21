@@ -1,5 +1,5 @@
 // The clock the test Workers' stores read, which a test holds for its own workspace alone.
-import { Clock, Effect, Predicate } from "effect";
+import { Clock, Duration, Effect, Predicate } from "effect";
 
 /**
  * The moments tests hold workspaces' stores at (ms since the epoch), by workspace. A store of a test
@@ -32,6 +32,46 @@ export const heldAt = (space: string): number => {
 };
 
 /**
+ * Resolves once `done` holds, looking every few milliseconds on timers of the context that waits:
+ * a hold is shared between a test and a store or a room as flags, never as a promise one makes and the
+ * other awaits, which the runtime refuses across Durable Objects.
+ */
+export const until = (done: () => boolean): Promise<void> =>
+	done()
+		? Promise.resolve()
+		: new Promise<void>((resolve) => {
+				setTimeout(resolve, 5);
+			}).then(() => until(done));
+
+/** A test's hold on the sleeps of a workspace's stores: how long each asked for, and whether they are over. */
+interface SleepsHold {
+	readonly asked: Array<number>;
+	over: boolean;
+}
+
+/** The workspaces whose stores' sleeps a test holds, by workspace. */
+const sleepsHeld = new Map<string, SleepsHold>();
+
+/**
+ * Holds every sleep the stores of `space` begin from here on until the test ends them, however long
+ * each asked for: so a test meets the end of a time a store gives something without waiting for it.
+ * Answers how long each has asked for, in ms, and what ends them, from when the stores sleep as the
+ * system does.
+ */
+export const holdSleeps = (space: string) => {
+	const hold: SleepsHold = { asked: [], over: false };
+	sleepsHeld.set(space, hold);
+
+	return {
+		asked: hold.asked,
+		end: () => {
+			hold.over = true;
+			sleepsHeld.delete(space);
+		},
+	};
+};
+
+/**
  * The workspace a store belongs to, from the name it was reached by: a workspace's store is named by
  * the workspace, a person's by `[workspace, person]` (`personName`). None for a store first reached by
  * its ref, which no test that holds a clock does.
@@ -50,8 +90,8 @@ const workspaceOf = (state: DurableObjectState): string | undefined => {
 
 /**
  * The clock of `space`: its held moment, or the system's while it isn't held, or `space` is none.
- * Only the time of day is held: sleeps and elapsed time are the system's, as they were with the
- * global clock faked.
+ * Only the time of day is held: elapsed time is the system's, as it was with the global clock faked,
+ * and so are sleeps, but while a test holds them (`holdSleeps`).
  */
 const clockOf = (space: string | undefined): Clock.Clock => {
 	const system = Clock.Clock.defaultValue();
@@ -71,7 +111,17 @@ const clockOf = (space: string | undefined): Clock.Clock => {
 		currentTimeNanos: Effect.sync(nanos),
 		monotonicTimeNanosUnsafe: () => system.monotonicTimeNanosUnsafe(),
 		monotonicTimeNanos: system.monotonicTimeNanos,
-		sleep: (duration) => system.sleep(duration),
+		sleep: (duration) => {
+			const hold = space === undefined ? undefined : sleepsHeld.get(space);
+
+			if (hold === undefined) {
+				return system.sleep(duration);
+			}
+
+			hold.asked.push(Duration.toMillis(duration));
+
+			return Effect.promise(() => until(() => hold.over));
+		},
 	};
 };
 

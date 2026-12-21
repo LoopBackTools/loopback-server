@@ -10,6 +10,8 @@ import type { Event } from "../../log/events.ts";
 import { log, loggerLayer, SafeMessage } from "../../log/index.ts";
 import { CORE } from "../../log/server.ts";
 import type { Attention } from "../domain/attention.ts";
+import { closedAt } from "../domain/ends.ts";
+import type { SocketEnd } from "../domain/ends.ts";
 import type { AskEvents } from "../domain/events.ts";
 import type { Paged } from "../domain/pages.ts";
 import { Reader, StoreOwner } from "../domain/reader.ts";
@@ -26,7 +28,7 @@ import { IdentityStore } from "./outbox-store.ts";
 import { pausedShared } from "./paused-feed.ts";
 import { PauseWords } from "./pauses.ts";
 import { leavesJob } from "./rooms.ts";
-import { buildOf, Outdated, platformRetryable, restarter } from "../../restart.ts";
+import { buildOf, isOlder, Outdated, platformRetryable, restarter } from "../../restart.ts";
 import type { Calling } from "../../restart.ts";
 import {
 	encodeExit,
@@ -51,6 +53,9 @@ import { WAIT_PATH } from "./waits.ts";
 
 /** The store's writer, for what it logs outside Effect, at its entry points. */
 const write = log(CORE);
+
+/** The name of the store's alarm job that closes its inbox sockets that have ended. */
+const SOCKETS_JOB = "sockets";
 
 /**
  * What a store's alarm that failed, and couldn't be set again, throws to the runtime, which tries it
@@ -249,13 +254,14 @@ export interface StoreKind<R> {
 export interface RoomSockets<R> {
 	/**
 	 * Admits a socket to the room a pass the store issued and has spent is onto, for `person`, whom
-	 * it was issued to, as the store's own person: the room's answer, or none for a pass that admits
-	 * no one now, which the store refuses.
+	 * it was issued to, until it ends at `until`, as the store's own person: the room's answer, or
+	 * none for a pass that admits no one now, which the store refuses.
 	 */
 	readonly admit: (
 		request: Request,
 		person: string,
 		pass: RoomPass,
+		until: SocketEnd,
 	) => Effect.Effect<Response | undefined, never, Runs<R>>;
 	/**
 	 * Deletes every room still live or owed, before the store's storage is erased, calling none: one
@@ -334,7 +340,7 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 		this.#outdatedFor = restarter({ revision: REVISION, build: this.#ownBuild }, () =>
 			this.ctx.abort(RESTART_REASON),
 		);
-		this.#inboxes = new Inboxes(ctx, this.#ownBuild);
+		this.#inboxes = new Inboxes(ctx, this.#ownBuild, () => this.#now());
 		ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
 		this.#runtime = this.#build();
 		this.#alarm = this.#newAlarm();
@@ -417,14 +423,27 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 		return undefined;
 	}
 
-	#newAlarm(): Alarm<Runs<R>> {
-		const clock = this[clockHook]();
+	/** The time by the clock the store's runtime reads, for what runs outside it. */
+	#now(): number {
+		return this[clockHook]()?.currentTimeMillisUnsafe() ?? Date.now();
+	}
 
+	/**
+	 * The job that closes the inbox sockets that have ended (`Inboxes.closeEnded`), due as the first of
+	 * those held does. A store that wakes reads its sockets' ends from what each keeps.
+	 */
+	readonly #socketsJob: AlarmJob<never> = {
+		name: SOCKETS_JOB,
+		run: Effect.sync(() => this.#inboxes.closeEnded()),
+		next: Effect.sync(() => this.#inboxes.nextEnd()),
+	};
+
+	#newAlarm(): Alarm<Runs<R>> {
 		return new Alarm(
 			this.ctx.storage,
 			// The hints last, which either kind of store writes (`attentionJob`): a job that closes an ask
 			// makes its people due, and the same run hands them over.
-			() => [...this[jobsHook](), attentionJob],
+			() => [...this[jobsHook](), this.#socketsJob, attentionJob],
 			// In the fiber running it, as a change's transaction, whose reads go through the
 			// transaction: as the store's own person, with the services the store's runtime built,
 			// which that fiber holds already.
@@ -432,7 +451,7 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 				Effect.flatMap(this.#runtime.contextEffect, (services) =>
 					Effect.provideContext(this.#asItsOwn(effect), services),
 				),
-			clock === undefined ? undefined : () => clock.currentTimeMillisUnsafe(),
+			() => this.#now(),
 		);
 	}
 
@@ -605,6 +624,8 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 	/**
 	 * Runs one of the store's operations on the arguments it decodes them to, and answers with its
 	 * Exit, encoded for the trip back. The operation runs as the envelope's reader reads this store.
+	 * Arguments from older code than its own that it can't read, it refuses as `Outdated`, as that
+	 * code makes the call again once it is newer (`readArguments`).
 	 * The store first meets the build of the edge whose call it is, when the envelope names one: a later
 	 * one than any it has met is told to its inbox sockets that heard an earlier one (`Inboxes.meet`).
 	 */
@@ -652,7 +673,14 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 					this.#alarm.wake(),
 					Effect.flatMap(this[readingHook](envelope.reader), (reader) =>
 						this.#readAs(
-							Effect.flatMap(readArguments(method, args), (read) => operation(...read)),
+							Effect.flatMap(
+								readArguments(
+									method,
+									args,
+									isOlder(envelope, { revision: REVISION, build: this.#ownBuild }),
+								),
+								(read) => operation(...read),
+							),
 							reader,
 						),
 					),
@@ -775,19 +803,26 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 				}
 
 				return (
-					(yield* this.#asItsOwn(rooms.admit(request, redeemed.actorId, redeemed.room))) ??
-					ticketRefused()
+					(yield* this.#asItsOwn(
+						rooms.admit(request, redeemed.actorId, redeemed.room, redeemed.until),
+					)) ?? ticketRefused()
 				);
 			}
 
 			if (waiting === null) {
-				return yield* this.#inboxes.accept(request, redeemed?.actorId, {
+				const answered = yield* this.#inboxes.accept(request, redeemed, {
 					refuses: (person) => this[refusesInboxHook](person),
 					groupsOf: (person) => this[groupsOfHook](person),
 					// Read as the socket's reader, in the groups the store found them in.
 					firstFrame: (reader) => this.#readAs(snapshot(this.#kind.page), reader),
 					paused: (reader) => this.#readAs(this.#kind.paused, reader),
 				});
+
+				if (answered.status === 101 && redeemed !== undefined && redeemed.until !== null) {
+					yield* this.#alarm.arm(SOCKETS_JOB, closedAt(redeemed.until));
+				}
+
+				return answered;
 			}
 
 			const waits = this.#kind.waits;
@@ -978,9 +1013,9 @@ const ownersOf = (ctx: DurableObjectState, env: unknown, known: KnownSpace) =>
 						owner
 							.findUpload(uploadId)
 							.pipe(Effect.catchTag("SpaceErasing", () => Effect.fail(new UploadNotFound()))),
-					roomTicket: (askId, name, hz) =>
+					roomTicket: (askId, name, hz, until) =>
 						owner
-							.roomTicket(askId, name, hz)
+							.roomTicket(askId, name, hz, until)
 							.pipe(Effect.catchTag("SpaceErasing", () => Effect.fail(new AskNotFound({ askId })))),
 					// A store that doesn't know whose it is holds no room.
 					leaveRooms: (people, askIds) =>

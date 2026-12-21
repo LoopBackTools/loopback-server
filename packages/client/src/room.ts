@@ -4,7 +4,8 @@ import type { AskRef } from "@loopbacktools/contract";
 import { Effect, Fiber, Predicate, Queue, Result, Stream } from "effect";
 import type { Scope } from "effect";
 import type { ApiError } from "./errors.ts";
-import { passes, reconnecting, SocketClosed } from "./socket.ts";
+import { followed, passes, reconnecting, SocketClosed } from "./socket.ts";
+import type { OpenSocket } from "./socket.ts";
 
 /** What a room asks of the caller's documents each time it connects. */
 export interface RoomOptions {
@@ -34,7 +35,8 @@ export type RoomState =
 export interface RoomConnection {
 	/**
 	 * The id the room gave the socket it admitted this connection on, while it is admitted: each
-	 * reconnect is given a new one, so every id this connection has held is its own.
+	 * socket is given a new one, at a reconnect and as one socket follows another that is about to
+	 * end, so every id this connection has held is its own.
 	 */
 	readonly client: () => string | undefined;
 	/** Whom the room admitted this connection as, the person's id, once it has. */
@@ -110,13 +112,13 @@ const isFrameOf = <T extends ServerFrame["t"]>(
 /** What a room needs of the client it joins through. */
 export interface RoomDeps {
 	/**
-	 * Opens a socket onto the event route with the one-time ticket `ticketPath` issues, and answers
-	 * the close code it closes with, or fails with the `ApiError` its ticket was refused with.
+	 * Opens a socket onto the event route with the one-time ticket `ticketPath` issues, or fails with
+	 * the `ApiError` its ticket was refused with.
 	 */
 	readonly ticketedSocket: (
 		ticketPath: string,
 		receive: (data: string, socket: WebSocket) => void,
-	) => Effect.Effect<number, ApiError | SocketClosed, Scope.Scope>;
+	) => Effect.Effect<OpenSocket, ApiError | SocketClosed, Scope.Scope>;
 	/** Where one ask is served, and what follows: `/asks/<id>...`. */
 	readonly askPath: (ref: AskRef, after?: string) => string;
 	/** The WebSocket class the client opens its sockets with. */
@@ -165,48 +167,64 @@ export const roomOver =
 			}
 		};
 
+		/** Hears a frame the room sent on `socket`, calling `onAdmitted` as the room admits it. */
+		const heard = (data: string, socket: WebSocket, onAdmitted: () => void) => {
+			// A frame this client can't read, as one from a later room may be, is passed over.
+			const frame = decodeServerFrame(data);
+
+			if (frame === undefined || state.status === "ended") {
+				return;
+			}
+
+			switch (frame.t) {
+				case "admitted": {
+					admitted = { socket, client: frame.client };
+					you = frame.you;
+					peers = frame.peers;
+					const hello: Hello = { v: 1, t: "hello", docs: held() };
+					socket.send(JSON.stringify(hello));
+					onAdmitted();
+					become({ status: "open" });
+
+					break;
+				}
+
+				case "peers": {
+					peers = frame.peers;
+
+					break;
+				}
+
+				default:
+			}
+
+			for (const hear of hearing) {
+				tell(hear, frame);
+			}
+		};
+
 		/**
-		 * One connection to the room. It emits once each time the room admits it, so the backoff
-		 * starts over (`Stream.retry`), and ends when the room closes it with 1000, its thread having
-		 * closed, or when a ticket is refused as no wait would change. Any other close, or a refusal a
-		 * wait may change, fails it, and it reconnects.
+		 * One connection to the room, over one socket after another: the next is opened before the one
+		 * in use ends, and taken into use as the room admits it (`followed`), so the connection stays
+		 * `open` and its `hello` says what the caller holds then, as after a reconnect. It emits once
+		 * each time the room admits it, so the backoff starts over (`Stream.retry`), and ends when the
+		 * room closes it with 1000, its thread having closed, or when a ticket is refused as no wait
+		 * would change. Any other close, or a refusal a wait may change, fails it, and it reconnects.
 		 */
 		const joining = Stream.callback<void, SocketClosed | ApiError>(
 			Effect.fnUntraced(function* (queue) {
-				const closed = yield* ticketedSocket(askPath(thread, "/room"), (data, socket) => {
-					// A frame this client can't read, as one from a later room may be, is passed over.
-					const frame = decodeServerFrame(data);
-
-					if (frame === undefined || state.status === "ended") {
-						return;
-					}
-
-					switch (frame.t) {
-						case "admitted": {
-							admitted = { socket, client: frame.client };
-							you = frame.you;
-							peers = frame.peers;
-							const hello: Hello = { v: 1, t: "hello", docs: held() };
-							socket.send(JSON.stringify(hello));
-							Queue.offerUnsafe(queue, undefined);
-							become({ status: "open" });
-
-							break;
-						}
-
-						case "peers": {
-							peers = frame.peers;
-
-							break;
-						}
-
-						default:
-					}
-
-					for (const hear of hearing) {
-						tell(hear, frame);
-					}
-				}).pipe(
+				const closed = yield* followed(
+					(receive) => ticketedSocket(askPath(thread, "/room"), receive),
+					{
+						receive: (data, socket) => {
+							heard(data, socket, () => {
+								Queue.offerUnsafe(queue, undefined);
+							});
+						},
+						begins: (data) => decodeServerFrame(data)?.t === "admitted",
+						takes: "begun",
+					},
+				).pipe(
 					Effect.ensuring(
 						Effect.sync(() => {
 							admitted = undefined;

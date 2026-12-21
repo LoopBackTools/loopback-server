@@ -20,9 +20,10 @@ export class AttentionUnavailable extends Schema.TaggedError<AttentionUnavailabl
  * It answers the people of a batch it couldn't take now (`untaken`), whom the store keeps and hands
  * over again, each after a back-off of their own, from 5 to 10 s up to five minutes, so one it can't
  * take never holds anyone else back, nor their next hint; `AttentionUnavailable` refuses the batch
- * whole, for now, and the store hands nothing over until a back-off as long has passed. Each is for
- * someone, or a batch, the port expects to take later: a person it never will is its own to drop, as
- * the store keeps handing over whoever it answers until it takes them or is erased.
+ * whole, for now, and the store hands nothing over until a back-off as long has passed, as it does
+ * for a batch the port hasn't answered for in 30 seconds. Each is for someone, or a batch, the port
+ * expects to take later: a person it never will is its own to drop, as the store keeps handing over
+ * whoever it answers until it takes them or is erased.
  */
 export class Attention extends Context.Service<
 	Attention,

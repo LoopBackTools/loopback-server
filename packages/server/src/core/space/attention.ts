@@ -4,6 +4,7 @@ import { SqlClient } from "effect/sql";
 import { EVENTS } from "../../log/events.ts";
 import { drawRetryAfter, retryAfter } from "../domain/batches.ts";
 import { Attention, AttentionUnavailable } from "../domain/attention.ts";
+import { ANSWER_MS } from "./alarm.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { GroupStore, PeopleStore } from "./groups-store.ts";
 import { Host } from "./services.ts";
@@ -197,9 +198,9 @@ export const attentionDue = (
  * forgets each it takes. Each it couldn't take is handed over again 5 to 10 s on, their wait doubling
  * with each time in a row up to five minutes (`retryAfter`), and holds no one else back. It is due
  * again when the soonest of those left is, at once while more than a batch is due, and not until
- * asked once no one is left. A batch the port refuses whole stays as it was, and the store hands
- * nothing over until a back-off of its own, as long, has passed. A store whose host gives no port has
- * nothing to do.
+ * asked once no one is left. A batch the port refuses whole, or doesn't answer for in its time
+ * (`ANSWER_MS`), stays as it was, and the store hands nothing over until a back-off of its own, as
+ * long, has passed. A store whose host gives no port has nothing to do.
  */
 export const attentionJob: AlarmJob<AttentionStore | Host> = {
 	name: ATTENTION_JOB,
@@ -225,6 +226,7 @@ export const attentionJob: AlarmJob<AttentionStore | Host> = {
 		// Its answer is read within the effect whose exit this takes, so a port that answers anything
 		// without `untaken` is one that died, and the job never dies of it.
 		const sent = yield* port.value.publish(people).pipe(
+			Effect.timeout(ANSWER_MS),
 			Effect.map(({ untaken }) => rows.filter((row) => untaken.includes(row.person))),
 			Effect.exit,
 		);

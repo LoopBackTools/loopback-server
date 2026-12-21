@@ -23,7 +23,7 @@ import { pausedOwn } from "./paused-feed.ts";
 import { PauseStore } from "./pauses.ts";
 import { relayJob } from "./relay.ts";
 import type { Room } from "./room.ts";
-import { admitRoom, deleteEveryRoom, roomName, Rooms, roomsJob } from "./rooms.ts";
+import { admitRoom, deleteEveryRoom, roomName, Rooms, roomSocketsJob, roomsJob } from "./rooms.ts";
 import type { Facets } from "./rooms.ts";
 import { SessionProjects } from "./sessions.ts";
 import { buildOf } from "../../restart.ts";
@@ -184,14 +184,15 @@ export class Person extends Store<PersonServices> {
 	/**
 	 * What its asks need of the alarm: first what its threads' rooms are owed (`roomsJob`), which
 	 * pays only what was owed as the alarm began, so a room a job after it finishes is deleted in the
-	 * alarm's next run, never this one; then the end of each follow that ran out, written down first
-	 * as its agent leaving; the close of each ask on its agent's move whose agent has gone for an
-	 * hour, once no call made again could rejoin it; the close of each hook's ask nothing waited on
-	 * for an hour; the relay of the asks its person shares to the workspace's store; and the outbox to
-	 * its host's ask-events port, which hands on the closes before it.
+	 * alarm's next run, never this one; then the sockets in those rooms that have ended
+	 * (`roomSocketsJob`); then the end of each follow that ran out, written down first as its agent
+	 * leaving; the close of each ask on its agent's move whose agent has gone for an hour, once no
+	 * call made again could rejoin it; the close of each hook's ask nothing waited on for an hour;
+	 * the relay of the asks its person shares to the workspace's store; and the outbox to its host's
+	 * ask-events port, which hands on the closes before it.
 	 */
 	protected override [jobsHook](): ReadonlyArray<AlarmJob<Runs<PersonServices>>> {
-		return [roomsJob, ...super[jobsHook](), goneJob, hooksJob, relayJob, outboxJob];
+		return [roomsJob, roomSocketsJob, ...super[jobsHook](), goneJob, hooksJob, relayJob, outboxJob];
 	}
 
 	/** Reads whose store this is, once a wake, when it has been recorded. */

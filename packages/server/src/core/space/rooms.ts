@@ -4,10 +4,13 @@ import { Clock, Context, Effect, Layer, Option } from "effect";
 import { EVENTS } from "../../log/events.ts";
 import type { AskRecord, EntryRecord } from "../domain/ask.ts";
 import { drawRetryAfter } from "../domain/batches.ts";
+import { closedAt, hasEnded } from "../domain/ends.ts";
+import type { SocketEnd } from "../domain/ends.ts";
 import { permissionsOn } from "../domain/reader.ts";
 import type { Reading } from "../domain/reader.ts";
 import { ADMIT_HEADER } from "../domain/room.ts";
 import type { AdmitPeer } from "../domain/room.ts";
+import { ANSWER_MS, RETRY_AFTER_MS } from "./alarm.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { askOwner } from "./asks.ts";
 import { RoomLeaves } from "./groups-store.ts";
@@ -32,7 +35,9 @@ import type { RoomDebt, RoomPass } from "./store.ts";
  * thread's room is live is a flag on the thread (`room_live`), and nothing else keeps the rooms:
  * the store's erasure finishes those still live. A call that takes someone's access away, or ends a
  * room, and fails leaves what it owes on that flag (`RoomDebt`), as a finished room leaves its
- * deletion, and the store's alarm pays it (`roomsJob`).
+ * deletion, and the store's alarm pays it (`roomsJob`). When a room has sockets to close, as their
+ * credentials run out, is kept beside the threads (`room_ends`), and the alarm has it close them
+ * then (`roomSocketsJob`).
  */
 
 /**
@@ -72,6 +77,7 @@ export interface RoomCalls {
 	) => Promise<void>;
 	readonly drop: (person: string) => Promise<void>;
 	readonly dropAllBut: (keep: string) => Promise<void>;
+	readonly closeEnded: () => Promise<void>;
 	readonly documents: () => Promise<ReadonlyArray<Held>>;
 	readonly finish: () => Promise<ReadonlyArray<Held>>;
 }
@@ -149,6 +155,17 @@ export class Rooms extends Context.Service<
 			debt: RoomDebt,
 			pay: Effect.Effect<boolean, never, R>,
 		) => Effect.Effect<boolean, never, R>;
+		/**
+		 * Keeps that the thread's room has a socket to close at `at` (`closedAt`). Each such moment is
+		 * kept on its own, so one kept as those before it are closed is never lost.
+		 */
+		readonly endsAt: (askId: string, at: number) => Effect.Effect<void>;
+		/** The threads whose rooms have sockets to close by `by`. */
+		readonly ending: (by: number) => Effect.Effect<ReadonlyArray<string>>;
+		/** Forgets what the thread's room had to close by `by`, as it has. */
+		readonly ended: (askId: string, by: number) => Effect.Effect<void>;
+		/** When the next of the rooms has a socket to close, or null for none. */
+		readonly nextEnd: Effect.Effect<number | null>;
 		/**
 		 * How many times the thread's room has moved since the admissions in flight on it began, as its
 		 * thread closed, took a new version or a verdict, or changed its audience; or, given `person`,
@@ -247,6 +264,10 @@ export class Rooms extends Context.Service<
 							),
 						),
 					debts: asks.roomDebts,
+					endsAt: asks.roomEndsAt,
+					ending: asks.roomsEnding,
+					ended: asks.roomEnded,
+					nextEnd: asks.nextRoomEnd,
 					settle: (askId, debt, pay) =>
 						Effect.gen(function* () {
 							owedWhilePaid.set(askId, 0);
@@ -268,6 +289,18 @@ export class Rooms extends Context.Service<
 			}),
 		);
 }
+
+/**
+ * Writes that the thread's room has a socket to close at `at` (`Rooms.endsAt`), and has the store's
+ * alarm see to it by then (`roomSocketsJob`), in one transaction, so a store reset as it commits finds
+ * both.
+ */
+const ending = (askId: string, at: number) =>
+	Effect.gen(function* () {
+		const rooms = yield* Rooms;
+		const host = yield* Host;
+		yield* transaction(Effect.andThen(rooms.endsAt(askId, at), host.arm(ROOM_SOCKETS_JOB, at)));
+	});
 
 /**
  * The documents a thread's room starts from: the diagram blocks of what its version shows, each by
@@ -453,14 +486,14 @@ const handedOver = (request: Request, admit: AdmitPeer): Request => {
 
 /**
  * Admits a socket to a thread's room with a pass the store issued and has just spent, for `person`,
- * whom it was issued to: their access is read again, in the groups and at the departures they were
- * read with as it was issued (`RoomPass`), against the thread as it stands now (`permissionsOn`),
- * so a pass issued before their access changed admits them only to what they may do now. They must
- * still see the thread, and may edit in its room only if they may decide it. A thread gone or
- * closed, or one they may no longer see, admits no one: none, which the store answers as a pass it
- * refuses. The room is made and seeded before the first socket is handed over (`seeded`), and the
- * upgrade handed to it as a request of the store's own (`handedOver`). Run as the store's own
- * person, who reads every thread it holds.
+ * whom it was issued to, until their socket ends at `until` (`SocketEnd`): their access is read
+ * again, in the groups and at the departures they were read with as it was issued (`RoomPass`),
+ * against the thread as it stands now (`permissionsOn`), so a pass issued before their access
+ * changed admits them only to what they may do now. They must still see the thread, and may edit in
+ * its room only if they may decide it. A thread gone or closed, or one they may no longer see,
+ * admits no one: none, which the store answers as a pass it refuses. The room is made and seeded
+ * before the first socket is handed over (`seeded`), and the upgrade handed to it as a request of
+ * the store's own (`handedOver`). Run as the store's own person, who reads every thread it holds.
  *
  * Making the room ready and handing it the socket each wait on the room, and meanwhile the store
  * takes other calls, as the inbox's sockets do while they open (`Inboxes.accept`). So what moves
@@ -473,12 +506,18 @@ export const admitRoom = Effect.fnUntraced(function* (
 	request: Request,
 	person: string,
 	pass: RoomPass,
+	until: SocketEnd,
 ) {
-	return yield* (yield* Rooms).admitting(pass.askId, admitted(request, person, pass));
+	return yield* (yield* Rooms).admitting(pass.askId, admitted(request, person, pass, until));
 });
 
 /** A socket's admission to a thread's room (`admitRoom`), its moves counted as it runs. */
-const admitted = Effect.fnUntraced(function* (request: Request, person: string, pass: RoomPass) {
+const admitted = Effect.fnUntraced(function* (
+	request: Request,
+	person: string,
+	pass: RoomPass,
+	until: SocketEnd,
+) {
 	const rooms = yield* Rooms;
 	const { askId } = pass;
 	const noted = { thread: rooms.moved(askId), access: rooms.moved(askId, person) };
@@ -508,11 +547,17 @@ const admitted = Effect.fnUntraced(function* (request: Request, person: string, 
 		canEdit: may.decide,
 		epoch: epoch ?? 0,
 		hz,
+		until,
 	};
 
 	const handed = yield* Effect.gen(function* () {
-		if (!(yield* seeded(record))) {
+		if (!(yield* seeded(record)) || hasEnded(until, yield* Clock.currentTimeMillis)) {
 			return undefined;
+		}
+
+		// Before the room holds the socket, so that a store reset in between has it closed all the same.
+		if (until !== null) {
+			yield* ending(askId, closedAt(until));
 		}
 
 		return yield* Effect.promise(() => rooms.of(askId).fetch(handedOver(request, admit)));
@@ -776,6 +821,38 @@ export const roomsJob: AlarmJob<Rooms | JobStreaks | Host | Transactions> = {
 	}),
 };
 
+/** The name of the store's alarm job that closes its rooms' sockets that have ended. */
+const ROOM_SOCKETS_JOB = "room-sockets";
+
+/**
+ * Has each live room close its sockets that have ended (`SocketEnd`), as the moment kept for them
+ * comes (`Rooms.endsAt`), and is due again at the next that is kept. A room that couldn't is asked
+ * again a while later, and the others are asked all the same. A room no longer live has none left.
+ */
+export const roomSocketsJob: AlarmJob<Rooms> = {
+	name: ROOM_SOCKETS_JOB,
+	run: Effect.gen(function* () {
+		const rooms = yield* Rooms;
+		const now = yield* Clock.currentTimeMillis;
+
+		for (const askId of yield* rooms.ending(now)) {
+			if (
+				(yield* rooms.live(askId)) &&
+				!(yield* landed(askId, "A thread's room couldn't close its sockets that ended", (room) =>
+					room.closeEnded(),
+				))
+			) {
+				yield* rooms.endsAt(askId, now + RETRY_AFTER_MS);
+			}
+
+			yield* rooms.ended(askId, now);
+		}
+
+		return yield* rooms.nextEnd;
+	}),
+	next: Effect.flatMap(Rooms, ({ nextEnd }) => nextEnd),
+};
+
 /**
  * An agent's wait on the thread opened, or its last one closed: its room lists the agent among its
  * peers, which can't edit and point at nothing, or no longer.
@@ -961,9 +1038,10 @@ const leavesDue = Effect.gen(function* () {
  * called as its owner to close the room sockets of the people its leave names on its threads
  * (`leaveRooms`), and forgets each once its store has taken it. One whose store refuses as
  * `SpaceErasing`, as it is erased with its owner, holds no room, and is taken. A leave an owner's
- * store didn't take is logged, kept, and delivered again 5 to 10 s on, its own wait doubling each
- * time in a row up to five minutes, whatever becomes of the others. Its count and its time are kept
- * with it, so a store that restarts or sleeps carries on where it was. The job is due when the first is.
+ * store didn't take, or didn't answer for in its time (`ANSWER_MS`), is logged, kept, and delivered
+ * again 5 to 10 s on, its own wait doubling each time in a row up to five minutes, whatever becomes
+ * of the others. Its count and its time are kept with it, so a store that restarts or sleeps
+ * carries on where it was. The job is due when the first is.
  */
 export const leavesJob: AlarmJob<RoomLeaves | Owners> = {
 	name: LEAVES_JOB,
@@ -979,6 +1057,7 @@ export const leavesJob: AlarmJob<RoomLeaves | Owners> = {
 					.of(owner, { id: owner, groups: [], epoch: 0 })
 					.leaveRooms(people, askIds)
 					.pipe(
+						Effect.timeout(ANSWER_MS),
 						Effect.andThen(leaves.done(id)),
 						Effect.catchCause((cause) =>
 							Effect.andThen(

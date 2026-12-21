@@ -17,6 +17,92 @@
   to among them. Without the option nothing changes, and a deployment has nothing to set: the gate takes
   `EdDSA`, `ES256` and `RS256`, as before. With it, the Worker needs that flag, and one without it answers such
   a token with 500 `server.not_configured`, and never a 401.
+- **The edge looks at the end of a caller's credential again as their call goes on.** The gate still refuses a
+  request before its body is read. Once the whole request is in, and each time the call then goes to its core,
+  the people, the feedback sink or the inbox's addresses, the edge looks whether the credential still lasts. One
+  that has run out is refused as the gate refuses it, 401 `auth.unauthorized` with the gate's challenge, with
+  nothing done. Messages' calls are held to the same. A deployment has nothing to set.
+- **A reply is handed only to a caller whose credential still lasts.** One that lands at the very end of a wait
+  is kept for the same call made again, as it is for a caller that has left. The core's line
+  `core.caller_left` names it `credential`. A wait is now counted from when the call reaches its core.
+- **An inbox and a room renew their connection themselves.** `@loopbacktools/client` opens the next socket before
+  the one in use ends, with the token it has by then, so an inbox stays `live`, hears each change once and keeps
+  the pages it loaded, and a room stays `open`. Give `token` as a function that answers a renewed token once the
+  one it gave has less than half a minute left.
+- **A ticket's answer says how long its socket lasts,** in whole seconds, in the new header
+  `Loopback-Socket-Lasts`, and the socket is closed at its end with the new code 4002 (`SOCKET_ENDED_CODE`). A
+  client on an earlier release connects again then, as after any other close. The stores gain a column, added as
+  each wakes. A ticket issued before the update opens no socket after it, and its client asks for another.
+- **A room tells the others at once when it closes someone's socket,** without waiting for that client's answer.
+- **`alarmTime`, in `@loopbacktools/server/restart`,** holds the time a store's alarm is set for to the last the
+  platform takes, the start of 2189. The server's stores and Messages' boards set theirs by it.
+- **A store's alarm gives each call out of it 30 seconds to be answered.** Another store, or a port of the host's
+  (`AskEvents`, `Attention`), that hasn't answered by then is asked again after the usual wait, and the rest of what
+  the alarm does goes on. A port that takes longer is handed the same batch again, with the same ids.
+- **A relay of a share that lands late no longer undoes a later one.** Each batch a person's store relays
+  carries the number of the read it came from, and the workspace's store moves no pointer for a batch read
+  before the last it took of that ask. The stores gain two tables, added as each wakes. While the update reaches
+  every store, one still on the release before keeps its relay until it moves onto this one. A store refuses a
+  call from older code whose arguments it can't read as `Outdated`, and `isOlder`, in
+  `@loopbacktools/server/restart`, says whether a call is from older code than a store's own.
+- **A removal's call that lands late no longer takes the person out of a share made with them since they came
+  back.** Each owner's store is handed the count of times they have left as the removal began, and takes them
+  out only of a share made before it. While the update reaches every store, a removal that a Worker on the
+  release before begins fails at a store on this one, as `Outdated`, and a run on this release finishes it.
+- **For a deployment that calls its core itself:** `EventTickets_issue` and `RoomTickets_issue` take `until`, when the
+  socket ends, in ms since the epoch, or `null` for one with no end. It has to be given.
+- **For a gate of a deployment's own:** `Admitted` may name a `challenge`, the `WWW-Authenticate` value of the 401
+  its caller is answered once the credential has run out. `jwtGate` names it for a token sent as DPoP. Without
+  it, the edge answers with its own `Bearer` challenge. `Admitted.expiresAt` is a time in ms or `Infinity`: a
+  caller whose gate gives neither is answered that 401.
+- **A mount is handed its caller's call, and no environment** (`MountCall`). The edge reads the mount's cores from the
+  environment, and the call's `core()` looks at the end of the caller's credential as it is reached and at each call
+  to it, as the edge's own do. A caller whose credential has run out by the time the mount would be handed their call
+  is answered the edge's 401. A deployment that mounts only Messages has nothing to change.
+- **For a mount of a deployment's own, `Mount` changes.** `serve(admitted, env, ctx, budgets, requestId)` is `serve(call)`,
+  and two members say what it read from the environment: `cores`, how its cores are read, and `serves`, whom it serves,
+  which can be left out where that is everyone. Before:
+
+  ```ts
+  const notes: Mount<Env> = {
+  	// name, paths, headers, skills, tools and extensions, as they are
+  	serve: (admitted, env, ctx, budgets, requestId) => {
+  		if (!env.NOTES_FOR.includes(admitted.access.workspace)) {
+  			return undefined;
+  		}
+
+  		const core = notesCalls(env.NOTES_CORE, admitted.access.workspace, requestId);
+
+  		return {
+  			fetch: (request) => answerNotes(request, admitted, core, budgets, ctx),
+  			mcp: notesPart(admitted, core),
+  		};
+  	},
+  };
+  ```
+
+  After:
+
+  ```ts
+  const notes: Mount<Env, NotesCalls> = {
+  	// name, paths, headers, skills, tools and extensions, as they are
+  	cores: (env) => (access, requestId) => notesCalls(env.NOTES_CORE, access.workspace, requestId),
+  	serves: (env) => (admitted) => env.NOTES_FOR.includes(admitted.access.workspace),
+  	serve: (call) => ({
+  		fetch: async (request) =>
+  			answerNotes(request, call.admitted, await call.core(), call.budgets),
+  		mcp: notesPart(call),
+  	}),
+  };
+  ```
+
+  - `Mount` names the core's type second, `Mount<Env, NotesCalls>`, and `call.core()` answers it. Whatever else the mount
+    acts through, as a bucket, it reaches by a method of what `cores` gives: a core is methods alone (`MountMethods`).
+  - `admitted`, `budgets` and `requestId` are the call's, and `ctx.waitUntil` is `call.waitUntil`.
+  - What outlives the request, as a live socket, is opened to end at `call.admitted.expiresAt`.
+
+- **`AgentCaller.wait` is a function,** which makes the wait as the call goes to its core. Only a deployment that
+  runs `AGENT_OPERATIONS` itself is affected: give `wait: () => waitOn(call)` where it gave `wait: waitOn(call)`.
 
 ## [0.12.3] - 2026-12-20
 

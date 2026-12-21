@@ -1,5 +1,5 @@
 import { MAX_HOLD_MS, revisionCheck, waitOn } from "@loopbacktools/server/edge";
-import type { Admitted, Budgets, EdgeEnv, Mount, RevisionCheck } from "@loopbacktools/server/edge";
+import type { Budgets, EdgeEnv, Mount, MountCall } from "@loopbacktools/server/edge";
 import { Hono } from "hono";
 import { RegExpRouter } from "hono/router/reg-exp-router";
 import {
@@ -24,7 +24,7 @@ import type { AppEnv, RouteDeps } from "./generated/runtime.gen.ts";
 import { LIVE_UPGRADE_REQUIRED, operations } from "./handlers.ts";
 import type { MessagesCall, Served } from "./handlers.ts";
 import { openLive } from "./live.ts";
-import type { MessagesCores, MessagesMountPorts } from "./ports.ts";
+import type { MessagesMountPorts } from "./ports.ts";
 import { partFor } from "./tools.ts";
 
 /**
@@ -70,7 +70,8 @@ declare module "./generated/runtime.gen.ts" {
 
 /**
  * A request's call, for the caller the mount serves: over HTTP, a wait tells its client nothing
- * until it answers, and hears it go from the request's signal, as the edge's own routes' waits do.
+ * until it answers, and hears it go from the request's signal, as the edge's own routes' waits do. It
+ * is made once the request's body is in, as a wait is counted from then.
  */
 const callOf = (request: Request, { served, budgets }: Serving): MessagesCall => {
 	// A held wait is answered within 50 s of the call's arrival, or by the credential's end.
@@ -158,19 +159,11 @@ registerRoutes(app, () => operations, deps);
 /**
  * The caller the gate let in, as the mount serves them: their workspace, the person, whether through
  * the person's own credential or one of their agents', and when their credential runs out, with the
- * core of their workspace, reached from `cores` as a call first needs it, once `check` finds it speaks
- * this edge's revision of Messages' contract or a later one. Its adapter's lines name the request,
- * `requestId`, whose id an incident its caller is told names, and `cores` is handed it with the
- * workspace, for the lines of an adapter the deployment reads the core through itself.
+ * core of their workspace, as the edge hands it.
  */
-const servedTo = (
-	{ access, expiresAt }: Admitted,
-	cores: () => MessagesCores,
-	check: RevisionCheck,
-	requestId: string,
-): Served => {
+const servedTo = ({ admitted, core }: MountCall<MessagesCoreCalls>): Served => {
+	const { access, expiresAt } = admitted;
 	const { id, name } = access.actor;
-	let core: MessagesCoreCalls | undefined;
 
 	return {
 		// The revision of Messages' contract this edge reads, which its core answers at.
@@ -181,21 +174,7 @@ const servedTo = (
 		},
 		as: access.as,
 		workspace: access.workspace,
-		// The check remembers a workspace once its core has caught up, and only then, so a call after a
-		// refusal asks the core again.
-		// Every call is read through the core's adapter, which pages for what the core answered it
-		// failed with, naming the call and the workspace the gate vouched for.
-		core: async () => {
-			core ??= messagesCalls(cores().of(access.workspace, access, requestId), {
-				service: MESSAGES_EDGE,
-				event: EVENTS.coreFailed,
-				space: access.workspace,
-				requestId,
-			});
-			await check(access.workspace, core, access);
-
-			return core;
-		},
+		core,
 		expiresAt,
 	};
 };
@@ -204,28 +183,15 @@ const servedTo = (
  * Messages, as a deployment mounts it on its edge (`createEdge(ports, [messagesMount(...)])`): named
  * `messages`, on `/messages/*`, declaring its five tools (`MESSAGES_TOOLS`), MCP Events and its skill,
  * `messages` (skills/messages/SKILL.md, written into `SKILL_FILES` by `pnpm generate`), and serving
- * every caller the gate let in. Its cores port is read from each environment once, as the
- * edge reads its own, on the first call that needs a core.
+ * every caller the gate let in.
  */
-export const messagesMount = <E extends EdgeEnv>(ports: MessagesMountPorts<E>): Mount<E> => {
-	const cores = new WeakMap<E, MessagesCores>();
+export const messagesMount = <E extends EdgeEnv>(
+	ports: MessagesMountPorts<E>,
+): Mount<E, MessagesCoreCalls> => {
 	// Each workspace's core is asked its revision of Messages' contract once per isolate, as the edge
 	// asks its own core Loopback's (`revisionCheck`): a core still behind is refused, `RetryLater`,
 	// as it would be sent what it can't read.
 	const check = revisionCheck({ revision: REVISION });
-
-	const coresOf = (env: E): MessagesCores => {
-		const known = cores.get(env);
-
-		if (known !== undefined) {
-			return known;
-		}
-
-		const read = ports.cores(env);
-		cores.set(env, read);
-
-		return read;
-	};
 
 	return {
 		name: "messages",
@@ -237,11 +203,33 @@ export const messagesMount = <E extends EdgeEnv>(ports: MessagesMountPorts<E>): 
 		skills: SKILL_FILES,
 		tools: MESSAGES_TOOLS,
 		extensions: [EVENTS_EXTENSION],
-		serve: (admitted, env, ctx, budgets, requestId) => {
-			const served = servedTo(admitted, () => coresOf(env), check, requestId);
+		cores: (env) => {
+			const cores = ports.cores(env);
+
+			return async (access, requestId) => {
+				// Every call is read through the core's adapter, which pages for what the core answered it
+				// failed with, naming the request, whose id an incident its caller is told names, the call
+				// and the workspace the gate vouched for. The port is handed the id too, for the lines of an
+				// adapter the deployment reads the core through itself.
+				const core = messagesCalls(cores.of(access.workspace, access, requestId), {
+					service: MESSAGES_EDGE,
+					event: EVENTS.coreFailed,
+					space: access.workspace,
+					requestId,
+				});
+
+				// The check remembers a workspace once its core has caught up, and only then, so a call after
+				// a refusal asks the core again.
+				await check(access.workspace, core, access);
+
+				return core;
+			};
+		},
+		serve: (call) => {
+			const served = servedTo(call);
 
 			return {
-				fetch: async (request) => app.fetch(request, { served, budgets }, ctx),
+				fetch: async (request) => app.fetch(request, { served, budgets: call.budgets }),
 				mcp: partFor(served),
 			};
 		},

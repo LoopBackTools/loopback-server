@@ -160,6 +160,8 @@ export const DEPARTURES = {
 	sdk: "The caller has gone: the MCP SDK ended its call.",
 	/** On MCP, the client cancelled the response stream the edge was sending it. */
 	stream: "The caller has gone: its response stream was cancelled.",
+	/** The credential the gate let the caller in on ran out, so nothing more is handed over on it. */
+	credential: "The caller has gone: its credential ran out.",
 } as const;
 
 /** What told an edge its caller had gone. */
@@ -228,11 +230,14 @@ export interface InboxOperations {
 	 * A one-time pass onto one of the caller's two feeds, which `feed` names: `own`, their store's
 	 * asks, or `workspace`, the workspace's. An inbox follows both. Refused with 401 to someone whose
 	 * removal from the workspace has begun: onto the workspace's feed at once, and onto their own once
-	 * their store is erased.
+	 * their store is erased. The socket it opens ends at `until`, when the credential the caller came
+	 * with runs out, in ms since the epoch, or null for one that never does: nothing passes on it from
+	 * then on, and its store closes it. It is always said: while an edge is still to be updated, a socket
+	 * it says no end for lasts five minutes. The route's input has no `until`: the edge adds it.
 	 */
 	EventTickets_issue(
 		caller: Caller,
-		input: { readonly feed: Feed },
+		input: { readonly feed: Feed; readonly until: number | null },
 	): Promise<Answer<201, EventTicket> | Refusal<401>>;
 	/**
 	 * A one-time pass into the room of a thread the caller may see, offered on the event socket as a
@@ -242,11 +247,16 @@ export interface InboxOperations {
 	 * the caller is the person, and not one of their agents, is the edge's to check. `hz` is how many
 	 * pointer frames, and as many selection frames, the room relays from the socket a second, the
 	 * edge's `Budgets.roomHz`: the pass carries it into the room, which says it in `admitted`. The
-	 * route's input has no `hz`: the edge adds it.
+	 * socket ends at `until`, as a feed's does. The route's input has neither: the edge adds them.
 	 */
 	RoomTickets_issue(
 		caller: Caller,
-		input: { readonly id: string; readonly owner: string; readonly hz: number },
+		input: {
+			readonly id: string;
+			readonly owner: string;
+			readonly hz: number;
+			readonly until: number | null;
+		},
 	): Promise<Answer<201, EventTicket> | Refusal<401 | 404 | 409>>;
 	/**
 	 * The caller's first frame's lists. Refused with 401, as every call below that reaches the

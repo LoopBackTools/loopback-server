@@ -3,7 +3,7 @@ import { agentRefusal } from "@loopbacktools/contract";
 import type { Refused } from "@loopbacktools/contract";
 import { Predicate } from "effect";
 import { RETRY_AFTER_SECONDS } from "../problems.ts";
-import { incident, logUnhandled, notConfigured, retryLater } from "../run.ts";
+import { incident, logUnhandled, notConfigured, retryLater, turnedAway } from "../run.ts";
 import type { Departure } from "../wait.ts";
 
 /**
@@ -221,7 +221,8 @@ export const progressTo =
 
 /**
  * A call that failed tells the agent what to do when a setting is the cause, or when a core is being
- * made or updated and calling again is safe; otherwise only the incident to quote, logged under the
+ * made or updated and calling again is safe, and that its credential ran out, when it did as the call
+ * went on (`turnedAway`); otherwise only the incident to quote, logged under the
  * request's id (`logUnhandled`), as a warning naming only the request when it came back over RPC,
  * which the Worker it reached logged: never Loopback's internals. Each is a refusal an agent reads
  * (`agentRefusal`), with the code its route answers (`answerUnhandled`).
@@ -230,6 +231,12 @@ export const failedFor =
 	(requestId: string) =>
 	(cause: unknown): never => {
 		logUnhandled(cause, requestId);
+		const refused = turnedAway(cause);
+
+		if (refused !== undefined) {
+			return thrown({ code: "auth.unauthorized", message: refused.reason });
+		}
+
 		const later = retryLater(cause);
 
 		if (later !== undefined) {

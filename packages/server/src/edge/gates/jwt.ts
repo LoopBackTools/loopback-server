@@ -10,6 +10,7 @@ import { NotConfigured, RetryLater } from "../problems.ts";
 import type { Admitted, Gate } from "../ports.ts";
 import type { Freshness } from "../../rpc/types.ts";
 import { dpopChallenge, presentedOf, verifyDpopRequest } from "./dpop.ts";
+import { EXPIRED } from "../looking.ts";
 import { joinedVerifier, saysJoined } from "./joined.ts";
 
 /** A signature algorithm a JWT gate can take, by its `alg`. `none` and the HMAC family are never among them. */
@@ -359,7 +360,7 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 				Effect.catch((error) => {
 					// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
 					if (error instanceof errors.JWTExpired) {
-						return Effect.fail(refuse("The token has expired."));
+						return Effect.fail(refuse(EXPIRED));
 					}
 
 					// jose refuses a time claim that is there and no number, before `timeIn` reads it.
@@ -482,7 +483,10 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 				website: options.website?.(verified.payload) === true,
 			};
 
-			return admitted;
+			// Once it runs out, it is refused in the scheme it was sent in, as it would be if it came again.
+			return presented.scheme === "DPoP"
+				? { ...admitted, challenge: dpopChallenge("invalid_token") }
+				: admitted;
 		}),
 		authorizationServers: Effect.succeed([options.issuer]),
 	};

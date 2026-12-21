@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
+import { hasEnded } from "../../src/core/domain/ends.ts";
 import {
 	budgetsFor,
 	holdFor,
+	lastsFor,
 	MAX_BODY_MS,
 	MAX_HOLD_MS,
 	MAX_KEEP_ALIVE_MS,
 	PLANS,
 	waitFor,
 } from "../../src/edge/budgets.ts";
+import { socketUntil } from "../../src/edge/sockets.ts";
 
 describe("the Workers plan a deployment runs on", () => {
 	it("has budgets a deployment may override, within what a client tolerates", () => {
@@ -52,6 +55,10 @@ describe("how long a task's check may be held", () => {
 		expect(holdFor(PLANS.paid, 10_000, 4000)).toBe(6000);
 		expect(holdFor(PLANS.free, 0, 5)).toBe(0);
 	});
+
+	it("is the plan's hold for a token that lasts longer than a timer waits, as one until 2286", () => {
+		expect(holdFor(PLANS.paid, 9_999_999_999_000)).toBe(30_000);
+	});
 });
 
 describe("how long a call may wait", () => {
@@ -65,5 +72,28 @@ describe("how long a call may wait", () => {
 
 	it("is nothing for a token that has expired", () => {
 		expect(waitFor(PLANS.paid, 0, 5)).toBe(0);
+	});
+});
+
+describe.each([Number.NaN, Number.NEGATIVE_INFINITY])("an end of %s, which is no time", (ends) => {
+	it("leaves a credential nothing to last, and a call or a task's check nothing to wait", () => {
+		expect(lastsFor(ends, 5)).toBe(0);
+		expect(waitFor(PLANS.paid, ends, 5)).toBe(0);
+		expect(holdFor(PLANS.paid, ends, 5)).toBe(0);
+	});
+
+	it("is told to the core as one that has been, and never as no end", () => {
+		const until = socketUntil({ expiresAt: ends });
+		expect(until).toBe(0);
+		expect(hasEnded(until, Date.now())).toBe(true);
+		expect(hasEnded(ends, Date.now())).toBe(true);
+	});
+});
+
+describe("an end of Infinity", () => {
+	it("is the one that never comes", () => {
+		expect(lastsFor(Infinity, 5)).toBe(Infinity);
+		expect(socketUntil({ expiresAt: Infinity })).toBeNull();
+		expect(hasEnded(null, Number.MAX_SAFE_INTEGER)).toBe(false);
 	});
 });

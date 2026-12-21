@@ -1,4 +1,4 @@
-import { BUILD_HEADER, REVISION_HEADER } from "@loopbacktools/contract";
+import { BUILD_HEADER, REVISION_HEADER, SOCKET_LASTS_HEADER } from "@loopbacktools/contract";
 import type { MiddlewareHandler } from "hono";
 import type { Deployment } from "./deployment.ts";
 import type { AppEnv } from "./generated/runtime.gen.ts";
@@ -26,10 +26,13 @@ const corsHeaders = (sent: ReadonlyArray<string>, read: ReadonlyArray<string>): 
 });
 
 /**
- * The inbox's API's: the contract revision a client sends on every request, and the revision and
- * build of the code that answered.
+ * The inbox's API's: the contract revision a client sends on every request, the revision and build of
+ * the code that answered, and how long a ticket's socket lasts.
  */
-export const API_CORS = corsHeaders([REVISION_HEADER], [REVISION_HEADER, BUILD_HEADER]);
+export const API_CORS = corsHeaders(
+	[REVISION_HEADER],
+	[REVISION_HEADER, BUILD_HEADER, SOCKET_LASTS_HEADER],
+);
 
 /**
  * A mount's paths': the headers the mount declares (`Mount.headers`), each sent and read, and none of

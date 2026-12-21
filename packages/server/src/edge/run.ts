@@ -7,6 +7,7 @@ import { isCallFailed, notConfiguredOf } from "../log/service.ts";
 import type { CallFailed } from "../log/service.ts";
 import { EDGE } from "../log/server.ts";
 import { failedCallOf, wasPaged } from "../rpc/calls.ts";
+import { Unauthorized } from "./ports.ts";
 import { NoCore, NotConfigured, RETRY_AFTER_SECONDS, RetryLater } from "./problems.ts";
 
 export type EdgeRuntime = ManagedRuntime.ManagedRuntime<never, never>;
@@ -94,6 +95,14 @@ export const retryLater = (cause: unknown): RetryLater | undefined => defectOf(c
  */
 export const noCore = (cause: unknown): NoCore | undefined => defectOf(cause, NoCore);
 
+/**
+ * Why a caller is no longer let in, when that is what a call ended with: their credential ran out as it
+ * went on (`stillIn`). It is the edge's answer, at 401, and no failure, so no line is written of it, as
+ * none is of a caller the gate refuses.
+ */
+export const turnedAway = (cause: unknown): Unauthorized | undefined =>
+	defectOf(cause, Unauthorized);
+
 /** What the line of a failure no adapter paged names of it: its call and workspace, code and incident. */
 const unpaged = (failed: CallFailed): Fields => {
 	const called: Fields =
@@ -113,7 +122,8 @@ const unpaged = (failed: CallFailed): Fields => {
 /**
  * Logs a request that died, once, where it is answered, at its real level, under the request's id,
  * which the caller is told as the incident:
- * - one its client abandoned, only interrupted, not at all;
+ * - one its client abandoned, only interrupted, not at all, nor one whose caller's credential ran out
+ *   as it went on, which is refused as the gate refuses (`turnedAway`);
  * - a failure a core answered, which the core's adapter read and paged (`CallFailed`), not at all:
  *   the adapter wrote its line as it read it, `edge.core_failed`, an error for a defect, a setting or
  *   a bad call and a warning for a store that didn't answer, naming the request, the call and the
@@ -138,6 +148,10 @@ export const logUnhandled = (cause: unknown, requestId: string): void => {
 
 	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
 	if (cause instanceof Unhandled && Cause.hasInterruptsOnly(cause.died)) {
+		return;
+	}
+
+	if (turnedAway(cause) !== undefined) {
 		return;
 	}
 
@@ -187,8 +201,15 @@ export const logUnhandled = (cause: unknown, requestId: string): void => {
 	}
 };
 
-/** Logs that a core didn't say whether a caller's asks are paused, which the call went on without. */
+/**
+ * Logs that a core didn't say whether a caller's asks are paused, which the call went on without: not
+ * at all of one whose credential ran out first, as `logUnhandled` doesn't.
+ */
 export const logUnsaid = (cause: unknown, requestId: string): void => {
+	if (turnedAway(cause) !== undefined) {
+		return;
+	}
+
 	write.warn(
 		EVENTS.pauseUnsaid,
 		"A core didn't say whether its caller's asks are paused, so their inbox was answered without",

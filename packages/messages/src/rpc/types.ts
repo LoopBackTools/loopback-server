@@ -405,8 +405,9 @@ export const ENDED_CODE = 4001;
 /**
  * The request that opens a board's live socket through `MessagesCoreCalls.fetch`: an upgrade carrying
  * who opens it, `caller`, what it follows, `input`, and when the caller's credential runs out,
- * `until`, in epoch milliseconds, or `Infinity` for one that doesn't; and `headers`, which should be
- * the upgrade's own, `Upgrade`, `Connection` and `Sec-WebSocket-*`, never a credential.
+ * `until`, in epoch milliseconds, or `Infinity` for one that doesn't, where anything else that is no
+ * time counts as run out; and `headers`, which should be the upgrade's own, `Upgrade`, `Connection`
+ * and `Sec-WebSocket-*`, never a credential.
  */
 export const liveUpgrade = (
 	{
@@ -416,9 +417,12 @@ export const liveUpgrade = (
 	}: { readonly caller: MessagesCaller; readonly input: LiveInput; readonly until: number },
 	headers: Headers | Readonly<Record<string, string>>,
 ): Request => {
-	const opening: LiveOpening = Number.isFinite(until)
-		? { caller, input, until }
-		: { caller, input };
+	// The opening crosses as JSON, which has neither `Infinity` nor `NaN`: without an end it has none,
+	// and an end that is no time goes as the first there is.
+	const opening: LiveOpening =
+		until === Number.POSITIVE_INFINITY
+			? { caller, input }
+			: { caller, input, until: Number.isFinite(until) ? until : 0 };
 
 	const request = new Request(new URL(LIVE_PATH, "https://core"), { headers });
 

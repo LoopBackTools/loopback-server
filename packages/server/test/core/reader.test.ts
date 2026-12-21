@@ -538,7 +538,7 @@ const guarded = (askId: string, reader: string) =>
 				{ id: reader },
 				true,
 			),
-		removeSharee: (store) => store.removeSharee("cy", [askId]),
+		removeSharee: (store) => store.removeSharee("cy", [askId], 1),
 		leaveRooms: (store) => store.leaveRooms(["cy"], [askId]),
 		finishRooms: (store) => store.finishRooms(),
 	}) satisfies {

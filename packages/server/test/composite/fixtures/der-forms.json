@@ -1,0 +1,37 @@
+{
+	"key": "The ECDSA P-384 half of rfc10073.json's privateKey, RFC 10073's test vector id-MLDSA87-ECDSA-P384-SHA512.",
+	"message": "two-places.json's message, as compositePrepared(message) prepares it with no context, signed with SHA-384.",
+	"found": "Web Crypto draws a new k for each signature, so a key never signs a message alike twice, and none of these can be made again. Each was found by signing until one of its form came, n - s tried beside each s, as it makes the same signature good: tries is how many signatures it took, 52,568 in all. r and s are as Web Crypto gives them, 48 bytes each.",
+	"forms": {
+		"r a byte short": {
+			"r": "ABXv+GQttEl5pjb81rDnpnRbZHk/BN/hltGo78sODDUXU+31e/UOnehilJBH8gPl",
+			"s": "Ac8z4A4C4dKH+BefX5QpmQLM++m0O4qvHa3d9JL1TKdRXiH9WGR739ikJ0IQYUmn",
+			"tries": 63
+		},
+		"r with a zero in front, then a byte of 0x80 or more": {
+			"r": "AOtlFGs7mdWW6hi/MSYmGjBTM1+i/JUkm4MSguw5DPgmcPnJmUuZTPRQhoGN1owl",
+			"s": "E3wzviVZ1Bw7EaiVAU2DQD6tsxHEIPtoywaUZ9Mvm7h8LGPQfAMx+S1OA6NNp9es",
+			"tries": 113
+		},
+		"s a byte short": {
+			"r": "GHs9WELwkCqDJ+hGQb30jJHpB8ipVj/CnLJ7V6IZgYzf0nhX1u8kH6qKRb9kIQKL",
+			"s": "ACIFyuAna8BW94KwyCwn2V/z225/MbmNyhOrulxeb9cBI1gP54v9xdNC9nLvBf7/",
+			"tries": 58
+		},
+		"s with a zero in front, then a byte of 0x80 or more": {
+			"r": "fTeGwtzaDG1lTFZWGP1s2/o8VHcc22O38pViuXB6MwLWqxYD+xQ8oeFoTPGRFWmC",
+			"s": "ANdXjejmhbzS9oBifjejReSk+XSRjGBGNTe6Ab9NdcceuDbhMbVbsbxYS9CsDHuh",
+			"tries": 1027
+		},
+		"both a byte short": {
+			"r": "AGA60cgDD6/mRZN1fVbMShv5vlpneF3KK5xhvHkHm9HbhH5MoR+VOveBxrEbzH4F",
+			"s": "ABbFR5oq2BqRBUWZ3kvoif+gT7lIJHOCELHJmEAuS7HtfCJvRbSZKdwGfuzYt1GR",
+			"tries": 51305
+		},
+		"both with a sign byte, the longest": {
+			"r": "idMiS2RFJ6Jap9DHj591dPliWKzh7SpCWQbxvqIVbKgxWiUXe4QQq5ljcM12Qa6F",
+			"s": "jeGWJsuRweUbuGPcgFzsyyt7Y18t8nJUV0PUK6IJ0EG+J+EZjMiu+SKR1Rjb+aYl",
+			"tries": 2
+		}
+	}
+}

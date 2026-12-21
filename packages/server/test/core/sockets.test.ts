@@ -1,7 +1,7 @@
 import { askKey, UNSHARED } from "@loopbacktools/contract";
 import type { Ask, Audience, Feed, QuestionInput, ServerEvent } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
-import { evictDurableObject, runInDurableObject } from "cloudflare:test";
+import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { Effect, Predicate } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -11,7 +11,7 @@ import { StoreOwner } from "../../src/core/domain/reader.ts";
 import { RELAY_ASK_BYTES, relayed } from "../../src/core/space/relay.ts";
 import { personOperations } from "../../src/core/space/tables.ts";
 import { buildOf } from "../../src/restart.ts";
-import { INBOX_TAG } from "../../src/core/space/sockets.ts";
+import { attachmentOf, INBOX_TAG } from "../../src/core/space/sockets.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { holdWorkspace, releaseWorkspace } from "./clock.ts";
@@ -179,6 +179,14 @@ const idOf = (frame: ServerEvent) =>
 /** A frame's type, and the ask it is about, for a failure to say what came. */
 const typeOf = (frame: ServerEvent) => [frame.type, idOf(frame)].filter(Boolean).join(" ");
 
+const MINUTE = 60_000;
+
+/**
+ * The moment the tests of a socket's end hold their workspaces at: a whole minute, a day from now, so
+ * no alarm of theirs runs before the test runs it.
+ */
+const START = Math.ceil(Date.now() / MINUTE) * MINUTE + 24 * 60 * MINUTE;
+
 /**
  * An inbox's socket upgrade through the core, at the store with `ref`, offering `secret`: a ticket
  * as the core writes one, which a test of the core may make itself. Handed over by an edge at
@@ -194,9 +202,12 @@ const partsOf = (ticket: string) => {
 	return { ref, secret };
 };
 
-/** A ticket onto one of the caller's feeds, as the edge asks the core for one. */
-const ticketFor = async (caller: Caller, feed: Feed) => {
-	const issued = await core().EventTickets_issue(caller, { feed });
+/**
+ * A ticket onto one of the caller's feeds, as the edge asks the core for one, whose socket ends at
+ * `until`, or never.
+ */
+const ticketFor = async (caller: Caller, feed: Feed, until: number | null = null) => {
+	const issued = await core().EventTickets_issue(caller, { feed, until });
 
 	if (issued.status !== 201) {
 		throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
@@ -217,8 +228,9 @@ const open = async ({ ref, secret }: { ref: string; secret: string }, edgeBuild?
 	return listen(response.webSocket);
 };
 
-/** The caller's inbox socket on one of their feeds. */
-const follow = async (caller: Caller, feed: Feed) => open(await ticketFor(caller, feed));
+/** The caller's inbox socket on one of their feeds, which ends at `until`, or never. */
+const follow = async (caller: Caller, feed: Feed, until: number | null = null) =>
+	open(await ticketFor(caller, feed, until));
 
 /**
  * An ask the caller's agent opens, as a task, so it doesn't wait. Each is a question of its own: the
@@ -1140,6 +1152,18 @@ describe("a workspace socket being opened", () => {
 		};
 	};
 
+	it("isn't opened where it has ended by the time its first frame is read", async () => {
+		const { space, bo } = await sharing();
+		holdWorkspace(space, START);
+		const cys = readsOf("cy", true);
+		const ticket = await ticketFor(bo, "workspace", START + 10_000);
+		const upgraded = upgradeAt(ticket.ref, ticket.secret);
+		await cys.arrived();
+		holdWorkspace(space, START + 10_000);
+		cys.release();
+		expect((await upgraded).status).toBe(401);
+	});
+
 	it("sends it what changed while it opened, after its first frame", async () => {
 		const { ada, bo } = await sharing();
 		const unshared = await ask(ada);
@@ -1191,6 +1215,9 @@ describe("a workspace socket being opened", () => {
 		}
 
 		await relayedFrom(ada);
+		// The relay of her reply below waits, so the batch that read the ask before it is the latest the
+		// workspace's store is sent.
+		holdTheRelay(space);
 
 		const readAsAda = async (id: string) => {
 			const read = await core().Asks_read(ada, { id, owner: "ada" });
@@ -1213,20 +1240,24 @@ describe("a workspace socket being opened", () => {
 				})
 			).status,
 		).toBe(200);
-		await relayedFrom(ada);
 		const newer = await readAsAda(stale);
 		expect(Date.parse(newer.updatedAt)).toBeGreaterThan(Date.parse(older.updatedAt));
 		const cys = readsOf("cy", true);
 		const adas = readsOf("ada", false);
 		const bos = await opening(bo);
 		await Promise.all([cys.arrived(), adas.answered()]);
-		// A relay batch that read the ask before her reply lands while bo's first frame is read, after
-		// that frame's read of ada's store, with the other ask as it stands.
+		// A relay batch that read the ask before her reply, the relay's second read, lands while bo's
+		// first frame is read, after that frame's read of ada's store, with the other ask as it stands.
 		const standing = await readAsAda(current);
 		await Effect.runPromise(
 			spaceClientFor(space, { id: "ada", groups: [] }).applyShares("ada", [
-				relayed(older, { ...older, hook: null, hookRequest: null, audienceEpochs: {} }, []),
-				relayed(standing, { ...standing, hook: null, hookRequest: null, audienceEpochs: {} }, []),
+				relayed(older, { ...older, hook: null, hookRequest: null, audienceEpochs: {} }, [], 2),
+				relayed(
+					standing,
+					{ ...standing, hook: null, hookRequest: null, audienceEpochs: {} },
+					[],
+					2,
+				),
 			]),
 		);
 		expect(bos.accepting()).toBe(true);
@@ -1397,7 +1428,7 @@ describe("a workspace socket being opened", () => {
 			spaceClientFor(space, { id: "ada", groups: [] }).applyShares(
 				"ada",
 				large.map((each) =>
-					relayed(each, { ...each, hook: null, hookRequest: null, audienceEpochs: {} }, []),
+					relayed(each, { ...each, hook: null, hookRequest: null, audienceEpochs: {} }, [], 1),
 				),
 			),
 		);
@@ -1730,5 +1761,176 @@ describe("a pause", () => {
 			await bos.heard((frame) => frame.type === "paused" && frame.until === undefined),
 		).toEqual({ type: "paused", owner: "ada" });
 		bos.socket.close();
+	});
+});
+
+const alarmOf = (stub: ReturnType<typeof workspaceStub>) =>
+	runInDurableObject(stub, (_object, state) => state.storage.getAlarm());
+
+/** A change each feed tells Ada of: an ask of hers on her own, and one of Bo's on the workspace's. */
+const changing = {
+	own: async (space: string) => {
+		await ask(callerFor("ada", space));
+	},
+	workspace: async (space: string) => {
+		const bo = callerFor("bo", space);
+		const id = await ask(bo);
+
+		const shared = await core().Asks_setAudience(bo, {
+			id,
+			owner: "bo",
+			workspace: true,
+			groups: [],
+			canDecide: false,
+		});
+
+		if (shared.status !== 200) {
+			throw new Error(`The ask's sharing was answered ${shared.status}.`);
+		}
+
+		await drain(personStub(space, "bo"), "relay");
+	},
+} satisfies { readonly [feed in Feed]: (space: string) => Promise<void> };
+
+describe("an inbox's socket that ends", () => {
+	it.each(["own", "workspace"] as const)(
+		"on the %s feed, hears what changes before its end and nothing after, and is closed with 4002 as the next change comes",
+		async (feed) => {
+			const space = crypto.randomUUID();
+			const ada = callerFor("ada", space);
+			holdWorkspace(space, START);
+			const ending = await follow(ada, feed, START + MINUTE);
+			const lasting = await follow(ada, feed);
+			await Promise.all([ending.until(1), lasting.until(1)]);
+
+			holdWorkspace(space, START + MINUTE - 1);
+			await changing[feed](space);
+			expect(await ending.until(2)).toHaveLength(2);
+
+			holdWorkspace(space, START + MINUTE);
+			await changing[feed](space);
+			expect(await lasting.until(3)).toHaveLength(3);
+			expect(await ending.closedSoon()).toBe(4002);
+			expect(ending.frames).toHaveLength(2);
+			expect(await lasting.closedSoon()).toBe("still open");
+			lasting.socket.close();
+		},
+		20_000,
+	);
+
+	it("is closed by its store's alarm where nothing changes, though the store slept meanwhile, and the alarm is set for the next to end", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const stub = workspaceStub(space);
+		holdWorkspace(space, START);
+		const later = await follow(ada, "workspace", START + 2 * MINUTE);
+		const first = await follow(ada, "workspace", START + MINUTE - 2000);
+		const lasting = await follow(ada, "workspace");
+		await Promise.all([first.until(1), later.until(1), lasting.until(1)]);
+		// On a whole five seconds, so those that end within the same are closed together.
+		expect(await alarmOf(stub)).toBe(START + MINUTE);
+		await evictDurableObject(stub);
+
+		holdWorkspace(space, START + MINUTE);
+		expect(await runDurableObjectAlarm(stub)).toBe(true);
+		expect(await first.closedSoon()).toBe(4002);
+		await caughtUp(later, lasting);
+		expect(await alarmOf(stub)).toBe(START + 2 * MINUTE);
+
+		holdWorkspace(space, START + 2 * MINUTE);
+		expect(await runDurableObjectAlarm(stub)).toBe(true);
+		expect(await later.closedSoon()).toBe(4002);
+		expect(await lasting.closedSoon()).toBe("still open");
+		expect(await alarmOf(stub)).toBeNull();
+		lasting.socket.close();
+	}, 20_000);
+
+	it("has its store's alarm still set for its end, though the store slept and a call woke it", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const stub = workspaceStub(space);
+		holdWorkspace(space, START);
+		const inbox = await follow(ada, "workspace", START + MINUTE);
+		await inbox.until(1);
+		await evictDurableObject(stub);
+
+		await ticketFor(ada, "workspace");
+		expect(await alarmOf(stub)).toBe(START + MINUTE);
+
+		holdWorkspace(space, START + MINUTE);
+		expect(await runDurableObjectAlarm(stub)).toBe(true);
+		expect(await inbox.closedSoon()).toBe(4002);
+	}, 20_000);
+
+	it("isn't opened once it would have ended, though its ticket may still be spent", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		holdWorkspace(space, START);
+		const inTime = await ticketFor(ada, "own", START + 10_000);
+		const late = await ticketFor(ada, "own", START + 10_000);
+
+		holdWorkspace(space, START + 9999);
+		const opened = await open(inTime);
+		opened.socket.close();
+
+		holdWorkspace(space, START + 10_000);
+		expect((await upgradeAt(late.ref, late.secret)).status).toBe(401);
+	});
+
+	it("ends five minutes after its ticket was asked for, where its edge is still to be updated", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		holdWorkspace(space, START);
+		const issued = await Effect.runPromise(personClientFor(space, "ada").issueTicket("ada"));
+		const inbox = await open({ ref: issued.storeRef, secret: issued.secret });
+		await inbox.until(1);
+
+		holdWorkspace(space, START + 5 * MINUTE - 1);
+		await ask(ada);
+		expect(await inbox.until(2)).toHaveLength(2);
+
+		holdWorkspace(space, START + 5 * MINUTE);
+		await ask(ada);
+		expect(await inbox.closedSoon()).toBe(4002);
+		expect(inbox.frames).toHaveLength(2);
+	});
+
+	it("isn't opened by a ticket kept in an earlier shape, so its client asks for another", async () => {
+		const space = crypto.randomUUID();
+		const ticket = await ticketFor(callerFor("ada", space), "own");
+		// Kept without the column: the row takes what the migration gives it.
+		await runInDurableObject(personStub(space, "ada"), (_object, state) => {
+			const { sql } = state.storage;
+
+			const { hash, actor, expires } = sql
+				.exec<{ hash: string; actor: string; expires: string }>(
+					"DELETE FROM event_tickets RETURNING token_hash AS hash, actor_id AS actor, expires_at AS expires",
+				)
+				.one();
+
+			sql.exec(
+				"INSERT INTO event_tickets (token_hash, actor_id, expires_at) VALUES (?, ?, ?)",
+				hash,
+				actor,
+				expires,
+			);
+		});
+		expect((await upgradeAt(ticket.ref, ticket.secret)).status).toBe(401);
+	});
+
+	it("is closed with 1012, and sent nothing more, where it was kept in an earlier shape", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const inbox = await follow(ada, "own");
+		await inbox.until(1);
+		await runInDurableObject(personStub(space, "ada"), (_object, state) => {
+			for (const socket of state.getWebSockets(INBOX_TAG)) {
+				const attached = attachmentOf(socket);
+				socket.serializeAttachment({ ...attached, until: undefined });
+			}
+		});
+		await ask(ada);
+		expect(await inbox.closedSoon()).toBe(1012);
+		expect(inbox.frames).toHaveLength(1);
 	});
 });

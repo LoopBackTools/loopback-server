@@ -3,8 +3,8 @@ import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { AGENT_OPERATIONS, coreOnFirstUse } from "../../src/edge/agent.ts";
 import type { AgentCaller } from "../../src/edge/agent.ts";
-import { APP_INBOX } from "../../src/edge/ports.ts";
-import type { CoreCalls, IssuedUpload } from "../../src/rpc/index.ts";
+import { APP_INBOX, Unauthorized } from "../../src/edge/ports.ts";
+import type { AskOutcome, CoreCalls, IssuedUpload } from "../../src/rpc/index.ts";
 
 describe("a core reached on first use", () => {
 	it("is reached once, however many times the call asks for it", async () => {
@@ -65,7 +65,7 @@ describe("an agent's link to its inbox", () => {
 		inbox: APP_INBOX,
 		feedback: undefined,
 		run: Effect.runPromise,
-		wait: { budgetMs: 0, keepAliveMs: 0, progress: async () => {} },
+		wait: () => ({ budgetMs: 0, keepAliveMs: 0, progress: async () => {} }),
 		failed: (error) => {
 			throw error;
 		},
@@ -102,6 +102,30 @@ describe("an agent's link to its inbox", () => {
 			expect(performance.now() - from).toBeLessThan(3000);
 		},
 	);
+
+	it("isn't given to a caller whose credential ran out before the core could say, which is no failure of the core's", async () => {
+		const runOut = new Unauthorized({ reason: "The token has expired." });
+		const unsaid: Array<unknown> = [];
+		const failed: Array<unknown> = [];
+
+		await expect(
+			AGENT_OPERATIONS.open_inbox(
+				{
+					...agent,
+					core: () => Promise.reject(runOut),
+					unsaid: (cause) => unsaid.push(cause),
+					failed: (cause) => {
+						failed.push(cause);
+
+						throw cause;
+					},
+				},
+				{},
+			),
+		).rejects.toBe(runOut);
+
+		expect({ unsaid, failed }).toEqual({ unsaid: [], failed: [runOut] });
+	});
 
 	it("links an ask in the inbox with its owner", async () => {
 		// Over HTTP, as this caller came, the address is the body's `url`.
@@ -142,7 +166,7 @@ const agentIn = (workspace: string, origin = "https://loopback.test"): AgentCall
 		inbox: APP_INBOX,
 		feedback: undefined,
 		run: Effect.runPromise,
-		wait: { budgetMs: 0, keepAliveMs: 0, progress: async () => {} },
+		wait: () => ({ budgetMs: 0, keepAliveMs: 0, progress: async () => {} }),
 		failed: (error) => {
 			throw error;
 		},
@@ -179,5 +203,41 @@ describe("an agent's upload command", () => {
 		expect(command).toBe(
 			String.raw`curl -sS --fail-with-body -X PUT -H 'Content-Type: image/png' --data-binary @FILE 'https://lo'\''op.test/api/v1/uploads/w/p${"a".repeat(64)}/tok_1-a'`,
 		);
+	});
+});
+
+describe("a one-call client's permission prompt", () => {
+	it("keeps part of its credential for what follows its wait, and reads the answer that landed last on all of it", async () => {
+		const kept: Array<number | undefined> = [];
+
+		const waiting: AskOutcome = {
+			outcome: "waiting",
+			kind: "question",
+			askId: "a1",
+			message: "{}",
+		};
+
+		const asked: Pick<CoreCalls, "askPermission" | "elicitationAnswered"> = {
+			askPermission: async () => waiting,
+			elicitationAnswered: async () => false,
+		};
+
+		const answered = await AGENT_OPERATIONS.ask_permission(
+			{
+				...agentIn("w"),
+				// SAFETY: a one-call client's prompt calls askPermission and elicitationAnswered, and nothing else.
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in with only what the test calls: a whole one would answer, with what the test made up, a call the code under test makes by mistake, which throws today
+				core: async () => asked as CoreCalls,
+				wait: (keptMs) => {
+					kept.push(keptMs);
+
+					return { budgetMs: 0, keepAliveMs: 0, progress: async () => {} };
+				},
+			},
+			{ client: "codex", tool: "Bash", input: "{}", session: "s1", cwd: "/w" },
+		);
+
+		expect(answered.status).toBe(200);
+		expect(kept).toEqual([1000, undefined]);
 	});
 });

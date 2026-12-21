@@ -1,12 +1,13 @@
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
-import { RECONNECT_ONTO_NEW_CODE } from "@loopbacktools/contract";
+import { RECONNECT_ONTO_NEW_CODE, SOCKET_ENDED_CODE } from "@loopbacktools/contract";
 import type { Peer, ServerFrame } from "@loopbacktools/contract/room";
 import type { Room } from "../../src/core/space/room.ts";
 import { RING_SIZE } from "../../src/core/domain/room.ts";
 import { EVENTS } from "../../src/log/events.ts";
 import { buildOf } from "../../src/restart.ts";
+import { holdRoomSocket, releaseRoomSocket } from "./room-clock.ts";
 import { admit, AT, freshRoom, open, SENTINEL, settled } from "./room-helpers.ts";
 
 /**
@@ -230,6 +231,14 @@ describe("a room as access changes", () => {
 /** An earlier build than the room's, a minute before it. */
 const earlierBuild = () => new Date(Date.parse(buildOf(env) ?? "") - 60_000).toISOString();
 
+/** Has a socket the room holds end a moment ago. */
+const endNow = (socket: WebSocket) => {
+	// SAFETY: a test rewrites the attachment the room wrote, keeping its shape.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- read as written by the room
+	const held = socket.deserializeAttachment() as object;
+	socket.serializeAttachment({ ...held, until: Date.now() - 1 });
+};
+
 /** Each close the room starts on ann's socket, run in the room, with the code she hears. */
 const CLOSES: ReadonlyArray<
 	readonly [string, number, boolean, (room: Room, ann: WebSocket) => void]
@@ -259,9 +268,116 @@ const CLOSES: ReadonlyArray<
 			room.webSocketMessage(ann, JSON.stringify({ v: 1, t: "pointer", at: AT, x: 1, y: 1 }));
 		},
 	],
+	[
+		"closes her at her end, as she sends a frame",
+		SOCKET_ENDED_CODE,
+		true,
+		(room, ann) => {
+			endNow(ann);
+			room.webSocketMessage(ann, JSON.stringify({ v: 1, t: "pointer", at: AT, x: 1, y: 1 }));
+		},
+	],
+	[
+		"closes her at her end, as a round starts",
+		SOCKET_ENDED_CODE,
+		true,
+		(room, ann) => {
+			endNow(ann);
+			room.reset(1, [{ block: 0, source: SEED }]);
+		},
+	],
+	[
+		"closes her at her end, by the store's alarm",
+		SOCKET_ENDED_CODE,
+		true,
+		(room, ann) => {
+			endNow(ann);
+
+			return room.closeEnded();
+		},
+	],
 ];
 
+/** The room's own socket of the person `id`, as the room holds it. */
+const socketOf = (state: DurableObjectState, id: string): WebSocket => {
+	const found = state.getWebSockets().find((socket) => heldBy(socket) === id);
+
+	if (found === undefined) {
+		throw new Error(`No socket of ${id}'s.`);
+	}
+
+	return found;
+};
+
+/**
+ * What a socket is told of who is in the room while `turn` runs, in one turn of the room's, so before
+ * any client can answer a close: the ids of each list, up to the answer to a hello of its own that
+ * ends the turn.
+ */
+const toldInTurn = async (
+	room: ReturnType<typeof freshRoom>,
+	bob: Awaited<ReturnType<typeof open>>,
+	turn: (instance: Room, state: DurableObjectState) => void,
+) => {
+	await settled(bob);
+	bob.frames.length = 0;
+
+	await runInDurableObject(room, (instance, state) => {
+		turn(instance, state);
+		instance.webSocketMessage(
+			socketOf(state, bob.admitted.you),
+			JSON.stringify({ v: 1, t: "hello", docs: [{ at: at(0, 1, SENTINEL) }] }),
+		);
+	});
+
+	const last = await bob.heard((frame) => !noSentinel(frame));
+
+	return bob.frames
+		.slice(0, bob.frames.indexOf(last))
+		.filter((frame) => frame.t === "peers")
+		.map((frame) => peersOf(frame).map((peer) => peer.id));
+};
+
 describe("a room once it has closed a socket", () => {
+	it.each(CLOSES.filter(([, , bobStays]) => bobStays))(
+		"tells bob once, and at once, that ann has gone as it %s",
+		async (_name, _code, _bobStays, closes) => {
+			const room = await seeded();
+			await open(room, admit("ann"));
+			const b = await open(room, admit("bob"));
+
+			const told = await toldInTurn(room, b, (instance, state) => {
+				closes(instance, socketOf(state, "ann"));
+			});
+
+			expect(told).toEqual([["bob"]]);
+		},
+	);
+
+	it("tells bob that ann has gone as a frame of his finds her socket at its end, before the alarm that closes those does", async () => {
+		const room = await seeded();
+		const ends = Date.now() + 60 * 60_000;
+		const a = await open(room, { ...admit("ann"), until: ends });
+		const b = await open(room, { ...admit("bob"), until: ends + 60_000 });
+		const closed = closing(a.socket);
+		holdRoomSocket(a.admitted.client, ends);
+
+		try {
+			const told = await toldInTurn(room, b, (instance, state) => {
+				instance.webSocketMessage(
+					socketOf(state, "bob"),
+					JSON.stringify({ v: 1, t: "pointer", at: AT, x: 1, y: 1 }),
+				);
+			});
+
+			expect(told).toEqual([["bob"]]);
+			expect(await closed).toBe(SOCKET_ENDED_CODE);
+			expect(a.frames.filter((frame) => frame.t === "pointer")).toEqual([]);
+		} finally {
+			releaseRoomSocket(a.admitted.client);
+		}
+	});
+
 	// A frame that reaches the room after it closed the socket, as from a client that never answers
 	// the close: the test hands it to the room's own handler, in the room, with that socket, as the
 	// platform would.
@@ -274,12 +390,7 @@ describe("a room once it has closed a socket", () => {
 			const closed = closing(a.socket);
 
 			await runInDurableObject(room, (instance, state) => {
-				const ann = state.getWebSockets().find((socket) => heldBy(socket) === "ann");
-
-				if (ann === undefined) {
-					throw new Error("No socket of ann's.");
-				}
-
+				const ann = socketOf(state, "ann");
 				closes(instance, ann);
 				instance.webSocketMessage(ann, edit(0));
 				instance.webSocketMessage(
@@ -306,6 +417,30 @@ describe("a room once it has closed a socket", () => {
 });
 
 describe("a room across code and wakes", () => {
+	it("closes a socket kept in an earlier shape with 1012, and tells it nothing more", async () => {
+		const room = await seeded();
+		const a = await open(room, admit("ann"));
+		const b = await open(room, admit("bob"));
+		const closed = closing(a.socket);
+
+		await runInDurableObject(room, (_i, state) => {
+			for (const socket of state.getWebSockets()) {
+				// SAFETY: a test rewrites the attachment the room wrote, less the one member.
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- read as written by the room
+				const held = socket.deserializeAttachment() as { readonly id: string };
+
+				if (held.id === "ann") {
+					socket.serializeAttachment({ ...held, until: undefined });
+				}
+			}
+		});
+
+		b.socket.send(edit(0));
+		await b.heard((frame) => frame.t === "edited");
+		expect(await closed).toBe(RECONNECT_ONTO_NEW_CODE);
+		expect(a.frames.filter((frame) => frame.t === "edited")).toEqual([]);
+	});
+
 	it("closes a socket accepted by older code with 1012 on its next frame", async () => {
 		const room = await seeded();
 		const a = await open(room, admit("ann"));

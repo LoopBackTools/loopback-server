@@ -8,6 +8,7 @@ import type { AskRecord } from "../domain/ask.ts";
 import { drawRetryAfter, firstBatch } from "../domain/batches.ts";
 import { StoreOwner } from "../domain/reader.ts";
 import type { Reader } from "../domain/reader.ts";
+import { ANSWER_MS } from "./alarm.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { findAsk, view } from "./asks.ts";
 import { letGo } from "./audience.ts";
@@ -77,10 +78,15 @@ const unreadable = (cause: Cause.Cause<unknown>) => {
 };
 
 /**
- * Whether the workspace's store never answered a call (`SpaceUnreachable`): every try at it met a
- * reset, an overload or a broken transport, so the store said nothing of what was sent.
+ * Whether the workspace's store never answered a call: every try at it met a reset, an overload or
+ * a broken transport (`SpaceUnreachable`), or its time was up (`ANSWER_MS`), so the store said
+ * nothing of what was sent.
  */
 const unanswered = (cause: Cause.Cause<unknown>) => {
+	if (Option.exists(Cause.findErrorOption(cause), Cause.isTimeoutError)) {
+		return true;
+	}
+
 	const defect = Cause.findDefect(cause);
 
 	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
@@ -88,15 +94,16 @@ const unanswered = (cause: Cause.Cause<unknown>) => {
 };
 
 /**
- * The ask as the relay sends it: whole, or by its head alone past `RELAY_ASK_BYTES`, with whether a
- * hook opened it and whether no agent hears a question back on it, as its `record` says
- * (`standingOf`), and, when its audience names people, what each was stamped with as it was shared
- * with them (`audienceEpochs`), which only its head carries.
+ * The ask as the relay sends it, from its read numbered `version` (`RelayStore.readNumber`): whole, or
+ * by its head alone past `RELAY_ASK_BYTES`, with whether a hook opened it and whether no agent hears a
+ * question back on it, as its `record` says (`standingOf`), and, when its audience names people, what
+ * each was stamped with as it was shared with them (`audienceEpochs`), which only its head carries.
  */
 export const relayed = (
 	ask: Ask,
 	record: Pick<AskRecord, "kind" | "hook" | "hookRequest" | "audienceEpochs">,
 	dropped: ReadonlyArray<string>,
+	version: number,
 	turns = true,
 ): RelayedAsk => {
 	const people = peopleOf(ask.audience);
@@ -108,6 +115,7 @@ export const relayed = (
 		...standingOf(record),
 		createdAt: ask.createdAt,
 		closedAt: ask.closedAt ?? null,
+		version,
 	};
 
 	const epochs = Object.fromEntries(
@@ -126,7 +134,10 @@ export const relayed = (
 /**
  * The relay job: reads the queued asks in order of their ids, each as it stands now, as its owner
  * reads it with no one's marks, and sends the head of them that fits a batch (`firstBatch`) to the
- * workspace's store, which tells each sharee of it as they read it. The workspace's store answers
+ * workspace's store, which tells each sharee of it as they read it. Before it reads any, it takes
+ * the read's number (`RelayStore.readNumber`), which each head carries, so the workspace's store,
+ * which takes no head of an ask below the highest it took, never lets a batch that lands late, as one
+ * whose wait ran out before it landed, put back what a later read sent. The workspace's store answers
  * whom the batch's asks name that it set no pointer for, with the asks naming them so: someone
  * whose removal from the workspace has begun, or someone an ask was shared with before they last
  * left, whose stamp in it isn't how many times they have left now (`applyShares`). Before the job
@@ -187,6 +198,8 @@ export const relayJob: AlarmJob<
 
 		const { failed, refused } = yield* streaks.of(RELAY_JOB);
 		const alone = refused >= RELAY_ALONE_AFTER;
+		// Taken before any ask is read, so every head read after it carries a higher one.
+		const version = yield* relay.readNumber;
 
 		// A batch not sent: the job is put off, and once more counted refused when the workspace's
 		// store refused it by its answer. Each is a warning, its event and message saying why, and its
@@ -227,7 +240,7 @@ export const relayJob: AlarmJob<
 
 			const standing = yield* Effect.exit(
 				Effect.flatMap(findAsk(row.askId), (found) =>
-					Effect.map(view(found), (ask) => relayed(ask, found, row.dropped, row.turns)),
+					Effect.map(view(found), (ask) => relayed(ask, found, row.dropped, version, row.turns)),
 				),
 			);
 
@@ -264,10 +277,12 @@ export const relayJob: AlarmJob<
 
 		if (batch.length > 0) {
 			const sent = yield* Effect.exit(
-				(yield* Workspace).applyShares(
-					person,
-					batch.map((item) => item.sent),
-				),
+				(yield* Workspace)
+					.applyShares(
+						person,
+						batch.map((item) => item.sent),
+					)
+					.pipe(Effect.timeout(ANSWER_MS)),
 			);
 
 			if (Exit.isFailure(sent)) {

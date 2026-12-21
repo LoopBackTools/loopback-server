@@ -53,12 +53,18 @@ const ROWS: Rows = {
 	},
 	EventTickets_issue: {
 		code: "StoreUnreachable",
-		call: (core, space, rpc) => core.EventTickets_issue(adaIn(space, rpc), { feed: "own" }),
+		call: (core, space, rpc) =>
+			core.EventTickets_issue(adaIn(space, rpc), { feed: "own", until: null }),
 	},
 	RoomTickets_issue: {
 		code: "StoreUnreachable",
 		call: (core, space, rpc) =>
-			core.RoomTickets_issue(adaIn(space, rpc), { id: "an-ask", owner: "ada", hz: 30 }),
+			core.RoomTickets_issue(adaIn(space, rpc), {
+				id: "an-ask",
+				owner: "ada",
+				hz: 30,
+				until: null,
+			}),
 	},
 	Snapshots_read: {
 		code: "StoreUnreachable",

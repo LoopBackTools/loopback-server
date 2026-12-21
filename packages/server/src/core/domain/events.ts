@@ -17,7 +17,8 @@ export class AskEventsUnavailable extends Schema.TaggedError<AskEventsUnavailabl
 
 /**
  * The port (RV-24): it takes every change the core writes, in `seq` order, at least once. One it
- * can't deliver is the adapter's to dead-letter; `AskEventsUnavailable` is only for now.
+ * can't deliver is the adapter's to dead-letter; `AskEventsUnavailable` is only for now. A batch it
+ * hasn't answered for in 30 seconds is handed over again later, with the same ids.
  */
 export class AskEvents extends Context.Service<
 	AskEvents,
