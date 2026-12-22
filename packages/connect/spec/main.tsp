@@ -637,7 +637,8 @@ model Refused {
 
 	/**
 	 * Why, where the other side can do something about it: `keys.unknown`, where its statement has keys of a
-	 * kind this side doesn't know. It isn't signed, so it only says what to show.
+	 * kind this side doesn't know, and `device.not_registered`, where the joiner isn't registered in the
+	 * window's account, or is leaving it. It isn't signed, so it only says what to show.
 	 */
 	because?: string;
 }
