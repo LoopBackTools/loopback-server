@@ -42,6 +42,9 @@ const clientFor = (token: string) => new MessagesClient(optionsFor(token));
 const REFUSED =
 	"Loopback Messages refused the request, or it never reached Messages. Its code says which.";
 
+/** How long a socket may take to hear what was written, on a slow machine. */
+const HEARD_WITHIN_MS = 5000;
+
 /** The live sockets a test followed a board on, for the `afterEach` to close. */
 const following = new Set<LiveSocket>();
 
@@ -141,7 +144,7 @@ describe("the Messages client", () => {
 		// The backlog after the cursor, then each entry as it is written.
 		const frames: Array<LiveFrame> = [];
 		const live = followed(person.live(board, 0, (frame) => frames.push(frame)));
-		await vi.waitFor(() => expect(seqs(entriesOf(frames))).toContain(other.seq));
+		await vi.waitFor(() => expect(seqs(entriesOf(frames))).toContain(other.seq), HEARD_WITHIN_MS);
 
 		const reply = await posted(TOKENS.ada.agents, {
 			as: writer,
@@ -149,7 +152,7 @@ describe("the Messages client", () => {
 			text: "A reply.",
 		});
 
-		await vi.waitFor(() => expect(seqs(entriesOf(frames))).toContain(reply.seq));
+		await vi.waitFor(() => expect(seqs(entriesOf(frames))).toContain(reply.seq), HEARD_WITHIN_MS);
 		expect(seqs(entriesOf(frames))).toEqual(seqs((await person.read(board)).entries));
 
 		// A label of any text, in its header, keeps what a read with the same label keeps.
@@ -159,7 +162,10 @@ describe("the Messages client", () => {
 		const read = await pageOf(TOKENS.ada.inbox, { board, label: "team=日本" });
 		expect(seqs(read.entries)).toEqual(expect.arrayContaining([first.seq, reply.seq]));
 		expect(seqs(read.entries)).not.toContain(other.seq);
-		await vi.waitFor(() => expect(seqs(entriesOf(labelled))).toEqual(seqs(read.entries)));
+		await vi.waitFor(
+			() => expect(seqs(entriesOf(labelled))).toEqual(seqs(read.entries)),
+			HEARD_WITHIN_MS,
+		);
 
 		// Closing it settles `closed`, and nothing written after reaches it.
 		live.close();
@@ -172,7 +178,7 @@ describe("the Messages client", () => {
 			text: "After.",
 		});
 
-		await vi.waitFor(() => expect(seqs(entriesOf(labelled))).toContain(after.seq));
+		await vi.waitFor(() => expect(seqs(entriesOf(labelled))).toContain(after.seq), HEARD_WITHIN_MS);
 		expect(frames).toHaveLength(heard);
 	});
 
@@ -194,11 +200,13 @@ describe("the Messages client", () => {
 		boardEnd.send("Not a frame.");
 		boardEnd.send(JSON.stringify({ type: "entries", entries: [], head: 3 }));
 
-		await vi.waitFor(() =>
-			expect(frames).toEqual([
-				{ type: "unknown", was: "presence" },
-				{ type: "entries", entries: [], head: 3 },
-			]),
+		await vi.waitFor(
+			() =>
+				expect(frames).toEqual([
+					{ type: "unknown", was: "presence" },
+					{ type: "entries", entries: [], head: 3 },
+				]),
+			HEARD_WITHIN_MS,
 		);
 
 		// The board closing it, as at the credential's end, settles `closed` too.
@@ -260,7 +268,7 @@ describe("the Messages client", () => {
 		);
 
 		// The socket following the name heard what reached it, and none of the name's own entries.
-		await vi.waitFor(() => expect(seqs(entriesOf(mine))).toContain(asked.seq));
+		await vi.waitFor(() => expect(seqs(entriesOf(mine))).toContain(asked.seq), HEARD_WITHIN_MS);
 		expect(seqs(entriesOf(mine))).not.toContain(replied.seq);
 
 		await expect(ada.release({ as: reviewer.token })).resolves.toBeUndefined();

@@ -300,12 +300,12 @@ describe("a sign-in that was ended", () => {
 	});
 });
 
-/** The code one end of a window was closed with, or that nobody hung up on it. */
-const hungUp = async ({ closed }: ReturnType<typeof listen>) =>
+/** The code one end of a window was closed with, or that nobody hung up on it within `ms`. */
+const hungUp = async ({ closed }: ReturnType<typeof listen>, ms: number) =>
 	Promise.race([
 		closed,
 		(async () => {
-			await scheduler.wait(300);
+			await scheduler.wait(ms);
 
 			return "still open";
 		})(),
@@ -328,7 +328,10 @@ describe("a pairing window, as a sign-in ends", () => {
 		await ada.endSignIn(LOST);
 
 		const as = closes ? 4002 : "still open";
-		expect(await Promise.all([hungUp(holder), hungUp(joiner)])).toEqual([as, as]);
+		// One that is to be hung up on has time for it on a slow machine. The other is only watched a moment.
+		const within = closes ? 5000 : 300;
+
+		expect(await Promise.all([hungUp(holder, within), hungUp(joiner, within)])).toEqual([as, as]);
 
 		expect((await ada.devices()).windows.map(({ id }) => id)).toEqual(closes ? [] : [window.id]);
 		expect(await answerOf(await ada.join(window.id, undefined, KEPT))).toBe(

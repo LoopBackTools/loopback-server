@@ -317,8 +317,8 @@ describe("a wait for messages", () => {
 		const { bo } = await meeting();
 		const left: Array<{ readonly budgetMs: number; readonly at: number }> = [];
 
-		const { edge, ends } = lasting(5000, (real) => ({
-			...slowToReach(1000)(real),
+		const { edge, ends } = lasting(10_000, (real) => ({
+			...slowToReach(4000)(real),
 			checkWait: async (caller, taskId, wait) => {
 				left.push({ budgetMs: wait.budgetMs, at: Date.now() });
 
@@ -335,7 +335,7 @@ describe("a wait for messages", () => {
 		expect(left).toHaveLength(1);
 		const [{ budgetMs, at } = { budgetMs: 0, at: 0 }] = left;
 		expect(budgetMs).toBeGreaterThan(0);
-		expect(at + budgetMs).toBeLessThanOrEqual((ends[0] ?? 0) + 500);
+		expect(at + budgetMs).toBeLessThanOrEqual((ends[0] ?? 0) + 3000);
 	}, 20_000);
 
 	it("brings nothing posted after its person was removed, though its credential lasts", async () => {

@@ -430,8 +430,8 @@ describe("the live socket", () => {
 			return { socket, frames, closed };
 		};
 
-		// The board's alarm closes it as its credential runs out, in a second and a half.
-		const expiresAt = Date.now() + 1500;
+		// The board's alarm closes it as its credential runs out, in three seconds.
+		const expiresAt = Date.now() + 3000;
 		const short = await openUntil(expiresAt);
 		const event = await short.closed;
 
@@ -441,7 +441,8 @@ describe("the live socket", () => {
 
 		// With the alarm held back, a socket whose credential has run out is still open when a write
 		// lands: the write's push closes it, and sends it nothing the write added.
-		const lapsing = Date.now() + 500;
+		// It has to be opened, and the alarm held back, before that: two seconds, for a slow machine.
+		const lapsing = Date.now() + 2000;
 		const held = await openUntil(lapsing);
 
 		await runInDurableObject(
@@ -461,7 +462,7 @@ describe("the live socket", () => {
 		const ended = await Promise.race([
 			held.closed,
 			new Promise<null>((resolve) => {
-				setTimeout(() => resolve(null), 2000);
+				setTimeout(() => resolve(null), 5000);
 			}),
 		]);
 

@@ -423,9 +423,9 @@ export const nextDealtWith = async ({
 		return { dealtWith: promise };
 	});
 
-/** Waits until `check` holds, for what a test has no answer to wait on. */
+/** Waits until `check` holds, ten seconds at most, for what a test has no answer to wait on. */
 export const until = async (check: () => Promise<boolean>): Promise<void> => {
-	for (let tries = 0; tries < 100; tries += 1) {
+	for (let tries = 0; tries < 500; tries += 1) {
 		// oxlint-disable-next-line no-await-in-loop -- each try waits for the last
 		if (await check()) {
 			return;

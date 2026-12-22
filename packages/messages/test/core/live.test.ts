@@ -242,24 +242,24 @@ const liveThroughCore = (caller: MessagesCaller, input: LiveInput) =>
 		return heard;
 	});
 
-/** Waits, 3 s at most, until `heard` holds `seq`. */
+/** Waits, 10 s at most, until `heard` holds `seq`. */
 const hears = (heard: ReadonlyArray<number>, seq: number) =>
 	Effect.gen(function* () {
-		for (let tries = 0; tries < 60 && !heard.includes(seq); tries++) {
+		for (let tries = 0; tries < 200 && !heard.includes(seq); tries++) {
 			yield* Effect.sleep("50 millis");
 		}
 
 		return heard.includes(seq);
 	});
 
-/** The code a socket's Close is answered with, or that none came within a second of listening. */
+/** The code a socket's Close is answered with, or that none came within five seconds of listening. */
 const closeAnswered = (socket: WebSocket) =>
 	Promise.race([
 		new Promise<number>((resolve) => {
 			socket.addEventListener("close", (event) => resolve(event.code));
 		}),
 		new Promise<"unanswered">((resolve) => {
-			setTimeout(() => resolve("unanswered"), 1000);
+			setTimeout(() => resolve("unanswered"), 5000);
 		}),
 	]);
 

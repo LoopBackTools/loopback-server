@@ -246,5 +246,6 @@ describe("a phone that is removed while it's being added", () => {
 
 		// The pairing has no more steps than those, so nothing was removed in the last round.
 		expect(round.listed).toBe(1);
-	});
+		// A whole pairing for each step: up to 18 seconds on a busy machine.
+	}, 60_000);
 });

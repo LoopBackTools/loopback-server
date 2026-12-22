@@ -256,20 +256,18 @@ describe("a tunnel of ours", () => {
 	});
 
 	it("changes its key once at a time: a Mac that asks twice at once gets the same one", async () => {
-		const { mac, name } = await withTunnel();
-		const { promise, resolve } = Promise.withResolvers<void>();
-		CLOUD.until = promise;
-		const first = mac.call("POST", "/tunnel/replace");
-		await expect.poll(() => callsOf(name)).toContain(`replaceKey ${name}`);
-		const second = mac.call("POST", "/tunnel/replace");
-		// Long enough for the second to have reached the tunnels, if it were going to.
-		await scheduler.wait(200);
-		resolve();
+		const { ada, device, name } = await withTunnel();
+		const answers = new Array<unknown>();
 
-		const [one, two]: ReadonlyArray<Tunnel> = await Promise.all(
-			[first, second].map(async (asked) => (await asked).json()),
+		const asks = replaceTunnelKey(device.id).pipe(
+			Effect.tap((answer) => Effect.sync(() => answers.push(answer))),
 		);
 
+		// Both inside the store, so that the second is there while the first is under way.
+		await inside(ada, async ({ take }) => Promise.all([take(asks), take(asks)]));
+		const [one, two] = answers;
+
+		expect(answers).toHaveLength(2);
 		expect(one).toMatchObject({ status: "ready", key: keyOf(name) });
 		expect(two).toEqual(one);
 		expect(callsOf(name).filter((call) => call.startsWith("replaceKey "))).toHaveLength(1);

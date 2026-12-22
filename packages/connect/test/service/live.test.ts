@@ -48,12 +48,12 @@ const state = (seen: Seen, held?: string, doing: MacDoing = "awake") => ({
 const macIn = async (person: Person, id: string) =>
 	(await person.devices()).devices.find((device) => device.id === id)?.mac;
 
-/** The code a connection's Close is answered with, or that none came within a second of listening. */
+/** The code a connection's Close is answered with, or that none came within five seconds of listening. */
 const answered = (closed: Promise<number>) =>
 	Promise.race([
 		closed,
 		new Promise<"unanswered">((resolve) => {
-			setTimeout(() => resolve("unanswered"), 1000);
+			setTimeout(() => resolve("unanswered"), 5000);
 		}),
 	]);
 

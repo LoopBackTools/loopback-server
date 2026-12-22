@@ -52,6 +52,12 @@ const consoleOffTheChannel = {
 	},
 };
 
+/**
+ * How long a test in the Workers runtime may take, as Connect's may. Vitest's own five seconds were too
+ * few on a busy machine for tests that make many round trips.
+ */
+const TEST_TIMEOUT_MS = 15_000;
+
 export default defineConfig({
 	test: {
 		disableConsoleIntercept: true,
@@ -70,6 +76,7 @@ export default defineConfig({
 					name: "core",
 					include: ["test/core/**/*.test.ts"],
 					setupFiles: ["./test/core/setup.ts"],
+					testTimeout: TEST_TIMEOUT_MS,
 					maxWorkers: 16,
 					sequence: { groupOrder: 0 },
 				},
@@ -111,6 +118,7 @@ export default defineConfig({
 					name: "edge",
 					include: ["test/edge/**/*.test.ts"],
 					setupFiles: ["./test/edge/setup.ts"],
+					testTimeout: TEST_TIMEOUT_MS,
 					maxWorkers: 13,
 					sequence: { groupOrder: 2 },
 				},
@@ -130,6 +138,7 @@ export default defineConfig({
 					name: "core-0114",
 					include: ["test/core-0114/**/*.test.ts"],
 					setupFiles: ["./test/core-0114/setup.ts"],
+					testTimeout: TEST_TIMEOUT_MS,
 					maxWorkers: 3,
 					sequence: { groupOrder: 3 },
 				},
@@ -148,6 +157,7 @@ export default defineConfig({
 					name: "edge-0114",
 					include: ["test/edge-0114/**/*.test.ts"],
 					setupFiles: ["./test/edge-0114/setup.ts"],
+					testTimeout: TEST_TIMEOUT_MS,
 					maxWorkers: 3,
 					sequence: { groupOrder: 3 },
 				},

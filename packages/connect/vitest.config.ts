@@ -104,6 +104,8 @@ export default defineConfig({
 					include: ["test/e2e/**/*.test.ts"],
 					environment: "node",
 					globalSetup: ["./test/e2e/setup.ts"],
+					// Everything it waits for takes several calls over real sockets.
+					expect: { poll: { timeout: 10_000 } },
 					testTimeout: 60_000,
 					hookTimeout: 90_000,
 					sequence: { groupOrder: 3 },

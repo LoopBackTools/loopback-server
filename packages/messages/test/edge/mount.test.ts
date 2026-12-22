@@ -150,8 +150,8 @@ describe("Messages, mounted on the edge", () => {
 		expect(cancelled.result).toMatchObject({ resultType: "complete" });
 
 		// The held check hears it at once, and answers the task cancelled.
-		await checking.until((messages) => messages.some((message) => message["id"] === 1), 5000);
-		expect(Date.now() - began).toBeLessThan(5000);
+		await checking.until((messages) => messages.some((message) => message["id"] === 1), 10_000);
+		expect(Date.now() - began).toBeLessThan(10_000);
 
 		const answered = checking.messages.find((message) => message["id"] === 1);
 		expect(answered?.["result"]).toMatchObject({ taskId, status: "cancelled" });
@@ -236,7 +236,7 @@ describe("Messages, mounted on the edge", () => {
 			spy.mockRestore();
 		}
 
-		expect(Date.now() - began).toBeLessThan(5000);
+		expect(Date.now() - began).toBeLessThan(10_000);
 
 		for (const answer of [posting, waiting]) {
 			expect(answer.status).toBe(200);

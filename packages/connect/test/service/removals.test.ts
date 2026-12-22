@@ -163,9 +163,7 @@ describe("removing a device", () => {
 		expect(removal.order).toBe(one[0]?.id);
 		line.say(await removedFor(mac, removal, [], await mac.seen(1)));
 		expect(removalIn(await line.take()).order).toBe(left[0]);
-		await vi.waitFor(async () => {
-			expect((await ada.devices()).removals[0]?.finished).toBeDefined();
-		});
+		await expect.poll(async () => (await ada.devices()).removals[0]?.finished).toBeDefined();
 		line.socket.close();
 
 		expect(await (await mac.connect()).take()).toMatchObject({ type: "seen", waiting: left });

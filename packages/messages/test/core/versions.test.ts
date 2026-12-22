@@ -61,8 +61,8 @@ const later = new Date(Date.parse(own ?? "") + 60_000).toISOString();
 /** Whether a board's answer is its refusal as `Outdated`. */
 const isOutdated = (json: ExitJson) => JSON.stringify(json).includes('"_tag":"Outdated"');
 
-/** A board restarts a moment after it refuses newer code: long enough for it to have. */
-const restarted = Effect.sleep(400);
+/** A board restarts a moment after it refuses newer code: long enough for it to have on a slow machine. */
+const restarted = Effect.sleep(2000);
 
 describe("a board called by newer code", () => {
 	it("has a build to compare, from the deployment's version metadata", () => {

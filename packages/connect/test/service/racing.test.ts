@@ -241,7 +241,7 @@ describe("what was under way as an account was erased", () => {
 
 				await vi.waitFor(() => {
 					expect(asked()).toBeGreaterThan(first);
-				});
+				}, 4000);
 				await take(erase(300_000));
 				const left = rows();
 				answer.resolve();

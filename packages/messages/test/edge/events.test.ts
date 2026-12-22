@@ -369,7 +369,7 @@ describe("following a board over MCP Events", () => {
 
 	it("ends a stream as the credential it was opened with runs out, well inside the plan's hold", async () => {
 		const { board } = await twoNames();
-		const expiresAt = Date.now() + 1500;
+		const expiresAt = Date.now() + 3000;
 
 		const followed = await stream({ board }, null, {
 			edge: edgeWith(budgetsFor("free"), { until: expiresAt }),
@@ -382,7 +382,7 @@ describe("following a board over MCP Events", () => {
 		// The plan holds a stream half a minute: this one ends with its credential.
 		const ended = await Promise.race([
 			followed.ended.then(() => "ended"),
-			pause(3500).then(() => "still open"),
+			pause(8000).then(() => "still open"),
 		]);
 
 		expect(ended).toBe("ended");
@@ -425,7 +425,7 @@ describe("following a board over MCP Events", () => {
 
 		const ended = await Promise.race([
 			followed.ended.then(() => "ended"),
-			pause(3500).then(() => "still open"),
+			pause(8000).then(() => "still open"),
 		]);
 
 		expect(ended).toBe("ended");

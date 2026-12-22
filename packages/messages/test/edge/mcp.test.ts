@@ -339,10 +339,10 @@ describe("Messages' MCP server", () => {
 			notifications: { toolsListChanged: true },
 		});
 
-		// A stream left open never ends: read it for two seconds at most.
+		// A stream left open never ends: read it for eight seconds at most.
 		const ended = await Promise.race([
 			listened.ended.then(() => "ended"),
-			pause(2000).then(() => "still open"),
+			pause(8000).then(() => "still open"),
 		]);
 
 		expect(ended).toBe("ended");
