@@ -349,25 +349,25 @@ describe("receipts", () => {
 	);
 });
 
+/**
+ * A board whose clock is held from the start of a full minute a day ahead, that minute, and what
+ * moves the clock to so many ms after it.
+ */
+const fromAMinute = () => {
+	const space = freshSpace();
+	const minute = Math.ceil((Date.now() + DAY) / SWEEP_EVERY_MS) * SWEEP_EVERY_MS;
+	const at = (ms: number) => Effect.sync(() => holdWorkspace(space, minute + ms));
+
+	return { ada: r2In(space, ADA), b: boardOf(space, "b"), minute, at };
+};
+
+/** When each receipt the board keeps was made, in ms after `minute`, oldest first. */
+const madeAt = (board: ReturnType<typeof boardOf>, minute: number) =>
+	Effect.map(query(board, "SELECT made_at FROM receipts ORDER BY made_at"), (rows) =>
+		rows.map((row) => Number(row["made_at"]) - minute),
+	);
+
 describe("receipts and wait tasks that have run out", () => {
-	/**
-	 * A board whose clock is held from the start of a full minute a day ahead, that minute, and what
-	 * moves the clock to so many ms after it.
-	 */
-	const fromAMinute = () => {
-		const space = freshSpace();
-		const minute = Math.ceil((Date.now() + DAY) / SWEEP_EVERY_MS) * SWEEP_EVERY_MS;
-		const at = (ms: number) => Effect.sync(() => holdWorkspace(space, minute + ms));
-
-		return { ada: r2In(space, ADA), b: boardOf(space, "b"), minute, at };
-	};
-
-	/** When each receipt the board keeps was made, in ms after `minute`, oldest first. */
-	const madeAt = (board: ReturnType<typeof boardOf>, minute: number) =>
-		Effect.map(query(board, "SELECT made_at FROM receipts ORDER BY made_at"), (rows) =>
-			rows.map((row) => Number(row["made_at"]) - minute),
-		);
-
 	it.effect("go together, by one alarm at the full minute after, none before its time is up", () =>
 		Effect.gen(function* () {
 			const { ada, b, minute, at } = fromAMinute();
